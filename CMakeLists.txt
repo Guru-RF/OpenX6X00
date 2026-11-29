@@ -169,6 +169,17 @@ else()
         endif()
         # mbelib, the DMR app's voice decoder, linked into the GUI: its ISC notice goes with the binary
         install(FILES third-party/mbelib/COPYRIGHT DESTINATION share/x6100/licenses/mbelib)
+        # hfcast-predict, the prediction server for the Winlink gateway list (issue #2): built outside by
+        # tools/hfcast/build.sh with the same pinned Rust as XARA, and installed as /usr/bin/hfcast-predict.
+        # Its licence, the NOTICE and docs/licence.md of the coefficient data built into it, and the Rust
+        # standard library's notices go to /usr/share/x6100/licenses/hfcast
+        set(HFCAST_BINARY "" CACHE FILEPATH "hfcast-predict for the radio (tools/hfcast/build.sh)")
+        if(HFCAST_BINARY)
+                get_filename_component(HFCAST_DIR ${HFCAST_BINARY} DIRECTORY)
+                install(PROGRAMS ${HFCAST_BINARY} DESTINATION bin RENAME hfcast-predict)
+                install(FILES ${HFCAST_DIR}/doc/LICENSE ${HFCAST_DIR}/doc/NOTICE ${HFCAST_DIR}/doc/licence.md
+                        ${HFCAST_DIR}/doc/rust-std-COPYRIGHT.html.gz DESTINATION share/x6100/licenses/hfcast)
+        endif()
         # The apps' version, for the web configurator and the scripts. Read at configure time, so a
         # changed main.h must configure again: a plain rebuild left the old number in the file (and
         # in the update bundle, whose radios then thought they ran 0.1.0)

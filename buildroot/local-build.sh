@@ -339,6 +339,16 @@ sed -i "/_CONF_OPTS += -DSVXCONNECT_BINARY=/d" $GUI_MK
 sed -i "s|^\$(eval \$(cmake-package))|${GUI_VAR}_CONF_OPTS += -DSVXCONNECT_BINARY=$SVX_BIN\n&|" $GUI_MK
 grep -q "^${GUI_VAR}_CONF_OPTS += -DSVXCONNECT_BINARY=$SVX_BIN" $GUI_MK
 
+echo "== hfcast-predict, the Winlink gateway list's prediction server (tools/hfcast/build.sh): one ARMv7 binary, linked with this tree's gcc"
+# Built with the same pinned Rust as XARA (cached beside it) and the embedded CCIR coefficients, kept in
+# $HOME/.cache/openx6x00; the GUI's CMake installs it as /usr/bin/hfcast-predict, so it is in the image and in
+# the update bundle. The toolchain step above has already made $XARA_CC usable
+HFCAST_BIN=$(CC=$XARA_CC bash $GUI/tools/hfcast/build.sh)
+[ -x "$HFCAST_BIN" ]
+sed -i "/_CONF_OPTS += -DHFCAST_BINARY=/d" $GUI_MK
+sed -i "s|^\$(eval \$(cmake-package))|${GUI_VAR}_CONF_OPTS += -DHFCAST_BINARY=$HFCAST_BIN\n&|" $GUI_MK
+grep -q "^${GUI_VAR}_CONF_OPTS += -DHFCAST_BINARY=$HFCAST_BIN" $GUI_MK
+
 echo "== Build"
 cd $BR/build
 # U-Boot's release tarball comes from ftp.denx.de (buildroot's mirror has the X6100's 2026.07, not the X6200's
