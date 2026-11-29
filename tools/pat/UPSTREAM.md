@@ -285,6 +285,12 @@ not end a connection (the bench X6100, 19 Nov); 0011 is new, for #357.
   kept to it) and, with a real Mercury, `make modems` (`tools/winlink`: Pat B listens only once
   the file is there, though given `--listen`, and stops 3 s after its last stamp). The radio's
   own: not for upstream.
+- `0012-prediction-power.patch`: the gateway list predicts at the radio's power, not Pat's fixed 50 W
+  (#2's companion). `prediction.transmit_power` in the config says what the host sends Winlink at
+  (the supervisor writes the radio's cap); rmslist takes it for the VOACAP deck's antenna cards, and
+  50 W stays the default wherever the config says nothing, so laptop Pat is unchanged. The list then
+  shows the paths those watts can work; a 5 W radio was being promised paths it cannot hold. Our
+  build only: upstream's own TODO (making it configurable) is left as the patch resolves it.
 
 `pat_ui_test.js` (ours, not in a patch) runs Pat's mailbox and configuration pages and their
 scripts from a patched source in jsdom, against a stand-in for Pat's server that answers with such
