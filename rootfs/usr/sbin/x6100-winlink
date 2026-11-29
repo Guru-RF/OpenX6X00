@@ -139,6 +139,7 @@ ARDOP_LOG = os.path.join(RUN, "ardopcf.log")
 MERCURY_LOG = os.path.join(RUN, "mercury.log")
 MERCURY_INI = os.path.join(RUN, "mercury.ini")   # Mercury's settings, written at each start of it
 XARA_LOG = os.path.join(RUN, "xara.log")
+HFCAST_LOG = os.path.join(RUN, "hfcast.log")   # the gateway list's VOACAP predictions (issue #153)
 XARA_CONF = os.path.join(RUN, "xara.conf")       # XARA's settings (its --config), written at each start of it
 EVENT_LOG = os.path.join(RUN, "eventlog.json")   # Pat's --event-log
 RADIO = os.path.join(RUN, "radio")    # the GUI's (src/winlink.c): the radio's state while a modem is on its socket
@@ -152,11 +153,14 @@ PAT = ROOT + "/usr/bin/pat"
 ARDOPCF = ROOT + "/usr/bin/ardopcf"
 MERCURY = ROOT + "/usr/bin/x6x00-mercury"
 XARA = ROOT + "/usr/bin/xara"
+HFCAST = ROOT + "/usr/bin/hfcast-predict"   # Pat's voacap-api engine, answered on the radio (issue #153)
 ARDOP_SOCK = ROOT + "/run/ardop.sock"  # the GUI's audio and PTT bridge (src/winlink.c), for either modem
 ARDOP_PORT = 8515                      # ardopcf's host port on 127.0.0.1 (data on 8516)
 MERCURY_PORT = 8300                    # Mercury's TNC port on 127.0.0.1, Pat's varahf (data on 8301); XARA's too
 MERCURY_BROADCAST_PORT = 8100          # its broadcast port, on 127.0.0.1 too: nothing here uses it
 HTTP_PORT = 8080                       # Pat's web mailbox
+HFCAST_PORT = 8310                     # hfcast-predict on 127.0.0.1, in Pat's port neighbourhood
+PREDICTION_POWER_W = 5                 # what the predictions are made for: the radio's Winlink cap, not Pat's 50 W (#153)
 RIG = "x6x00"                          # the name of the GUI's rigctld in Pat's config
 POLL = 2                               # s between looks at the settings and the programs
 RETRY_FIRST = 5                        # s before a program that stopped is started again, doubled each time
@@ -453,7 +457,17 @@ def write_config(want, password):
         # keys through the GUI's socket as ardopcf does. The bandwidth is the chosen one's
         vbw = want.get("xara_bandwidth", 2300) if want.get("modem") == "xara" else want["mercury_bandwidth"]
         sub("varahf").update({"addr": f"127.0.0.1:{MERCURY_PORT}", "bandwidth": vbw, "rig": RIG, "ptt_ctrl": False})
-        sub("prediction")["engine"] = "disabled"
+        # The VOACAP column of the gateway list (#153): hfcast-predict answers Pat's voacap-api
+        # engine on this radio, with the CCIR coefficients in its binary and the list predicted at
+        # the radio's power (patch 0014), not at Pat's 50 W. Without the program (an image built
+        # before it, or its licence question not yet settled), the column stays hidden as always.
+        if os.access(HFCAST, os.X_OK):
+            prediction = sub("prediction")
+            prediction["engine"] = "voacap-api"
+            prediction["voacap_api"] = {"base_url": f"http://127.0.0.1:{HFCAST_PORT}"}
+            prediction["transmit_power"] = PREDICTION_POWER_W
+        else:
+            sub("prediction")["engine"] = "disabled"
         body = json.dumps(cfg, indent=2) + "\n"
         if body == old:
             return False
@@ -729,7 +743,7 @@ def answers(port):
 
 
 def trim_logs():
-    for path in (PAT_LOG, PAT_OWN_LOG, ARDOP_LOG, MERCURY_LOG, XARA_LOG, EVENT_LOG):
+    for path in (PAT_LOG, PAT_OWN_LOG, ARDOP_LOG, MERCURY_LOG, XARA_LOG, HFCAST_LOG, EVENT_LOG):
         try:
             if os.path.getsize(path) > LOG_MAX:
                 os.truncate(path, 0)               # opened for appending: the program goes on from 0
@@ -1472,6 +1486,7 @@ def run():
     modems = {"ardop": Program("ARDOP (ardopcf)", ARDOP_LOG),
               "mercury": Program("Mercury (x6x00-mercury)", MERCURY_LOG, MERCURY_TERM_WAIT),
               "xara": Program("XARA (xara)", XARA_LOG)}
+    hfcast = Program("Predictions (hfcast-predict)", HFCAST_LOG)
     starts = {"ardop": start_ardop, "mercury": start_mercury, "xara": start_xara}
     watch = Watch()
     kind = "ardop"
@@ -1490,7 +1505,7 @@ def run():
             # XARA does not start without a callsign of its kind: said, and not tried until the settings change
             refused = xara_refused(want) if kind == "xara" else ""
             now = (want, hashlib.sha256(read_password().encode()).hexdigest())
-            for p in (*modems.values(), pat):
+            for p in (*modems.values(), pat, hfcast):
                 p.reap()                           # stopped by itself: tried again later
             # Pat's own switch (cmd_switch): the modem alone changed, as it asked. Pat goes on, its connection waiting
             # for the modem; the switch gives it the VARA HF bandwidth, its config file has it at Pat's next start
@@ -1518,6 +1533,15 @@ def run():
                 stop_modem(modem.proc)
                 modem.proc = None
                 modem.next = modem.fails = 0
+            # The predictions server, when the image carries it (#153): it answers only Pat, and a
+            # server that is away only costs the gateway list its VOACAP column (Pat logs that), so
+            # it starts beside Pat and never holds up the modem or the mailbox.
+            if pat.alive() or not pat.next:
+                if os.access(HFCAST, os.X_OK) and not hfcast.alive() and time.time() >= hfcast.next:
+                    try:
+                        hfcast.start([HFCAST, "--port", str(HFCAST_PORT)], nice=10)   # behind the GUI, Pat and the modem
+                    except (OSError, ValueError) as e:
+                        hfcast.failed(f"hfcast-predict could not start ({e})")
             # The modem first: Pat connects to it the first time it needs the modem, and again when it went
             for p, start in ((modem, lambda p: starts[kind](p, want)), (pat, lambda p: start_pat(p, want))):
                 if p is modem and refused:
@@ -1540,6 +1564,12 @@ def run():
             say("off", f"Stopping Pat and {MODEM_NAMES[kind]}...", pat="stopped" if not pat.alive() else "running",
                 **modem_states(modems, kind))
         stop_pat(pat.proc)                         # first: it ends its connection to the modem
+        if hfcast.alive():                         # after Pat: Pat is the one that calls it
+            hfcast.proc.terminate()
+            try:
+                hfcast.proc.wait(5)
+            except subprocess.TimeoutExpired:
+                hfcast.proc.kill()
         for k, p in modems.items():
             stop_program(p, k, "off", "stopped")
         say("off", "Off")

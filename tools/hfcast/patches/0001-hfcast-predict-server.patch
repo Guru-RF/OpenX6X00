@@ -1,0 +1,629 @@
+From e19752da12506d6c1818ecc8243324a71425bb6e Mon Sep 17 00:00:00 2001
+From: jacob <km4gkd@gmail.com>
+Date: Sun, 29 Nov 2026 08:11:51 +0000
+Subject: [PATCH] feat: hfcast-predict: Pat's voacap-api engine answered by
+ this library
+
+OpenX6X00 (issue 2) carries no Fortran and no itshfbc tree: this std-only
+binary serves Pat's method-30 decks with the reference listing, with the
+CCIR coefficients compiled in.
+---
+ src/bin/hfcast-predict.rs | 606 ++++++++++++++++++++++++++++++++++++++
+ 1 file changed, 606 insertions(+)
+ create mode 100644 src/bin/hfcast-predict.rs
+
+diff --git a/src/bin/hfcast-predict.rs b/src/bin/hfcast-predict.rs
+new file mode 100644
+index 0000000..d8f1957
+--- /dev/null
++++ b/src/bin/hfcast-predict.rs
+@@ -0,0 +1,606 @@
++//! The VOACAP prediction server for OpenX6X00 radios: Pat's `voacap-api`
++//! engine, answered by this engine.
++//!
++//! Pat's gateway list asks for a prediction per gateway frequency: it writes
++//! a method-30 card deck and, with the `voacap-api` engine, POSTs it to
++//! `<address>/predict` and parses the listing back exactly as it parses the
++//! one the Fortran `voacapl` prints. This answers that call from the library,
++//! with the CCIR coefficients compiled in (the `embedded-coefficients`
++//! feature), so the radio needs no `itshfbc` tree and no Fortran.
++//!
++//! The listing it prints is the canonical one of `hfcast::api::listing` with
++//! one difference: the echoed `TIME` card is the one the request carried. The
++//! canonical deck always runs all 24 hours (this engine has no partial-hour
++//! run), and Pat takes the hour it asked for out of the echoed card; echoing
++//! the request's own card back is what lets it pick the right hour's row out
++//! of the full set. The numbers in the body are the reference's either way.
++//!
++//! One worker thread answers, and the listener queues: Pat calls with as many
++//! workers as its Go process has cores, and on the radio that is every core
++//! next to the GUI, the modem and a live Winlink session. The supervisor runs
++//! this at a low priority too (x6100-winlink: nice). A prediction must never
++//! disturb the radio.
++//!
++//! Bound to 127.0.0.1 only: Pat is the only client, and it is on this radio.
++
++use std::io::{Read, Write};
++use std::net::{TcpListener, TcpStream};
++use std::panic::{self, AssertUnwindSafe};
++use std::path::Path;
++use std::process::ExitCode;
++use std::sync::mpsc;
++use std::thread;
++use std::time::Duration;
++
++use hfcast::api::{FoF2Model, Model, Numerics, Request, Site, Task};
++use hfcast::voacap::data::EMBEDDED;
++
++const VERSION: &str = concat!("hfcast ", env!("CARGO_PKG_VERSION"));
++
++/// Pat's own port neighbourhood on 127.0.0.1: 8300 and 8301 are Mercury's
++/// and XARA's, 8080 the mailbox, 8515 ardopcf; 8310 is free.
++const DEFAULT_PORT: u16 = 8310;
++
++/// The largest deck Pat writes, with room to spare: its cards make a
++/// request of a few hundred bytes.
++const MAX_DECK_BYTES: usize = 16 * 1024;
++
++fn main() -> ExitCode {
++    let mut port = DEFAULT_PORT;
++    let args: Vec<String> = std::env::args().collect();
++    let mut i = 1;
++    while i < args.len() {
++        match args[i].as_str() {
++            "--port" => match args.get(i + 1).map(|v| v.parse::<u16>()) {
++                Some(Ok(p)) => {
++                    port = p;
++                    i += 1;
++                }
++                Some(_) => return fail(&format!("--port: {} is not a port", args[i + 1])),
++                None => return fail("--port needs a value"),
++            },
++            v => return fail(&format!("unknown argument {v} (try: hfcast-predict [--port N])")),
++        }
++        i += 1;
++    }
++
++    let listener = match TcpListener::bind(("127.0.0.1", port)) {
++        Ok(l) => l,
++        Err(e) => return fail(&format!("could not listen on 127.0.0.1:{port}: {e}")),
++    };
++
++    // One worker: the listings come out one at a time, however many clients
++    // Pat runs. A connection whose request finds the queue full gets a 503
++    // rather than waiting forever behind a minute of work.
++    let (tx, rx) = mpsc::channel::<(String, usize)>();
++    thread::spawn(move || {
++        for (deck, reply_to) in rx {
++            // A panic inside the engine must not take the worker down: the
++            // engine is pure, but one bad card must not end the service.
++            let answer = panic::catch_unwind(AssertUnwindSafe(|| answer_predict(&deck)))
++                .unwrap_or_else(|_| (500, "the prediction failed\n".to_string()));
++            let mut slot = REPLIES.lock().unwrap_or_else(|e| e.into_inner());
++            slot.insert(reply_to, answer);
++            NOTIFIED.notify_all();
++        }
++    });
++
++    let next = std::sync::atomic::AtomicUsize::new(0);
++    for stream in listener.incoming().filter_map(|s| s.ok()) {
++        let tx = tx.clone();
++        let id = next.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
++        thread::spawn(move || serve(stream, &tx, id));
++    }
++    ExitCode::SUCCESS
++}
++
++fn fail(message: &str) -> ExitCode {
++    eprintln!("hfcast-predict: {message}");
++    ExitCode::FAILURE
++}
++
++static REPLIES: std::sync::LazyLock<std::sync::Mutex<std::collections::HashMap<usize, (u16, String)>>> =
++    std::sync::LazyLock::new(|| std::sync::Mutex::new(std::collections::HashMap::new()));
++static NOTIFIED: std::sync::Condvar = std::sync::Condvar::new();
++
++/// One request per connection: answering `Connection: close` to Pat's
++/// HTTP/1.1 client is within spec and keeps the queue to one job each.
++fn serve(mut stream: TcpStream, tx: &mpsc::Sender<(String, usize)>, id: usize) {
++    let _ = stream.set_read_timeout(Some(Duration::from_secs(30)));
++    let Some((method, path, body)) = read_request(&mut stream) else {
++        return;
++    };
++    let (status, body_out) = match (method.as_str(), path.as_str()) {
++        ("GET", "/version") => (
++            200,
++            format!("{VERSION} (OpenX6X00 hfcast-predict, VOACAP method 30, CCIR coefficients embedded)\n"),
++        ),
++        ("POST", "/predict") if body.len() <= MAX_DECK_BYTES => {
++            match ask_worker(tx, id, body) {
++                Some(answer) => answer,
++                None => (503, "too many predictions waiting; try again\n".to_string()),
++            }
++        }
++        ("POST", "/predict") => (400, "the deck is too large\n".to_string()),
++        _ => (404, "expected GET /version or POST /predict\n".to_string()),
++    };
++    let head = format!(
++        "HTTP/1.1 {status} {}\r\nContent-Type: text/plain; charset=utf-8\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
++        reason(status),
++        body_out.len()
++    );
++    let _ = stream
++        .write_all(head.as_bytes())
++        .and_then(|_| stream.write_all(body_out.as_bytes()));
++    let _ = stream.flush();
++}
++
++fn reason(status: u16) -> &'static str {
++    match status {
++        200 => "OK",
++        400 => "Bad Request",
++        404 => "Not Found",
++        503 => "Service Unavailable",
++        _ => "Internal Server Error",
++    }
++}
++
++fn ask_worker(tx: &mpsc::Sender<(String, usize)>, id: usize, deck: String) -> Option<(u16, String)> {
++    // One request per connection and one connection per id, so the slot
++    // cannot be raced. The queue holds at most eight waiting decks; past
++    // that the worker's backlog is refused.
++    if WAITING.load(std::sync::atomic::Ordering::Relaxed) > 8 {
++        return None;
++    }
++    WAITING.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
++    let sent = tx.send((deck, id)).is_ok();
++    let mut guard = REPLIES.lock().unwrap_or_else(|e| e.into_inner());
++    while !guard.contains_key(&id) {
++        guard = NOTIFIED.wait(guard).unwrap_or_else(|e| e.into_inner());
++    }
++    WAITING.fetch_sub(1, std::sync::atomic::Ordering::Relaxed);
++    let answer = guard.remove(&id);
++    if sent {
++        answer
++    } else {
++        None
++    }
++}
++
++static WAITING: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
++
++fn read_request(stream: &mut TcpStream) -> Option<(String, String, String)> {
++    let mut buf = Vec::new();
++    let mut chunk = [0u8; 4096];
++    let header_end = loop {
++        if let Some(p) = buf.windows(4).position(|w| w == b"\r\n\r\n") {
++            break p + 4;
++        }
++        if buf.len() > MAX_DECK_BYTES + 4096 {
++            return None;
++        }
++        match stream.read(&mut chunk) {
++            Ok(0) => return None,
++            Ok(n) => buf.extend_from_slice(&chunk[..n]),
++            Err(_) => return None,
++        }
++    };
++    let head = std::str::from_utf8(&buf[..header_end - 2]).ok()?;
++    let mut lines = head.lines();
++    let mut request = lines.next()?.split_whitespace();
++    let method = request.next()?.to_string();
++    let path = request.next()?.to_string();
++    let mut content_length = 0usize;
++    for line in lines {
++        if line.len() > 15 && line[..15].eq_ignore_ascii_case("content-length:") {
++            content_length = line[15..].trim().parse().unwrap_or(0);
++        }
++    }
++    if content_length > MAX_DECK_BYTES {
++        return None;
++    }
++    let mut body = buf[header_end..].to_vec();
++    while body.len() < content_length {
++        match stream.read(&mut chunk) {
++            Ok(0) => break,
++            Ok(n) => body.extend_from_slice(&chunk[..n]),
++            Err(_) => break,
++        }
++    }
++    let end = content_length.min(body.len());
++    Some((method, path, String::from_utf8_lossy(&body[..end]).into_owned()))
++}
++
++fn answer_predict(deck: &str) -> (u16, String) {
++    match run_deck(deck) {
++        Ok(listing) => (200, listing),
++        Err(e) => (400, format!("{e}\n")),
++    }
++}
++
++/// The whole job: Pat's deck in, the reference listing out.
++fn run_deck(deck: &str) -> Result<String, String> {
++    let params = parse_deck(deck)?;
++    let req = Request {
++        tx: Site {
++            name: params.tx_name,
++            lat_deg: params.tx.0,
++            lon_deg: params.tx.1,
++        },
++        rx: Site {
++            name: params.rx_name,
++            lat_deg: params.rx.0,
++            lon_deg: params.rx.1,
++        },
++        month: params.month,
++        year: params.year,
++        ssn: params.ssn,
++        power_watts: params.power_watts,
++        freqs_mhz: vec![params.freq_mhz],
++        required_snr_db: params.required_snr_db,
++        noise_dbw: params.noise_dbw,
++        fof2: FoF2Model::Ccir,
++        layer_multipliers: params.fprob,
++        // Pat's cards are empty-file antennas: the isotrope over 2 to 30 MHz
++        // that an empty list stands for is exactly what VOACAP prints for
++        // them (the header's "+10.1 dBi" ISO reference).
++        tx_antennas: Vec::new(),
++        rx_antennas: Vec::new(),
++        ionosphere: Default::default(),
++        model: Model::Compatible,
++        numerics: Numerics::reference(),
++    };
++    let listing = hfcast::api::listing(Path::new(EMBEDDED), &req, Task::Systems)?;
++    // Echo the request's TIME card, not the canonical 1 to 24: Pat reads
++    // its hour back out of the echoed card (parse.go's TIME regex) and
++    // takes that hour's row out of the tables.
++    Ok(rewrite_time_echo(&listing, &params.time_echo))
++}
++
++/// Everything a Pat deck carries that reaches the engine.
++struct DeckParams {
++    tx: (f64, f64),
++    rx: (f64, f64),
++    tx_name: String,
++    rx_name: String,
++    year: u32,
++    month: u32,
++    ssn: f64,
++    freq_mhz: f64,
++    power_watts: f64,
++    required_snr_db: f64,
++    noise_dbw: f64,
++    fprob: [f64; 4],
++    time_echo: String,
++}
++
++fn parse_deck(deck: &str) -> Result<DeckParams, String> {
++    let mut d = DeckParams {
++        tx: (0.0, 0.0),
++        rx: (0.0, 0.0),
++        tx_name: String::new(),
++        rx_name: String::new(),
++        year: 0,
++        month: 0,
++        ssn: 0.0,
++        freq_mhz: 0.0,
++        power_watts: 0.0,
++        required_snr_db: 0.0,
++        noise_dbw: 0.0,
++        fprob: [1.0, 1.0, 1.0, 0.0],
++        time_echo: String::new(),
++    };
++    let mut antennas_seen = 0usize;
++    let mut method = None;
++    let mut coeffs = "CCIR".to_string();
++    for line in deck.lines() {
++        let card = line.trim_end();
++        let keyword: String = card.chars().take(9).filter(|c| !c.is_whitespace()).collect();
++        let body = &card[card.len().min(9)..];
++        match keyword.as_str() {
++            "TIME" => {
++                let n = numbers(body);
++                if n.len() != 4 {
++                    return Err("TIME: four fields expected".to_string());
++                }
++                // The card as it came, echoed back later. VOACAP prints the
++                // deck it ran with a leading space; Pat's parser finds the
++                // TIME regex either way.
++                d.time_echo = format!(" {card}");
++            }
++            "MONTH" => {
++                let n = numbers(body);
++                if n.len() != 2 {
++                    return Err("MONTH: year and month expected".to_string());
++                }
++                d.year = n[0] as u32;
++                d.month = n[1].round() as u32;
++            }
++            "SUNSPOT" => d.ssn = one(body, "SUNSPOT")?,
++            "FREQUENCY" => d.freq_mhz = one(body, "FREQUENCY")?,
++            "CIRCUIT" => {
++                // Each position writes its value and hemisphere joined:
++                // "60.29N", "5.33E". Then the S/A path flag and its number.
++                let f: Vec<&str> = body.split_whitespace().collect();
++                if f.len() < 4 {
++                    return Err("CIRCUIT: two positions expected".to_string());
++                }
++                d.tx = circuit_pair(f[0], f[1]).ok_or("CIRCUIT: transmitter position")?;
++                d.rx = circuit_pair(f[2], f[3]).ok_or("CIRCUIT: receiver position")?;
++            }
++            "LABEL" => {
++                // Pat writes two twenty-column names; the grids never hold
++                // a space, so the two leading tokens are them.
++                let f: Vec<&str> = body.split_whitespace().collect();
++                if f.len() < 2 {
++                    return Err("LABEL: both names expected".to_string());
++                }
++                d.tx_name = f[0].to_string();
++                d.rx_name = f[1].to_string();
++            }
++            "SYSTEM" => {
++                // Pat's encoder packs the fields with %5.0f followed by
++                // %5.2f, so the minimum angle and the required SNR can meet
++                // without a space ("320.00"), and real VOACAP decks put the
++                // SNR there as "-20.00", which the sign splits on.
++                let mut n = numbers(body);
++                if n.len() == 6 {
++                    let parts = split_snarl(body).ok_or("SYSTEM: cannot split the packed fields")?;
++                    n.splice(3..4, parts);
++                }
++                if n.len() != 7 {
++                    return Err(format!("SYSTEM: {} fields, seven expected", n.len()));
++                }
++                d.noise_dbw = n[1];
++                d.required_snr_db = n[4];
++            }
++            "FPROB" => {
++                let n = numbers(body);
++                if n.len() != 4 {
++                    return Err("FPROB: four fields expected".to_string());
++                }
++                d.fprob = [n[0], n[1], n[2], n[3]];
++            }
++            "ANTENNA" => {
++                // The power is the card's last field, in kilowatts; the
++                // transmitter's card comes first (Pat writes type 1 then
++                // type 2). Take the first card's power.
++                antennas_seen += 1;
++                if antennas_seen == 1 {
++                    let f: Vec<&str> = body.split_whitespace().collect();
++                    let last = *f.last().unwrap_or(&"");
++                    let kw: f64 = last.parse().map_err(|_| format!("ANTENNA: power {last}"))?;
++                    d.power_watts = kw * 1000.0;
++                }
++            }
++            "METHOD" => {
++                let n = numbers(body);
++                if !n.is_empty() {
++                    method = Some(n[0] as u32);
++                }
++            }
++            "COEFFS" => {
++                coeffs = card.split_whitespace().last().unwrap_or("CCIR").to_string();
++            }
++            _ => {} // COMMENT, LINEMAX, EXECUTE, QUIT: nothing to take
++        }
++    }
++    if method != Some(30) {
++        return Err(format!(
++            "METHOD {}: this server answers the method 30 systems run only",
++            method.map(|m| m.to_string()).unwrap_or_else(|| "missing".to_string())
++        ));
++    }
++    if coeffs != "CCIR" {
++        return Err(format!(
++            "COEFFS {coeffs}: only the CCIR maps are embedded; URSI88 or IRTAM runs need an itshfbc tree, which the radio does not carry"
++        ));
++    }
++    if d.tx_name.is_empty() {
++        d.tx_name = "TX".to_string();
++        d.rx_name = "RX".to_string();
++    }
++    if !(1..=12).contains(&d.month) {
++        return Err(format!("MONTH {}: month out of range", d.month));
++    }
++    if !(0.1..=30.0).contains(&d.freq_mhz) {
++        return Err(format!("FREQUENCY {}: out of the model's range", d.freq_mhz));
++    }
++    if !(-90.0..=90.0).contains(&d.tx.0) || !(-90.0..=90.0).contains(&d.rx.0) {
++        return Err("CIRCUIT: a position is out of range".to_string());
++    }
++    if d.power_watts <= 0.0 {
++        d.power_watts = 50.0; // what Pat itself predicts at
++    }
++    Ok(d)
++}
++
++/// Every number in a card body, in order. A `-` starts a number wherever it
++/// meets the end of one, which is how the packed "-20.00" decks read.
++fn numbers(body: &str) -> Vec<f64> {
++    let mut out = Vec::new();
++    let b = body.as_bytes();
++    let mut i = 0;
++    while i < b.len() {
++        if b[i] == b'-' || b[i].is_ascii_digit() {
++            let start = i;
++            let mut j = i + 1;
++            let mut dot = false;
++            while j < b.len() {
++                let c = b[j];
++                if c.is_ascii_digit() || (c == b'.' && !dot) {
++                    dot |= c == b'.';
++                    j += 1;
++                } else {
++                    break;
++                }
++            }
++            if let Ok(v) = body[start..j].parse::<f64>() {
++                out.push(v);
++            }
++            i = j; // a `-` here starts the next number
++        } else {
++            i += 1;
++        }
++    }
++    out
++}
++
++/// A SYSTEM body where the %5.0f minimum angle and the %5.2f required SNR
++/// met without a space: "320.00" is 3 and 20.00, "1520.00" is 15 and 20.00.
++/// The angle is a whole number of one to three degrees (VOACAP's range);
++/// the SNR is the tail. A body the sign already split needs no split here.
++fn split_snarl(body: &str) -> Option<[f64; 2]> {
++    let trimmed = body.trim();
++    // the packed pair is the fourth and fifth fields: find the token
++    // holding no space where a number ends and another begins
++    let token = trimmed
++        .split_whitespace()
++        .find(|t| {
++            let bytes = t.as_bytes();
++            bytes.iter().position(|c| *c == b'.').is_some()
++                && bytes.iter().skip(1).any(|c| *c == b'.')
++                && !t.contains('-')
++                && t.len() >= 7
++        })
++        .or_else(|| {
++            // one decimal point, angle digits before it: "1520.00"
++            trimmed
++                .split_whitespace()
++                .find(|t| t.matches('.').count() == 1 && t.len() >= 6 && !t.contains('-') && t.parse::<f64>().is_ok())
++        })?;
++    let dot = token.find('.')?;
++    // the SNR keeps the digits from the dot two places right, and at least
++    // one digit before the dot; the angle is what stands left of them
++    for split in dot.saturating_sub(3).max(1)..=dot.max(1) {
++        let (a, c) = (&token[..split], &token[split..]);
++        if let (Ok(a), Ok(c)) = (a.parse::<f64>(), c.parse::<f64>()) {
++            if a.fract() == 0.0 && (0.5..100.0).contains(&c) {
++                return Some([a, c]);
++            }
++        }
++    }
++    None
++}
++
++fn one(body: &str, card: &str) -> Result<f64, String> {
++    let n = numbers(body);
++    n.first().copied().ok_or_else(|| format!("{card}: no number"))
++}
++
++fn hemi_value(token: &str) -> Option<f64> {
++    let (value, hemi) = token.split_at(token.len().checked_sub(1)?);
++    let v: f64 = value.parse().ok()?;
++    Some(match hemi {
++        "N" | "E" => v,
++        "S" | "W" => -v,
++        _ => return None,
++    })
++}
++
++/// One CIRCUIT position: its latitude token and longitude token, each with
++/// the hemisphere on the end: "60.29N" "5.33E".
++fn circuit_pair(lat: &str, lon: &str) -> Option<(f64, f64)> {
++    Some((hemi_value(lat)?, hemi_value(lon)?))
++}
++
++/// The echoed deck's TIME line, as the request wrote it. Echoed cards carry
++/// a leading space, as the reference prints them.
++fn rewrite_time_echo(listing: &str, time_echo: &str) -> String {
++    let mut out = String::with_capacity(listing.len() + 32);
++    let mut done = false;
++    for line in listing.lines() {
++        let t = line.trim_start();
++        if !done && t.starts_with("TIME") && t[4..].starts_with(char::is_whitespace) {
++            out.push_str(time_echo);
++            done = true;
++        } else {
++            out.push_str(line);
++        }
++        out.push('\n');
++    }
++    out
++}
++
++#[cfg(test)]
++mod tests {
++    use super::*;
++
++    fn pat_deck() -> String {
++        // The deck Pat's rmslist writes (v1.0.1): the circuit of Pat's own
++        // VOACAP test fixture, at Pat's SYSTEM and antenna cards, 50 W,
++        // hour 8, August 2025, SSN 121.
++        "COMMENT    10.146 MHz, JP20qh -> JN49HD @ 2025-08-15T08:00:00Z\n\
++         LINEMAX      55\n\
++         COEFFS    CCIR\n\
++         TIME             8    8    1    1\n\
++         MONTH     2025 8.00\n\
++         SUNSPOT   121.00\n\
++         LABEL     JP20qh              JN49HD\n\
++         CIRCUIT   60.29N     5.33E    49.12N     8.58E  S     0\n\
++         SYSTEM     1.00  145 0.10    320.00 0.50 0.10\n\
++         FPROB      1.00 1.00 1.00 0.00\n\
++         ANTENNA      1    1    2   30    10.146[                     ] 90.0    0.0500\n\
++         ANTENNA      2    2    2   30    10.146[                     ]270.0    0.0500\n\
++         FREQUENCY 10.146\n\
++         METHOD      30    0\n\
++         EXECUTE\n\
++         QUIT\n"
++            .to_string()
++    }
++
++    #[test]
++    fn a_pat_deck_parses() {
++        let d = parse_deck(&pat_deck()).unwrap();
++        assert_eq!((d.tx.0, d.tx.1), (60.29, 5.33));
++        assert_eq!((d.rx.0, d.rx.1), (49.12, 8.58));
++        assert_eq!((d.year, d.month), (2025, 8));
++        assert_eq!(d.ssn, 121.0);
++        assert_eq!(d.freq_mhz, 10.146);
++        assert_eq!(d.power_watts, 50.0);
++        assert_eq!(d.noise_dbw, 145.0);
++        assert_eq!(d.required_snr_db, 20.0); // the packed "320.00": 3 and 20.00
++        assert_eq!(d.fprob, [1.0, 1.0, 1.0, 0.0]);
++        assert_eq!(d.tx_name, "JP20qh");
++    }
++
++    #[test]
++    fn the_voacap_signed_snr_deck_still_parses() {
++        // real VOACAP decks carry the SNR as -20.00 next to the angle
++        let deck = pat_deck().replace("320.00", "15-20.00");
++        let d = parse_deck(&deck).unwrap();
++        assert_eq!(d.required_snr_db, -20.0);
++    }
++
++    #[test]
++    fn a_prediction_answers_and_echoes_the_hour() {
++        let (status, body) = answer_predict(&pat_deck());
++        assert_eq!(status, 200);
++        assert!(body.contains("*****END OF RUN*****"));
++        assert!(body.contains("TIME             8    8    1    1"));
++        // The hour 8 rows of this exact circuit and deck: SNR "39 43" and
++        // REL "0.82 0.94" at the 24.0 (MUF) and 10.1 slots. These are the
++        // reference's: hfcast is verified cell by cell against the Fortran
++        // program (portcheck), and Pat's own voacap-api client reads these
++        // same rows into its gateway list (its LQI for this deck: 38 at
++        // 50 W, 8 at 5 W, checked against Pat v1.0.1 with patch 0012).
++        // (each appears exactly once in the twenty-four hours)
++        assert_eq!(body.matches("         39   43 ").count(), 1, "the SNR row of the hour 8 block");
++        assert_eq!(body.matches("       0.82 0.94 ").count(), 1, "the REL row of the hour 8 block");
++    }
++
++    #[test]
++    fn any_other_method_is_refused() {
++        let deck = pat_deck().replace("METHOD      30", "METHOD      25");
++        let (status, body) = answer_predict(&deck);
++        assert_eq!(status, 400);
++        assert!(body.contains("method 30"));
++    }
++
++    #[test]
++    fn ursi_coeffs_are_refused() {
++        let deck = pat_deck().replace("COEFFS    CCIR", "COEFFS    URSI88");
++        let (status, _) = answer_predict(&deck);
++        assert_eq!(status, 400);
++    }
++}
+-- 
+2.47.3
+
