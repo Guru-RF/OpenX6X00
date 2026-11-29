@@ -1,0 +1,39 @@
+# The gateway list's VOACAP predictions (issue #153): hfcast-engine patched into the prediction server the radios run:
+#   - the server's own tests (tools/hfcast/build.sh --test): Pat's deck parsing, the refusals, and the reference
+#     rows of the circuit of Pat's own VOACAP fixture (SNR "39 43", REL "0.82 0.94" at hour 8, each once);
+#   - the ARMv7 binary for the radios, cross-built and checked here the way buildroot/local-build.sh does it
+#     (32-bit ARM ELF, the C library only, glibc at most the radios' 2.36).
+# The pinned Rust (1.99.1, shared with tools/xara's cache) downloads about 150 MB the first time. A few minutes.
+name: hfcast prediction server tests
+
+on:
+  push:
+    paths:
+      - 'tools/hfcast/**'
+      - 'rootfs/usr/sbin/x6100-winlink'
+      - '.github/workflows/hfcast.yml'
+  pull_request:
+    paths:
+      - 'tools/hfcast/**'
+      - 'rootfs/usr/sbin/x6100-winlink'
+      - '.github/workflows/hfcast.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: The server's tests (pinned Rust, the coefficients embedded)
+        run: tools/hfcast/build.sh --test
+
+      - name: The ARMv7 binary for the radios
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y gcc-arm-linux-gnueabihf
+          CC=arm-linux-gnueabihf-gcc tools/hfcast/build.sh

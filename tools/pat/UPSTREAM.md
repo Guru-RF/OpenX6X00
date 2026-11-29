@@ -80,6 +80,7 @@ downstream patches identify the radio build.
 | 0014 | Add | Preserve the portable PUBLIC-only profile and its rmslist.json cache. Match VARA gateways by URL transport after upstream relabels Mercury. Return an unknown distance and bearing when position is unavailable. The mailbox displays a dash. |
 | 0015 | Add | A Pat Configure save keeps the saved locator when its runtime override is unchanged. |
 | 0016 | OpenX serial PACTOR build | Remove the optional PTB driver and module, keep the serial driver and reject unsupported engines before saving the profile. |
+| 0017 | Add | Predict the gateway list at `prediction.transmit_power` when the host sets one (the radio's Winlink page does), 50 W unchanged as the default (#153). |
 
 Winlink still selects ARDOP by default, keeps the operator's extra service codes, disables
 prediction and version reports, and sets rig and modem endpoints on loopback. The web mailbox
@@ -322,6 +323,7 @@ new, for a modem chosen on the radio during a connection.
   kept to it) and, with a real Mercury, `make modems` (`tools/winlink`: Pat B listens only once
   the file is there, though given `--listen`, and stops 3 s after its last stamp). The radio's
   own: not for upstream.
+<<<<<<< HEAD
 - `0012-gateway-list-cache.patch`: a gateway list download cut short no longer stays as Pat's
   list (#439). Pat wrote the list it downloads straight into its cache file (`rmslist*.json` in
   its data directory, `/mnt/winlink/pat` on the radio, one for each set of service codes) and
@@ -367,6 +369,13 @@ new, for a modem chosen on the radio during a connection.
   this Pat, the same PC run: Modem in those 3 s refused, the same Pat dialing on; refused too
   when a Connect or a call began while the command waited for the settings file. The radio's
   own: not for upstream.
+- `0017-prediction-power.patch`: the gateway list predicts at the radio's power, not Pat's
+  fixed 50 W (#153's companion). `prediction.transmit_power` in the config says what the host
+  sends Winlink at (the supervisor writes the radio's own setting, 5 W when its radio file is
+  absent); rmslist takes it for the VOACAP deck's antenna cards, and 50 W stays the default
+  wherever the config says nothing, so laptop Pat is unchanged. The list then shows the paths
+  those watts can work; a QRP radio was being promised paths it cannot hold. Our build only:
+  upstream's own TODO (making it configurable) is left as the patch resolves it.
 
 `pat_ui_test.js` (ours, not in a patch) runs Pat's mailbox and configuration pages and their
 scripts from a patched source in jsdom, against a stand-in for Pat's server that answers with such
