@@ -8513,7 +8513,8 @@ web mailbox.
   would put "?". If Pat asks something during a connection while you write,
   its question comes first; the message comes back after the answer, or with
   New.
-- Connect: Pat's gateway list for the modem chosen (Modem on page 2, or the
+- Connect: Pat's gateway list for the modem chosen (the modem row on page
+  4, the Modem button on page 2, or the
   Winlink page: ARDOP, or the VARA HF gateways for Mercury and XARA), the
   nearest first, the ones called from the radio lately on top (`+`, on the
   band chosen). Band goes through the bands; the MFK, the arrows or a touch
@@ -8573,8 +8574,8 @@ web mailbox.
 - Page 2: Winlink On or Off (as the Winlink page's Enabled; Pat and the
   modem start with the radio from then on), Modem, the Winlink password
   (kept on the radio and never shown, as the Winlink page keeps it; Pat
-  starts again with it) and Refresh. Close is on pages 1 and 3; page 3 has
-  Listen (below). The callsign is the
+  starts again with it) and Refresh. Close is on pages 1, 3 and 4; page 3
+  has Listen (below), page 4 the modem row. The callsign is the
   radio's (Settings > General) unless the Winlink page sets another; the
   bandwidths and the VARA HF licence tick are set on the Winlink page.
 - Modem (from v0.3.14; issues #322, #323) goes through the modems on the
@@ -8588,6 +8589,12 @@ web mailbox.
   modem's, and the Winlink page shows the same choice. With Winlink off the
   choice is kept for when it is turned on. Not during a connection: Pat
   restarts for it.
+- Page 4, the modem row: ARDOP, Mercury and XARA each with its own key,
+  the one chosen marked `now` and the one being switched to `next`; a
+  modem that is not on this radio is dark, and pressing the chosen one
+  again changes nothing. A press there chooses that one the Modem button's
+  way, with the step through them left out: the same checks, the same
+  status line.
 - Closing the app leaves a connection running, as one from the web mailbox;
   APP > Mail shows it again ("A connection is under way") and Abort ends it.
   The radio still goes back to where it was when that connection ends.
