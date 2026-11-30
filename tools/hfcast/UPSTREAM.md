@@ -52,6 +52,13 @@ no data tree at all.
     apart): the gateway row's numbers come out of the listing exactly as they do from `voacapl`.
   - The patch is not offered upstream: the server is ours and speaks one host's protocol; the pin
     note stays true without it ever being upstreamed.
+- `0002-month-card-columns.patch` reads the MONTH card by its columns (11-15 year, 16-20 month),
+  not by whitespace tokens. Pat writes it `MONTH     %5d%5.2f`: a month under 10 starts with its
+  field's space and looks separated (every test deck ever written used one), but Oct through Dec
+  fill the field and pack against the year (`202611.00`), which the token scan read as one number
+  and answered 400 — the gateway list's quality column was dead for most of the year (found live on
+  a radio in November). The number scan stays as the fallback for non-columnar cards, and the fix
+  carries a regression test with the packed November card end to end.
 
 ## The build (`build.sh`)
 
