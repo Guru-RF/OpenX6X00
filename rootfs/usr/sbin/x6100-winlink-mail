@@ -403,10 +403,12 @@ def cmd_gateways(band=""):
         if not isinstance(r, dict) or not isinstance(r.get("url"), str):
             continue
         dist = r.get("distance")
+        pred = r.get("prediction") if isinstance(r.get("prediction"), dict) else {}
+        lqi  = pred.get("link_quality")
         out.append({"call": one_line(r.get("callsign"), 16), "grid": one_line(r.get("gridsquare"), 8),
                     "dist": int(dist) if isinstance(dist, (int, float)) else -1, "khz": khz(r.get("freq")),
                     "dial": khz(r.get("dial")), "modes": one_line(r.get("modes"), 24), "url": r["url"][:200],
-                    "recent": False})
+                    "lqi": int(lqi) if isinstance(lqi, (int, float)) else -1, "recent": False})
         if len(out) >= GATEWAYS_MAX:
             break
     known = {g["url"]: g for g in out}
