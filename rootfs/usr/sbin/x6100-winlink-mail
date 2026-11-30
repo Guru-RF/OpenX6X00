@@ -95,12 +95,15 @@ class Fail(Exception):
 # ---- Pat's API --------------------------------------------------------------------------------------------------
 
 def request(method, path, body=None, headers=None, timeout=10):
-    """(status, bytes) of Pat's answer; Fail when Pat does not answer"""
+    """(status, bytes) of Pat's answer; Fail when Pat does not answer.
+    Pat's rmslist carries a whole VOACAP listing per gateway once a
+    prediction engine answers (4 MB and counting on a full band), so the
+    read is not capped at 4: the answer is small or it is a mailbox dump."""
     con = http.client.HTTPConnection(HOST, PORT, timeout=timeout)
     try:
         con.request(method, path, body=body, headers={**HEADERS, **(headers or {})})
         r = con.getresponse()
-        return r.status, r.read(4 * 1024 * 1024)
+        return r.status, r.read(32 * 1024 * 1024)
     except (OSError, http.client.HTTPException) as e:
         raise Fail("Pat does not answer: Winlink is off or still starting") from e
     finally:
