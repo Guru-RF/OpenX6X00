@@ -102,7 +102,7 @@ static void destruct_cb(void);
 static void key_cb(lv_event_t *e);
 static void click_cb(lv_event_t *e);
 
-static buttons_page_t page_list_1, page_list_2, page_list_3;
+static buttons_page_t page_list_1, page_list_2, page_list_3, page_list_4;
 
 static dialog_t dialog = {
     .run          = false,
@@ -1585,6 +1585,8 @@ static void abort_cb(button_data_t *b);
 static void prompt_cb(button_data_t *b);
 static void listen_view_cb(button_data_t *b);
 static void listen_onoff_cb(button_data_t *b);
+static void modem_go_cb(button_data_t *b);
+static void modem_done(int rc, cJSON *out);
 
 static const char *box_label(void) {
     static char s[64];
@@ -1602,6 +1604,42 @@ static const char *modem_label(void) {
 
     snprintf(s, sizeof(s), "%s:\n%s", _("Modem"), modem_moving ? modem_to_name : modem_name());
     return s;
+}
+
+/* The modem row (page 4): the three modems by the names x6100-winlink uses, the chosen one marked now and the
+ * one being switched to next */
+static const char *modem_row_label(const char *id, const char *name) {
+    static char s[32];
+
+    if (modem_moving && !strcmp(modem_to, id)) {
+        snprintf(s, sizeof(s), "%s\nnext", name);
+    } else if (!modem_moving && status && !strcmp(jstr(status, "modem_choice"), id)) {
+        snprintf(s, sizeof(s), "%s\nnow", name);
+    } else {
+        snprintf(s, sizeof(s), "%s", name);
+    }
+    return s;
+}
+
+static const char *modem_ardop_label(void)   { return modem_row_label("ardop", "ARDOP"); }
+static const char *modem_mercury_label(void) { return modem_row_label("mercury", "Mercury"); }
+static const char *modem_xara_label(void)    { return modem_row_label("xara", "XARA"); }
+
+/* A modem the helper lists among this radio's: false when its program is not on this radio, and the row's button
+ * for it is dark */
+static bool modem_listed(const char *id) {
+    const cJSON *all = status ? cJSON_GetObjectItemCaseSensitive(status, "modems") : NULL;
+    const cJSON *m;
+
+    if (!all || !cJSON_IsArray(all)) {
+        return true;                    /* the status not read yet: the press says why */
+    }
+    cJSON_ArrayForEach(m, all) {
+        if (!strcmp(jstr(m, "id"), id)) {
+            return true;
+        }
+    }
+    return false;
 }
 
 static const char *band_label(void) {
@@ -1640,29 +1678,39 @@ static const char *listen_label(void) {
     return listen_on ? "Listen:\nOn" : "Listen:\nOff";
 }
 
-static button_data_t btn_l1      = {.type = BTN_TEXT, .label = "(MAIL 1:3)", .press = button_next_page_cb,
-                                    .hold = button_prev_page_cb, .next = &page_list_2, .prev = &page_list_3};
+static button_data_t btn_l1      = {.type = BTN_TEXT, .label = "(MAIL 1:4)", .press = button_next_page_cb,
+                                    .hold = button_prev_page_cb, .next = &page_list_2, .prev = &page_list_4};
 static button_data_t btn_box     = {.type = BTN_TEXT_FN, .label_fn = box_label, .press = box_cb};
 static button_data_t btn_new     = {.type = BTN_TEXT, .label = "New", .press = new_cb};
 static button_data_t btn_conn    = {.type = BTN_TEXT_FN, .label_fn = conn_label, .press = connect_view_cb};
 static button_data_t btn_close   = {.type = BTN_TEXT, .label = "Close", .press = close_cb};
-static button_data_t btn_l2      = {.type = BTN_TEXT, .label = "(MAIL 2:3)", .press = button_next_page_cb,
+static button_data_t btn_l2      = {.type = BTN_TEXT, .label = "(MAIL 2:4)", .press = button_next_page_cb,
                                     .hold = button_prev_page_cb, .next = &page_list_3, .prev = &page_list_1};
 static button_data_t btn_onoff   = {.type = BTN_TEXT_FN, .label_fn = onoff_label, .press = onoff_cb};
 static button_data_t btn_modem   = {.type = BTN_TEXT_FN, .label_fn = modem_label, .press = modem_cb};
 static button_data_t btn_pass    = {.type = BTN_TEXT, .label = "Password", .press = password_cb};
 static button_data_t btn_refresh = {.type = BTN_TEXT, .label = "Refresh", .press = refresh_cb};
 
-static button_data_t btn_l3      = {.type = BTN_TEXT, .label = "(MAIL 3:3)", .press = button_next_page_cb,
-                                    .hold = button_prev_page_cb, .next = &page_list_1, .prev = &page_list_2};
+static button_data_t btn_l3      = {.type = BTN_TEXT, .label = "(MAIL 3:4)", .press = button_next_page_cb,
+                                    .hold = button_prev_page_cb, .next = &page_list_4, .prev = &page_list_2};
 static button_data_t btn_listen  = {.type = BTN_TEXT_FN, .label_fn = listen_view_label, .press = listen_view_cb};
 static button_data_t btn_close3  = {.type = BTN_TEXT, .label = "Close", .press = close_cb};
 
+static button_data_t btn_l4        = {.type = BTN_TEXT, .label = "(MAIL 4:4)", .press = button_next_page_cb,
+                                      .hold = button_prev_page_cb, .next = &page_list_1, .prev = &page_list_3};
+static button_data_t btn_mod_ardop   = {.type = BTN_TEXT_FN, .label_fn = modem_ardop_label, .press = modem_go_cb};
+static button_data_t btn_mod_mercury = {.type = BTN_TEXT_FN, .label_fn = modem_mercury_label, .press = modem_go_cb};
+static button_data_t btn_mod_xara    = {.type = BTN_TEXT_FN, .label_fn = modem_xara_label, .press = modem_go_cb};
+static button_data_t btn_close4  = {.type = BTN_TEXT, .label = "Close", .press = close_cb};
+
 static buttons_page_t page_list_1 = {{&btn_l1, &btn_box, &btn_new, &btn_conn, &btn_close}};
-/* Close is on pages 1 and 3 (and Esc): the five buttons of page 2 are taken */
+/* Close is on pages 1, 3 and 4 (and Esc): the five buttons of page 2 are taken */
 static buttons_page_t page_list_2 = {{&btn_l2, &btn_onoff, &btn_modem, &btn_pass, &btn_refresh}};
 /* Listen on a page of its own, away from the buttons pressed every day: it makes the radio transmit (#357) */
 static buttons_page_t page_list_3 = {{&btn_l3, &btn_listen, NULL, NULL, &btn_close3}};
+/* The modem row: each modem of this radio chosen straight, beside the Modem button that goes through them
+ * one by one (#322, #323) */
+static buttons_page_t page_list_4 = {{&btn_l4, &btn_mod_ardop, &btn_mod_mercury, &btn_mod_xara, &btn_close4}};
 
 static button_data_t  btn_rd      = {.type = BTN_TEXT, .label = "(READ 1:1)"};
 static button_data_t  btn_reply   = {.type = BTN_TEXT, .label = "Reply", .press = reply_cb};
@@ -1728,7 +1776,7 @@ static void load_page(void) {
     }
     switch (view) {
         case V_LIST:
-            if (cur != &page_list_1 && cur != &page_list_2 && cur != &page_list_3) {
+            if (cur != &page_list_1 && cur != &page_list_2 && cur != &page_list_3 && cur != &page_list_4) {
                 buttons_load_page(&page_list_1);
             } else {
                 buttons_refresh(&btn_box);
@@ -1736,6 +1784,12 @@ static void load_page(void) {
                 buttons_refresh(&btn_onoff);
                 buttons_refresh(&btn_modem);
                 buttons_refresh(&btn_listen);
+                buttons_refresh(&btn_mod_ardop);
+                buttons_refresh(&btn_mod_mercury);
+                buttons_refresh(&btn_mod_xara);
+                buttons_disabled(&btn_mod_ardop, !modem_listed("ardop"));
+                buttons_disabled(&btn_mod_mercury, !modem_listed("mercury"));
+                buttons_disabled(&btn_mod_xara, !modem_listed("xara"));
             }
             break;
         case V_READ:
@@ -1824,6 +1878,45 @@ static bool popup_first(void) {
         osk_end();
     }
     return true;
+}
+
+/* The modem row: this button's modem becomes the chosen one, the Modem button's way with the step through them
+ * left out: Pat restarts with it, the modem that runs stops and this one starts. Not during a connection (Pat
+ * restarts for another modem), and one switch at a time */
+static void modem_go_cb(button_data_t *b) {
+    const char *id   = b == &btn_mod_xara ? "xara" : b == &btn_mod_mercury ? "mercury" : "ardop";
+    const char *name = b == &btn_mod_xara ? "XARA" : b == &btn_mod_mercury ? "Mercury" : "ARDOP";
+
+    if (popup_first()) {
+        return;
+    }
+    if (!status) {
+        say("Wait: reading Winlink's state");
+        return;
+    }
+    if (pat_busy()) {
+        say("A connection is under way: the modem after it");     /* Pat restarts for another modem */
+        return;
+    }
+    if (modem_moving) {
+        say("Wait: switching to %s", modem_to_name);
+        return;
+    }
+    if (!strcmp(jstr(status, "modem_choice"), id)) {
+        say("%s is the modem already", name);
+        return;
+    }
+    snprintf(modem_to, sizeof(modem_to), "%s", id);
+    snprintf(modem_to_name, sizeof(modem_to_name), "%s", name);
+    if (!job_start(modem_done, NULL, SUPERVISOR, "modem", id, NULL)) {
+        say("Wait, still busy");
+        return;
+    }
+    listen_stop(_("the modem changed"));      /* Pat restarts with the other one */
+    modem_moving = true;
+    modem_until  = time(NULL) + MODEM_WAIT_S;
+    load_page();
+    show();
 }
 
 static void box_cb(button_data_t *b) {
