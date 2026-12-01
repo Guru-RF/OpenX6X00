@@ -10912,6 +10912,8 @@ of QSOs not on the page stay as they are.
 | Frame | `FE FE A4 <ctrl> <cmd> [sub] [data] FD`; reply `FB` = OK, `FA` = NG |
 | Baud (USB) | 19200 8N1 (ignored over BT) |
 | Hamlib / flrig | rig model Xiegu X6100 |
+| Transceive frames | held back while a program sends a request or waits for its answer, and for 0.3 s after its last byte or answer; the frames that waited are folded to the latest frequency, mode and VFO. One already on its way can still arrive just as a program starts a new request (Hamlib then tries that request again). With Bluetooth CAT on, USB and each Bluetooth client are held back on their own |
+| Late answers (Bluetooth CAT) | when the radio takes more than 0.3 s to answer, the next request, from any program, goes on meanwhile. The late answer goes only to the program that asked, and only while it is still connected and has sent nothing since; otherwise it is dropped, and that program times out and asks again. No answer ever goes to another program |
 
 ### Supported CI-V commands
 
