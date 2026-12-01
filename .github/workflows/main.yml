@@ -33,10 +33,27 @@ jobs:
 
     env:
       X6CI_IMAGES: ${{ matrix.tree }}/build/images
-      X6CI_IMG: ${{ matrix.out }}-${{ github.ref_name }}-sdcard.img
-      X6CI_BUNDLE: ${{ matrix.out }}-${{ github.ref_name }}-update.tar.gz
+      X6CI_OUT: ${{ matrix.out }}
 
     steps:
+    - name: Prepare artifact names
+      run: |
+        export LC_ALL=C
+        ref="${GITHUB_REF_NAME//[!a-zA-Z0-9._-]/-}"
+        stem="$X6CI_OUT-${ref:-ref}"
+        # Leave room for -sdcard.img.zip within the 255-byte filename limit.
+        stem="${stem:0:240}"
+        img="$stem-sdcard.img"
+        archive="$img.zip"
+        bundle="$stem-update.tar.gz"
+        {
+          echo "X6CI_IMG=$img"
+          echo "X6CI_ZIP=$archive"
+          echo "X6CI_BUNDLE=$bundle"
+          echo "X6CI_ZIP_PATH=$X6CI_IMAGES/$archive"
+          echo "X6CI_BUNDLE_PATH=$X6CI_IMAGES/$bundle"
+        } >> "$GITHUB_ENV"
+
     # A full buildroot build needs more room than the runner leaves free:
     # drop the SDKs we do not use (the tool cache and the big packages stay)
     - name: Free Disk Space (Ubuntu)
@@ -118,26 +135,31 @@ jobs:
     # named the bundle after the version in src/main.h)
     - name: Name the image and the bundle
       run: |
-        cd $X6CI_IMAGES
-        mv ${{ matrix.out }}-local-sdcard.img $X6CI_IMG
-        zip $X6CI_IMG.zip $X6CI_IMG
-        mv ${{ matrix.out }}-v*-update.tar.gz $X6CI_BUNDLE
-        ls -la $X6CI_IMG.zip $X6CI_BUNDLE
+        cd "$X6CI_IMAGES"
+        rename_if_needed() {
+          if [[ $# -ne 2 || "$1" != "$2" ]]; then
+            mv -- "$@"
+          fi
+        }
+        rename_if_needed "$X6CI_OUT-local-sdcard.img" "$X6CI_IMG"
+        zip "$X6CI_ZIP" "$X6CI_IMG"
+        rename_if_needed "$X6CI_OUT"-v*-update.tar.gz "$X6CI_BUNDLE"
+        ls -la "$X6CI_ZIP" "$X6CI_BUNDLE"
 
     # Always keep the image and the bundle as workflow artifacts: branch runs have no
     # release to attach to, and on a tag they survive a failed Release step.
     - name: Upload image
       uses: actions/upload-artifact@v4
       with:
-        name: ${{ env.X6CI_IMG }}.zip
-        path: ${{ env.X6CI_IMAGES }}/${{ env.X6CI_IMG }}.zip
+        name: ${{ env.X6CI_ZIP }}
+        path: ${{ env.X6CI_ZIP_PATH }}
         retention-days: 30
 
     - name: Upload update bundle
       uses: actions/upload-artifact@v4
       with:
         name: ${{ env.X6CI_BUNDLE }}
-        path: ${{ env.X6CI_IMAGES }}/${{ env.X6CI_BUNDLE }}
+        path: ${{ env.X6CI_BUNDLE_PATH }}
         retention-days: 30
 
     # On a tag: GitHub release with the image and the update bundle (what radios look for)
@@ -146,5 +168,5 @@ jobs:
       if: startsWith(github.ref, 'refs/tags/')
       with:
         files: |
-          ${{ env.X6CI_IMAGES }}/${{ env.X6CI_IMG }}.zip
-          ${{ env.X6CI_IMAGES }}/${{ env.X6CI_BUNDLE }}
+          ${{ env.X6CI_ZIP_PATH }}
+          ${{ env.X6CI_BUNDLE_PATH }}
