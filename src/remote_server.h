@@ -52,6 +52,11 @@ void remote_flush(const lv_area_t *area, const lv_color_t *color_p);
 void remote_server_ft8_row(const void *cell);
 void remote_server_cw_text(const char *text);
 
+/* The FT8 decoder's record of a slot (src/ft8/slot_diag.h), "ft8d {...}", to the panel clients (LVGL thread), and
+ * how many clients the panel feed has now */
+void remote_server_ft8_diag(const char *line);
+int  remote_server_panel_clients(void);
+
 /* For the WeFax page: a row of the picture coming in (LVGL thread), to the pages that asked ("wefax rows 1");
  * number counts the picture's rows from 1, a new picture starts at 1 again */
 void remote_server_wefax_row(const uint8_t *row, unsigned width, uint32_t number);

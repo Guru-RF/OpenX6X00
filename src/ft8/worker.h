@@ -59,3 +59,16 @@ int ftx_worker_get_block_size();
 /// @brief Check that wf is full
 bool ftx_worker_is_full();
 
+/// @brief What the decoder did since the last ftx_worker_take_stats() or ftx_worker_init(), counted always (no clock):
+/// the FT8 decoder's record of a slot (slot_diag.h, #228) takes them. delivered: messages handed to msg_cb; decoded
+/// is duplicates + table_full + unpack_errors + delivered
+typedef struct {
+    uint32_t searches, candidates;          /* ftx_find_candidates calls, the candidates they found */
+    uint32_t last_searches, last_dropped;   /* of them made by a last pass: its candidates are not decoded */
+    uint32_t tried, decoded;                /* candidates decoded, of which passed LDPC and CRC */
+    uint32_t duplicates, table_full, unpack_errors, delivered;
+} ftx_worker_stats_t;
+
+/// @brief Copy the counts into out and start them again from 0
+void ftx_worker_take_stats(ftx_worker_stats_t *out);
+

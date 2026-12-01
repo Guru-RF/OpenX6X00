@@ -3,7 +3,7 @@ add_library(FT8 STATIC
     decode_list.c heard.c row_look.c
     cq_scheduler.c msg_encode.c
     tx_worker.c
-    audio_worker.c
+    audio_worker.c slot_diag.c
     hound.c
     time_sync.c
 )

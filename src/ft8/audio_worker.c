@@ -28,6 +28,8 @@
  * to one bin over the visible band. Matches dialog_ft8.c. */
 #define WORKER_DISPLAY_WIDTH   771
 
+#define DIAG_RING   16      /* slot records waiting for the GUI thread (slot_diag.h): 4 minutes of FT8 */
+
 struct audio_worker_s {
     /* Configuration (const after create). */
     int            sample_rate;       /* audio_sample_rate */
@@ -73,7 +75,25 @@ struct audio_worker_s {
     int64_t         wf_ns, wf_mono_ns;
     uint32_t        wf_blocks;
     bool            wf_first;
+
+    /* The record of each slot (slot_diag.h, #228). diag is set before the thread starts, never after; off, none of
+     * this is touched and no clock is read for it. dg_fed, dg_fdrop, dg_sdrop: the feeds since the last drain, under
+     * audio_mux. The rest is the worker thread's: dg the record being made, of the slot whose audio began at the
+     * drain dg_open_ns (0: at the decoder's start), up to the end of the turn that runs its last pass; dg_drain_ns
+     * the last drain, dg_wf_ns the waterfall's first sample after it by its stamp (0 not known). The ring: written by
+     * the worker thread alone, read by one other thread (audio_worker_diag_take), never waited on: a record with no
+     * room is dropped and counted, its number missing from the ones after */
+    bool            diag;
+    uint32_t        dg_fed, dg_fdrop, dg_sdrop;
+    ft8_slot_diag_t dg;
+    int64_t         dg_open_ns, dg_drain_ns, dg_wf_ns;
+    uint32_t        dg_made, dg_dropped, dg_turns;
+    ft8_slot_diag_t ring[DIAG_RING];
+    atomic_uint     ring_put, ring_got;
 };
+
+/* The worker whose thread this is, when its record is on: where the app's calls from its callbacks go */
+static _Thread_local audio_worker_t *diag_self;
 
 /* ---------- small helpers ---------------------------------------------- */
 
@@ -115,6 +135,13 @@ static void drain_audio_buf(audio_worker_t *w) {
     }
     w->stamp_next = true;
     w->stamp_lost = false;
+    if (w->diag) {      /* the next slot's audio from now; the feeds since the drain before are the slot's */
+        w->dg_drain_ns = clock_ns(CLOCK_REALTIME);
+        w->dg.fed     += w->dg_fed;
+        w->dg.fdrop   += w->dg_fdrop;
+        w->dg.sdrop   += w->dg_sdrop;
+        w->dg_fed = w->dg_fdrop = w->dg_sdrop = 0;
+    }
     pthread_mutex_unlock(&w->audio_mux);
     w->wf_ns = w->wf_mono_ns = 0;
     w->wf_blocks = 0;
@@ -152,11 +179,97 @@ static void decode_cb(const char *text, int snr, float freq_hz, float time_sec, 
     decode_ctx_t *dc = (decode_ctx_t *)user;
     if (dc && dc->w && dc->w->cb.on_message) {
         slot_info_t info = *dc->info;
+        int64_t     t0   = dc->w->diag ? clock_ns(CLOCK_MONOTONIC) : 0;
 
         info.rx_start_ns      = dc->w->wf_ns;
         info.rx_start_mono_ns = dc->w->wf_mono_ns;
         dc->w->cb.on_message(text, snr, freq_hz, time_sec, &info, dc->w->cb.ctx);
+        if (dc->w->diag) dc->w->dg.cb_ns += clock_ns(CLOCK_MONOTONIC) - t0;
     }
+}
+
+/* ---------- the record of each slot (slot_diag.h, #228) ------------- */
+
+typedef struct {
+    int64_t mono, cpu;
+} diag_mark_t;
+
+static diag_mark_t diag_mark(void) {
+    return (diag_mark_t){clock_ns(CLOCK_MONOTONIC), clock_ns(CLOCK_THREAD_CPUTIME_ID)};
+}
+
+/* A pass of the decoder; with the record on, its time, and for a last pass its CPU and its callbacks' time */
+static void decode_pass(audio_worker_t *w, decode_ctx_t *dc, bool last) {
+    if (!w->diag) {
+        ftx_worker_decode(decode_cb, last, (void *)dc);
+        return;
+    }
+
+    int64_t t0 = clock_ns(CLOCK_MONOTONIC), c0 = last ? clock_ns(CLOCK_THREAD_CPUTIME_ID) : 0, cb0 = w->dg.cb_ns;
+
+    ftx_worker_decode(decode_cb, last, (void *)dc);
+
+    int64_t t = clock_ns(CLOCK_MONOTONIC) - t0;
+
+    w->dg.dec_ns += t;
+    if (last) {
+        w->dg.last_ns  += t;
+        w->dg.lastc_ns += clock_ns(CLOCK_THREAD_CPUTIME_ID) - c0;
+        w->dg.lcb_ns   += w->dg.cb_ns - cb0;
+    }
+}
+
+/* The start of the slot the time t (CLOCK_REALTIME, ns) is in, slots counted from the minute as get_time_slot() */
+static int64_t slot_start_ns(int64_t t, float slot) {
+    int64_t slot_ns = llround(slot * 1e9);
+    int64_t in_min  = t / 1000000000LL % 60 * 1000000000LL + t % 1000000000LL;
+
+    return t - in_min % slot_ns;
+}
+
+/* The record of the slot that ended, at the end of the turn that ran its last pass (now_ns: that turn's clock):
+ * into the ring, or dropped and counted. Then the next slot's, from the drain that began its audio */
+static void diag_close(audio_worker_t *w, int64_t now_ns) {
+    ft8_slot_diag_t *r       = &w->dg;
+    int64_t          slot_ns = llround(ftx_slot_time(w->proto) * 1e9);
+    int64_t          end     = slot_start_ns(now_ns, ftx_slot_time(w->proto));
+    unsigned         put     = atomic_load_explicit(&w->ring_put, memory_order_relaxed);
+    uint32_t         run     = r->run;
+
+    r->seq      = ++w->dg_made;
+    r->proto    = (int)w->proto;
+    r->first    = r->seq == 1;
+    r->utc_ns   = end - slot_ns;
+    r->drain_ns = r->first || !w->dg_open_ns ? FT8_SLOT_DIAG_NONE : w->dg_open_ns - r->utc_ns;
+    r->wf_ns    = w->dg_wf_ns ? w->dg_wf_ns - r->utc_ns : FT8_SLOT_DIAG_NONE;
+    r->det_ns   = now_ns - end;
+    r->end_ns   = w->dg_drain_ns - end;
+    ftx_worker_take_stats(&r->dec);
+    if (put - atomic_load_explicit(&w->ring_got, memory_order_acquire) < DIAG_RING) {
+        r->drop                  = w->dg_dropped;
+        w->ring[put % DIAG_RING] = *r;
+        atomic_store_explicit(&w->ring_put, put + 1, memory_order_release);
+    } else {
+        w->dg_dropped++;
+    }
+    memset(r, 0, sizeof(*r));
+    r->run        = run;
+    w->dg_open_ns = w->dg_drain_ns;
+    w->dg_wf_ns   = 0;
+}
+
+/* A turn's end: its time into the slot's record, closed when the turn ran the slot's last pass. The new slot of the
+ * thread's first turn is the decoder's start, no slot's end */
+static void diag_turn_end(audio_worker_t *w, diag_mark_t start, bool new_slot, int64_t now_ns) {
+    diag_mark_t end  = diag_mark();
+    int64_t     wall = end.mono - start.mono, cpu = end.cpu - start.cpu;
+
+    w->dg.cpu_ns += cpu;
+    if (wall > w->dg.turn_ns) {
+        w->dg.turn_ns  = wall;
+        w->dg.turnc_ns = cpu;
+    }
+    if (w->dg_turns++ && new_slot) diag_close(w, now_ns);
 }
 
 /* ---------- RX frame pump --------------------------------------------- */
@@ -180,12 +293,18 @@ static void rx_consume_frames(audio_worker_t *w, const slot_info_t *info,
             block = block_data;
             cbufferf_release(w->audio_buf, got);
             /* The first block since the drain: it begins with the sample stamped */
+            bool first = w->wf_first;
+
             if (w->wf_first) {
                 w->wf_first   = false;
                 w->wf_ns      = w->stamp_next ? 0 : w->stamp_ns;
                 w->wf_mono_ns = w->stamp_next ? 0 : w->stamp_mono_ns;
             }
             if (w->stamp_lost) w->wf_ns = w->wf_mono_ns = 0;
+            if (w->diag) {
+                if (first) w->dg_wf_ns = w->wf_ns;
+                if (w->stamp_lost) w->dg.lost = true;
+            }
         }
         pthread_mutex_unlock(&w->audio_mux);
 
@@ -198,9 +317,11 @@ static void rx_consume_frames(audio_worker_t *w, const slot_info_t *info,
 
         ftx_worker_put_rx_samples(block, w->block_size);
         w->wf_blocks++;
+        if (w->diag) w->dg.blk++;
 
         if (ftx_worker_is_full()) {
-            ftx_worker_decode(decode_cb, true, (void *)&dc);
+            decode_pass(w, &dc, true);
+            if (w->diag) w->dg.full++;
             ftx_worker_reset();
             /* The decoder's audio goes on from the next block, this many samples on */
             if (w->wf_ns) {
@@ -211,7 +332,7 @@ static void rx_consume_frames(audio_worker_t *w, const slot_info_t *info,
             }
             w->wf_blocks = 0;
         } else {
-            ftx_worker_decode(decode_cb, false, (void *)&dc);
+            decode_pass(w, &dc, false);
         }
     }
 }
@@ -223,6 +344,7 @@ static void *worker_main(void *arg) {
     slot_info_t     info = { .odd = false, .answer_generated = false };
     decode_ctx_t    dc   = { .w = w, .info = &info };
 
+    diag_self = w->diag ? w : NULL;
     while (!atomic_load(&w->stop_req)) {
         struct timespec now;
         clock_gettime(CLOCK_REALTIME, &now);
@@ -231,6 +353,9 @@ static void *worker_main(void *arg) {
         bool  new_odd  = get_time_slot(w->proto, now, &sec_since_slot_start);
         bool  new_slot = (new_odd != info.odd);
         bool  tick_done = false;
+        diag_mark_t turn = {0, 0};
+
+        if (w->diag) turn = diag_mark();
 
         /* FT2: a transmission must start within 0.8 s of its slot and lasts
          * 2.52 s, but the last decode of the slot just ended takes up to
@@ -249,7 +374,8 @@ static void *worker_main(void *arg) {
         if (new_slot) {
             /* Slot boundary: flush a final decode, drain stale audio that
              * accumulated during TX, and fire the slot_end handler. */
-            ftx_worker_decode(decode_cb, true, (void *)&dc);
+            decode_pass(w, &dc, true);
+            if (w->diag) w->dg.bblk = w->wf_blocks;
             ftx_worker_reset();
             drain_audio_buf(w);
 
@@ -263,10 +389,13 @@ static void *worker_main(void *arg) {
             w->cb.on_tick(&info, new_slot, sec_since_slot_start, w->cb.ctx);
         }
 
+        if (w->diag) diag_turn_end(w, turn, new_slot, (int64_t)now.tv_sec * 1000000000LL + now.tv_nsec);
+
         if (!new_slot && !atomic_load(&w->stop_req)) {
             msleep_interruptible(w, 100);
         }
     }
+    diag_self = NULL;
     return NULL;
 }
 
@@ -310,6 +439,8 @@ audio_worker_t *audio_worker_create(int audio_sample_rate,
     if (w->block_size <= 0) goto fail;
 
     atomic_store(&w->stop_req, false);
+    atomic_store(&w->ring_put, 0);
+    atomic_store(&w->ring_got, 0);
     w->stamp_next = true;   /* the first sample fed begins the decoder's audio */
     w->wf_first   = true;
 
@@ -384,17 +515,79 @@ void audio_worker_feed(audio_worker_t *w, unsigned int n, float *samples) {
 
     pthread_mutex_lock(&w->audio_mux);
     if (w->audio_buf) {
-        if (cbufferf_space_available(w->audio_buf) < n) w->stamp_lost = true;   /* cbufferf_write drops it all */
+        bool room = cbufferf_space_available(w->audio_buf) >= n;
+
+        if (!room) w->stamp_lost = true;   /* cbufferf_write drops it all */
         else if (w->stamp_next) {
             w->stamp_ns      = now - back;
             w->stamp_mono_ns = mono - back;
             w->stamp_next    = false;
         }
         cbufferf_write(w->audio_buf, samples, n);
+        if (w->diag && room) {
+            w->dg_fed += n;
+        } else if (w->diag) {
+            w->dg_fdrop++;
+            w->dg_sdrop += n;
+        }
     }
     pthread_mutex_unlock(&w->audio_mux);
 }
 
 uint16_t audio_worker_nfft(const audio_worker_t *w) {
     return w ? w->nfft : 0;
+}
+
+/* ---------- the record of each slot: the API ------------------------- */
+
+void audio_worker_diag_start(audio_worker_t *w, uint32_t run) {
+    if (!w || w->joinable) return;
+    pthread_mutex_lock(&w->audio_mux);      /* the feeds read it */
+    w->diag = true;
+    pthread_mutex_unlock(&w->audio_mux);
+    w->dg.run = run;
+}
+
+bool audio_worker_diag_take(audio_worker_t *w, ft8_slot_diag_t *out) {
+    if (!w || !w->diag || !out) return false;
+
+    unsigned got = atomic_load_explicit(&w->ring_got, memory_order_relaxed);
+
+    if (got == atomic_load_explicit(&w->ring_put, memory_order_acquire)) return false;
+    *out = w->ring[got % DIAG_RING];
+    atomic_store_explicit(&w->ring_got, got + 1, memory_order_release);
+    return true;
+}
+
+bool audio_worker_diag_totals(const audio_worker_t *w, uint32_t *run, uint32_t *made, uint32_t *dropped) {
+    if (!w || !w->diag || w->joinable) return false;
+    *run     = w->dg.run;
+    *made    = w->dg_made;
+    *dropped = w->dg_dropped;
+    return true;
+}
+
+void audio_worker_diag_row(bool taken) {
+    audio_worker_t *w = diag_self;
+
+    if (!w) return;
+    w->dg.rows++;
+    if (!taken) w->dg.rref++;
+}
+
+void audio_worker_diag_wf(bool taken) {
+    if (diag_self && !taken) diag_self->dg.wfref++;
+}
+
+void audio_worker_diag_wait(int64_t ns, bool dropped) {
+    audio_worker_t *w = diag_self;
+
+    if (!w) return;
+    w->dg.gpn++;
+    w->dg.gpw_ns += ns;
+    if (dropped) w->dg.gpd++;
+}
+
+bool audio_worker_diag_on(void) {
+    return diag_self != NULL;
 }
