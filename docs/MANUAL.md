@@ -10852,6 +10852,22 @@ the PC build with `X6100_PERF=1`. The same line goes into the GUI's log every 10
 the file and start again to turn it off. Its own label is redrawn once a second, a little of what it
 measures.
 
+#### FT8 decodes missing: the decoder's record of each slot
+
+For finding out where a slot's decodes went (issue #228), the FT8, FT4 and FT2 decoder can write one line
+a slot, numbers only: no call, no message. It is off unless asked for: create an empty file
+`/tmp/x6100-ft8-diag` on the radio (or start the GUI with `X6100_FT8_DIAG=1`), then open the app, or change
+its dial or mode. The file is read as the decoder starts, so delete it and change the dial or reopen the app
+to turn it off; `/tmp` is empty again after a restart. The lines go into the GUI's log,
+`/tmp/x6100_log.txt`, as `ft8d {...}`, and into the browser Panel's feed while a Panel page is open, beside
+its other FT8 lines (the page does not show them: they are for a program that reads the feed). Each line says
+when the slot's audio started and ended against the slot's time, how many blocks
+of audio the decoder got and how many samples it could not take, its searches, candidates and decodes, the
+time its passes and the app took, the longest pass of the decoder's loop, and the rows of the list the GUI
+could not take. The fields are described in `src/ft8/slot_diag.h`. A line numbers its record (`seq`): a
+number missing, and `drop`, tell of records lost before they were written. The decoder's stop adds a line
+with `"close":1`. With the record off, nothing is measured and nothing is written.
+
 #### Where are my logs?
 
 FT8/FT4 in `/mnt/ft_log.adi`, JS8 in `/mnt/js8call_log.adi`, Field Ops in

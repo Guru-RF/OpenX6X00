@@ -57,7 +57,8 @@
  *  A panel thread reads the radio (the settings' getters are safe from any thread, as the TCI
  *  server uses them) and tells the panel clients what changed every 50 ms. The apps: the FT8
  *  list's rows go out as they come ("ft8r {...}", the last 48 to a page that opens later), the
- *  app's state when it changes ("ft8 {...}"), the CW decoder's text ("cw \"...\""); "ft8
+ *  app's state when it changes ("ft8 {...}"), the CW decoder's text ("cw \"...\""), and only while asked for on the
+ *  radio the FT8 decoder's record of each slot ("ft8d {...}", numbers only: src/ft8/slot_diag.h); "ft8
  *  open|close|cq|stop|auto|hold|mode", "ft8 txfreq HZ", "ft8 reply ID" work the app, "wefax
  *  open|close|auto|cont|save|clear|plan|unplan" the WeFax app (the state's "app" names the one open), whose state goes
  *  out as "wefax {...}" and, to a page that sent "wefax rows 1", its picture row by row (binary 0xFFFE,
@@ -1348,6 +1349,15 @@ static void ft8_row_line(char *buf, size_t n, uint32_t id, const cell_data_t *cd
     /* its flag's number in flags.h, the cell of the pages' flags.png; -1 none (a row that is no decode has none) */
     k += snprintf(buf + k, n - k, ",\"flag\":%d", cd->country[0] ? cd->flag : -1);
     snprintf(buf + k, n - k, ",\"mi\":%d}", decode_list_miles());   /* d in km, shown in miles (#227) */
+}
+
+/* LVGL thread (ft8_window.c): a line of the FT8 decoder's record of a slot, to the panel clients; not kept */
+void remote_server_ft8_diag(const char *line) {
+    if (atomic_load(&npanel)) panel_broadcast(line);
+}
+
+int remote_server_panel_clients(void) {
+    return atomic_load(&npanel);
 }
 
 /* LVGL thread (decode_list.c): kept, and to the panel clients at once */

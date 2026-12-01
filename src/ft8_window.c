@@ -70,6 +70,7 @@
 #include "ft8/decode_list.h"
 #include "ft8/heard.h"
 #include "ft8/row_look.h"
+#include "ft8/slot_diag.h"
 #include "ft8/time_sync.h"
 #include "ft8/tx_worker.h"
 #include "ft8/utils.h"
@@ -204,6 +205,10 @@ static bool kb_freq;                /* that keyboard is for the dial frequency, 
 
 static audio_worker_t  *audio_worker;
 static int              dec_proto;  /* the mode the decoder runs in: set before its thread starts */
+/* The decoder's record of each slot (ft8/slot_diag.h, #228): off unless asked for as the decoder starts; this timer
+ * takes the records then, once a second */
+static lv_timer_t      *diag_timer;
+static uint32_t         diag_runs;  /* the decoder's starts with the record on, this GUI run */
 static FTxQsoProcessor *qso;
 static adif_log         ft8_log;
 
@@ -247,10 +252,11 @@ static void row_apply(void *arg) {
     table_view_add_msg_cb(&j->cd);
 }
 
-static void row_post(const cell_data_t *cd) {
+/* False: the GUI queue was full, the row is lost */
+static bool row_post(const cell_data_t *cd) {
     row_job_t j = {.cd = *cd, .win_gen = win_gen};
 
-    scheduler_put(row_apply, &j, sizeof(j));
+    return scheduler_put(row_apply, &j, sizeof(j));
 }
 
 static void give_list_the_mfk(void) {
@@ -690,13 +696,24 @@ static void udp_check_cb(lv_timer_t *t) {
  * A full queue is tried again for a while, never waited on for good: the GUI joins this thread
  * when the window closes */
 static void set_tx_freq(int32_t hz);
+static int64_t clock_ns(clockid_t id);
 
+/* The wait goes into the decoder's record of the slot when that is on (t0: a clock read only then) */
 static void gui_post(scheduler_fn_t fn, const void *arg, size_t n) {
+    int64_t t0 = 0;
+
     for (int i = 0; i < 100; i++) {
-        if (scheduler_put(fn, (void *)arg, n)) return;
+        if (scheduler_put(fn, (void *)arg, n)) {
+            if (t0) audio_worker_diag_wait(clock_ns(CLOCK_MONOTONIC) - t0, false);
+            return;
+        }
+        if (!i && audio_worker_diag_on()) t0 = clock_ns(CLOCK_MONOTONIC);
         usleep(20000);
     }
-    if (!scheduler_put_urgent(fn, (void *)arg, n)) LV_LOG_ERROR("FT8: the GUI queue stayed full, a job was dropped");
+    bool put = scheduler_put_urgent(fn, (void *)arg, n);
+
+    if (t0) audio_worker_diag_wait(clock_ns(CLOCK_MONOTONIC) - t0, !put);
+    if (!put) LV_LOG_ERROR("FT8: the GUI queue stayed full, a job was dropped");
 }
 
 typedef struct {
@@ -862,6 +879,18 @@ static void on_psd(const float *psd, uint16_t nfft, float sec, const slot_info_t
 static void on_slot_end(const slot_info_t *slot, void *ctx);
 static void on_tick(const slot_info_t *slot, bool new_slot, float sec, void *ctx);
 
+/* A line of the record: to the GUI's log (stderr, unbuffered: one write) and the Panel's clients */
+static void diag_line(const char *text, void *ctx) {
+    (void)ctx;
+    fprintf(stderr, "%s\n", text);
+    remote_server_ft8_diag(text);
+}
+
+static void diag_timer_cb(lv_timer_t *t) {
+    (void)t;
+    if (audio_worker) ft8_slot_diag_flush(audio_worker, remote_server_panel_clients(), diag_line, NULL);
+}
+
 static void decoder_start(void) {
     FTxQsoProcessor *p = ftx_qso_processor_init(params.callsign.x, station_qth(), qso_completed,
                                                 param_i_get(cfg_ft8_max_repeats));
@@ -887,6 +916,10 @@ static void decoder_start(void) {
 
     dec_proto    = cur_proto();
     audio_worker = audio_worker_create(SAMPLE_RATE, dec_proto, filter_low, filter_high, &cb);
+    if (audio_worker && ft8_slot_diag_wanted()) {
+        audio_worker_diag_start(audio_worker, ++diag_runs);
+        diag_timer = lv_timer_create(diag_timer_cb, 1000, NULL);
+    }
     if (audio_worker) audio_worker_start(audio_worker);
 }
 
@@ -899,6 +932,12 @@ static void decoder_stop(void) {
     tx_gen++;
     qso_unlock();
     if (audio_worker) {
+        if (diag_timer) {       /* the record on: its last lines after the thread's join */
+            audio_worker_stop(audio_worker);
+            ft8_slot_diag_close(audio_worker, remote_server_panel_clients(), diag_line, NULL);
+            lv_timer_del(diag_timer);
+            diag_timer = NULL;
+        }
         audio_worker_destroy(audio_worker);
         audio_worker = NULL;
     }
@@ -2082,7 +2121,7 @@ static void add_rx_text(int16_t snr, const char *text, const slot_info_t *slot, 
         qth_str_to_pos(meta.grid, &lat, &lon);
         row.dist = qth_pos_dist(lat, lon, my_lat, my_lon);
     }
-    row_post(&row);
+    audio_worker_diag_row(row_post(&row));      /* the slot's record, when on */
 }
 
 /* ---- audio_worker callbacks (the decoder thread) ---- */
@@ -2147,7 +2186,10 @@ static void on_psd(const float *psd, uint16_t nfft, float sec, const slot_info_t
         free(sorted);
     }
     for (size_t i = 0; i < row.n; i++) row.db[i] -= floor_db;
-    if (!scheduler_put(wf_row_add, &row, sizeof(row))) free(row.db);    /* a full queue: this row is lost */
+    bool taken = scheduler_put(wf_row_add, &row, sizeof(row));
+
+    if (!taken) free(row.db);       /* a full queue: this row is lost */
+    audio_worker_diag_wf(taken);    /* the slot's record, when on */
 }
 
 static void on_slot_end(const slot_info_t *slot, void *ctx) {
