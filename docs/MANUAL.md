@@ -8516,7 +8516,12 @@ web mailbox.
 - Connect: Pat's gateway list for the modem chosen (Modem on page 2, or the
   Winlink page: ARDOP, or the VARA HF gateways for Mercury and XARA), the
   nearest first, the ones called from the radio lately on top (`+`, on the
-  band chosen). Band goes through the bands; the MFK, the arrows or a touch
+  band chosen). The rows read the distance, the predicted link quality of
+  the radio's own path as a % (from v0.3.14; issue #2: worked out on the
+  radio by the prediction server that answers Pat's VOACAP engine, at the
+  radio's transmit power for the band chosen, and left out until it has an
+  answer for that gateway) and the modes: `1150 km  42%  ARDOP200`. Band
+  goes through the bands; the MFK, the arrows or a touch
   choose a gateway. The list comes from the card: without internet Pat takes
   the one it last downloaded, or the one it comes with.
 - Two presses call a gateway, and only the second transmits (from v0.3.14;
