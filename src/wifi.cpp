@@ -304,11 +304,20 @@ wifi_ap_arr_t wifi_get_available_access_points() {
             NMAccessPoint *ap = NM_ACCESS_POINT(g_ptr_array_index(aps, i));
             fill_access_point_info(active_ssid, ap, &ap_info);
 
+            /* No row for a hidden network (one that does not send its name), unless it is the one connected (a
+             * profile made elsewhere): the window cannot join one. Their rows were all named "--" and sorted
+             * before the named networks, and the selection, kept on the chosen network's name at each refresh,
+             * went back every second to the first "--" row: with a few hidden networks around, the knob could
+             * not get past them to the networks below */
+            if (ap_info.ssid_len == 0 && !ap_info.is_connected) {
+                continue;
+            }
+
             std::string ssid = ap_info.ssid;
 
             /* One row per network, the strongest of its access points: [1] is its place in ap_info_vec (it
              * was set to the access point's index in NM's list, which wrote over another network's row or
-             * past the end with three or more access points of one network). Hidden ones each get a row */
+             * past the end with three or more access points of one network) */
             auto search = ssid_strength_map.find(ssid);
             if ((search != ssid_strength_map.end()) && (ssid.compare(EMPTY_SSID_STR) !=0 )) {
                 if (search->second[0] < ap_info.strength) {
