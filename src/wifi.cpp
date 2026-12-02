@@ -79,7 +79,8 @@ static void update_scan_status_cb(lv_timer_t *t);
 
 static void setup_nm_client();
 static void setup_wifi_device();
-static void fill_access_point_info(GBytes *active_ssid, NMAccessPoint *ap, wifi_ap_info_t *ap_info);
+static void fill_access_point_info(NMAccessPoint *active_ap, GBytes *active_ssid, NMAccessPoint *ap,
+                                   wifi_ap_info_t *ap_info);
 
 static void set_status(wifi_status_t val);
 
@@ -302,7 +303,7 @@ wifi_ap_arr_t wifi_get_available_access_points() {
         for (i = 0; aps && i < aps->len; i++) {
             wifi_ap_info_t ap_info = {};
             NMAccessPoint *ap = NM_ACCESS_POINT(g_ptr_array_index(aps, i));
-            fill_access_point_info(active_ssid, ap, &ap_info);
+            fill_access_point_info(active_ap, active_ssid, ap, &ap_info);
 
             /* No row for a hidden network (one that does not send its name), unless it is the one connected (a
              * profile made elsewhere): the window cannot join one. Their rows were all named "--" and sorted
@@ -777,7 +778,8 @@ static void device_removed_sig_cb(NMClient *client, GObject *dev, gpointer user_
     lv_msg_send(MSG_WIFI_STATE_CHANGED, NULL);
 }
 
-static void fill_access_point_info(GBytes *active_ssid, NMAccessPoint *ap, wifi_ap_info_t *ap_info) {
+static void fill_access_point_info(NMAccessPoint *active_ap, GBytes *active_ssid, NMAccessPoint *ap,
+                                   wifi_ap_info_t *ap_info) {
     guint32     flags, wpa_flags, rsn_flags;
     GBytes     *ssid;
     const char *hwaddr;
@@ -804,7 +806,15 @@ static void fill_access_point_info(GBytes *active_ssid, NMAccessPoint *ap, wifi_
     snprintf(ap_info->ssid, sizeof(ap_info->ssid), "%s", ssid_str);
     ap_info->strength = nm_access_point_get_strength(ap);
     ap_info->mode = nm_access_point_get_mode(ap);
-    ap_info->is_connected = active_ssid && ssid && (g_bytes_compare(ssid, active_ssid) == 0);
+    /* Connected: a named network by its SSID (any of its access points, the row shows the strongest); a hidden one
+     * only as the active access point itself. Its SSID is NULL (libnm makes an empty one NULL too), so the SSIDs
+     * can't tell it from the other hidden networks; libnm keeps one object per access point, the active one among
+     * them */
+    if (ap_info->ssid_len > 0) {
+        ap_info->is_connected = active_ssid && ssid && (g_bytes_compare(ssid, active_ssid) == 0);
+    } else {
+        ap_info->is_connected = active_ap && ap == active_ap;
+    }
     g_free(ssid_str);
 
     /* Known: a saved profile NetworkManager would use on this access point (its SSID and a security that fits),
