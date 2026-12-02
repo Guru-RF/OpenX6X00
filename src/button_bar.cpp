@@ -523,7 +523,7 @@ static void set_hidden(lv_obj_t *obj, bool hidden) {
     }
 }
 
-/* The knob mark: green VOL or blue MFK for the knob the control is bound to, else the
+/* The knob mark shows the knob the control is bound to, else the
  * knob a press gives it; "assigned" when it is a bind, "active" when the knob is on it now */
 static void marks_refresh(disp_btn_t *s) {
     button_data_t *d    = s->data;
@@ -599,14 +599,29 @@ static void slot_clear(disp_btn_t *s) {
     }
 }
 
-static lv_obj_t *make_mark(lv_obj_t *btn, lv_coord_t x, lv_coord_t y) {
+static lv_obj_t *make_mark(lv_obj_t *btn, lv_coord_t x, lv_coord_t y, bool mfk) {
     lv_obj_t *m = lv_obj_create(btn);
 
     lv_obj_set_pos(m, x, y);
     lv_obj_clear_flag(m, LV_OBJ_FLAG_SCROLLABLE | LV_OBJ_FLAG_CLICKABLE);
     lv_obj_add_style(m, &btn_mark_style, 0);
+    if (theme_shape.knob_mark_by_encoder) {
+        lv_obj_set_style_bg_color(m, mfk ? TC(btn_mark_active) : TC(warn), 0);
+        lv_obj_set_style_opa(m, LV_OPA_30, 0);
+        lv_obj_set_style_opa(m, LV_OPA_60, STATE_ASSIGNED);
+        lv_obj_set_style_opa(m, LV_OPA_COVER, STATE_ACTIVE);
+        return m;
+    }
+
     lv_obj_add_style(m, &btn_mark_assigned_style, STATE_ASSIGNED);
     lv_obj_add_style(m, &btn_mark_active_style, STATE_ACTIVE);
+    if (mfk && theme_shape.mono) {   /* 1bit: hollow MFK, solid VOL */
+        lv_obj_set_style_bg_color(m, TC(btn), 0);
+        lv_obj_set_style_border_width(m, 1, 0);
+        lv_obj_set_style_border_color(m, TC(text), 0);
+    } else if (mfk && theme_hex(TC_info) != theme_hex(TC_btn_mark_active)) {
+        lv_obj_set_style_bg_color(m, TC(info), 0);
+    }
     return m;
 }
 
@@ -645,21 +660,12 @@ static void make_slot(disp_btn_t *s, lv_obj_t *parent, lv_coord_t x, uint8_t idx
     lv_obj_add_event_cb(f, slot_event_cb, LV_EVENT_RELEASED, (void *)(intptr_t)idx);
     lv_obj_add_event_cb(f, slot_event_cb, LV_EVENT_PRESS_LOST, (void *)(intptr_t)idx);
 
-    /* Knob marks: a bar on the left edge, green VOL, blue MFK, or the theme's LED */
+    /* Knob marks: a bar on the left edge, a line along the top, or the theme's LED */
     lv_coord_t mx = theme_shape.mark[1] ? theme_shape.mark[0] : 0;
     lv_coord_t my = theme_shape.mark[1] ? (BTN_HEIGHT - 2 - theme_shape.mark[2]) / 2 : theme_shape.deck ? 0 : 10;
 
-    s->vol_mark = make_mark(f, mx, my);
-    s->mfk_mark = make_mark(f, mx, my);
-    /* Not where the theme's info colour is the one of "the knob is on this now" (Black Metal, Total Black: cyan): a
-     * page of MFK controls then had the same line on every button, the one being turned too (#340). There the MFK's
-     * mark is the plain one, as VOL's */
-    if (theme_hex(TC_info) != theme_hex(TC_btn_mark_active)) lv_obj_set_style_bg_color(s->mfk_mark, TC(info), 0);
-    if (theme_shape.mono) {     /* 1bit: the MFK's mark hollow, the VOL's solid */
-        lv_obj_set_style_bg_color(s->mfk_mark, TC(btn), 0);
-        lv_obj_set_style_border_width(s->mfk_mark, 1, 0);
-        lv_obj_set_style_border_color(s->mfk_mark, TC(text), 0);
-    }
+    s->vol_mark = make_mark(f, mx, my, false);
+    s->mfk_mark = make_mark(f, mx, my, true);
 
     s->label = lv_label_create(f);
     lv_obj_center(s->label);

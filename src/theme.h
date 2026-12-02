@@ -207,6 +207,7 @@ typedef struct {
                              * digits, the S-meter as a row of hexagons, the TRANSMIT band at TX (ops_room.c) */
     bool    deck;           /* Black Metal, Total Black: two rows of state on top, S/SWR/ALC scales beside a big
                              * frequency, the frequency edges in the spectrum, one-line flat buttons */
+    bool    knob_mark_by_encoder; /* VOL and MFK keep their hue; brightness shows list membership and selection */
     bool     mono;          /* 1bit: every pixel ink or paper (src/mono.c): no anti-aliasing, see-through
                              * as stipple, dithered pictures and waterfall, the pixel font */
     uint32_t ink, paper;    /* 1bit: its two colours (0xRRGGBB) */
