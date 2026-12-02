@@ -184,6 +184,22 @@ static void meter_draw_cb(lv_event_t *e) {
     tx_bar(obj, draw_ctx, 54, "ALC", tx_alc, TC(alc));
 }
 
+/* Paint over the children: a screen border changes the content area and shifts the layout at PTT. */
+static void tx_frame_draw_cb(lv_event_t *e) {
+    if (!tx)
+        return;
+
+    lv_draw_rect_dsc_t dsc;
+    lv_area_t         area;
+
+    lv_draw_rect_dsc_init(&dsc);
+    dsc.bg_opa = LV_OPA_TRANSP;
+    dsc.border_color = TC(tx);
+    dsc.border_width = 4;
+    lv_obj_get_coords(lv_event_get_target(e), &area);
+    lv_draw_rect(lv_event_get_draw_ctx(e), &dsc, &area);
+}
+
 /* The walkie channels: its own list of WCH_N slots, apart from the Channel Memory, in a file
  * of the same format with the slot number ("ch", 1-32) in each entry. freq 0: empty slot */
 #define WCH_N       32
@@ -549,7 +565,7 @@ static void update_cb(lv_timer_t *t) {
 
     if (on_air != tx) {
         tx = on_air;
-        lv_obj_set_style_border_width(scr, tx ? 4 : 0, 0);
+        lv_obj_invalidate(scr);
         lv_obj_set_style_bg_color(rxtx, tx ? TC(tx_bg) : TC(ok_bg), 0);
         lv_obj_set_style_border_color(rxtx, tx ? TC(tx) : TC(ok), 0);
         lv_obj_set_style_text_color(rxtx_label, tx ? TC(text) : TC(ok), 0);
@@ -590,8 +606,8 @@ static void build(void) {
     styles_theme_box(&scr_style, TC_bg, TC_bg, TC_bg, 0, TI_bg, W, BOARD_DISP_W);
     lv_obj_add_style(scr, &scr_style, 0);
     lv_obj_set_style_bg_opa(scr, LV_OPA_COVER, 0);         /* opaque: nothing of the waterfall plane */
-    lv_obj_set_style_border_color(scr, TC(tx), 0);
     lv_obj_set_style_border_width(scr, 0, 0);
+    lv_obj_add_event_cb(scr, tx_frame_draw_cb, LV_EVENT_DRAW_POST_END, NULL);
     lv_obj_add_event_cb(scr, rotary_cb, EVENT_ROTARY, NULL);
     lv_obj_add_event_cb(scr, keypad_cb, EVENT_KEYPAD, NULL);
 
