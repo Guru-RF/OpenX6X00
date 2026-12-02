@@ -3972,6 +3972,8 @@ station sends R+report (you called CQ), RR73, RRR or 73. It is logged once:
 the same messages again, or a new call from that station soon after, make no
 second entry.
 
+- With Auto on, a plain 73 that ends the current QSO stops any queued
+  report to that station once the QSO is logged.
 - Moving on before the last message comes does not lose the QSO. Answer
   another station (a row, the For you strip, the browser's reply), press TX
   CQ, turn Hound on or off, or let the retries run out, and a QSO whose
