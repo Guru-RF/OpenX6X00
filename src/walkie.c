@@ -475,6 +475,19 @@ static void keypad_cb(lv_event_t *e) {
     }
 }
 
+/* Keep the frame, badge and meter state in sync, including the first paint after re-entering. */
+static void tx_state_set(bool on_air) {
+    tx = on_air;
+    lv_obj_invalidate(scr);
+    lv_obj_set_style_bg_color(rxtx, tx ? TC(tx_bg) : TC(ok_bg), 0);
+    lv_obj_set_style_border_color(rxtx, tx ? TC(tx) : TC(ok), 0);
+    lv_obj_set_style_text_color(rxtx_label, tx ? TC(text) : TC(ok), 0);
+    lv_label_set_text(rxtx_label, tx ? "TX" : "RX");
+    lv_label_set_text(tx_label, "");
+    if (tx)
+        tx_pwr = tx_swr = tx_alc = 0.0f;    /* the bars from 0, not the last TX's readings (#53) */
+}
+
 static void update_cb(lv_timer_t *t) {
     char      buf[64];
     time_t    now = time(NULL);
@@ -563,18 +576,8 @@ static void update_cb(lv_timer_t *t) {
     snprintf(buf, sizeof(buf), "%.1f W", param_f_get(cfg_pwr));
     set_text(pwr_val, buf);
 
-    if (on_air != tx) {
-        tx = on_air;
-        lv_obj_invalidate(scr);
-        lv_obj_set_style_bg_color(rxtx, tx ? TC(tx_bg) : TC(ok_bg), 0);
-        lv_obj_set_style_border_color(rxtx, tx ? TC(tx) : TC(ok), 0);
-        lv_obj_set_style_text_color(rxtx_label, tx ? TC(text) : TC(ok), 0);
-        lv_label_set_text(rxtx_label, tx ? "TX" : "RX");
-        if (!tx)
-            lv_label_set_text(tx_label, "");
-        else
-            tx_pwr = tx_swr = tx_alc = 0.0f;    /* the bars from 0, not the last TX's readings (#53) */
-    }
+    if (on_air != tx)
+        tx_state_set(on_air);
     if (tx && tx_info_refresh(&tx_msg_id, &tx_alc, &tx_pwr, &tx_swr)) {
         /* SWR from 2 a warning in yellow, from 3 in red (the bar colours of the TX panel) */
         if (tx_swr >= 2.0f)
@@ -739,6 +742,7 @@ static void enter(void) {
     buttons_vertical(scr, SIDE_W, SIDE_KEY_H);
     voice_say_prefix("Walkie screen, the F-keys down the left, F1 at the top");     /* with the page said next */
     buttons_load_page(&wlk_1);
+    tx_state_set(radio_get_state() == RADIO_TX);  /* one live sample before the screen can paint */
     lv_timer_resume(timer);
     lv_scr_load(scr);
     /* Said each time, at a start in walkie mode too: the way out was three button pages away, and a restart
