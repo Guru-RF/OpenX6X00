@@ -706,6 +706,11 @@ reads CW 1:2, then F5), opens a one-line box near the top,
 - Type the call, then the report you sent and the one you received, and
   press Enter: `F4ABC 59 57`. A report left out is 59, 599 in CW. Esc
   closes the box without logging. Field Ops' Log QSO takes the same order.
+- A key of the buttons under the box (F1 to F5, GEN, APP, KEY, MSG, DFN, DFL
+  and VM) closes it as Esc does and does nothing else; PTT and the band and
+  mode keys work with the box up. Up to v0.3.13 such a key acted under the
+  box, and on a radio without a keyboard the box could stay until the radio
+  was turned off (issue #381).
 - More can follow, each after a comma: the name, the QTH with its locator,
   and a comment: `F4ABC 59 57, Jean, Paris JN18du, Nice signal`. Each may be
   empty or left out (`F4ABC 59 57, , JN18`). The QTH's last word is the
