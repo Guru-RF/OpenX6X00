@@ -20,12 +20,16 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
+        # tree_ref: the fork's commit the image is built from, pinned, so a push to a fork changes no build
+        # until the pin here moves (both are the forks' heads as verified for v0.3.14 on 2026-12-04)
         include:
           - model: x6100
             tree: AetherX6100Buildroot
+            tree_ref: 273083c94bbfd23325b6cbd2c296746202caf533
             out: OpenX6X00-x6100
           - model: x6200
             tree: AetherX6200Buildroot
+            tree_ref: aa1c7a57e8dc812dacfae2484568f1a5a426342e
             out: OpenX6X00-x6200
     defaults:
       run:
@@ -35,6 +39,8 @@ jobs:
       X6CI_IMAGES: ${{ matrix.tree }}/build/images
       X6CI_OUT: ${{ matrix.out }}
 
+    # Every action is pinned to a full commit, the tag or branch it was on 2026-12-04 in the comment: a moved
+    # tag changes nothing here, above all not in this job, which holds the signing key for a while
     steps:
     - name: Prepare artifact names
       run: |
@@ -57,7 +63,7 @@ jobs:
     # A full buildroot build needs more room than the runner leaves free:
     # drop the SDKs we do not use (the tool cache and the big packages stay)
     - name: Free Disk Space (Ubuntu)
-      uses: jlumbroso/free-disk-space@main
+      uses: jlumbroso/free-disk-space@cf1e78c50ca91e757bab3edc229027eebfc07871 # main
       with:
         tool-cache: false
         android: true
@@ -72,19 +78,20 @@ jobs:
         pwd
 
     - name: Checkout GUI
-      uses: actions/checkout@v4
+      uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
       with:
         submodules: true
         path: x6100_gui
 
-    # Our forks of Aether Radio's trees: an upstream change reaches an image only once merged into
-    # the fork. local-build.sh warns on the run (and in its summary) when upstream has commits the
-    # fork has not
+    # Our forks of Aether Radio's trees, at the matrix's tree_ref: an upstream change reaches an image
+    # only once merged into the fork and pinned there. local-build.sh warns on the run (and in its
+    # summary) when upstream has commits the fork has not
     - name: Checkout buildroot
-      uses: actions/checkout@v4
+      uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
       with:
         submodules: true
         repository: Guru-RF/${{ matrix.tree }}
+        ref: ${{ matrix.tree_ref }}
         path: ${{ matrix.tree }}
 
     # ccache kept between runs, one cache per radio. The cache key carries the time of the
@@ -99,7 +106,7 @@ jobs:
     # Restore here and save right after Build, even when Build fails, so a
     # failed attempt still leaves its compiled work for the next one.
     - name: Restore ccache
-      uses: actions/cache/restore@v4
+      uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
       with:
         path: ~/.buildroot-ccache
         key: ${{ runner.os }}-${{ matrix.model }}-ccache-${{ steps.ccache_cache_timestamp.outputs.timestamp }}
@@ -109,24 +116,37 @@ jobs:
     # The update bundle a running radio installs by itself (x6100-update) is signed with the
     # repository secret UPDATE_SIGNING_KEY (an EC P-256 private key in PEM; its public half is
     # rootfs/usr/share/x6100/update.pub). Without the secret the bundle is unsigned and radios
-    # refuse it. The script also patches the buildroot tree (the X6100's U-Boot: mainline 2026.07),
-    # checks U-Boot's tarball (made from its GitHub tag when ftp.denx.de doesn't answer), configures
-    # and builds, and names the image <out>-local-sdcard.img.
+    # refuse it, and "Check the bundle's signature" fails a release build. The key's file is the
+    # job's own ($RUNNER_TEMP), readable by its owner only, and goes when the script ends, on an
+    # error too; "Remove the signing key" checks it is gone in every case. The script also patches
+    # the buildroot tree (the X6100's U-Boot: mainline 2026.07), checks U-Boot's tarball (made from
+    # its GitHub tag when ftp.denx.de doesn't answer), configures and builds, and names the image
+    # <out>-local-sdcard.img.
     - name: Build
       env:
         UPDATE_SIGNING_KEY: ${{ secrets.UPDATE_SIGNING_KEY }}
       run: |
+        key="$RUNNER_TEMP/update-key.pem"
+        trap 'rm -f "$key"' EXIT
         if [ -n "$UPDATE_SIGNING_KEY" ]; then
-          printf '%s\n' "$UPDATE_SIGNING_KEY" > /tmp/update-key.pem
-          export UPDATE_KEY=/tmp/update-key.pem
+          (umask 077 && printf '%s\n' "$UPDATE_SIGNING_KEY" > "$key")
+          export UPDATE_KEY="$key"
         fi
+        unset UPDATE_SIGNING_KEY
         MODEL=${{ matrix.model }} GUI_DIR=$GITHUB_WORKSPACE/x6100_gui BR_DIR=$GITHUB_WORKSPACE/${{ matrix.tree }} \
           bash x6100_gui/buildroot/local-build.sh
-        rm -f /tmp/update-key.pem
+
+    # Whatever became of Build (failed, cancelled, killed before its trap): no key file left, checked
+    - name: Remove the signing key
+      if: always()
+      run: |
+        key="$RUNNER_TEMP/update-key.pem"
+        rm -f "$key"
+        test ! -e "$key"
 
     - name: Save ccache
       if: always()
-      uses: actions/cache/save@v4
+      uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
       with:
         path: ~/.buildroot-ccache
         key: ${{ runner.os }}-${{ matrix.model }}-ccache-${{ steps.ccache_cache_timestamp.outputs.timestamp }}
@@ -146,17 +166,51 @@ jobs:
         rename_if_needed "$X6CI_OUT"-v*-update.tar.gz "$X6CI_BUNDLE"
         ls -la "$X6CI_ZIP" "$X6CI_BUNDLE"
 
+    # A release build must give radios a bundle they take: signed, the signature good for the public
+    # key the radios carry (rootfs/usr/share/x6100/update.pub, as checked out). Release builds are
+    # exactly this repository's main, ai/release-v0314 (v0.3.14's pull request) and v* tags. Any
+    # other run (another branch, a fork) keeps the manual test builds as they were: a bundle without
+    # a good signature passes, with a warning. Read-only: it fails before the uploads and the Release
+    # step, and makes nothing itself.
+    - name: Check the bundle's signature
+      env:
+        X6CI_PUB: x6100_gui/rootfs/usr/share/x6100/update.pub
+      run: |
+        case "$GITHUB_REPOSITORY:$GITHUB_REF" in
+          Guru-RF/OpenX6X00:refs/heads/main | Guru-RF/OpenX6X00:refs/heads/ai/release-v0314 | Guru-RF/OpenX6X00:refs/tags/v*)
+            release=1 ;;
+          *)
+            release=0 ;;
+        esac
+        check=$(mktemp -d)
+        trap 'rm -rf "$check"' EXIT
+        if ! tar -xzf "$X6CI_BUNDLE_PATH" -C "$check" manifest.json; then
+          problem="no manifest.json in it"
+        elif ! tar -xzf "$X6CI_BUNDLE_PATH" -C "$check" manifest.sig 2> /dev/null; then
+          problem="UNSIGNED (no manifest.sig)"
+        elif ! openssl dgst -sha256 -verify "$X6CI_PUB" -signature "$check/manifest.sig" "$check/manifest.json"; then
+          problem="its signature does not verify against $X6CI_PUB"
+        else
+          echo "$X6CI_BUNDLE: signed, the signature good for $X6CI_PUB"
+          exit 0
+        fi
+        if [ "$release" = 1 ]; then
+          echo "::error::$X6CI_BUNDLE: $problem: radios refuse it, and $GITHUB_REF is a release build"
+          exit 1
+        fi
+        echo "::warning::$X6CI_BUNDLE: $problem: radios refuse it (let through: $GITHUB_REPOSITORY $GITHUB_REF is not a release build)"
+
     # Always keep the image and the bundle as workflow artifacts: branch runs have no
     # release to attach to, and on a tag they survive a failed Release step.
     - name: Upload image
-      uses: actions/upload-artifact@v4
+      uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
       with:
         name: ${{ env.X6CI_ZIP }}
         path: ${{ env.X6CI_ZIP_PATH }}
         retention-days: 30
 
     - name: Upload update bundle
-      uses: actions/upload-artifact@v4
+      uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
       with:
         name: ${{ env.X6CI_BUNDLE }}
         path: ${{ env.X6CI_BUNDLE_PATH }}
@@ -164,7 +218,7 @@ jobs:
 
     # On a tag: GitHub release with the image and the update bundle (what radios look for)
     - name: Release
-      uses: softprops/action-gh-release@v2
+      uses: softprops/action-gh-release@3bb12739c298aeb8a4eeaf626c5b8d85266b0e65 # v2
       if: startsWith(github.ref, 'refs/tags/')
       with:
         files: |
