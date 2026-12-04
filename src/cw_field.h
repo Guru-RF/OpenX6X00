@@ -7,6 +7,7 @@
 
 #pragma once
 
+#include "gui_events.h"
 #include "lvgl/lvgl.h"
 
 #ifdef __cplusplus
@@ -35,6 +36,10 @@ void cw_field_log_qso(const char *text);
 
 /* The "Log QSO" button: a line to type the QSO in (keyboard or on-screen keys) */
 void cw_field_log_open(void);
+
+/* A front key pressed: with the Log QSO box up, a key of the buttons under it (F1-F5, GEN, APP, KEY, MSG, DFN, DFL,
+ * VM) closes it as Esc does, nothing logged. True: the box took the press, the key does nothing more (#381) */
+bool cw_field_log_front_key(keypad_key_t key);
 
 /* The field is on screen */
 bool cw_field_visible(void);
