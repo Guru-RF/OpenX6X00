@@ -1,22 +1,26 @@
 # To do
 
-## Tailscale 1.104.7 (#416): the change-over after a firmware update, on a radio
+## Tailscale 1.106.4 (#416): the change-over after a firmware update, on a radio
 
-rootfs/usr/sbin/x6100-tailscale pins 1.104.7: pkgs.tailscale.com's ARM tarball and the tailscaled in it checked
-against Tailscale's own SHA-256, the program run offline under qemu-arm (`--version` 1.104.7). A radio of v0.3.13 runs
-1.104.2, which it keeps as an earlier program (EARLIER) it may start. After the update, x6100-update confirm (a minute
-after the GUI starts) runs `x6100-tailscale restart`: the 1.104.2 supervisor stops, the new one starts 1.104.2 from the
-card, downloads 1.104.7 into `tailscaled.next` in a thread of its own once connected, and restarts on it with 1.104.2
-kept as `tailscaled.prev` until 1.104.7 is connected (2 minutes, or 1.104.2 comes back). Host tests only
-(tools/tailscale, upgrade_test.py, with stand-ins for tailscaled); nothing of it has run on a radio or a tailnet.
+rootfs/usr/sbin/x6100-tailscale pins 1.106.4, Tailscale's stable of 2026-12-04: pkgs.tailscale.com's ARM tarball and
+the tailscaled in it checked against Tailscale's own SHA-256 and the tarball's signature (distsign, under the root keys
+of the v1.106.4 tag), the program run offline under qemu-arm (`--version` 1.106.4, commit 88274021a, the v1.106.4 tag).
+A radio of v0.3.7 to v0.3.13 runs 1.104.2, one with a bench build of 2026-12 may run 1.104.7: both are earlier programs
+(EARLIER) it may start. After the update, x6100-update confirm (a minute after the GUI starts) runs
+`x6100-tailscale restart`: the old supervisor stops, the new one starts the earlier program from the card, downloads
+1.106.4 into `tailscaled.next` in a thread of its own once connected, and restarts on it with the earlier one kept as
+`tailscaled.prev` until 1.106.4 is connected (2 minutes, or the earlier one comes back). The tailscaled flags, the
+local API calls and the serve config the helper uses are the same in 1.104.7 and 1.106.4 (their sources compared).
+Host tests only (tools/tailscale, upgrade_test.py, with stand-ins for tailscaled); nothing of the change-over has run on
+a radio or a tailnet, and no radio has run 1.106.4.
 
 - **Before the release, on an X6100 and an X6200 with Tailscale on and logged in, Funnel on**: the bundle installed
-  over v0.3.13; within a few minutes of the GUI's start `x6100-tailscale status` says `version=1.104.7` with no
-  `update=` line, the admin console shows 1.104.7 and the same machine (no new login), Funnel's address answers again,
-  and `/mnt/tailscale` holds `tailscaled` alone. Funnel turned off on the radio while 1.104.7 downloads: off within
+  over v0.3.13; within a few minutes of the GUI's start `x6100-tailscale status` says `version=1.106.4` with no
+  `update=` line, the admin console shows 1.106.4 and the same machine (no new login), Funnel's address answers again,
+  and `/mnt/tailscale` holds `tailscaled` alone. Funnel turned off on the radio while 1.106.4 downloads: off within
   seconds (the address no longer answers). Then with the WiFi cut during the download: 1.104.2 stays connected,
-  `update=` says why, and 1.104.7 follows once the link is back. Tailscale off during the update: nothing downloaded,
-  still off after it. FT8 decoding and the audio as before while 1.104.7 downloads and unpacks (gunzip and tar run at
+  `update=` says why, and 1.106.4 follows once the link is back. Tailscale off during the update: nothing downloaded,
+  still off after it. FT8 decoding and the audio as before while 1.106.4 downloads and unpacks (gunzip and tar run at
   the supervisor's priority, not tailscaled's lower one). The reporter of #416 to say whether the admin console's
   notice is gone (it stays if Tailscale has a newer stable by then).
 

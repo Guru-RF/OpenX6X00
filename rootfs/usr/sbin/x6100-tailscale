@@ -76,14 +76,15 @@ import urllib.error
 import urllib.parse
 import urllib.request
 
-VERSION = "1.104.7"
+VERSION = "1.106.4"
 TGZ_URL = f"https://pkgs.tailscale.com/stable/tailscale_{VERSION}_arm.tgz"
-TGZ_SHA256 = "1c753fef45d497491081db37552b7a2a42c7932292743bf6936cb1a42b6bceb0"
-TGZ_SIZE = 37205609                                                                  # bytes, so a cut shows
-BIN_SHA256 = "7b6e407353575cb4dcd1d95da7a1b197c9e6c0597b9570007d7564d2929a7ae4"    # tailscaled in it
+TGZ_SHA256 = "6ecc5b5f00c904fb2d43c4cde328093e7fce112f3b4a844012d455dc4671550a"
+TGZ_SIZE = 37514550                                                                  # bytes, so a cut shows
+BIN_SHA256 = "d64ffb5af8b6f6670fd04bc8aefe76bb35ec3d8e1c664fddd7914f6894ccd14c"    # tailscaled in it
 # tailscaled of the versions pinned before (#416), each this script's BIN_SHA256 once: one of them on the card runs
 # while the pinned one is downloaded, and while that download fails
-EARLIER = {"9404866023e64385091fe5e9faebe88f9051f035b26785b656c410f174e5eb25": "1.104.2"}
+EARLIER = {"9404866023e64385091fe5e9faebe88f9051f035b26785b656c410f174e5eb25": "1.104.2",   # v0.3.7 to v0.3.13
+           "7b6e407353575cb4dcd1d95da7a1b197c9e6c0597b9570007d7564d2929a7ae4": "1.104.7"}   # bench builds of 2026-12
 
 CONF = "/mnt/tailscale.conf"          # enabled=0|1, funnel=0|1: on the DATA partition, it survives a new image
 DIR = "/mnt/tailscale"                # the program (and the download while it runs)

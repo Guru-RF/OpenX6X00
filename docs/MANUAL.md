@@ -10199,7 +10199,7 @@ Turning it on (the radio needs the internet for it):
 1. Settings > Wireless > TAILSCALE > Tailscale on, or Remote > Tailscale >
    Enabled on the web configurator.
 2. The first time, the radio downloads Tailscale from Tailscale's own site
-   (version 1.104.7 for 32-bit ARM, 37 MB, to the DATA partition) and checks
+   (version 1.106.4 for 32-bit ARM, 38 MB, to the DATA partition) and checks
    it against the checksum that comes with OpenX6X00. Status shows the
    download. When the link breaks off, Status says where, and a minute later
    the radio asks for the rest only: on a weak WiFi link it gets there in a
