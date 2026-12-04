@@ -405,8 +405,9 @@ with tempfile.TemporaryDirectory(prefix='x6ts-', dir=os.environ.get('AUDIT_TMP')
         run_def = next(n for n in ast.parse((repo / 'rootfs/usr/sbin/x6100-tailscale').read_text()).body
                        if isinstance(n, ast.FunctionDef) and n.name == 'run')
         calls = [n.func.id for n in ast.walk(run_def) if isinstance(n, ast.Call) and isinstance(n.func, ast.Name)]
-        check('the supervisor stops tailscaled that way alone: turned off, the shutdown, a failed start',
-              calls.count('stop_tailscaled') == 2 and 'stop_daemon' not in calls)
+        check('the supervisor stops tailscaled that way alone: turned off, the shutdown, a failed start, the change '
+              'of program (#416: the pinned version in, or the earlier one back)',
+              calls.count('stop_tailscaled') == 3 and 'stop_daemon' not in calls)
         g['cmd_funnel']('off')
 
         # 14. funnel-clear, for x6100-update before a step back to a version without Funnel: the setting off, the funnel
