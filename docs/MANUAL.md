@@ -368,11 +368,11 @@ line, unless Keep knob lines is on).
   ("Removed from MFK encoder"). A mark on the button (a bar on its left edge;
   a line along its top in Black Metal and Total Black) shows which knob it is
   on. A value button that is on no knob has the mark too: it shows the knob a
-  press of the button would put it on (next item). So on a page such as
-  MFK 1:4 every button has a mark, and only one of them is the control the
-  knob turns now: that one's mark is in another colour (red in most themes,
-  cyan in Black Metal and Total Black beside grey ones, a solid bar twice as
-  wide in 1bit; see [Themes](#themes)).
+  press of the button would put it on (next item). In Black Metal and Total
+  Black, VOL is amber and MFK is cyan. The line is dim for an unlisted
+  control, brighter on the knob's list and brightest on the control the knob
+  turns now. Most other themes mark the current control in red. In 1bit it
+  has a solid bar twice as wide (see [Themes](#themes)).
 - A press of a value button puts it on a knob at once: VOL for Volume,
   Squelch, RF gain, TX power, Brightness and the filter, the MFK for the
   others. A press of an on/off button (NB, NR, DNF, VOX, PRE, ATT, ATU)
@@ -7762,8 +7762,8 @@ restart.
 | Outdoor | for the sun: light, black text, grey waterfall, S-meter in one grey gradient |
 | Outdoor-Negative | Outdoor with the lightness inverted: dark, white text, the hues kept |
 | VISION | for weak eyes: big type, white digits on dark grey, orange for what is on, aqua frames; the S-meter on a row of its own, always bars |
-| Black Metal | designed by 2E0JFS: two rows of state on top (ATT PRE, NR NB DNF, AGC, SPL ATU, RIT XIT; mode, filter, BW, IF, STEP, scope span), S/SWR/ALC scales beside a big frequency with the 10 Hz digits smaller, the other VFO and an A/B badge, the span edges in the spectrum, the buttons in capitals at the state rows' size; brushed grey panels, cyan for the tuned digit and the encoder's control, Roboto |
-| Total Black | designed by 2E0JFS: Black Metal on pure black, the buttons marked by a thin grey line on top |
+| Black Metal | designed by 2E0JFS: two rows of state on top (ATT PRE, NR NB DNF, AGC, SPL ATU, RIT XIT; mode, filter, BW, IF, STEP, scope span), S/SWR/ALC scales beside a big frequency with the 10 Hz digits smaller, the other VFO and an A/B badge, the span edges in the spectrum, the buttons in capitals at the state rows' size; brushed grey panels, cyan for the tuned digit, Roboto |
+| Total Black | designed by 2E0JFS: Black Metal on pure black with a thin grey top border on each button |
 | 1bit | black on one white, like a monochrome LCD: every pixel ink or paper, a pixel font, inverted boxes for what is on or selected, the frequency in big pixel digits, the S-meter as segments, the spectrum as black bars, the waterfall as dots (the stronger, the denser); its own font and icons |
 | Amber Trey | designed by OM0WT: an amber segment LCD over everything above the bottom buttons: the bar graph with the S, SWR/CMP and RF/ALC scales and a CW tuning aid, the filter graphic with the notch, the VFO in use in seven segments with VOX, ATU, RIT, XIT, SPLT, AGC, ATT, PRE, NB and NR under it, the other VFO in fourteen segments, the lock, A and B for which is which, TX for the one that sends, and the mode icons. Under it a spectrum strip, shown whatever Settings > Display > Spectrum says, and under that the power, IF, the time in UTC (not the local time the other themes show) and the voltage; in CW, while sending and for 10 s after decoded text, the strip takes the left half and the text runs in fourteen segments on the right. The buttons 36 px high with one line of text (an action's two lines joined with a space), a line between them, no frames; Roboto, its own font |
 | your files | `/mnt/themes/<name>.json`, or a folder `/mnt/themes/<name>/theme.json` with PNG images |
@@ -7793,16 +7793,12 @@ lines joined with a space. VISION and the walkie screen's buttons fit each text
 to its button instead. A theme file sets the size and the capitals with
 `btn_text_size` and `btn_caps`.
 
-Encoder LED. The bottom buttons show which encoder their control is on, or
-would go on at a press (see [Buttons and knobs](#buttons-and-knobs)): a bar on the button's left edge,
-in Black Metal and Total Black a line along its top. The control the encoder
-adjusts now has its own: red in RF.Guru, Outdoor, Outdoor-Negative, Classic
-and VISION, cyan in Black Metal and Total Black, where the other lines are
-grey (up to v0.3.13 a page of MFK controls had the same cyan line on every
-button there, issue #340), and in 1bit a solid bar twice as wide. It follows
-button presses and encoder changes. A theme can draw the LED with an image; in
-a theme file whose `info` colour is its `btn_mark_active`, the MFK's plain mark
-takes `btn_mark`, so the two never look alike.
+Encoder LED. In Black Metal and Total Black the line across the top of a bottom
+button is amber for VOL and cyan for MFK. It is brightest on the control each
+knob adjusts now. In RF.Guru, Outdoor, Outdoor-Negative, Classic and VISION
+the current control has a red bar on the left edge. In 1bit its bar is solid
+and twice as wide. A theme file can also supply LED images. See
+[Buttons and knobs](#buttons-and-knobs) and [theme files](THEMES.md).
 
 Fonts. Sony Sketch, Roboto and DejaVu (default) are in Settings > Display >
 INTERFACE > Font. Arial is set by a theme's `font`; its LVGL sizes are
