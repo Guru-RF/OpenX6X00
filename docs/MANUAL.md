@@ -10199,7 +10199,7 @@ Turning it on (the radio needs the internet for it):
 1. Settings > Wireless > TAILSCALE > Tailscale on, or Remote > Tailscale >
    Enabled on the web configurator.
 2. The first time, the radio downloads Tailscale from Tailscale's own site
-   (version 1.104.2 for 32-bit ARM, 37 MB, to the DATA partition) and checks
+   (version 1.104.7 for 32-bit ARM, 37 MB, to the DATA partition) and checks
    it against the checksum that comes with OpenX6X00. Status shows the
    download. When the link breaks off, Status says where, and a minute later
    the radio asks for the rest only: on a weak WiFi link it gets there in a
@@ -10251,8 +10251,24 @@ Good to know:
   name goes to Tailscale too.
 - tailscaled takes about 30 MB of the radio's memory, and runs behind the GUI
   and the audio (lower priority).
-- Over SSH, `x6100-tailscale status` prints the state, and
-  `/run/tailscale/tailscaled.log` has tailscaled's own log.
+- Tailscale's version comes with OpenX6X00: Tailscale cannot update itself on
+  the radio. The admin console shows the version the radio runs, and its
+  "Update available" stays until a firmware update brings the version it asks
+  for. Such an update changes over by itself a minute after the radio starts
+  the new firmware, once that has proved itself: Tailscale restarts on the
+  version already on the card, back on the tailnet within seconds with its
+  login, downloads the new one in the background, and restarts once more on
+  it. If the new one does not start, or is not connected within two minutes,
+  the one before comes back, and the new one is tried again the next time
+  Tailscale starts. Remote > Tailscale shows the version it started, and
+  while an earlier one runs, why: a download that broke off or failed its
+  check is tried again every 15 minutes, from where it stopped. Funnel off
+  and Tailscale off work as always meanwhile. With Tailscale off nothing is
+  downloaded until it is turned on.
+- Over SSH, `x6100-tailscale status` prints the state (`version=` is the
+  Tailscale program it started, as its checksum tells, or with none started
+  the version this firmware brings; `update=` says why an earlier one runs),
+  and `/run/tailscale/tailscaled.log` has tailscaled's own log.
 
 The tailscaled program is Tailscale's own build (BSD-3-Clause), fetched from
 pkgs.tailscale.com; OpenX6X00 does not include it.
