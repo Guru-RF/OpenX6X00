@@ -1,5 +1,20 @@
 # To do
 
+## Winlink: confirm gateway cache recovery with the reporter (#439)
+
+Pat patch 0012 passed the host tests, an isolated ARM comparison on the X6200, and a live X6200 test:
+APP > Mail > Connect detected a seeded partial cache on the SD card's FAT DATA partition, downloaded a
+fresh list from Winlink, and displayed it without error. The embedded-list fallback was tested offline,
+not through the live GUI. The reporter's cache and rollback method are still unconfirmed.
+
+- On v0.3.14, try **Update cache** under the gateway list in the Pat web mailbox's Connect dialog with
+  the radio online. Wait for the list, then try **APP > Mail > Connect** on the radio again. No gateway
+  connection or mail transfer is needed. Ask whether the refresh worked and whether the v0.3.13 return
+  was an in-radio rollback or a card image.
+- After a release containing 0012, ask the reporter to retest the gateway list and report the model,
+  firmware version, and any error. If needed, check cache size and JSON validity read-only; do not ask
+  for the full Pat configuration, which can contain credentials.
+
 ## Tailscale 1.106.4 (#416): the change-over after a firmware update, on a radio
 
 rootfs/usr/sbin/x6100-tailscale pins 1.106.4, Tailscale's stable of 2026-12-04: pkgs.tailscale.com's ARM tarball and

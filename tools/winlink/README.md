@@ -165,8 +165,17 @@ session and none from before. Also: a subject and a text in Latin-1 sent as
 typed, what is beyond Latin-1 written out before Pat would make it "?", a broken
 UTF-8 letter sent as "?" (not refused); Mercury
 and XARA listing the VARA HF gateways; on a band chosen, a gateway called
-lately on another band not put on top. It prints `MAIL OK` (2026-11-16: about
-6 s).
+lately on another band not put on top. Then the gateway list Pat downloads
+(#439), under the service codes the supervisor gives Pat (#324): Winlink's
+service is a stand-in on loopback, an HTTP CONNECT proxy in Pat's `HTTPS_PROXY`
+and a throwaway certificate for api.winlink.org in its `SSL_CERT_FILE`, made
+with `openssl` (these cases are skipped without it). An answer cut short gives
+Pat's built-in list, kept whole on the card, never "Pat: unexpected EOF"; a half
+list a Pat before left on the card is downloaded again; the web mailbox's Update
+cache (a forced download) cut short is an error and keeps the list there was;
+Pat stopped during a download leaves no half list, and the next Connect has a
+list. A Pat without `tools/pat` 0012 fails 8 of these (2026-12-05). It prints
+`MAIL OK` (2026-11-16: about 6 s; 2026-12-05, with the downloads: 13 s).
 
 Also here, in Python alone: `winlink_test.py`, the tests of the supervisor
 (`rootfs/usr/sbin/x6100-winlink`: the settings, Pat's config, Mercury's and
