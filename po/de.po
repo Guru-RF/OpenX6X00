@@ -8781,7 +8781,7 @@ msgstr " Deine Gruppe, z.B. @NET @CANADA"
 
 #: src/js8_window.c
 msgid " Message, e.g. <CALL> TNX FER QSO 73 GL"
-msgstr " Nachricht, z.B. \CALL\ TNX FER QSO 73 GL"
+msgstr " Nachricht, z.B. <CALL> TNX FER QSO 73 GL"
 
 #: src/js8_window.c
 msgid " Their grid, e.g. DN17"
