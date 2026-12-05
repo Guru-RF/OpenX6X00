@@ -27,8 +27,9 @@
 #                               VARA HF. Exit status 1, the reason in Pat's log, when it could not
 #   x6100-winlink modem [ardop|mercury|xara]
 #                               APP > Mail's Modem (#322, #323): the modem chosen, as the web page's Modem and Save
-#                               (Pat restarts, the modem that runs stops, that one starts); without a name, the
-#                               choice. One JSON object on stdout, {"error": ...} and exit status 1 when it is not
+#                               (Pat restarts, the modem that runs stops, that one starts), not while a connection
+#                               is under way (below); without a name, the choice. One JSON object on stdout,
+#                               {"error": ...} and exit status 1 when it is not
 #   x6100-winlink after [back|stay]
 #                               APP > Mail's After call (#336): what the radio does after a connection from its
 #                               gateway list, after_call= in the settings (back when it is not there: to where the
@@ -73,6 +74,16 @@
 # 0010) sends it SIGTERM: it stops waiting and exits 1, and Pat does not dial. The modem goes on to the new one when the
 # choice was written already: the supervisor finishes that as for one made on the page, which then shows it. Going back
 # would stop the new modem and start the old one again, for a connection nobody waits for any more.
+# A modem chosen on the radio (x6100-winlink modem) has the supervisor restart Pat, which ends a connection under way:
+# it is refused while one is, whoever began it and however far it got. Our Pat (tools/pat, 0013) holds
+# /run/winlink/session.lock shared from its Connect's start (before its status says it dials: the account check, its
+# own modem switch, the QSY and the 3 s after it) to its end, and while a call that came in runs, from its accept;
+# OPENX6X00_SESSION_LOCK in its environment names that file. The command takes it exclusively, without waiting, once
+# the settings file is its own, so a connection begun while it waited for that counts too; it asks Pat's status as
+# well (a Pat without the lock). It keeps the lock until the Pat it has the supervisor restart is gone (CHANGE_HOLD at
+# the most), and Pat refuses a connection meanwhile, with a line in its log. The lock goes with the command, also one
+# that is stopped. Nothing else takes it: Pat's own switch, on, off, apply and a stop go as before, and so does the
+# Winlink page's Save, which a connection does not hold back.
 # Pat's config.json holds the password, so it lives on the root filesystem (/var/lib/winlink/pat), where the
 # web pages cannot read it. It is merged, not written whole: our keys are set (the password when the page has
 # one), every other one is kept, since Pat's own Settings page edits the file too. Its service_codes, which Pat
@@ -121,6 +132,7 @@ CONFIG_LOCK = os.path.join(RUN, "config.lock")
 CONF_LOCK = os.path.join(RUN, "conf.lock")       # the writers of /mnt/winlink.conf here: on, off and the switch
 SWITCH = os.path.join(RUN, "switch")             # Pat's own modem switch under way: the supervisor goes on with Pat
 SWITCH_LOCK = os.path.join(RUN, "switch.lock")
+SESSION_LOCK = os.path.join(RUN, "session.lock")  # our Pat holds it shared during a connection (choose_modem)
 PAT_LOG = os.path.join(RUN, "pat.log")
 PAT_OWN_LOG = os.path.join(RUN, "pat-own.log")   # Pat's --log: the mailbox's log pane; our notes go in it too
 ARDOP_LOG = os.path.join(RUN, "ardopcf.log")
@@ -175,11 +187,15 @@ SERVICE_CODE = "PUBLIC"
 MODEM_SERVICE_CODES = {"xara": "XARA", "mercury": "MERCURY"}
 TNC_PORTS = {"ardop": ARDOP_PORT, "mercury": MERCURY_PORT, "xara": MERCURY_PORT}   # where Pat reaches each
 SWITCH_ENV = "OPENX6X00_MODEM_SWITCH"  # in Pat's environment: this file, its modem switch (tools/pat, 0008)
+SESSION_ENV = "OPENX6X00_SESSION_LOCK"  # in Pat's environment: SESSION_LOCK (tools/pat, 0013)
 SWITCH_SETTLE = 20                     # s for a change the Winlink page made just before to be done
 # s for the modem switched to to be ready: the other stops first, Mercury with a session still up (one of Pat's
 # that just ended, its teardown not over on the air) only after its goodbye (MERCURY_TERM_WAIT)
 SWITCH_WAIT = MERCURY_TERM_WAIT + 20
 SWITCH_LOOK = 0.5                      # s between looks at the status meanwhile
+# s at the most a modem chosen on the radio keeps connections out while the supervisor restarts Pat for it
+# (choose_modem): its next look at the settings, a change of the page's it may finish first, and Pat's stop
+CHANGE_HOLD = SWITCH_SETTLE + sum(PAT_INT_WAIT)
 # Our line in Pat's log when a switch did not come about: Pat did not dial (cmd_switch)
 SWITCH_FAILED_RE = re.compile(r"OpenX6X00: no connection through (ARDOP|VARA HF): (.*)$")
 MERCURY_BEHIND = 600                   # s: one of MERCURY_BEHIND_SAID this recent marks the modem behind
@@ -691,6 +707,7 @@ def start_pat(pat, want):
     env = {k: v for k, v in os.environ.items() if not k.startswith(("PAT_", "ARDOP_", "XDG_"))}
     env.update(XDG_CONFIG_HOME=LIB, XDG_DATA_HOME=DATA, XDG_STATE_HOME=STATE)
     env[SWITCH_ENV] = os.path.abspath(__file__)    # our Pat runs `<this> switch ardop|varahf` before it dials
+    env[SESSION_ENV] = SESSION_LOCK                # and holds that lock while a connection is under way
     env[LISTEN_ENV] = LISTEN                       # and listens only while APP > Mail says so there
     # Pat empties its log as it opens it, a moment after it starts: emptied here first, so that the Watch, which
     # reads it from the start from now on, does not take the last run's lines for new ones meanwhile
@@ -1940,10 +1957,79 @@ def modems_here():
     return [m for m in MODEMS if os.access(MODEM_PROGRAMS[m], os.X_OK)]
 
 
+BUSY = "a connection is under way: after it"
+
+
+def no_session():
+    """The session lock held exclusively: no connection is under way, and none begins until it is closed. Our Pat
+    holds it shared from its Connect's start, before its status says it dials (the account check, its own modem
+    switch, the QSY), to its end, and while a call that came in runs; it refuses a connection it cannot have it for
+    (tools/pat, 0013). Fail when one is under way, also as Pat's status says (a Pat without the lock)"""
+    lock = open(SESSION_LOCK, "a")
+    try:
+        try:
+            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError:
+            raise Fail(BUSY) from None
+        st = pat_status() or {}
+        if st.get("dialing") or st.get("connected"):
+            raise Fail(BUSY)
+    except BaseException:
+        lock.close()
+        raise
+    return lock
+
+
+def started(pid):
+    """When process pid started (/proc's clock ticks since boot); None when there is none, or it has exited"""
+    try:
+        with open(f"/proc/{pid}/stat") as f:
+            rest = f.read().rsplit(")", 1)[1].split()
+        return None if rest[0] in ("Z", "X") else rest[19]
+    except (OSError, IndexError):
+        return None
+
+
+def supervised_pat():
+    """The pid of the Pat the running supervisor runs, 0 for none: its child running PAT (argv[1] for a script)"""
+    sup = supervisor_pid()
+    if not sup:
+        return 0
+    for name in os.listdir("/proc"):
+        if not name.isdigit():
+            continue
+        try:
+            with open(f"/proc/{name}/stat") as f:
+                if int(f.read().rsplit(")", 1)[1].split()[1]) != sup:
+                    continue
+            with open(f"/proc/{name}/cmdline", "rb") as f:
+                argv = f.read().split(b"\0")
+        except (OSError, ValueError, IndexError):
+            continue
+        if os.fsencode(PAT) in argv[:2]:
+            return int(name)
+    return 0
+
+
+def until_gone(pid, seconds):
+    """Process pid gone (not another one that has its pid since), waited for seconds at the most: False when not"""
+    first = started(pid) if pid else None
+    end = time.time() + seconds
+    while first is not None and started(pid) == first:
+        if time.time() >= end:
+            return False
+        time.sleep(0.05)
+    return True
+
+
 def choose_modem(target):
     """The modem chosen, as the Winlink page's Modem and Save: the setting written (and which of Mercury and XARA was
     the last), Pat's config with it, and the supervisor poked: it restarts Pat, stops the modem that runs and starts
-    that one. Fail with the reason when it is not chosen. The caller sees it come up in the status"""
+    that one. Fail with the reason when it is not chosen. The caller sees it come up in the status.
+    With Winlink on, not while a connection is under way, whenever it began: the restart would end it. The session
+    lock (no_session) is taken once the settings file is ours, so a connection that began while this waited for it
+    counts too, and held until the Pat the supervisor restarts is gone, so none begins in between (CHANGE_HOLD at the
+    most); then it goes with this process, also when that is stopped. With Winlink off the choice is kept as before"""
     if target not in MODEMS:
         raise Fail("the modem is one of " + ", ".join(MODEMS))
     if not os.access(MODEM_PROGRAMS[target], os.X_OK):
@@ -1952,30 +2038,40 @@ def choose_modem(target):
     if refused:
         raise Fail(refused)
     os.makedirs(RUN, exist_ok=True)
-    with open(SWITCH_LOCK, "a") as lock:
-        try:
-            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
-        except OSError:
-            raise Fail("Pat is switching the modem for a connection: after it") from None
-        with conf_lock():
-            conf = read_conf()
-            kind = conf_modem(conf)
-            if kind == target:
-                return False
-            new = {**conf, "modem": target}
-            for m in (target, kind):                   # as the page: the last of Mercury and XARA chosen
-                if m in VARA_MODEMS:
-                    new["varahf_modem"] = m
-                    break
-            # A switch file left by a switch of Pat's that its Abort ended: this choice is not Pat's, and Pat restarts
-            # for it (its service codes are the new modem's)
+    quiet, pat = None, 0
+    try:
+        with open(SWITCH_LOCK, "a") as lock:
             try:
-                os.remove(SWITCH)
+                fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
             except OSError:
-                pass
-            write_conf(new)
-    if enabled():
-        cmd_apply()
+                raise Fail("Pat is switching the modem for a connection: after it") from None
+            with conf_lock():
+                conf = read_conf()
+                kind = conf_modem(conf)
+                if kind == target:
+                    return False
+                if conf.get("enabled") == "1":
+                    quiet = no_session()
+                    pat = supervised_pat()                 # before the change: the supervisor may restart Pat
+                new = {**conf, "modem": target}
+                for m in (target, kind):                   # as the page: the last of Mercury and XARA chosen
+                    if m in VARA_MODEMS:
+                        new["varahf_modem"] = m
+                        break
+                # A switch file left by a switch of Pat's that its Abort ended: this choice is not Pat's, and Pat
+                # restarts for it (its service codes are the new modem's)
+                try:
+                    os.remove(SWITCH)
+                except OSError:
+                    pass
+                write_conf(new)
+        if enabled():
+            cmd_apply()
+            if quiet:
+                until_gone(pat, CHANGE_HOLD)
+    finally:
+        if quiet:
+            quiet.close()
     return True
 
 
