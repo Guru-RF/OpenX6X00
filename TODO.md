@@ -1,5 +1,27 @@
 # To do
 
+## Winlink: APP > Mail's Modem during a connection, on a radio
+
+APP > Mail's Modem (`x6100-winlink modem`) is refused while a connection is under way, also one Pat's status does not
+show yet: Pat patch 0013 holds `/run/winlink/session.lock` shared from Connect's start and while a call that came in
+runs, and the command takes it exclusively and keeps it until the Pat it restarts is gone or its wait expires. Host tests
+(tools/winlink: winlink_test.py's ModemChoiceDuringAConnection and ModemChoiceWithTheSupervisor; Pat's
+app/radio_session_test.go), and an amd64 build of the patched Pat under the supervisor on a PC with stand-ins for XARA
+and the GUI's rigctld: Modem pressed during the QSY's 3 s before a call was refused, the same Pat dialed on, and so was
+Modem waiting for the settings file while a Connect or a call began. The exact ARMv7 pair also passed an isolated
+X6200 comparison against main with simulated modem and rig endpoints: both races, incoming calls, the idle restart
+and release of the lock. The installed software and radio state were not changed. The live APP > Mail flow and the
+X6100 have not been tested.
+
+- **On an X6200 and an X6100, Winlink on, a dummy load**: Connect from the web mailbox through VARA HF, with a
+  frequency, to a station that does not answer, and APP > Mail's Modem pressed while the radio tunes:
+  "Modem: a connection is under way: after it", the modem and Pat as they were, the call goes out. With nothing under
+  way: one restart of Pat, the new modem ready as before. A Connect from the web mailbox during that restart: no call,
+  Pat's log says the modem is being changed.
+- **Still open**: Operating > Winlink's Save restarts Pat for a changed setting (the modem among them) also during a
+  connection, which it ends. Next: the page's settings written by the supervisor under the same lock, refused while a
+  connection is under way, and the page showing that.
+
 ## Winlink: confirm gateway cache recovery with the reporter (#439)
 
 Pat patch 0012 passed the host tests, an isolated ARM comparison on the X6200, and a live X6200 test:

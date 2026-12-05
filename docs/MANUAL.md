@@ -8602,7 +8602,15 @@ web mailbox.
   when XARA cannot take the one set). The gateway list is then that
   modem's, and the Winlink page shows the same choice. With Winlink off the
   choice is kept for when it is turned on. Not during a connection: Pat
-  restarts for it.
+  restarts for it. The radio checks that itself as the press comes, so it
+  also holds for a connection the app has not shown yet: one begun from
+  the web mailbox or a call that came in a moment before, or one still
+  getting ready (Pat checks the Winlink account, switches the modem and
+  tunes the radio before its status says it calls). Then "Modem: a
+  connection is under way: after it", and nothing changes. While the modem
+  changes, Pat begins no connection: a Connect then (from the web mailbox,
+  say) does not call, and Pat's log says "no connection: the radio's modem
+  is being changed"; connect again once the modem is ready.
 - Closing the app leaves a connection running, as one from the web mailbox;
   APP > Mail shows it again ("A connection is under way") and Abort ends it.
   The radio still goes back to where it was when that connection ends.
