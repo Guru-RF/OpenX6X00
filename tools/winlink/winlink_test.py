@@ -90,6 +90,27 @@ WANT = {"mycall": "ON6URE", "locator": "JO20ab", "bandwidth": 500, "modem": "ard
         "xara_bandwidth": 2300, "vara_licence": False, "xara_path_ms": ""}
 
 
+class Predictions(Root):
+    """#2: hfcast-predict answers Pat's voacap-api engine; without the program the column stays off"""
+
+    def test_engine_off_without_the_program(self):
+        self.conf(enabled=1, mycall="ON6URE")
+        self.wl.write_config(self.wl.wanted(), "")
+        self.assertEqual(self.pat_config()["prediction"], {"engine": "disabled"})
+
+    def test_engine_on_with_the_program(self):
+        os.makedirs(os.path.dirname(self.wl.HFCAST), exist_ok=True)
+        with open(self.wl.HFCAST, "w") as f:
+            f.write("#!/bin/sh\n")
+        os.chmod(self.wl.HFCAST, 0o755)
+        self.conf(enabled=1, mycall="ON6URE")
+        self.wl.write_config(self.wl.wanted(), "")
+        self.assertEqual(self.pat_config()["prediction"],
+                         {"engine": "voacap-api",
+                          "voacap_api": {"base_url": f"http://127.0.0.1:{self.wl.HFCAST_PORT}"},
+                          "transmit_power": self.wl.PREDICTION_POWER_W})
+
+
 class Modem(Root):
     """modem=ardop|mercury and mercury_bandwidth: Pat's varahf, Mercury's settings and its start"""
 

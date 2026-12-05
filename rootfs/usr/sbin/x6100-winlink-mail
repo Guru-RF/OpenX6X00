@@ -95,12 +95,18 @@ class Fail(Exception):
 # ---- Pat's API --------------------------------------------------------------------------------------------------
 
 def request(method, path, body=None, headers=None, timeout=10):
-    """(status, bytes) of Pat's answer; Fail when Pat does not answer"""
+    """(status, bytes) of Pat's answer; Fail when Pat does not answer.
+    Pat's rmslist carries a whole VOACAP listing per gateway once a
+    prediction engine answers, and Pat ignores the band it is asked for: the
+    VARA HF list measured 60 MB on the X6100 (1 Dec), which the 32 MB read
+    truncated and the connect screen showed as "Pat's answer could not be
+    read" with only ARDOP's 21 MB list fitting. The read is capped at
+    128 MB now, not 4 or 32."""
     con = http.client.HTTPConnection(HOST, PORT, timeout=timeout)
     try:
         con.request(method, path, body=body, headers={**HEADERS, **(headers or {})})
         r = con.getresponse()
-        return r.status, r.read(4 * 1024 * 1024)
+        return r.status, r.read(128 * 1024 * 1024)
     except (OSError, http.client.HTTPException) as e:
         raise Fail("Pat does not answer: Winlink is off or still starting") from e
     finally:
@@ -400,10 +406,12 @@ def cmd_gateways(band=""):
         if not isinstance(r, dict) or not isinstance(r.get("url"), str):
             continue
         dist = r.get("distance")
+        pred = r.get("prediction") if isinstance(r.get("prediction"), dict) else {}
+        lqi  = pred.get("link_quality")
         out.append({"call": one_line(r.get("callsign"), 16), "grid": one_line(r.get("gridsquare"), 8),
                     "dist": int(dist) if isinstance(dist, (int, float)) else -1, "khz": khz(r.get("freq")),
                     "dial": khz(r.get("dial")), "modes": one_line(r.get("modes"), 24), "url": r["url"][:200],
-                    "recent": False})
+                    "lqi": int(lqi) if isinstance(lqi, (int, float)) else -1, "recent": False})
         if len(out) >= GATEWAYS_MAX:
             break
     known = {g["url"]: g for g in out}
