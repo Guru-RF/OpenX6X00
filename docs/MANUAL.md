@@ -8231,6 +8231,16 @@ Connecting to a gateway:
   keeps a list of its own for each set of codes: the first time after the
   update it downloads the new one when the radio has internet, and shows
   the list it comes with when it has none.
+- A download of the list that does not finish (issue #439): up to v0.3.14 it
+  left part of the list on the card, and from then on APP > Mail's Connect
+  said "Gateways: Pat: unexpected EOF" and the mailbox's gateway list stayed
+  empty, also after a new card image, since the DATA partition stays. Such a
+  download is one the connection lost, one Pat was stopped during, or a slow
+  one APP > Mail gave up on after a minute ("Pat does not answer"). Now Pat
+  keeps a list only once all of it is there, shows the list it comes with
+  when a download does not finish, and downloads again a list it finds cut
+  short. Update cache, under the gateway list in the mailbox's Connect
+  dialog, downloads it again.
 - The transport you connect through chooses the modem (from v0.3.13; issue
   #296): ARDOP while Mercury or XARA runs makes the modem ARDOP, VARA HF while
   ARDOP runs makes it XARA, or Mercury when that was the last of the two you
@@ -8390,8 +8400,10 @@ Connecting to a gateway:
   message, and Pat's log shows it ("DO NOT LOSE YOUR PASSWORD"; the logs
   download masks it).
 - The gateway list: the first time, Pat fetches it from winlink.org when the
-  radio has internet, and keeps it on the SD card. Without internet it uses
-  the list built into Pat (November 2026). Updating it needs the internet.
+  radio has internet, and keeps it on the SD card. Without internet, or when
+  the download does not finish, it uses the list built into Pat (November
+  2026). Updating it (Update cache, under the gateway list in Pat's Connect
+  dialog) needs the internet.
 - With the radio on the internet (WiFi, Ethernet), Pat's Telnet transport
   (Connect, Telnet) sends and fetches the mail with no radio at all: a first
   test of the account and the mailbox.

@@ -12,6 +12,12 @@ run as the GUI runs it, and its answers checked:
 - delete;
 - gateways: from Pat's cached gateway list (fixtures in the test, no internet), ARDOP only and by band, the one
   connected to last on top;
+- gateways downloaded (#439), with the service codes x6100-winlink gives Pat (#324), so under the cache name that
+  goes with them: Winlink's gateway list service is a stand-in on loopback (an HTTP CONNECT proxy in Pat's
+  HTTPS_PROXY and a throwaway certificate for api.winlink.org in its SSL_CERT_FILE, made with openssl; skipped
+  without it). An answer cut short gives Pat's built-in list, never "Pat: unexpected EOF", and leaves no half list
+  on the card; a half list a Pat before left there is downloaded again; Pat stopped during a download leaves
+  nothing; a forced download (the web mailbox's Update) cut short leaves the list there was;
 - session: a connection to a CMS of the test's own over telnet (the only transport the helper takes on a PC
   besides the radio's modems): the CMS sends a secure login challenge, Pat asks for the password, the helper
   passes the question on and the answer back, the CMS checks the reply, the session ends with nothing to
@@ -25,12 +31,15 @@ import argparse
 import json
 import os
 import shutil
+import signal
 import socket
+import ssl
 import subprocess
 import sys
 import tempfile
 import threading
 import time
+import urllib.parse
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 HELPER = os.path.join(HERE, "..", "..", "rootfs", "usr", "sbin", "x6100-winlink-mail")
@@ -57,18 +66,20 @@ def free_port():
 
 
 class Root:
-    def __init__(self, d, port):
+    def __init__(self, d, port, codes=("PUBLIC",), seed=True):
         self.d, self.port = d, port
         for p in ("mnt/winlink/pat", "run/winlink", "var/lib/winlink/pat", "var/lib/winlink/state"):
             os.makedirs(os.path.join(d, p), exist_ok=True)
         self.conf(enabled=1)
         cfg = {"mycall": CALL, "secure_login_password": "", "locator": "JO20ab", "http_addr": f"127.0.0.1:{port}",
-               "auto_download_size_limit": -1, "service_codes": ["PUBLIC"], "listen": [], "hamlib_rigs": {},
+               "auto_download_size_limit": -1, "service_codes": list(codes), "listen": [], "hamlib_rigs": {},
                "ardop": {"addr": f"127.0.0.1:{free_port()}", "arq_bandwidth": {"Forced": False, "Max": 500},
                          "rig": "", "ptt_ctrl": False, "beacon_interval": 0, "cwid_enabled": True},
-               "version_reporting_disabled": True}
+               "prediction": {"engine": "disabled"}, "version_reporting_disabled": True}
         with open(os.path.join(d, "var/lib/winlink/pat/config.json"), "w") as f:
             json.dump(cfg, f)
+        if not seed:
+            return
         # Pat's gateway list as cached on the card: Pat reads it and downloads nothing
         gw = {"ServerName": "test", "ErrorCode": 0, "Gateways": [
             {"Callsign": "N0GWA", "BaseCallsign": "N0GWA", "GatewayChannels": [
@@ -206,6 +217,7 @@ def main():
         if a.keep:
             shutil.copytree(d, a.keep, dirs_exist_ok=True)
         shutil.rmtree(d, ignore_errors=True)
+    run_download(a.pat, a.keep)
     if failures:
         print(f"{len(failures)} FAILED")
         return 1
@@ -402,6 +414,270 @@ def run(root):
           f"the modems here, XARA chosen and running: {st}")
     os.remove(os.path.join(root.d, "run/winlink/status"))
     root.conf(enabled=1)
+
+
+# ---- the gateway list Pat downloads (#439) ---------------------------------------------------------------------
+
+# The service codes x6100-winlink gives Pat (#324), and so the name of Pat's copy of the list on the card
+CODES = ("PUBLIC", "XARA", "MERCURY")
+CACHE = "rmslist-" + "-".join(CODES) + ".json"
+
+
+def standin_list(n=200):
+    """A gateway list as Winlink's service gives it, made up: Q0 calls (Q is no country's), ARDOP under PUBLIC,
+    VARA HF under XARA or MERCURY"""
+    gws = []
+    for i in range(n):
+        call = "Q0" + chr(65 + i // 26 % 26) + chr(65 + i % 26)
+        gws.append({"Callsign": call, "BaseCallsign": call, "GatewayChannels": [
+            {"SupportedModes": "ARDOP 500", "Frequency": 7101500 + 10 * i, "Gridsquare": "JO21aa",
+             "ServiceCode": "PUBLIC"},
+            {"SupportedModes": "VARA 2750", "Frequency": 14105000 + 10 * i, "Gridsquare": "JO21aa",
+             "ServiceCode": ("XARA", "MERCURY")[i % 2]}]})
+    return json.dumps({"ServerName": "standin", "ErrorCode": 0, "Gateways": gws}).encode()
+
+
+def read_until(sock, end):
+    buf = b""
+    while end not in buf:
+        chunk = sock.recv(4096)
+        if not chunk or len(buf) > 65536:
+            raise EOFError
+        buf += chunk
+    return buf.split(end, 1)
+
+
+class GatewayService:
+    """Winlink's gateway list service on loopback, for Pat through its HTTPS_PROXY: an HTTP CONNECT proxy that takes
+    api.winlink.org:443 alone, then TLS with the test's certificate for that name, and POST /gateway/status.json
+    answered as mode says: "full"; "cut", the whole length announced, half the list sent and the connection closed;
+    "stall", half the list and then nothing until Pat goes. requests: the service codes of each POST"""
+
+    def __init__(self, cert, key, body):
+        self.body, self.mode, self.requests, self.refused = body, "full", [], []
+        self.ctx = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+        self.ctx.load_cert_chain(cert, key)
+        self.srv = socket.create_server(("127.0.0.1", 0))
+        self.port = self.srv.getsockname()[1]
+        self.done = threading.Event()
+        threading.Thread(target=self.loop, daemon=True).start()
+
+    def loop(self):
+        while not self.done.is_set():
+            try:
+                c, _ = self.srv.accept()
+            except OSError:
+                return
+            threading.Thread(target=self.serve, args=(c,), daemon=True).start()
+
+    def serve(self, c):
+        t = None
+        try:
+            line = read_until(c, b"\r\n\r\n")[0].split(b"\r\n", 1)[0].decode("latin-1")
+            if line.split()[:2] != ["CONNECT", "api.winlink.org:443"]:
+                self.refused.append(line)
+                c.sendall(b"HTTP/1.1 403 Forbidden\r\nContent-Length: 0\r\n\r\n")
+                return
+            c.sendall(b"HTTP/1.1 200 Connection established\r\n\r\n")
+            t = self.ctx.wrap_socket(c, server_side=True)
+            head, rest = read_until(t, b"\r\n\r\n")
+            n = 0
+            for h in head.decode("latin-1").split("\r\n")[1:]:
+                k, _, v = h.partition(":")
+                if k.strip().lower() == "content-length":
+                    n = int(v)
+            while len(rest) < n:
+                chunk = t.recv(4096)
+                if not chunk:
+                    break
+                rest += chunk
+            mode = self.mode
+            self.requests.append(urllib.parse.parse_qs(rest[:n].decode("latin-1")).get("ServiceCodes"))
+            head = (f"HTTP/1.1 200 OK\r\nContent-Type: application/json; charset=utf-8\r\n"
+                    f"Content-Length: {len(self.body)}\r\nConnection: close\r\n\r\n").encode()
+            t.sendall(head + (self.body if mode == "full" else self.body[:len(self.body) // 2]))
+            if mode == "stall":
+                t.settimeout(0.2)
+                end = time.time() + 60
+                while not self.done.is_set() and time.time() < end:
+                    try:
+                        if not t.recv(4096):
+                            break
+                    except socket.timeout:
+                        continue
+        except (OSError, EOFError, ValueError):
+            pass
+        finally:
+            (t or c).close()
+
+    def close(self):
+        self.done.set()
+        self.srv.close()
+
+
+def start_pat(pat, root, proxy=None, cert=None):
+    """Pat as x6100-winlink starts it, with Winlink's service behind the stand-in when proxy is given"""
+    lib = os.path.join(root.d, "var/lib/winlink")
+    env = {k: v for k, v in os.environ.items() if not k.startswith(("PAT_", "ARDOP_", "XDG_"))
+           and k.lower() not in ("http_proxy", "https_proxy", "all_proxy", "no_proxy", "ssl_cert_file",
+                                 "ssl_cert_dir")}
+    env.update(XDG_CONFIG_HOME=lib, XDG_DATA_HOME=os.path.join(root.d, "mnt/winlink"),
+               XDG_STATE_HOME=os.path.join(lib, "state"), HOME=root.d)
+    if proxy:
+        env.update(HTTPS_PROXY=f"http://127.0.0.1:{proxy}", SSL_CERT_FILE=cert)
+    with open(os.path.join(root.d, "pat.out"), "a") as log:
+        p = subprocess.Popen([pat, "--log", os.path.join(root.d, "run/winlink/pat-own.log"), "http", "--addr",
+                              f"127.0.0.1:{root.port}"], env=env, stdout=log, stderr=subprocess.STDOUT)
+    for _ in range(100):
+        try:
+            socket.create_connection(("127.0.0.1", root.port), timeout=0.2).close()
+            break
+        except OSError:
+            time.sleep(0.1)
+    return p
+
+
+def stop_pat(p):
+    """As x6100-winlink stops it (SIGINT, SIGINT, SIGKILL), with shorter waits"""
+    for sig, wait in ((signal.SIGINT, 1), (signal.SIGINT, 5)):
+        if p.poll() is not None:
+            return
+        p.send_signal(sig)
+        try:
+            p.wait(timeout=wait)
+            return
+        except subprocess.TimeoutExpired:
+            pass
+    p.kill()
+    p.wait()
+
+
+def cached(root):
+    """Pat's copy of the list on the card: None when there is none, else whether it is whole JSON and its bytes"""
+    try:
+        with open(os.path.join(root.d, "mnt/winlink/pat", CACHE), "rb") as f:
+            data = f.read()
+    except FileNotFoundError:
+        return None
+    try:
+        json.loads(data)
+        return True, data
+    except ValueError:
+        return False, data
+
+
+def pat_log(root):
+    try:
+        with open(os.path.join(root.d, "run/winlink/pat-own.log"), encoding="utf-8", errors="replace") as f:
+            return f.read()
+    except OSError:
+        return ""
+
+
+def standin_calls(gws):
+    return [g["call"] for g in gws if g["call"].startswith("Q0")] if isinstance(gws, list) else []
+
+
+def run_download(pat, keep=None):
+    d = tempfile.mkdtemp(prefix="wlmail-dl-")
+    cert, key = os.path.join(d, "cert.pem"), os.path.join(d, "key.pem")
+    try:
+        r = subprocess.run(["openssl", "req", "-x509", "-newkey", "rsa:2048", "-nodes", "-days", "2", "-subj",
+                            "/CN=api.winlink.org", "-addext", "subjectAltName=DNS:api.winlink.org", "-keyout", key,
+                            "-out", cert], capture_output=True, timeout=60)
+    except (OSError, subprocess.SubprocessError):
+        r = None
+    if not r or r.returncode != 0:
+        print("skip gateways downloaded (#439): no openssl command")
+        shutil.rmtree(d, ignore_errors=True)
+        return
+    body = standin_list()
+    svc = GatewayService(cert, key, body)
+    pats = []
+
+    def root(name):
+        os.makedirs(os.path.join(d, name))
+        return Root(os.path.join(d, name), free_port(), codes=CODES, seed=False)
+
+    try:
+        # A Pat with no list on the card yet (the first Connect after the update to v0.3.14, whose service codes
+        # name it anew, or on a new card) downloads it; Winlink's answer is cut short
+        a = root("a")
+        svc.mode = "cut"
+        pats.append(start_pat(pat, a, svc.port, cert))
+        rc, gws, _ = helper(a, "gateways")
+        c = cached(a)
+        check(svc.requests == [list(CODES)] and rc == 0 and gws and not standin_calls(gws)
+              and c is not None and c[0],
+              f"gateways, Winlink's answer cut short (#439): Pat's built-in list, kept whole on the card "
+              f"({rc}, {gws if rc else len(gws)}, {c and (c[0], len(c[1]))})")
+        log = pat_log(a)
+        check("Download failed: unexpected EOF" in log and "Loading embedded gateway status information" in log,
+              "Pat's log says the download failed and the built-in list is used")
+        # The next Connect: that list, as Pat keeps its built-in one after any download that failed (the web
+        # mailbox's Update in its Connect dialog downloads it again)
+        svc.mode = "full"
+        n = len(svc.requests)
+        rc, gws, _ = helper(a, "gateways")
+        check(rc == 0 and gws and len(svc.requests) == n, f"gateways, the next Connect: the list kept ({rc})")
+
+        # A half list on the card, as Pat left it there before (a download cut short, Pat stopped during one, the
+        # power gone): not used, downloaded again in full
+        b = root("b")
+        with open(os.path.join(b.d, "mnt/winlink/pat", CACHE), "wb") as f:
+            f.write(body[:len(body) // 2])
+        pats.append(start_pat(pat, b, svc.port, cert))
+        n = len(svc.requests)
+        rc, gws, _ = helper(b, "gateways")
+        c = cached(b)
+        check(rc == 0 and len(svc.requests) == n + 1 and standin_calls(gws) and c == (True, body),
+              f"gateways, a half list on the card: downloaded again, Winlink's list ({rc}, "
+              f"{gws if rc else len(standin_calls(gws))})")
+        check("OpenX6X00: the gateway list on the card is not whole" in pat_log(b), "Pat's log says why")
+
+        # The web mailbox's Update (a forced download) cut short: an error there, the list on the card kept
+        with open(os.path.join(b.d, "mnt/winlink/pat", CACHE), "wb") as f:
+            f.write(body)
+        svc.mode = "cut"
+        n = len(svc.requests)
+        st, data = pat_api(b, "GET", "/api/rmslist?mode=ardop&force-download=true")
+        svc.mode = "full"
+        rc, gws, _ = helper(b, "gateways")
+        check(st != 200 and len(svc.requests) == n + 1 and cached(b) == (True, body) and rc == 0
+              and standin_calls(gws), f"a forced download cut short: {st}, the list there was kept and given ({rc})")
+
+        # Pat stopped while it downloads (Winlink off, a restart for new settings): never a half list on the card,
+        # and the next Connect has a list
+        e = root("e")
+        svc.mode = "stall"
+        p = start_pat(pat, e, svc.port, cert)
+        pats.append(p)
+        n = len(svc.requests)
+        t = threading.Thread(target=lambda: helper(e, "gateways"), daemon=True)
+        t.start()
+        for _ in range(100):
+            if len(svc.requests) > n:
+                break
+            time.sleep(0.1)
+        time.sleep(0.5)
+        stop_pat(p)
+        t.join(timeout=30)
+        c = cached(e)
+        check(len(svc.requests) == n + 1 and (c is None or c[0]),
+              f"Pat stopped during a download: no half list on the card ({c and (c[0], len(c[1]))})")
+        svc.mode = "full"
+        pats.append(start_pat(pat, e, svc.port, cert))
+        rc, gws, _ = helper(e, "gateways")
+        check(rc == 0 and gws, f"gateways after Pat started again: a list ({rc}, {gws if rc else len(gws)})")
+        check(not svc.refused, f"Pat asked nothing of the network but the gateway list: {svc.refused}")
+    finally:
+        for p in pats:
+            if p.poll() is None:
+                stop_pat(p)
+        svc.close()
+        if keep:
+            shutil.copytree(d, os.path.join(keep, "download"), dirs_exist_ok=True)
+        shutil.rmtree(d, ignore_errors=True)
 
 
 if __name__ == "__main__":

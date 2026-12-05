@@ -390,8 +390,10 @@ def cmd_gateways(band=""):
         raise Fail(f"not a band: {band}")
     mode = transport()
     q = urllib.parse.urlencode({"mode": mode, **({"band": band} if band else {})})
-    # Pat reads its list from the card; a list older than the cache is downloaded when the internet is there, the
-    # one built into Pat when it is not
+    # Pat reads its list from the card (/mnt/winlink/pat, one for each set of service codes). With none there, or one
+    # a download cut short (tools/pat 0012, #439), it downloads it when the internet is there, and takes the one built
+    # into Pat when it is not or the download does not finish. It never downloads it again by itself: the web
+    # mailbox's Update cache does
     rms = get_json(f"/api/rmslist?{q}", timeout=60)
     if not isinstance(rms, list):
         raise Fail("Pat's answer could not be read")
