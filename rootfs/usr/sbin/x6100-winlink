@@ -168,7 +168,7 @@ MERCURY_PORT = 8300                    # Mercury's TNC port on 127.0.0.1, Pat's 
 MERCURY_BROADCAST_PORT = 8100          # its broadcast port, on 127.0.0.1 too: nothing here uses it
 HTTP_PORT = 8080                       # Pat's web mailbox
 HFCAST_PORT = 8310                     # hfcast-predict on 127.0.0.1, in Pat's port neighbourhood
-PREDICTION_POWER_W = 5                 # what the predictions are made for: the radio's Winlink cap, not Pat's 50 W (#153)
+PREDICTION_POWER_W = 5                 # predictions fall back to this when the radio's own setting is not there (#153)
 RIG = "x6x00"                          # the name of the GUI's rigctld in Pat's config
 POLL = 2                               # s between looks at the settings and the programs
 RETRY_FIRST = 5                        # s before a program that stopped is started again, doubled each time
@@ -497,19 +497,32 @@ def write_config(want, password):
         sub("varahf").update({"addr": f"127.0.0.1:{MERCURY_PORT}", "bandwidth": vbw, "rig": RIG, "ptt_ctrl": False})
         # The VOACAP column of the gateway list (#153): hfcast-predict answers Pat's voacap-api
         # engine on this radio, with the CCIR coefficients in its binary and the list predicted at
-        # the radio's power (patch 0017), not at Pat's 50 W. Without the program (an image built
-        # before it, or its licence question not yet settled), the column stays hidden as always.
+        # the power the radio is set to (patch 0017), not at Pat's 50 W. Without the program (an
+        # image built before it, or its licence question not yet settled), the column stays hidden
+        # as always.
+        power = had_power = None
         if os.access(HFCAST, os.X_OK):
             prediction = sub("prediction")
             prediction["engine"] = "voacap-api"
             prediction["voacap_api"] = {"base_url": f"http://127.0.0.1:{HFCAST_PORT}"}
-            prediction["transmit_power"] = PREDICTION_POWER_W
+            had_power = prediction.get("transmit_power")
+            power = prediction_power()
+            prediction["transmit_power"] = power
         else:
             sub("prediction")["engine"] = "disabled"
         if old is not None and json.dumps(cfg) == json.dumps(json.loads(old)):
             if os.stat(PAT_CONFIG).st_mode & 0o077:
                 os.chmod(PAT_CONFIG, 0o600)
             return False
+        # A change of nothing but the predicted power does not rewrite the config: Pat reads it at
+        # its start and the supervisor restarts Pat when it changes, so a power change alone would
+        # end a session for nothing, and the hour's predictions ride their cache anyway. The power
+        # follows the radio at the next start, whenever some real change restarts Pat.
+        if power is not None and had_power is not None and had_power != power:
+            prediction["transmit_power"] = had_power
+            if json.dumps(cfg, indent=2) + "\n" == old:
+                return False
+            prediction["transmit_power"] = power
         body = json.dumps(cfg, indent=2) + "\n"
         tmp = f"{PAT_CONFIG}.{os.getpid()}"
         fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
@@ -1281,6 +1294,20 @@ def read_radio():
             return dict(line.rstrip("\n").split("=", 1) for line in f if "=" in line)
     except OSError:
         return {}
+
+
+def prediction_power():
+    """The watts to predict the gateway list at (#153): the power the radio is set to, the GUI's pwr
+    in the radio file at most its cap (which already folds in the battery's lowering and the
+    transverter's limit), and PREDICTION_POWER_W when that file is absent (the Winlink app closed)
+    or says nothing usable. Pat takes it for the VOACAP deck's antenna cards (tools/pat 0017)."""
+    rad = read_radio()
+    try:
+        pwr, cap = float(rad["pwr"]), float(rad["cap"])
+    except (KeyError, ValueError):
+        return PREDICTION_POWER_W
+    watts = min(pwr, cap) if cap > 0 else pwr
+    return int(watts + 0.5) if watts >= 0.5 else PREDICTION_POWER_W
 
 
 def uptime():

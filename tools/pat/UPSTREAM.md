@@ -42,7 +42,9 @@ are ours.
   5 Dec, where the same build of 0001 to 0012 gave the hash above; not yet from `build.sh` itself). With
   v1.0.0, two builds with Go's build cache wiped in between gave the same SHA-256; with v1.0.1,
   `build.sh` and a build with nothing cached did: a fresh clone in another directory, the Go
-  toolchain downloaded again (its SHA-256 checked) and empty module and build caches.
+  toolchain downloaded again (its SHA-256 checked) and empty module and build caches; v1.1.0 with
+  0001 to 0017 from `build.sh`: 14155900 bytes, SHA-256
+  `00d62d89cdd2f64b3d4a25ef7f8255de9d89fcb3fda7c19ef703c9cb26b8473d`, 11 Dec).
 - The binary is kept as `$HOME/.cache/openx6x00/pat/pat-<tag>-go<version>-<hash>/pat`, the
   hash being that of the patches and of `build.sh`; a second run prints that path and
   downloads nothing. Go's module cache (`gopath/`) is read-only, as Go makes it:
