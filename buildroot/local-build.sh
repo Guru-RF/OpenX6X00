@@ -217,6 +217,12 @@ if [ $MODEL = x6200 ]; then
     # X6200's own spurs in channel 11 (host_spur_khz, set in rootfs/etc/modprobe.d/x6200-wifi-spur.conf)
     # (buildroot/x6200/rtw88, README.md there)
     cp $GUI/buildroot/x6200/rtw88/*.patch $EXT/package/rtw88/
+    # U-Boot (2023.01, the X6200's alone: the X6100 builds 2026.07, below): the SPL changes the processor's PLL gated,
+    # with M = 1, and waits for its lock, for the X6200s that stay dark with the card in (issue #47)
+    # (buildroot/x6200/uboot, README.md there). buildroot applies what is in the defconfig's BR2_GLOBAL_PATCH_DIR
+    grep -qF 'BR2_GLOBAL_PATCH_DIR="$(BR2_EXTERNAL_X6200_PATH)/board/X6200/patches"' $DEFCONFIG
+    mkdir -p $EXT/board/X6200/patches/uboot
+    cp $GUI/buildroot/x6200/uboot/*.patch $EXT/board/X6200/patches/uboot/
     sed -i "s/BR2_EXTERNAL_X6100_PATH/BR2_EXTERNAL_X6200_PATH/" $BOARD/device_table.txt 2>/dev/null || true
 fi
 grep -q "^default-sample-rate = 44100" $BOARD/rootfs-overlay/etc/pulse/daemon.conf
@@ -389,6 +395,10 @@ make libsndfile-dirclean
 if [ $MODEL = x6200 ] && ls -d $BR/build/build/rtw88-*/ > /dev/null 2>&1 \
         && ! grep -qs "0002-wifi-rtw88-8723d-notch" $BR/build/build/rtw88-*/.applied_patches_list; then
     make rtw88-dirclean
+fi
+if [ $MODEL = x6200 ] && ls -d $BR/build/build/uboot-[0-9]*/ > /dev/null 2>&1 \
+        && ! grep -qs "0001-sunxi-clock-sun6i-gated-PLL1" $BR/build/build/uboot-[0-9]*/.applied_patches_list; then
+    make uboot-dirclean
 fi
 if [ $MODEL = x6100 ] && ls -d $BR/build/build/rtl8723bu-wifi-*/ > /dev/null 2>&1 \
         && ! grep -qs "0005-ht-capabilities-element" $BR/build/build/rtl8723bu-wifi-*/.applied_patches_list; then
