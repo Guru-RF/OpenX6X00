@@ -1727,6 +1727,89 @@ static void story_228(void) {
     check(next_is("A1AAA " ME " R-10"), "A's report answered (%s)", tx.msg);
 }
 
+/* #400's QSO slot by slot, from the reporter's screenshots (other calls here): we answered A's CQ, A's report came
+ * (+04, heard at +09), our R+09 went, and A answered it with a 73, no RR73 or RRR. The 73 logged the QSO (sent +09,
+ * rcvd +04) and put it aside, but our R+09 stayed queued: it went out again at 19:18:30 and 19:19:00, and A's RRR
+ * at 19:18:45 (its answer to the repeat) found the QSO aside, which leaves the message as it is */
+static void story_400(void) {
+    begin("#400: our R+report answered with a 73: logged, and the R+report does not go again");
+    ftx_msg_meta_t cq = rx("CQ A1AAA IN80", 9);
+    slot_end();
+    press(cq);
+    check(next_is("A1AAA " ME " JO21"), "our call to A (%s)", tx.msg);
+    our_slot();                         /* 19:17:30 */
+    rx(ME " A1AAA +04", 9);             /* 19:17:45 */
+    slot_end();
+    check(next_is("A1AAA " ME " R+09"), "our R+report queued (%s)", tx.msg);
+    our_slot();                         /* 19:18:00 */
+    rx(ME " A1AAA 73", 11);             /* 19:18:15 */
+    slot_end();
+    check(logged_once("A1AAA", "IN80", 4, 9, false), "logged at its 73: rcvd +04, sent +09");
+    check(!tx.msg[0], "nothing queued after its 73 (%s)", tx.msg);
+    our_slot();                         /* 19:18:30 */
+    rx(ME " A1AAA RRR", -7);            /* 19:18:45: late, here its answer to the repeat */
+    slot_end();
+    our_slot();                         /* 19:19:00 */
+    check(times_sent("A1AAA " ME " R+09") == 1, "our R+report went once (%d)", times_sent("A1AAA " ME " R+09"));
+    check(sent.size() == 2 && !tx.msg[0], "nothing went after its 73 (%zu sent, next \"%s\")", sent.size(), tx.msg);
+    check(logged.size() == 1, "its RRR after its 73 makes no second entry (%zu)", logged.size());
+
+    begin("#400: its 73 twice: one entry, nothing goes");
+    answered_to_r_report();
+    rx(ME " A1AAA 73");
+    slot_end();
+    our_slot();
+    rx(ME " A1AAA 73");
+    slot_end();
+    our_slot();
+    check(logged_once("A1AAA", "IN80", -5, -10, false), "logged once");
+    check(times_sent("A1AAA " ME " R-10") == 1 && !tx.msg[0], "our R-report went once, nothing after (%d)",
+          times_sent("A1AAA " ME " R-10"));
+
+    begin("#400: A's report again after its 73 takes the QSO up again: our R-report, no second entry");
+    answered_to_r_report();
+    rx(ME " A1AAA 73");
+    slot_end();
+    our_slot();
+    rx(ME " A1AAA -05");
+    slot_end();
+    check(next_is("A1AAA " ME " R-10"), "our R-report again (%s)", tx.msg);
+    our_slot();
+    rx(ME " A1AAA RR73");
+    slot_end();
+    check(logs_of("A1AAA") == 1 && next_is("A1AAA " ME " 73"), "its RR73: our 73, no second entry (%s)", tx.msg);
+
+    begin("#400: B calls us before A's 73 in its slot: B answered");
+    answered_to_r_report();
+    rx(ME " B1BBB JN11");
+    rx(ME " A1AAA 73");
+    slot_end();
+    check(logged_once("A1AAA", "IN80", -5, -10, false), "A logged");
+    check(next_is("B1BBB " ME " -10"), "B answered (%s)", tx.msg);
+
+    begin("#400: B calls us after A's 73 in its slot: B answered");
+    answered_to_r_report();
+    rx(ME " A1AAA 73");
+    rx(ME " B1BBB JN11");
+    slot_end();
+    check(logged_once("A1AAA", "IN80", -5, -10, false), "A logged");
+    check(next_is("B1BBB " ME " -10"), "B answered (%s)", tx.msg);
+
+    begin("#400 with Auto off: its 73 logs it, the operator's message stays", false);
+    cq = rx("CQ A1AAA IN80");
+    slot_end();
+    press(cq);
+    our_slot();
+    ftx_msg_meta_t report = rx(ME " A1AAA -05");
+    slot_end();
+    press(report);
+    our_slot();
+    rx(ME " A1AAA 73");
+    slot_end();
+    check(logged_once("A1AAA", "IN80", -5, -10, false), "logged at its 73");
+    check(next_is("A1AAA " ME " R-10"), "our R-report stays queued (%s)", tx.msg);
+}
+
 int main(int argc, char **argv) {
     verbose = argc > 1 && !strcmp(argv[1], "-v");
     good_paths();
@@ -1743,6 +1826,7 @@ int main(int argc, char **argv) {
     unknown_call();
     no_call_press();
     story_228();
+    story_400();
     ftx_qso_processor_delete(qso);
     printf("FT8 QSO %s: %d of %d cases\n", good == cases ? "OK" : "FAILED", good, cases);
     return good == cases ? 0 : 1;

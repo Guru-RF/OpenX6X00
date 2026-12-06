@@ -35,7 +35,11 @@ are ours.
   0001 to 0011: 14090364 bytes, SHA-256
   `8ddc0da9e39c9f8ac10329b8624ec75dc2ecaf826d62bbf4d6e7cae870239edf`, built by hand from a
   checkout of `2ad31e8` with the patches applied and the maps removed as `build.sh` does, with
-  its Go and flags, 24 Nov; not yet from `build.sh` itself). With
+  its Go and flags, 24 Nov; not yet from `build.sh` itself; with 0001 to 0012: 14090364 bytes,
+  SHA-256 `0d2bcfe06d3b1dae8a8763c677c40edd1e032f2f48aecf177c62e74174aa941d`, built by hand the
+  same way, 5 Dec, not yet from `build.sh` itself; with 0001 to 0013: 14090364 bytes, SHA-256
+  `6f8ec389c0ae340613ee8ccac26d26adefc22351896792fedc31892be575edac`, built by hand the same way,
+  5 Dec, where the same build of 0001 to 0012 gave the hash above; not yet from `build.sh` itself). With
   v1.0.0, two builds with Go's build cache wiped in between gave the same SHA-256; with v1.0.1,
   `build.sh` and a build with nothing cached did: a fresh clone in another directory, the Go
   toolchain downloaded again (its SHA-256 checked) and empty module and build caches.
@@ -64,7 +68,8 @@ Each one made with `git format-patch` against `v1.0.1` (0008 against a stand-in,
 apply` takes them in order. On the way from `v1.0.0`: 0001 to 0004 rebased as they were (line
 offsets only); 0005 and 0006 rebased onto v1.0.1's own changes to the same files (below); 0007 is
 new, for a v1.0.1 regression; 0008 is new, for #296; 0009 and 0010 are new, for an Abort that did
-not end a connection (the bench X6100, 19 Nov); 0011 is new, for #357.
+not end a connection (the bench X6100, 19 Nov); 0011 is new, for #357; 0012 is new, for #439; 0013 is
+new, for a modem chosen on the radio during a connection.
 
 - `0001-http-guard.patch`: a guard around Pat's HTTP handler (`api/guard.go`, wrapped in
   `api.ListenAndServe`). Pat has no login, and a plain GET of `/api/connect` keys the
@@ -285,6 +290,51 @@ not end a connection (the bench X6100, 19 Nov); 0011 is new, for #357.
   kept to it) and, with a real Mercury, `make modems` (`tools/winlink`: Pat B listens only once
   the file is there, though given `--listen`, and stops 3 s after its last stamp). The radio's
   own: not for upstream.
+- `0012-gateway-list-cache.patch`: a gateway list download cut short no longer stays as Pat's
+  list (#439). Pat wrote the list it downloads straight into its cache file (`rmslist*.json` in
+  its data directory, `/mnt/winlink/pat` on the radio, one for each set of service codes) and
+  gave back the copy's error, so a download that did not finish (the connection closed early,
+  the client of the request gone, as APP > Mail's helper after its 60 s, Pat stopped, the power
+  gone) left part of the list there. Every later call took that file, which Pat never checks,
+  and failed on it with `unexpected EOF` (`/api/rmslist` 500, APP > Mail's "Gateways: Pat:
+  unexpected EOF", the mailbox's list empty), and Pat never downloaded the list again: only its
+  Update cache (a forced download) or the file removed by hand ended it. The DATA partition keeps
+  the file through updates, rollbacks and new card images. v0.3.14 gave Pat new service codes
+  (#324), so a new cache file name, and every radio with internet downloads the list at its
+  first Connect after the update. `GetGatewayStatusCached` now reads the list whole before it
+  uses or keeps it: a download cut short, or one that is not whole JSON, is a download that
+  failed, which gives the embedded list and keeps it, as upstream does when the request fails;
+  the cache file is written beside its place and renamed over it once all of it is on disk; a
+  cache file that is not whole JSON is downloaded again as a missing one is, with a line in
+  Pat's log ("OpenX6X00: the gateway list on the card is not whole ..."). A forced download cut
+  short is an error, as before, and leaves the cache file as it was. With tests
+  (`internal/cmsapi/cache_test.go`: a download cut short, a cache file cut short, a whole one,
+  a forced download cut short) and `make mail` (`tools/winlink`: APP > Mail's helper against
+  Pat, with Winlink's service a stand-in on loopback). Should go upstream (not reported).
+- `0013-session-lock.patch`: a modem chosen on the radio no longer ends a connection under way.
+  APP > Mail's Modem (`x6100-winlink modem`) has the supervisor restart Pat, and Pat ends a
+  connection as it stops. The app looks at Pat's status first, but reads it only every 2 to 15 s,
+  and the status says nothing during the first part of a connection: the account check, the
+  radio's modem switch (0008), the QSY and the 3 s after it. On a PC, with the supervisor and
+  this Pat (0001 to 0012) and stand-ins for XARA and the GUI's rigctld, Modem pressed in those
+  3 s was taken; Pat began to stop (its web server first), dialed the gateway 3 s later all the
+  same, and the supervisor's second SIGINT ended that call 7 s after it began, the radio left on
+  the gateway's frequency. Now, with `OPENX6X00_SESSION_LOCK` set (the supervisor sets it to
+  `/run/winlink/session.lock`), Pat holds that file's lock shared from Connect's start to its
+  end, and while a call that came in runs, from its accept (`app/radio_session.go`). The
+  supervisor's `modem` takes it exclusively without waiting, and is refused while a connection
+  holds it; it keeps it until the Pat it restarts is gone. A connection Pat would begin
+  meanwhile is refused before anything is switched or sent, with a line in Pat's log
+  ("OpenX6X00: no connection: the radio's modem is being changed ..."), and a call that comes
+  in then is ended at its accept. The lock goes with each connection's end and with Pat, also a
+  Pat that was killed. A lock file that cannot be opened or locked stops no connection (a line
+  in the log). Unset, as anywhere else, Pat is as upstream. With tests
+  (`app/radio_session_test.go`: the lock shared, refused during a change, none without the file;
+  Connect refused before its switch, Connect holding it during the switch, a call refused at
+  its accept and the next one holding it through its exchange) and, against an amd64 build of
+  this Pat, the same PC run: Modem in those 3 s refused, the same Pat dialing on; refused too
+  when a Connect or a call began while the command waited for the settings file. The radio's
+  own: not for upstream.
 
 `pat_ui_test.js` (ours, not in a patch) runs Pat's mailbox and configuration pages and their
 scripts from a patched source in jsdom, against a stand-in for Pat's server that answers with such
@@ -299,7 +349,8 @@ both to api.winlink.org, stay off through `version_reporting_disabled: true` in 
 which the supervisor writes.
 
 What still goes to the internet, and only when there is one: the Winlink account check at a
-connect (cached 100 days), the gateway list download (the list built in is the fallback), the
+connect (cached 100 days), the gateway list download (the list built in is the fallback, also for
+a download cut short, 0012), the
 forms update, a HEAD request to www.google.com when a form is opened, and from Pat's
 configuration page the account check when the callsign is typed, the account sign-up and the
 recovery-email address when one is set.

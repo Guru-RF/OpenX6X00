@@ -17,7 +17,8 @@
 #   install <file>           verify, stage, swap in, restart the GUI and the web server
 #   upgrade                  check, download and install the newer release
 #   rollback                 the previous files back, restart
-#   confirm                  the new version runs: the pending mark goes (the GUI, after a minute)
+#   confirm                  the new version runs: the pending mark goes (the GUI, after a minute), and
+#                            Tailscale's supervisor moves to the new version's x6100-tailscale (#416)
 #   boot-check               before each GUI start (x6100_daemon): a pending version that keeps
 #                            dying is rolled back
 #   fault settings           the pending version could not use the settings file (the GUI, at its start):
@@ -352,6 +353,20 @@ def progress(step, got=0, total=0):
     os.replace(PROGRESS + ".tmp", PROGRESS)
 
 
+def tailscale_follow():
+    """Tailscale onto the version just confirmed (#416): the supervisor of the version before runs on in memory with its
+    own program until it is restarted, and the updater that installed this version is the one before too. x6100-tailscale
+    restart hands it over to this version's, which keeps the program on the card running until the one it pins is
+    downloaded; nothing while Tailscale is off. Whatever comes of it, the confirm stands"""
+    if not os.access(TAILSCALE, os.X_OK):
+        return
+    try:
+        subprocess.run([TAILSCALE, "restart"], stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+                       stderr=subprocess.DEVNULL, timeout=FUNNEL_QUIET_LIMIT)
+    except (OSError, subprocess.SubprocessError):
+        pass
+
+
 def restart_apps():
     """The web server and the GUI, detached: the caller may be the web server itself. The GUI's
     start loop (x6100_daemon) is restarted too, not just the GUI: the loop is a shell script the
@@ -665,6 +680,7 @@ def cmd_confirm(args):
             journal["state"] = "confirmed"
             save(JOURNAL, journal)
         save(LAST, {"result": "confirmed", "version": pend.get("version"), "when": time.time()})
+        tailscale_follow()
         return f"ok {pend.get('version')} confirmed"
     return "ok nothing pending"
 

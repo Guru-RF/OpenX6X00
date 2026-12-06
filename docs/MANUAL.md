@@ -368,11 +368,11 @@ line, unless Keep knob lines is on).
   ("Removed from MFK encoder"). A mark on the button (a bar on its left edge;
   a line along its top in Black Metal and Total Black) shows which knob it is
   on. A value button that is on no knob has the mark too: it shows the knob a
-  press of the button would put it on (next item). So on a page such as
-  MFK 1:4 every button has a mark, and only one of them is the control the
-  knob turns now: that one's mark is in another colour (red in most themes,
-  cyan in Black Metal and Total Black beside grey ones, a solid bar twice as
-  wide in 1bit; see [Themes](#themes)).
+  press of the button would put it on (next item). In Black Metal and Total
+  Black, VOL is amber and MFK is cyan. The line is dim for an unlisted
+  control, brighter on the knob's list and brightest on the control the knob
+  turns now. Most other themes mark the current control in red. In 1bit it
+  has a solid bar twice as wide (see [Themes](#themes)).
 - A press of a value button puts it on a knob at once: VOL for Volume,
   Squelch, RF gain, TX power, Brightness and the filter, the MFK for the
   others. A press of an on/off button (NB, NR, DNF, VOX, PRE, ATT, ATU)
@@ -706,6 +706,11 @@ reads CW 1:2, then F5), opens a one-line box near the top,
 - Type the call, then the report you sent and the one you received, and
   press Enter: `F4ABC 59 57`. A report left out is 59, 599 in CW. Esc
   closes the box without logging. Field Ops' Log QSO takes the same order.
+- A key of the buttons under the box (F1 to F5, GEN, APP, KEY, MSG, DFN, DFL
+  and VM) closes it as Esc does and does nothing else; PTT and the band and
+  mode keys work with the box up. Up to v0.3.13 such a key acted under the
+  box, and on a radio without a keyboard the box could stay until the radio
+  was turned off (issue #381).
 - More can follow, each after a comma: the name, the QTH with its locator,
   and a comment: `F4ABC 59 57, Jean, Paris JN18du, Nice signal`. Each may be
   empty or left out (`F4ABC 59 57, , JN18`). The QTH's last word is the
@@ -3972,6 +3977,8 @@ station sends R+report (you called CQ), RR73, RRR or 73. It is logged once:
 the same messages again, or a new call from that station soon after, make no
 second entry.
 
+- With Auto on, a plain 73 that ends the current QSO stops any queued
+  report to that station once the QSO is logged.
 - Moving on before the last message comes does not lose the QSO. Answer
   another station (a row, the For you strip, the browser's reply), press TX
   CQ, turn Hound on or off, or let the retries run out, and a QSO whose
@@ -7760,8 +7767,8 @@ restart.
 | Outdoor | for the sun: light, black text, grey waterfall, S-meter in one grey gradient |
 | Outdoor-Negative | Outdoor with the lightness inverted: dark, white text, the hues kept |
 | VISION | for weak eyes: big type, white digits on dark grey, orange for what is on, aqua frames; the S-meter on a row of its own, always bars |
-| Black Metal | designed by 2E0JFS: two rows of state on top (ATT PRE, NR NB DNF, AGC, SPL ATU, RIT XIT; mode, filter, BW, IF, STEP, scope span), S/SWR/ALC scales beside a big frequency with the 10 Hz digits smaller, the other VFO and an A/B badge, the span edges in the spectrum, the buttons in capitals at the state rows' size; brushed grey panels, cyan for the tuned digit and the encoder's control, Roboto |
-| Total Black | designed by 2E0JFS: Black Metal on pure black, the buttons marked by a thin grey line on top |
+| Black Metal | designed by 2E0JFS: two rows of state on top (ATT PRE, NR NB DNF, AGC, SPL ATU, RIT XIT; mode, filter, BW, IF, STEP, scope span), S/SWR/ALC scales beside a big frequency with the 10 Hz digits smaller, the other VFO and an A/B badge, the span edges in the spectrum, the buttons in capitals at the state rows' size; brushed grey panels, cyan for the tuned digit, Roboto |
+| Total Black | designed by 2E0JFS: Black Metal on pure black with a thin grey top border on each button |
 | 1bit | black on one white, like a monochrome LCD: every pixel ink or paper, a pixel font, inverted boxes for what is on or selected, the frequency in big pixel digits, the S-meter as segments, the spectrum as black bars, the waterfall as dots (the stronger, the denser); its own font and icons |
 | Amber Trey | designed by OM0WT: an amber segment LCD over everything above the bottom buttons: the bar graph with the S, SWR/CMP and RF/ALC scales and a CW tuning aid, the filter graphic with the notch, the VFO in use in seven segments with VOX, ATU, RIT, XIT, SPLT, AGC, ATT, PRE, NB and NR under it, the other VFO in fourteen segments, the lock, A and B for which is which, TX for the one that sends, and the mode icons. Under it a spectrum strip, shown whatever Settings > Display > Spectrum says, and under that the power, IF, the time in UTC (not the local time the other themes show) and the voltage; in CW, while sending and for 10 s after decoded text, the strip takes the left half and the text runs in fourteen segments on the right. The buttons 36 px high with one line of text (an action's two lines joined with a space), a line between them, no frames; Roboto, its own font |
 | your files | `/mnt/themes/<name>.json`, or a folder `/mnt/themes/<name>/theme.json` with PNG images |
@@ -7791,16 +7798,12 @@ lines joined with a space. VISION and the walkie screen's buttons fit each text
 to its button instead. A theme file sets the size and the capitals with
 `btn_text_size` and `btn_caps`.
 
-Encoder LED. The bottom buttons show which encoder their control is on, or
-would go on at a press (see [Buttons and knobs](#buttons-and-knobs)): a bar on the button's left edge,
-in Black Metal and Total Black a line along its top. The control the encoder
-adjusts now has its own: red in RF.Guru, Outdoor, Outdoor-Negative, Classic
-and VISION, cyan in Black Metal and Total Black, where the other lines are
-grey (up to v0.3.13 a page of MFK controls had the same cyan line on every
-button there, issue #340), and in 1bit a solid bar twice as wide. It follows
-button presses and encoder changes. A theme can draw the LED with an image; in
-a theme file whose `info` colour is its `btn_mark_active`, the MFK's plain mark
-takes `btn_mark`, so the two never look alike.
+Encoder LED. In Black Metal and Total Black the line across the top of a bottom
+button is amber for VOL and cyan for MFK. It is brightest on the control each
+knob adjusts now. In RF.Guru, Outdoor, Outdoor-Negative, Classic and VISION
+the current control has a red bar on the left edge. In 1bit its bar is solid
+and twice as wide. A theme file can also supply LED images. See
+[Buttons and knobs](#buttons-and-knobs) and [theme files](THEMES.md).
 
 Fonts. Sony Sketch, Roboto and DejaVu (default) are in Settings > Display >
 INTERFACE > Font. Arial is set by a theme's `font`; its LVGL sizes are
@@ -8228,6 +8231,16 @@ Connecting to a gateway:
   keeps a list of its own for each set of codes: the first time after the
   update it downloads the new one when the radio has internet, and shows
   the list it comes with when it has none.
+- A download of the list that does not finish (issue #439): up to v0.3.14 it
+  left part of the list on the card, and from then on APP > Mail's Connect
+  said "Gateways: Pat: unexpected EOF" and the mailbox's gateway list stayed
+  empty, also after a new card image, since the DATA partition stays. Such a
+  download is one the connection lost, one Pat was stopped during, or a slow
+  one APP > Mail gave up on after a minute ("Pat does not answer"). Now Pat
+  keeps a list only once all of it is there, shows the list it comes with
+  when a download does not finish, and downloads again a list it finds cut
+  short. Update cache, under the gateway list in the mailbox's Connect
+  dialog, downloads it again.
 - The transport you connect through chooses the modem (from v0.3.13; issue
   #296): ARDOP while Mercury or XARA runs makes the modem ARDOP, VARA HF while
   ARDOP runs makes it XARA, or Mercury when that was the last of the two you
@@ -8387,8 +8400,10 @@ Connecting to a gateway:
   message, and Pat's log shows it ("DO NOT LOSE YOUR PASSWORD"; the logs
   download masks it).
 - The gateway list: the first time, Pat fetches it from winlink.org when the
-  radio has internet, and keeps it on the SD card. Without internet it uses
-  the list built into Pat (November 2026). Updating it needs the internet.
+  radio has internet, and keeps it on the SD card. Without internet, or when
+  the download does not finish, it uses the list built into Pat (November
+  2026). Updating it (Update cache, under the gateway list in Pat's Connect
+  dialog) needs the internet.
 - With the radio on the internet (WiFi, Ethernet), Pat's Telnet transport
   (Connect, Telnet) sends and fetches the mail with no radio at all: a first
   test of the account and the mailbox.
@@ -8588,7 +8603,15 @@ web mailbox.
   when XARA cannot take the one set). The gateway list is then that
   modem's, and the Winlink page shows the same choice. With Winlink off the
   choice is kept for when it is turned on. Not during a connection: Pat
-  restarts for it.
+  restarts for it. The radio checks that itself as the press comes, so it
+  also holds for a connection the app has not shown yet: one begun from
+  the web mailbox or a call that came in a moment before, or one still
+  getting ready (Pat checks the Winlink account, switches the modem and
+  tunes the radio before its status says it calls). Then "Modem: a
+  connection is under way: after it", and nothing changes. While the modem
+  changes, Pat begins no connection: a Connect then (from the web mailbox,
+  say) does not call, and Pat's log says "no connection: the radio's modem
+  is being changed"; connect again once the modem is ready.
 - Page 4, the modem row: ARDOP, Mercury and XARA each with its own key,
   the one chosen marked `now` and the one being switched to `next`; a
   modem that is not on this radio is dark, and pressing the chosen one
@@ -10208,7 +10231,7 @@ Turning it on (the radio needs the internet for it):
 1. Settings > Wireless > TAILSCALE > Tailscale on, or Remote > Tailscale >
    Enabled on the web configurator.
 2. The first time, the radio downloads Tailscale from Tailscale's own site
-   (version 1.104.2 for 32-bit ARM, 37 MB, to the DATA partition) and checks
+   (version 1.106.4 for 32-bit ARM, 38 MB, to the DATA partition) and checks
    it against the checksum that comes with OpenX6X00. Status shows the
    download. When the link breaks off, Status says where, and a minute later
    the radio asks for the rest only: on a weak WiFi link it gets there in a
@@ -10260,8 +10283,24 @@ Good to know:
   name goes to Tailscale too.
 - tailscaled takes about 30 MB of the radio's memory, and runs behind the GUI
   and the audio (lower priority).
-- Over SSH, `x6100-tailscale status` prints the state, and
-  `/run/tailscale/tailscaled.log` has tailscaled's own log.
+- Tailscale's version comes with OpenX6X00: Tailscale cannot update itself on
+  the radio. The admin console shows the version the radio runs, and its
+  "Update available" stays until a firmware update brings the version it asks
+  for. Such an update changes over by itself a minute after the radio starts
+  the new firmware, once that has proved itself: Tailscale restarts on the
+  version already on the card, back on the tailnet within seconds with its
+  login, downloads the new one in the background, and restarts once more on
+  it. If the new one does not start, or is not connected within two minutes,
+  the one before comes back, and the new one is tried again the next time
+  Tailscale starts. Remote > Tailscale shows the version it started, and
+  while an earlier one runs, why: a download that broke off or failed its
+  check is tried again every 15 minutes, from where it stopped. Funnel off
+  and Tailscale off work as always meanwhile. With Tailscale off nothing is
+  downloaded until it is turned on.
+- Over SSH, `x6100-tailscale status` prints the state (`version=` is the
+  Tailscale program it started, as its checksum tells, or with none started
+  the version this firmware brings; `update=` says why an earlier one runs),
+  and `/run/tailscale/tailscaled.log` has tailscaled's own log.
 
 The tailscaled program is Tailscale's own build (BSD-3-Clause), fetched from
 pkgs.tailscale.com; OpenX6X00 does not include it.
@@ -10919,6 +10958,8 @@ of QSOs not on the page stay as they are.
 | Frame | `FE FE A4 <ctrl> <cmd> [sub] [data] FD`; reply `FB` = OK, `FA` = NG |
 | Baud (USB) | 19200 8N1 (ignored over BT) |
 | Hamlib / flrig | rig model Xiegu X6100 |
+| Transceive frames | held back while a program sends a request or waits for its answer, and for 0.3 s after its last byte or answer; the frames that waited are folded to the latest frequency, mode and VFO. One already on its way can still arrive just as a program starts a new request (Hamlib then tries that request again). With Bluetooth CAT on, USB and each Bluetooth client are held back on their own |
+| Late answers (Bluetooth CAT) | when the radio takes more than 0.3 s to answer, the next request, from any program, goes on meanwhile. The late answer goes only to the program that asked, and only while it is still connected and has sent nothing since; otherwise it is dropped, and that program times out and asks again. No answer ever goes to another program |
 
 ### Supported CI-V commands
 

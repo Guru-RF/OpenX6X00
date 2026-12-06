@@ -11,6 +11,7 @@
  */
 
 #include "cat.h"
+#include "cat_link.h"
 #include "board.h"
 
 #include "cfg/settings_manager.h"
@@ -141,13 +142,8 @@ uint64_t from_bcd_be(const uint8_t bcd_data[], uint8_t len) {
     return data;
 }
 
-#define FRAME_PRE 0xFE
-#define FRAME_END 0xFD
-
 #define CODE_OK 0xFB
 #define CODE_NG 0xFA
-
-#define LOCAL_ADDRESS 0xA4
 
 #define C_SND_FREQ 0x00      /* Send frequency data  transceive mode does not ack*/
 #define C_SND_MODE 0x01      /* Send mode data, Sc  for transceive mode does not ack */
@@ -218,8 +214,6 @@ uint64_t from_bcd_be(const uint8_t bcd_data[], uint8_t len) {
 #define MEM_LOCK 0x05   /* LOCK status */
 #define MEM_DM_FG 0x06  /* Get data mode switch and filter group */
 
-#define FRAME_ADD_LEN 5 /* Header and end len */
-
 static TSQueue<std::vector<char>> send_queue;
 
 
@@ -227,149 +221,22 @@ static void on_fg_freq_change(Subject *s, void *user_data);
 static void on_mode_change(Subject *s, void *user_data);
 static void on_vfo_change(Subject *s, void *user_data);
 
-struct Frame {
-    uint8_t dst_addr;
-    uint8_t src_addr;
-    uint8_t command;
-    std::vector<uint8_t> data;
-
-    Frame(uint8_t dst, uint8_t src, uint8_t command): dst_addr(dst), src_addr(src), command(command) {};
-
-    Frame(const char * data, const uint16_t len): data(len - FRAME_ADD_LEN - 1) {
-        dst_addr = data[2];
-        src_addr = data[3];
-        command = data[4];
-        std::copy(&data[5], &data[len - 1], this->data.begin());
-    };
-
-    Frame(const Frame *req) {
-        // Swap address
-        dst_addr = req->src_addr;
-        src_addr = LOCAL_ADDRESS;
-        command  = req->command;
-        data = req->data;
+/* A frame in the log, as [FE:FE:dst:src]-[cmd:data...]-[FD] */
+static void frame_log(const Frame *frame, const char *prefix) {
+    char buf[512];
+    char *buf_ptr = buf;
+    buf_ptr += sprintf(buf_ptr, "[%02X:%02X:", FRAME_PRE, FRAME_PRE);
+    buf_ptr += sprintf(buf_ptr, "%02X:", frame->dst_addr);
+    buf_ptr += sprintf(buf_ptr, "%02X]-", frame->src_addr);
+    buf_ptr += sprintf(buf_ptr, "[%02X:", frame->command);
+    /* What fits: a frame from the port can be up to its 1024-byte buffer */
+    for (size_t i = 0; i < frame->data.size() && buf_ptr - buf < (ptrdiff_t)sizeof(buf) - 16; i++) {
+        buf_ptr += sprintf(buf_ptr, "%02X:", frame->data[i]);
     }
-
-    void log(const char *prefix=nullptr) const {
-        char buf[512];
-        char *buf_ptr = buf;
-        buf_ptr += sprintf(buf_ptr, "[%02X:%02X:", FRAME_PRE, FRAME_PRE);
-        buf_ptr += sprintf(buf_ptr, "%02X:", dst_addr);
-        buf_ptr += sprintf(buf_ptr, "%02X]-", src_addr);
-        buf_ptr += sprintf(buf_ptr, "[%02X:", command);
-        uint16_t remain_len = data.size();
-        size_t i = 0;
-        while (remain_len) {
-            buf_ptr += sprintf(buf_ptr, "%02X:", data[i++]);
-            remain_len--;
-        }
-        buf_ptr += sprintf(buf_ptr - 1, "]-[%02X]", FRAME_END);
-        *(buf_ptr - 1) = '\0';
-        if (prefix) {
-            LV_LOG_USER("%s\t: %s\t(Len %i)", prefix, buf, data.size() + FRAME_ADD_LEN + 1);
-        } else {
-            LV_LOG_USER("%s\t(Len %i)", buf, data.size() + FRAME_ADD_LEN + 1);
-        }
-    }
-
-    void set_code(uint8_t code) {
-        set_payload_len(1);
-        command = code;
-    }
-
-    void set_payload_len(size_t len) {
-        data.resize(len - 1);
-    }
-
-    size_t get_len() const {
-        return data.size() + 1 + FRAME_ADD_LEN;
-    }
-
-    std::vector<char> dump() const {
-        std::vector<char> buf(data.size() + 1 + FRAME_ADD_LEN);
-        buf[0] = FRAME_PRE;
-        buf[1] = FRAME_PRE;
-        buf[2] = dst_addr;
-        buf[3] = src_addr;
-        buf[4] = command;
-        std::copy(data.begin(), data.end(), buf.begin() + 5);
-        *--buf.end() = FRAME_END;
-        return buf;
-    }
-};
-
-
-class Connection {
-    int        fd;
-    char       buf[1024];
-    const char header[2] = {(char)FRAME_PRE, (char)FRAME_PRE};   /* char is signed on a PC */
-    size_t     start=0;
-    size_t     end=0;
-
-  protected:
-    void write_buf(const char *buf, size_t len) {
-        ssize_t l;
-        while (len) {
-            l = write(fd, buf, len);
-            if (l < 0) {
-                perror("Error during writing message");
-                return;
-            }
-            len -= l;
-        }
-    }
-
-  public:
-    Connection(int fd) : fd(fd) {}
-    Frame *feed() {
-        if (start) {
-            end -= start;
-            memmove(buf, buf + start, end);
-            start = 0;
-        }
-        while (1) {
-            /* What is in the buffer first: frames that arrived together (a burst, a program that
-             * does not wait for the answer) were answered one per later byte otherwise */
-            if (end >= sizeof(header)) {
-                char *frame_start = (char *)memmem(buf, end, header, sizeof(header));
-                if (frame_start == NULL) {
-                    // Move last byte to begin: it may be the first half of a header
-                    buf[0] = buf[end - 1];
-                    end    = 1;
-                } else {
-                    if (frame_start != buf) {
-                        end -= frame_start - buf;
-                        memmove(buf, frame_start, end);
-                    }
-                    if (end >= FRAME_ADD_LEN) {
-                        char *end_pos = (char *)memchr(buf + FRAME_ADD_LEN, FRAME_END, end - FRAME_ADD_LEN);
-                        if (end_pos) {
-                            size_t frame_len = end_pos - buf + 1;
-                            start            = frame_len;   /* what follows stays for the next call */
-                            return new Frame(buf, frame_len);
-                        }
-                    }
-                    if (end == sizeof(buf)) {
-                        end = 0;    /* a header and no end in a full buffer: not a frame, dropped */
-                    }
-                }
-            }
-            int res = read(fd, buf + end, sizeof(buf) - end);
-            if (res <= 0) {
-                return nullptr;     /* nothing more now (or the port is gone) */
-            }
-            end += res;
-        }
-    }
-
-    void send(const char * data, size_t len) {
-        write_buf(data, len);
-    }
-    void send(const Frame * frame) {
-        auto data = frame->dump();
-        write_buf(data.data(), frame->get_len());
-    }
-};
+    buf_ptr += sprintf(buf_ptr - 1, "]-[%02X]", FRAME_END);
+    *(buf_ptr - 1) = '\0';
+    LV_LOG_USER("%s\t: %s\t(Len %i)", prefix, buf, (int)frame->get_len());
+}
 
 static Connection *conn;
 
@@ -593,7 +460,7 @@ static uint8_t freq_step_to_ci(int32_t val) {
 }
 
 static void set_unsupported(const Frame *req, Frame *resp) {
-    req->log("unsupported");
+    frame_log(req, "unsupported");
     resp->set_code(CODE_NG);
 }
 
@@ -1188,34 +1055,15 @@ static void process_req_cb(void *arg) {
 
 static void cat_thread() {
     pthread_setname_np(pthread_self(), "cat");
-    while (true) {
-        bool sleep = true;
-
-        const Frame *req = conn->feed();
-        if (req) {
-            sleep = false;
-            conn->send(req);
-            req_job_t job = {req, nullptr};
-            if (!scheduler_call(process_req_cb, &job)) {
-                job.resp = new Frame(req);
-                job.resp->set_code(CODE_NG);
-            }
-            // job.resp->log("resp");
-            conn->send(job.resp);
-            delete job.resp;
-            delete req;
+    /* The transceive frames wait for a quiet line (cat_link.h, #387) */
+    cat_link_run(*conn, send_queue, [](const Frame *req) {
+        req_job_t job = {req, nullptr};
+        if (!scheduler_call(process_req_cb, &job)) {
+            job.resp = new Frame(req);
+            job.resp->set_code(CODE_NG);
         }
-
-        while (!send_queue.empty()) {
-            sleep = false;
-            auto data = send_queue.pop();
-            conn->send(data.data(), data.size());
-        }
-        if (sleep) {
-            using namespace std::chrono_literals;
-            std::this_thread::sleep_for(10ms);
-        }
-    }
+        return job.resp;
+    });
 }
 
 void cat_init() {

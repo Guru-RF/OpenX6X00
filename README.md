@@ -580,7 +580,9 @@ volume keys on the RX volume, never the CW paddle (#306), and Tuning steps
 from, to, the range of steps FST, a keyboard's + and _ and a knob's Step go
 through (#314); HarryEMartland the Panel page's worked FT8
 stations struck through (#326) and the FT8 page's flags (#335); Daolang239342
-the Chinese (zh_CN) translation's missing texts and its words made one (#356).
+the Chinese (zh_CN) translation's missing texts and its words made one (#356);
+rapierzhang the portrait Walkie's TX frame drawn without shifting the layout,
+and its RX or TX state shown from the first paint (#422).
 
 From their forks: condoruy (Cóndor Tecnológico, the CX8ANM edition) the GUI's
 languages, the hook that passes every text to LVGL through the language and

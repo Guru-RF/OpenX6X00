@@ -1392,9 +1392,9 @@ time.sleep(60)
 """
 
 
-class Switch(Root):
-    """switch_modem() with a stand-in for the supervisor: a poke makes it answer, as the real one does, with the
-    status of the modem now chosen"""
+class SwitchBase(Root):
+    """A stand-in for the supervisor: a poke makes it answer, as the real one does, with the status of the modem now
+    chosen"""
 
     def setUp(self):
         super().setUp()
@@ -1436,6 +1436,10 @@ class Switch(Root):
     def notes(self):
         return [ln.split(" OpenX6X00: ", 1)[1] for ln in read(self.wl.PAT_OWN_LOG).splitlines()
                 if " OpenX6X00: " in ln]
+
+
+class Switch(SwitchBase):
+    """switch_modem(), Pat's own switch for a connection, with the stand-in supervisor"""
 
     def test_varahf_while_ardop_runs_switches_to_xara(self):
         """None of Mercury and XARA chosen before: XARA, at its own bandwidth"""
@@ -1774,6 +1778,184 @@ class ModemChoice(Switch):
         self.assertEqual((r.returncode, json.loads(r.stdout)), (1, {"error": "Mercury is not on this radio"}))
 
 
+def lock_taken(path, how=fcntl.LOCK_EX):
+    """Someone holds path's lock as how would collide with: an exclusive one tried, a shared one for LOCK_SH. A probe:
+    never at a lock the code under test may try at that moment without waiting"""
+    with open(path, "a") as f:
+        try:
+            fcntl.flock(f, how | fcntl.LOCK_NB)
+        except BlockingIOError:
+            return True
+    return False
+
+
+BUSY = "a connection is under way: after it"
+
+
+class ModemChoiceDuringAConnection(SwitchBase):
+    """APP > Mail's Modem while a connection is under way, whoever began it: refused before anything is written, the
+    supervisor not poked, so Pat is not restarted under it. Also one that began after the app last read Pat's state,
+    one that began while the command waited for the settings file, and one Pat's status does not show yet (its account
+    check, its own modem switch, the QSY and the 3 s after it): our Pat holds the session lock shared from Connect's
+    start and while a call that came in runs (tools/pat, 0013), and the command takes it exclusively once it has the
+    settings file. A change holds it on until the Pat the supervisor restarts for it is gone, so none begins in
+    between; with Winlink off nothing runs, and the choice is kept as before"""
+
+    run_cmd = ModemChoice.run_cmd
+
+    def setUp(self):
+        super().setUp()
+        import http.server
+        test = self
+        self.pat = {"connected": False, "dialing": False}
+
+        class Pat(http.server.BaseHTTPRequestHandler):
+            def do_GET(self):
+                body = json.dumps(test.pat).encode() if self.path == "/api/status" else b"{}"
+                self.send_response(200)
+                self.send_header("Content-Type", "application/json")
+                self.send_header("Content-Length", str(len(body)))
+                self.end_headers()
+                self.wfile.write(body)
+
+            def log_message(self, *a):
+                pass
+
+        self.srv = http.server.HTTPServer(("127.0.0.1", 0), Pat)
+        threading.Thread(target=self.srv.serve_forever, daemon=True).start()
+        self.addCleanup(self.srv.server_close)
+        self.addCleanup(self.srv.shutdown)
+        self.wl.HTTP_PORT = self.srv.server_address[1]
+        self.session_lock = os.path.join(self.wl.RUN, "session.lock")
+        self.wl.supervised_pat = lambda: 0                   # the stand-in supervisor runs no Pat
+        self.conf(enabled=1, mycall="N0AAA", modem="ardop")
+        self.before = read(self.wl.CONF)
+        self.held_at_poke = []
+        # Told when the command comes to the settings file, which it then waits for as before
+        self.at_conf = threading.Event()
+        conf_lock = self.wl.conf_lock
+
+        def told():
+            self.at_conf.set()
+            return conf_lock()
+        self.wl.conf_lock = told
+
+    def poked(self):
+        self.held_at_poke.append(lock_taken(self.session_lock, fcntl.LOCK_SH))
+        return super().poked()
+
+    def refused(self):
+        self.assertEqual(self.run_cmd("xara"), (1, {"error": BUSY}))
+        self.assertEqual(read(self.wl.CONF), self.before)          # not written, not even the same again
+        self.assertEqual(self.pokes, [])
+        self.assertFalse(os.path.exists(self.wl.PAT_CONFIG))
+        self.assertFalse(lock_taken(self.session_lock, fcntl.LOCK_SH))     # no hold of its own left
+
+    def test_not_while_pat_dials(self):
+        self.pat = {"connected": False, "dialing": True}
+        self.refused()
+
+    def test_not_while_connected(self):
+        self.pat = {"connected": True, "dialing": False}
+        self.refused()
+
+    def test_not_while_a_connection_holds_the_session_lock(self):
+        """Pat's status says neither yet"""
+        with open(self.session_lock, "a") as pat:
+            fcntl.flock(pat, fcntl.LOCK_SH)
+            self.refused()
+
+    def began_while_it_waited(self, begin):
+        """The settings file held by another writer as the command comes to it; begin() starts the connection then"""
+        got = {}
+        with open(self.wl.CONF_LOCK, "a") as conf:
+            fcntl.flock(conf, fcntl.LOCK_EX)
+            t = threading.Thread(target=lambda: got.update(r=self.run_cmd("xara")))
+            t.start()
+            self.assertTrue(self.at_conf.wait(10))
+            undo = begin()
+        t.join(20)
+        self.assertEqual(got.get("r"), (1, {"error": BUSY}))
+        self.assertEqual((read(self.wl.CONF), self.pokes), (self.before, []))
+        undo()
+        self.assertFalse(lock_taken(self.session_lock))
+
+    def test_a_connection_that_began_while_it_waited(self):
+        def connected():
+            self.pat = {"connected": True, "dialing": False}
+            return lambda: None
+        self.began_while_it_waited(connected)
+
+    def test_a_connection_that_began_while_it_waited_not_in_pats_status_yet(self):
+        def connecting():
+            pat = open(self.session_lock, "a")
+            fcntl.flock(pat, fcntl.LOCK_SH)
+            return pat.close
+        self.began_while_it_waited(connecting)
+
+    def test_idle_holds_the_lock_through_the_change(self):
+        """Nothing under way: chosen as before, the supervisor poked once, the lock held meanwhile, free after"""
+        self.assertEqual(self.run_cmd("xara")[1]["changed"], True)
+        self.assertEqual(self.wl.read_conf()["modem"], "xara")
+        self.assertEqual((self.pokes, self.held_at_poke), ([("xara", None)], [True]))
+        self.assertFalse(lock_taken(self.session_lock))
+
+    def test_held_until_the_pat_it_restarts_is_gone(self):
+        """The supervisor's Pat stops some time after the poke: the command ends once it is gone, the lock held till
+        then"""
+        pat = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(30)"])
+        self.addCleanup(lambda: (pat.kill(), pat.wait()))
+        self.wl.supervised_pat = lambda: pat.pid
+        held = []
+        threading.Timer(0.2, lambda: held.append(lock_taken(self.session_lock, fcntl.LOCK_SH))).start()
+        threading.Timer(0.4, lambda: (pat.terminate(), pat.wait())).start()
+        start = time.time()
+        self.assertEqual(self.run_cmd("xara")[1]["changed"], True)
+        self.assertGreaterEqual(time.time() - start, 0.4)
+        self.assertIsNotNone(pat.poll())
+        self.assertEqual(held, [True])
+        self.assertFalse(lock_taken(self.session_lock))
+
+    def test_not_held_past_its_time(self):
+        """A Pat that does not go (a supervisor that does not get to it): the lock goes at the end of the wait, the
+        choice stays made"""
+        pat = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(30)"])
+        self.addCleanup(lambda: (pat.kill(), pat.wait()))
+        self.wl.supervised_pat = lambda: pat.pid
+        self.wl.CHANGE_HOLD = 0.5
+        start = time.time()
+        self.assertEqual(self.run_cmd("xara")[1]["changed"], True)
+        self.assertTrue(0.5 <= time.time() - start < 5)
+        self.assertIsNone(pat.poll())
+        self.assertFalse(lock_taken(self.session_lock))
+        self.assertEqual(self.wl.read_conf()["modem"], "xara")
+
+    def test_pat_not_answering(self):
+        """No Pat answering (starting, or between two runs): nothing holds the lock, the choice is made"""
+        self.srv.shutdown()
+        self.srv.server_close()
+        self.assertEqual(self.run_cmd("xara")[1]["changed"], True)
+        self.assertEqual(self.pokes, [("xara", None)])
+
+    def test_off_keeps_the_choice_whatever_pat_says(self):
+        """Winlink off: kept for when it is turned on, as before, also while a Pat that is stopping still connects"""
+        self.conf(enabled=0, mycall="N0AAA", modem="ardop")
+        self.pat = {"connected": True, "dialing": False}
+        with open(self.session_lock, "a") as pat:
+            fcntl.flock(pat, fcntl.LOCK_SH)
+            self.assertEqual(self.run_cmd("mercury")[1]["changed"], True)
+        self.assertEqual((self.wl.read_conf()["modem"], self.pokes), ("mercury", []))
+
+    def test_busy_then_idle(self):
+        self.pat = {"connected": True, "dialing": False}
+        self.assertEqual(self.run_cmd("xara"), (1, {"error": BUSY}))
+        self.pat = {"connected": False, "dialing": False}
+        self.assertEqual(self.run_cmd("xara")[1]["changed"], True)
+        self.assertEqual(self.pokes, [("xara", None)])
+        self.assertEqual(self.run_cmd("xara")[1]["changed"], False)     # chosen already: nothing again
+        self.assertEqual(len(self.pokes), 1)
+
+
 class MailBusy(Root):
     """`x6100-winlink-mail busy`, asked before APP > Mail's Connect moves the radio with its first press (#322): a
     connection under way, whoever began it, as Pat (a stand-in for its /api/status here) and the switch lock say"""
@@ -2081,9 +2263,10 @@ while True:
 
 @unittest.skipUnless(os.environ.get("WINLINK_NETNS") == "1",
                      "needs a network namespace of its own (ports 8080, 8300, 8515): make -C tools/winlink test")
-class SwitchWithTheSupervisor(Root):
-    """The supervisor itself (x6100-winlink run) with stand-ins for Pat and the three modems, and Pat's switch as
-    Pat runs it: the modem swapped, Pat not restarted for it, the page's own change restarting Pat as before"""
+class SupervisorRuns(Root):
+    """The supervisor itself (x6100-winlink run) with stand-ins for Pat (PAT_SCRIPT) and the three modems"""
+
+    PAT_SCRIPT = FAKE_PAT
 
     def setUp(self):
         super().setUp()
@@ -2096,7 +2279,7 @@ class SwitchWithTheSupervisor(Root):
                 f.write(FAKE_MODEM.format(py=sys.executable, port=port, said=said.format(sock=self.wl.ARDOP_SOCK)))
             os.chmod(path, 0o755)
         with open(self.wl.PAT, "w") as f:
-            f.write(FAKE_PAT.format(py=sys.executable))
+            f.write(self.PAT_SCRIPT.format(py=sys.executable))
         os.chmod(self.wl.PAT, 0o755)
         self.conf(enabled=1, mycall="N0AAA", modem="ardop", mercury_bandwidth=500, xara_bandwidth=2300)
         self.sup = subprocess.Popen([sys.executable, "-I", SUPERVISOR, "run"],
@@ -2118,6 +2301,11 @@ class SwitchWithTheSupervisor(Root):
 
     def starts(self):
         return read(os.path.join(self.wl.RUN, "pat-starts")).split()
+
+
+class SwitchWithTheSupervisor(SupervisorRuns):
+    """Pat's switch as Pat runs it: the modem swapped, Pat not restarted for it, the page's own change restarting Pat
+    as before"""
 
     def test_switched_and_back_pat_running_on(self):
         self.until("ARDOP ready", lambda: self.wl.modem_ready(self.wl.read_kv(self.wl.STATUS), "ardop")
@@ -2143,6 +2331,276 @@ class SwitchWithTheSupervisor(Root):
         r = subprocess.run([sys.executable, "-I", SUPERVISOR, "switch", "varahf"], capture_output=True, text=True,
                            env=dict(os.environ, X6100_WINLINK_ROOT=self.root), timeout=30)
         self.assertEqual((r.returncode, r.stdout), (0, "bw=500\n"), r.stderr)
+
+
+FAKE_SESSION_PAT = """#!{py}
+# A stand-in for our Pat and its session lock (tools/pat, 0013). Each start, connection and SIGINT is a line in
+# pat-events. pat-state says what Pat does: idle; connecting (its status says nothing yet: the account check, its own
+# modem switch, the QSY), dialing, connected; old-dialing is a Pat without the lock that dials. A connection holds the
+# session lock shared, as our Pat does from Connect's start, or is refused when it cannot have it. SIGINT ends a
+# connection and Pat goes on, as Pat's own; with none Pat stops, after it tried the lock as a connection begun then
+# would, pat-slow seconds later (a slow stop)
+import fcntl, http.server, json, os, signal, sys, threading, time
+log = sys.argv[sys.argv.index("--log") + 1]
+run = os.path.dirname(log)
+open(log, "a").close()
+lock_path = os.environ.get("OPENX6X00_SESSION_LOCK") or os.path.join(run, "session.lock")
+now = ["idle", None]                       # the connection's state, the lock it holds
+
+
+def event(*words):
+    with open(os.path.join(run, "pat-events"), "a") as f:
+        f.write(" ".join([str(os.getpid())] + [str(w) for w in words]) + "\\n")
+
+
+def asked():
+    try:
+        with open(os.path.join(run, "pat-state")) as f:
+            return f.read().strip() or "idle"
+    except OSError:
+        return "idle"
+
+
+def shared():
+    f = open(lock_path, "a")
+    try:
+        fcntl.flock(f, fcntl.LOCK_SH | fcntl.LOCK_NB)
+        return f
+    except BlockingIOError:
+        f.close()
+        return None
+
+
+def follow():
+    seen = asked()
+    while True:
+        want = asked()
+        if want != seen:
+            seen = want
+            if now[1]:
+                now[1].close()
+            now[:] = ["idle", None]
+            if want == "old-dialing":
+                now[0] = want
+                event("session", "began", want)
+            elif want != "idle":
+                f = shared()
+                if f:
+                    now[:] = [want, f]
+                    event("session", "began", want)
+                else:
+                    event("session", "refused", want)
+            else:
+                event("session", "ended")
+        time.sleep(0.05)
+
+
+def sigint(*_):
+    if now[0] not in ("idle", "aborted"):
+        event("sigint", "abort", now[0])
+        if now[1]:
+            now[1].close()
+        now[:] = ["aborted", None]
+        return
+    f = shared()
+    event("sigint", "stop", "took" if f else "refused")
+    if f:
+        f.close()
+    try:
+        time.sleep(float(open(os.path.join(run, "pat-slow")).read()))
+    except (OSError, ValueError):
+        pass
+    os._exit(0)
+
+
+class H(http.server.BaseHTTPRequestHandler):
+    def do_GET(self):
+        st = now[0].replace("old-", "")
+        body = json.dumps(dict(connected=st == "connected", dialing=st == "dialing", http_clients=[])).encode()
+        self.send_response(200)
+        self.send_header("Content-Length", str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
+
+    def log_message(self, *a):
+        pass
+
+
+signal.signal(signal.SIGINT, sigint)
+event("start", os.environ.get("OPENX6X00_SESSION_LOCK", "-"))
+threading.Thread(target=follow, daemon=True).start()
+http.server.HTTPServer.allow_reuse_address = True
+http.server.HTTPServer(("127.0.0.1", 8080), H).serve_forever()
+"""
+
+
+def waits_for_lock(pid):
+    """pid waits for a file lock (flock), as /proc/locks lists a waiter: "1: -> FLOCK ADVISORY WRITE <pid> ...\""""
+    with open("/proc/locks") as f:
+        return any(" -> " in ln and ln.split()[-4] == str(pid) for ln in f)
+
+
+def gone(pid):
+    """No such process, or one that has exited and waits for its parent"""
+    try:
+        with open(f"/proc/{pid}/stat") as f:
+            return f.read().rsplit(")", 1)[1].split()[0] in ("Z", "X")
+    except OSError:
+        return True
+
+
+class ModemChoiceWithTheSupervisor(SupervisorRuns):
+    """APP > Mail's Modem as the GUI runs it (x6100-winlink modem), with the supervisor itself and a stand-in for our
+    Pat that holds the session lock as tools/pat 0013 does: no Pat restarted under a connection, whenever it began;
+    one restart when there is none, with none begun in between; nothing held after, also when the command is stopped
+    or Winlink turned off meanwhile; a stop of the supervisor not held up by a connection"""
+
+    PAT_SCRIPT = FAKE_SESSION_PAT
+
+    def setUp(self):
+        super().setUp()
+        self.session_lock = os.path.join(self.wl.RUN, "session.lock")
+        self.env = dict(os.environ, X6100_WINLINK_ROOT=self.root)
+        self.addCleanup(time.sleep, 0.2)
+        self.addCleanup(self.doing, "idle")                  # a connection over before the supervisor stops
+        self.until("ARDOP and Pat running", self.up)
+        self.before = read(self.wl.CONF)
+
+    def up(self, kind="ardop"):
+        st = self.wl.read_kv(self.wl.STATUS)
+        return self.wl.modem_ready(st, kind) and st.get("pat") == "running" and bool(self.events("start"))
+
+    def events(self, *what):
+        try:
+            lines = read(os.path.join(self.wl.RUN, "pat-events")).splitlines()
+        except OSError:
+            return []
+        return [ln.split() for ln in lines if ln.split()[1:1 + len(what)] == list(what)]
+
+    def pats(self):
+        return [e[0] for e in self.events("start")]
+
+    def doing(self, what):
+        with open(os.path.join(self.wl.RUN, "pat-state"), "w") as f:
+            f.write(what)
+
+    def begin(self, what):
+        n = len(self.events("session"))
+        self.doing(what)
+        self.until(f"Pat {what}", lambda: len(self.events("session")) > n)
+        return self.events("session")[-1][2]
+
+    def slow(self, seconds):
+        with open(os.path.join(self.wl.RUN, "pat-slow"), "w") as f:
+            f.write(str(seconds))
+
+    def modem(self, *args):
+        return subprocess.Popen([sys.executable, "-I", SUPERVISOR, "modem", *args], env=self.env, text=True,
+                                stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+
+    def done(self, p):
+        out, err = p.communicate(timeout=90)
+        return p.returncode, json.loads(out), err
+
+    def untouched(self, how):
+        """Refused: the setting as it was, the same Pat, no signal to it, also at the supervisor's next look"""
+        self.assertEqual(how, (1, {"error": BUSY}, ""))
+        self.assertEqual(read(self.wl.CONF), self.before)
+        time.sleep(self.wl.POLL + 0.5)
+        self.assertEqual((len(self.pats()), self.events("sigint")), (1, []))
+        self.assertEqual(self.events("session")[-1][2], "began")     # going on
+
+    def test_not_while_pat_dials(self):
+        self.assertEqual(self.begin("dialing"), "began")
+        self.untouched(self.done(self.modem("xara")))
+
+    def test_not_before_pats_status_says_so(self):
+        self.assertEqual(self.begin("connecting"), "began")
+        self.untouched(self.done(self.modem("xara")))
+
+    def test_not_while_a_pat_without_the_lock_dials(self):
+        self.assertEqual(self.begin("old-dialing"), "began")
+        self.untouched(self.done(self.modem("xara")))
+
+    def test_not_a_connection_that_began_while_it_waited(self):
+        """The settings file held by another writer as the command comes to it: the connection begins then"""
+        with open(self.wl.CONF_LOCK, "a") as conf:
+            fcntl.flock(conf, fcntl.LOCK_EX)
+            p = self.modem("xara")
+            self.until("the command waiting for the settings file", lambda: waits_for_lock(p.pid))
+            self.assertEqual(self.begin("connecting"), "began")
+        self.untouched(self.done(p))
+
+    def test_one_restart_none_begun_in_between(self):
+        """Nothing under way: the choice made, Pat restarted once. The old Pat stops slowly here; a connection it
+        would begin as SIGINT comes is refused, and the command ends once that Pat is gone"""
+        self.slow(1)
+        start = time.time()
+        rc, out, err = self.done(self.modem("xara"))
+        self.assertEqual((rc, out["modem"], out["changed"], err), (0, "xara", True, ""))
+        self.assertGreaterEqual(time.time() - start, 1)
+        old = self.pats()[0]
+        self.assertTrue(gone(old))
+        self.assertEqual(self.events("sigint"), [[old, "sigint", "stop", "refused"]])
+        self.assertFalse(lock_taken(self.session_lock))
+        self.until("XARA and the new Pat running", lambda: self.up("xara") and len(self.pats()) == 2)
+        self.assertEqual([e[2] for e in self.events("start")], [self.session_lock] * 2)
+        self.assertEqual(self.begin("connecting"), "began")        # the new Pat connects as before
+
+    def test_busy_then_idle(self):
+        self.assertEqual(self.begin("connected"), "began")
+        self.untouched(self.done(self.modem("xara")))
+        self.doing("idle")
+        self.until("the connection over", lambda: self.events("session")[-1][2] == "ended")
+        rc, out, err = self.done(self.modem("xara"))
+        self.assertEqual((rc, out["changed"]), (0, True))
+        self.until("XARA and the new Pat running", lambda: self.up("xara") and len(self.pats()) == 2)
+        self.assertEqual(len(self.events("sigint")), 1)
+
+    def test_a_command_stopped_while_it_waits_holds_nothing(self):
+        """Stopped while the old Pat stops (slowly here): the lock goes with it, the change goes on"""
+        self.slow(5)
+        p = self.modem("xara")
+        self.until("the old Pat told to stop", lambda: self.events("sigint"))
+        self.assertTrue(lock_taken(self.session_lock))
+        p.terminate()
+        p.communicate(timeout=10)
+        self.assertFalse(lock_taken(self.session_lock))
+        self.until("XARA and the new Pat running", lambda: self.up("xara") and len(self.pats()) == 2, 30)
+
+    def test_winlink_off_while_it_waits(self):
+        """Turned off while the old Pat stops: the command ends with it, nothing held, no Pat started again"""
+        self.slow(1.5)
+        p = self.modem("xara")
+        self.until("the old Pat told to stop", lambda: self.events("sigint"))
+        r = subprocess.run([sys.executable, "-I", SUPERVISOR, "off"], env=self.env, capture_output=True, text=True,
+                           timeout=60)
+        self.assertEqual(r.returncode, 0, r.stderr)
+        rc, out, err = self.done(p)
+        self.assertEqual((rc, out["changed"], err), (0, True, ""))
+        self.assertFalse(lock_taken(self.session_lock))
+        self.assertEqual((self.wl.read_kv(self.wl.STATUS)["state"], len(self.pats())), ("off", 1))
+        self.assertEqual(self.wl.read_conf()["modem"], "xara")
+
+    def test_a_pat_that_died_holds_nothing(self):
+        """Pat killed in a connection (a crash): the kernel let go of its lock, the choice is made"""
+        self.assertEqual(self.begin("connected"), "began")
+        os.kill(int(self.pats()[0]), signal.SIGKILL)
+        rc, out, err = self.done(self.modem("xara"))
+        self.assertEqual((rc, out["changed"], err), (0, True, ""))
+        self.until("XARA and Pat running again", lambda: self.up("xara") and len(self.pats()) == 2, 30)
+        self.assertEqual(self.events("sigint"), [])
+
+    def test_a_stop_is_not_held_up_by_a_connection(self):
+        """x6100-winlink stop (the radio shutting down) during a connection: Pat told as before, SIGINT ending the
+        connection and the next one Pat; nothing waits for the lock"""
+        self.assertEqual(self.begin("connected"), "began")
+        r = subprocess.run([sys.executable, "-I", SUPERVISOR, "stop"], env=self.env, capture_output=True, text=True,
+                           timeout=60)
+        self.assertEqual(r.returncode, 0, r.stderr)
+        old = self.pats()[0]
+        self.assertEqual(self.events("sigint"), [[old, "sigint", "abort", "connected"],
+                                                 [old, "sigint", "stop", "took"]])
 
 
 if __name__ == "__main__":

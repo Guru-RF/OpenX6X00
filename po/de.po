@@ -251,7 +251,7 @@ msgstr "Auto"
 #, c-format
 msgid ""
 "%s Mode\n"
-"%s"
+"%s Mode\n"
 msgstr ""
 
 #: src/app_sstv.c
@@ -1991,15 +1991,15 @@ msgstr ""
 
 #: src/conditions.c
 msgid "Good"
-msgstr ""
+msgstr "Gut"
 
 #: src/conditions.c
 msgid "Fair"
-msgstr ""
+msgstr "Mittel"
 
 #: src/conditions.c
 msgid "Poor"
-msgstr ""
+msgstr "Schlecht"
 
 #: src/cw_encoder.c
 msgid "tuned away"
@@ -5643,7 +5643,7 @@ msgstr "Makrotext:"
 
 #: src/dialog_propagation.c
 msgid "Sweep"
-msgstr ""
+msgstr "Sweep"
 
 #: src/dialog_propagation.c src/dialog_wspr.c src/knob_info.cpp
 #: src/winlink_mail.c
@@ -5652,27 +5652,27 @@ msgstr "Band"
 
 #: src/dialog_propagation.c
 msgid "Follow"
-msgstr ""
+msgstr "Folgen"
 
 #: src/dialog_propagation.c
 msgid "(PROP 1:1)"
-msgstr ""
+msgstr "(PROP 1:1)"
 
 #: src/dialog_propagation.c
 msgid "Beacons"
-msgstr ""
+msgstr "Beacons"
 
 #: src/dialog_propagation.c src/winlink_mail.c
 msgid "Refresh"
-msgstr ""
+msgstr "Aktualisieren"
 
 #: src/dialog_propagation.c
 msgid "(BEACONS)"
-msgstr ""
+msgstr "(BEACONS)"
 
 #: src/dialog_propagation.c
 msgid "Conditions"
-msgstr ""
+msgstr "Konditiponen"
 
 #: src/dialog_propagation.c
 msgid ""
@@ -5683,69 +5683,69 @@ msgstr ""
 #: src/dialog_propagation.c
 #, c-format
 msgid "%s here. "
-msgstr ""
+msgstr "%s hier. "
 
 #: src/dialog_propagation.c src/settings_window.cpp
 msgid "Day"
-msgstr ""
+msgstr "Tag"
 
 #: src/dialog_propagation.c
 msgid "Night"
-msgstr ""
+msgstr "Nacht"
 
 #: src/dialog_propagation.c
 #, c-format
 msgid "Try %s: %s."
-msgstr ""
+msgstr "Probiere %s: %s."
 
 #: src/dialog_propagation.c
 msgid "No forecast yet: WiFi, then Refresh."
-msgstr ""
+msgstr "Keine Vorhersage: WLAN, dann Aktualisieren"
 
 #: src/dialog_propagation.c
 msgid ": high bands poor, polar paths out"
-msgstr ""
+msgstr ": hohe Frequenzbänder schlecht, Polwege aus"
 
 #: src/dialog_propagation.c
 msgid ": noisier, polar paths weak"
-msgstr ""
+msgstr ": lauter, schwache Polwege"
 
 #: src/dialog_propagation.c
 msgid "  Your QTH (Settings) for day and night here."
-msgstr ""
+msgstr "  Dein QTH (Einstellungen) für Tag und Nacht festlegen."
 
 #: src/dialog_propagation.c
 msgid "  You are in the grey line: 80 and 40 m reach far now."
-msgstr ""
+msgstr "Du befindest dich in der grauen Zone: 80 und 40 m reichen jetzt weit."
 
 #: src/dialog_propagation.c
 #, c-format
 msgid "SFI %d   Sunspots %d   A %d"
-msgstr ""
+msgstr "SFI %d  Sonnenflecken %d   A %d"
 
 #: src/dialog_propagation.c
 msgid "Solar data: none yet"
-msgstr ""
+msgstr "Solardaten: noch keine"
 
 #: src/dialog_propagation.c
 #, c-format
 msgid "K %d %s   X-ray %s"
-msgstr ""
+msgstr "K %d %s   X-ray %s"
 
 #: src/dialog_propagation.c
 #, c-format
 msgid "Noise %s   6m Es: %s"
-msgstr ""
+msgstr "Rauschen %s   6m Es: %s"
 
 #: src/dialog_propagation.c
 #, c-format
 msgid "N0NBH/hamqsl.com  %s"
-msgstr ""
+msgstr "N0NBH/hamqsl.com  %s"
 
 #: src/dialog_propagation.c
 #, c-format
 msgid "N0NBH/hamqsl.com  %d h old"
-msgstr ""
+msgstr "N0NBH/hamqsl.com  %d h alt"
 
 #: src/dialog_propagation.c
 #, c-format
@@ -5765,28 +5765,28 @@ msgstr ""
 #: src/dialog_propagation.c
 #, c-format
 msgid "%s %s %+d dB (heard down to %s), %d min"
-msgstr ""
+msgstr "%s %s %+d dB (hörbar bis %s), %d Min."
 
 #: src/dialog_propagation.c
 msgid ": not heard here yet (or off the air)"
-msgstr ""
+msgstr ": hier noch nicht zu hören (oder nicht mehr auf Sendung)"
 
 #: src/dialog_propagation.c
 msgid ": not listened to yet"
-msgstr ""
+msgstr ": noch nicht gehört"
 
 #: src/dialog_propagation.c
 #, c-format
 msgid "%s, day %s, night %s"
-msgstr ""
+msgstr "%s, Tag %s, Nacht %s"
 
 #: src/dialog_propagation.c
 msgid "PROPAGATION"
-msgstr ""
+msgstr "AUSBREITUNG"
 
 #: src/dialog_propagation.c
 msgid "PROPAGATION   no QTH set"
-msgstr ""
+msgstr "AUSBREITUNG   kein QTH konfiguriert"
 
 #: src/dialog_propagation.c
 #, c-format
@@ -8765,23 +8765,23 @@ msgstr "Gespeicherte Nachricht %d gelöscht"
 
 #: src/js8_window.c
 msgid "Not sent: kept for Send... or Reply"
-msgstr ""
+msgstr "Nicht gesendet: für Senden… oder Antworten zurückbehalten"
 
 #: src/js8_window.c
 msgid " INFO, e.g. X6100 5W EFHW"
-msgstr ""
+msgstr " INFO, z.B. X6100 5W EFHW"
 
 #: src/js8_window.c
 msgid " STATUS, e.g. PORTABLE QRV"
-msgstr ""
+msgstr " STATUS, z.B. PORTABLE QRV"
 
 #: src/js8_window.c
 msgid " Your groups, e.g. @NET @CANADA"
-msgstr ""
+msgstr " Deine Gruppe, z.B. @NET @CANADA"
 
 #: src/js8_window.c
 msgid " Message, e.g. <CALL> TNX FER QSO 73 GL"
-msgstr ""
+msgstr " Nachricht, z.B. <CALL> TNX FER QSO 73 GL"
 
 #: src/js8_window.c
 msgid " Their grid, e.g. DN17"
@@ -8878,7 +8878,7 @@ msgstr ""
 
 #: src/js8_window.c
 msgid "Listening... the stations heard come here. HB tells them you are here."
-msgstr ""
+msgstr "Zuhören … die empfangenen Sender werden hier angezeigt. HB teilt ihnen mit, dass du hier bist."
 
 #: src/js8_window.c
 #, c-format
@@ -12823,7 +12823,7 @@ msgstr ""
 
 #: src/settings_window.cpp
 msgid "First-start guide"
-msgstr ""
+msgstr "Ersteinrichtung Anleitung"
 
 #: src/settings_window.cpp
 msgid "QTH locator"
@@ -15921,11 +15921,11 @@ msgstr "Winlink: kein QSY auf %s MHz, %s"
 #: src/winlink.c
 #, c-format
 msgid "the radio is in %s, not USB-D%s"
-msgstr ""
+msgstr "Funkgerät ist in %s, nicht USB-D%s"
 
 #: src/winlink.c
 msgid " (an app holds the mode)"
-msgstr ""
+msgstr " (eine App fixiert den Modus)"
 
 #: src/winlink.c
 #, c-format
@@ -15967,11 +15967,11 @@ msgstr "das Funkgerät war beschäftigt, nochmal versuchen"
 
 #: src/winlink.c
 msgid "Pat just tuned the radio for a connection, try again in a moment"
-msgstr ""
+msgstr "Pat hat Funkgerät für eine Verbindung abgestimmt. Versuche es später nochmals."
 
 #: src/winlink.c
 msgid "the radio did not tune there"
-msgstr ""
+msgstr "Funkgerät liess sich hier nicht abstimmen"
 
 #: src/winlink.c
 #, c-format
@@ -16002,117 +16002,117 @@ msgstr "hohes SWR %s, die Sperre endet in %d Min"
 
 #: src/winlink.c
 msgid "the screen is dark"
-msgstr ""
+msgstr "der Bildschirm ist dunkel"
 
 #: src/winlink.c
 msgid "no modem Pat listens with"
-msgstr ""
+msgstr "Pat hört ohne Modem zu"
 
 #: src/winlink.c
 #, c-format
 msgid "the radio is in %s and an app holds the mode"
-msgstr ""
+msgstr "Das Funkgerät befindet sich in %s und eine App steuert den Modus."
 
 #: src/winlink.c
 #, c-format
 msgid "%s could not be written"
-msgstr ""
+msgstr "%s konnte nicht geschrieben werden"
 
 #: src/winlink.c
 msgid "listening is off"
-msgstr ""
+msgstr "Hören ist aus"
 
 #: src/winlink.c
 msgid "Pat tuned the radio for a connection"
-msgstr ""
+msgstr "Pat stellt das Funkgerät für eine Verbindung ein"
 
 #: src/winlink.c
 #, c-format
 msgid "the radio is in %s, not USB-D"
-msgstr ""
+msgstr "Das Funkgerät ist in %s, nicht USB-D"
 
 #: src/winlink.c
 #, c-format
 msgid "the radio left the listening frequency %s MHz"
-msgstr ""
+msgstr "Das Funkgerät hat die Empfangsfrequenz %s MHz verlassen"
 
 #: src/winlink.c
 msgid "P2P listening was just turned off"
-msgstr ""
+msgstr "Das P2P hören wurde soeben deaktiviert"
 
 #: src/winlink_mail.c
 msgid "Outbox"
-msgstr ""
+msgstr "Ausgang"
 
 #: src/winlink_mail.c
 msgid "Sent"
-msgstr ""
+msgstr "Gesendet"
 
 #: src/winlink_mail.c
 #, c-format
 msgid "#%06x %s:# %s did not run"
-msgstr ""
+msgstr "#%06x %s:# %s wurde nicht ausgeführt"
 
 #: src/winlink_mail.c
 #, c-format
 msgid "#%06x %s:# no answer"
-msgstr ""
+msgstr "#%06x %s:# keine Antwort"
 
 #: src/winlink_mail.c
 #, c-format
 msgid "#%06x Modem:# now %s, chosen elsewhere meanwhile"
-msgstr ""
+msgstr "#%06x Modem:# jetzt %s, inzwischen an anderer Stelle ausgewählt"
 
 #: src/winlink_mail.c
 #, c-format
 msgid "Modem: %s, it starts with Winlink On"
-msgstr ""
+msgstr "Modem: %s, es startet mit Winlink On"
 
 #: src/winlink_mail.c
 #, c-format
 msgid "#%06x Modem: %s is ready#"
-msgstr ""
+msgstr "#%06x Modem: %s ist bereit#"
 
 #: src/winlink_mail.c
 #, c-format
 msgid "#%06x Modem: %s did not start:# %s"
-msgstr ""
+msgstr "#%06x Modem: %s wurde nicht gestartet:# %s"
 
 #: src/winlink_mail.c
 #, c-format
 msgid "#%06x Modem: %s is not ready yet:# %s"
-msgstr ""
+msgstr "#%06x Modem: %s ist noch nicht bereit:# %s"
 
 #: src/winlink_mail.c
 msgid "Winlink: P2P listening stopped"
-msgstr ""
+msgstr "Winlink: P2P Empfang beendet"
 
 #: src/winlink_mail.c
 #, c-format
 msgid "#%06x Listening stopped:# %s"
-msgstr ""
+msgstr "#%06x Empfang beendet:# %s"
 
 #: src/winlink_mail.c
 #, c-format
 msgid "Winlink: call from %s ended"
-msgstr ""
+msgstr "Winlink: Anruf von %s wurde beendet"
 
 #: src/winlink_mail.c
 #, c-format
 msgid "Winlink: a call from %s"
-msgstr ""
+msgstr "Winlink: Ein Anruf von %s"
 
 #: src/winlink_mail.c
 msgid "Winlink went off, or Pat restarted"
-msgstr ""
+msgstr "Winlink ist abgestürzt, oder Pat hat sich neu gestartet"
 
 #: src/winlink_mail.c
 msgid "the modem changed"
-msgstr ""
+msgstr "Das Modem wurde gewechselt"
 
 #: src/winlink_mail.c
 msgid "Reading the mailbox..."
-msgstr ""
+msgstr "Lesen der Mailbox..."
 
 #: src/winlink_mail.c
 #, c-format
@@ -16121,46 +16121,49 @@ msgid ""
 "\n"
 "Pat and the modem do not run. Winlink On (page 2) starts them, and they start with the radio from then on. Your callsign is the radio's (Settings > General) unless the web configurator's Operating > Winlink sets another."
 msgstr ""
+"#%06x Winlink ist aus.#\n"
+"\n"
+"Pat und das Modem laufen nicht. Winlink Ein (Seite 2) starten sie, dann sind sie ins Funkgerät integriert. Rufzeichen ist das des Funkgeräts (Einstellungen > Allgemein), es sei denn, im Webkonfigurator unter Betrieb > Winlink ist ein anderes festgelegt."
 
 #: src/winlink_mail.c
 msgid "Starting Pat..."
-msgstr ""
+msgstr "Start Pat..."
 
 #: src/winlink_mail.c
 msgid "No messages. Connect calls a gateway for new mail."
-msgstr ""
+msgstr "Keine Nachrichten. Verbinden fragt ein Gateway nach neuen E-Mails ab."
 
 #: src/winlink_mail.c
 msgid "Nothing to send. New writes a message."
-msgstr ""
+msgstr "Es gibt nichts zu senden. Neu schreibt eine Nachricht."
 
 #: src/winlink_mail.c
 msgid "Nothing sent yet."
-msgstr ""
+msgstr "Es wurde noch nichts gesendet"
 
 #: src/winlink_mail.c
 msgid "Reading Pat's gateway list..."
-msgstr ""
+msgstr "Lese Pat's Gateway-Liste..."
 
 #: src/winlink_mail.c
 msgid "No gateway on this band."
-msgstr ""
+msgstr "Kein Gateway auf diesem Band."
 
 #: src/winlink_mail.c
 msgid "From"
-msgstr ""
+msgstr "Von"
 
 #: src/winlink_mail.c
 msgid "To"
-msgstr ""
+msgstr "An"
 
 #: src/winlink_mail.c
 msgid "Cc"
-msgstr ""
+msgstr "Cc"
 
 #: src/winlink_mail.c
 msgid "Attachments, in the web mailbox"
-msgstr ""
+msgstr "Anhänge im Web-Postfach"
 
 #: src/winlink_mail.c
 msgid ""
@@ -16168,178 +16171,181 @@ msgid ""
 "\n"
 "[the rest is in the web mailbox]"
 msgstr ""
+"\n"
+"\n"
+"[Der Rest befindet sich im Web-Postfach]"
 
 #: src/winlink_mail.c
 msgid "Subject"
-msgstr ""
+msgstr "Betreff"
 
 #: src/winlink_mail.c
 msgid "the message: plain text, short is best over HF"
-msgstr ""
+msgstr "Die Nachricht: Klar und kurz ist am besten über HF"
 
 #: src/winlink_mail.c
 msgid "calls or e-mail addresses, commas between"
-msgstr ""
+msgstr "Rufzeichen oder E-Mail-Adressen, durch Kommas getrennt"
 
 #: src/winlink_mail.c
 #, c-format
 msgid "#%06x Pat asks:# %s"
-msgstr ""
+msgstr "#%06x Pat fragt:# %s"
 
 #: src/winlink_mail.c
 msgid "Someone is on the gateway's frequency. Pat waits for it to clear."
-msgstr ""
+msgstr "Jemand ist auf der Frequenz des Gateways. Pat wartet, bis die Frequenz frei ist."
 
 #: src/winlink_mail.c
 msgid "The gateway asks for your Winlink password."
-msgstr ""
+msgstr "Das Gateway fragt nach dem Winlink-Passwort."
 
 #: src/winlink_mail.c
 msgid "Pat could not confirm that your Winlink account is active."
-msgstr ""
+msgstr "Pat konnte nicht bestätigen, dass das Winlink-Konto aktiv ist."
 
 #: src/winlink_mail.c
 msgid "A new account: its password comes in a message now."
-msgstr ""
+msgstr "Ein neues Konto: Das Passwort wird nun per Nachricht übermittelt."
 
 #: src/winlink_mail.c
 msgid "Messages are waiting at the gateway."
-msgstr ""
+msgstr "Am Gateway warten Nachrichten."
 
 #: src/winlink_mail.c
 msgid "Continue: the account is activated over the air, and a message brings a new password. It is the only key to the account: write it down. Better: create the account first (winlink.org), or set your password (page 2)."
-msgstr ""
+msgstr "Weiter: Das Konto wird drahtlos aktiviert, und erhälst per Nachricht ein neues Passwort. Dies ist der einzige Schlüssel zum Konto: Notiere es. Besser: Erstelle zuerst das Konto (winlink.org) oder konfiguriere das Passwort (Seite 2)."
 
 #: src/winlink_mail.c
 msgid "Download now: the message with the password comes in during this connection. Write the password down and set it on the radio (Password, page 2): it cannot be recovered."
-msgstr ""
+msgstr "Jetzt herunterladen: Die Nachricht mit dem Passwort wird während dieser Verbindung empfangen. Notiere das Passwort und gib es am Funkgerät ein (Passwort, Seite 2): Es kann nicht wiederhergestellt werden."
 
 #: src/winlink_mail.c
 #, c-format
 msgid "Get all: every one now. Get small: those under Pat's size limit. Later: none now. Waiting: %s"
-msgstr ""
+msgstr "Alle abrufen: alle sofort. Kleine abrufen: diejenigen unter Pats Grössengrenze. Später: derzeit keine. Warten: %s"
 
 #: src/winlink_mail.c
 #, c-format
 msgid "#%06x Connected# to #%06x %s# on %s kHz"
-msgstr ""
+msgstr "#%06x Verbunden# mit #%06x %s# auf %s kHz"
 
 #: src/winlink_mail.c
 #, c-format
 msgid "#%06x Calling# #%06x %s# on %s kHz, %s"
-msgstr ""
+msgstr "#%06x Anruf# #%06x %s# auf %s kHz, %s"
 
 #: src/winlink_mail.c
 #, c-format
 msgid "Receiving %s: %d of %d bytes"
-msgstr ""
+msgstr "Empfange %s: %d von %d bytes"
 
 #: src/winlink_mail.c
 #, c-format
 msgid "Sending %s: %d of %d bytes"
-msgstr ""
+msgstr "Sende %s: %d von %d bytes"
 
 #: src/winlink_mail.c
 msgid "Exchanging mail..."
-msgstr ""
+msgstr "E-Mails austauschen..."
 
 #: src/winlink_mail.c
 msgid "The radio transmits when Pat calls."
-msgstr ""
+msgstr "Das Funkgerät sendet, wenn Pat anruft."
 
 #: src/winlink_mail.c
 #, c-format
 msgid "#%06x Connected:# #%06x %s# called"
-msgstr ""
+msgstr "#%06x Verbunden:# #%06x %s# angerufen"
 
 #: src/winlink_mail.c
 msgid "A P2P call answered while listening: Pat exchanges mail with it. Abort ends it."
-msgstr ""
+msgstr "Ein P2P-Anruf, der während des Abhörens angenommen wurde: Pat tauscht E-Mails damit aus. Mit Abbruch wird die Verbindung beendet."
 
 #: src/winlink_mail.c
 #, c-format
 msgid "#%06x A connection is under way#"
-msgstr ""
+msgstr "#%06x Eine Verbindung wird hergestellt#"
 
 #: src/winlink_mail.c
 msgid "Started from the web mailbox, or before the app was closed: Abort ends it."
-msgstr ""
+msgstr "Wurde über die Web-Mailbox gestartet oder bevor die App geschlossen wurde: Mit Abbruch wird beendet."
 
 #: src/winlink_mail.c
 msgid "No connection"
-msgstr ""
+msgstr "Keine Verbindung"
 
 #: src/winlink_mail.c
 #, c-format
 msgid "#%06x Connected:# #%06x %s# called on %s"
-msgstr ""
+msgstr "#%06x Verbunden:# #%06x %s# hat auf %s angerufen"
 
 #: src/winlink_mail.c
 msgid "Pat exchanges mail with it. Abort ends the connection."
-msgstr ""
+msgstr "Pat tauscht damit E-Mails aus. Mit Abbruch wird die Verbindung beendet."
 
 #: src/winlink_mail.c
 #, c-format
 msgid "#%06x Listening# for calls to #%06x %s# on %s, %s"
-msgstr ""
+msgstr "#%06x Abhören# von Anrufen an #%06x %s# auf %s, %s"
 
 #: src/winlink_mail.c
 msgid "The radio transmits when a station calls. Stay with it: Listen off, closing this app, another app, the dial or the mode changed, or the screen dark ends listening."
-msgstr ""
+msgstr "Das Radio sendet, wenn ein Sender aufruft. Beachte: Wenn nicht mehr auf Empfang, diese App schliessen, eine andere App öffnen, den Sender oder den Modus wechseln oder der Bildschirm dunkel wird, wird der Empfang beendet."
 
 #: src/winlink_mail.c
 #, c-format
 msgid "#%06x Starting to listen# on %s, %s..."
-msgstr ""
+msgstr "#%06x Beginne mit dem Abhören# auf %s, %s..."
 
 #: src/winlink_mail.c
 msgid "Pat sets the modem up to answer calls."
-msgstr ""
+msgstr "Pat richtet das Modem so ein, dass es Anrufe entgegennimmt."
 
 #: src/winlink_mail.c
 msgid "Pat has not said it listens yet: see its log in the web mailbox. The radio may still answer a call."
-msgstr ""
+msgstr "Pat hat noch nicht gemeldet, dass es auf Empfang ist: Siehe Log in der Web-Mailbox. Das Funkgerät könnte dennoch auf einen Anruf reagieren."
 
 #: src/winlink_mail.c
 #, c-format
 msgid "#%06x Not listening#"
-msgstr ""
+msgstr "#%06x Hört nicht zu"
 
 #: src/winlink_mail.c
 #, c-format
 msgid "Listen: Pat answers a station that calls %s peer to peer (P2P) on %s, %s, and the radio transmits for it."
-msgstr ""
+msgstr "Höre: Pat antwortet einem Sender, der %s als Peer-to-Peer (P2P) auf %s, %s bezeichnet, und das Funkgerät sendet dies aus."
 
 #: src/winlink_mail.c
 #, c-format
 msgid "Last call: %s"
-msgstr ""
+msgstr "Letztes Rufzeichen: %s"
 
 #: src/winlink_mail.c
 msgid "Only with you at the radio: listening ends as this app closes or another opens, the dial or the mode changes, the screen goes dark, Winlink goes off or the radio restarts. Tune and set the power first: every check of a connection applies."
-msgstr ""
+msgstr "Nur bei Verwendung des Funkgeräts: Die Wiedergabe endet, sobald diese App geschlossen oder eine andere geöffnet wird, die Frequenz oder der Modus geändert wird, der Bildschirm dunkel wird, Winlink beendet oder das Funkgerät neu gestartet wird. Stelle zunächst die Frequenz ein und lege die Sendeleistung fest: Dies gilt vor jeder Verbindung zu überprüfen."
 
 #: src/winlink_mail.c
 #, c-format
 msgid "%s%s %s, %s%s, %s, %d of %d"
-msgstr ""
+msgstr "%s%s %s, %s%s, %s, %d von %d"
 
 #: src/winlink_mail.c
 msgid "Unread, "
-msgstr ""
+msgstr "Ungelesen"
 
 #: src/winlink_mail.c
 msgid "no subject"
-msgstr ""
+msgstr "kein Betreff"
 
 #: src/winlink_mail.c
 msgid ", with attachments"
-msgstr ""
+msgstr "mit Anhang"
 
 #: src/winlink_mail.c
 #, c-format
 msgid "%s, %.1f kilohertz, %d kilometres, %s%s, %d of %d"
-msgstr ""
+msgstr "%s, %.1f Kilohertz, %d Kilometer, %s%s, %d von %d"
 
 #: src/winlink_mail.c
 msgid ", called lately"
@@ -16348,19 +16354,19 @@ msgstr ""
 #: src/winlink_mail.c
 #, c-format
 msgid "%s, %.1f kilohertz, %s%s, %d of %d"
-msgstr ""
+msgstr "%s, %.1f Kilohertz, %s%s, %d of %d"
 
 #: src/winlink_mail.c
 msgid "Message"
-msgstr ""
+msgstr "Nachricht"
 
 #: src/winlink_mail.c
 msgid "Receiving"
-msgstr ""
+msgstr "Empfangen"
 
 #: src/winlink_mail.c
 msgid "Sending"
-msgstr ""
+msgstr "Senden"
 
 #: src/winlink_mail.c
 msgid "WINLINK MAIL"
@@ -16368,23 +16374,23 @@ msgstr ""
 
 #: src/winlink_mail.c
 msgid "New message"
-msgstr ""
+msgstr "Neue Nachricht"
 
 #: src/winlink_mail.c
 msgid "CONNECT"
-msgstr ""
+msgstr "VERBINDUNG"
 
 #: src/winlink_mail.c
 msgid "CONNECTION"
-msgstr ""
+msgstr "VERBINDUNG"
 
 #: src/winlink_mail.c
 msgid "LISTEN - P2P"
-msgstr ""
+msgstr "EMPFANG - P2P"
 
 #: src/winlink_mail.c
 msgid "Calling"
-msgstr ""
+msgstr "Anruf"
 
 #: src/winlink_mail.c
 #, c-format
@@ -19252,7 +19258,7 @@ msgstr "stoppt"
 #~ msgstr "IARU-Region"
 
 #~ msgid "First-start assistant"
-#~ msgstr "Ersteinrichtung"
+#~ msgstr "Ersteinrichtung Assistent"
 
 #~ msgid "APP HF air band"
 #~ msgstr "APP KW-Flugfunk"
@@ -19700,4 +19706,3 @@ msgstr "stoppt"
 
 #~ msgid "%s is empty"
 #~ msgstr "%s ist leer"
-

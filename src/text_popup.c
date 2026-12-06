@@ -237,6 +237,10 @@ bool textarea_window_is_open(void) {
     return window != NULL;
 }
 
+bool textarea_window_is(const lv_obj_t *w) {
+    return w && w == window;
+}
+
 bool textarea_window_type(uint32_t key) {
     if (!window) {
         return false;
