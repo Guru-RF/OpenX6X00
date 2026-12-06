@@ -8613,7 +8613,7 @@ web mailbox.
   say) does not call, and Pat's log says "no connection: the radio's modem
   is being changed"; connect again once the modem is ready.
 - Page 4, the modem row: ARDOP, Mercury and XARA each with its own key,
-  the one chosen marked `now` and the one being switched to `next`; a
+  the choice marked `now` when settled, or the target marked `next` during a switch; a
   modem that is not on this radio is dark, and pressing the chosen one
   again changes nothing. A press there chooses that one the Modem button's
   way, with the step through them left out: the same checks, the same
