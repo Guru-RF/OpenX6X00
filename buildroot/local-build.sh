@@ -314,6 +314,15 @@ sed -i "/_CONF_OPTS += -DXARA_BINARY=/d" $GUI_MK
 sed -i "s|^\$(eval \$(cmake-package))|${GUI_VAR}_CONF_OPTS += -DXARA_BINARY=$XARA_BIN\n&|" $GUI_MK
 grep -q "^${GUI_VAR}_CONF_OPTS += -DXARA_BINARY=$XARA_BIN" $GUI_MK
 
+echo "== Mercury Current, the opt-in Mercury 1.9.27 (third-party/mercury-current/source.py): its pinned source"
+# Upstream's tarball, kept in $HOME/.cache/openx6x00 with its SHA-256, unpacked and patched there; the GUI's CMake
+# builds it beside Mercury Legacy as /usr/bin/x6x00-mercury-current (#432)
+MERCURY_CURRENT_SRC=$(python3 -I $GUI/third-party/mercury-current/source.py)
+[ -f "$MERCURY_CURRENT_SRC/.openx6x00-prepared" ]
+sed -i "/_CONF_OPTS += -DMERCURY_CURRENT_SOURCE=/d" $GUI_MK
+sed -i "s|^\$(eval \$(cmake-package))|${GUI_VAR}_CONF_OPTS += -DMERCURY_CURRENT_SOURCE=$MERCURY_CURRENT_SRC\n&|" $GUI_MK
+grep -q "^${GUI_VAR}_CONF_OPTS += -DMERCURY_CURRENT_SOURCE=$MERCURY_CURRENT_SRC" $GUI_MK
+
 echo "== RADE, the RADE app's modem (tools/rade/build.sh): static libraries for the GUI, built with the same gcc"
 # rade_c (RADE V1) and the Opus fork with FARGAN, pinned and checked, kept in $HOME/.cache/openx6x00/rade; the GUI's
 # CMake links them (-DRADE_PREFIX) and installs their licences in /usr/share/x6100/licenses/rade. Opus is configured

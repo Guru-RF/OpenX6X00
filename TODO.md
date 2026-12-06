@@ -1,5 +1,18 @@
 # To do
 
+## Winlink: Mercury Legacy (1.9.25) and Current (1.9.27), the version choice on a radio (#432)
+
+Operating > Winlink's Mercury version and `x6100-winlink mercury legacy|current`: Legacy stays the default; Current is
+upstream's v1.9.27 from its pinned tarball (third-party/mercury-current). Host tests (tools/winlink: winlink_test.py's
+MercuryVersion and MercuryVersionWithTheSupervisor, winlink_web_test.py's MercuryVersion) and both programs with the
+real Pat on stub radios on a PC: each version reached its own and not the other. Nothing has run on a radio.
+
+- **On an X6200 and an X6100, Winlink on, Mercury chosen, a dummy load**: Current saved: one restart of Pat and
+  Mercury, Running "Mercury 1.9.27", Pat's VERSION line in its log 1.9.27; Legacy saved again: 1.9.25 back. Save during
+  a connection: "a connection is under way: after it", nothing changed. The radio's processor and heat with 1.9.27
+  listening and during calls, as measured for 1.9.21, and its TX level into the dummy load against 1.9.25's.
+- **Later**: when Legacy may go, by an explicit decision; Current moved to a later release with UPSTREAM.md's steps.
+
 ## Winlink: APP > Mail's Modem during a connection, on a radio
 
 APP > Mail's Modem (`x6100-winlink modem`) is refused while a connection is under way, also one Pat's status does not
