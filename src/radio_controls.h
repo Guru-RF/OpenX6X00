@@ -13,8 +13,8 @@
 #ifdef __cplusplus
 
 /* Turn what a knob controls by diff steps (0: leave it, the message only); msg (made with
- * room, e.g. std::string(64, '\0')) gets "Name: value" */
-void controls_encoder_update(cfg_ctrl_t ctrl, int32_t diff, std::string &msg);
+ * room, e.g. std::string(64, '\0')) gets "Name: value" or an empty readout. False when a diagnostic replaces the readout. */
+bool controls_encoder_update(cfg_ctrl_t ctrl, int32_t diff, std::string &msg);
 
 extern "C" {
 #endif

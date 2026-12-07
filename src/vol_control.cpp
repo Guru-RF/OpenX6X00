@@ -13,7 +13,6 @@
 
 #include "radio_controls.h"
 #include "knob_info.h"
-#include "theme.h"
 
 extern "C" {
 #include "main.h"
@@ -32,18 +31,14 @@ void vol_init() {
 void vol_update(int16_t diff) {
     std::string msg(64, '\0');
 
-    controls_encoder_update(vol_ctrl, diff, msg);
+    bool show_readout = controls_encoder_update(vol_ctrl, diff, msg);
     voice_trace("vol_update diff %i ctrl %i: [%s]", diff, (int)vol_ctrl, msg.c_str());
     if (!(vol_ctrl == CTRL_VOL && diff)) {     /* a turned volume: radio_change_vol() says it */
         voice_say_ctrl(msg.c_str());
     }
 
-    uint32_t color = vol->state == VOL_STATE_EDIT ? theme_hex(TC_text) : theme_hex(TC_text_soft);
-
-    if (!knobs_visible()) {
-        voice_msg_hold(true);   /* said above already */
-        msg_update_text_fmt("#%06x %s", color, msg.c_str());
-        voice_msg_hold(false);
+    if (show_readout && !knobs_visible()) {
+        msg_update_knob(msg.c_str(), vol->state == VOL_STATE_EDIT);
     }
 }
 
