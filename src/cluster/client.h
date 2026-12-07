@@ -69,7 +69,7 @@ time_t cluster_config_mtime(void);
  *   max_age=30                    minutes (0 or missing: the store's own limit)
  *   skip_spotters=K1TTT-#,*-3     spotter calls hidden, * matches any run
  *   filter_bands=40,20,6,2,70     bands shown, as the number in their name: 2 is 2 m, 70 is 70 cm (missing: all)
- *   filter_activity=POTA,SOTA,WWBOTA,HOTA   only these activations (missing: all spots)
+ *   filter_activity=POTA,SOTA,WWBOTA,HOTA,WWFF   only these activations (missing: all spots)
  *   filter_spotter_dxcc=PA,ON     only spots heard in these countries: the spotter's call, by cty.dat (missing or
  *                                 no prefix it knows: all). The client drops the others as they come in
  *   alert=PATTERN|bands|mode      e.g. VP8*|20,17,15|CW (bands, mode: empty = any)
@@ -86,8 +86,9 @@ time_t cluster_config_mtime(void);
 #define CLUSTER_ACT_SOTA   (1 << 1)
 #define CLUSTER_ACT_WWBOTA (1 << 2)
 #define CLUSTER_ACT_HOTA   (1 << 3)
-#define CLUSTER_ACT_COUNT  4
-extern const char *const cluster_act_names[CLUSTER_ACT_COUNT]; /* "POTA", "SOTA", "WWBOTA", "HOTA": bit order */
+#define CLUSTER_ACT_WWFF   (1 << 4)
+#define CLUSTER_ACT_COUNT  5
+extern const char *const cluster_act_names[CLUSTER_ACT_COUNT]; /* in bit order */
 
 typedef struct {
     char     pattern[32];
@@ -113,7 +114,8 @@ uint8_t cluster_spot_mode_class(const cluster_spot_t *s);
 
 /* CLUSTER_ACT_* of a spot, from its comment: "POTA" or a park reference
  * (US-1234, IT-0123), "SOTA" or a summit reference (I/LO-123, W7W/KG-001),
- * "WWBOTA"/"BOTA" or a bunker (B/G-0070), "HOTA" or a HOTA reference (RO-H0390). */
+ * "WWBOTA"/"BOTA" or a bunker (B/G-0070), "HOTA" or a HOTA reference (RO-H0390),
+ * "WWFF" or a flora/fauna reference (ONFF-0123). */
 uint8_t cluster_spot_activity(const cluster_spot_t *s);
 
 /* The activity reference in a spot's comment, the first word that is one: a park (US-1234), a summit (I/LO-123), a
