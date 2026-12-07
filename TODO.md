@@ -22,6 +22,14 @@ X6100 have not been tested.
   connection, which it ends. Next: the page's settings written by the supervisor under the same lock, refused while a
   connection is under way, and the page showing that.
 
+## World Radio League individual uploads (#64)
+
+Release checks for both X6100 and X6200 include the DATA card's log/receipt writes and SQLite recovery after
+power loss, save latency while the card is busy, boot with Wi-Fi down, and TLS with the installed CA bundle and
+radio clock. Verify a day-log and Field Ops activation save on each model. With an authorized WRL account and
+test logbook, verify account entitlement, logbook discovery and selection, a created contact ID, the existing
+ID on a duplicate, and key rotation with a pending QSO. The host tests use synthetic records and loopback.
+
 ## QRZ Logbook: Upload every QSO, on a radio and against QRZ.com (#64)
 
 Web configurator, Field Ops, QRZ Logbook, Upload every QSO: each QSO logged on the radio goes to the QRZ.com logbook

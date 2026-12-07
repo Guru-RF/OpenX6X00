@@ -153,7 +153,8 @@ def secret_places():
     files += [os.path.join(settings.ZELLO_DIR, n + tmp) for n in ("account.conf", "private_key.pem")
               for tmp in ("", ".tmp")]
     files += [os.path.join(settings.DMR_DIR, "password" + tmp) for tmp in ("", ".tmp")]
-    folders = [os.path.join(settings.FILEBROWSER_PATH, "backups"), settings.BACKUP_WORK,
+    folders = [os.path.dirname(settings.WRL_KEY), os.path.join(settings.FIELD_DIR, "wrl-private"),
+               os.path.join(settings.FILEBROWSER_PATH, "backups"), settings.BACKUP_WORK,
                os.path.join(settings.BACKUP_SAFETY, "wifi"), os.path.join(settings.SVX_DIR, "pki")]
     return files, folders
 

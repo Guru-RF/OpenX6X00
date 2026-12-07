@@ -32,6 +32,32 @@
   </div>
 </form>
 
+<section class="dp-card" id="wrl">
+  <div class="dp-head"><span class="dp-ico"><svg class="i"><use href="#i-key"/></svg></span>
+    <div><h3>World Radio League</h3><p>Upload new QSOs from the radio's day and activation logs to one WRL logbook. In your WRL account, open Integrations &gt; Developer API to get a key. Load the logbooks, choose the destination and turn uploads on.</p></div>
+  </div>
+  <div class="dp-row">
+    <div class="dp-lbl"><label for="wrl-key"><b>Developer API key</b></label><span id="wrl-key-state"></span></div>
+    <div class="dp-ctl"><input id="wrl-key" type="password" maxlength="512" autocomplete="off" placeholder="New key (empty = stored key)">
+      <button type="button" id="wrl-discover">Load logbooks</button></div>
+  </div>
+  <div class="dp-row" id="wrl-target" style="display:none">
+    <div class="dp-lbl"><label for="wrl-book"><b>Destination logbook</b></label><span id="wrl-account"></span></div>
+    <div class="dp-ctl"><select id="wrl-book"></select> <label id="wrl-id-label" style="display:none">Logbook UUID <input type="text" id="wrl-book-id" maxlength="36" autocomplete="off"></label>
+      <div id="wrl-choice"></div><button type="button" class="primary" id="wrl-enable" disabled>Turn on for this logbook</button></div>
+  </div>
+  <div class="dp-row">
+    <div class="dp-lbl"><b>Upload status</b><span>Changing the key or logbook, or switching off, retires waiting QSOs. For unconfirmed QSOs, check the original account and logbook below before entering a missing contact yourself.</span></div>
+    <div class="dp-ctl"><div id="wrl-current"></div><div id="wrl-counts"></div><div id="wrl-hold"></div>
+      <button type="button" id="wrl-refresh">Refresh status</button> <button type="button" id="wrl-disable" disabled>Turn off</button>
+      <button type="button" id="wrl-clear" disabled>Forget key</button><div class="status" id="wrl-message" role="status"></div></div>
+  </div>
+  <div class="dp-row" id="wrl-history" style="display:none">
+    <div class="dp-lbl"><b>Upload history</b><span>New QSOs appear after the radio processes their upload notes. WRL can match contacts within 15 minutes. A duplicate’s ID identifies the match. Check its fields in WRL.</span></div>
+    <div class="dp-ctl"><div id="wrl-records"></div><button type="button" id="wrl-older" hidden>Show older records</button></div>
+  </div>
+</section>
+
 <form class="dp-card" id="hota">
   <div class="dp-head"><span class="dp-ico"><svg class="i"><use href="#i-key"/></svg></span><div><h3>HOTA spots<span class="eff">Takes effect: at the next spot</span></h3><p>cqhota.app takes spots with your own key: cqhota.app, My account, Integration API key. Without it HOTA spots go to the DX cluster only. Key: <b id="hkey-state"></b></p></div></div>
   <div class="dp-row">
@@ -140,6 +166,104 @@ var render = function(data) {
 
 var load = function() { $.get('/api/field', {}, render); }
 load();
+
+let wrlUid = "", wrlPage = 0, wrlEnabled = false, wrlKeySet = false, wrlBusy = false;
+function wrlBookId() {
+  const choice = $("#wrl-book").val();
+  return choice === "other" ? $("#wrl-book-id").val().trim() : choice;
+}
+function wrlControls() {
+  $("#wrl-key,#wrl-discover,#wrl-refresh,#wrl-older,#wrl-book,#wrl-book-id").prop("disabled", wrlBusy);
+  $("#wrl-disable").prop("disabled", wrlBusy || !wrlEnabled);
+  $("#wrl-clear").prop("disabled", wrlBusy || !wrlKeySet);
+  $("#wrl-enable").prop("disabled", wrlBusy || !wrlUid || !wrlBookId());
+  $("#wrl-id-label").toggle($("#wrl-book").val() === "other");
+}
+function wrlForgetChoice() {
+  wrlUid = "";
+  $("#wrl-book").empty();
+  $("#wrl-book-id").val("");
+  $("#wrl-target").hide();
+  wrlControls();
+}
+function wrlChoices(data) {
+  wrlUid = data.uid;
+  const books = $("#wrl-book").empty().append($("<option>").val("").text("Choose a logbook"));
+  data.books.forEach(b => books.append($("<option>").val(b.id).text(b.name + " · " + b.id +
+    (b.locked ? " (locked)" : b.id === data.defaultLogbookId ? " (default)" : "")).prop("disabled", b.locked)));
+  if (data.more) books.append($("<option>").val("other").text("Enter another logbook's UUID"));
+  if (data.books.some(b => !b.locked && b.id === data.defaultLogbookId)) books.val(data.defaultLogbookId);
+  $("#wrl-account").text("Account " + wrlUid);
+  const usable = data.more || data.books.some(b => !b.locked);
+  $("#wrl-choice").text(!usable ? "Create or unlock a logbook in WRL, then load the list again." :
+    !data.defaultLogbookId ? "No default logbook. Choose an unlocked logbook to turn uploads on." :
+    "The radio will use the selected logbook even if your WRL default changes.");
+  $("#wrl-target").show();
+}
+function wrlStatus(data, older) {
+  wrlEnabled = data.enabled;
+  wrlKeySet = data.keySet;
+  $("#wrl-key-state").text(wrlKeySet ? "Key saved on the radio" : "No key saved");
+  $("#wrl-current").text(wrlEnabled ? "On · account " + data.uid + " · logbook " + data.logbookId : "Off");
+  $("#wrl-counts").text(Object.entries(data.counts).map(([state, count]) => count + " " + state).join(" · "));
+  let retry = "";
+  if (data.nextAttempt > Date.now() / 1000) {
+    retry = data.nextAttempt < 4102444800 ? "Next attempt after " + new Date(data.nextAttempt * 1000).toUTCString() :
+      "Automatic retry held";
+  }
+  $("#wrl-hold").text([data.hold, retry].filter(Boolean).join(" · "));
+  const records = $("#wrl-records");
+  if (!older) records.empty();
+  data.recent.forEach(q => records.append($("<p>").text([
+    q.call, q.timestamp, q.band, q.mode, q.stationCallsign ? "as " + q.stationCallsign : "", q.sourceLog, q.state,
+    q.reason, q.uid ? "account " + q.uid : "", q.logbookId ? "logbook " + q.logbookId : "",
+    q.contactId ? "WRL contact " + q.contactId : ""].filter(Boolean).join(" · "))));
+  wrlPage = data.nextBefore;
+  $("#wrl-older").prop("hidden", !wrlPage);
+  $("#wrl-history").toggle(records.children().length > 0);
+}
+function wrlRequest(action, data, done) {
+  if (wrlBusy) return;
+  wrlBusy = true;
+  wrlControls();
+  showStatus("#wrl-message", "Working…");
+  const write = action !== "status";
+  $.ajax({
+    url: "/api/field/wrl" + (write ? "/" + action : ""), type: write ? "POST" : "GET",
+    data: write ? JSON.stringify(data) : data, contentType: "application/json", dataType: "json"
+  }).done(r => {
+    $("#wrl-message").empty();
+    done(r);
+  }).fail(xhr => {
+    showStatus("#wrl-message", xhr.responseJSON ? xhr.responseJSON.msg : "WRL request failed", true);
+  }).always(() => { wrlBusy = false; wrlControls(); });
+}
+function refreshWrl(older) {
+  wrlRequest("status", older ? {before: wrlPage} : {}, r => wrlStatus(r, older));
+}
+$("#wrl-refresh").on("click", () => refreshWrl(false));
+$("#wrl-older").on("click", () => refreshWrl(true));
+$("#wrl-key").on("input", wrlForgetChoice);
+$("#wrl-book,#wrl-book-id").on("change input", wrlControls);
+$("#wrl-discover").on("click", () => {
+  wrlForgetChoice();
+  wrlRequest("discover", {key: $("#wrl-key").val().trim()}, wrlChoices);
+});
+function changeWrl(action, data) {
+  wrlRequest(action, data, () => {
+    $("#wrl-key").val("");
+    wrlForgetChoice();
+    setTimeout(() => refreshWrl(false), 0);
+  });
+}
+$("#wrl-enable").on("click", () => changeWrl("enable", {key: $("#wrl-key").val().trim(), uid: wrlUid, logbookId: wrlBookId()}));
+$("#wrl-disable").on("click", () => {
+  if (confirm("Turn off WRL uploads and retire waiting QSOs?")) changeWrl("disable", {});
+});
+$("#wrl-clear").on("click", () => {
+  if (confirm("Forget the WRL key, turn off uploads and retire waiting QSOs?")) changeWrl("clear", {});
+});
+refreshWrl(false);
 
 var post = function(url, data, ok, statusId) {
   $.ajax({
