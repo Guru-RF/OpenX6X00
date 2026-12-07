@@ -1,29 +1,9 @@
-From 578ac75beeaca1cec2c8dbd0c5cd5f025822a417 Mon Sep 17 00:00:00 2001
 From: Joeri Van Dooren <ure@on6ure.be>
 Date: Thu, 29 Oct 2026 20:00:00 +0100
 Subject: [PATCH] app: the config's ARDOP bandwidth is the widest, also for a
  gateway listed wider (OpenX6X00)
 
-The gateway list fills in each gateway's widest ARDOP bandwidth
-(bw=2000MAX for one listed as ARDOP 2000), the connect dialog takes it
-over and the browser remembers it, and a connection's bw= wins over
-ardop.arq_bandwidth, which the radio's Winlink page sets. On the radio
-(7 W at most) a 200 Hz session connected where 2000MAX did not.
-
-Connect() now lowers an ARDOP bw= above the config's Max to <Max>MAX
-and says so in the log; a gateway that runs a wider bandwidth takes it
-and the session is negotiated down. A bw= at or under the limit, or
-none, is left as it is; one that is not a bandwidth is left for the
-dialer to refuse. With a test (app/ardop_bandwidth_test.go).
-
-Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
----
- app/ardop_bandwidth.go      | 37 ++++++++++++++++++++++++++
- app/ardop_bandwidth_test.go | 52 +++++++++++++++++++++++++++++++++++++
- app/connect.go              |  6 +++++
- 3 files changed, 95 insertions(+)
- create mode 100644 app/ardop_bandwidth.go
- create mode 100644 app/ardop_bandwidth_test.go
+Apply the radio's configured ARDOP bandwidth cap after upstream selects the PACTOR engine.
 
 diff --git a/app/ardop_bandwidth.go b/app/ardop_bandwidth.go
 new file mode 100644
@@ -127,11 +107,11 @@ index 0000000..3c465a6
 +	}
 +}
 diff --git a/app/connect.go b/app/connect.go
-index 65bf029..a3284f1 100644
+index 15b300c..35f8cba 100644
 --- a/app/connect.go
 +++ b/app/connect.go
-@@ -71,6 +71,12 @@ func (a *App) Connect(connectStr string) (success bool) {
- 		url.Scheme = a.defaultAX25Method()
+@@ -77,6 +77,12 @@ func (a *App) Connect(connectStr string) (success bool) {
+ 		url.Scheme = a.defaultPactorMethod()
  	}
  
 +	// OpenX6X00: the radio's ARDOP bandwidth is the widest, also for a gateway listed wider
@@ -143,6 +123,3 @@ index 65bf029..a3284f1 100644
  	// Init TNCs
  	switch url.Scheme {
  	case MethodAX25AGWPE:
--- 
-2.56.0
-

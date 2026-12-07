@@ -86,6 +86,58 @@ class Bandwidth(Root):
             self.assertEqual(self.wl.wanted()["bandwidth"], 500, bw)
 
 
+class StationLocator(Root):
+    def test_only_a_complete_selected_locator_reaches_pat(self):
+        for override, qth, expected in (("", "jo20AB", "JO20ab"), ("fn31WX", "JO20ab", "FN31wx"),
+                                        ("JO20", "FN31wx", ""), ("ZZ99zz", "FN31wx", ""),
+                                        ("", "JO20", ""), ("", "ZZ99zz", ""), ("", "", "")):
+            with self.subTest(override=override, qth=qth):
+                self.conf(locator=override)
+                self.wl.radio_station = lambda: ("N0AAA", qth)
+                self.assertEqual(self.wl.wanted()["locator"], expected)
+
+    def test_incomplete_position_keeps_saved_config_until_corrected(self):
+        self.conf(locator="JO20")
+        self.wl.write_config(self.wl.wanted(), "")
+        cfg = self.pat_config()
+        self.assertEqual(cfg["locator"], "")
+        cfg.update(locator="JO20", field_note=["keep"])
+        with open(self.wl.PAT_CONFIG, "w") as f:
+            json.dump(cfg, f)
+        original = read(self.wl.PAT_CONFIG)
+        self.assertFalse(self.wl.write_config(self.wl.wanted(), ""))
+        self.assertEqual(read(self.wl.PAT_CONFIG), original)
+        self.conf(locator="JO20ab")
+        self.assertTrue(self.wl.write_config(self.wl.wanted(), ""))
+        self.assertEqual(self.pat_config(), dict(cfg, locator="JO20ab"))
+
+    def test_unsupported_pactor_engine_leaves_existing_profile_intact(self):
+        os.makedirs(os.path.dirname(self.wl.PAT_CONFIG), exist_ok=True)
+        profile = '{ "pactor": { "engine": "ptb" }, "locator": "JO20" }\n'
+        with open(self.wl.PAT_CONFIG, "w") as f:
+            f.write(profile)
+        with self.assertRaisesRegex(self.wl.Fail, "Unsupported PACTOR engine"):
+            self.wl.write_config(self.wl.wanted(), "")
+        self.assertEqual(read(self.wl.PAT_CONFIG), profile)
+
+    def test_unsupported_pactor_listener_leaves_existing_profile_intact(self):
+        os.makedirs(os.path.dirname(self.wl.PAT_CONFIG), exist_ok=True)
+        profile = '{ "listen": ["ardop", "pactor+ptb"], "locator": "JO20" }\n'
+        with open(self.wl.PAT_CONFIG, "w") as f:
+            f.write(profile)
+        with self.assertRaisesRegex(self.wl.Fail, "Unsupported PACTOR listen transport"):
+            self.wl.write_config(self.wl.wanted(), "")
+        self.assertEqual(read(self.wl.PAT_CONFIG), profile)
+
+    def test_unreadable_config_is_left_for_recovery(self):
+        os.makedirs(os.path.dirname(self.wl.PAT_CONFIG))
+        with open(self.wl.PAT_CONFIG, "w") as f:
+            f.write("{")
+        with self.assertRaisesRegex(self.wl.Fail, "existing file"):
+            self.wl.write_config(self.wl.wanted(), "")
+        self.assertEqual(read(self.wl.PAT_CONFIG), "{")
+
+
 WANT = {"mycall": "ON6URE", "locator": "JO20ab", "bandwidth": 500, "modem": "ardop", "mercury_bandwidth": 2300,
         "xara_bandwidth": 2300, "vara_licence": False, "xara_path_ms": ""}
 
@@ -779,9 +831,9 @@ class Outcomes(Logs):
 
     def test_waits_for_the_audio_until_ardopcf_is_on_it(self):
         open(self.wl.ARDOP_SOCK, "w").close()            # the socket there, ardopcf not on it yet
-        self.wl.report(Running(), Running(), {"mycall": "ON6URE"}, {"modem": "waiting"})
+        self.wl.report(Running(), Running(), dict(WANT), {"modem": "waiting"})
         self.assertIn("ARDOP waits for the radio's audio", read(self.wl.STATUS))
-        self.wl.report(Running(), Running(), {"mycall": "ON6URE"}, {"modem": "ready"})
+        self.wl.report(Running(), Running(), dict(WANT), {"modem": "ready"})
         self.assertIn("text=Running as ON6URE\n", read(self.wl.STATUS))
 
 

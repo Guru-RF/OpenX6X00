@@ -543,7 +543,7 @@ def cmd_session(url):
 
     def connect():
         try:
-            status, data = request("GET", "/api/connect?" + urllib.parse.urlencode({"url": url}), timeout=None)
+            status, data = request("POST", "/api/connect?" + urllib.parse.urlencode({"url": url}), timeout=None)
             try:
                 got = json.loads(data.decode("utf-8", "replace").strip().splitlines()[-1])
             except (ValueError, IndexError):

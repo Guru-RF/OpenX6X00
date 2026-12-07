@@ -18,10 +18,10 @@ set -eo pipefail
 exec 3>&1 1>&2          # stdout is the binary's path only: everything else goes to stderr
 
 HERE=$(cd "$(dirname "$0")" && pwd)
-PAT_TAG=v1.0.1
-PAT_COMMIT=2ad31e8fc1f1748ac1b00cac9d88da54e3e0efe2
+PAT_TAG=v1.1.0
+PAT_COMMIT=83966f5d19f38f71440b499b8bf8c5fb9c9a73bb
 PAT_REPO=https://github.com/la5nta/pat
-# The newest stable Go on 2026-10-26 (Pat v1.0.1 needs 1.26 or newer); the hash is go.dev's
+# Pat requires Go 1.26 or newer. The pinned toolchain hash is go.dev's
 # (https://go.dev/dl/?mode=json&include=all)
 GO_VER=1.27.3
 GO_SHA256=65efbc80fdc1fa2cd2631cad5b481777a68e8725f34e89f50fc6ac714e379b40
@@ -83,7 +83,7 @@ HEAD=$(git rev-parse HEAD)
 [ "$HEAD" = "$PAT_COMMIT" ] || { echo "tools/pat/build.sh: $PAT_TAG is $HEAD, not the pinned $PAT_COMMIT"; exit 1; }
 for p in "${PATCHES[@]}"; do
     echo "   $(basename "$p")"
-    git apply "$p"
+    git apply --index "$p"
 done
 # The web UI's source maps: 3 MB of the binary, for the browser's developer tools only
 rm -f web/dist/js/*.map
@@ -91,6 +91,8 @@ rm -f web/dist/js/*.map
 echo "== modules (checked against go.sum)"
 go mod download
 go mod verify
+# The private index holds the reviewed manifests after removing the optional driver.
+git diff --exit-code -- go.mod go.sum
 
 echo "== static ARMv7 binary"
 CGO_ENABLED=0 GOOS=linux GOARCH=arm GOARM=7 go build -trimpath -ldflags="-s -w -buildid=" -o "$SRC/pat.bin" .

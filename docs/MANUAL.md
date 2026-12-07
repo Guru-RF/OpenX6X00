@@ -8100,8 +8100,11 @@ Setting it up:
 2. On Operating > Winlink, fill in the Station card and Save:
    - Callsign: your Winlink account. Empty takes the radio's callsign
      (Settings > General) without its portable part: ON6URE for ON6URE/P.
-   - Locator: sent to the gateway, and Pat's gateway list is sorted by the
-     distance from it. Empty takes the radio's QTH.
+   - Enter your six-character Maidenhead locator for Winlink, or leave
+     Locator empty to use the QTH saved in Settings > General. With a
+     four-character or invalid entry, Mail still opens and gateway distances
+     stay unknown. The upgrade keeps your saved entry until you supply
+     the subsquare. You can change other Winlink settings in the meantime.
    - Winlink password: kept on the radio and never shown again; a field left
      empty keeps it, Clear takes it away (also one typed in Pat's own
      Settings). The row says where the password Pat uses is set: "Set" (here),
@@ -8488,12 +8491,18 @@ would make the radio transmit, unattended, on whatever frequency it is on. Up
 to v0.3.13 the radio turned the box off each time Pat started and answered no
 call at all.
 
-Pat 1.0.1 (MIT, Martin Hebnes Pedersen LA5NTA) and ardopcf (MIT, Rick Muething,
+Pat 1.1.0 (MIT, Martin Hebnes Pedersen LA5NTA) and ardopcf (MIT, Rick Muething,
 John Wiseman, Peter LaRue) come with the firmware: Pat with small changes (its
 page answers only to the radio's names and never through Tailscale Funnel, no
 calls home, the Winlink page's ARDOP bandwidth as the widest, its log open to
 the radio's lines, a reply with a Winlink form or a text-only template that
 reaches the composer), ardopcf with its audio and PTT through the radio's GUI.
+
+Pat supports serial PACTOR through the port configured in Pat. A profile that
+selects the optional upstream PTB driver cannot start on OpenX. Set `pactor.engine`
+to `serial` in that profile to use a serial modem. Serial PACTOR supports outbound
+connections. Remove an explicit `pactor+ptb` entry from the profile’s `listen` list
+before starting Pat. The supervisor leaves the profile intact for the operator.
 
 ### Mail on the radio
 
