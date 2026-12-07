@@ -118,6 +118,35 @@ p.eval('update(false)');
 answer(false);
 same('the next answer: the radio in metric again (set on its screen)', shown(), METRIC);
 
+/* ---- Settings > General > STATION > Units (#442) ---- */
+/* Metric or US there: the weather in those whatever Weather units says, and the page's Units the radio's to set there,
+ * not here, and said so; Per app (or a GUI from before, without it): Weather units to be chosen here again */
+function answerWith(extra) {
+  const req = $.requests.filter((r) => r.url === '/api/meteo' && !r.done).pop();
+  check('the page asked for the weather', !!req);
+  if (req) req.ok(Object.assign(JSON.parse(JSON.stringify(ANSWER)), extra));
+}
+const why = () => $('#mt-units-why')[0];
+p.eval('update(false)');
+answerWith({us: true, units_global: 2});
+same('Units US on the radio', shown(), US);
+check('Units US: Units here not to be chosen', $('#mt-units').prop('disabled') === true, $('#mt-units').prop('disabled'));
+check('Units US: why, said', !!why() && why().style.display !== 'none' && /STATION.*Units/.test($('#mt-units-why').text()),
+      $('#mt-units-why').text());
+p.eval('update(false)');
+answerWith({us: false, units_global: 1});
+same('Units Metric on the radio', shown(), METRIC);
+check('Units Metric: Units here not to be chosen', $('#mt-units').prop('disabled') === true, $('#mt-units').prop('disabled'));
+p.eval('update(false)');
+answerWith({us: true, units_global: 0});
+same('Units Per app: Weather units US', shown(), US);
+check('Units Per app: Units here to be chosen', $('#mt-units').prop('disabled') === false, $('#mt-units').prop('disabled'));
+check('Units Per app: nothing said', !!why() && why().style.display === 'none', why() && why().style.display);
+p.eval('update(false)');
+answerWith({us: false});
+same('a GUI from before: Weather units Metric', shown(), METRIC);
+check('a GUI from before: Units here to be chosen', $('#mt-units').prop('disabled') === false, $('#mt-units').prop('disabled'));
+
 if (failed) {
   console.log(failed + ' failed');
   process.exit(1);

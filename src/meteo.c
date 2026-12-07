@@ -16,6 +16,7 @@
 #include "i18n.h"
 #include "qth/qth.h"
 #include "station.h"
+#include "units.h"
 
 #include <ctype.h>
 #include <math.h>
@@ -113,8 +114,10 @@ void meteo_args(char *buf, size_t size, double lat, double lon, const char *src)
              lang && lang[0] ? lang : "en");
 }
 
+/* Settings > General > STATION > Units over Weather units (#442): Metric or US as chosen there, else (Per app, the
+ * default) Weather units */
 bool meteo_us(void) {
-    return cfg_meteo_units && param_i_get(cfg_meteo_units) == METEO_UNITS_US;
+    return units_us(cfg_meteo_units && param_i_get(cfg_meteo_units) == METEO_UNITS_US);
 }
 
 double meteo_value(meteo_qty_t q, double v, int dec, int *shown_dec) {

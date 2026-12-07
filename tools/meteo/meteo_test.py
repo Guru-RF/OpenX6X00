@@ -679,6 +679,50 @@ class Web(unittest.TestCase):
         self.assertIs(json.loads(data)["notices"], False, "no notices in the GUI's answer: off")
         self.assertEqual(self.args()[0][3:5], ["BE", "Country"])
 
+    def test_units_over_weather_units(self):
+        """Settings > General > STATION > Units (#442) as the GUI says: Metric or US whatever Weather units is; Per app,
+        a value that is no choice, or a GUI from before without it: Weather units"""
+        self.units_case(2, 0, True, 2)       # US over Weather units Metric
+
+    def units_case(self, glob, units, us, shown):
+        reply = {"t": "pos", "lat": BRUSSELS[0], "lon": BRUSSELS[1], "src": "GPS", "cc": "BE", "country": "Belgium",
+                 "lang": "en", "units": units}
+        if glob is not None:
+            reply["units_global"] = glob
+        self.gui(reply)
+        st, data = self.get("/api/meteo")
+        self.assertEqual(st, 200, data)
+        d = json.loads(data)
+        self.assertIs(d["us"], us, (glob, units))
+        self.assertEqual(d["units_global"], shown, (glob, units))
+
+    def test_units_metric_over_weather_us(self):
+        self.units_case(1, 1, False, 1)
+
+    def test_units_per_app_weather_us(self):
+        self.units_case(0, 1, True, 0)
+
+    def test_units_per_app_weather_metric(self):
+        self.units_case(0, 0, False, 0)
+
+    def test_units_no_choice(self):
+        self.units_case(7, 1, True, 0)
+
+    def test_units_text(self):
+        self.units_case("US", 0, False, 0)
+
+    def test_units_gui_from_before(self):
+        self.units_case(None, 1, True, 0)
+
+    def test_units_without_the_gui(self):
+        """The same from params.db while the GUI does not answer"""
+        for glob, units, us in (("2", 0, True), ("1", 1, False), ("0", 1, True), ("x", 1, True), (None, 0, False)):
+            if glob is not None:
+                self.param("units", glob)
+            self.param("meteo_units", units)
+            d = json.loads(self.get("/api/meteo")[1])
+            self.assertIs(d["us"], us, (glob, units))
+
     def test_the_place_typed_on_the_radio(self):
         """Weather from: Typed, its place given by the GUI as it was typed"""
         self.gui({"t": "pos", "lat": -34.9011, "lon": -56.1645, "src": "Typed", "place": "-34.9011, -56.1645",

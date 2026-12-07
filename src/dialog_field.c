@@ -41,6 +41,7 @@
 #include "main_screen.h"
 #include "meter.h"
 #include "msg.h"
+#include "units.h"
 #include "params/params.h"
 #include "qth/qth.h"
 #include "radio.h"
@@ -134,6 +135,11 @@ static lv_coord_t  home_step;       /* a tile and the gap after it */
 static lv_coord_t  body_h;
 static lv_timer_t *timer;
 static int         sel, rows_n;
+/* The units the reference screen shows: the list's title and distances, the map's, the tile hint alike. Taken from
+ * Units as a screen is built; the timer follows a change made with the app open, in place (#397, #442) */
+static bool        shown_mi;
+static lv_obj_t   *dist_head;      /* the list's column titles, NULL without them */
+static bool        dist_rows;      /* the list holds near[], a distance in each row's second column */
 /* The reference screen's map (field_map.c), with tiles on the card only */
 static int         map_view;      /* 0 map + list, 1 map + band, 2 the map alone */
 static lv_obj_t   *map_obj;
@@ -143,6 +149,7 @@ static int         done_n;
 static bool        view_page3;    /* View was pressed: the rebuilt screen keeps the buttons of page 3 */
 
 static void map_fill(void);
+static void units_take(void);
 static void prog_info_update(void);
 static void refresh(void);
 static bool map_here(void);
@@ -902,6 +909,8 @@ static void list_create(lv_obj_t *parent, lv_coord_t x, lv_coord_t y, lv_coord_t
     cols   = widths;
     cols_n = n;
     rows_n = 0;
+    dist_head = NULL;
+    dist_rows = false;
 }
 
 static lv_obj_t *row_create(lv_obj_t *parent, const char *text, lv_coord_t x, lv_coord_t y) {
@@ -938,11 +947,12 @@ static lv_obj_t *row_create(lv_obj_t *parent, const char *text, lv_coord_t x, lv
 }
 
 /* The column titles above the list */
-static void list_head(const char *text, lv_coord_t x, lv_coord_t y) {
+static lv_obj_t *list_head(const char *text, lv_coord_t x, lv_coord_t y) {
     lv_obj_t *head = row_create(body, text, x, y);
 
     lv_obj_set_style_text_font(head, VF(18), 0);
     lv_obj_set_style_text_color(head, TC(text_dim), 0);
+    return head;
 }
 
 static lv_obj_t *list_add(const char *text) {
@@ -1294,6 +1304,8 @@ static void build_home(void) {
 
     head_set(NULL, "FIELD OPERATIONS");
     list      = NULL;
+    dist_head = NULL;
+    dist_rows = false;
     rows_n    = HOME_TILES;
     home_step = tw + HOME_GAP;
 
@@ -1432,6 +1444,11 @@ static bool map_me(double *lat, double *lon, int *acc) {
     return true;
 }
 
+static void units_take(void) {
+    shown_mi = units_us(false);
+    field_map_miles(shown_mi);
+}
+
 /* The distance and the heading to the map's reference, "" without a position */
 static void map_dist(char *buf, size_t size) {
     const field_ref_t *t = map_target();
@@ -1441,7 +1458,10 @@ static void map_dist(char *buf, size_t size) {
     buf[0] = 0;
     if (!t || !map_me(&lat, &lon, &acc)) return;
     double km = qth_pos_dist(lat, lon, t->lat, t->lon), b = bearing(lat, lon, t->lat, t->lon);
-    snprintf(buf, size, km < 10 ? "%.2f km  %s %.0f" : "%.0f km  %s %.0f", km, compass(b), b);   /* no degree sign in the fonts */
+    int    l  = units_dist_fmt(buf, size, km, 2, shown_mi);            /* km or mi: Units (#397) */
+
+    if (l > 0 && (size_t)l < size)
+        snprintf(buf + l, size - l, "  %s %.0f", compass(b), b);   /* no degree sign in the fonts */
 }
 
 static void map_fill(void) {
@@ -1535,7 +1555,8 @@ static const char *ref_hint(void) {
     return updating ? (update_text[0] ? update_text : "Downloading the reference lists...")
            : st.prog == 'G' ? (near_n == 0 && near_prog == 'G'
                                    ? "4-character locator: Ref... your tile, or GPS"
-                                   : "MFK: a tile (km: to its edge).  Ref...: any tile")
+                                   : shown_mi ? "MFK: a tile (mi: to its edge).  Ref...: any tile"
+                                              : "MFK: a tile (km: to its edge).  Ref...: any tile")
            : st.prog == 'X' && (near_n == -1 || (near_n == 0 && near_prog == 'X'))
                ? "XOTA is your own list: copy your xota.tsv to /mnt/field (see the manual)"
            : near_n == -1 || (near_n == 0 && near_prog == st.prog)
@@ -1600,24 +1621,27 @@ static void build_ref(void) {
     if (with_map && map_view != 0)
         lv_obj_add_flag(list, LV_OBJ_FLAG_HIDDEN);
     char head[32];
-    snprintf(head, sizeof(head), "%s\tKM\tNAME", prog_of(st.prog)->what);
+    snprintf(head, sizeof(head), "%s\t%s\tNAME", prog_of(st.prog)->what, shown_mi ? "MI" : "KM");
     if (!with_map || map_view == 0)
-        list_head(head, 404, 8);
+        dist_head = list_head(head, 404, 8);
     if (near_n > 0 && near_prog == st.prog) {
         for (int k = 0; k < near_n; k++) {
             /* XOTA's references without "XOTA-": 13 characters did not fit the column, the title says XOTA */
             const char *shown = (st.prog == 'X' || st.prog == 'N') && !strncmp(near[k].ref, "XOTA-", 5)
                                     ? near[k].ref + 5 : near[k].ref;
 
+            char dist[16];
+
+            units_dist_num(dist, sizeof(dist), near[k].km, 1, shown_mi);            /* km or mi: Units (#397) */
             if (st.prog == 'N')     /* NOTA: each row's programme before its name */
-                snprintf(row, sizeof(row), "%s\t%.*f\t%s %s", shown, near[k].km < 10 ? 1 : 0, near[k].km,
-                         prog_name_of(near[k].type), near[k].name);
+                snprintf(row, sizeof(row), "%s\t%s\t%s %s", shown, dist, prog_name_of(near[k].type), near[k].name);
             else
-                snprintf(row, sizeof(row), "%s\t%.*f\t%s", shown, near[k].km < 10 ? 1 : 0, near[k].km, near[k].name);
+                snprintf(row, sizeof(row), "%s\t%s\t%s", shown, dist, near[k].name);
             list_add(row);
             if (st.have_ref && !strcmp(near[k].ref, st.ref.ref))
                 sel = k;
         }
+        dist_rows = true;
         list_select(sel);
     }
     prog_info_update();
@@ -1944,6 +1968,7 @@ static void chips_layout(void) {
 }
 
 static void show(screen_t s) {
+    units_take();       /* what is built from here on in the units of now */
     if (st.screen != s)
         sel = 0;
     st.screen = s;
@@ -1953,6 +1978,8 @@ static void show(screen_t s) {
     info_ref  = NULL;
     act_freq  = NULL;
     list      = NULL;
+    dist_head = NULL;
+    dist_rows = false;
     home_row  = NULL;
     map_drop();
     lv_obj_clean(body);
@@ -3195,6 +3222,27 @@ static void log_watch(void) {
         refresh();
 }
 
+/* Units changed with the app open (from Settings on the web): the reference list's title and distances, the tile
+ * hint and the map change together and in place. Nothing is built again: the selected row, the scroll position and
+ * the map's view stay */
+static void units_follow(void) {
+    if (units_us(false) == shown_mi) return;
+    const char *hint = ref_hint();      /* as the status line may show it, in the units of before */
+    bool        hinted = status && !strcmp(lv_label_get_text(status), i18n_tr(hint));
+
+    units_take();
+    if (list && dist_head) lv_label_set_text(lv_obj_get_child(dist_head, 1), shown_mi ? "MI" : "KM");
+    for (int k = 0; list && dist_rows && k < rows_n && k < near_n; k++) {
+        char dist[16];
+
+        units_dist_num(dist, sizeof(dist), near[k].km, 1, shown_mi);
+        lv_label_set_text(lv_obj_get_child(lv_obj_get_child(list, k), 1), dist);
+    }
+    if (hinted) lv_label_set_text(status, ref_hint());
+    prog_info_update();
+    if (map_obj) map_fill();
+}
+
 static void timer_cb(lv_timer_t *t) {
     static int  ticks;
     double      lat, lon;
@@ -3206,6 +3254,7 @@ static void timer_cb(lv_timer_t *t) {
     localtime_r(&now, &tm);
     position(&lat, &lon, &src, &age);
     lv_label_set_text(head_right, src[0] ? src : "NO POS");
+    units_follow();
     /* The 12-hour clock (#54): the AM or PM in a small label after the big digits, which move left for it */
     const char *ampm;
     int         h    = clock_hour(tm.tm_hour, &ampm);
@@ -3339,6 +3388,8 @@ static void destruct_cb(void) {
     field_rbn_stop();
     state_save();
     list      = NULL;
+    dist_head = NULL;
+    dist_rows = false;
     info_ref  = NULL;
     act_freq  = NULL;
     head_icon = NULL;

@@ -52,6 +52,7 @@
 #include "wspr/wspr.h"
 #include "wspr/wspr_hop.h"
 #include "wspr/wsprnet.h"
+#include "units.h"
 
 #include <ctype.h>
 #include <math.h>
@@ -175,6 +176,7 @@ dialog_t *dialog_wspr = &dialog;
 static app_frame_t frame;
 static lv_obj_t   *table;
 static lv_timer_t *timer;
+static bool        shown_mi;       /* the units the table shows, its title and each row's distance alike (#442) */
 
 static row_t       rows[MAX_ROWS];
 static int         rows_n;
@@ -546,8 +548,24 @@ static void audio_cb(unsigned int n, float *samples) {
 
 /* UI */
 
+/* The distance column in the units shown: its title and every row's number together. Units may change from
+ * Settings on the web while the app is open (#442): the timer then flips shown_mi and calls this, the rows, the
+ * selection and the scroll position as they were */
+static void dist_fill(void) {
+    char buf[32];
+
+    lv_table_set_cell_value(table, 0, 9, units_dist_unit(shown_mi));
+    for (int r = 0; r < rows_n; r++) {
+        if (rows[r].km >= 0) {
+            units_dist_num(buf, sizeof(buf), rows[r].km, 0, shown_mi);     /* km or mi: Units (#442) */
+        } else {
+            buf[0] = 0;
+        }
+        lv_table_set_cell_value(table, r + 1, 9, buf);
+    }
+}
+
 static void table_fill(void) {
-    char      buf[32];
     struct tm tm;
 
     lv_table_set_row_cnt(table, rows_n + 1);
@@ -571,13 +589,8 @@ static void table_fill(void) {
         lv_table_set_cell_value(table, x, 6, s->call);
         lv_table_set_cell_value(table, x, 7, s->loc);
         lv_table_set_cell_value_fmt(table, x, 8, "%d", s->dbm);
-        if (row->km >= 0) {
-            snprintf(buf, sizeof(buf), "%d", row->km);
-        } else {
-            buf[0] = 0;
-        }
-        lv_table_set_cell_value(table, x, 9, buf);
     }
+    dist_fill();
 }
 
 static void decoded_cb(void *arg) {
@@ -803,6 +816,10 @@ static void timer_cb(lv_timer_t *t) {
 
     tx_ok_update();
     view_follow_page();
+    if (table && units_us(false) != shown_mi) {     /* Units changed with the app open: title and rows together */
+        shown_mi = !shown_mi;
+        dist_fill();
+    }
     if (bands_shown && ++ticks % 4 == 0) {
         bands_fill();       /* once a second: the ATU on or off, a match just stored, the band after a hop */
     }
@@ -1133,12 +1150,13 @@ static void key_cb(lv_event_t *e) {
 
 static void construct_cb(lv_obj_t *parent) {
     /* Band: the cycle's own, which a hop changes from one row to the next */
-    static const char      *heads[] = {"UTC", "Band", "dB", "DT", "Hz", "Dr", "Call", "Grid", "dBm", "km"};
+    const char             *heads[] = {"UTC", "Band", "dB", "DT", "Hz", "Dr", "Call", "Grid", "dBm", ""};     /* dist_fill() */
     static const lv_coord_t widths[] = {75, 70, 50, 55, 70, 45, 150, 90, 60, 85};
     static const lv_coord_t band_widths[BAND_COLS] = {90, 130, 110, 190, 240};
     const char             *call = params.callsign.x;
 
     dialog.obj = dialog_init(parent);
+    shown_mi   = units_us(false);      /* km or mi, as Units says now (#442) */
 
     dsp_set_waterfall_enabled(false);
     dsp_set_spectrum_enabled(false);
