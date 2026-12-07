@@ -7847,7 +7847,7 @@ The menu has General and six groups:
 | | Digital modes | add, edit and delete the FT8/FT4, JS8, WSPR and FT2 frequencies, and your own for PSK, Olivia and JTTY in the place of their built-in ones; a card shows what the band keys of those three step through, with the band plan ([Frequencies of PSK, Olivia and JTTY](#frequencies-of-psk-olivia-and-jtty)); WSPR band hopping: Hop and each band's Off, RX or RX+TX, set live (see [Band hopping](#band-hopping)) |
 | | Memories | MEM 1-9 slots and the named channel list ([Channels](#channels)), on the frequencies the radio tunes; Opens: the app a channel opens when recalled (RTTY, WeFax, NAVTEX, SSTV) |
 | Operating | Cluster | DX cluster servers, filters and alerts (writes `/mnt/cluster.conf`) |
-| | Field Ops | QRZ Logbook profiles (three callsigns with their API keys, the active one), HOTA key, WWFF key, update the reference lists, download the activation logs |
+| | Field Ops | QRZ Logbook profiles (three callsigns with their API keys, the active one), Upload every QSO ([QRZ Logbook](#qrz-logbook)), HOTA key, WWFF key, update the reference lists, download the activation logs |
 | | Wavelog | every logged QSO to your Wavelog: URL, API key, station profile (one, or Automatic by the radio's callsign), connection test, Send now; the live link: Show the radio in Wavelog, Radio name, Tune from Wavelog, the radio's address for Wavelog, Wavelog in the browser (writes `/mnt/field/wavelog.conf`, see [Wavelog](#wavelog) and [live link](#live-link)) |
 | | Winlink | Winlink email over HF with Pat and ARDOP, or Mercury or XARA (both experimental): Enabled, callsign, locator, the Winlink password (write only, and where Pat's is set), the modem, ARDOP's, Mercury's or XARA's bandwidth, the VARA HF licence tick box (XARA's full speed; the radio does not check it), the status and Open the mailbox (Pat's page on port 8080), the radio before a connection, the last connection with what to do next, and the logs as a download (writes `/mnt/winlink.conf`, see [Winlink](#winlink)) |
 | | GhostNet | GhostNet's nets of the next 7 days in UTC and the radio's own time, the reminder and the nets it is for, the own net, the regional group, the two translation switches, the messages JS8 heard and sent there with their translations, the stations heard, a short guide (writes `/mnt/ghostnet.conf`, see [GhostNet](#ghostnet)) |
@@ -8077,6 +8077,83 @@ Wavelog follows the radio, and the radio follows a click in Wavelog: two switche
 - http or https: a Wavelog opened over https (most are) may only call an https address, as a browser blocks a call from a secure page to a plain http one (mixed content). The radio's certificate is its own (see HTTPS under [Web configurator](#web-configurator)), which no browser knows: open the radio's address once in the browser you use Wavelog in (Open it once, on the page) and accept the warning (Advanced, then Proceed); the browser keeps that for the address. The Tailscale name serves the same certificate and needs it once too. A Wavelog opened over plain http (at home, on a NAS) can call either; Wavelog's page tries the other one by itself when the first fails.
 - Chrome and Edge may ask once whether Wavelog's site may reach devices on your local network: allow it, or a click does nothing. The radio answers the browser's check for this (Private Network Access) for your Wavelog's page alone.
 - Wavelog keeps the last address it was sent: with Tune from Wavelog switched off on the radio it still has it, and the radio refuses its clicks. Wavelog's Hardware Interfaces page (Edit on the radio) clears it there.
+
+## QRZ Logbook
+
+The radio can send each QSO it logs to your QRZ.com logbook by itself, a few
+seconds after the QSO is logged. It is off until you switch it on: web
+configurator, Field Ops, QRZ Logbook, **Upload every QSO**. It needs a
+profile there with its callsign and its Logbook API key, which QRZ.com only
+gives with a paid QRZ.com subscription (XML level or higher).
+
+- What is sent: the QSOs logged on the radio while the switch is on. FT8,
+  FT4, FT2 and JS8 QSOs, the quick log, the phone's logger, the CW log line
+  and Field Ops QSOs. Nothing else, ever: not the QSOs logged before you
+  switched it on, not a log imported from `incoming_log.adi`, not a log
+  copied onto the card. Switching it off drops the QSOs that still wait;
+  switching it on again starts with the next QSO.
+- Where it goes: at QRZ.com a logbook serves one callsign, every character of
+  it, so ON6URE and ON6URE/P are two logbooks with two keys. A QSO goes to
+  the profile whose callsign is exactly the QSO's station callsign. With two
+  profiles of the same callsign the active one takes it. With no such
+  profile the QSO waits: "QRZ: no profile for ON6URE/P, 1 QSO waiting". Add
+  the profile and it goes. A profile with a key and no callsign is not used.
+  The QSO is sent as it is logged; the radio never asks QRZ.com to replace a
+  QSO it has.
+- No network: the QSOs wait on the card, also while the radio is off, and go in the
+  order they were logged once the network is back. The radio tries after
+  each QSO, a little after it starts, and then every 5 minutes, waiting
+  longer after each failed try (up to an hour).
+- Messages: "QRZ: DL1ABC uploaded", "QRZ: 3 QSOs uploaded", "QRZ: DL1ABC was
+  already there", "QRZ: no connection, 2 QSOs waiting". The Field Ops page
+  shows how many wait, the last run's line and the QSOs sent but not
+  confirmed.
+- A QSO QRZ.com refuses (a date outside the logbook's range, a call it does
+  not take) is not sent again: "QRZ: refused DL1ABC", followed by what it
+  was about when the radio can tell ("the date is outside the logbook's
+  range", "the station callsign is not this logbook's"). The text QRZ.com
+  sent is not shown and not kept, on the radio or in its files.
+  The QSO is kept in `field/qrz.failed.adi` (Files). After three refusals in a row
+  for one callsign the radio stops sending for that callsign, because the
+  key is then more likely another logbook's: "QRZ: ON6URE is held after
+  refusals: save its profile again". The QSOs wait until you save the
+  profile on the Field Ops page.
+- A key QRZ.com refuses: "QRZ: key refused for ON6URE". The QSOs wait.
+- Each QSO is sent once at most. QRZ.com answers each QSO: taken, or not
+  taken (a duplicate, a refusal). When that answer does not come back (the
+  connection drops after the QSO was sent, QRZ.com answers with an error
+  page, the radio is switched off during the upload), the radio cannot know
+  whether your logbook has the QSO, and nothing QRZ.com documents lets it
+  find out safely. It does not send the QSO again, since that could put it
+  in your logbook twice. It tells you: "QRZ: DL1ABC was sent but not
+  confirmed, and is not sent again: check your QRZ logbook (web page, Field
+  Ops)". The Field Ops page then lists these QSOs under **Sent, not
+  confirmed**: look each one up at QRZ.com; if it is missing, download
+  `qrz.unconfirmed.adi` there and import it at QRZ.com (or enter the QSO by
+  hand), then press Clear the list. So a QSO can end up not uploaded, and
+  you are told which; it is never uploaded twice by the radio.
+- A QSO that could not be sent at all (no network, no connection to
+  QRZ.com) is not in that list: it waits and goes later.
+- The upload follows the day's log and the activation logs (the Logs page).
+  An FT8, FT4 or FT2 QSO is first written to the radio's own QSO list
+  (worked-before marks) and `ft_log.adi`, and a moment later to the day's
+  log, where its upload is noted with it. If the radio loses power in that
+  moment, the QSO is in `ft_log.adi` and not in the day's log, and it is
+  not uploaded (nor sent to Wavelog).
+- A QSO edited on the Logs page while it waits goes as edited. One deleted
+  there does not go. One whose callsign, date, time or band you correct
+  while it waits is not sent: enter it at QRZ.com. A QSO edited after it was
+  uploaded is not sent again: edit it at QRZ.com too.
+- A QSO logged without a mode waits until the Logs page gives it one. A QSO
+  with a CB callsign is never sent.
+- Upload QRZ on Field Ops' LOG tile and the Wavelog upload work as before
+  and are not tied to this switch. The radio does not check one against
+  the other: a QSO sent to QRZ.com by Upload QRZ and by this switch may be
+  in your logbook twice. Use one of the two for a log.
+- The files: `field/qrz_auto.conf` (the switch), `qrz.outbox`, `qrz.queue`
+  and `qrz.state` (what waits, what was sent). The keys stay in
+  `field/qrz.conf` and go only to `logbook.qrz.com`, over a verified
+  connection.
 
 ## Winlink
 

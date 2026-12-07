@@ -173,11 +173,120 @@ int field_adif_header(FILE *f, const char *title) {
                    strlen(ver), ver);
 }
 
+/* s as the inside of a JSON string: quotes, backslashes and control characters escaped, UTF-8 as it is */
+static size_t json_escape(char *out, size_t size, const char *s) {
+    size_t n = 0;
+
+    for (; *s && n + 7 < size; s++) {
+        unsigned char c = (unsigned char)*s;
+
+        if (c == '"' || c == '\\') {
+            out[n++] = '\\';
+            out[n++] = (char)c;
+        } else if (c < 0x20) {
+            n += (size_t)snprintf(out + n, size - n, "\\u%04x", c);
+        } else {
+            out[n++] = (char)c;
+        }
+    }
+    out[n] = 0;
+    return n;
+}
+
+/* The upload note of a QSO about to be logged (rootfs/usr/sbin/x6100-qrz reads them): one JSON object on a line of
+ * its own, on the card before the QSO is. The line starts with a line break, so that a note cut short by a power
+ * cut does not take the next one with it. false with errno when the card did not take it */
+static bool upload_note(const char *outbox, const char *gen, const char *path, const char *rec) {
+    char          note[6 * 768 + 512], adif[6 * 768], g[200], log[400], id[40];
+    unsigned char rnd[8] = {0};
+    const char   *base = strrchr(path, '/');
+    size_t        len  = strlen(rec);
+    char          one[768];
+    int           fd, err = 0;
+
+    while (len && (rec[len - 1] == '\n' || rec[len - 1] == '\r'))   /* the record's own line end */
+        len--;
+    snprintf(one, sizeof(one), "%.*s", (int)len, rec);
+    json_escape(adif, sizeof(adif), one);
+    json_escape(g, sizeof(g), gen);
+    json_escape(log, sizeof(log), base ? base + 1 : path);
+    fd = open("/dev/urandom", O_RDONLY | O_CLOEXEC);
+    if (fd >= 0) {
+        if (read(fd, rnd, sizeof(rnd)) != (ssize_t)sizeof(rnd))
+            memset(rnd, 0, sizeof(rnd));
+        close(fd);
+    }
+    snprintf(id, sizeof(id), "%08lx%02x%02x%02x%02x%02x%02x%02x%02x", (unsigned long)time(NULL), rnd[0], rnd[1],
+             rnd[2], rnd[3], rnd[4], rnd[5], rnd[6], rnd[7]);
+    int n = snprintf(note, sizeof(note), "\n{\"v\":1,\"id\":\"%s\",\"gen\":\"%s\",\"log\":\"%s\",\"adif\":\"%s\"}\n", id, g,
+                     log, adif);
+    if (n <= 0 || (size_t)n >= sizeof(note)) {
+        errno = EMSGSIZE;
+        return false;
+    }
+    fd = open(outbox, O_WRONLY | O_APPEND | O_CREAT | O_CLOEXEC, 0644);
+    if (fd < 0)
+        return false;
+    if (write(fd, note, (size_t)n) != (ssize_t)n)   /* one write: whole, or cut short by the card */
+        err = errno ? errno : EIO;
+    if (!err && fsync(fd) != 0)
+        err = errno;
+    if (close(fd) != 0 && !err)
+        err = errno;
+    errno = err;
+    return !err;
+}
+
+static bool log_append(const char *path, const char *title, const field_qso_t *q, const field_station_t *st,
+                       const char *outbox, const char *gen);
+
+bool field_upload_gen(const char *conf, char *gen, size_t size) {
+    char  line[128], g[40] = "";
+    bool  on = false;
+    FILE *f  = fopen(conf, "r");
+
+    if (gen && size)
+        gen[0] = 0;
+    if (!f)
+        return false;
+    while (fgets(line, sizeof(line), f)) {
+        line[strcspn(line, "\r\n")] = 0;
+        if (!strcmp(line, "enabled=1"))
+            on = true;
+        else if (!strncmp(line, "enabled=", 8))
+            on = false;
+        else if (!strncmp(line, "gen=", 4)) {   /* one too long is none: never a cut one, which the helper would not know */
+            size_t n = strlen(line + 4);
+
+            memcpy(g, n < sizeof(g) ? line + 4 : "", n < sizeof(g) ? n + 1 : 1);
+        }
+    }
+    fclose(f);
+    for (const char *p = g; *p; p++)
+        if (!isalnum((unsigned char)*p))
+            return false;
+    if (!on || !g[0])
+        return false;
+    if (gen)
+        snprintf(gen, size, "%s", g);
+    return true;
+}
+
 bool field_log_add(const char *path, const field_qso_t *q, const field_station_t *st) {
     return field_log_append(path, BOARD_NAME " Field Ops log", q, st);
 }
 
+bool field_log_add_upload(const char *path, const field_qso_t *q, const field_station_t *st, const char *outbox,
+                          const char *gen) {
+    return log_append(path, BOARD_NAME " Field Ops log", q, st, outbox, gen);
+}
+
 bool field_log_append(const char *path, const char *title, const field_qso_t *q, const field_station_t *st) {
+    return log_append(path, title, q, st, NULL, NULL);
+}
+
+static bool log_append(const char *path, const char *title, const field_qso_t *q, const field_station_t *st,
+                       const char *outbox, const char *gen) {
     char  rec[768], dir[256];
     int   mk = 0, err = 0;
 
@@ -201,6 +310,14 @@ bool field_log_append(const char *path, const char *title, const field_qso_t *q,
             flock(lock, LOCK_EX);
     }
 
+    /* The upload note first, under the same lock: the helper, which takes the lock to read the notes, finds each
+     * one with its QSO in the log, or with none because the QSO never got there (it drops that note). The other
+     * way round, a power cut between the two would leave a QSO that is never uploaded. A note the card refuses
+     * does not stop the QSO from being logged */
+    field_adif_record(rec, sizeof(rec), q, st);
+    if (outbox && gen && gen[0] && !upload_note(outbox, gen, path, rec))
+        fprintf(stderr, "Upload note not written: %s: %s\n", outbox, strerror(errno));
+
     bool  is_new = access(path, F_OK) != 0;
     FILE *f      = fopen(path, "a");
 
@@ -214,7 +331,6 @@ bool field_log_append(const char *path, const char *title, const field_qso_t *q,
     }
     if (is_new)
         field_adif_header(f, title);
-    field_adif_record(rec, sizeof(rec), q, st);
     if (fputs(rec, f) < 0 || fflush(f) != 0)
         err = errno;
     if (!err && fsync(fileno(f)) != 0)   /* a QSO is never lost to a power cut; a card error is told */
