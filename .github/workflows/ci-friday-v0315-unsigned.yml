@@ -1,0 +1,472 @@
+# TEMPORARY, never merged: it lives on the branch ci-friday-v0315-unsigned alone, which is pushed by hand and deleted
+# when v0.3.15 (Friday 2026-12-11) is out.
+#
+# The host tests of nine open pull requests, each at the exact commit pinned below, one job each, on GitHub's own
+# runners. A job refuses any other source: the commit, its tree and LVGL's commit have to be the pinned ones, and the
+# commit still the pull request's head. Then it runs that change's own tests from it. To test a newer head: change
+# its sha and tree here and push again.
+#
+# What it is not:
+# - The image build. main.yml puts the update signing key into its job, so it is not used for this. Here: a read-only
+#   token that is not kept after the checkout, no secret, no environment, no cache, no artifact, no package, card
+#   image, signature, tag or release. The branch's name below is the only trigger.
+# - The pull requests' own check. The run belongs to this branch's commit, and GitHub shows it there, not on the pull
+#   requests. A job's name and its EXACT-SOURCE and EXACT-RESULT lines say which commit was tested and how it went.
+# - A radio, or the merged tree. The radio is the GUI's stub, the services (QRZ, World Radio League, Winlink) are the
+#   tests' own stand-ins with made-up keys. Each head is tested alone, not all nine together.
+#
+# The pull requests' code runs without the job's variables, in namespaces of its own with no network but loopback
+# (check, below). Two builds that download pinned sources themselves have the network too (NET=1). Nothing of the
+# pull requests' .github is used, and no expression is put into a script: they read fixed values from env.
+name: Friday v0.3.15 exact heads (temporary, unsigned)
+
+on:
+  push:
+    branches:
+      - ci-friday-v0315-unsigned
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-friday-v0315-unsigned
+  cancel-in-progress: true
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  exact-head:
+    name: "#${{ matrix.pr }} ${{ matrix.what }} @ ${{ matrix.sha }}"
+    if: github.repository == 'Guru-RF/OpenX6X00' && github.ref == 'refs/heads/ci-friday-v0315-unsigned'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        # Read from GitHub on 2026-12-07. Each is one commit, or a merged branch, on main
+        # e96d1597b79e6f7c5407bd5a9c5aee0d4bcbbfb4, but #457: it is stacked on #456's head. All are fetched from this
+        # repository, which has every pull request's head. #419's own is km4gkd/OpenX6X00 (repository 1451990657,
+        # branch mail-modem-row), the others' this one (1427472305)
+        include:
+          - pr: 419
+            what: Mail, a key for each modem
+            sha: cdc3fb8fd7fc4086eee27532c5709fc61c23ffb4
+            tree: dcee734b6194872ffe972d0efe5c92ae8a03fbda
+          - pr: 449
+            what: Mercury Legacy and Current
+            sha: 2344eb905cd1bee73b0e9d51c41a673aa44ff789
+            tree: ce00322af7ca52b9be7433adfd4055b4295f9a4b
+          - pr: 452
+            what: FT8 knob focus
+            sha: 5b9cf090f4dfc4e5a70bab316ed8c1bd0a580ac2
+            tree: 16eafd638391ae0166adfef15577cf78a894ada1
+          - pr: 453
+            what: WWFF in the Cluster
+            sha: 6da1015524796ddddbe9ab18a5e6caf52a70dab5
+            tree: 7e752325785f95c2c3f609e352db8d85d9322eb5
+          - pr: 454
+            what: VOL and MFK popups
+            sha: 598463bcbcef0dacfd507aa046634b1e4deccac9
+            tree: c184599142d6f3eee1559a583d46a89dfed470cd
+          - pr: 455
+            what: Units
+            sha: df1c0ebfda1b79a41ffe61ae6a9f213e58cdec34
+            tree: 071bdd528b3e116216da3257ad925673f723462b
+          - pr: 456
+            what: QRZ Logbook upload
+            sha: 77e7bf80b7c1de05bfe61514c4ec06910af451b3
+            tree: 5d60acb0f574670782842802ced13e610787e089
+          - pr: 457
+            what: World Radio League upload
+            sha: 8b46d6bd46391e079b9a4740c97f175211ed1762
+            tree: ab9071a076ae1fc9cee1fdb0ddd03bc1187990c5
+          - pr: 461
+            what: Pat v1.1.0
+            sha: 9134d98c4d7c69332a14000e95ce51e5e630e5ae
+            tree: 5df1c23f64319f43f60b7d2d1a55aa4a37fa0dbe
+    env:
+      PR: ${{ matrix.pr }}
+      WHAT: ${{ matrix.what }}
+      SHA: ${{ matrix.sha }}
+      TREE: ${{ matrix.tree }}
+      LVGL: ad032d84eba1baa1173e91a95af11e551e0b805e
+
+    steps:
+      - name: Check out the pinned commit
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          repository: Guru-RF/OpenX6X00
+          ref: ${{ matrix.sha }}
+          path: src
+          submodules: true
+          persist-credentials: false
+
+      - name: Verify the exact source
+        run: |
+          fail() { echo "::error::#$PR: $1"; exit 1; }
+          cd src
+          head=$(git rev-parse --verify HEAD)
+          tree=$(git rev-parse --verify 'HEAD^{tree}')
+          lvgl=$(git -C lvgl rev-parse --verify HEAD)
+          [ "$head" = "$SHA" ] || fail "checked out $head, not the pinned $SHA"
+          [ "$tree" = "$TREE" ] || fail "its tree is $tree, not the pinned $TREE"
+          [ "$lvgl" = "$LVGL" ] || fail "LVGL is $lvgl, not the pinned $LVGL"
+          [ -z "$(git status --porcelain --ignored)" ] || fail "the checkout is not clean"
+          for d in . lvgl; do
+            if git -C "$d" config --local --name-only --get-regexp 'extraheader|credential|includeif'; then
+              fail "the checkout kept credentials in $d"
+            fi
+          done
+          # Read as anyone can, without the token
+          for try in 1 2 3; do
+            refs=$(git ls-remote https://github.com/Guru-RF/OpenX6X00.git refs/heads/main "refs/pull/$PR/head") && break
+            [ "$try" != 3 ] || fail "GitHub did not give the pull request's head"
+            sleep 10
+          done
+          live=$(awk -v r="refs/pull/$PR/head" '$2 == r { print $1 }' <<< "$refs")
+          main=$(awk '$2 == "refs/heads/main" { print $1 }' <<< "$refs")
+          [ "$live" = "$SHA" ] || fail "the pull request is at ${live:-no commit} now: pin that, this run says nothing about it"
+          echo "EXACT-SOURCE pr=$PR sha=$head tree=$tree lvgl=$lvgl main=$main workflow=$GITHUB_SHA"
+
+      # host/docker/Dockerfile's packages, then what the tests' sandboxes and screens need
+      - name: Install the packages
+        run: |
+          sudo apt-get -o Acquire::Retries=3 update
+          sudo DEBIAN_FRONTEND=noninteractive apt-get -o Acquire::Retries=3 install -y --no-install-recommends \
+            build-essential cmake ninja-build pkg-config bzip2 patch autoconf automake libtool \
+            sqlite3 libsqlite3-dev libsdl2-dev libdrm-dev libxkbcommon-dev libnm-dev libdbus-glib-1-dev \
+            libpng-dev libjpeg-dev libsndfile1-dev libudev-dev libpulse-dev libasound2-dev libgps-dev libfftw3-dev \
+            bubblewrap iproute2 uuid-runtime openssl gdb pipewire pipewire-pulse pulseaudio-utils python3-pil \
+            tesseract-ocr qemu-user-static
+          # The tests skip what they have no program for: none may be missing
+          for p in bwrap gdb ip node openssl pactl pipewire python3 qemu-arm-static sqlite3 tesseract unshare; do
+            command -v "$p"
+          done
+          # Ubuntu's AppArmor keeps user namespaces from ordinary programs, the tests' sandboxes (unshare, bwrap) are
+          # made of them. This machine is gone after the job
+          if [ -e /proc/sys/kernel/apparmor_restrict_unprivileged_userns ]; then
+            sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+          fi
+
+      # Everything the checks do not take from the source itself, by commit or SHA-256. host/build.sh finds its own
+      # three in build-host/deps and downloads nothing
+      - name: Fetch the pinned dependencies
+        run: |
+          ci=$RUNNER_TEMP/ci deps=$PWD/src/build-host/deps
+          mkdir -p "$ci/home" "$ci/bottle" "$deps/src" "$deps/lib" "$deps/include/ft8lib"
+          get() {   # URL FILE SHA256
+            curl -fsSL --retry 3 --proto '=https' -o "$2" "$1"
+            echo "$3  $2" | sha256sum --strict -c -
+          }
+          pin() {   # URL FOLDER COMMIT
+            git init -q "$2"
+            git -C "$2" fetch -q --depth 1 "$1" "$3"
+            git -C "$2" -c advice.detachedHead=false checkout -q --detach FETCH_HEAD
+            [ "$(git -C "$2" rev-parse HEAD)" = "$3" ]
+            echo "$1: $3"
+          }
+          pin https://github.com/jgaeddert/liquid-dsp.git "$deps/src/liquid-dsp" 3b8a6f07ba6780b7a3d4be148461257515d183ad
+          pin https://github.com/gdyuldin/ft8_lib.git "$deps/src/ft8_lib" 73b0db861dc41c7ca9f3dedc73ee148daa06dd0e
+          get https://archives.boost.io/release/1.80.0/source/boost_1_80_0.tar.bz2 "$deps/src/boost_1_80_0.tar.bz2" \
+            1e19565d82e43bc59209a168f5ac899d3ba471d55c7610c677d4ccf2c9c500c0
+          # The web server's bottle, the radios' version
+          get https://files.pythonhosted.org/packages/7c/58/75f3765b0a3f86ef0b6e0b23d0503920936752ca6e0fc27efce7403b01bd/bottle-0.12.23.tar.gz \
+            "$ci/bottle.tar.gz" 683de3aa399fb26e87b274dbcf70b1a651385d459131716387abdc3792e04167
+          tar xzf "$ci/bottle.tar.gz" -C "$ci/bottle" --strip-components=1 bottle-0.12.23/bottle.py
+          case "$PR" in
+            449 | 461)   # a Pat for this PC
+              get https://go.dev/dl/go1.27.3.linux-amd64.tar.gz "$ci/go.tar.gz" \
+                65efbc80fdc1fa2cd2631cad5b481777a68e8725f34e89f50fc6ac714e379b40
+              tar xzf "$ci/go.tar.gz" -C "$ci" ;;
+          esac
+          case "$PR" in
+            449)
+              pin https://github.com/la5nta/pat.git "$ci/pat-src" 2ad31e8fc1f1748ac1b00cac9d88da54e3e0efe2    # v1.0.1
+              get https://github.com/Rhizomatica/mercury/archive/refs/tags/v1.9.27.tar.gz "$ci/mercury-1.9.27.tar.gz" \
+                0b7984255afb736e14321b828a7196221b7a6fe9e2d3c35117aecbd62614332d ;;
+            461)
+              pin https://github.com/la5nta/pat.git "$ci/pat-src" 83966f5d19f38f71440b499b8bf8c5fb9c9a73bb ;; # v1.1.0
+          esac
+          # As host/build.sh builds it
+          cd "$deps/src/liquid-dsp"
+          { ./bootstrap.sh && ./configure --prefix="$deps" && make -j"$(nproc)" && make install; } > "$ci/liquid.log" 2>&1 \
+            || { tail -n 40 "$ci/liquid.log"; exit 1; }
+
+      - name: Build and test
+        run: |
+          set -u
+          ci=$RUNNER_TEMP/ci src=/src build=/src/build-host bad=0
+          sudo mkdir -p /src
+
+          # check NAME SECONDS COMMAND...: the command in the source's folder, with none of this job's variables, as
+          # root of namespaces of its own: no sudo, no network but its loopback (NET=1: with the network), no process
+          # of the runner's to be seen, and nothing left running after it. Its output cannot give the runner commands.
+          # The source is at /src there, as in the repository's own container (host/docker/run.sh): the GUI has 64
+          # bytes for some file names, and the runner's long path to the checkout does not leave enough of them
+          check() {
+            local name=$1 limit=$2 rc=0 start=$SECONDS token where=alone
+            local -a ns=(--map-root-user --pid --fork --kill-child --mount-proc)
+            shift 2
+            if [ -n "${NET:-}" ]; then where=online; else ns+=(--net); fi
+            token=$(uuidgen)
+            printf '::group::%s\n::stop-commands::%s\n' "$name" "$token"
+            env -i HOME="$ci/home" LC_ALL=C.UTF-8 PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin \
+              timeout -k 10 "$limit" unshare "${ns[@]}" sh -c '
+                mount --bind "$1" /src && cd /src && { [ "$2" = online ] || ip link set lo up; } || exit 125
+                shift 2
+                "$@"
+                exit $?' sh "$GITHUB_WORKSPACE/src" "$where" "$@" 2>&1 | tee "$ci/$name.log" || rc=$?
+            printf '\n::%s::\n::endgroup::\n' "$token"
+            echo "EXACT-RESULT pr=$PR sha=$SHA check=$name exit=$rc seconds=$((SECONDS - start))"
+            printf '%s\t%s\t%s\n' "$name" "$rc" "$((SECONDS - start))" >> "$ci/results"
+            if [ "$rc" != 0 ]; then
+              echo "::error::#$PR: $name failed (exit $rc)"
+              bad=1
+            fi
+            return 0
+          }
+          suite() { check "$1" "${2:-900}" make -C "tools/$1" test BOTTLE="$ci/bottle"; }
+          stop_if_bad() { [ "$bad" = 0 ] || exit 1; }
+
+          # The namespaces hold: nothing but a loopback is up, the outside is out of reach
+          check sandbox 60 sh -c 'id -u; ip -br link; test -z "$(ip -o link show up | grep -v ": lo:")"; ! timeout 5 python3 -c "import socket; socket.create_connection((\"140.82.121.4\", 443), 3)" 2> /dev/null'
+          stop_if_bad
+
+          # The GUI for this PC, from this head: the changes in src/ compiled and linked as they ship
+          case "$PR" in
+            449 | 461) ;;   # nothing in src/
+            *)
+              check gui-build 2400 host/build.sh build
+              stop_if_bad ;;
+          esac
+
+          # Pat for this PC, made as tools/pat/build.sh makes the radios': the same commit, patches, Go and flags
+          pat_here() {
+            NET=1 check pat-here 1200 bash -euc '
+              cd "$1/pat-src"
+              git update-index -q --refresh || true    # checked out outside these namespaces: only the owner differs
+              git diff --exit-code --stat
+              for p in "$2"/tools/pat/patches/*.patch; do git apply --index "$p"; done
+              rm -f web/dist/js/*.map
+              export PATH=$1/go/bin:$PATH GOENV=off GOTOOLCHAIN=local GOFLAGS=-mod=readonly GOWORK=off CGO_ENABLED=0
+              export GOPROXY=https://proxy.golang.org GOSUMDB=sum.golang.org
+              go mod download
+              go mod verify
+              go build -trimpath -ldflags="-s -w -buildid=" -o "$1/pat" .
+              "$1/pat" version
+              sha256sum "$1/pat"' pat-here "$ci" "$src"
+            stop_if_bad
+          }
+
+          case "$PR" in
+            419)
+              # No test of the source opens APP > Mail. Here the GUI itself does, with the real helpers on a made-up
+              # Winlink (off, ARDOP chosen, no XARA): page 4's keys, and what a press writes to winlink.conf
+              cat > "$ci/mail_row.py" << 'EOF'
+          import os
+          import time
+
+          import gdb
+
+          CONF = os.environ["X6100_WINLINK_ROOT"] + "/mnt/winlink.conf"
+          SLOT = "'button_bar.cpp'::slots[%d]"
+
+
+          def ev(expr):
+              return gdb.parse_and_eval(expr)
+
+
+          def mail(name):
+              return ev("'winlink_mail.c'::" + name)
+
+
+          def call(expr):
+              gdb.execute("call " + expr, to_string=True)
+
+
+          def check(got, want, what):
+              print("ok   " + what if got == want else "FAIL %s: %r, not %r" % (what, got, want), flush=True)
+              if got != want:
+                  raise gdb.GdbError("stopped at the first failure")
+
+
+          def conf():
+              with open(CONF) as f:
+                  return dict(line.rstrip("\n").split("=", 1) for line in f)
+
+
+          def press(key, hold=0):
+              call("buttons_press(%d, %d)" % (key - 1, hold))
+
+
+          def label(key, part="label"):
+              return ev("lv_label_get_text(%s.%s)" % (SLOT % (key - 1), part)).string().replace("\n", " ").lower()
+
+
+          def dark(key):
+              return bool(ev((SLOT % (key - 1)) + ".data->disabled"))
+
+
+          def page():
+              return ev("buttons_get_cur_page()->items[0]->label").string()
+
+
+          def idle():
+              return not bool(mail("job_busy"))
+
+
+          def settle():
+              """The helper's answer taken in, as the GUI's loop does"""
+              end = time.monotonic() + 90
+              while not idle() and time.monotonic() < end:
+                  call("(int)usleep(40000)")
+                  call("scheduler_work()")
+              check(idle(), True, "the helper answered")
+
+
+          def row():
+              return [label(k) for k in (2, 3, 4)]
+
+
+          call("main_screen_start_app(ACTION_APP_MAIL)")
+          settle()
+          seen = []
+          for _ in range(5):
+              seen.append(page())
+              press(1)
+          check(seen, ["(MAIL 1:4)", "(MAIL 2:4)", "(MAIL 3:4)", "(MAIL 4:4)", "(MAIL 1:4)"], "F1 goes round four pages")
+          press(1, 1)
+          press(1, 1)
+          check(page(), "(MAIL 4:4)", "F1 held goes back to page 4")
+          check(row(), ["ardop now", "mercury", "xara"], "a key each, ARDOP marked now")
+          check([dark(k) for k in (2, 3, 4)], [False, False, True], "XARA, not on this radio, is dark")
+          before = conf()
+          press(4)
+          check((idle(), conf()), (True, before), "its key does nothing")
+          press(3)
+          check(label(3), "mercury next", "F3 pressed: Mercury is next")
+          settle()
+          want = dict(before, modem="mercury", varahf_modem="mercury")   # and the web page's own keys, with their defaults
+          check({k: v for k, v in conf().items() if k in want}, want, "x6100-winlink wrote it, what was there is as it was")
+          check(row(), ["ardop", "mercury now", "xara"], "Mercury marked now")
+          press(3)
+          check((idle(), "already" in mail("note").string()), (True, True), "pressed again: it is the modem already")
+          press(1)
+          press(1)
+          check((page(), label(3), label(3, "value")), ("(MAIL 2:4)", "modem", "mercury"), "page 2's Modem key says it too")
+          print("MAIL ROW OK", flush=True)
+          EOF
+              cat > "$ci/mail_row.sh" << 'EOF'
+          set -eu
+          ci=$1 build=$2
+          export X6100_WINLINK_ROOT=$ci/winlink XDG_RUNTIME_DIR=$ci/xdg PULSE_SERVER=unix:$ci/xdg/pulse/native
+          export SDL_VIDEODRIVER=dummy SDL_AUDIODRIVER=dummy DBUS_SYSTEM_BUS_ADDRESS=unix:path=/nonexistent
+          mkdir -p "$X6100_WINLINK_ROOT"/{mnt,run/winlink,usr/bin,var/lib/winlink}
+          mkdir -m 700 "$XDG_RUNTIME_DIR"
+          printf '%s\n' enabled=0 modem=ardop mycall=N0CALL other=kept > "$X6100_WINLINK_ROOT/mnt/winlink.conf"
+          for modem in ardopcf x6x00-mercury; do
+            printf '#!/bin/sh\nexit 1\n' > "$X6100_WINLINK_ROOT/usr/bin/$modem"
+            chmod +x "$X6100_WINLINK_ROOT/usr/bin/$modem"
+          done
+          sqlite3 "$build/data/params.db" "INSERT INTO params VALUES('first_start_done', 1)"
+          pipewire > "$ci/pipewire.log" 2>&1 &
+          sleep 1
+          pipewire-pulse >> "$ci/pipewire.log" 2>&1 &
+          for _ in {1..100}; do ! pactl info > /dev/null 2>&1 || break; sleep 0.1; done
+          pactl load-module module-null-sink sink_name=ci
+          gdb -nx -batch -ex 'set pagination off' -ex 'set debuginfod enabled off' -ex 'set print thread-events off' \
+            -ex 'handle SIGPIPE nostop noprint pass' -ex 'break gui_loop' -ex run -ex "source $ci/mail_row.py" \
+            "$build/src/x6100_gui" > "$ci/mail_row.out" 2>&1 || true
+          grep -E '^(ok |FAIL |MAIL ROW OK)|[Ee]rror' "$ci/mail_row.out" || tail -n 40 "$ci/mail_row.out"
+          grep -qx 'MAIL ROW OK' "$ci/mail_row.out"
+          EOF
+              check mail-page-4 600 bash "$ci/mail_row.sh" "$ci" "$build"
+              suite winlink
+              check winlink-page 120 node tools/winlink/winlink_page_test.js ;;
+            449)
+              suite winlink
+              check winlink-page 120 node tools/winlink/winlink_page_test.js
+              # Both Mercurys as the radios get them, built for this PC: a message from one Pat to another over each
+              check mercury-source 300 env OPENX6X00_CACHE="$ci/cache" MERCURY_CURRENT_TARBALL="$ci/mercury-1.9.27.tar.gz" \
+                python3 -I third-party/mercury-current/source.py
+              stop_if_bad
+              tree=$(echo "$ci"/cache/mercury-current/mercury-1.9.27-*)
+              [ -d "$tree" ]
+              check mercury-build 1200 bash -euc '
+                cmake -S . -B "$1" -G Ninja -DHOST_BUILD=ON -DHOST_DEPS="$1/deps" -DMERCURY_CURRENT_SOURCE="$2"
+                cmake --build "$1" --target ardopcf x6x00-mercury x6x00-mercury-current' mercury-build "$build" "$tree"
+              stop_if_bad
+              pat_here
+              modems=(python3 -I tools/winlink/winlink_modems_test.py --only mercury --pat "$ci/pat"
+                      --ardopcf "$build/third-party/ardopcf/ardopcf")
+              check mercury-1.9.25 900 "${modems[@]}" --mercury "$build/third-party/mercury/x6x00-mercury"
+              check mercury-1.9.27 900 "${modems[@]}" --mercury-version 1.9.27 \
+                --mercury "$build/third-party/mercury-current/x6x00-mercury-current" ;;
+            452)
+              suite ft8_focus ;;
+            453)
+              suite cluster
+              # One of its cases, main's too, wants malloc to give a new window the address of one just closed. Ubuntu
+              # 24.04's does within 200 tries only without its per-thread cache
+              check quick_log 900 env GLIBC_TUNABLES=glibc.malloc.tcache_count=0 make -C tools/quick_log test
+              suite apps_web ;;
+            454)
+              suite knob_press
+              check knob-popups 600 python3 tools/screenshots/check_knob_popup.py "$build" "$ci/knob-popups" ;;
+            455)
+              suite units
+              suite meteo
+              check units-live 1200 make -C tools/units live OUT="$ci/units-live" ;;
+            456)
+              suite qrz_auto
+              suite field
+              check qrz-gui 600 python3 -I -B tools/qrz_auto/qrz_gui_probe.py "$build" "$ci/qrz-gui" ;;
+            457)
+              suite wrl_auto
+              suite qrz_auto
+              suite field
+              check wrl-gui 600 python3 -I -B tools/wrl_auto/wrl_gui_probe.py "$build" ;;
+            461)
+              # The radios' Pat by the source's own script, run as the ARM program it is
+              NET=1 check pat-radio 1800 bash tools/pat/build.sh
+              stop_if_bad
+              arm=$(tail -n 2 "$ci/pat-radio.log" | grep '/pat$')
+              check pat-radio-version 60 sh -euc 'sha256sum "$1"; qemu-arm-static "$1" version | tee /dev/stderr | grep -q "^Pat v1\.1\.0 (83966f5) linux/arm "' sh "$arm"
+              pat_here
+              check mail-helper 900 make -C tools/winlink mail PAT="$ci/pat"
+              suite winlink
+              check winlink-page 120 node tools/winlink/winlink_page_test.js ;;
+            *)
+              echo "::error::no checks for #$PR"
+              exit 1 ;;
+          esac
+          stop_if_bad
+
+      - name: Report
+        if: ${{ !cancelled() }}
+        run: |
+          results=$RUNNER_TEMP/ci/results
+          {
+            echo "### #$PR $WHAT"
+            echo
+            if [ -s "$results" ]; then
+              echo "Tested: commit \`$SHA\`, tree \`$TREE\`."
+            else
+              echo "**Nothing was tested.** Pinned: commit \`$SHA\`."
+            fi
+            echo "This run is of \`$GITHUB_REF_NAME\` at \`$GITHUB_SHA\`, not of the pull request."
+          } >> "$GITHUB_STEP_SUMMARY"
+          [ -s "$results" ] || exit 0
+          {
+            echo
+            echo "| Check | Result | Seconds |"
+            echo "| --- | --- | ---: |"
+            while IFS=$'\t' read -r name rc seconds; do
+              [ "$rc" = 0 ] && rc=passed || rc="**failed** (exit $rc)"
+              echo "| $name | $rc | $seconds |"
+            done < "$results"
+          } >> "$GITHUB_STEP_SUMMARY"
+          # No test changed a file of the source: what was tested is the pinned commit to the end
+          git -c core.fsmonitor=false -c core.hooksPath=/dev/null -C src diff --exit-code --stat "$SHA" --
