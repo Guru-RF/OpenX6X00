@@ -95,6 +95,7 @@ static uint8_t   shown[APPS_N];   /* their apps: places in apps[] */
 static int       shown_n;
 static int       sel;             /* the tile chosen, a place in shown[] */
 static int       sel_app;         /* its app, kept from one opening to the next */
+static int       styled_sel = -1; /* tile whose selected appearance is on screen, -1 while building */
 
 uint32_t apps_menu_hidden(void) {
     char text[APPS_HIDDEN_LEN];
@@ -113,18 +114,64 @@ static dialog_t dialog = {
 
 dialog_t *dialog_apps = &dialog;
 
-static void show_sel(void) {
-    for (int i = 0; i < shown_n; i++) {
-        bool on = i == sel;
+/* Selection is painted over the tile so its content area stays the same at every detent. */
+static void tile_frame_draw_cb(lv_event_t *e) {
+    if ((int)(intptr_t)lv_event_get_user_data(e) != styled_sel)
+        return;
 
-        lv_obj_set_style_border_color(tiles[i], on ? TC(sel_border) : TC(panel_border), 0);
-        lv_obj_set_style_border_width(tiles[i], on ? 2 : 1, 0);
-        lv_obj_set_style_bg_color(tiles[i], on ? TC(sel_bg) : TC(chip), 0);
-        lv_obj_set_style_text_color(lv_obj_get_child(tiles[i], 1), on ? TC(sel_text) : TC(text), 0);
-        lv_obj_set_style_text_color(lv_obj_get_child(tiles[i], 2), on ? TC(sel_text) : TC(text_dim), 0);
-        lv_obj_set_style_img_recolor(lv_obj_get_child(tiles[i], 0), on ? TC(sel_text) : TC(accent), 0);
+    lv_obj_t          *tile = lv_event_get_target(e);
+    lv_draw_rect_dsc_t dsc;
+    lv_area_t         area;
+
+    lv_draw_rect_dsc_init(&dsc);
+    dsc.bg_opa = LV_OPA_TRANSP;
+    dsc.border_color = TC(sel_border);
+    dsc.border_width = 2;
+    dsc.radius = lv_obj_get_style_radius(tile, 0);
+    lv_obj_get_coords(tile, &area);
+    lv_draw_rect(lv_event_get_draw_ctx(e), &dsc, &area);
+}
+
+static void tile_style(int i, bool on) {
+    lv_obj_set_style_border_color(tiles[i], on ? TC(sel_border) : TC(panel_border), 0);
+    lv_obj_set_style_bg_color(tiles[i], on ? TC(sel_bg) : TC(chip), 0);
+    lv_obj_set_style_text_color(lv_obj_get_child(tiles[i], 1), on ? TC(sel_text) : TC(text), 0);
+    lv_obj_set_style_text_color(lv_obj_get_child(tiles[i], 2), on ? TC(sel_text) : TC(text_dim), 0);
+    lv_obj_set_style_img_recolor(lv_obj_get_child(tiles[i], 0), on ? TC(sel_text) : TC(accent), 0);
+}
+
+static void tile_text_center(lv_obj_t *tile) {
+    lv_obj_t *name = lv_obj_get_child(tile, 1);
+    lv_obj_t *sub = lv_obj_get_child(tile, 2);
+    lv_coord_t name_h = lv_obj_get_height(name);
+    lv_coord_t line_h = lv_font_get_line_height(lv_obj_get_style_text_font(sub, 0));
+    lv_coord_t space = lv_obj_get_style_text_line_space(sub, 0);
+    lv_coord_t sub_h = LV_MIN(lv_obj_get_height(sub), lv_obj_get_content_height(tile) - name_h - 4);
+    lv_coord_t lines = LV_MAX(1, (sub_h + space) / (line_h + space));
+    sub_h = lines * (line_h + space) - space;
+    lv_coord_t y = (lv_obj_get_content_height(tile) - name_h - 4 - sub_h) / 2;
+
+    lv_obj_set_height(sub, sub_h);  /* whole lines: no empty tail below an ellipsized description */
+    lv_obj_set_y(name, y);
+    lv_obj_set_y(sub, y + name_h + 4);
+}
+
+static void show_sel(void) {
+    if (styled_sel == sel) {
+        /* A swipe can move the selected tile out of the grid's vertical viewport. */
+        lv_area_t tile, view;
+        lv_obj_get_coords(tiles[sel], &tile);
+        lv_obj_get_content_coords(lv_obj_get_parent(tiles[sel]), &view);
+        if (tile.y1 < view.y1 || tile.y2 > view.y2)
+            lv_obj_scroll_to_view(tiles[sel], LV_ANIM_OFF);
+        return;
     }
+    /* LVGL refreshes even unchanged local style values. Restyling all 25 tiles invalidated
+     * the whole grid at every detent, and a fast turn repeated that work before any frame. */
+    if (styled_sel >= 0) tile_style(styled_sel, false);
+    tile_style(sel, true);
     lv_obj_scroll_to_view(tiles[sel], LV_ANIM_OFF);
+    styled_sel = sel;
     sel_app = shown[sel];
 }
 
@@ -226,6 +273,7 @@ static void construct_cb(lv_obj_t *parent) {
 
     shown_n = 0;
     sel     = 0;
+    styled_sel = -1;
     for (int i = 0; i < APPS_N; i++) {
         if (apps_hidden_has(hidden, apps[i].id)) continue;
         if (i == sel_app) sel = shown_n;
@@ -267,10 +315,12 @@ static void construct_cb(lv_obj_t *parent) {
         lv_obj_set_size(t, TILE_W, TILE_H);
         lv_obj_set_pos(t, PAD + (i % COLS) * (TILE_W + GAP), (i / COLS) * (TILE_H + GAP));
         lv_obj_set_style_radius(t, 8, 0);
+        lv_obj_set_style_border_width(t, 1, 0);
         lv_obj_set_style_bg_opa(t, LV_OPA_COVER, 0);
         lv_obj_clear_flag(t, LV_OBJ_FLAG_SCROLLABLE);
         lv_obj_add_flag(t, LV_OBJ_FLAG_CLICKABLE);
         lv_obj_add_event_cb(t, tile_click_cb, LV_EVENT_CLICKED, (void *)(intptr_t)i);
+        lv_obj_add_event_cb(t, tile_frame_draw_cb, LV_EVENT_DRAW_POST_END, (void *)(intptr_t)i);
 
         /* child 0 the icon (a label stands in when the file is missing), 1 the name, 2 the line */
         lv_obj_t *img = theme_icon_img(t, apps[a].icon, ICON, TC(accent));
@@ -280,19 +330,20 @@ static void construct_cb(lv_obj_t *parent) {
         }
         lv_obj_set_pos(img, 10, (TILE_H - ICON) / 2);
 
-        /* The name, then the line in two rows of a smaller font: beside the icon the tile is
-         * narrow (117 px) and the lines wrap; with one row's height the second was cut off */
+        /* Keep the title and wrapped description together; centre their measured heights below. */
         lv_obj_t *name = lv_label_create(t);
         lv_obj_set_style_text_font(name, &sony_22, 0);
         lv_label_set_text(name, apps[a].name);
-        lv_obj_set_pos(name, 10 + ICON + 10, 5);
+        lv_obj_set_x(name, 10 + ICON + 10);
 
         lv_obj_t *sub = lv_label_create(t);
         lv_obj_set_style_text_font(sub, &sony_16, 0);
         lv_label_set_text(sub, apps[a].sub);
-        lv_obj_set_size(sub, TILE_W - ICON - 30, 36);
+        lv_obj_set_width(sub, TILE_W - ICON - 30);
+        lv_obj_set_style_max_height(sub, 36, 0);
         lv_label_set_long_mode(sub, LV_LABEL_LONG_DOT);
-        lv_obj_set_pos(sub, 10 + ICON + 10, 29);
+        lv_obj_set_x(sub, 10 + ICON + 10);
+        tile_style(i, false);    /* neutral styles once, not on every selection change */
     }
 
     lv_obj_t *hint = lv_label_create(box);
@@ -302,6 +353,7 @@ static void construct_cb(lv_obj_t *parent) {
     lv_obj_set_pos(hint, 22, HEAD_H + GRID_H(shown_n) + 4);
 
     lv_obj_update_layout(box);  /* the tiles' places, for scrolling to the one chosen */
+    for (int i = 0; i < shown_n; i++) tile_text_center(tiles[i]);
     show_sel();
 
     lv_group_add_obj(keyboard_group, box);
@@ -315,4 +367,5 @@ static void construct_cb(lv_obj_t *parent) {
 
 static void destruct_cb(void) {
     lv_group_remove_obj(dialog.obj);
+    styled_sel = -1;
 }
