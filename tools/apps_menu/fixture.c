@@ -104,6 +104,78 @@ static void check_frame(void) {
     assert(pixels[y*800+tile.x1+1]==TC(sel_border).full);
     assert(pixels[y*800+tile.x1+2]==TC(sel_bg).full);
 }
+/* Feed a released encoder detent or a pointer sample through LVGL's normal indev read. */
+static void read_sample(lv_indev_drv_t *drv, lv_indev_data_t *data) {
+    lv_indev_data_t *sample = drv->user_data;
+    *data = *sample;
+    sample->enc_diff = 0;
+}
+
+static void check_clamped_detent(int edge, int drag_px) {
+    lv_indev_data_t touch = {0}, turn = {0};
+    lv_indev_drv_t pointer, encoder;
+    lv_indev_drv_init(&pointer);
+    pointer.type = LV_INDEV_TYPE_POINTER;
+    pointer.read_cb = read_sample;
+    pointer.user_data = &touch;
+    pointer.scroll_throw = 100;  /* stop on release at the requested clipping depth */
+    lv_indev_t *finger = lv_indev_drv_register(&pointer);
+    lv_indev_drv_init(&encoder);
+    encoder.type = LV_INDEV_TYPE_ENCODER;
+    encoder.read_cb = read_sample;
+    encoder.user_data = &turn;
+    lv_indev_t *knob = lv_indev_drv_register(&encoder);
+    lv_indev_set_group(knob, keyboard_group);
+
+    build(edge);
+    memcpy(reference, pixels, sizeof(pixels));  /* clean highlight before the pointer takes focus */
+    lv_area_t view, tile;
+    lv_obj_get_content_coords(lv_obj_get_parent(tiles[edge]), &view);
+    int direction = edge == 0 ? -1 : 1;
+    touch.point.x = view.x1 + 80;
+    touch.point.y = edge == 0 ? view.y2 - 30 : view.y1 + 30;
+    touch.state = LV_INDEV_STATE_PRESSED;
+    lv_indev_read_timer_cb(pointer.read_timer);
+    touch.point.y += direction * drag_px;
+    lv_indev_read_timer_cb(pointer.read_timer);
+    touch.state = LV_INDEV_STATE_RELEASED;
+    lv_indev_read_timer_cb(pointer.read_timer);
+    lv_tick_mono_now += 100;
+    lv_timer_handler();
+    draw();
+
+    lv_obj_get_coords(tiles[edge], &tile);
+    int clipped = edge == 0 ? view.y1 - tile.y1 : tile.y2 - view.y2;
+    assert(clipped > 0);
+    assert((clipped >= TILE_H) == (drag_px >= TILE_H));
+    assert(!lv_indev_get_scroll_obj(finger));
+
+    for (int i = 0; i < 3; i++) {
+        clear_metrics();
+        turn.enc_diff = direction;
+        lv_indev_read_timer_cb(encoder.read_timer);
+        draw();
+        lv_obj_get_coords(tiles[edge], &tile);
+        printf("edge=%d clipped=%d detent=%d tile_y=%d..%d view_y=%d..%d flushes=%u pixels=%u\n",
+               edge, clipped, i + 1, tile.y1, tile.y2, view.y1, view.y2, flush_count, flush_pixels);
+        assert(tile.y1 >= view.y1 && tile.y2 <= view.y2);
+        assert((flush_count > 0) == (i == 0));
+        assert(sel == edge && styled_sel == edge && sel_app == shown[edge]);
+        assert(lv_group_get_focused(keyboard_group) == dialog.obj && lv_group_get_editing(keyboard_group));
+        check_frame();
+        assert(memcmp(reference, pixels, sizeof(pixels)) == 0);
+    }
+
+    /* Let a stray async activation run before checking the service stubs. */
+    lv_tick_mono_now += 100;
+    lv_timer_handler();
+    assert(!launches);
+    destroy();
+    assert(!lv_group_get_focused(keyboard_group));
+    lv_indev_delete(knob);
+    lv_indev_delete(finger);
+}
+
 static unsigned pair(int start_app,int target,const char *label){
     lv_area_t before[APPS_N][3];
     build(start_app);content_coords(before);
@@ -140,6 +212,10 @@ int main(int argc,char **argv){
     driver.draw_buf=&draw_buf;driver.flush_cb=flush;lv_disp_drv_register(&driver);
     lv_obj_set_style_bg_color(lv_scr_act(),lv_color_hex(0x101820),0);
     lv_style_init(&popup_style);lv_style_set_pad_all(&popup_style,0);
+    check_clamped_detent(0, 120);
+    check_clamped_detent(0, 24);
+    check_clamped_detent(APPS_N - 1, 120);
+    check_clamped_detent(APPS_N - 1, 24);
     unsigned local=pair(0,1,"single step"),back=pair(1,0,"reverse step");
     assert(local<35000&&back<35000);
     pair(0,4,"next row");pair(15,16,"scroll into fifth row");

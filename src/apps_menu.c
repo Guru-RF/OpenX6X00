@@ -157,7 +157,15 @@ static void tile_text_center(lv_obj_t *tile) {
 }
 
 static void show_sel(void) {
-    if (styled_sel == sel) return;
+    if (styled_sel == sel) {
+        /* A swipe can move the selected tile out of the grid's vertical viewport. */
+        lv_area_t tile, view;
+        lv_obj_get_coords(tiles[sel], &tile);
+        lv_obj_get_content_coords(lv_obj_get_parent(tiles[sel]), &view);
+        if (tile.y1 < view.y1 || tile.y2 > view.y2)
+            lv_obj_scroll_to_view(tiles[sel], LV_ANIM_OFF);
+        return;
+    }
     /* LVGL refreshes even unchanged local style values. Restyling all 25 tiles invalidated
      * the whole grid at every detent, and a fast turn repeated that work before any frame. */
     if (styled_sel >= 0) tile_style(styled_sel, false);

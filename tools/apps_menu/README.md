@@ -19,3 +19,7 @@ including wrapped descriptions and larger font line heights. `build/menu.ppm`
 previews the production layout with fixture icons and colours.
 Local moves must invalidate only the two affected tiles. No app is launched
 and no radio or RF device is accessed.
+
+Pointer swipes fully or partly clip the selected first and last tiles. An
+outward encoder detent must bring the whole tile back with focus on the grid.
+Repeated outward detents on the visible tile must produce zero display flushes.
