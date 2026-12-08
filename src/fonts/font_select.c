@@ -18,6 +18,7 @@
 #include <sys/stat.h>
 #include "lvgl/lvgl.h"
 #include "font_select.h"
+#include "script_metrics.h"
 #include "../i18n.h"
 
 #define SIZES(X) X(14) X(16) X(18) X(20) X(22) X(24) X(26) X(28) X(30) \
@@ -118,6 +119,7 @@ static lv_font_t *script_font(int cap) {
     if (!s->by_em[em]) {
         /* the drawn glyphs kept: about 300 of this size (a screen of Chinese) */
         s->by_em[em] = lv_tiny_ttf_create_data_ex(s->data, s->len, em, (size_t)300 * em * em);
+        s->by_em[em] = script_metrics_font(s->by_em[em]);
         if (!s->by_em[em]) {
             LV_LOG_ERROR("the language's font %s at %d px: not made", s->path, em);
         }
