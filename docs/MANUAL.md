@@ -10545,6 +10545,16 @@ web configurator, read the file on a PC.
    whose DATA partition did not mount, or went read-only after card errors,
    has all its lines in that file too, the GUI's included.
 
+#### An X6200 stays dark with the card in
+
+Some X6200s do not start from the card: the LEDs come on, the screen
+stays black and the radio goes off again, while the same radio starts
+Xiegu's firmware with the card out (issue #47). The boot loader's first
+stage was changed for this (`buildroot/x6200/uboot/`). The boot loader
+comes with a card image, not with an update bundle: write the card again
+from an image built after that change. If the radio still stays dark,
+say so in issue #47 with its hardware and base versions.
+
 #### "Settings file damaged, restored from 2026-11-13 14:02"
 
 The radio keeps a last good copy of its settings: a minute after each start
