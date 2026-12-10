@@ -87,6 +87,11 @@
 #define WAVELOG_CONF FIELD_DIR "/wavelog.conf"   /* written by the web page (Wavelog) */
 #define WAVELOG_SYNC "x6100-wavelog sync 2>/dev/null"
 #define WAVELOG_RETRY (5 * 60 * 1000)   /* ms: the next try while QSOs wait for the network */
+#define QRZ_AUTO_CONF FIELD_DIR "/qrz_auto.conf"   /* written by the web page (Field Ops): enabled=, gen= */
+#define QRZ_OUTBOX   FIELD_DIR "/qrz.outbox"       /* the upload notes x6100-qrz reads (flog.h) */
+#define QRZ_SYNC     "x6100-qrz sync%s 2>/dev/null"
+#define QRZ_RETRY    (5 * 60 * 1000)   /* ms: the next try while QSOs wait; the helper itself waits longer after
+                                        * each failed run */
 
 #define W           BOARD_DISP_W
 #define HEAD_H      46
@@ -651,6 +656,104 @@ static void wavelog_start_cb(lv_timer_t *t) {
 
 void dialog_field_wavelog_start(void) {
     lv_timer_set_repeat_count(lv_timer_create(wavelog_start_cb, 60000, NULL), 1);
+}
+
+/* QRZ Logbook automatic upload (#64): x6100-qrz sends the QSOs logged here to the QRZ.com logbook of their station
+ * callsign, once the web page (Field Ops) switched it on. Each QSO gets its upload note as it is logged (qso_file_add),
+ * so only QSOs logged on the radio while it is on ever go: not the logs from before, not an imported log. Runs as
+ * Wavelog's upload does, in a thread of its own: after each QSO, a minute after the start and every 5 minutes
+ * while some wait */
+
+static atomic_bool qz_busy, qz_again, qz_loud, qz_now;
+static lv_timer_t *qz_timer;
+
+static void qrz_kick(bool loud);
+
+static void qrz_retry_cb(lv_timer_t *t) {
+    qz_timer = NULL;    /* one shot: LVGL deletes it after this call */
+    qrz_kick(false);
+}
+
+/* x6100-qrz's line, as x6100-wavelog's: what was sent is always shown; a retry or an error only on the QSO that
+ * met it, not at every try. "alert <n> <message>" is always shown too: a QSO was sent and QRZ's answer never
+ * came, so it is set aside for the operator and not sent again, which is said once; n QSOs still wait */
+static void qrz_done_cb(void *arg) {
+    const char *line  = arg, *text = strchr(line, ' ');
+    bool        sent  = !strncmp(line, "ok ", 3), retry = !strncmp(line, "retry ", 6);
+    bool        alert = !strncmp(line, "alert ", 6);
+    bool        loud  = atomic_exchange(&qz_loud, false);
+
+    if (alert && atoi(line + 6) > 0)
+        retry = true;
+    if (text && (sent || retry || alert))
+        text = strchr(text + 1, ' ');   /* past the count */
+    if (text && (sent || alert || loud))
+        msg_schedule_long_text_fmt("%s", text + 1);
+    if (retry && !qz_timer) {
+        qz_timer = lv_timer_create(qrz_retry_cb, QRZ_RETRY, NULL);
+        lv_timer_set_repeat_count(qz_timer, 1);
+    }
+}
+
+static void *qrz_thread(void *arg) {
+    char  line[240], cmd[64];
+    FILE *p;
+
+    do {    /* a QSO logged while the helper runs: once more, it reads the notes again */
+        atomic_store(&qz_again, false);
+        /* a QSO just logged is tried at once; the timer's run leaves the helper its wait after a failed one */
+        snprintf(cmd, sizeof(cmd), QRZ_SYNC, atomic_exchange(&qz_now, false) ? "" : " retry");
+        snprintf(line, sizeof(line), "error QRZ: no answer");
+        if ((p = popen(cmd, "r"))) {
+            if (!fgets(line, sizeof(line), p))
+                snprintf(line, sizeof(line), "error QRZ: no answer");
+            pclose(p);
+        }
+    } while (atomic_load(&qz_again));
+    line[strcspn(line, "\r\n")] = 0;
+    atomic_store(&qz_busy, false);
+    scheduler_put(qrz_done_cb, line, sizeof(line));
+    if (atomic_load(&qz_again))     /* asked for between the last run and now */
+        qrz_kick(false);
+    return NULL;
+}
+
+/* Any thread: loud for a QSO just logged, quiet for the retries */
+static void qrz_kick(bool loud) {
+    pthread_t t;
+    bool      idle = false;
+
+    if (!field_upload_gen(QRZ_AUTO_CONF, NULL, 0))   /* off: no Python after every QSO */
+        return;
+    if (loud) {
+        atomic_store(&qz_loud, true);
+        atomic_store(&qz_now, true);
+    }
+    atomic_store(&qz_again, true);
+    if (!atomic_compare_exchange_strong(&qz_busy, &idle, true))
+        return;
+    if (pthread_create(&t, NULL, qrz_thread, NULL) != 0) {
+        atomic_store(&qz_busy, false);
+        return;
+    }
+    pthread_detach(t);
+}
+
+static void qrz_start_cb(lv_timer_t *t) {
+    qrz_kick(false);    /* what waited at the last switch off */
+}
+
+void dialog_field_qrz_start(void) {
+    lv_timer_set_repeat_count(lv_timer_create(qrz_start_cb, 75000, NULL), 1);
+}
+
+/* A QSO into a log of LOGS_DIR, with its note for the QRZ upload when that is switched on */
+static bool qso_file_add(const char *path, const field_qso_t *q, const field_station_t *sta) {
+    char gen[40];
+
+    if (field_upload_gen(QRZ_AUTO_CONF, gen, sizeof(gen)))
+        return field_log_add_upload(path, q, sta, QRZ_OUTBOX, gen);
+    return field_log_add(path, q, sta);
 }
 
 /* The nearest references, looked up in a thread (the list has ~260000 lines) */
@@ -2258,11 +2361,12 @@ static bool day_log_add(const field_qso_t *q, const char *me, bool udp) {
     snprintf(sta.grid, sizeof(sta.grid), "%s", station_qth() ? station_qth() : "");
     gmtime_r(&q->t, &tm);
     snprintf(path, sizeof(path), "%s/%04d%02d%02d.adi", LOGS_DIR, tm.tm_year + 1900, tm.tm_mon + 1, tm.tm_mday);
-    if (!field_log_add(path, q, &sta)) {
+    if (!qso_file_add(path, q, &sta)) {
         msg_schedule_text_ms(9000, "QSO not saved: %s", field_log_error(errno));   /* long: it scrolls */
         return false;
     }
     wavelog_kick(true);
+    qrz_kick(true);
     if (udp)
         udp_log(q, &sta);
     return true;
@@ -2353,11 +2457,12 @@ static bool activation_log_add(const field_qso_t *q, bool udp) {
     snprintf(sta.grid, sizeof(sta.grid), "%s", station_qth() ? station_qth() : "");
     sta.prog = st.ref.type;
     snprintf(sta.ref, sizeof(sta.ref), "%s", st.ref.ref);
-    if (!field_log_add(st.log, q, &sta)) {
+    if (!qso_file_add(st.log, q, &sta)) {
         msg_schedule_text_ms(9000, "QSO not saved: %s", field_log_error(errno));   /* long: it scrolls */
         return false;
     }
     wavelog_kick(true);
+    qrz_kick(true);
     if (udp)
         udp_log(q, &sta);
     log_load();

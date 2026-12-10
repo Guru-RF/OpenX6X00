@@ -1637,9 +1637,89 @@ def qrz_write(active, calls, keys):
     os.rename(tmp, path)
 
 
+def qrz_auto_read():
+    """qrz_auto.conf, the automatic upload of every QSO logged on the radio (rootfs/usr/sbin/x6100-qrz, #64):
+    enabled=0|1 and gen=<token>, new at each switch on. The GUI writes gen into the upload note of each QSO it
+    logs, and the helper sends only the notes of the gen that stands: nothing logged before a switch on ever goes.
+    No secret in this file: the keys stay in qrz.conf"""
+    enabled, gen = False, ""
+    try:
+        with open(field_path("qrz_auto.conf"), errors="replace") as f:
+            for line in f:
+                k, sep, v = line.strip().partition("=")
+                if k == "enabled":
+                    enabled = v == "1"
+                elif k == "gen" and re.fullmatch(r"[0-9a-f]{1,32}", v):
+                    gen = v
+    except OSError:
+        pass
+    return enabled and bool(gen), gen
+
+
+def qrz_auto_write(enabled):
+    """Off, or on with a new gen: QSOs still waiting from the last time it was on are not sent"""
+    path = field_path("qrz_auto.conf")
+    os.makedirs(settings.FIELD_DIR, exist_ok=True)
+    tmp = path + ".tmp"
+    with open(tmp, "w") as f:
+        f.write(f"enabled=1\ngen={secrets.token_hex(8)}\n" if enabled else "enabled=0\n")
+        f.flush()
+        os.fsync(f.fileno())
+    os.rename(tmp, path)
+
+
+def qrz_auto_ready(calls, keys):
+    """A profile the automatic upload can use: a key with its callsign, which names the logbook"""
+    return any(c and k for c, k in zip(calls, keys))
+
+
+def qrz_unconfirmed():
+    """The QSOs of qrz.unconfirmed.adi: sent once to QRZ.com with no answer back, never sent again by the radio
+    (x6100-qrz). Their owner looks them up in the logbook; the page lists them, newest last, the last 200"""
+    try:
+        with open(field_path("qrz.unconfirmed.adi"), "rb") as f:
+            data = f.read()
+    except OSError:
+        return []
+    out = []
+    for rec in re.split(rb"<eor>", data.partition(b"<eoh>")[2], flags=re.I)[:-1]:
+        f, i = {}, 0
+        for m in re.finditer(rb"<(\w+):(\d+)(?::\w)?>", rec):
+            if m.start() >= i:
+                i = m.end() + int(m.group(2))
+                f[m.group(1).decode().lower()] = rec[m.end():i].decode("utf-8", "replace")
+        if f.get("call"):
+            out.append({"call": f["call"], "date": f.get("qso_date", ""), "time": f.get("time_on", ""),
+                        "band": f.get("band", ""), "mode": f.get("submode") or f.get("mode", ""),
+                        "station": f.get("station_callsign", "")})
+    return out[-200:]
+
+
+def qrz_auto_state(calls, keys):
+    enabled, _ = qrz_auto_read()
+    last = wavelog_json("qrz.state", {})
+    # "v": 2 is the helper that writes only its own wording. The line of one before could hold a server's text
+    last = last.get("last") if isinstance(last, dict) and last.get("v") == 2 else None
+    last = last if isinstance(last, dict) else {}
+    queue = wavelog_json("qrz.queue", [])
+    try:   # logged, not yet read by the helper
+        with open(field_path("qrz.outbox"), "rb") as f:
+            notes = sum(1 for line in f if line.strip())
+    except OSError:
+        notes = 0
+    when = last.get("time")
+    return {"enabled": enabled, "ready": qrz_auto_ready(calls, keys),
+            "queue": (len(queue) if isinstance(queue, list) else 0) + notes,
+            "unconfirmed": qrz_unconfirmed(),
+            "failed": os.path.exists(field_path("qrz.failed.adi")),
+            "last": {"result": hide_secrets(str(last.get("result", ""))),
+                     "time": time.strftime("%Y-%m-%d %H:%M", time.localtime(when)) if isinstance(when, int) else ""}}
+
+
 def qrz_state():
     active, calls, keys = qrz_read()
-    return {"active": active, "profiles": [{"call": calls[i], "key": bool(keys[i])} for i in range(QRZ_PROFILES)]}
+    return {"active": active, "profiles": [{"call": calls[i], "key": bool(keys[i])} for i in range(QRZ_PROFILES)],
+            "auto": qrz_auto_state(calls, keys)}
 
 
 # The secrets the radio keeps for its owner. None of them goes back to a browser, in a page or in an answer: each page
@@ -1837,8 +1917,47 @@ def set_field_qrz():
         active = next((i + 1 for i in range(QRZ_PROFILES) if keys[i]), 1)
     try:
         qrz_write(active, calls, keys)
+        if qrz_auto_read()[0] and not qrz_auto_ready(calls, keys):   # no logbook left to upload to
+            qrz_auto_write(False)
     except OSError as e:
         return api_error(500, f"Can't save: {e}")
+    return get_field()
+
+
+@app.post('/api/field/qrz-auto')
+def set_field_qrz_auto():
+    """{"enabled": true|false}: the automatic upload of every QSO logged on the radio to QRZ Logbook (#64). Off
+    until switched on here, and only with a profile that has its callsign and key. Switched on while on: nothing
+    changes (the QSOs that wait stay)"""
+    body = bottle.request.json or {}
+    if not isinstance(body.get("enabled"), bool):
+        return api_error(400, "enabled is true or false")
+    _, calls, keys = qrz_read()
+    if body["enabled"] and not qrz_auto_ready(calls, keys):
+        return api_error(400, "Save a profile with its callsign and its key first")
+    try:
+        if body["enabled"] != qrz_auto_read()[0]:
+            qrz_auto_write(body["enabled"])
+    except OSError as e:
+        return api_error(500, f"Can't save: {e}")
+    return get_field()
+
+
+@app.post('/api/field/qrz-unconfirmed')
+def clear_field_qrz_unconfirmed():
+    """{"clear": true}: the list of QSOs sent to QRZ.com with no answer back is taken away, once their owner has
+    looked them up in the logbook. Nothing is sent by this, and the QSOs stay in the radio's logs. Under the
+    helper's lock: not while it adds one"""
+    if (bottle.request.json or {}).get("clear") is not True:
+        return api_error(400, "clear is true")
+    try:
+        os.makedirs(settings.FIELD_DIR, exist_ok=True)
+        with open(field_path(".qrz.lock"), "w") as lock:
+            fcntl.flock(lock, fcntl.LOCK_EX)
+            if os.path.exists(field_path("qrz.unconfirmed.adi")):
+                os.remove(field_path("qrz.unconfirmed.adi"))
+    except OSError as e:
+        return api_error(500, f"Can't clear: {e}")
     return get_field()
 
 
