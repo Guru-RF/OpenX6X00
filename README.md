@@ -550,6 +550,9 @@ randal007 the PSK and Olivia merge, the Bluetooth scan and
 recovery, the JS8 map, the high-SWR guard and the digital-mode drive level;
 2E0JFS the Black Metal and Total Black themes.
 
+Thanks to kubbur for fixing band selection at shared edges and overlaps and
+preserving the remote station's QTH in the local QSO database (#460).
+
 Pull requests to OpenX6X00: OM0WT (Pavol Calfa, om0wt) the Amber Trey theme
 (#98), independent VFOs, where a band key or a band edge moves the active VFO
 only (#60, #96), the TCI start that gives a browser its control back (#97), the
