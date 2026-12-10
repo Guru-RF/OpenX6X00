@@ -163,6 +163,14 @@ invite affected owners to compare their old card with a spare under the same pow
 and base versions, each card's cold starts and any existing console output. A dark start is still possible.
 Return to the known-good card if needed. References #47.
 
+Opt-in PC script for an X6200 that stays dark with the official image: `tools/x6200_sd_recovery` puts Xiegu X6200
+1.0.8's boot loader on the official image, from the user's own Xiegu download; the project publishes only the
+script. Checked on a PC only: host tests, and on the real v0.3.15 and Xiegu files it gives again the image one
+affected X6200 started 10 of 10 times. Open, on radios: a cold-start series on the owner's normally starting X6200
+and on more affected ones (screen, backlight, audio, WiFi, TX power and battery readings under Xiegu's U-Boot
+2017.11). A release that changes the X6200's boot.scr, kernel format or device tree name: the replay and a radio
+check before its notes point to the script.
+
 ## X6200: the short pulse at the start of each transmission, register 32 (#53)
 
 Seen 5 November on an external transient analyser: the X6200 sends a narrow RF pulse at the start of each

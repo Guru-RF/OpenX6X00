@@ -10781,13 +10781,22 @@ image also stops the boot if the clock fails to indicate lock in time.
 The two changes together started once on the owner's normally booting
 X6200 using a v0.3.14 bench card. An affected radio may still stay dark.
 
-Trying the changed boot loader is optional. Once the official v0.3.15
-X6200 SD image is published, keep your working card and write the image to
-a spare. OTA updates cannot deliver the boot loader. Leave the radio's
-internal storage alone. Compare cold starts on the old and new cards using
-the same power source. In issue #47, report the hardware and base versions,
-power source, and successes and failures for each card. If the new card
-fails, power off and put your known-good card back in.
+Trying the changed boot loader is optional. Keep your working card and
+write the official v0.3.15 or later X6200 SD image to a spare. OTA updates
+cannot deliver the boot loader. Leave the radio's internal storage alone.
+Compare cold starts on the old and new cards using the same power source.
+In issue #47, report the hardware and base versions, power source, and
+successes and failures for each card. If the new card fails, power off and
+put your known-good card back in.
+
+If the official image still stays dark, a script can make, on a PC, a copy
+of it with Xiegu's own boot loader, taken from Xiegu's X6200 1.0.8 update
+that you download yourself; everything from the first partition on stays
+the official image. It is optional and not the default fix: one affected
+radio started from it 10 times out of 10, and no other radio has a result
+yet. The project publishes the script, never Xiegu's boot loader or such an
+image. Steps, how to go back and what it checks:
+[tools/x6200_sd_recovery](../tools/x6200_sd_recovery/README.md).
 
 #### "Settings file damaged, restored from 2026-11-13 14:02"
 

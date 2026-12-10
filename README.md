@@ -276,6 +276,9 @@ live, its keys and knobs, Sound, Mic and the Picture choice.
    press POWER briefly and give it a minute (the screen stays dark for the
    first seconds). Settings and logs live on the card's DATA partition (`/mnt`).
 
+An X6200 that stays dark with the card in: see the manual's
+[FAQ](docs/MANUAL.md#an-x6200-stays-dark-with-the-card-in) (issue #47).
+
 ## Updating
 
 <img src="docs/screenshots/settings_info.png" width="400" align="right" alt="Settings, Info">
@@ -590,6 +593,8 @@ rapierzhang the portrait Walkie's TX frame drawn without shifting the layout,
 and its RX or TX state shown from the first paint (#422).
 
 Dreikor17 contributed the X6200 SD boot loader's gated processor clock change and lock wait (#450).
+drone777 found that an X6200 dark with our card starts with Xiegu's boot loader on it, and tested the card
+tools/x6200_sd_recovery makes (#47).
 
 From their forks: condoruy (Cóndor Tecnológico, the CX8ANM edition) the GUI's
 languages, the hook that passes every text to LVGL through the language and
