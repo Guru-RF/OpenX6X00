@@ -10550,9 +10550,13 @@ web configurator, read the file on a PC.
 Some X6200s do not start from the card: the LEDs come on, the screen
 stays black and the radio goes off again, while the same radio starts
 Xiegu's firmware with the card out (issue #47). The boot loader's first
-stage was changed for this (`buildroot/x6200/uboot/`). The boot loader
-comes with a card image, not with an update bundle: write the card again
-from an image built after that change. If the radio still stays dark,
+stage was changed for this (`buildroot/x6200/uboot/`). With `0001`,
+three affected radios reportedly started. The additional `0002` stops
+the card boot if the processor clock has not indicated lock by the end
+of its wait. This can also leave the screen dark. It has only been
+tested in software. The boot loader
+is part of the full card image. An update bundle cannot deliver it.
+If the radio still stays dark,
 say so in issue #47 with its hardware and base versions.
 
 #### "Settings file damaged, restored from 2026-11-13 14:02"

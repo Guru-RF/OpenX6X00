@@ -1,0 +1,55 @@
+From: OpenX6X00 <noreply@rf.guru>
+Subject: [PATCH] sunxi: clock: sun6i: stop when PLL1 does not lock
+
+On top of 0001, whose clock_set_pll1() looks at PLL1's lock bit at most
+100000 times. When the bit had not come by then, the function went on as
+if it had: it put the CPU on a PLL that had not said it was stable, and
+the SPL carried on with the DRAM set-up or the boot without a word.
+
+It now stops there. The CPU stays on the 24 MHz oscillator, which it is
+moved to before the PLL is touched, and hang() ends the SPL, as it does
+when the DRAM set-up finds no memory. Nothing was written to a card or to
+the radio's internal memory by then. On the second call (1008 MHz) the
+console says "PLL1: no lock". On the first one (408 MHz) there is no
+console yet, and nothing at all comes out of it.
+
+Allwinner's own A33 boot code (sun8iw5 spl/clock_spl.c and clock.c) does
+not go on without the bit either: it waits for it without an end, as this
+file does for PLL6.
+
+A start whose lock comes is not changed: the same register writes, the
+same waits and the same factors as with 0001, in the same order.
+
+Not tested on a radio. Whether the starts that were tested with 0001 saw
+the lock bit, or went on after the 100000 looks, is not known.
+---
+diff --git a/arch/arm/mach-sunxi/clock_sun6i.c b/arch/arm/mach-sunxi/clock_sun6i.c
+index 5eecef4a..90ba4b1c 100644
+--- a/arch/arm/mach-sunxi/clock_sun6i.c
++++ b/arch/arm/mach-sunxi/clock_sun6i.c
+@@ -10,6 +10,7 @@
+  */
+ 
+ #include <common.h>
++#include <hang.h>
+ #include <asm/io.h>
+ #include <asm/arch/clock.h>
+ #include <asm/arch/prcm.h>
+@@ -178,6 +179,17 @@ void clock_set_pll1(unsigned int clk)
+ 		if (readl(&ccm->pll1_cfg) & CCM_PLL1_CTRL_LOCK)
+ 			break;
+ 	}
++	if (i == 100000) {
++		/*
++		 * No lock. The CPU has been on the 24 MHz oscillator since the
++		 * start of this function and stays there, but goes no further:
++		 * PLL1 may not give it a usable clock, and the DRAM set-up and
++		 * the rest of the boot were never tried at 24 MHz. On the first
++		 * call the console is not up yet and the message is dropped.
++		 */
++		puts("PLL1: no lock\n");
++		hang();
++	}
+ 	sdelay(4000);
+ 
+ 	/* Switch CPU to PLL1 */

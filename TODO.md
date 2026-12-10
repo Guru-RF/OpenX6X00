@@ -105,6 +105,13 @@ flush and the dark screen's), so some 4 to 8 % of an A7 core by the usual factor
   from 2, on FT8 auto too. If the X6100 finds it heavy: a slower rain or fewer columns (the work follows the cells
   the columns move over a second, hardly the pictures a second).
 
+## X6200: card boot with the PLL timeout change (#47, #450)
+
+Three affected radios reportedly started with `0001`. The extra timeout stop in `0002` has only been tested in
+software. Compare an unchanged release and the candidate on a normally booting radio for regressions in startup
+success and time. Separately, on an affected radio, compare the release, `0001` alone and `0001` with `0002` under
+matched conditions. Record startup counts, power source and any available boot messages for each build.
+
 ## X6200: the short pulse at the start of each transmission, register 32 (#53)
 
 Seen 5 November on an external transient analyser: the X6200 sends a narrow RF pulse at the start of each
