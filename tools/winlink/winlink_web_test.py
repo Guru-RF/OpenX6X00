@@ -75,6 +75,19 @@ class Web(unittest.TestCase):
             return dict(line.rstrip("\n").split("=", 1) for line in f)
 
 
+
+class Locator(Web):
+    def test_locator_change_and_legacy_settings(self):
+        with open(apps.WINLINK_CONF, "w") as f:
+            f.write("locator=JO20\nbandwidth=500\n")
+        for invalid in ("FN31", "ZZ99zz", "JO2Oab", "KO20ab"):
+            self.assertEqual(self.req("POST", "/api/winlink", {"locator": invalid})[0], 400)
+            self.assertEqual(self.conf()["locator"], "JO20")
+        for value, expected in (("JO20", "JO20"), ("fn31WX", "FN31wx"), ("", "")):
+            self.assertEqual(self.req("POST", "/api/winlink", {"locator": value, "bandwidth": 200})[0], 200)
+            self.assertEqual(self.conf()["locator"], expected)
+
+
 class Modem(Web):
     def test_defaults(self):
         code, st = self.req("GET", "/api/winlink")

@@ -4,11 +4,11 @@ Pat is a Winlink email client by Martin Hebnes Pedersen (LA5NTA) and contributor
 Go. On the radio it is the Winlink client: its web mailbox on port 8080, ARDOP through
 ardopcf, the frequency through the GUI's rigctld-compatible server.
 
-Source: https://github.com/la5nta/pat
-Tag: `v1.0.1`, commit `2ad31e8fc1f1748ac1b00cac9d88da54e3e0efe2` (2026-11-01). The tag is a
-lightweight tag on an unsigned commit, as `v1.0.0` was, so `build.sh` checks the commit and
-stops when it differs. Before it: `v1.0.0`, commit `2e6a8d14baf0268f4e2aa4d01784a54ca935cf52`
-(2026-04-19).
+The build pins the official `v1.1.0` release at `83966f5d19f38f71440b499b8bf8c5fb9c9a73bb`,
+published 2026-12-06 at 19:34:35 UTC. Its predecessor is `v1.0.1` at
+`2ad31e8fc1f1748ac1b00cac9d88da54e3e0efe2`. The build checks the commit after cloning the tag.
+[Upstream release](https://github.com/la5nta/pat/releases/tag/v1.1.0)
+
 License: MIT, Copyright (c) 2020 Martin Hebnes Pedersen (LA5NTA) (`LICENSE` in the source)
 
 Not vendored: `build.sh` clones the tag at build time. `build.sh`, `patches/` and this file
@@ -18,18 +18,18 @@ are ours.
 
 - Go: the official toolchain, `go1.27.3.linux-amd64.tar.gz` from go.dev, SHA-256
   `65efbc80fdc1fa2cd2631cad5b481777a68e8725f34e89f50fc6ac714e379b40` (from
-  https://go.dev/dl/?mode=json&include=all). Pat v1.0.1 needs Go 1.26 or newer (`go 1.26.0`
+  https://go.dev/dl/?mode=json&include=all). Pat v1.1.0 needs Go 1.26 or newer (`go 1.26.0`
   in its `go.mod`, for its updated modules; v1.0.0 needed 1.24); buildroot's
   Go (1.20 in both trees) is too old, so Pat is built outside buildroot. The pin is in the
   script, not in the Dockerfile, so the container and the GitHub runner use the same Go.
 - Downloaded once into `$HOME/.cache/openx6x00/go-<version>` (in the container
   `/work/.brhome/.cache`), with the hash checked before it is unpacked.
-- The patches below applied in order with `git apply`, then `web/dist/js/*.map` removed (the
+- The patches below applied in order with `git apply --index`, then `web/dist/js/*.map` removed (the
   web UI's source maps: 3 MB of the binary, used only by a browser's developer tools).
 - `GOTOOLCHAIN=local GOFLAGS=-mod=readonly`, the public module proxy and checksum database,
   `go mod download` and `go mod verify`: a module that does not match `go.sum` stops the build.
 - `CGO_ENABLED=0 GOOS=linux GOARCH=arm GOARM=7 go build -trimpath -ldflags="-s -w -buildid="`:
-  one static binary for both radios, about 14.1 MB (v1.0.1 with our patches 0001 to 0010:
+  one static binary for both radios. Historical v1.0.1 sizes follow (v1.0.1 with our patches 0001 to 0010:
   14090364 bytes, SHA-256 `0a13e38e2191d19bdacbbcd0c55bb7554dbd5b34dcaf32b6b548801525bbb992`,
   the same from a full clone and from a fresh shallow one as `build.sh` makes it, 19 Nov; with
   0001 to 0011: 14090364 bytes, SHA-256
@@ -59,10 +59,42 @@ AGWPE, telnet and rigctld over TCP stay.
 
 Name and version: Pat asks forks to consider another name and not to bump the version unless
 they do (`internal/buildinfo/VERSION.go`), since the Winlink CMS uses it. We keep both: it
-reports itself as Pat 1.0.1 with the upstream revision `2ad31e8` (`pat version`: `Pat v1.0.1
-(2ad31e8) linux/arm - go1.27.3`); `go version -m` shows `v1.0.1+dirty` (our patches).
+reports itself as Pat v1.1.0 with upstream revision `83966f5`. The firmware pin, toolchain and
+downstream patches identify the radio build.
 
-## Local patches (`patches/`)
+## Patch review for v1.1.0
+
+| Patch | Decision | Radio behavior |
+| --- | --- | --- |
+| 0001 | Keep | The outer guard enforces local host names, Funnel refusal, same-origin API and socket access, request headers and frame policy. Upstream adds cross-origin protection and requires POST for connect and disconnect. APP > Mail uses POST. |
+| 0002 | Rebase | Automatic release and recovery lookups stay local. Explicit account requests return fixed errors if they fail. |
+| 0003 | Rebase | Cap ARDOP bandwidth after upstream resolves the configured PACTOR engine. |
+| 0004 | Keep | Append supervisor notes and resume tailing after truncation. |
+| 0005 | Rebase | Keep text rendering, download headers, page CSP, template escaping and external page handlers. Delegate through the upstream protected router. Upstream handles the message row ID and recovery error. Regenerate the shipped JS from source. |
+| 0006 | Partly replaced upstream | Upstream carries the form instance in the URL, polling request and outbound POST. Keep the radio guard's narrow same-host form submission exception and its tests. |
+| 0007 | Implementation replaced upstream | Keep the local mailbox-root text reply regression test. Upstream resolves the reply against that mailbox. |
+| 0008–0010 | Keep each | Preserve modem selection, abort while the channel is busy, and cancellation of a pending modem switch. |
+| 0011 | Keep | The radio GUI's expiring listen file controls incoming P2P calls. |
+| 0012 | Keep | Validate a complete gateway download before replacing the old cache. Recover with the last usable cache or the embedded list (#439, #440). |
+| 0013 | Keep | The shared incoming and outgoing session lock excludes a modem change through dial, tune and exchange (#443). |
+| 0014 | Add | Preserve the portable PUBLIC-only profile and its rmslist.json cache. Match VARA gateways by URL transport after upstream relabels Mercury. Return an unknown distance and bearing when position is unavailable. The mailbox displays a dash. |
+| 0015 | Add | A Pat Configure save keeps the saved locator when its runtime override is unchanged. |
+| 0016 | OpenX serial PACTOR build | Remove the optional PTB driver and module, keep the serial driver and reject unsupported engines before saving the profile. |
+
+Winlink still selects ARDOP by default, keeps the operator's extra service codes, disables
+prediction and version reports, and sets rig and modem endpoints on loopback. The web mailbox
+keeps its existing LAN bind. OpenX uses the serial PACTOR driver for both `pactor` and
+`pactor+serial`. An explicit unsupported engine or PACTOR listener in a saved profile produces
+a configuration error before the supervisor writes its managed fields. Serial PACTOR supports outbound calls.
+
+The upstream init command and configuration form require a six-character locator. Loading JSON
+alone does not enforce that validation. On the radio, an explicit Winlink locator takes
+precedence over the saved station QTH. A short or invalid selection starts Pat with an empty
+runtime locator. The supervisor leaves an existing on-disk locator intact until a full grid is
+available. Missing distances remain unknown. The global station QTH and other radio modes keep
+their existing grid formats.
+
+## Historical patch notes through v1.0.1
 
 Each one made with `git format-patch` against `v1.0.1` (0008 against a stand-in, below); `git
 apply` takes them in order. On the way from `v1.0.0`: 0001 to 0004 rebased as they were (line
@@ -357,7 +389,10 @@ recovery-email address when one is set.
 
 ## Licences of what is compiled in
 
-Pat itself, wl2k-go, Pat-Vara and ptc-go: MIT. The other Go modules (`go version -m` of the
+Pat, wl2k-go, Pat-Vara and the serial ptc-go driver use MIT. Patch 0016 removes
+the separate upstream PTB dependency from go.mod and go.sum before module resolution.
+
+The other Go modules (`go version -m` of the
 binary):
 
 - MIT: adhocore/gronx, adrg/xdg, aymerick/douceur, clipperhouse/uax29, creack/goselect,

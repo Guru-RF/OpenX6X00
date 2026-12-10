@@ -1,0 +1,1468 @@
+Subject: [PATCH] Build serial PACTOR only for OpenX6X00
+
+diff --git a/app/app.go b/app/app.go
+index ee8f3846ba78fd6cfdbeec068aab9e7ea1b81b70..32897f4ba8cb51d2b78e660bb7e7e4a0d9e02076 100644
+--- a/app/app.go
++++ b/app/app.go
+@@ -19,7 +19,6 @@ import (
+ 	"strings"
+ 	"time"
+ 
+-	"github.com/harenber/Pat-PTB"
+ 	"github.com/harenber/ptc-go/v2/pactor"
+ 	"github.com/la5nta/pat/api/types"
+ 	"github.com/la5nta/pat/cfg"
+@@ -47,7 +46,6 @@ const (
+ 
+ 	MethodPactor       = "pactor"
+ 	MethodPactorSerial = MethodPactor + "+serial"
+-	MethodPactorPTB    = MethodPactor + "+ptb"
+ 
+ 	MethodAX25          = "ax25"
+ 	MethodAX25AGWPE     = MethodAX25 + "+agwpe"
+@@ -95,7 +93,6 @@ type App struct {
+ 	ardop  *ardop.TNC
+ 	agwpe  *agwpe.TNCPort
+ 	pactor *pactor.Modem
+-	ptb    *ptb.Modem
+ 	varaHF *vara.Modem
+ 	varaFM *vara.Modem
+ 
+@@ -147,7 +144,7 @@ func (a *App) VFOForTransport(transport string) (vfo hamlib.VFO, rigName string,
+ 		rig = a.config.Ardop.Rig
+ 	case transport == MethodAX25, strings.HasPrefix(transport, MethodAX25+"+"):
+ 		rig = a.config.AX25.Rig
+-	case transport == MethodPactor, strings.HasPrefix(transport, MethodPactor+"+"):
++	case transport == MethodPactor, transport == MethodPactorSerial:
+ 		rig = a.config.Pactor.Rig
+ 	case transport == MethodVaraHF:
+ 		rig = a.config.VaraHF.Rig
+@@ -411,11 +408,6 @@ func (a *App) Close() {
+ 			log.Printf("Failure to close pactor modem: %s", err)
+ 		}
+ 	}
+-	if a.ptb != nil {
+-		if err := a.ptb.Close(); err != nil {
+-			log.Printf("Failure to close ptb modem: %s", err)
+-		}
+-	}
+ 	if a.varaFM != nil {
+ 		if err := a.varaFM.Close(); err != nil {
+ 			log.Printf("Failure to close varafm modem: %s", err)
+diff --git a/app/config.go b/app/config.go
+index baa757fe03b600af88540e4c03f45d2624404940..6cf102af9dfeb3bdb36b95ffa1e349dc5ae7e247 100644
+--- a/app/config.go
++++ b/app/config.go
+@@ -33,6 +33,9 @@ func LoadConfig(cfgPath string, fallback cfg.Config) (config cfg.Config, err err
+ 	if err := envconfig.Process(buildinfo.AppName, &config); err != nil {
+ 		return config, err
+ 	}
++	if err := config.CheckPactorListen(); err != nil {
++		return config, err
++	}
+ 	// Environment variables for hamlib rigs (custom syntax not handled by envconfig)
+ 	if err := readRigsFromEnv(&config.HamlibRigs); err != nil {
+ 		return config, err
+@@ -103,11 +106,6 @@ func LoadConfig(cfgPath string, fallback cfg.Config) (config cfg.Config, err err
+ 		config.Pactor.Engine = cfg.DefaultPactorEngine()
+ 	}
+ 
+-	// Ensure PactorPTB has default values
+-	if config.PactorPTB.IsZero() {
+-		config.PactorPTB = cfg.DefaultConfig.PactorPTB
+-	}
+-
+ 	// Ensure VARA FM and VARA HF has default values
+ 	if config.VaraHF.IsZero() {
+ 		config.VaraHF = cfg.DefaultConfig.VaraHF
+diff --git a/app/connect.go b/app/connect.go
+index 6cc14e490f8a9a1462fd6290f213a5075cf405f3..842fa476f6c76c324f4387c5e130f3dbe80724c1 100644
+--- a/app/connect.go
++++ b/app/connect.go
+@@ -19,7 +19,6 @@ import (
+ 	"github.com/la5nta/pat/internal/debug"
+ 	"github.com/la5nta/pat/internal/prehook"
+ 
+-	"github.com/harenber/Pat-PTB"
+ 	"github.com/harenber/ptc-go/v2/pactor"
+ 	"github.com/la5nta/wl2k-go/transport"
+ 	"github.com/la5nta/wl2k-go/transport/ardop"
+@@ -81,9 +80,11 @@ func (a *App) Connect(connectStr string) (success bool) {
+ 		url.Scheme = a.defaultAX25Method()
+ 	}
+ 
+-	// Rewrite the generic pactor:// scheme to use a specified PACTOR engine.
+ 	if url.Scheme == MethodPactor {
+-		url.Scheme = a.defaultPactorMethod()
++		url.Scheme = MethodPactorSerial
++	} else if err := cfg.CheckPactorTransport(url.Scheme); err != nil {
++		log.Println(err)
++		return false
+ 	}
+ 
+ 	// OpenX6X00: the radio's ARDOP bandwidth is the widest, also for a gateway listed wider
+@@ -121,11 +122,6 @@ func (a *App) Connect(connectStr string) (success bool) {
+ 			log.Println(err)
+ 			return
+ 		}
+-	case MethodPactorPTB:
+-		if err := a.initPTB(); err != nil {
+-			log.Println(err)
+-			return
+-		}
+ 	case MethodVaraHF:
+ 		if err := a.initVARAHF(); err != nil {
+ 			log.Println(err)
+@@ -388,42 +384,6 @@ func (a *App) initPACTOR(cmdlineinit string) error {
+ 	return nil
+ }
+ 
+-// PTB returns the initialized PTB HF modem, initializing it if necessary.
+-func (a *App) PTB() (*ptb.Modem, error) {
+-	if err := a.initPTB(); err != nil {
+-		return nil, err
+-	}
+-	return a.ptb, nil
+-}
+-
+-func (a *App) initPTB() error {
+-	if a.ptb != nil && a.ptb.Ping() == nil {
+-		return nil
+-	}
+-
+-	if a.ptb != nil {
+-		a.ptb.Close()
+-	}
+-
+-	addr := a.config.PactorPTB.Addr
+-
+-	// Empty dataAddr: ptb derives it as the command port + 1.
+-	var err error
+-	a.ptb, err = ptb.OpenTCP(addr, "", a.options.MyCall)
+-	if err != nil {
+-		return fmt.Errorf("PTB modem initialization failed: %w", err)
+-	}
+-
+-	// Enable debug if needed
+-	if debug.Enabled() {
+-		a.ptb.SetDebug(true)
+-	}
+-
+-	transport.RegisterDialer(MethodPactorPTB, a.ptb)
+-	log.Printf("PTB modem initialized at %s", addr)
+-	return nil
+-}
+-
+ // VARAHF returns the initialized VARA HF modem, initializing it if necessary.
+ func (a *App) VARAHF() (*vara.Modem, error) {
+ 	if err := a.initVARAHF(); err != nil {
+@@ -535,18 +495,6 @@ func (a *App) initAGWPE() error {
+ 	return nil
+ }
+ 
+-// defaultPactorMethod resolves the generic pactor:// scheme to a implementation specific scheme.
+-func (a *App) defaultPactorMethod() string {
+-	switch a.config.Pactor.Engine {
+-	case cfg.PactorEngineSerial:
+-		return MethodPactorSerial
+-	case cfg.PactorEnginePTB:
+-		return MethodPactorPTB
+-	default:
+-		panic(fmt.Sprintf("invalid pactor engine: %s", a.config.Pactor.Engine))
+-	}
+-}
+-
+ // defaultAX25Method resolves the generic ax25:// scheme to a implementation specific scheme.
+ func (a *App) defaultAX25Method() string {
+ 	switch a.config.AX25.Engine {
+diff --git a/app/listen.go b/app/listen.go
+index 51ca0b2dbc9cef2e4c787d32ce11a0c351ea4180..ab0a1e0eaa08edb7a2977f8abccb103ff0e47b2d 100644
+--- a/app/listen.go
++++ b/app/listen.go
+@@ -11,7 +11,6 @@ import (
+ 	"strings"
+ 	"time"
+ 
+-	"github.com/harenber/Pat-PTB"
+ 	"github.com/la5nta/pat/cfg"
+ 	"github.com/la5nta/wl2k-go/rigcontrol/hamlib"
+ 	"github.com/la5nta/wl2k-go/transport/ardop"
+@@ -41,7 +40,7 @@ func (a *App) Listen(listenStr string) {
+ 			method = a.defaultAX25Method()
+ 		}
+ 		if method == MethodPactor {
+-			method = a.defaultPactorMethod()
++			method = MethodPactorSerial
+ 		}
+ 
+ 		switch strings.ToLower(method) {
+@@ -57,8 +56,6 @@ func (a *App) Listen(listenStr string) {
+ 			a.listenHub.Enable(VaraFMListener{a})
+ 		case MethodVaraHF:
+ 			a.listenHub.Enable(VaraHFListener{a})
+-		case MethodPactorPTB:
+-			a.listenHub.Enable(PTBListener{a})
+ 		case MethodAX25SerialTNC, MethodSerialTNCDeprecated, MethodPactorSerial:
+ 			log.Printf("%s listen not implemented, ignoring.", method)
+ 		default:
+@@ -205,30 +202,6 @@ func (l VaraHFListener) CurrentFreq() (Frequency, bool) {
+ 	return 0, false
+ }
+ 
+-type PTBListener struct {
+-	a interface {
+-		Config() cfg.Config
+-		VFOForRig(string) (hamlib.VFO, bool)
+-		PTB() (*ptb.Modem, error)
+-	}
+-}
+-
+-func (l PTBListener) Name() string { return MethodPactorPTB }
+-func (l PTBListener) Init() (net.Listener, error) {
+-	m, err := l.a.PTB()
+-	if err != nil {
+-		return nil, err
+-	}
+-	return m.NewListener()
+-}
+-func (l PTBListener) CurrentFreq() (Frequency, bool) {
+-	if rig, ok := l.a.VFOForRig(l.a.Config().Pactor.Rig); ok {
+-		f, _ := rig.GetFreq()
+-		return Frequency(f), ok
+-	}
+-	return 0, false
+-}
+-
+ type AX25AGWPEListener struct {
+ 	a interface {
+ 		Config() cfg.Config
+diff --git a/cfg/config.go b/cfg/config.go
+index 14deefd0da3acdb96722847003fb385694c64d40..fe2b3d0ddb508f6149ce9db538283c43ca86d9b3 100644
+--- a/cfg/config.go
++++ b/cfg/config.go
+@@ -102,7 +102,6 @@ type Config struct {
+ 	SerialTNC SerialTNCConfig `json:"serial-tnc"` // See SerialTNCConfig.
+ 	Ardop     ArdopConfig     `json:"ardop"`      // See ArdopConfig.
+ 	Pactor    PactorConfig    `json:"pactor"`     // See PactorConfig.
+-	PactorPTB PTBConfig       `json:"pactor_ptb"` // See PTBConfig
+ 	Telnet    TelnetConfig    `json:"telnet"`     // See TelnetConfig.
+ 	VaraHF    VaraConfig      `json:"varahf"`     // See VaraConfig.
+ 	VaraFM    VaraConfig      `json:"varafm"`     // See VaraConfig.
+@@ -146,6 +145,9 @@ func (c *Config) UnmarshalJSON(b []byte) error {
+ 	} else {
+ 		tmp.aliased.AutoDownloadSizeLimit = *tmp.AutoDownloadSizeLimit
+ 	}
++	if err := Config(tmp.aliased).CheckPactorListen(); err != nil {
++		return err
++	}
+ 	*c = Config(tmp.aliased)
+ 	return nil
+ }
+@@ -280,14 +282,7 @@ func (v VaraConfig) CmdPort() int {
+ func (v VaraConfig) DataPort() int { return v.CmdPort() + 1 }
+ 
+ type PactorConfig struct {
+-	// The PACTOR engine (driver) to be used.
+-	//
+-	// Valid options are:
+-	//   - serial (serial-attached TNC via ptc-go)
+-	//   - ptb    (PACTOR-TCP-Bridge)
+-	//
+-	// When "ptb" is selected, the bridge address is read from the
+-	// pactor_ptb config section.
++	// OpenX6X00 supports the serial PACTOR driver.
+ 	Engine PactorEngine `json:"engine"`
+ 
+ 	// Path/port to TNC device (e.g. /dev/ttyUSB0 or COM1).
+@@ -303,14 +298,6 @@ type PactorConfig struct {
+ 	InitScript string `json:"custom_init_script"`
+ }
+ 
+-// PTBConfig holds PTB (PACTOR-TCP-Bridge) specific configuration
+-type PTBConfig struct {
+-	// Network address of the PTB command socket (e.g. localhost:8300).
+-	Addr string `json:"addr"`
+-}
+-
+-func (p PTBConfig) IsZero() bool { return p == (PTBConfig{}) }
+-
+ type TelnetConfig struct {
+ 	// Network address (and port) to listen for telnet-p2p connections (e.g. :8774).
+ 	ListenAddr string `json:"listen_addr"`
+@@ -442,7 +429,6 @@ var DefaultConfig = Config{
+ 		Path:     "/dev/ttyUSB0",
+ 		Baudrate: 57600,
+ 	},
+-	PactorPTB: PTBConfig{Addr: "localhost:8300"},
+ 	Telnet: TelnetConfig{
+ 		ListenAddr: ":8774",
+ 		Password:   "",
+diff --git a/cfg/pactor_engine.go b/cfg/pactor_engine.go
+index feee51d03bc0d6c0ffee9f5494fc32a3d409cab1..1df0aa93ed2fd4fc658b6a5433b64b783d583713 100644
+--- a/cfg/pactor_engine.go
++++ b/cfg/pactor_engine.go
+@@ -3,12 +3,10 @@ package cfg
+ import (
+ 	"encoding/json"
+ 	"fmt"
++	"strings"
+ )
+ 
+-const (
+-	PactorEngineSerial PactorEngine = "serial"
+-	PactorEnginePTB    PactorEngine = "ptb"
+-)
++const PactorEngineSerial PactorEngine = "serial"
+ 
+ // DefaultPactorEngine is the engine used when none is configured.
+ //
+@@ -23,11 +21,33 @@ func (p *PactorEngine) UnmarshalJSON(b []byte) error {
+ 	if err := json.Unmarshal(b, &str); err != nil {
+ 		return err
+ 	}
+-	switch v := PactorEngine(str); v {
+-	case PactorEngineSerial, PactorEnginePTB:
+-		*p = v
+-		return nil
+-	default:
+-		return fmt.Errorf("invalid pactor engine '%s'", v)
++	return p.Decode(str)
++}
++
++// Decode validates both JSON settings and environment overrides.
++func (p *PactorEngine) Decode(value string) error {
++	if value != "" && PactorEngine(value) != PactorEngineSerial {
++		return fmt.Errorf("unsupported PACTOR engine %q (only serial PACTOR is available)", value)
++	}
++	*p = PactorEngineSerial
++	return nil
++}
++
++// CheckPactorTransport allows Pat's generic and serial PACTOR routes.
++func CheckPactorTransport(method string) error {
++	name := strings.ToLower(method)
++	if strings.HasPrefix(name, "pactor+") && name != "pactor+serial" {
++		return fmt.Errorf("unsupported PACTOR transport %q (only serial PACTOR is available)", method)
++	}
++	return nil
++}
++
++// CheckPactorListen rejects active listener selections that this build cannot serve.
++func (c Config) CheckPactorListen() error {
++	for _, method := range c.Listen {
++		if err := CheckPactorTransport(method); err != nil {
++			return err
++		}
+ 	}
++	return nil
+ }
+diff --git a/cfg/pactor_engine_test.go b/cfg/pactor_engine_test.go
+new file mode 100644
+index 0000000000000000000000000000000000000000..c177834430f2aab2c4aa9d4bfa265b3404a3639a
+--- /dev/null
++++ b/cfg/pactor_engine_test.go
+@@ -0,0 +1,41 @@
++package cfg
++
++import (
++	"encoding/json"
++	"strings"
++	"testing"
++)
++
++func TestSerialPactorConfig(t *testing.T) {
++	for _, input := range []string{
++		`{"path":"/dev/fixture"}`,
++		`{"engine":"","path":"/dev/fixture"}`,
++		`{"engine":"serial","path":"/dev/fixture"}`,
++	} {
++		var config PactorConfig
++		if err := json.Unmarshal([]byte(input), &config); err != nil || config.Path != "/dev/fixture" {
++			t.Fatalf("cannot load serial PACTOR settings: %v", err)
++		}
++	}
++
++	var engine = PactorEngineSerial
++	if err := json.Unmarshal([]byte(`"ptb"`), &engine); err == nil || !strings.Contains(err.Error(), "unsupported PACTOR engine") {
++		t.Fatalf("unexpected error for an unavailable engine: %v", err)
++	}
++	if engine != PactorEngineSerial {
++		t.Fatal("failed decode changed the existing engine")
++	}
++}
++
++func TestUnsupportedPactorListen(t *testing.T) {
++	var config Config
++	if err := json.Unmarshal([]byte(`{"listen":["ardop","pactor+serial"]}`), &config); err != nil {
++		t.Fatal(err)
++	}
++	if err := json.Unmarshal([]byte(`{"listen":["ardop","pactor+other"]}`), &config); err == nil || !strings.Contains(err.Error(), "unsupported PACTOR transport") {
++		t.Fatalf("unexpected error for unavailable PACTOR listener: %v", err)
++	}
++	if len(config.Listen) != 2 || config.Listen[1] != "pactor+serial" {
++		t.Fatal("failed decode changed the existing listener selection")
++	}
++}
+diff --git a/cli/configure.go b/cli/configure.go
+index 730df74f9ffb06c068ddd9b1003d94a78c96cea7..263956b1c7ba362f4924884c28a25e53460322fd 100644
+--- a/cli/configure.go
++++ b/cli/configure.go
+@@ -25,7 +25,10 @@ func ConfigureHandle(ctx context.Context, a *app.App, args []string) {
+ 		}
+ 	}
+ 
+-	if err != nil || config.MyCall == "" || config.Locator == "" {
++	if err != nil {
++		// Leave an existing invalid profile for the editor to repair.
++		log.Printf("Cannot read %s: %v", a.Options().ConfigPath, err)
++	} else if config.MyCall == "" || config.Locator == "" {
+ 		fmt.Println("Hello there! Do you want to be guided through the basic setup?")
+ 		ans := strings.ToLower(prompt(fmt.Sprintf("Run '%s init'?", os.Args[0]), "Y", "n"))
+ 		if ans == "y" || ans == "yes" {
+diff --git a/cli/connect.go b/cli/connect.go
+index 9697b45b7c4aed32d8efc0ad51d2240f74f6467e..97b843f06011a7e4530e2a75cc52ed874e731ef0 100644
+--- a/cli/connect.go
++++ b/cli/connect.go
+@@ -26,9 +26,8 @@ const (
+ transport:
+   telnet:          TCP/IP
+   ardop:           ARDOP TNC
+-  pactor:          SCS PTC modems (Default: use serial, see below)
+-  pactor+serial:   SCS PTC modems (using legacy driver)
+-  pactor+ptb:      SCS PTB modems using PTB (PACTOR-TCP-Bridge - modern PACTOR driver)
++  pactor:          SCS PTC modems over serial
++  pactor+serial:   Same serial driver as pactor
+   varahf:          VARA HF TNC
+   varafm:          VARA FM TNC
+   ax25:            AX.25 (Default - uses engine specified in config)
+@@ -43,7 +42,6 @@ host:
+   telnet:       [user:pass]@host:port
+   ax25+linux:   (optional) host=axport
+   pactor+serial: (optional) serial device (e.g. COM1 or /dev/ttyUSB0)
+-  pactor+ptb:    (ignored) bridge address is read from pactor_ptb.addr in config
+ 
+ path:
+   The last element of the path is the target station's callsign. If the path has
+@@ -66,8 +64,7 @@ params:
+   connect ax25:///LA1B/LA5NTA          Peer-to-peer connection with LA5NTA via LA1B digipeater.
+   connect ardop:///LA3F                Connect to the RMS HF Gateway LA3F using ARDOP on the default tcp address and port.
+   connect ardop:///LA3F?freq=5350      Same as above, but set dial frequency of the radio using rigcontrol.  
+-  connect pactor:///LA3F               Connect to RMS HF Gateway LA3F using PACTOR engine as per configuration.
+-  connect pactor+ptb:///LA3F           Connect to LA3F using the PACTOR-TCP-Bridge (PTB) engine.
++  connect pactor:///LA3F               Connect to RMS HF Gateway LA3F using the serial PACTOR driver.
+   connect varahf:///LA1B               Connect to RMS HF Gateway LA1B using VARA HF TNC.
+   connect varafm:///LA5NTA             Connect to LA5NTA using VARA FM TNC.
+ `
+diff --git a/go.mod b/go.mod
+index 24ffd06e5d1d8180c703b4cfe0a9d7a1cf0b083f..ff60fe0d349738d0e764bbeaab68ac1fe415647e 100644
+--- a/go.mod
++++ b/go.mod
+@@ -11,7 +11,6 @@ require (
+ 	github.com/fsnotify/fsnotify v1.10.1
+ 	github.com/gorilla/mux v1.8.1
+ 	github.com/gorilla/websocket v1.5.4-0.20240701034025-d67f41855da4
+-	github.com/harenber/Pat-PTB v0.0.1-beta1
+ 	github.com/harenber/ptc-go/v2 v2.2.4
+ 	github.com/hashicorp/go-version v1.9.0
+ 	github.com/kelseyhightower/envconfig v1.4.0
+diff --git a/go.sum b/go.sum
+index 799a0b990bedcd17a41bf2d8d1430d83164e1b36..ed389de3b4ed07bb057c81c80561dba636495b36 100644
+--- a/go.sum
++++ b/go.sum
+@@ -35,8 +35,6 @@ github.com/gorilla/mux v1.8.1 h1:TuBL49tXwgrFYWhqrNgrUNEY92u81SPhu7sTdzQEiWY=
+ github.com/gorilla/mux v1.8.1/go.mod h1:AKf9I4AEqPTmMytcMc0KkNouC66V3BtZ4qD5fmWSiMQ=
+ github.com/gorilla/websocket v1.5.4-0.20240701034025-d67f41855da4 h1:PYKzliEgITjLJoJqbV90S0YRaG8LNAsICH6fp6MApC0=
+ github.com/gorilla/websocket v1.5.4-0.20240701034025-d67f41855da4/go.mod h1:r4w70xmWCQKmi1ONH4KIaBptdivuRPyosB9RmPlGEwA=
+-github.com/harenber/Pat-PTB v0.0.1-beta1 h1:RA+gnOO5cxWvDv6L3faS3bz30PHUfv0RHvObpV3J2HA=
+-github.com/harenber/Pat-PTB v0.0.1-beta1/go.mod h1:WBLrMEwITPU5zpVGdeGgIFDsOcs53uuTKvuVX2szhTs=
+ github.com/harenber/ptc-go/v2 v2.2.4 h1:jeaVenKc0Qu86uge6M9R2JTLr77iPDJ4jhpnmpditFI=
+ github.com/harenber/ptc-go/v2 v2.2.4/go.mod h1:wubxr0EvHHQ++eIR/ZSP7yustDHEW0ROdMKmiu0eOVw=
+ github.com/hashicorp/go-version v1.9.0 h1:CeOIz6k+LoN3qX9Z0tyQrPtiB1DFYRPfCIBtaXPSCnA=
+diff --git a/web/dist/config.html b/web/dist/config.html
+index e22b2b58faa7a659b6b0a0bdf69a1c438e03ad59..6b58ecf3edf699e08b720d9ba8d29bde0c0bbeb7 100644
+--- a/web/dist/config.html
++++ b/web/dist/config.html
+@@ -236,18 +236,21 @@
+                           </div>
+                           <div id="pactorCollapse" class="panel-collapse collapse">
+                             <div class="panel-body">
+-                              <div class="checkbox">
+-                                <label>
+-                                  <input type="checkbox" name="listen_methods[]" value="pactor">
+-                                  Listen for inbound P2P traffic
+-                                </label>
++                              <div class="form-group">
++                                <label for="pactor_path">TNC Path</label>
++                                <input type="text" class="form-control" id="pactor_path" placeholder="/dev/ttyUSB0"
++                                  name="pactor_path">
+                               </div>
+                               <div class="form-group">
+-                                <label for="pactor_engine">Engine</label>
+-                                <select class="form-control" id="pactor_engine" name="pactor_engine">
+-                                  <option value="serial">Serial</option>
+-                                  <option value="ptb">PTB (PACTOR-TCP-Bridge)</option>
+-                                </select>
++                                <label for="pactor_baudrate">Baud Rate</label>
++                                <input type="number" class="form-control" id="pactor_baudrate" placeholder="57600"
++                                  name="pactor_baudrate">
++                              </div>
++                              <div class="form-group">
++                                <label for="pactor_init_script">Init Script Path</label>
++                                <input type="text" class="form-control" id="pactor_init_script"
++                                  name="pactor_init_script" placeholder="/path/to/init.sh">
++                                <small class="form-text text-muted">Optional script to initialize TNC</small>
+                               </div>
+                               <div class="form-group">
+                                 <label for="pactor_rig">Rig</label>
+@@ -256,55 +259,6 @@
+                                 </select>
+                               </div>
+                             </div>
+-
+-                            <div class="panel-group">
+-                              <div class="panel panel-default pactor-engine-config" data-engine="serial">
+-                                <div class="panel-heading">
+-                                  <h5 class="panel-title">
+-                                    <a data-toggle="collapse" href="#pactorSerialConfig">Serial</a>
+-                                  </h5>
+-                                </div>
+-                                <div id="pactorSerialConfig" class="panel-collapse collapse in">
+-                                  <div class="panel-body">
+-                                    <div class="form-group">
+-                                      <label for="pactor_path">TNC Path</label>
+-                                      <input type="text" class="form-control" id="pactor_path" placeholder="/dev/ttyUSB0"
+-                                        name="pactor_path">
+-                                    </div>
+-                                    <div class="form-group">
+-                                      <label for="pactor_baudrate">Baud Rate</label>
+-                                      <input type="number" class="form-control" id="pactor_baudrate" placeholder="57600"
+-                                        name="pactor_baudrate">
+-                                    </div>
+-                                    <div class="form-group">
+-                                      <label for="pactor_init_script">Init Script Path</label>
+-                                      <input type="text" class="form-control" id="pactor_init_script"
+-                                        name="pactor_init_script" placeholder="/path/to/init.sh">
+-                                      <small class="form-text text-muted">Optional script to initialize TNC</small>
+-                                    </div>
+-                                  </div>
+-                                </div>
+-                              </div>
+-
+-                              <div class="panel panel-default pactor-engine-config" data-engine="ptb">
+-                                <div class="panel-heading">
+-                                  <h5 class="panel-title">
+-                                    <a data-toggle="collapse" href="#pactorPTBConfig">PTB</a>
+-                                  </h5>
+-                                </div>
+-                                <div id="pactorPTBConfig" class="panel-collapse collapse in">
+-                                  <div class="panel-body">
+-                                    <div class="form-group">
+-                                      <label for="pactor_ptb_addr">Bridge Address</label>
+-                                      <input type="text" class="form-control" id="pactor_ptb_addr"
+-                                        placeholder="localhost:8300" name="pactor_ptb_addr">
+-                                      <small class="form-text text-muted">Command address of the PACTOR-TCP-Bridge.
+-                                        The data port is assumed to be the next port.</small>
+-                                    </div>
+-                                  </div>
+-                                </div>
+-                              </div>
+-                            </div>
+                           </div>
+                         </div>
+                         <div class="panel panel-default">
+diff --git a/web/dist/js/config.js b/web/dist/js/config.js
+index 33a0843a534c81585f9bb5e98449489b41bfc9f9..842befa93034bacccc64d85c921c0bfd7926bd13 100644
+GIT binary patch
+delta 2241
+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
+
+delta 2476
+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
+
+diff --git a/web/dist/js/config.js.map b/web/dist/js/config.js.map
+index 1e47b1c53212d6362a5528eced2c60894e5a4949..9627c4ec0473acb6dc3fadea1129b914e79d7109 100644
+GIT binary patch
+delta 27675
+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
+UJD)Ar6sh*YNUrULk=(bt0T{|g{Qv*}
+
+delta 28007
+zcmbQXU;oT0{S8X4!l`-bnR%&7I!XnJ$tC$k@dYJGljU8*o9kWM>s=YQ*Sj)J+@|Ah
+z?3@v#<Lc<>s#EFg=ve8T?y3{)=oqXM=;&PFlHm%G%64*e%yyb?`<F>v+*2pe(J`>7
+z(g{rKggQExxa4OzO;7mGBqNyXtP}3&7;f&Q<Ll^b>Rc2sz5WlA#&p|1Op3z!&N}{%
+zj{aa3i8`K+j-D0M3;!@_2^K>nGMsgM9o>sSnsOPLrKZ>aW@4Xy_79VxPPP-snjDuB
+zs7n(a9TN?6oxx^Q8ajjA=wI%v<L&6^T{T_nFO&cD>wlRnIo(0Jid;&9rce0IB*Ou<
+zrfhoSUnVVnD9>3Z)X}}jrDVFqKPFlJN{CCGbrKz&jh(Be$Ny)N)rAV0=77~!fL!V5
+zYmo!CHqjVNL2P$5bSj(P_m9bdKi>o_93BD=qoV0&|1s$pnSgyB4$|*z>TC-2ORA$|
+zD!N}RKx!O)E2eAzXHw;d@|<-d9i1zjEkTa*<xF=0xl!L)AH-Ffe*Hg_E?1_Dj=!UG
+zhD%29R6b@IQD}&SLPOo((K*K@XR1B3EFX%D<<u-@buknnSDi#hcT4BI;OSj|nG^*I
+zUBE#L4wXEYB8VtIR1~DvInSkJItL@O5=^PPPNtKibD2xobSorLPn~opP->}|p2Ns2
+zZ3s0$ALLngaO6As=DUC*Gu_D$O#2(TfC4a7$KBDn%-L}I4n}4R{!%k1keXyjIyIjD
+zpOIO?q1Y50;GyOaeHJbt2RP<B={P$&f@GYFoC}J;`XWmsLE2q)3Y{FCQ!Ii(oMg-C
+z@l4FpT%|@JwT_W_#nTO?nZ>5hVq#X{NO#e3cXSNapMHpmS)D^0qM~g2M<(WG&eBq6
+zuw=pXT4rYPi2M?W6=g=wI>C;f`k-9k=vxjo6_T0!b231w*)bCCv<&Cm9I(E8r;HGg
+zb6j<bLE+?-3FZ|$Wlev>%q+`o05K=usRZJ@m=b3Lh_|zyjP*g;(K*M-I0YQt*=Ek5
+zkPFNOJ3c(e1(c}+!G@dXfxY0HT?7hvXJ~rP0|%UMHkitHGMwJV!t5hxVhZw~v!#<8
+zNNcuJ$@Ir8%$kV?5O0T<nSg9@u5v1er1xy6k`gDd{iTqQ$agXX2ZeW<POg)qOA0v0
+znix5Q5`ts8lchN%zZr#qoEMy*4>qpCxomnaE3>_cSp>+|P#ps&M@JJUb1=^{6_oD5
+z&T@6rads^9cLeLT2nVapn*M;5*;ysu86s*@2`VI<19W^H9es<zehUXBrYxtDkm-N!
+zGD%NQVq@0g)V2f%NpQ*Zscg(9oP`kIB$iFT#Ks)SX$A@8;Hv2+?94g(nPwox&M6>s
+zKrS#%ax4Q!l&em;lcQs~Q)z%sxTBYgj<ch4nN#NU^X$xOtfk&1PR7%Ju`^q98C5#z
+zggd&HIGIkj=U}$yPB#Qce!5eR`E-MCOj6>RAUC^bxLAM--{dTChz1)@-^Ib~qGthd
+zYO=8_D4c^c0zlq&1sA%YQpDHMxxl#)>_W%n4EO0eoXk?3Fn-l^e@<pSj!KBRhSOU)
+znLXi>Wz(;7GN*7FK+P}P?!v`f!^oL#0!qq`p(WE#awDm>oG#77EG_Q|aztPjv?znr
+z5>RKDI+YtwH{)S$*M(aTF8@F!zjKLG5hxHHQwu?2&N)uzPM{*j7gS&HGmF9<RWZGs
+zm)Vlj!WdNaI)>{{=ip^_;)1&=X!=6|W>M`#NB0uv+-$Ik$tB<<6|Cdw=$zwJ0TxRw
+z2Z=f7IAu6bpTf&*jc$MeiUD~b#g0$|AjNyC5lGBA#|cyhJ0@05m*ZnL)rR@209^C<
+zgKW%jg49N-1|Tu#949|W08OvsV>WgK)d2pEj)5SRZUx}f2vX?l=opBs&Cxp)ly}47
+z1%$B+D5pC5n@|75$L!=~W&&|W9=PlR7i5lwPM}~9bo8u1#6Bo!9ihPuiPcmKkQmq>
+z-j0sGrqk>AnZ?v#{;&iWS76s=Ib}ecm+k_p$Uy-)J%Ni^iW8L4!yO$XtES)OXI5q`
+zoX#k~EX-&*T~vTsi>ngqFvI-mu{_KQ(=!E_6*vt{AdWW%=}^#f&2WL)R|bxAXt<R@
+z>?;LTHLf{Mt~!y9j)^7H9|$l@8)#=j3XDvrGN_j;og5u2ohr(mK&7ucsAAN2PS0}I
+zNp*BgcdD4KEy!#EPeVD=a|D@>a8!aVNY0sVA;cUb19L+PxFpI()Dv0G=F>L_F*obN
+zG6F<Jx>Jb-s3>&w_tSB8bgcqqQCCNp8q4Vk!psR=pwiOS(a|?2Wco!xX3^>Qg_%Wl
+zLB*`6qjMP8<;j*gPT=CoJO}LbK#;7fqiY_-yqxKZBFw&=+U}sTrO3&2dbtR*1DCeD
+zj;CX(i>XuD^n)VIr}$yTVy2U$W3H3=@>!zHjKam*;8Fxs3Oc8O;>_1{`dTsO-J+F7
+zAhVr49d+Ctqe6AO9TTH6g0|O+GdnVJX+w&hOegc{CnT6HxJ)1gU!*0}1M-s0$|@%2
+zAd{WVoxpi1)G`3<0i8fc*E}Z+aPbprIXz91*;+Ex(J@pf+|e0Y@1dG5uMCMa%WQCZ
+z@CGS_q&Q!StevcDQVDXPW3WE76pjR?&umat;ux3?t`>`&%OM%rzhJt7G_xdUC8UJ(
+zFPQEj#cak^SPF^_XJaS*=^awc)m#V@rzbEmOK_K=>euH7X>fIP&Hx3itE2w(JZa`)
+zPPi^mbuG<ph@?qChFM<>swoSUj-1_e+;s|_or@}`hsrSPFlB^JZ<b+JRW$%R%)~ng
+z9LU9BkEJ_Rn1S__If3iX%IRlim}ToTDnWvdo;u!+&Q*{EoDLHL=L6a*sHcM+_^haR
+zcXafGWO&+oG}O^C9NC5fNLcg30~?}XdYK%vqER}yW#Z@$O5IUa;K+3JcLdeZ-sRx7
+zY@o3lsHXEagA^y8=F?BgF{_FjL6n9Ulz~%X4kV@vr?bj4doY?#_mgLqc26${M|gMv
+zw5<*@2V8m<xD=LyGbgC9cl0!@0@YTI{$`P&Vx+>!0@7ekhnQ(ReS<u+okwvQIBkVj
+zK@Bqt0Trd8V5j<5C4wrTz+z*tg{h#l7+O>T;y9Oq+a3P7keW3#Z@QTRvj(TOIjCZB
+zPpO!muE1>11#P5cJ6TTOpuj9@m<_4z)153K^-v(#nm|WTat;S6c6M|&1T~l(T|q51
+z|Dx&N6qwBz4W{cVGRrbrPWM$|wy3u-2RXno*BR85bgXj9G6(xPI0IB=IC^JlgQT4e
+z!IhXV$YjqFZBR?wH44lz(g%AuRo?<k`{#ff%FZQDpq8?$qhqQuw3}B5@n?xsDOg=9
+zxY|g}F`Le$#O%UZSqyHC`BzQ%S7O$xH_8Jkatkyy2G#eD-k^pGsAFph<r|ei0=*dQ
+zRBuoadsgOwqS!UcQODcS9a4jtI#*bLRRmf>%qh(Tnd=ysZV9H74Z-#}gBzmGo<+tW
+zQD-;D=|7a1l^M0C%P2F;I+=o7Igb8$K02U+7!)PJj*j7=a^Kq=T{c@A)P``*12;uM
+zrI@2<p8oWD1!i^XM4rlYF%@QUMx*I^D$H_&GzJ4znJpbjh_NzI0(0~Px1LiC3n39!
+zKK-;Rvy7rKxKxL<8oeN?+YBt^oCc2ctmzzT%rcxNSzuj>MbmZFn1dO!r#GrG%L?d2
+zlO8nYvZt?8W0qnpn0``?SwpT^AEd?EF-sq0y*D_|cxUQ^(utc-)^vV#W^FZ)8c#<@
+zUyvHmP);^T*3nxVT*kOoK#GH`=?Uu0GK@ykYt@-08TF@6S7%l<FD(Z(nw-;}z?mwn
+z$Ox2uTtmQJEl^9)(K8&BBYpFYKuOLK)FyQ{cFLRnUY%K*F>^Y%2D3_i38e6G2bq=Z
+z=$M>g3~Jc9CY42j$~||3a`3=`PaZhcItFIsL7G7M+RorUcm%j@9|>w#Ip;XR3<K!`
+zC1Y?Q=LIq-T;B+kncTCSO>;pOIC>Z7fok`9$G}1(aF)sfxzW=xD-5LEHNym=3S@$J
+zc?rZ8a8afY$!y+*;E@1-qij&ff-)B<>w-et(cchaMp+(6$~8&H-_a%ADHBq9c~@CN
+zO%8W-Osv#_<WcV|3rLegJ4GiM)C<cshxij}87LXJXH7q-#jI3sR038S3U*Bn)Kpa0
+z7(y~7$*#fSm|{y%PIn9kwGSQH!3B|f)^tXYV@ygwWw&D@*fDun9b-<JW8mSH>*VNI
+z=v0Z~MtR3TNQmXR;t4Uc5^y&(9PG#ftd2CMp(E`PjzkGbXh3Q^fubB-$z{5LbEqe@
+zJr1cmE2b~hW=`;{1Q)uF$)FZno>P@JB$pa!Llc9yqjQ=eRM1Ep+)54vDNQnl3YtJ@
+ze~@65>2!Y`=HmKtNb*X|(FZ5+Py<jXIOl+xrl8?aGi`9@5B33N3AmzCeUPYgk+V6(
+zL~n~qh#L%0)s<I)gq=&AEh`~zwa|t{11PgPf{d#N*EQw(AYtb+XG^Gg+S*{(M1s2q
+zAa!76m0&kIS2*iKm8I*0Y9YsD@c02-nE_bT+0Z!yT*^6m=R;kW?~CG#@?;%<X-AOj
+zlE8V~0+dZ1gAFplnI<u3`fXiiIU^HD>j!RnaW*LPI_Ei?W`P)v-WCwr-vFj?y0#v3
+zoMa}Xc@bI#7IqGUN(YxrU!=#Z#+ePN(gX9RU({o66w3v-&>c&iKxMxxq!H*{GCf0|
+zc><>qxY`EwW*H5bbCI~^2Fwd3%^<lUu>uk%zLk)kN?_%5Lqlds!;*AR1H{EO9nvE3
+z2BoV+N5_08cb#BIXHY5v6?%?fanLYj#q?@JW>v=A=?e{+WnCe<UERR0ax6~=wXs|y
+zbetWHtDGIdg?yquc(4IPxR*I;hk`@61Y9zK3;PnM-0jRp%uI}a6_DPVKPagOfbuYC
+z2mv(U>{k>7sw2S3GN3pJT$AL3%0A};C&O|`dr8OD(K#Sk2Q)VTVn$?74>o3=$y*Q%
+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
+bP*;X%n=TN<RmTQlw@(V<+CC|Wo23^3G+~w<
+
+diff --git a/web/src/config.html b/web/src/config.html
+index e22b2b58faa7a659b6b0a0bdf69a1c438e03ad59..6b58ecf3edf699e08b720d9ba8d29bde0c0bbeb7 100644
+--- a/web/src/config.html
++++ b/web/src/config.html
+@@ -236,18 +236,21 @@
+                           </div>
+                           <div id="pactorCollapse" class="panel-collapse collapse">
+                             <div class="panel-body">
+-                              <div class="checkbox">
+-                                <label>
+-                                  <input type="checkbox" name="listen_methods[]" value="pactor">
+-                                  Listen for inbound P2P traffic
+-                                </label>
++                              <div class="form-group">
++                                <label for="pactor_path">TNC Path</label>
++                                <input type="text" class="form-control" id="pactor_path" placeholder="/dev/ttyUSB0"
++                                  name="pactor_path">
+                               </div>
+                               <div class="form-group">
+-                                <label for="pactor_engine">Engine</label>
+-                                <select class="form-control" id="pactor_engine" name="pactor_engine">
+-                                  <option value="serial">Serial</option>
+-                                  <option value="ptb">PTB (PACTOR-TCP-Bridge)</option>
+-                                </select>
++                                <label for="pactor_baudrate">Baud Rate</label>
++                                <input type="number" class="form-control" id="pactor_baudrate" placeholder="57600"
++                                  name="pactor_baudrate">
++                              </div>
++                              <div class="form-group">
++                                <label for="pactor_init_script">Init Script Path</label>
++                                <input type="text" class="form-control" id="pactor_init_script"
++                                  name="pactor_init_script" placeholder="/path/to/init.sh">
++                                <small class="form-text text-muted">Optional script to initialize TNC</small>
+                               </div>
+                               <div class="form-group">
+                                 <label for="pactor_rig">Rig</label>
+@@ -256,55 +259,6 @@
+                                 </select>
+                               </div>
+                             </div>
+-
+-                            <div class="panel-group">
+-                              <div class="panel panel-default pactor-engine-config" data-engine="serial">
+-                                <div class="panel-heading">
+-                                  <h5 class="panel-title">
+-                                    <a data-toggle="collapse" href="#pactorSerialConfig">Serial</a>
+-                                  </h5>
+-                                </div>
+-                                <div id="pactorSerialConfig" class="panel-collapse collapse in">
+-                                  <div class="panel-body">
+-                                    <div class="form-group">
+-                                      <label for="pactor_path">TNC Path</label>
+-                                      <input type="text" class="form-control" id="pactor_path" placeholder="/dev/ttyUSB0"
+-                                        name="pactor_path">
+-                                    </div>
+-                                    <div class="form-group">
+-                                      <label for="pactor_baudrate">Baud Rate</label>
+-                                      <input type="number" class="form-control" id="pactor_baudrate" placeholder="57600"
+-                                        name="pactor_baudrate">
+-                                    </div>
+-                                    <div class="form-group">
+-                                      <label for="pactor_init_script">Init Script Path</label>
+-                                      <input type="text" class="form-control" id="pactor_init_script"
+-                                        name="pactor_init_script" placeholder="/path/to/init.sh">
+-                                      <small class="form-text text-muted">Optional script to initialize TNC</small>
+-                                    </div>
+-                                  </div>
+-                                </div>
+-                              </div>
+-
+-                              <div class="panel panel-default pactor-engine-config" data-engine="ptb">
+-                                <div class="panel-heading">
+-                                  <h5 class="panel-title">
+-                                    <a data-toggle="collapse" href="#pactorPTBConfig">PTB</a>
+-                                  </h5>
+-                                </div>
+-                                <div id="pactorPTBConfig" class="panel-collapse collapse in">
+-                                  <div class="panel-body">
+-                                    <div class="form-group">
+-                                      <label for="pactor_ptb_addr">Bridge Address</label>
+-                                      <input type="text" class="form-control" id="pactor_ptb_addr"
+-                                        placeholder="localhost:8300" name="pactor_ptb_addr">
+-                                      <small class="form-text text-muted">Command address of the PACTOR-TCP-Bridge.
+-                                        The data port is assumed to be the next port.</small>
+-                                    </div>
+-                                  </div>
+-                                </div>
+-                              </div>
+-                            </div>
+                           </div>
+                         </div>
+                         <div class="panel panel-default">
+diff --git a/web/src/js/config.js b/web/src/js/config.js
+index 69641405a803dc071cf6b2216bc74d69609bf812..fef201dd1e3f4fa9ec6a3ee18c32a685fa596126 100644
+--- a/web/src/js/config.js
++++ b/web/src/js/config.js
+@@ -396,11 +396,6 @@ $(document).ready(function() {
+       $('#pactor_path').val(config.pactor.path);
+       $('#pactor_baudrate').val(config.pactor.baudrate);
+       $('#pactor_init_script').val(config.pactor.custom_init_script);
+-      // Initialize all pactor engine configs as collapsed first,
+-      // then show the selected one
+-      $('.pactor-engine-config .panel-collapse').collapse('hide');
+-      $('#pactor_engine').val(config.pactor.engine).trigger('change');
+-      $('#pactor_ptb_addr').val(config.pactor_ptb.addr);
+       $('#vara_hf_addr').val(config.varahf.addr);
+       $('#vara_hf_bandwidth').val(config.varahf.bandwidth || '').selectpicker('refresh');
+       $('#vara_fm_addr').val(config.varafm.addr);
+@@ -550,17 +545,11 @@ $(document).ready(function() {
+     // Merge pactor config with existing values
+     updatedConfig.pactor = {
+       ...originalConfig.pactor,
+-      engine: $('#pactor_engine').val(),
+       path: $('#pactor_path').val(),
+       baudrate: parseInt($('#pactor_baudrate').val(), 10),
+       custom_init_script: $('#pactor_init_script').val(),
+       rig: $('#pactor_rig').val()
+     };
+-    // Merge pactor_ptb config with existing values
+-    updatedConfig.pactor_ptb = {
+-      ...originalConfig.pactor_ptb,
+-      addr: $('#pactor_ptb_addr').val()
+-    };
+     // Merge varahf config with existing values
+     updatedConfig.varahf = {
+       ...originalConfig.varahf,
+@@ -740,20 +729,6 @@ $(document).ready(function() {
+     });
+   }).trigger('change');
+ 
+-  // Handle PACTOR engine change
+-  $('#pactor_engine').on('change', function() {
+-    const selectedEngine = $(this).val();
+-    // Hide all engine configs first
+-    $('.pactor-engine-config').each(function() {
+-      const configDiv = $(this).find('.panel-collapse');
+-      if ($(this).data('engine') === selectedEngine) {
+-        configDiv.collapse('show');
+-      } else {
+-        configDiv.collapse('hide');
+-      }
+-    });
+-  }).trigger('change');
+-
+   // Handle rig add/delete
+   $('#rigsContainer').on('click', '.delete-rig', function() {
+     $(this).closest('.rig-row').remove();

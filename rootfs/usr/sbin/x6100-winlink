@@ -222,7 +222,7 @@ XARA_CALL_RE = re.compile(r"[A-Z0-9]{1,7}(-([1-9]|0[1-9]|1[0-9]))?")
 XARA_PATH_RE = re.compile(r"\d{1,4},\d{1,4},\d{1,4}")      # xara_path_ms: XARA's --x6x00-path-ms
 XARA_TAIL_MS = 20                      # XARA's PTT tail: the GUI plays out all it was sent after P 0 anyway
 CALL_RE = re.compile(r"[A-Z0-9]{3,12}(-[0-9]{1,2})?")
-LOCATOR_RE = re.compile(r"[A-Ra-r]{2}[0-9]{2}([A-Xa-x]{2})?")
+LOCATOR_RE = re.compile(r"[A-Ra-r]{2}[0-9]{2}[A-Xa-x]{2}")
 
 # Pat's own defaults (cfg.DefaultConfig of v1.0.0), for a config.json that does not exist yet: Pat reads a
 # file that exists on top of an empty config, so what it leaves out would be empty, not Pat's default
@@ -414,7 +414,7 @@ def wanted():
     xbw = int(xbw) if xbw in [str(b) for b in XARA_BANDWIDTHS] else 2300
     path = conf.get("xara_path_ms", "")
     path = path if XARA_PATH_RE.fullmatch(path) and all(int(n) <= 1000 for n in path.split(",")) else ""
-    return {"mycall": mycall, "locator": norm_locator(conf.get("locator", "")) or norm_locator(qth),
+    return {"mycall": mycall, "locator": norm_locator(conf.get("locator", "").strip() or qth),
             "bandwidth": bw, "modem": conf.get("modem") if conf.get("modem") in MODEMS else "ardop",
             "mercury_bandwidth": mbw, "xara_bandwidth": xbw, "vara_licence": conf.get("vara_licence") == "1",
             "xara_path_ms": path, "varahf_modem": varahf_modem(conf), **mercury_wanted(conf)}
@@ -446,14 +446,21 @@ def write_config(want, password):
                 raise ValueError("not an object")
         except FileNotFoundError:
             cfg = copy.deepcopy(PAT_DEFAULTS)
-        except (OSError, ValueError, UnicodeDecodeError):
-            # Broken (by hand, or the power gone while Pat wrote it): kept aside, and a new one
-            try:
-                os.replace(PAT_CONFIG, PAT_CONFIG + ".bad")
-            except OSError:
-                pass
-            old = None
-            cfg = copy.deepcopy(PAT_DEFAULTS)
+        except ValueError:
+            raise Fail("Cannot read Pat config.json. Check the existing file before restarting Winlink.") from None
+
+        # Pat's JSON decoder also accepts mixed-case field names in hand-edited profiles.
+        listen = None
+        for key, value in cfg.items():
+            if key.casefold() == "listen":
+                listen = value
+            elif key.casefold() == "pactor" and isinstance(value, dict):
+                for field, engine in value.items():
+                    if field.casefold() == "engine" and engine not in (None, "", "serial"):
+                        raise Fail("Unsupported PACTOR engine in Pat config.json. This build supports serial PACTOR.")
+        if isinstance(listen, list) and any(isinstance(method, str) and method.lower().startswith("pactor+")
+                                            and method.lower() != "pactor+serial" for method in listen):
+            raise Fail("Unsupported PACTOR listen transport in Pat config.json. Serial PACTOR is outbound only.")
 
         def sub(name):
             v = cfg.get(name)
@@ -462,8 +469,12 @@ def write_config(want, password):
             return v
 
         # No listen: Pat answers P2P calls only while APP > Mail listens (LISTEN), never from its config
-        cfg.update({"mycall": want["mycall"], "locator": want["locator"],
+        cfg.update({"mycall": want["mycall"],
                     "http_addr": f":{HTTP_PORT}", "listen": [], "version_reporting_disabled": True})
+        # A legacy grid may be the operator's only saved location. Keep it until a full grid is
+        # supplied. start_pat passes the effective value separately, including an unknown location.
+        if want["locator"]:
+            cfg["locator"] = want["locator"]
         # The gateways of the modem in use in Pat's list too, not only the PUBLIC ones (#324): in a config.json from
         # before as well, at Pat's next start
         cfg["service_codes"] = service_codes(cfg.get("service_codes"))
@@ -481,9 +492,11 @@ def write_config(want, password):
         vbw = want.get("xara_bandwidth", 2300) if want.get("modem") == "xara" else want["mercury_bandwidth"]
         sub("varahf").update({"addr": f"127.0.0.1:{MERCURY_PORT}", "bandwidth": vbw, "rig": RIG, "ptt_ctrl": False})
         sub("prediction")["engine"] = "disabled"
-        body = json.dumps(cfg, indent=2) + "\n"
-        if body == old:
+        if old is not None and json.dumps(cfg) == json.dumps(json.loads(old)):
+            if os.stat(PAT_CONFIG).st_mode & 0o077:
+                os.chmod(PAT_CONFIG, 0o600)
             return False
+        body = json.dumps(cfg, indent=2) + "\n"
         tmp = f"{PAT_CONFIG}.{os.getpid()}"
         fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
         with os.fdopen(fd, "w") as f:
@@ -761,7 +774,7 @@ def start_pat(pat, want):
         os.makedirs(d, exist_ok=True)
     # Pat takes PAT_* variables over its config file: none from outside
     env = {k: v for k, v in os.environ.items() if not k.startswith(("PAT_", "ARDOP_", "XDG_"))}
-    env.update(XDG_CONFIG_HOME=LIB, XDG_DATA_HOME=DATA, XDG_STATE_HOME=STATE)
+    env.update(XDG_CONFIG_HOME=LIB, XDG_DATA_HOME=DATA, XDG_STATE_HOME=STATE, PAT_LOCATOR=want["locator"])
     env[SWITCH_ENV] = os.path.abspath(__file__)    # our Pat runs `<this> switch ardop|varahf` before it dials
     env[SESSION_ENV] = SESSION_LOCK                # and holds that lock while a connection is under way
     env[LISTEN_ENV] = LISTEN                       # and listens only while APP > Mail says so there
@@ -1489,6 +1502,8 @@ def report(pat, modem, want, keys, refused="", note=""):
         say("starting", f"Starting Pat and {name}..." + (f" ({note})" if note else ""), **st)
     else:
         call = f"Running as {want['mycall']}" if want["mycall"] else "Running, with no callsign yet"
+        if not want["locator"]:
+            call += "; set a six-character locator in Winlink or Settings > General for gateway distances"
         if keys.get("listening") and keys.get("listen_hz"):
             call += f"; listening for P2P calls on {mhz(keys['listen_hz'])} (APP > Mail)"
         # The modem on the socket, not the socket there: ardopcf and x6x00-mercury try again every second until
@@ -1606,7 +1621,7 @@ def run():
                     try:
                         start(p)
                         (watch.pat_started if p is pat else watch.modem_started)()
-                    except (OSError, ValueError) as e:
+                    except (Fail, OSError, ValueError) as e:
                         p.failed(f"{p.label} could not start ({e})")
             if quiet:                              # both started again: a connection may begin, with the new one
                 quiet.close()

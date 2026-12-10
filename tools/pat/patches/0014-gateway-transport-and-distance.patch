@@ -1,0 +1,92 @@
+Subject: [PATCH] app: keep radio gateway selection and unknown distances
+
+Keep the portable PUBLIC-only profile on its existing cache. Filter the VARA gateway lists by connection transport even when the displayed service is Mercury. Report an unknown distance or bearing as JSON null when a station position is unavailable.
+
+diff --git a/app/rmslist.go b/app/rmslist.go
+index e2ec283..47422f9 100644
+--- a/app/rmslist.go
++++ b/app/rmslist.go
+@@ -59,6 +59,11 @@ type RMS struct {
+ }
+ 
+ func (r RMS) IsMode(mode string) bool {
++	// Experimental gateways have display names such as Mercury. Mail and the web
++	// mailbox filter by the transport they will actually use to connect.
++	if r.URL != nil && (mode == MethodVaraHF || mode == MethodVaraFM) {
++		return r.URL.Scheme == mode
++	}
+ 	switch mode {
+ 	case MethodVaraFM:
+ 		return strings.HasPrefix(r.Modes, "VARA FM")
+@@ -95,7 +100,12 @@ type ByDist []RMS
+ func (r ByDist) Len() int      { return len(r) }
+ func (r ByDist) Swap(i, j int) { r[i], r[j] = r[j], r[i] }
+ func (r ByDist) Less(i, j int) bool {
+-	if r[i].Distance != r[j].Distance {
++	// Unknown distances sort after measured distances, then by callsign.
++	di, dj := math.IsNaN(float64(r[i].Distance)), math.IsNaN(float64(r[j].Distance))
++	if di != dj {
++		return !di
++	}
++	if !di && r[i].Distance != r[j].Distance {
+ 		return r[i].Distance < r[j].Distance
+ 	}
+ 	if r[i].Callsign != r[j].Callsign {
+@@ -105,8 +115,9 @@ func (r ByDist) Less(i, j int) bool {
+ }
+ 
+ func (a *App) ReadRMSList(ctx context.Context, forceDownload bool, filterFn func(rms RMS) (keep bool)) ([]RMS, error) {
+-	me, err := a.config.Locator.Point()
+-	if err != nil {
++	me, locErr := a.config.Locator.Point()
++	hasLocator := a.config.Locator.Valid() && locErr == nil
++	if !hasLocator {
+ 		log.Print("Missing or Invalid Locator, will not compute distance and Azimuth")
+ 	}
+ 
+@@ -141,13 +152,14 @@ func (a *App) ReadRMSList(ctx context.Context, forceDownload bool, filterFn func
+ 				Callsign:   gw.Callsign,
+ 				Gridsquare: channel.Gridsquare,
+ 				Modes:      modes,
++				Distance:   JSONFloat64(math.NaN()),
++				Azimuth:    JSONFloat64(math.NaN()),
+ 				Freq:       Frequency(channel.Frequency),
+ 				Dial:       dialFrequency(channel),
+ 			}
+ 			if chURL := toURL(channel, gw.Callsign); chURL != nil {
+ 				r.URL = &JSONURL{*chURL}
+ 			}
+-			hasLocator := me != cfg.MaidenheadPoint{}
+ 			if them, err := cfg.MaidenheadLocator(channel.Gridsquare).Point(); err == nil && hasLocator {
+ 				r.Distance = JSONFloat64(me.Distance(them))
+ 				r.Azimuth = JSONFloat64(me.Bearing(them))
+diff --git a/app/config.go b/app/config.go
+index dc4b3c1..baa757f 100644
+--- a/app/config.go
++++ b/app/config.go
+@@ -60,10 +60,8 @@ func LoadConfig(cfgPath string, fallback cfg.Config) (config cfg.Config, err err
+ 		log.Printf("Alias(es) %s uses deprecated transport scheme %s://. Please use %s:// instead.", strings.Join(deprecatedAliases, ", "), MethodSerialTNCDeprecated, MethodAX25SerialTNC)
+ 	}
+ 
+-	// Ensure ServiceCodes has a default value, and migrate legacy configs that
+-	// only requested PUBLIC to the new default (which also includes the
+-	// supported experimental service codes).
+-	if len(config.ServiceCodes) == 0 || (len(config.ServiceCodes) == 1 && config.ServiceCodes[0] == "PUBLIC") {
++	// A portable PUBLIC-only profile uses rmslist.json. Keep that selection and its cache.
++	if len(config.ServiceCodes) == 0 {
+ 		config.ServiceCodes = cfg.DefaultConfig.ServiceCodes
+ 	}
+ 
+diff --git a/cfg/config.go b/cfg/config.go
+index 6108d1f..14deefd 100644
+--- a/cfg/config.go
++++ b/cfg/config.go
+@@ -403,7 +403,7 @@ type GPSdConfig struct {
+ var DefaultConfig = Config{
+ 	MOTD:                  []string{"Open source Winlink client - getpat.io"},
+ 	AuxAddrs:              []AuxAddr{},
+-	ServiceCodes:          []string{"PUBLIC", "MERCURY", "DATA2G", "MODEM73", "AETHER", "IONHF", "VARDEFM"},
++	ServiceCodes:          []string{"PUBLIC"},
+ 	AutoDownloadSizeLimit: -1,
+ 	ConnectAliases: map[string]string{
+ 		"telnet": "telnet://{mycall}:CMSTelnet@cms.winlink.org:8772/wl2k",

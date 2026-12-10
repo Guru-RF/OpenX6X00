@@ -1,0 +1,24 @@
+Subject: [PATCH] api: retain the saved grid when a runtime override is unchanged
+
+diff --git a/api/api.go b/api/api.go
+index c390f09..9f45b97 100644
+--- a/api/api.go
++++ b/api/api.go
+@@ -461,6 +461,17 @@ func (h Handler) configHandler(w http.ResponseWriter, r *http.Request) {
+ 		newConfig.SecureLoginPassword = currentConfig.SecureLoginPassword
+ 	}
+ 
++	// The radio supplies its effective locator at startup. An unrelated settings save
++	// must not write an empty runtime override over the operator's saved locator.
++	if _, managed := os.LookupEnv("PAT_LOCATOR"); managed && newConfig.Locator == currentConfig.Locator {
++		saved, err := app.ReadConfig(h.Options().ConfigPath)
++		if err != nil {
++			http.Error(w, "Cannot read the saved configuration", http.StatusInternalServerError)
++			return
++		}
++		newConfig.Locator = saved.Locator
++	}
++
+ 	if err := app.WriteConfig(newConfig, h.Options().ConfigPath); err != nil {
+ 		log.Printf("API request to save config failed: %v", err)
+ 		http.Error(w, err.Error(), http.StatusInternalServerError)
