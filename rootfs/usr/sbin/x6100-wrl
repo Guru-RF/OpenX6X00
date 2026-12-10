@@ -1,0 +1,539 @@
+#!/usr/bin/python3 -I
+# SPDX-License-Identifier: LGPL-2.1-or-later
+"""World Radio League v1 individual contact upload. Settings commands use stdin/stdout JSON.
+Only sync consumes the radio's WRL notes. See docs/MANUAL.md and tools/wrl_auto."""
+import contextlib
+import datetime
+import fcntl
+import hashlib
+import http.client
+import json
+import math
+import os
+from pathlib import Path
+import re
+import secrets
+import signal
+import sqlite3
+import ssl
+import sys
+import time
+
+FIELD = Path(os.environ.get("X6100_FIELD_DIR", "/mnt/field"))
+SECRET = Path("/var/lib/wrl/key")
+MAX_BODY = 128 * 1024
+MAX_SENDS = 12
+DAY = 86400
+UUID = re.compile(r"[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}", re.I | re.ASCII)
+TAG = re.compile(rb"<(\w+):(\d{1,4})(?::\w)?>", re.I)
+CB = re.compile(r"[0-9][A-Z]{1,2}[0-9]{1,4}|[0-9]{2,3}[A-Z]{1,2}[0-9]{1,3}|[0-9]{1,3}[A-Z]{1,2}/[A-Z]{2}", re.I | re.ASCII)
+
+
+class WrlError(Exception):
+    """Only locally defined messages that can safely be displayed."""
+
+
+class Offline(WrlError):
+    """Connect, including TLS verification, failed before any request."""
+
+
+def ident(value):
+    return value.lower() if isinstance(value, str) and UUID.fullmatch(value) else ""
+
+
+def fsync_dir(path):
+    fd = os.open(path, os.O_RDONLY | os.O_DIRECTORY)
+    try:
+        os.fsync(fd)
+    finally:
+        os.close(fd)
+
+
+def atomic(path, value):
+    path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+    tmp = path.with_name(path.name + ".new")
+    with tmp.open("w", encoding="ascii") as f:
+        f.write(value)
+        f.flush()
+        os.fsync(f.fileno())
+    os.replace(tmp, path)
+    fsync_dir(path.parent)
+
+
+def stored_key():
+    try:
+        with SECRET.open("rb") as f:
+            return f.read(514).decode("ascii").rstrip("\n")
+    except FileNotFoundError:
+        return ""
+
+
+def digest(key):
+    return hashlib.sha256(key.encode("ascii")).hexdigest()
+
+
+def marker():
+    try:
+        with (FIELD / "wrl_auto.conf").open("rb") as f:
+            m = re.fullmatch(rb"enabled=1\ngen=([0-9a-f]{32})\n", f.read(128))
+            return m[1].decode() if m else ""
+    except FileNotFoundError:
+        return ""
+
+
+def connection():
+    # A direct socket. No redirects, proxies, endpoint settings or credentials in URLs.
+    return http.client.HTTPSConnection("api.worldradioleague.com", timeout=8,
+                                       context=ssl.create_default_context())
+
+
+def unique_fields(pairs):
+    obj = dict(pairs)
+    if len(obj) != len(pairs):
+        raise ValueError("Ambiguous JSON fields")
+    return obj
+
+
+def request(key, method, path, body=None, before_send=None):
+    if body is not None and len(body) > 8192:
+        raise WrlError("Contact exceeds the request size limit.")
+    conn = connection()
+    try:
+        try:
+            conn.connect()
+        except (OSError, http.client.HTTPException):
+            raise Offline("Cannot connect to WRL. Check the network, clock and TLS certificate.") from None
+        if before_send:
+            before_send()
+        conn.request(method, path, body, {"Authorization": "Bearer " + key, "Content-Type": "application/json",
+                                          "Accept": "application/json", "Connection": "close"})
+        r = conn.getresponse()
+        delay = r.getheader("Retry-After")
+        data = None
+        try:
+            raw = r.read(MAX_BODY + 1)
+            if (r.length in (None, 0) and len(raw) <= MAX_BODY
+                    and r.headers.get_content_type() == "application/json"):
+                data = json.loads(raw.decode("utf-8"), object_pairs_hook=unique_fields)
+        except (ValueError, RecursionError, OSError, http.client.HTTPException):
+            # Preserve the status and Retry-After even when the response body was cut short.
+            pass
+        if not (isinstance(data, dict) and {"data", "meta", "error"} <= data.keys()
+                and (data["meta"] is None or isinstance(data["meta"], dict))):
+            data = {}
+        return r.status, data, delay
+    finally:
+        conn.close()
+
+
+def database():
+    private = FIELD / "wrl-private"
+    private.mkdir(parents=True, mode=0o700, exist_ok=True)
+    db = sqlite3.connect(private / "queue.sqlite", timeout=3)
+    db.row_factory = sqlite3.Row
+    db.execute("PRAGMA synchronous=EXTRA")
+    db.executescript("""
+        CREATE TABLE IF NOT EXISTS settings (
+            slot INTEGER PRIMARY KEY CHECK(slot=1), active TEXT NOT NULL DEFAULT '',
+            hold TEXT NOT NULL DEFAULT '', due INTEGER NOT NULL DEFAULT 0,
+            failures INTEGER NOT NULL DEFAULT 0, read_after INTEGER NOT NULL DEFAULT 0);
+        INSERT OR IGNORE INTO settings(slot) VALUES(1);
+        CREATE TABLE IF NOT EXISTS destinations (
+            gen TEXT PRIMARY KEY, uid TEXT NOT NULL, book TEXT NOT NULL, key_hash TEXT NOT NULL);
+        CREATE TABLE IF NOT EXISTS contacts (
+            note TEXT NOT NULL UNIQUE, gen TEXT NOT NULL, call TEXT NOT NULL, stamp TEXT NOT NULL,
+            source_log TEXT NOT NULL, band TEXT NOT NULL, mode TEXT NOT NULL, station TEXT NOT NULL,
+            payload TEXT NOT NULL, state TEXT NOT NULL, reason TEXT NOT NULL, remote_id TEXT NOT NULL DEFAULT '');
+        CREATE INDEX IF NOT EXISTS wrl_pending ON contacts(state, gen);
+    """)
+    fsync_dir(FIELD)
+    return db
+
+
+def config(db):
+    return db.execute("SELECT * FROM settings WHERE slot=1").fetchone()
+
+
+def destination(db, gen):
+    return db.execute("SELECT * FROM destinations WHERE gen=?", (gen,)).fetchone()
+
+
+def error_code(env):
+    err = env.get("error")
+    if (env.get("data") is None and env.get("meta") is None and isinstance(err, dict)
+            and isinstance(err.get("message"), str)):
+        return err.get("code") if isinstance(err.get("code"), str) else None
+    return None
+
+
+def retry_seconds(header):
+    # The published windows are at most a day. Never shorten a longer server delay.
+    if not isinstance(header, str) or not re.fullmatch(r"[0-9]+", header, re.ASCII):
+        return None
+    digits = header.lstrip("0") or "0"
+    # An unrepresentable delay leaves a permanent manual hold (SQLite's largest integer).
+    return max(1, int(digits)) if len(digits) < 18 else 2**63 - 1
+
+
+def deadline(delay):
+    return min(2**63 - 1, math.ceil(time.time()) + (delay or DAY))
+
+
+def read_api(db, key, path):
+    now = int(time.time())
+    if now < config(db)["read_after"]:
+        raise WrlError("WRL read quota is waiting for Retry-After. Try setup later.")
+    status, env, header = request(key, "GET", path)
+    if status == 429:
+        delay = retry_seconds(header)
+        with db:
+            db.execute("UPDATE settings SET read_after=?", (deadline(delay),))
+        raise WrlError("WRL read quota reached. Try setup after Retry-After.")
+    if status == 401:
+        raise WrlError("WRL refused the API key. Check or replace it.")
+    if status == 403:
+        raise WrlError("WRL denied access. Check Developer API access, scope and IP restrictions.")
+    if status == 404:
+        raise WrlError("This logbook is unavailable to the verified account.")
+    if status != 200 or "data" not in env or env["error"] is not None:
+        raise WrlError("WRL setup response could not be verified.")
+    return env
+
+
+def configure(db, action, args):
+    old_key = stored_key()
+    key = args.get("key") or old_key
+    if not isinstance(key, str) or not re.fullmatch(r"[!-~]{1,512}", key):
+        raise WrlError("Enter a Developer API key.")
+    me = read_api(db, key, "/v1/me")["data"]
+    uid = ident(me.get("uid")) if isinstance(me, dict) else ""
+    if not uid:
+        raise WrlError("WRL did not confirm the account identity.")
+    if action == "discover":
+        default = me.get("defaultLogbook")
+        default_id = ident(default.get("logbookId")) if isinstance(default, dict) else ""
+        page = read_api(db, key, "/v1/logbooks?limit=100")
+        if not isinstance(page["data"], list) or len(page["data"]) > 100:
+            raise WrlError("WRL did not return a usable logbook list.")
+        books = []
+        for book in page["data"]:
+            if not isinstance(book, dict) or not ident(book.get("id")):
+                raise WrlError("WRL returned a logbook without a valid ID.")
+            name = book.get("name")
+            name = " ".join(name.split()) if isinstance(name, str) else ""
+            for secret in filter(None, (key, old_key)):
+                name = name.replace(secret, "(hidden)")
+            books.append({"id": ident(book["id"]), "name": name[:100], "locked": book.get("isLocked") is not False})
+        return {"ok": True, "uid": uid, "defaultLogbookId": default_id, "books": books,
+                "more": bool((page["meta"] or {}).get("nextCursor"))}
+    book = ident(args.get("logbookId"))
+    if uid != ident(args.get("uid")) or not book:
+        raise WrlError("Check this account and select an explicit logbook first.")
+    selected = read_api(db, key, "/v1/logbooks/" + book)["data"]
+    if not isinstance(selected, dict) or ident(selected.get("id")) != book or selected.get("isLocked") is not False:
+        raise WrlError("WRL did not confirm an unlocked logbook with that ID.")
+
+    # Install the key first. A crash between the filesystem and DB updates can only
+    # disable sending: the sender checks all three of key hash, generation and marker.
+    old = destination(db, config(db)["active"])
+    same = old and old["uid"] == uid and old["book"] == book and old["key_hash"] == digest(key) and old_key == key
+    gen = old["gen"] if same else secrets.token_hex(16)
+    atomic(SECRET, key + "\n")
+    with db:
+        if not same:
+            db.execute("INSERT INTO destinations VALUES(?,?,?,?)", (gen, uid, book, digest(key)))
+            retire(db)
+        # Reverification can release a provider hold, never shorten a write quota delay.
+        db.execute("UPDATE settings SET active=?,hold='',failures=0", (gen,))
+    atomic(FIELD / "wrl_auto.conf", "enabled=1\ngen=" + gen + "\n")
+    return {"ok": True}
+
+
+def retire(db):
+    db.execute("""UPDATE contacts SET state='retired',reason='Settings changed before upload.'
+                  WHERE state='pending'""")
+
+
+def disable(db, forget):
+    # Change the DB first under the same worker lock as POST. Even a stale marker then cannot send.
+    with db:
+        retire(db)
+        db.execute("UPDATE settings SET active='',hold='',failures=0")
+    atomic(FIELD / "wrl_auto.conf", "enabled=0\n")
+    if forget:
+        for path in (SECRET, SECRET.with_name(SECRET.name + ".new")):
+            path.unlink(missing_ok=True)
+        if SECRET.parent.is_dir():
+            fsync_dir(SECRET.parent)
+    return {"ok": True}
+
+
+def adif_fields(record):
+    """Parse exactly one record emitted by flog.c. Its ADIF lengths count UTF-8 bytes."""
+    data = record.encode("utf-8")
+    fields = {}
+    pos = 0
+    while data[pos:].lstrip().lower() != b"<eor>":
+        while pos < len(data) and data[pos:pos+1].isspace():
+            pos += 1
+        tag = TAG.match(data, pos)
+        if not tag:
+            raise ValueError
+        pos = tag.end() + int(tag[2])
+        field = tag[1].lower().decode("ascii")
+        if pos > len(data) or field in fields:
+            raise ValueError
+        fields[field] = data[tag.end():pos].decode("utf-8")
+    return fields
+
+
+def timestamp(fields):
+    date, clock = fields["qso_date"], fields["time_on"]
+    if not re.fullmatch(r"[0-9]{8}", date) or not re.fullmatch(r"[0-9]{4}(?:[0-9]{2})?", clock):
+        raise ValueError
+    stamp = datetime.datetime.strptime(date + clock.ljust(6, "0"), "%Y%m%d%H%M%S")
+    return stamp.isoformat(timespec="seconds") + "Z"
+
+
+def contact(fields, book, stamp):
+    freq = float(fields["freq"])
+    mode = fields.get("submode") or fields["mode"]
+    if not all((fields["call"], fields["band"], mode)) or not math.isfinite(freq) or freq <= 0:
+        raise ValueError
+    if any(CB.fullmatch(fields.get(k, "")) for k in ("call", "operator", "station_callsign")):
+        raise ValueError
+    obj = {"logbookId": book, "programId": "OpenX6X00", "call": fields["call"], "freq": freq,
+           "band": fields["band"], "mode": mode, "timestamp": stamp}
+    for src, dst in (("rst_sent", "rstSent"), ("rst_rcvd", "rstRcvd"), ("station_callsign", "stationCallsign"),
+                     ("operator", "operator"), ("my_gridsquare", "myGridsquare"), ("gridsquare", "gridsquare"),
+                     ("qth", "qth"), ("name", "name"), ("comment", "notes")):
+        if fields.get(src):
+            obj[dst] = fields[src]
+    for prefix, dst in (("my_", "myActivities"), ("", "theirActivities")):
+        refs = {kind: fields[prefix + tag] for kind, tag in (("POTA", "pota_ref"), ("SOTA", "sota_ref"))
+                if fields.get(prefix + tag)}
+        kind = fields.get(prefix + "sig")
+        if kind in ("POTA", "SOTA", "IOTA", "WWFF") and fields.get(prefix + "sig_info"):
+            refs[kind] = fields[prefix + "sig_info"]
+        if refs:
+            obj[dst] = [{"type": kind, "ref": ref} for kind, ref in refs.items()]
+    return obj
+
+
+def import_note(db, note, received):
+    gen, nid = note["gen"], note["id"]
+    dst = destination(db, gen)
+    state, why = "pending", ""
+    fields, payload, stamp = {}, {}, ""
+    source = note.get("log")
+    if not isinstance(source, str) or Path(source).name != source or not source.endswith(".adi"):
+        source = ""
+    try:
+        fields = adif_fields(note["adif"])
+        stamp = timestamp(fields)
+        if not source or source.lower() in ("incoming_log.adi", "ft_log.adi", "js8call_log.adi"):
+            raise ValueError
+        payload = contact(fields, dst["book"] if dst else "", stamp)
+    except (ValueError, KeyError, OverflowError):
+        state, why = "rejected", "Incomplete or ineligible radio record. Check the original log."
+    if not received:
+        state, why = "unconfirmed", "Radio log receipt missing. Check the day or activation log; no request made."
+    elif not dst or gen != config(db)["active"]:
+        state, why = "retired", "Original destination is unavailable or settings changed before upload."
+    wire = json.dumps(payload, ensure_ascii=True, separators=(",", ":"), sort_keys=True)
+    # A rotated file can be replayed after power loss. Keep IDs for the lifetime of this DB.
+    db.execute("""INSERT OR IGNORE INTO contacts
+                  (note,gen,call,stamp,source_log,band,mode,station,payload,state,reason)
+                  VALUES(?,?,?,?,?,?,?,?,?,?,?)""",
+               (nid, gen, fields.get("call", "")[:32], stamp, source[:200], fields.get("band", "")[:16],
+                (fields.get("submode") or fields.get("mode", ""))[:32], fields.get("station_callsign", "")[:32],
+                wire, state, why))
+
+
+def ingest(db):
+    spool = FIELD / "wrl.inbox"
+    outbox = FIELD / "wrl.outbox"
+    if not spool.exists() and outbox.exists():
+        # Rotate only; never hold the GUI's log lock while reading history, committing the queue or using Wi-Fi.
+        fd = os.open(FIELD / "logs", os.O_RDONLY | os.O_DIRECTORY)
+        try:
+            fcntl.flock(fd, fcntl.LOCK_EX)
+            os.replace(outbox, spool)
+            fsync_dir(FIELD)
+        finally:
+            os.close(fd)
+    if not spool.exists():
+        return
+    with spool.open("rb") as f, db:
+        note = None
+        while True:
+            line = f.readline(8192)
+            if not line:
+                break
+            if not line.strip():
+                continue
+            entry = {}
+            if line.endswith(b"\n"):
+                try:
+                    entry = json.loads(line)
+                except (ValueError, RecursionError):
+                    pass
+            else:
+                while line and not line.endswith(b"\n"):
+                    line = f.readline(8192)
+            if not isinstance(entry, dict):
+                entry = {}
+            if note:
+                import_note(db, note, entry == {"commit": note["id"]})
+                note = None
+            if (entry.get("v") == 1 and isinstance(entry.get("adif"), str)
+                    and isinstance(entry.get("id"), str) and re.fullmatch("[0-9a-f]{32}", entry["id"])
+                    and isinstance(entry.get("gen"), str) and re.fullmatch("[0-9a-f]{32}", entry["gen"])):
+                note = entry
+        if note:
+            import_note(db, note, False)
+    spool.unlink()
+    fsync_dir(FIELD)
+
+
+def hold(db, reason):
+    db.execute("UPDATE settings SET hold=?", (reason,))
+
+
+def sync(db):
+    ingest(db)
+    cfg = config(db)
+    gen = cfg["active"]
+    if not gen or gen != marker() or cfg["hold"] or cfg["due"] > time.time():
+        return
+    dst, key = destination(db, gen), stored_key()
+    if not dst or not key or digest(key) != dst["key_hash"]:
+        with db:
+            hold(db, "Original credential is unavailable. Verify the account and logbook.")
+        return
+    for q in db.execute("SELECT * FROM contacts WHERE state='pending' AND gen=? ORDER BY rowid LIMIT ?",
+                        (gen, MAX_SENDS)).fetchall():
+        def mark(state, reason="", rid=""):
+            db.execute("UPDATE contacts SET state=?,reason=?,remote_id=? WHERE note=?", (state, reason, rid, q["note"]))
+
+        def before_send():
+            with db:
+                mark("unconfirmed", "Upload started. If interrupted, check WRL before logging this contact again.")
+
+        try:
+            status, env, header = request(key, "POST", "/v1/contacts", q["payload"].encode("ascii"), before_send)
+        except Offline:
+            with db:
+                n = min(config(db)["failures"] + 1, 7)
+                db.execute("UPDATE settings SET failures=?,due=?", (n, int(time.time()) + min(60 * 2**(n-1), 3600)))
+            break
+        except (OSError, http.client.HTTPException):
+            with db:
+                mark("unconfirmed", "No complete answer. Check the original WRL logbook.")
+                db.execute("UPDATE settings SET due=?", (int(time.time()) + 60,))
+            break
+        code, data = error_code(env), env.get("data")
+        with db:
+            if (status == 201 and env.get("error") is None and isinstance(data, dict)
+                    and ident(data.get("id")) and ident(data.get("logbookId")) == dst["book"]
+                    and isinstance(data.get("call"), str) and data["call"].upper() == q["call"].upper()):
+                mark("confirmed", "", ident(data["id"]))
+            elif status == 409 and code == "DUPLICATE_CONTACT" and ident(env["error"].get("existingContactId")):
+                mark("duplicate", "WRL matched an existing contact within 15 minutes.", ident(env["error"]["existingContactId"]))
+            elif status == 429:
+                delay = retry_seconds(header)
+                if code == "RATE_LIMITED":
+                    mark("pending", "WRL write quota reached.")
+                else:
+                    mark("unconfirmed", "Malformed quota response. Check the original WRL logbook.")
+                db.execute("UPDATE settings SET due=?", (deadline(delay),))
+                if delay is None or delay > DAY or code != "RATE_LIMITED":
+                    hold(db, "Unusual quota response. Verify settings after the waiting period.")
+                break
+            elif ((status == 401 and code in ("INVALID_KEY", "MISSING_CREDENTIALS", "KEY_REVOKED"))
+                  or (status == 403 and code in ("IP_NOT_ALLOWED", "MEMBERSHIP_REQUIRED", "INSUFFICIENT_SCOPE"))
+                  or (status == 404 and code == "NOT_FOUND") or (status == 409 and code == "CONFLICT")
+                  or (status == 422 and code == "LOGBOOK_REQUIRED")):
+                msg = "WRL refused the key, permission or logbook (" + code + "). Verify the destination."
+                mark("pending", msg)
+                hold(db, msg)
+                break
+            elif ((status in (400, 422) and code in ("VALIDATION_ERROR", "MALFORMED_JSON",
+                        "UNKNOWN_ACTIVITY_REFERENCE", "AMBIGUOUS_ACTIVITY_REFERENCE"))
+                  or (status == 413 and code in ("PAYLOAD_TOO_LARGE", "BATCH_TOO_LARGE"))):
+                mark("rejected", "WRL rejected this record (" + code + "). Check the local log.")
+            else:
+                mark("unconfirmed", "Unexpected WRL answer. Check the original logbook.")
+                hold(db, "Unexpected WRL response. Check the contact and verify settings.")
+                break
+            db.execute("UPDATE settings SET due=0,failures=0")
+
+
+def status(db, args):
+    before = args.get("before", 0)
+    if type(before) is not int or not 0 <= before < 2**63:
+        raise WrlError("Invalid history page.")
+    cfg = config(db)
+    dst = destination(db, cfg["active"])
+    key = stored_key()
+    enabled = bool(dst and key and digest(key) == dst["key_hash"] and marker() == dst["gen"])
+    why = cfg["hold"]
+    if (dst or marker()) and not enabled:
+        why = "Original credential or switch is unavailable. Verify the account and logbook."
+    counts = dict.fromkeys(("pending", "confirmed", "duplicate", "unconfirmed", "rejected", "retired"), 0)
+    counts.update(db.execute("SELECT state,count(*) FROM contacts GROUP BY state"))
+    rows = db.execute("""SELECT c.rowid AS seq, c.call,c.stamp AS timestamp,coalesce(d.uid,'') AS uid,
+                         coalesce(d.book,'') AS logbookId,c.state,c.reason,c.remote_id AS contactId,
+                         c.source_log AS sourceLog,c.band,c.mode,c.station AS stationCallsign
+                         FROM contacts c LEFT JOIN destinations d USING(gen)
+                         WHERE c.rowid < ? ORDER BY c.rowid DESC LIMIT 101""", (before or 2**63-1,)).fetchall()
+    return {"ok": True, "enabled": enabled, "uid": dst["uid"] if dst else "", "logbookId": dst["book"] if dst else "",
+            "keySet": bool(key), "hold": why, "nextAttempt": cfg["due"], "counts": counts,
+            "recent": [dict(row) for row in rows[:100]], "nextBefore": rows[99]["seq"] if len(rows) > 100 else 0}
+
+
+def main(argv):
+    os.umask(0o077)
+    signal.alarm(55)  # includes DNS, slow reads and all local locks. A killed POST retains its pre-send mark.
+    action = argv[0] if len(argv) == 1 else ""
+    try:
+        with contextlib.closing(database()) as db:
+            args = {}
+            if action != "sync":
+                raw = sys.stdin.buffer.read(4097)
+                if len(raw) > 4096:
+                    raise WrlError("Settings request too large.")
+                args = json.loads(raw or b"{}")
+                if not isinstance(args, dict):
+                    raise WrlError("Invalid settings request.")
+            if action == "status":
+                result = status(db, args)
+            else:
+                with (FIELD / "wrl-private/worker.lock").open("a") as lock:
+                    try:
+                        fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                    except BlockingIOError:
+                        raise WrlError("WRL is busy. Try again shortly.") from None
+                    if action == "sync":
+                        sync(db)
+                        return 0
+                    if action in ("discover", "enable"):
+                        result = configure(db, action, args)
+                    elif action in ("disable", "clear"):
+                        result = disable(db, action == "clear")
+                    else:
+                        raise WrlError("Unknown WRL operation.")
+    except WrlError as e:
+        result = {"ok": False, "error": str(e)}
+    except (OSError, sqlite3.Error, ValueError, TypeError, RecursionError, http.client.HTTPException):
+        # Exception strings and WRL's messages can quote headers or bodies.
+        result = {"ok": False, "error": "WRL operation failed. Check the connection and local storage."}
+    finally:
+        signal.alarm(0)
+    if action != "sync":
+        print(json.dumps(result, ensure_ascii=True))
+    return 0 if result["ok"] else 1
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

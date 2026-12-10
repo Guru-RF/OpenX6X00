@@ -39,7 +39,7 @@ app = bottle.Bottle()   # the configurator pages and their API
 # Reads that hand out what is the owner's own, taken only by its own names as the changes are: the Files page serves
 # /mnt (the Winlink mail, the logs; not the files with the keys and passwords, config_pages.secret_file), the Backup
 # download can hold the WiFi passwords, and the Winlink logs your mail's subjects and gateways
-HOST_ONLY_READS = ("/files/", "/api/backup/download", "/api/winlink/logs")
+HOST_ONLY_READS = ("/files/", "/api/backup/download", "/api/winlink/logs", "/api/field/wrl")
 # Reads sent as a POST (a form with the selection), with no secret in them: by any name, as the GET reads are (the
 # QSOs and the pictures are on the pages by any name). The cross-site check still applies
 POST_READS = ("/logs/export", "/api/gallery/zip")
@@ -1790,6 +1790,7 @@ def stored_secrets():
     hotspot password"""
     wl = wavelog_read()
     found = {wl.get("key", ""), wl.get("cat_token", ""), field_key("hota.conf"), field_key("wwff.conf")}
+    found.add(wrl_stored_key())
     found.update(qrz_read()[2])
     found.update(winlink_secrets())
     found.update(wifi_secrets())
@@ -1869,6 +1870,77 @@ def run_field_update():
 @app.route('/field')
 def field():
     return bottle.template('field')
+
+
+def wrl_stored_key():
+    try:
+        with open(settings.WRL_KEY, encoding="ascii") as f:
+            return f.read(513).strip()
+    except (OSError, UnicodeError):
+        return ""
+
+
+def wrl_command(command, data):
+    """Only these local routes can supply a command. The helper owns the key, WRL connection and queue."""
+    bottle.response.set_header("Cache-Control", "private, no-store")
+    keys = (data.get("key"), wrl_stored_key())
+    try:
+        result = subprocess.run([settings.WRL_CMD, command], input=json.dumps(data).encode("ascii"),
+                                stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, timeout=60,
+                                env=dict(os.environ, X6100_FIELD_DIR=settings.FIELD_DIR))
+        if len(result.stdout) > 256 * 1024:
+            raise ValueError()
+        answer = json.loads(result.stdout)
+        if not isinstance(answer, dict) or type(answer.get("ok")) is not bool:
+            raise ValueError()
+        # Refuse the entire answer if even a logbook name or a diagnostic quotes a credential.
+        encoded = json.dumps(answer)
+        if any(key and json.dumps(key)[1:-1] in encoded for key in keys):
+            raise ValueError()
+        if not answer["ok"]:
+            return api_error(400, answer["error"])
+        if result.returncode:
+            raise ValueError()
+        return answer
+    except (OSError, ValueError, KeyError, subprocess.SubprocessError):
+        return api_error(503, "WRL helper unavailable. Refresh the status on this page.")
+
+
+@app.get('/api/field/wrl')
+def field_wrl_status():
+    before = bottle.request.query.get("before", "")
+    if before and (not re.fullmatch(r"[1-9][0-9]{0,18}", before) or int(before) > 2**63 - 1):
+        return api_error(400, "Invalid page of WRL records")
+    return wrl_command("status", {"before": int(before)} if before else {})
+
+
+@app.post('/api/field/wrl/<command:re:discover|enable|disable|clear>')
+def field_wrl_setup(command):
+    req = bottle.request
+    try:
+        length = req.content_length
+    except ValueError:
+        length = 0
+    if req.chunked or not 1 <= length <= 2048:
+        return api_error(413, "A WRL settings request must fit in 2048 bytes")
+    if req.content_type.split(";", 1)[0].strip().lower() != "application/json":
+        return api_error(400, "Send WRL settings as JSON")
+    try:
+        data = json.loads(req.body.read(length))
+    except (ValueError, RecursionError):
+        data = None
+    fields = {"key"} if command == "discover" else {"key", "uid", "logbookId"} if command == "enable" else set()
+    if not isinstance(data, dict) or data.keys() - fields:
+        return api_error(400, "Invalid WRL settings")
+    key = data.get("key", "")
+    if not isinstance(key, str) or not re.fullmatch(r"[!-~]{0,512}", key):
+        return api_error(400, "Invalid WRL key")
+    if command == "enable":
+        for field in ("uid", "logbookId"):
+            if not isinstance(data.get(field), str) or not re.fullmatch(
+                    r"[0-9a-fA-F]{8}(?:-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}", data[field]):
+                return api_error(400, "Load the account and choose its logbook first")
+    return wrl_command(command, data)
 
 
 @app.get('/api/field')

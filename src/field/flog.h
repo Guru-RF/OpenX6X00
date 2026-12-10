@@ -102,6 +102,13 @@ bool field_log_append(const char *path, const char *title, const field_qso_t *q,
 bool field_log_add_upload(const char *path, const field_qso_t *q, const field_station_t *st, const char *outbox,
                           const char *gen);
 
+/* Log with WRL opted in. Write an independent, generation-bound intent first, and a receipt
+ * only after the QSO reaches disk. A WRL worker may only post a receipted note. Both writes use
+ * the same log-folder lock. The optional QRZ outbox and generation follow field_log_add_upload.
+ * Returns whether the QSO was saved, and sets receipted (if provided) if its WRL receipt reached disk. */
+bool field_log_add_wrl(const char *path, const field_qso_t *q, const field_station_t *st, const char *qrz_outbox,
+                       const char *qrz_gen, const char *wrl_outbox, const char *wrl_gen, bool *receipted);
+
 /* The switch of the QRZ automatic upload, conf (qrz_auto.conf, written by the web page): true with enabled=1 and a
  * gen of letters and digits, which goes into gen (may be NULL). Anything else is off: no file, enabled=0, no gen */
 bool field_upload_gen(const char *conf, char *gen, size_t size);

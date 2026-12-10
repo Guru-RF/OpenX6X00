@@ -193,42 +193,16 @@ static size_t json_escape(char *out, size_t size, const char *s) {
     return n;
 }
 
-/* The upload note of a QSO about to be logged (rootfs/usr/sbin/x6100-qrz reads them): one JSON object on a line of
- * its own, on the card before the QSO is. The line starts with a line break, so that a note cut short by a power
- * cut does not take the next one with it. false with errno when the card did not take it */
-static bool upload_note(const char *outbox, const char *gen, const char *path, const char *rec) {
-    char          note[6 * 768 + 512], adif[6 * 768], g[200], log[400], id[40];
-    unsigned char rnd[8] = {0};
-    const char   *base = strrchr(path, '/');
-    size_t        len  = strlen(rec);
-    char          one[768];
-    int           fd, err = 0;
-
-    while (len && (rec[len - 1] == '\n' || rec[len - 1] == '\r'))   /* the record's own line end */
-        len--;
-    snprintf(one, sizeof(one), "%.*s", (int)len, rec);
-    json_escape(adif, sizeof(adif), one);
-    json_escape(g, sizeof(g), gen);
-    json_escape(log, sizeof(log), base ? base + 1 : path);
-    fd = open("/dev/urandom", O_RDONLY | O_CLOEXEC);
-    if (fd >= 0) {
-        if (read(fd, rnd, sizeof(rnd)) != (ssize_t)sizeof(rnd))
-            memset(rnd, 0, sizeof(rnd));
-        close(fd);
-    }
-    snprintf(id, sizeof(id), "%08lx%02x%02x%02x%02x%02x%02x%02x%02x", (unsigned long)time(NULL), rnd[0], rnd[1],
-             rnd[2], rnd[3], rnd[4], rnd[5], rnd[6], rnd[7]);
-    int n = snprintf(note, sizeof(note), "\n{\"v\":1,\"id\":\"%s\",\"gen\":\"%s\",\"log\":\"%s\",\"adif\":\"%s\"}\n", id, g,
-                     log, adif);
-    if (n <= 0 || (size_t)n >= sizeof(note)) {
-        errno = EMSGSIZE;
-        return false;
-    }
-    fd = open(outbox, O_WRONLY | O_APPEND | O_CREAT | O_CLOEXEC, 0644);
+/* Both provider outboxes are appended under the log-directory lock. A short write is a torn line,
+ * recoverable at the next leading newline. */
+static bool append_line(const char *path, const char *line, size_t len) {
+    int fd = open(path, O_WRONLY | O_APPEND | O_CREAT | O_CLOEXEC, 0644);
     if (fd < 0)
         return false;
-    if (write(fd, note, (size_t)n) != (ssize_t)n)   /* one write: whole, or cut short by the card */
-        err = errno ? errno : EIO;
+    int err = 0;
+    ssize_t n = write(fd, line, len);
+    if (n != (ssize_t)len)
+        err = n < 0 ? errno : EIO;
     if (!err && fsync(fd) != 0)
         err = errno;
     if (close(fd) != 0 && !err)
@@ -237,8 +211,79 @@ static bool upload_note(const char *outbox, const char *gen, const char *path, c
     return !err;
 }
 
+/* The upload note of a QSO about to be logged (rootfs/usr/sbin/x6100-qrz reads them): one JSON object on a line of
+ * its own, on the card before the QSO is. The line starts with a line break, so that a note cut short by a power
+ * cut does not take the next one with it. false with errno when the card did not take it */
+static bool upload_note(const char *outbox, const char *gen, const char *path, const char *rec, const char *wrl_id) {
+    char          note[6 * 768 + 512], adif[6 * 768], g[200], log[400], id[40];
+    unsigned char rnd[8] = {0};
+    const char   *base = strrchr(path, '/');
+    size_t        len  = strlen(rec);
+    char          one[768];
+
+    while (len && (rec[len - 1] == '\n' || rec[len - 1] == '\r'))   /* the record's own line end */
+        len--;
+    snprintf(one, sizeof(one), "%.*s", (int)len, rec);
+    json_escape(adif, sizeof(adif), one);
+    json_escape(g, sizeof(g), gen);
+    json_escape(log, sizeof(log), base ? base + 1 : path);
+    if (!wrl_id) {
+        int fd = open("/dev/urandom", O_RDONLY | O_CLOEXEC);
+        if (fd >= 0) {
+            if (read(fd, rnd, sizeof(rnd)) != (ssize_t)sizeof(rnd))
+                memset(rnd, 0, sizeof(rnd));
+            close(fd);
+        }
+        snprintf(id, sizeof(id), "%08lx%02x%02x%02x%02x%02x%02x%02x%02x", (unsigned long)time(NULL), rnd[0], rnd[1],
+                 rnd[2], rnd[3], rnd[4], rnd[5], rnd[6], rnd[7]);
+    }
+    int n = snprintf(note, sizeof(note), "\n{\"v\":1,\"id\":\"%s\",\"gen\":\"%s\",\"log\":\"%s\",\"adif\":\"%s\"}\n",
+                     wrl_id ? wrl_id : id, g, log, adif);
+    if (n <= 0 || (size_t)n >= sizeof(note)) {
+        errno = EMSGSIZE;
+        return false;
+    }
+    return append_line(outbox, note, (size_t)n);
+}
+
+/* The receipt for a WRL note only exists after a durable log append. Its random identifier must
+ * never fall back to a timestamp when the kernel cannot supply random bytes. */
+static bool wrl_note_id(char id[33]) {
+    unsigned char rnd[16];
+    int fd = open("/dev/urandom", O_RDONLY | O_CLOEXEC);
+    if (fd < 0)
+        return false;
+    ssize_t n = read(fd, rnd, sizeof(rnd));
+    int err = n < 0 ? errno : EIO;
+    close(fd);
+    if (n != sizeof(rnd)) {
+        errno = err;
+        return false;
+    }
+    for (size_t i = 0; i < sizeof(rnd); i++)
+        snprintf(id + i * 2, 3, "%02x", rnd[i]);
+    return true;
+}
+
+static bool sync_parent(const char *path) {
+    char dir[512];
+    const char *slash = strrchr(path, '/');
+    if (!slash || (size_t)(slash - path) >= sizeof(dir)) {
+        errno = EINVAL;
+        return false;
+    }
+    snprintf(dir, sizeof(dir), "%.*s", (int)(slash - path), path);
+    int fd = open(dir, O_RDONLY | O_DIRECTORY | O_CLOEXEC);
+    if (fd < 0)
+        return false;
+    int err = fsync(fd) < 0 ? errno : 0;
+    close(fd);
+    errno = err;
+    return !err;
+}
+
 static bool log_append(const char *path, const char *title, const field_qso_t *q, const field_station_t *st,
-                       const char *outbox, const char *gen);
+                       const char *outbox, const char *gen, const char *wrl_outbox, const char *wrl_gen, bool *receipted);
 
 bool field_upload_gen(const char *conf, char *gen, size_t size) {
     char  line[128], g[40] = "";
@@ -278,17 +323,26 @@ bool field_log_add(const char *path, const field_qso_t *q, const field_station_t
 
 bool field_log_add_upload(const char *path, const field_qso_t *q, const field_station_t *st, const char *outbox,
                           const char *gen) {
-    return log_append(path, BOARD_NAME " Field Ops log", q, st, outbox, gen);
+    return log_append(path, BOARD_NAME " Field Ops log", q, st, outbox, gen, NULL, NULL, NULL);
+}
+
+bool field_log_add_wrl(const char *path, const field_qso_t *q, const field_station_t *st, const char *qrz_outbox,
+                       const char *qrz_gen, const char *wrl_outbox, const char *wrl_gen, bool *receipted) {
+    return log_append(path, BOARD_NAME " Field Ops log", q, st, qrz_outbox, qrz_gen, wrl_outbox, wrl_gen, receipted);
 }
 
 bool field_log_append(const char *path, const char *title, const field_qso_t *q, const field_station_t *st) {
-    return log_append(path, title, q, st, NULL, NULL);
+    return log_append(path, title, q, st, NULL, NULL, NULL, NULL, NULL);
 }
 
 static bool log_append(const char *path, const char *title, const field_qso_t *q, const field_station_t *st,
-                       const char *outbox, const char *gen) {
-    char  rec[768], dir[256];
+                       const char *outbox, const char *gen, const char *wrl_outbox, const char *wrl_gen, bool *receipted) {
+    char  rec[768], dir[256], wrl_id[33];
+    bool  locked = false, wrl_noted = false;
     int   mk = 0, err = 0;
+
+    if (receipted)
+        *receipted = false;
 
     /* its folders first: a new or rewritten microSD has none */
     snprintf(dir, sizeof(dir), "%s", path);
@@ -307,7 +361,7 @@ static bool log_append(const char *path, const char *title, const field_qso_t *q
         *sl  = 0;
         lock = open(dir, O_RDONLY | O_DIRECTORY | O_CLOEXEC);
         if (lock >= 0)
-            flock(lock, LOCK_EX);
+            locked = flock(lock, LOCK_EX) == 0;
     }
 
     /* The upload note first, under the same lock: the helper, which takes the lock to read the notes, finds each
@@ -315,8 +369,15 @@ static bool log_append(const char *path, const char *title, const field_qso_t *q
      * way round, a power cut between the two would leave a QSO that is never uploaded. A note the card refuses
      * does not stop the QSO from being logged */
     field_adif_record(rec, sizeof(rec), q, st);
-    if (outbox && gen && gen[0] && !upload_note(outbox, gen, path, rec))
+    if (outbox && gen && gen[0] && !upload_note(outbox, gen, path, rec, NULL))
         fprintf(stderr, "Upload note not written: %s: %s\n", outbox, strerror(errno));
+
+    if (wrl_outbox && wrl_gen && wrl_gen[0]) {
+        wrl_noted = locked && wrl_note_id(wrl_id) && upload_note(wrl_outbox, wrl_gen, path, rec, wrl_id)
+                    && sync_parent(wrl_outbox);
+        if (!wrl_noted)
+            fprintf(stderr, "WRL upload note not saved for %s\n", path);
+    }
 
     bool  is_new = access(path, F_OK) != 0;
     FILE *f      = fopen(path, "a");
@@ -337,6 +398,14 @@ static bool log_append(const char *path, const char *title, const field_qso_t *q
         err = errno;
     if (fclose(f) != 0 && !err)
         err = errno;
+    if (wrl_noted && !err) {
+        char receipt[64];
+        int n = snprintf(receipt, sizeof(receipt), "\n{\"commit\":\"%s\"}\n", wrl_id);
+        if ((is_new && fsync(lock) != 0) || !append_line(wrl_outbox, receipt, (size_t)n))
+            fprintf(stderr, "WRL upload receipt not saved for %s\n", path);
+        else if (receipted)
+            *receipted = true;
+    }
     if (lock >= 0)
         close(lock);
     if (err)
