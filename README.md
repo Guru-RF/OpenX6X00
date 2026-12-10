@@ -584,6 +584,8 @@ the Chinese (zh_CN) translation's missing texts and its words made one (#356);
 rapierzhang the portrait Walkie's TX frame drawn without shifting the layout,
 and its RX or TX state shown from the first paint (#422).
 
+Dreikor17 contributed the X6200 SD boot loader's gated processor clock change and lock wait (#450).
+
 From their forks: condoruy (Cóndor Tecnológico, the CX8ANM edition) the GUI's
 languages, the hook that passes every text to LVGL through the language and
 the matching line by line, with the first Spanish, French, German and Italian

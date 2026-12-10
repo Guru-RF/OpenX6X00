@@ -24,9 +24,14 @@ Why U-Boot's sequence fails on some radios and not on others is not known.
 
 ## Tested
 
-Three radios that stayed dark reportedly started with `0001`: two Hardware V1.0.1 (one dark on every start, one now and then) and one
-Hardware V1.0.0 (dark on every start). Not tested on a radio that starts without it. The test builds and the
-results are in pull request #450 and issue #47.
+Three affected X6200s reportedly started with `0001` alone (#450, #47). Two had hardware V1.0.1 (one
+consistently dark, one intermittent) and one had V1.0.0 (consistently dark). The public #450 contains only
+`0001`. Friday's X6200 SD image needs both patches and the Buildroot staging correction.
+
+The owner's normally booting X6200 started once from a v0.3.14 bench card carrying both patches. Readback
+confirmed the card's SPL and SD root filesystem. There is no matched series and no affected-unit result
+for this pair. After official publication, affected owners can try the X6200 image on a spare card and
+return to a known-good card if needed.
 
 `0001` continues to the PLL after the last unsuccessful read. With `0002` the SPL stops on the oscillator at
 that point. The first call (408 MHz) precedes console and DRAM setup and stops silently. The second (1008 MHz)

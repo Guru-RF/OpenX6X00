@@ -107,10 +107,12 @@ flush and the dark screen's), so some 4 to 8 % of an A7 core by the usual factor
 
 ## X6200: card boot with the PLL timeout change (#47, #450)
 
-Three affected radios reportedly started with `0001`. The extra timeout stop in `0002` has only been tested in
-software. Compare an unchanged release and the candidate on a normally booting radio for regressions in startup
-success and time. Separately, on an affected radio, compare the release, `0001` alone and `0001` with `0002` under
-matched conditions. Record startup counts, power source and any available boot messages for each build.
+Three affected X6200s reportedly started with Dreikor17's `0001`. One start with `0001` and the `0002` timeout
+stop was verified on the owner's normally booting X6200 using a v0.3.14 bench card. There is no matched series
+or affected-unit result for the pair. Keep #47 open. After the official v0.3.15 X6200 SD image is published,
+invite affected owners to compare their old card with a spare under the same power conditions. Record hardware
+and base versions, each card's cold starts and any existing console output. A dark start is still possible.
+Return to the known-good card if needed. References #47.
 
 ## X6200: the short pulse at the start of each transmission, register 32 (#53)
 
