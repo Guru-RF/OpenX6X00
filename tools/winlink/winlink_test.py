@@ -129,6 +129,17 @@ class StationLocator(Root):
             self.wl.write_config(self.wl.wanted(), "")
         self.assertEqual(read(self.wl.PAT_CONFIG), profile)
 
+    def test_mixed_case_pactor_fields_leave_existing_profile_intact(self):
+        os.makedirs(os.path.dirname(self.wl.PAT_CONFIG), exist_ok=True)
+        for selection in ({"Pactor": {"Engine": "ptb"}}, {"Listen": ["ardop", "pactor+ptb"]}):
+            with self.subTest(selection=selection):
+                profile = json.dumps(dict(selection, locator="JO20", field_note=["keep"]), indent=1) + "\n"
+                with open(self.wl.PAT_CONFIG, "w") as f:
+                    f.write(profile)
+                with self.assertRaisesRegex(self.wl.Fail, "Unsupported PACTOR"):
+                    self.wl.write_config(self.wl.wanted(), "")
+                self.assertEqual(read(self.wl.PAT_CONFIG), profile)
+
     def test_unreadable_config_is_left_for_recovery(self):
         os.makedirs(os.path.dirname(self.wl.PAT_CONFIG))
         with open(self.wl.PAT_CONFIG, "w") as f:

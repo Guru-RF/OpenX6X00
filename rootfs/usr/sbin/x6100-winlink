@@ -422,10 +422,15 @@ def write_config(want, password):
         except ValueError:
             raise Fail("Cannot read Pat config.json. Check the existing file before restarting Winlink.") from None
 
-        pactor = cfg.get("pactor")
-        if isinstance(pactor, dict) and pactor.get("engine") not in (None, "", "serial"):
-            raise Fail("Unsupported PACTOR engine in Pat config.json. This build supports serial PACTOR.")
-        listen = cfg.get("listen")
+        # Pat's JSON decoder also accepts mixed-case field names in hand-edited profiles.
+        listen = None
+        for key, value in cfg.items():
+            if key.casefold() == "listen":
+                listen = value
+            elif key.casefold() == "pactor" and isinstance(value, dict):
+                for field, engine in value.items():
+                    if field.casefold() == "engine" and engine not in (None, "", "serial"):
+                        raise Fail("Unsupported PACTOR engine in Pat config.json. This build supports serial PACTOR.")
         if isinstance(listen, list) and any(isinstance(method, str) and method.lower().startswith("pactor+")
                                             and method.lower() != "pactor+serial" for method in listen):
             raise Fail("Unsupported PACTOR listen transport in Pat config.json. Serial PACTOR is outbound only.")
