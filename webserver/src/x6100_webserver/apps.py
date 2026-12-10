@@ -1050,7 +1050,7 @@ WINLINK_MERCURY_VERSIONS = {"legacy": "1.9.25", "current": "1.9.27"}
 WINLINK_MERCURY_WAIT = 200
 WINLINK_PORT = 8080                                   # Pat's mailbox
 WINLINK_CALL_RE = re.compile(r"[A-Z0-9]{3,12}(-[0-9]{1,2})?")   # as x6100-winlink checks them
-WINLINK_LOCATOR_RE = re.compile(r"[A-R]{2}[0-9]{2}([A-X]{2})?", re.I)
+WINLINK_LOCATOR_RE = re.compile(r"[A-Ra-r]{2}[0-9]{2}[A-Xa-x]{2}")
 WINLINK_BANDWIDTHS = (200, 500, 1000, 2000)           # ARDOP's, the widest Pat may use (as x6100-winlink's)
 WINLINK_MODEMS = ("ardop", "mercury", "xara")         # the modem= choice (as x6100-winlink's), ardop the default
 WINLINK_VARA_MODEMS = ("mercury", "xara")             # the ones Pat reaches as VARA HF (varahf_modem=, the last)
@@ -1219,11 +1219,15 @@ def set_winlink():
                 return api_error(400, "Callsign: your Winlink account, letters and digits (an SSID like -5 may follow); "
                                       "empty for the radio's")
             new["mycall"] = call
+        locator_error = None
         if "locator" in data:
             loc = data["locator"].strip() if isinstance(data["locator"], str) else None
-            if loc is None or loc and not WINLINK_LOCATOR_RE.fullmatch(loc):
-                return api_error(400, "Locator: 4 or 6 characters (JO20 or JO20ab); empty for the radio's QTH")
-            new["locator"] = loc[:4].upper() + loc[4:].lower()
+            # The page submits the whole form. An unchanged legacy value must not prevent
+            # the operator from changing the modem or password while finding their subsquare.
+            if loc is None or (loc and loc != conf["locator"] and not WINLINK_LOCATOR_RE.fullmatch(loc)):
+                locator_error = "Enter a six-character locator (for example JO20ab), or leave it empty for the radio's QTH"
+            elif loc != conf["locator"]:
+                new["locator"] = loc[:4].upper() + loc[4:].lower()
         if "bandwidth" in data:
             if data["bandwidth"] not in WINLINK_BANDWIDTHS or isinstance(data["bandwidth"], bool):
                 return api_error(400, "Bandwidth: 200, 500, 1000 or 2000")
@@ -1272,7 +1276,7 @@ def set_winlink():
             # for a connection begun meanwhile, and would be saved or fail apart from the version. Refused whole,
             # nothing saved (varahf_modem follows the modem; after_call without its line is back)
             same = {**conf, "after_call": conf.get("after_call", "back")}
-            if password or clear or any(v != same.get(k) for k, v in new.items()
+            if password or clear or locator_error or any(v != same.get(k) for k, v in new.items()
                                         if k not in ("mercury_version", "varahf_modem")):
                 return api_error(409, "The Mercury version is saved on its own: put it back and Save the other "
                                       "changes first, then choose the version and Save again. Nothing was saved")
@@ -1281,6 +1285,8 @@ def set_winlink():
                 return api_error(500, "Winlink: " + err)
             conf = winlink_conf()                 # as the helper left it: nothing more to write here
             new = dict(conf)
+        if locator_error:
+            return api_error(400, locator_error)
         if password:
             err = winlink_run(["set-password"], password)
             if err:
