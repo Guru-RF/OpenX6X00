@@ -67,10 +67,9 @@
   <div class="chips" id="fbands"></div>
   <label>Activity <small>(none ticked = all spots)</small></label>
   <div class="chips" id="activity">
-    <label><input type="checkbox" value="POTA"> POTA</label>
-    <label><input type="checkbox" value="SOTA"> SOTA</label>
-    <label><input type="checkbox" value="WWBOTA"> WWBOTA</label>
-    <label><input type="checkbox" value="HOTA"> HOTA</label>
+    % for activity in activities:
+    <label><input type="checkbox" value="{{activity}}"> {{activity}}</label>
+    % end
   </div>
   <div class="grid" style="grid-template-columns:1fr 2fr">
     <div><label for="max_age">Max age</label>

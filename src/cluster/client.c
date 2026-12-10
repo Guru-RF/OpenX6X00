@@ -354,7 +354,8 @@ static uint16_t parse_bands(char *list) {
     return bits;
 }
 
-const char *const cluster_act_names[CLUSTER_ACT_COUNT] = {"POTA", "SOTA", "WWBOTA", "HOTA"};
+_Static_assert(CLUSTER_ACT_COUNT <= 8, "more activities than bits in the cluster filter");
+const char *const cluster_act_names[CLUSTER_ACT_COUNT] = {"POTA", "SOTA", "WWBOTA", "HOTA", "WWFF"};
 
 /* "POTA,SOTA" -> CLUSTER_ACT_* bits; unknown words are ignored */
 static uint8_t parse_activity(char *list) {
@@ -457,6 +458,47 @@ bool cluster_spot_ref(const cluster_spot_t *s, char *ref, size_t size) {
     return false;
 }
 
+/* A short list of designators we recognise in free text. REF= gives an unfamiliar
+ * designator context. Neither form checks an individual reference against a directory. */
+static bool wwff_activity_ref(const char *w, bool labelled) {
+    static const char *const designators[] = {"IFF", "KFF", "DLFF", "ONFF", "SPFF", "VKFF", "3D2FF"};
+    size_t n = strcspn(w, "-");
+    if (w[n] != '-' || n < 3 || n > 6 || strncmp(w + n - 2, "FF", 2)) return false;
+    size_t digits = strlen(w + n + 1);
+    if ((digits != 4 && digits != 5) || !all_digits(w + n + 1, digits)) return false;
+    for (size_t i = 0; i < sizeof(designators) / sizeof(designators[0]); ++i)
+        if (strlen(designators[i]) == n && !strncmp(w, designators[i], n)) return true;
+    /* Longer all-letter strings include equipment descriptions such as CUTOFF-2400. */
+    size_t prefix = n - 2;
+    return labelled && prefix_ok(w, prefix) && (prefix <= 2 || strcspn(w, "0123456789") < prefix);
+}
+
+/* Check the entire whitespace-delimited group before accepting any part. A slash in
+ * POTA/WWFF joins two tags, but the rest of a URL or portable callsign is not a tag. */
+static bool wwff_activity_group(char *word) {
+    word += strspn(word, "([\"'");
+    size_t n = strlen(word);
+    while (n && strchr(".,;:!?)]\"'", word[n - 1])) word[--n] = '\0';
+
+    bool found = false;
+    for (char *part; (part = strsep(&word, "/+,;&")) != NULL;) {
+        if (!strcmp(part, "WWFF") || !strcmp(part, "#WWFF")) {
+            found = true;
+            continue;
+        }
+        const char *ref = part;
+        if (!strncmp(part, "REF=", 4) || !strncmp(part, "REF:", 4)) ref += 4;
+        if (!strncmp(part, "WWFF=", 5) || !strncmp(part, "WWFF:", 5)) ref += 5;
+        if (wwff_activity_ref(ref, ref != part)) {
+            found = true;
+            continue;
+        }
+        if (strcmp(part, "POTA") && strcmp(part, "SOTA") && strcmp(part, "WWBOTA") && strcmp(part, "BOTA") &&
+            strcmp(part, "HOTA") && strcmp(part, "CW") && strcmp(part, "SSB")) return false;
+    }
+    return found;
+}
+
 uint8_t cluster_spot_activity(const cluster_spot_t *s) {
     char    text[sizeof(s->comment)];
     uint8_t bits = 0;
@@ -470,6 +512,20 @@ uint8_t cluster_spot_activity(const cluster_spot_t *s) {
     if (strstr(text, "SOTA")) bits |= CLUSTER_ACT_SOTA;
     if (strstr(text, "BOTA")) bits |= CLUSTER_ACT_WWBOTA;
     if (strstr(text, "HOTA")) bits |= CLUSTER_ACT_HOTA;
+    char wwff[sizeof(text)];
+    size_t end = strlen(text);
+    memcpy(wwff, text, end + 1);
+    /* At capacity the last word might be a clipped URL, callsign or reference. */
+    if (end == sizeof(wwff) - 1) {
+        while (end && !isspace((unsigned char)wwff[end - 1])) --end;
+        wwff[end] = '\0';
+    }
+    for (char *save, *w = strtok_r(wwff, " \t\r\n", &save); w; w = strtok_r(NULL, " \t\r\n", &save)) {
+        if (wwff_activity_group(w)) {
+            bits |= CLUSTER_ACT_WWFF;
+            break;
+        }
+    }
     for (char *save, *w = strtok_r(text, " ,;:()[]!?\t", &save); w; w = strtok_r(NULL, " ,;:()[]!?\t", &save)) {
         if (park_ref(w)) bits |= CLUSTER_ACT_POTA;
         if (summit_ref(w)) bits |= CLUSTER_ACT_SOTA;

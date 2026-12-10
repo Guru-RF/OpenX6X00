@@ -2512,7 +2512,7 @@ by itself. The 20 MHz and channel 12 and 13 settings in `x6100-wifi.conf` are
 
 | Card | Options |
 |---|---|
-| CLUSTER FILTERS | Modes (CW, SSB, DIG, AM/FM), Bands (160 m to 6 m, 4 m, 2 m, 70 cm), Activity (POTA, SOTA, WWBOTA, HOTA; none lit = all spots) |
+| CLUSTER FILTERS | Modes (CW, SSB, DIG, AM/FM), Bands (160 m to 6 m, 4 m, 2 m, 70 cm), Activity (POTA, SOTA, WWBOTA, HOTA, WWFF; none lit = all spots) |
 | CLUSTER VIEW | Newest first, All bands, Spot snap hold, Spot snap speed |
 | PSK REPORTER | Report decodes (on by default) |
 
@@ -5815,7 +5815,7 @@ waterfall.
 
 - On the radio: modes (CW, SSB, DIG, AM/FM), bands (160 m to 6 m, then
   4 m, 2 m and 70 cm; all on = no filter) and activity (POTA, SOTA, WWBOTA,
-  HOTA, any mix; none lit = all spots). One mode and one band always stay
+  HOTA, WWFF, any mix; none lit = all spots). One mode and one band always stay
   on. A change applies at once. Where: Settings > Cluster > CLUSTER FILTERS.
 - A band filter set up to v0.3.7 keeps its bands: 4 m, 2 m and 70 cm stay
   off in it (their spots were hidden by it before too) until you turn them
@@ -5829,6 +5829,23 @@ waterfall.
   (`LLPL-0001`) are not taken as POTA.
   WWBOTA: the word WWBOTA (or BOTA) or a bunker (`B/G-0070`); HOTA: the word
   HOTA or a HOTA reference (`RO-H0390`).
+- Select WWFF to filter incoming spots by their comment. `WWFF` and `#WWFF`
+  match in either case. A reference alone can match with the designator
+  `IFF`, `KFF`, `DLFF`, `ONFF`, `SPFF`, `VKFF` or `3D2FF`, a dash and
+  four or five digits, as in `ONFF-0123`. For another designator use a
+  separate `WWFF` tag or a label such as `ref=EA8FF-0001`. The labels
+  `REF=`, `REF:`, `WWFF=` and `WWFF:` take the reference directly.
+  Its prefix before `FF` can have one to four letters or digits, including
+  a letter. A three- or four-character prefix must also include a digit.
+- Spaces separate comment words. Tags and references can also be joined
+  with `/`, `+`, comma, semicolon or `&`, as in `POTA/WWFF` or
+  `ONFF-0123/ONFF-0456`. Each part must be a recognized WWFF tag or
+  reference, another Activity name (including `BOTA`), `CW` or `SSB`.
+  Surrounding quotes or brackets and sentence-ending punctuation are
+  accepted. The filter uses the stored comment (up to 47 bytes) and skips
+  the final word when it reaches that limit. It needs no WWFF account and
+  does not verify references against a directory. Configure a callsign
+  alert on the web Cluster page for an optional popup.
 - Besides the cluster, the radio reads the activator spots of pota.app,
   wwbota.org, cqhota.app and llota.app once a minute (WiFi needed) and puts
   them in the same list. A llota.app spot reads `LLOTA LLPL-0123 SSB`, as the
