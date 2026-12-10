@@ -91,10 +91,14 @@ def write_channels(path, channels):
                                               for c in channels]}, f)
 
 
-def get(path, headers=None):
-    """GET through bottle's WSGI app: (status, body, headers)"""
-    env = {"REQUEST_METHOD": "GET", "PATH_INFO": path, "HTTP_HOST": "192.168.1.10"}
+def wsgi_request(path, headers=None, data=None):
+    """GET or JSON POST through Bottle's WSGI app: (status, body, headers)."""
+    env = {"REQUEST_METHOD": "GET", "PATH_INFO": path, "HTTP_HOST": "127.0.0.1"}
     env.update(headers or {})
+    if data is not None:
+        payload = json.dumps(data).encode()
+        env.update(REQUEST_METHOD="POST", CONTENT_TYPE="application/json", CONTENT_LENGTH=str(len(payload)))
+        env["wsgi.input"] = io.BytesIO(payload)
     setup_testing_defaults(env)
     got = {}
 
@@ -141,6 +145,47 @@ class WefaxStations(unittest.TestCase):
 
 
 @unittest.skipIf(apps is None, "no bottle: give BOTTLE=<a folder with bottle.py>")
+class ClusterActivity(unittest.TestCase):
+    def setUp(self):
+        directory = fresh_dir()
+        self.addCleanup(setattr, settings, "CLUSTER_CONF", settings.CLUSTER_CONF)
+        self.addCleanup(setattr, apps, "CLUSTER_ALERTS_SEEN", apps.CLUSTER_ALERTS_SEEN)
+        settings.CLUSTER_CONF = os.path.join(directory, "cluster.conf")
+        apps.CLUSTER_ALERTS_SEEN = os.path.join(directory, "seen")
+        with open(settings.CLUSTER_CONF, "w") as f:
+            f.write("host=127.0.0.1\nserver=Local|127.0.0.1|8000\nfilter_activity=POTA,SOTA,WWBOTA,HOTA\n"
+                    "alert=TEST1||\nalert_beep=1\n")
+
+    def test_controls(self):
+        code, page, _ = wsgi_request("/cluster")
+        self.assertEqual(code, 200)
+        chips = re.search(rb'<div class="chips" id="activity">(.*?)</div>', page, re.S).group(1)
+        names = ["POTA", "SOTA", "WWBOTA", "HOTA", "WWFF"]
+        self.assertEqual(re.findall(r'type="checkbox" value="([A-Z]+)"', chips.decode()), names)
+        code, body, _ = wsgi_request("/api/cluster")
+        self.assertEqual(code, 200)
+        state = json.loads(body)
+        self.assertEqual(state["options"]["activity"], names)
+        self.assertEqual(state["filters"]["activity"], names[:-1])
+
+    def test_save_reload(self):
+        for selected in (["SOTA", "WWFF"], ["WWFF"], []):
+            filters = {"modes": ["CW"], "bands": [20], "activity": selected}
+            code, _, _ = wsgi_request("/api/cluster/filters", data=filters)
+            self.assertEqual(code, 200)
+            code, body, _ = wsgi_request("/api/cluster")
+            state = json.loads(body)
+            self.assertEqual(code, 200)
+            self.assertEqual(state["filters"]["activity"], selected)
+            self.assertEqual(state["filters"]["bands"], [20])
+            self.assertEqual(state["alerts"][0]["pattern"], "TEST1")
+            self.assertTrue(state["beep"])
+            with open(settings.CLUSTER_CONF) as f:
+                saved = [line.strip() for line in f if line.startswith("filter_activity=")]
+            self.assertEqual(saved, ["filter_activity=" + ",".join(selected)] if selected else [])
+
+
+@unittest.skipIf(apps is None, "no bottle: give BOTTLE=<a folder with bottle.py>")
 class Pages(unittest.TestCase):
     def setUp(self):
         d = fresh_dir()
@@ -150,7 +195,7 @@ class Pages(unittest.TestCase):
         settings.DB_PATH = os.path.join(d, "params.db")
 
     def req(self, path, headers=None):
-        return get(path, headers)
+        return wsgi_request(path, headers)
 
     def test_wefax_page(self):
         write_channels(settings.CHANNELS_FILE, [{"name": "WEFAX </script><b>x", "frequency": 9000000}])
@@ -279,15 +324,15 @@ class Countries(unittest.TestCase):
         apps.CTY_PATHS = ("/nonexistent/cty.dat", CTY)
         with open(CTY, encoding="latin-1") as f:
             table = apps.cty_table(f.read())
-        code, body, hdrs = get("/api/dxcc")
+        code, body, hdrs = wsgi_request("/api/dxcc")
         self.assertEqual((code, hdrs.get("Content-Encoding"), json.loads(body)), (200, None, table))
-        code, body, hdrs = get("/api/dxcc", {"HTTP_ACCEPT_ENCODING": "gzip, deflate"})
+        code, body, hdrs = wsgi_request("/api/dxcc", {"HTTP_ACCEPT_ENCODING": "gzip, deflate"})
         if apps.gzip:
             self.assertEqual(hdrs.get("Content-Encoding"), "gzip")
             body = gzip.decompress(body)
         self.assertEqual(json.loads(body), table)
         apps.CTY_PATHS = ("/nonexistent/cty.dat",)
-        self.assertEqual(get("/api/dxcc")[0], 404)
+        self.assertEqual(wsgi_request("/api/dxcc")[0], 404)
 
     @unittest.skipUnless(shutil.which("node") and os.path.exists(os.path.join(BUILD, "dxcc_calls")),
                          "no node, or no build/dxcc_calls (make builds it)")

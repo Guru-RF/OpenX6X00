@@ -4210,7 +4210,7 @@ static void make_cluster_page() {
         lv_obj_set_width(cf.act[i], SMALL_1 * 2 + SMALL_PAD);
         lv_obj_set_grid_cell(cf.act[i], LV_GRID_ALIGN_START, 3 + i % 2 * 2, 2, LV_GRID_ALIGN_CENTER, row + i / 2, 1);
     }
-    row += 2;
+    row += (CLUSTER_ACT_COUNT + 1) / 2;
 
     obj = wl_label(grid, SF(18), theme_hex(TC_text_dim), 0);
     lv_label_set_text(obj, "For the app, the column and the waterfall. Alerts always show.\n"
