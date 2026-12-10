@@ -32,6 +32,10 @@ void dialog_field_day_log(const qso_log_record_t *r);
 /* Wavelog live upload (x6100-wavelog): a first try a minute after the start, then after each QSO */
 void dialog_field_wavelog_start(void);
 
+/* The QRZ Logbook automatic upload (#64): a run a little after the start, for the QSOs that waited at the last
+ * switch off. Nothing when the web page has not switched it on */
+void dialog_field_qrz_start(void);
+
 /* Shared with the Bands app, band a field_band_of() index. Test beacon: TEST DE <call> in CW on band, the one chosen on
  * the screen, in two presses. The first only listens there: on the radio's own band where it is, on another at the
  * band's CW frequency (dialog_field_tune_band's); the second within 10 s sends, and back where the radio was before the

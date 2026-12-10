@@ -22,6 +22,14 @@
       <span class="status" id="status"></span>
     </div>
   </div>
+  <div class="dp-row">
+    <div class="dp-lbl"><label for="qauto"><b>Upload every QSO</b></label><span>Each QSO logged on the radio (FT8, FT4, JS8, the quick log, the phone's logger, Field Ops) goes to QRZ Logbook a few seconds later, or when the network is back. It goes to the profile whose callsign is exactly the QSO's station callsign: at QRZ.com, ON6URE and ON6URE/P are two logbooks, each with its own key. Only QSOs logged while this is on are sent: never the log from before, never an imported log. Each QSO is sent once at most: when QRZ.com's answer does not come back, the QSO is listed here for you to check and is not sent again. Switching it off drops the QSOs that still wait.</span></div>
+    <div class="dp-ctl"><label><input type="checkbox" id="qauto"> On</label> <span class="status" id="qauto-status"></span><div id="qauto-last" style="margin-top:.4em"></div></div>
+  </div>
+  <div class="dp-row" id="qunc" style="display:none">
+    <div class="dp-lbl"><b>Sent, not confirmed</b><span>These QSOs were sent to QRZ.com once and no answer came back, so the radio does not know whether your logbook has them, and it will not send them again. For each one: look it up in your logbook at QRZ.com. If it is missing, download the file and import it into your logbook there, or enter the QSO by hand. Then clear the list. The QSOs stay in the radio's logs.</span></div>
+    <div class="dp-ctl"><div id="qunc-list"></div><div style="margin-top:.4em"><a href="/files/field/qrz.unconfirmed.adi" download>Download qrz.unconfirmed.adi</a> <button type="button" id="qunc-clear">Clear the list</button> <span class="status" id="qunc-status"></span></div></div>
+  </div>
 </form>
 
 <form class="dp-card" id="hota">
@@ -94,6 +102,20 @@ var render = function(data) {
     $("#qact" + n).prop("checked", data.qrz.active === n).prop("disabled", !p.key);
     $(".qclear[data-n=" + n + "]").prop("disabled", !p.key);
   });
+  var auto = data.qrz.auto;
+  $("#qauto").prop("checked", auto.enabled).prop("disabled", !auto.enabled && !auto.ready);
+  var said = [];
+  if (!auto.ready) said.push("Needs a profile with its callsign and key.");
+  if (auto.enabled && auto.queue) said.push(auto.queue + (auto.queue === 1 ? " QSO waits." : " QSOs wait."));
+  if (auto.last.result) said.push("Last run (" + auto.last.time + "): " + auto.last.result);
+  if (auto.failed) said.push("QSOs QRZ.com refused are in field/qrz.failed.adi (Files).");
+  $("#qauto-last").text(said.join(" "));
+  $("#qunc").toggle(auto.unconfirmed.length > 0);
+  var list = $("#qunc-list").empty();
+  auto.unconfirmed.forEach(function(q) {
+    var when = q.date.replace(/^(\d{4})(\d\d)(\d\d)$/, "$1-$2-$3") + " " + q.time.replace(/^(\d\d)(\d\d).*$/, "$1:$2") + " UTC";
+    list.append($("<div>").text([q.call, when, q.band, q.mode, q.station ? "as " + q.station : ""].join(" ")));
+  });
   $("#hkey-state").text(data.hota_key ? "Set" : "Not set");
   $("#wkey-state").text(data.wwff_key ? "Set" : "Not set");
   $(".kclear[data-name=hota]").prop("disabled", !data.hota_key);
@@ -136,6 +158,16 @@ $("#qrz").on("submit", function(e) {
   var profiles = [1, 2, 3].map(function(n) { return {call: $("#qcall" + n).val().trim(), key: $("#qkey" + n).val().trim()}; });
   post("/api/field/qrz", {active: parseInt($("input[name=qactive]:checked").val() || "0"), profiles: profiles}, "Saved: used at the next upload", "#status");
   [1, 2, 3].forEach(function(n) { $("#qkey" + n).val(""); });
+});
+
+$("#qauto").on("change", function() {
+  var on = $(this).prop("checked");
+  post("/api/field/qrz-auto", {enabled: on}, on ? "On: QSOs logged from now on are uploaded" : "Off", "#qauto-status");
+});
+
+$("#qunc-clear").on("click", function() {
+  if (!confirm("Clear the list of QSOs sent but not confirmed? Do this once you have looked them up at QRZ.com. Nothing is sent, and the QSOs stay in the radio's logs.")) return;
+  post("/api/field/qrz-unconfirmed", {clear: true}, "Cleared", "#qunc-status");
 });
 
 $(".qclear").on("click", function() {

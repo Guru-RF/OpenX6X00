@@ -22,6 +22,34 @@ X6100 have not been tested.
   connection, which it ends. Next: the page's settings written by the supervisor under the same lock, refused while a
   connection is under way, and the page showing that.
 
+## QRZ Logbook: Upload every QSO, on a radio and against QRZ.com (#64)
+
+Web configurator, Field Ops, QRZ Logbook, Upload every QSO: each QSO logged on the radio goes to the QRZ.com logbook
+of its station callsign (rootfs/usr/sbin/x6100-qrz; the upload note of each QSO in src/field/flog.c), once at most.
+Checked with tools/qrz_auto only: the GUI's writer and the helper against a stand-in for QRZ's API on 127.0.0.1 with
+made-up keys, and the PC build's GUI logging QSOs through its own save path (qrz_gui_probe.py). **Not on a radio,
+and no request has gone to QRZ.com.** Open:
+
+- With a real Logbook API key (the reporter of #64 offered to test): what QRZ.com really answers. The helper takes
+  as final only what QRZ's Developer Guide has, with HTTP 200: `RESULT=OK` with one record id as `LOGID`
+  or `LOGIDS` (the guide's table has the first name, its example the second; inserted), `RESULT=FAIL`
+  (not inserted: "already there" when its REASON says duplicate, "key refused" when it names the key, access or
+  subscription, a refused QSO otherwise) and `RESULT=AUTH`. The REASON texts are not in the guide: a wrong key's
+  real answer and a duplicate's real REASON have to be seen once. A wording we do not expect costs a QSO kept in
+  `qrz.failed.adi`, never a second upload. QRZ's REASON is only read for what it means: it is not shown, stored
+  or written anywhere. Whether QRZ.com refuses a QSO it already has (sent by Upload QRZ too) is not in the guide
+  either.
+- How often an answer is really lost on the radio's WiFi: each one is a QSO the operator has to look up (Field
+  Ops page, Sent, not confirmed). If that is too often, the next step is a check with QRZ's FETCH (by call, band,
+  mode and date) before a QSO is listed, once FETCH's answers have been seen with a real key.
+- On both radios: a QSO in FT8, one from the quick log and one in an activation, each on the display as "QRZ: <call>
+  uploaded"; WiFi off for a few QSOs, then on; the radio switched off with QSOs waiting, and during an upload; the
+  helper's time and memory on the radio; the TLS connection (the radio's CA bundle, its clock before NTP); the
+  directory fsync of qrz.queue on the card's FAT.
+- Not done: an FT8 QSO that reached `ft_log.adi` and not the day's log (power lost in between) is not uploaded; a
+  QSO whose call, time or band is corrected while it waits is not sent; one edited after its upload is not sent
+  again.
+
 ## Winlink: confirm gateway cache recovery with the reporter (#439)
 
 Pat patch 0012 passed the host tests, an isolated ARM comparison on the X6200, and a live X6200 test:
