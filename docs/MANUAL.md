@@ -7901,7 +7901,7 @@ The menu has General and six groups:
 | Operating | Cluster | DX cluster servers, filters and alerts (writes `/mnt/cluster.conf`) |
 | | Field Ops | QRZ Logbook profiles (three callsigns with their API keys, the active one), Upload every QSO ([QRZ Logbook](#qrz-logbook)), [World Radio League](#world-radio-league) automatic upload and history, HOTA key, WWFF key, update the reference lists, download the activation logs |
 | | Wavelog | every logged QSO to your Wavelog: URL, API key, station profile (one, or Automatic by the radio's callsign), connection test, Send now; the live link: Show the radio in Wavelog, Radio name, Tune from Wavelog, the radio's address for Wavelog, Wavelog in the browser (writes `/mnt/field/wavelog.conf`, see [Wavelog](#wavelog) and [live link](#live-link)) |
-| | Winlink | Winlink email over HF with Pat and ARDOP, or Mercury or XARA (both experimental): Enabled, callsign, locator, the Winlink password (write only, and where Pat's is set), the modem, ARDOP's, Mercury's or XARA's bandwidth, the VARA HF licence tick box (XARA's full speed; the radio does not check it), the status and Open the mailbox (Pat's page on port 8080), the radio before a connection, the last connection with what to do next, and the logs as a download (writes `/mnt/winlink.conf`, see [Winlink](#winlink)) |
+| | Winlink | Winlink email over HF with Pat and ARDOP, or Mercury or XARA (both experimental): Enabled, callsign, locator, the Winlink password (write only, and where Pat's is set), the modem, ARDOP's, Mercury's or XARA's bandwidth, Mercury's version (Legacy 1.9.25 or Current 1.9.27), the VARA HF licence tick box (XARA's full speed; the radio does not check it), the status and Open the mailbox (Pat's page on port 8080), the radio before a connection, the last connection with what to do next, and the logs as a download (writes `/mnt/winlink.conf`, see [Winlink](#winlink)) |
 | | GhostNet | GhostNet's nets of the next 7 days in UTC and the radio's own time, the reminder and the nets it is for, the own net, the regional group, the two translation switches, the messages JS8 heard and sent there with their translations, the stations heard, a short guide (writes `/mnt/ghostnet.conf`, see [GhostNet](#ghostnet)) |
 | | CW messages | the MSG > CW messages: add, edit, delete (1-64 characters) |
 | | Macros | the PSK31, Olivia and JTTY macros (add, edit, move up, delete) and the JS8 INFO and STATUS answers (see below) |
@@ -8301,7 +8301,8 @@ Setting it up:
      or 2000 Hz. It counts for every connection, also with a gateway that
      Pat's gateway list shows wider: see "The ARDOP bandwidth" below. With
      Mercury chosen, Mercury bandwidth in its place: 500, 2300 (the default)
-     or 2750 Hz. With XARA, XARA bandwidth (500, 2300, the default, or 2750
+     or 2750 Hz, and Mercury version: Legacy, Mercury 1.9.25 (the default),
+     or Current, Mercury 1.9.27 (see [Mercury](#mercury-experimental)). With XARA, XARA bandwidth (500, 2300, the default, or 2750
      Hz) and VARA HF licence, off by default: tick it only if you hold a
      VARA HF licence of your own. The radio does not check it; off, XARA runs
      VARA's free speed levels.
@@ -8856,7 +8857,8 @@ on**, as you would during a connection you made.
   belongs to no connection, so a call that came in just then is not
   answered.
 - Each modem answers its own kind of call only: ARDOP an ARDOP call, Mercury
-  a Mercury 1.9.25 call (VARA HF stations get no answer from it), XARA a VARA
+  a call of the Mercury version chosen, 1.9.25 or 1.9.27 (VARA HF stations get
+  no answer from it), XARA a VARA
   HF call. The other station calls with the modem chosen here.
 - The GUI writes `/run/winlink/listen` each second while it listens, and the
   radio's Pat listens only while that file is fresh (3 s): a GUI that hangs
@@ -8868,9 +8870,12 @@ on**, as you would during a connection you made.
 Winlink, from Rhizomatica's HERMES project: OFDM modes up to 2.25 kHz wide
 (2.75 kHz at its widest bandwidth), faster than ARDOP on a good path, down to
 an MFSK mode for the weakest signals, and a VARA-style connection that Pat
-drives as its VARA HF transport. It comes with the firmware, pinned at version
-1.9.25: `x6x00-mercury` is Mercury with the radio's GUI as its sound card and
-PTT, as ardopcf has.
+drives as its VARA HF transport. It comes with the firmware in two versions,
+one running at a time: Legacy, Mercury 1.9.25 (`x6x00-mercury`, the default,
+the one firmware up to v0.3.14 has), and Current, Mercury 1.9.27
+(`x6x00-mercury-current`, upstream's release, #432). Each is Mercury with the
+radio's GUI as its sound card and PTT, as ardopcf has, with the same settings:
+the same bandwidths, TX level and ports, and none of 1.9.27's encryption.
 
 It is experimental. Two stations connected and exchanged mail through it on a
 PC, each with the radio's own Winlink code and Pat, but it has not been on the
@@ -8880,7 +8885,7 @@ on an X6100, into a dummy load, about one of its four cores, the radio at
 51 % during calls, its receiver never falling behind. The X6100 has no
 temperature sensor to read. Not measured on an X6200 yet. Those figures are
 Mercury 1.9.21's; 1.9.25, which has more modes and listens for calls on two
-MFSK widths, has run on a PC only, not on a radio yet.
+MFSK widths, has run on a PC only, not on a radio yet, and so has 1.9.27.
 
 Choosing it: on Operating > Winlink, the Station card's Modem, Mercury
 (experimental), and its bandwidth, then Save. One modem runs at a time, since
@@ -8889,10 +8894,30 @@ starts and Pat starts again; the same way back to ARDOP. Status says "Running
 as ON6URE" once Pat and Mercury run, and the Connections card's Modem row
 "Mercury on the radio's audio".
 
+Mercury version, on the same card: Legacy, Mercury 1.9.25 (the default), or
+Current, Mercury 1.9.27, then Save. The two do not connect to each other, in
+either direction: choose the one the other station runs. The version is saved on
+its own: a Save that changes it and another setting is refused, nothing saved,
+and says so; put the version back, Save the other changes, then choose the
+version and Save again. With Mercury running, the change restarts Pat and
+Mercury once, and only while no connection is under way: during one, Save says
+"a connection is under way: after it" and nothing changes. When the new version
+does not start, Save says why, and the one before runs again, chosen again. With
+Winlink off or another modem chosen, the choice is kept until Mercury runs.
+Running, in the row, is the version that runs as Mercury itself said when it
+started; when Current is chosen on a radio without it, Legacy runs and Status
+says so. Pat's mailbox, its messages and its settings stay as they are. Nothing
+changes the version by itself, also not for a call. From a shell,
+`x6100-winlink mercury` says the choice and `x6100-winlink mercury legacy` or
+`current` makes it, the same way.
+
 Who answers:
 
-- Only Mercury 1.9.25, the radio's own version. Mercury's versions connect in
-  groups, as its release notes of 1.9.25 give them: 1.9.25 to 1.9.25 only;
+- Only a station of the Mercury version chosen. Mercury 1.9.27 connects to
+  1.9.27 only: it and 1.9.26 or older refuse each other's calls (its release
+  notes; on a PC here, #432). Before it, the versions connect in groups, as
+  the release notes of 1.9.25 give them: 1.9.25 to 1.9.25 (and, by upstream's
+  word, 1.9.26, not tried here);
   1.9.20 to 1.9.24 to one another; 1.9.19 and 1.9.18 each to itself; 1.9.17
   and older to one another. 1.9.25 does not connect to 1.9.24 or older in
   either direction (the notes say nothing yet of versions after 1.9.25), and

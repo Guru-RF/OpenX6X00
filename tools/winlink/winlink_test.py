@@ -2449,11 +2449,9 @@ def gone(pid):
         return True
 
 
-class ModemChoiceWithTheSupervisor(SupervisorRuns):
-    """APP > Mail's Modem as the GUI runs it (x6100-winlink modem), with the supervisor itself and a stand-in for our
-    Pat that holds the session lock as tools/pat 0013 does: no Pat restarted under a connection, whenever it began;
-    one restart when there is none, with none begun in between; nothing held after, also when the command is stopped
-    or Winlink turned off meanwhile; a stop of the supervisor not held up by a connection"""
+class SessionPatRuns(SupervisorRuns):
+    """The supervisor itself with ARDOP and a stand-in for our Pat that holds the session lock as tools/pat 0013 does:
+    the helpers of the classes below"""
 
     PAT_SCRIPT = FAKE_SESSION_PAT
 
@@ -2509,6 +2507,13 @@ class ModemChoiceWithTheSupervisor(SupervisorRuns):
         time.sleep(self.wl.POLL + 0.5)
         self.assertEqual((len(self.pats()), self.events("sigint")), (1, []))
         self.assertEqual(self.events("session")[-1][2], "began")     # going on
+
+
+class ModemChoiceWithTheSupervisor(SessionPatRuns):
+    """APP > Mail's Modem as the GUI runs it (x6100-winlink modem), with the supervisor itself and a stand-in for our
+    Pat that holds the session lock as tools/pat 0013 does: no Pat restarted under a connection, whenever it began;
+    one restart when there is none, with none begun in between; nothing held after, also when the command is stopped
+    or Winlink turned off meanwhile; a stop of the supervisor not held up by a connection"""
 
     def test_not_while_pat_dials(self):
         self.assertEqual(self.begin("dialing"), "began")
@@ -2601,6 +2606,264 @@ class ModemChoiceWithTheSupervisor(SupervisorRuns):
         old = self.pats()[0]
         self.assertEqual(self.events("sigint"), [[old, "sigint", "abort", "connected"],
                                                  [old, "sigint", "stop", "took"]])
+
+
+CURRENT = ("usr", "bin", "x6x00-mercury-current")   # Mercury Current's fixed path (#432), under the test's root
+WRITTEN = {"enabled": "0", "mycall": "", "locator": "", "bandwidth": "500", "modem": "ardop",
+           "mercury_bandwidth": "2300", "xara_bandwidth": "2300", "vara_licence": "0"}   # write_conf's, when not there
+
+
+def kv(text):
+    return dict(ln.split("=", 1) for ln in text.splitlines() if "=" in ln)
+
+
+class MercuryVersion(Root):
+    """mercury_version= (#432): Legacy, Mercury 1.9.25 (x6x00-mercury), unless Current, Mercury 1.9.27
+    (x6x00-mercury-current), was chosen and is on this radio. Named modes only: the programs' paths are fixed.
+    `x6100-winlink mercury [legacy|current]` chooses it, the other settings kept; with Winlink off nothing starts"""
+
+    def setUp(self):
+        super().setUp()
+        self.env = dict(os.environ, X6100_WINLINK_ROOT=self.root)
+        self.current = os.path.join(self.root, *CURRENT)
+        for p in (self.wl.MERCURY, self.current):
+            os.makedirs(os.path.dirname(p), exist_ok=True)
+            with open(p, "w") as f:
+                f.write("#!/bin/sh\nexit 0\n")
+            os.chmod(p, 0o755)
+
+    def cli(self, *args):
+        r = subprocess.run([sys.executable, "-I", SUPERVISOR, "mercury", *args], env=self.env, capture_output=True,
+                           text=True, timeout=60)
+        return r.returncode, (json.loads(r.stdout) if r.stdout.strip() else None), r.stderr
+
+    def test_legacy_unless_current_chosen(self):
+        for given, want in ((None, "legacy"), ("legacy", "legacy"), ("current", "current"), ("CURRENT", "legacy"),
+                            ("1.9.27", "legacy"), ("/tmp/x", "legacy"), ("", "legacy")):
+            self.conf(enabled=0, modem="mercury", **({} if given is None else {"mercury_version": given}))
+            self.assertEqual(self.wl.wanted()["mercury_version"], want, given)
+
+    def test_current_not_on_this_radio(self):
+        os.remove(self.current)
+        self.conf(enabled=0, modem="mercury", mercury_version="current")
+        self.assertEqual(self.wl.wanted()["mercury_version"], "legacy")     # what runs: the one that is here
+        rc, out, err = self.cli()
+        self.assertEqual((rc, out["mercury_version"], out["available"]), (0, "current", ["legacy"]), err)
+        self.conf(enabled=0, modem="mercury")
+        before = read(self.wl.CONF)
+        rc, out, err = self.cli("current")
+        self.assertEqual(rc, 1)
+        self.assertIn("Mercury 1.9.27 is not on this radio", out["error"])
+        self.assertEqual(read(self.wl.CONF), before)
+
+    def test_only_named_modes(self):
+        self.conf(enabled=0, modem="ardop", mercury_bandwidth=500)
+        before = read(self.wl.CONF)
+        for args in (("1.9.27",), ("/usr/bin/x6x00-mercury-current",), ("current", "now"), ("Current",), ("",),
+                     ("../current",)):
+            rc, out, err = self.cli(*args)
+            self.assertEqual(rc, 1, args)
+            self.assertIn("error", out, args)
+            self.assertEqual(read(self.wl.CONF), before, args)
+
+    def test_remembered_while_off_nothing_started(self):
+        self.conf(enabled=0, mycall="N0AAA", locator="JO20", bandwidth=2000, modem="xara", mercury_bandwidth=2750,
+                  xara_bandwidth=500, vara_licence=1, varahf_modem="xara", after_call="stay", own="kept")
+        before = read(self.wl.CONF)
+        rc, out, err = self.cli("legacy")                    # the default already: nothing written
+        self.assertEqual((rc, out["mercury_version"], out["changed"]), (0, "legacy", False), err)
+        self.assertEqual(read(self.wl.CONF), before)
+        rc, out, err = self.cli("current")
+        self.assertEqual((rc, out["mercury_version"], out["changed"], out["running"]), (0, "current", True, "off"), err)
+        self.assertEqual(read(self.wl.CONF), before + "mercury_version=current\n")    # the rest as it was
+        self.assertEqual((self.wl.supervisor_pid(), os.path.exists(self.wl.STATUS)), (0, False))
+        rc, out, err = self.cli("current")
+        self.assertEqual((rc, out["changed"]), (0, False))
+        rc, out, err = self.cli("legacy")
+        self.assertEqual((rc, out["changed"]), (0, True))
+        self.assertEqual(kv(read(self.wl.CONF)), dict(kv(before), mercury_version="legacy"))
+        self.assertEqual(self.wl.supervisor_pid(), 0)
+
+
+FAKE_MERCURY = """#!{py}
+# A stand-in for x6x00-mercury of one version (#432): Mercury's version line, its TNC port, its line that it is on the
+# GUI's socket, until SIGTERM. Each start, stop and exit is a line in mercury-events; with mercury-broken-<version> in
+# RUN that version exits at once, as a program that does not start
+import os, signal, socket, sys, time
+run = os.path.dirname(os.path.abspath(sys.argv[sys.argv.index("-C") + 1]))
+def event(what):
+    with open(os.path.join(run, "mercury-events"), "a") as f:
+        f.write(f"{{time.time():.3f}} {{os.getpid()}} {ver} {{what}}\\n")
+event("start")
+if os.path.exists(os.path.join(run, "mercury-broken-{ver}")):
+    print("mercury: could not start", flush=True)
+    event("exit")
+    sys.exit(1)
+def stop(*_):
+    event("stop")
+    os._exit(0)
+signal.signal(signal.SIGTERM, stop)
+print("2026-12-05 12:00:00.000 [+0.000s] [INF] [engine] Mercury {ver} (git {git})", flush=True)
+s = socket.socket()
+s.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+s.bind(("127.0.0.1", 8300))
+s.listen(1)
+print("x6x00-mercury: connected to {sock}", flush=True)
+while True:
+    time.sleep(1)
+"""
+
+
+class MercuryVersionOnArdop(SessionPatRuns):
+    """Mercury's version chosen while ARDOP runs, a connection under way: kept for Mercury, nothing restarted"""
+
+    def test_chosen_while_another_modem_runs(self):
+        current = os.path.join(self.root, *CURRENT)
+        with open(current, "w") as f:
+            f.write(FAKE_MERCURY.format(py=sys.executable, ver="1.9.27", git="2433fa0d", sock=self.wl.ARDOP_SOCK))
+        os.chmod(current, 0o755)
+        self.assertEqual(self.begin("connected"), "began")
+        p = subprocess.Popen([sys.executable, "-I", SUPERVISOR, "mercury", "current"], env=self.env, text=True,
+                             stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+        rc, out, err = self.done(p)
+        self.assertEqual((rc, out["mercury_version"], out["changed"], out["running"]), (0, "current", True, "off"), err)
+        time.sleep(self.wl.POLL + 0.5)
+        self.assertEqual((len(self.pats()), self.events("sigint")), (1, []))
+        self.assertEqual(self.events("session")[-1][2], "began")          # the connection goes on
+        self.assertEqual(self.wl.read_conf(), {**WRITTEN, **kv(self.before), "mercury_version": "current"})
+        self.assertFalse(os.path.exists(os.path.join(self.wl.RUN, "mercury-events")))   # no Mercury started
+
+
+class MercuryVersionWithTheSupervisor(SessionPatRuns):
+    """Mercury's version (#432) with the supervisor itself and a stand-in for our Pat holding the session lock as
+    tools/pat 0013 does: the change made once each way with nothing under way, refused under a connection whenever it
+    began, held by the supervisor itself for one written into the settings by another way, put back when the new one
+    does not start; one Mercury at a time; Pat's settings and mailbox kept; the status says what runs"""
+
+    def setUp(self):
+        super().setUp()                                     # ARDOP and Pat running
+        self.current = os.path.join(self.root, *CURRENT)
+        for path, ver, git in ((self.wl.MERCURY, "1.9.25", "33efac4e"), (self.current, "1.9.27", "2433fa0d")):
+            with open(path, "w") as f:
+                f.write(FAKE_MERCURY.format(py=sys.executable, ver=ver, git=git, sock=self.wl.ARDOP_SOCK))
+            os.chmod(path, 0o755)
+        rc, out, err = self.done(self.modem("mercury"))
+        self.assertEqual((rc, out["changed"]), (0, True), err)
+        self.until("Mercury and the new Pat running", lambda: self.up("mercury") and len(self.pats()) == 2, 30)
+        self.before = read(self.wl.CONF)
+        self.sigints = len(self.events("sigint"))           # the first Pat's, for the modem's change
+
+    def mercury(self, *args):
+        return subprocess.Popen([sys.executable, "-I", SUPERVISOR, "mercury", *args], env=self.env, text=True,
+                                stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+
+    def mercuries(self, what=None):
+        try:
+            lines = read(os.path.join(self.wl.RUN, "mercury-events")).splitlines()
+        except OSError:
+            return []
+        evs = [ln.split() for ln in lines]
+        return [(float(t), p, v, w) for t, p, v, w in evs if what in (None, w)]
+
+    def one_at_a_time(self):
+        alive = {}
+        for _, p, v, w in self.mercuries():
+            if w == "start":
+                self.assertFalse(alive, f"Mercury {v} started while {alive} ran")
+                alive[p] = v
+            else:
+                alive.pop(p, None)
+
+    def runs(self, ver):
+        return self.up("mercury") and self.wl.read_kv(self.wl.STATUS).get("mercury_running") == ver
+
+    def test_once_each_way_nothing_under_way(self):
+        mbox = os.path.join(self.wl.DATA, "pat", "mailbox", "N0AAA", "out")
+        os.makedirs(mbox, exist_ok=True)
+        with open(os.path.join(mbox, "QUEUED.b2f"), "w") as f:
+            f.write("a message waiting")
+        pat_conf = read(self.wl.PAT_CONFIG)
+        for target, ver, n in (("current", "1.9.27", 3), ("legacy", "1.9.25", 4)):
+            rc, out, err = self.done(self.mercury(target))
+            self.assertEqual((rc, out["mercury_version"], out["running"], out["changed"], err),
+                             (0, target, ver, True, ""))
+            self.assertTrue(self.runs(ver), self.wl.read_kv(self.wl.STATUS))     # running when it says so
+            time.sleep(self.wl.POLL + 0.5)
+            self.assertEqual(len(self.pats()), n)                       # Pat restarted once, not again
+            self.assertEqual([v for _, _, v, _ in self.mercuries("start")][-1], ver)
+        self.assertEqual([v for _, _, v, _ in self.mercuries("start")], ["1.9.25", "1.9.27", "1.9.25"])
+        self.one_at_a_time()
+        self.assertFalse(lock_taken(self.session_lock))
+        st = self.wl.read_kv(self.wl.STATUS)
+        self.assertEqual((st["mercury_version"], st["mercury_running"]), ("legacy", "1.9.25"))
+        self.assertEqual(read(self.wl.PAT_CONFIG), pat_conf)
+        self.assertEqual(read(os.path.join(mbox, "QUEUED.b2f")), "a message waiting")
+        self.assertEqual(kv(read(self.wl.CONF)), dict(kv(self.before), mercury_version="legacy"))
+
+    def test_not_under_a_connection(self):
+        for what in ("connecting", "connected"):
+            self.assertEqual(self.begin(what), "began")
+            self.assertEqual(self.done(self.mercury("current")), (1, {"error": BUSY}, ""))
+            self.assertEqual(read(self.wl.CONF), self.before)
+            time.sleep(self.wl.POLL + 0.5)
+            self.assertEqual((len(self.pats()), len(self.events("sigint"))), (2, self.sigints))
+            self.assertEqual(len(self.mercuries("start")), 1)
+            self.assertEqual(self.events("session")[-1][2], "began")
+            self.doing("idle")
+            self.until("the connection over", lambda: self.events("session")[-1][2] == "ended")
+
+    def test_one_that_does_not_start_is_put_back(self):
+        open(os.path.join(self.wl.RUN, "mercury-broken-1.9.27"), "w").close()
+        rc, out, err = self.done(self.mercury("current"))
+        self.assertEqual(rc, 1, out)
+        self.assertIn("Mercury 1.9.27 did not start", out["error"])
+        self.assertIn("Mercury 1.9.25 runs again", out["error"])
+        self.assertEqual(read(self.wl.CONF), self.before)                # the choice as it was
+        self.until("Mercury 1.9.25 again", lambda: self.runs("1.9.25"), 30)
+        st = self.wl.read_kv(self.wl.STATUS)
+        self.assertEqual((st["mercury_version"], st["mercury_running"]), ("legacy", "1.9.25"))
+        self.assertEqual([v for _, _, v, _ in self.mercuries("start")], ["1.9.25", "1.9.27", "1.9.25"])
+        self.one_at_a_time()
+        self.assertFalse(lock_taken(self.session_lock))
+
+    def test_written_by_another_way_waits_for_the_connection(self):
+        """The settings file changed without the command (a backup put back): the supervisor itself takes the session
+        lock for the change, so it waits for the connection's end, then makes it once"""
+        self.assertEqual(self.begin("connected"), "began")
+        with open(self.wl.CONF, "a") as f:
+            f.write("mercury_version=current\n")
+        self.wl.poke()
+        self.until("the change said to wait",
+                   lambda: self.wl.read_kv(self.wl.STATUS).get("mercury_pending") == "1.9.27")
+        time.sleep(self.wl.POLL + 0.5)
+        self.assertEqual((len(self.pats()), len(self.events("sigint")), len(self.mercuries("start"))),
+                         (2, self.sigints, 1))
+        self.assertEqual(self.wl.read_kv(self.wl.STATUS)["mercury_running"], "1.9.25")
+        self.doing("idle")
+        self.until("Mercury 1.9.27 after the connection", lambda: self.runs("1.9.27") and len(self.pats()) == 3, 30)
+        self.assertNotIn("mercury_pending", {k: v for k, v in self.wl.read_kv(self.wl.STATUS).items() if v})
+        self.one_at_a_time()
+
+    def test_two_at_once(self):
+        a, b = self.mercury("current"), self.mercury("current")
+        ra, rb = self.done(a), self.done(b)
+        self.assertEqual(sorted((ra[0], rb[0])), [0, 1], (ra, rb))
+        ok, other = (ra, rb) if ra[0] == 0 else (rb, ra)
+        self.assertEqual((ok[1]["changed"], ok[1]["running"]), (True, "1.9.27"))
+        self.assertIn("error", other[1])
+        time.sleep(self.wl.POLL + 0.5)
+        self.assertEqual((len(self.pats()), [v for _, _, v, _ in self.mercuries("start")]), (3, ["1.9.25", "1.9.27"]))
+        self.one_at_a_time()
+
+    def test_chosen_but_not_on_this_radio(self):
+        os.remove(self.current)
+        with open(self.wl.CONF, "a") as f:
+            f.write("mercury_version=current\n")
+        self.wl.poke()
+        self.until("said", lambda: "Mercury 1.9.27 is not on this radio" in self.wl.read_kv(self.wl.STATUS)["text"])
+        st = self.wl.read_kv(self.wl.STATUS)
+        self.assertEqual((st["mercury_version"], st["mercury_running"]), ("current", "1.9.25"))
+        self.assertEqual((len(self.pats()), len(self.mercuries("start"))), (2, 1))
 
 
 if __name__ == "__main__":

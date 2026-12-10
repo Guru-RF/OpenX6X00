@@ -459,7 +459,7 @@ src/                     the GUI (x6100_gui): main screen, apps, settings, decod
   ft8/ js8/ wspr/ sstv/ wefax/ navtex/ cw_decoder/ cluster/ field/ qth/
   fonts/ widgets/        LVGL fonts and custom widgets
 third-party/             js8core (JS8Call's modem, GPL-3), wsprd (WSJT-X, GPL-3), cty.dat, the Winlink
-                         modems ardopcf (MIT) and Mercury (GPL-3, with our x6x00-mercury)
+                         modems ardopcf (MIT) and Mercury (GPL-3, with our x6x00-mercury and -current)
 lvgl/ lv_drivers/        LVGL 8.3 (gdyuldin's NEON fork, a submodule) and its drivers
 webserver/               the web configurator (Python, bottle)
 rootfs/                  init scripts, helper scripts (x6100-update, x6100-field, x6100-pota-spots,
