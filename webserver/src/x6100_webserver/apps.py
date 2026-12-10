@@ -1219,13 +1219,14 @@ def set_winlink():
                 return api_error(400, "Callsign: your Winlink account, letters and digits (an SSID like -5 may follow); "
                                       "empty for the radio's")
             new["mycall"] = call
+        locator_error = None
         if "locator" in data:
             loc = data["locator"].strip() if isinstance(data["locator"], str) else None
             # The page submits the whole form. An unchanged legacy value must not prevent
             # the operator from changing the modem or password while finding their subsquare.
             if loc is None or (loc and loc != conf["locator"] and not WINLINK_LOCATOR_RE.fullmatch(loc)):
-                return api_error(400, "Enter a six-character locator (for example JO20ab), or leave it empty for the radio's QTH")
-            if loc != conf["locator"]:
+                locator_error = "Enter a six-character locator (for example JO20ab), or leave it empty for the radio's QTH"
+            elif loc != conf["locator"]:
                 new["locator"] = loc[:4].upper() + loc[4:].lower()
         if "bandwidth" in data:
             if data["bandwidth"] not in WINLINK_BANDWIDTHS or isinstance(data["bandwidth"], bool):
@@ -1275,7 +1276,7 @@ def set_winlink():
             # for a connection begun meanwhile, and would be saved or fail apart from the version. Refused whole,
             # nothing saved (varahf_modem follows the modem; after_call without its line is back)
             same = {**conf, "after_call": conf.get("after_call", "back")}
-            if password or clear or any(v != same.get(k) for k, v in new.items()
+            if password or clear or locator_error or any(v != same.get(k) for k, v in new.items()
                                         if k not in ("mercury_version", "varahf_modem")):
                 return api_error(409, "The Mercury version is saved on its own: put it back and Save the other "
                                       "changes first, then choose the version and Save again. Nothing was saved")
@@ -1284,6 +1285,8 @@ def set_winlink():
                 return api_error(500, "Winlink: " + err)
             conf = winlink_conf()                 # as the helper left it: nothing more to write here
             new = dict(conf)
+        if locator_error:
+            return api_error(400, locator_error)
         if password:
             err = winlink_run(["set-password"], password)
             if err:
