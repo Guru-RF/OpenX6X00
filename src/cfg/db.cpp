@@ -194,6 +194,7 @@ void BandsTable::Shutdown() {
     {
         std::lock_guard<std::mutex> cache_lock(last_band_mutex_);
         last_band = BandInfo{};
+        last_band_has_freq = false;
     }
     db_ = nullptr;
 }
@@ -233,6 +234,7 @@ BandInfoLoadResult BandsTable::get_by_id(int32_t band_id) {
         {
             std::lock_guard<std::mutex> cache_lock(last_band_mutex_);
             last_band = info;
+            last_band_has_freq = false;
         }
         return {info, SUCCESS};
     }
@@ -243,12 +245,12 @@ BandInfoLoadResult BandsTable::get_by_id(int32_t band_id) {
 BandInfoLoadResult BandsTable::get_by_freq(uint32_t freq) {
     {
         std::lock_guard<std::mutex> cache_lock(last_band_mutex_);
-        if ((freq >= last_band.start_freq) && (freq <= last_band.stop_freq)) {
+        if (last_band_has_freq && freq == last_band_freq) {
             return {last_band, SUCCESS};
         }
     }
 
-    LV_LOG_USER("Loading band info for freq: %u", freq);
+    LV_LOG_TRACE("Loading band info for freq: %u", freq);
     int            rc;
     StmtResetGuard guard(get_band_by_freq_mutex_, get_band_by_freq_stmt_);
     rc = sqlite3_bind_int(get_band_by_freq_stmt_, get_band_by_freq_freq_param_index_, freq);
@@ -279,6 +281,8 @@ BandInfoLoadResult BandsTable::get_by_freq(uint32_t freq) {
         {
             std::lock_guard<std::mutex> cache_lock(last_band_mutex_);
             last_band = info;
+            last_band_freq = freq;
+            last_band_has_freq = true;
         }
         return {info, SUCCESS};
     }
@@ -336,6 +340,7 @@ int BandsTable::follow_region(int from, int to) {
         /* the band last looked up may have other edges now: 7.25 MHz is 40m SSB, no more Broadcast 41m */
         std::lock_guard<std::mutex> cache_lock(last_band_mutex_);
         last_band = BandInfo{BAND_UNDEFINED, "", 1, 0, BAND_INACTIVE};
+        last_band_has_freq = false;
     }
     LV_LOG_USER("Band list from Region %d to Region %d: %d rows", from, to, changed);
     return changed;
@@ -382,6 +387,7 @@ BandInfoLoadResult BandsTable::next(int32_t cur_band_id, uint32_t cur_freq, bool
         {
             std::lock_guard<std::mutex> cache_lock(last_band_mutex_);
             last_band = info;
+            last_band_has_freq = false;
         }
         return {info, SUCCESS};
     }

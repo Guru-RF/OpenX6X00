@@ -7,6 +7,7 @@
  *    file stayed read-locked until the next search, for good once the app was closed, and the page's delete could
  *    not write. Each search lets go of the file now, and the next one sees the delete: no restart.
  *  - A QSO saved while the page writes waits for it (the busy timeout), where it failed with "database is locked".
+ *  - A QTH survives the save, including UTF-8 text; an absent QTH stays NULL and the other fields stay intact.
  *  The file is the GUI's own, in build/data (BOARD_DATA).
  */
 
@@ -137,6 +138,63 @@ static void each_call(void) {
     check(!strstr(seen, "EA5KDD"), "a QSO the page deleted still read");
 }
 
+static bool text_is(sqlite3_stmt *st, int col, const char *expected) {
+    if (!expected) return sqlite3_column_type(st, col) == SQLITE_NULL;
+    const char *text = (const char *)sqlite3_column_text(st, col);
+
+    return text && strcmp(text, expected) == 0;
+}
+
+/* Read the saved row through another connection: the record's QTH used to be omitted from the INSERT. */
+static void qth_persistence(void) {
+    static const struct { const char *qth, *what; } inputs[] = {
+        {"St. John's", "the QTH with an apostrophe was not preserved"},
+        {"Reykjavík, Ísland", "the UTF-8 QTH was not preserved"},
+        {"", "an empty QTH did not stay NULL"},
+        {NULL, "a missing QTH did not stay NULL"},
+    };
+    sqlite3      *db = page();
+    sqlite3_stmt *st = NULL;
+
+    check(db != NULL, "the QTH test's reader not opened");
+    if (!db) return;
+    for (size_t i = 0; i < sizeof(inputs) / sizeof(inputs[0]); i++) {
+        qso_log_record_t r = qso_log_record_create("ON6URE", "EA8/TF1ABC/P", T + 300 + i, MODE_FT8, -7, 4,
+                                                   14074000, "Jón", inputs[i].qth, "JO21", "HP94");
+
+        check(qso_log_record_save(r) == 1, "the QSO with a QTH test case was not saved");
+    }
+    int rc = sqlite3_prepare_v2(db,
+        "SELECT remote_qth, op_name, local_grid, remote_grid, canonized_remote_callsign, "
+        "local_callsign, remote_callsign, strftime('%s', ts), freq, band, mode, rsts, rstr, local_qth, comment "
+        "FROM qso_log WHERE remote_callsign = 'EA8/TF1ABC/P' ORDER BY ts", -1, &st, NULL);
+
+    check(rc == SQLITE_OK, "the saved QTH query could not be prepared");
+    if (rc == SQLITE_OK) {
+        for (size_t i = 0; i < sizeof(inputs) / sizeof(inputs[0]); i++) {
+            rc = sqlite3_step(st);
+            check(rc == SQLITE_ROW, "a saved QTH test row is missing");
+            if (rc != SQLITE_ROW) break;
+            const char *expected = inputs[i].qth && inputs[i].qth[0] ? inputs[i].qth : NULL;
+
+            check(text_is(st, 0, expected), inputs[i].what);
+            check(text_is(st, 1, "Jón") && text_is(st, 2, "JO21") && text_is(st, 3, "HP94"),
+                  "saving QTH changed the operator name or grids");
+            check(text_is(st, 4, "TF1ABC") && text_is(st, 5, "ON6URE") && text_is(st, 6, "EA8/TF1ABC/P"),
+                  "saving QTH changed the callsigns or canonical call");
+            check(sqlite3_column_int64(st, 7) == (sqlite3_int64)(T + 300 + i) &&
+                  sqlite3_column_double(st, 8) > 14.073999 && sqlite3_column_double(st, 8) < 14.074001 &&
+                  sqlite3_column_int(st, 9) == BAND_20M && sqlite3_column_int(st, 10) == MODE_FT8 &&
+                  sqlite3_column_int(st, 11) == -7 && sqlite3_column_int(st, 12) == 4,
+                  "saving QTH changed the time, frequency, band, mode or reports");
+            check(text_is(st, 13, NULL) && text_is(st, 14, NULL), "saving QTH populated local QTH or comment");
+        }
+        check(sqlite3_step(st) == SQLITE_DONE, "extra rows in the QTH test");
+    }
+    sqlite3_finalize(st);
+    sqlite3_close(db);
+}
+
 int main(void) {
     unlink(BOARD_DATA "/qso_log.db");
     if (!qso_log_init()) {
@@ -147,6 +205,7 @@ int main(void) {
     save_while_page_writes();
     compound();
     each_call();
+    qth_persistence();
     printf("%d cases, %d wrong\n", cases, bad);
     return bad != 0;
 }
