@@ -28,6 +28,7 @@ bool field_map_available(void);
 
 /* The map in parent at x, y, w x h; one at a time (a new one replaces the last) */
 lv_obj_t *field_map_create(lv_obj_t *parent, lv_coord_t x, lv_coord_t y, lv_coord_t w, lv_coord_t h);
+void      field_map_miles(bool mi);   /* its distances and scale in mi, or km: as the screen around it (#397) */
 void      field_map_gone(void);       /* its parent is being deleted: forget the object, keep the tile cache */
 
 void field_map_target(bool have, double lat, double lon, const char *name);

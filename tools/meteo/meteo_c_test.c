@@ -91,6 +91,8 @@ ParamInt        *cfg_meteo_from  = &from;
 ParamText       *cfg_meteo_place = &place;
 static ParamInt  units;     /* Weather units */
 ParamInt        *cfg_meteo_units = &units;
+static ParamInt  global;    /* Settings > General > STATION > Units (#442): 0 Per app, 1 Metric, 2 US */
+ParamInt        *cfg_units = &global;
 
 int32_t param_i_get(const ParamInt *p) {
     return p->v;
@@ -458,6 +460,53 @@ static void test_units(void) {
     cJSON_Delete(nws);
 }
 
+/* Units (#442): Settings > General > STATION > Units over Weather units. Per app (no row: a radio updated from
+ * before; or a value that is no choice) leaves Weather units deciding, Metric or US either way; Metric and US show the
+ * weather in them whatever Weather units says, a distance converted once (the miles of the km, not of miles) */
+static void test_units_global(void) {
+    char   b[96];
+    cJSON *gust = warning("{\"src\":\"forecast\",\"level\":3,\"calc\":\"gust\",\"value\":95,\"day\":0}");
+
+    reset();
+    cfg_units = NULL;
+    units.v   = METEO_UNITS_METRIC;
+    check(!meteo_us(), "no Units: Weather units Metric", NULL);
+    units.v = METEO_UNITS_US;
+    check(meteo_us(), "no Units: Weather units US", NULL);
+    cfg_units = &global;
+    global.v  = 0;
+    units.v   = METEO_UNITS_METRIC;
+    check(!meteo_us() && !strcmp(meteo_unit(METEO_PRESS), "hPa"), "Units Per app, Weather units Metric: metric", NULL);
+    units.v = METEO_UNITS_US;
+    check(meteo_us() && !strcmp(meteo_unit(METEO_PRESS), "inHg"), "Units Per app, Weather units US: US", NULL);
+    global.v = 1;
+    check(!meteo_us(), "Units Metric over Weather units US", NULL);
+    meteo_format(b, sizeof(b), METEO_DIST, 16.09344, 1, METEO_UNIT);
+    check_str(b, "16.1 km", "Units Metric: km");
+    meteo_warning_title(b, sizeof(b), gust);
+    check_str(b, "Orange: gusts up to 95 km/h, from the forecast", "Units Metric: the notice in km/h");
+    global.v = 2;
+    units.v  = METEO_UNITS_METRIC;
+    check(meteo_us(), "Units US over Weather units Metric", NULL);
+    meteo_format(b, sizeof(b), METEO_TEMP, 20, 1, METEO_UNIT);
+    check_str(b, "68 °F", "Units US: °F");
+    meteo_format(b, sizeof(b), METEO_DIST, 16.09344, 1, METEO_UNIT);
+    check_str(b, "10 mi", "Units US: the miles of the km");
+    meteo_warning_title(b, sizeof(b), gust);
+    check_str(b, "Orange: gusts up to 59 mph, from the forecast", "Units US: the notice in mph");
+    units.v = METEO_UNITS_US;
+    meteo_format(b, sizeof(b), METEO_DIST, 16.09344, 1, METEO_UNIT);
+    check_str(b, "10 mi", "Units US and Weather units US: converted once, not 6.2 mi");
+    global.v = 3;
+    check(meteo_us(), "Units 3, no choice: Weather units US", NULL);
+    units.v = METEO_UNITS_METRIC;
+    check(!meteo_us(), "Units 3, no choice: Weather units Metric", NULL);
+    global.v = -1;
+    check(!meteo_us(), "Units -1, no choice: Weather units Metric", NULL);
+    global.v = 0;
+    cJSON_Delete(gust);
+}
+
 int main(void) {
     test_position();
     test_from();
@@ -467,6 +516,7 @@ int main(void) {
     test_times();
     test_warnings();
     test_units();
+    test_units_global();
     printf("%s: %d of %d checks failed\n", fails ? "FAILED" : "ok", fails, checks);
     return fails ? 1 : 0;
 }

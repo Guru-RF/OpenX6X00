@@ -44,6 +44,7 @@
 #include "textarea_window.h"
 #include "theme.h"
 #include "winlink.h"
+#include "units.h"
 
 #include <ctype.h>
 #include <errno.h>
@@ -879,7 +880,10 @@ static void show_gateways(void) {
         khz = jnum(g, "dial");
         snprintf(freq, sizeof(freq), "%.1f kHz", khz);
         if (jint(g, "dist", -1) >= 0) {
-            snprintf(dist, sizeof(dist), "%d km  %s", jint(g, "dist", -1), jstr(g, "modes"));
+            char d[16];
+
+            units_dist_fmt(d, sizeof(d), jint(g, "dist", -1), 0, units_us(false));     /* km or mi: Units (#442) */
+            snprintf(dist, sizeof(dist), "%s  %s", d, jstr(g, "modes"));
         } else {
             snprintf(dist, sizeof(dist), "%s", jstr(g, "modes"));
         }

@@ -77,6 +77,7 @@
 #include "ft8/worker.h"
 #include "widgets/tune_marker.h"
 #include "widgets/app_waterfall.h"
+#include "units.h"
 
 #define SAMPLE_RATE     (AUDIO_CAPTURE_RATE / AUDIO_DECIM)
 
@@ -467,7 +468,13 @@ static void tile_say(int k) {
     if (!voice_auto_active()) return;
     voice_spell_calls(cd->meta.call_de, call, sizeof(call));
     if (ft8_heard_tag(st, lv_tick_get()) == FT8_TAG_CALLS_YOU) snprintf(what, sizeof(what), "Calling you, ");
-    if (cd->country[0] && cd->dist > 0) snprintf(where, sizeof(where), ", %s, %i km", cd->country, cd->dist);
+    if (cd->country[0] && cd->dist > 0) {
+        /* Units US says miles (#442); Per app says km as up to now, whatever FT8/FT4 info shows */
+        bool miles = units_global() == UNITS_US;
+
+        snprintf(where, sizeof(where), ", %s, %i %s", cd->country,
+                 miles ? (int)(cd->dist * 0.621371f + 0.5f) : cd->dist, miles ? "miles" : "km");
+    }
     else if (cd->country[0]) snprintf(where, sizeof(where), ", %s", cd->country);
     voice_delay_say_text_fmt("%s%s%s, %i d B%s%s%s, %i of %i", what, call,
                              cd->cell_type == CELL_RX_CQ ? ", C Q" : "", cd->meta.local_snr, where,

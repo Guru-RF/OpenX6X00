@@ -1951,13 +1951,45 @@ shift row after a band change, the labels in another language.
 
 | Card | Options |
 |---|---|
-| STATION | First-start guide (Start runs the [first-start guide](#first-start-guide) again), callsign (an empty field clears it), QTH locator, Country (the country you operate from, "-" for none, the default; the names in the screen's language, from the Unicode CLDR; the MFK goes down the list to the last one, its lines a little closer together than in a short list, where up to v0.3.13 it stopped scrolling at Suriname, issue #310; the band plan's Auto takes its region when the GPS and the locator do not tell, see [Band plan](#band-plan); the [CB](#cb) app takes its plan until one is chosen there), Band plan (Auto, Region 1, 2 or 3, US Extra, Advanced, General or Technician: see [Band plan](#band-plan)), Weather from (where APP > Weather, its notices and the web Weather page ask the weather for: Auto, the default, where the radio is; Locator, the QTH locator whatever the GPS says; Typed, the Weather place below), Weather place (degrees, "50.85, 4.35" or "34.9S 56.16W", or a locator, typed with the keyboard; typing one sets Weather from to Typed, an empty field clears it and Weather from goes back to Auto; see [Weather](#weather)), Weather units (Metric, the default, or US: °F, mph, inHg, inches and miles in APP > Weather, its notices and the web Weather page, which sets it too; see [Weather](#weather)), Mode from band plan (the knob turned into another band plan segment sets its mode: CW in a CW segment, the band's sideband in a phone segment; SSB and CW only), Independent VFOs (VFO A and VFO B each keep their own band, frequency and mode: a band key moves the VFO you are on only, the VFO key brings the other one's band back, A=B copies everything to the other VFO; off, a band key brings both VFOs of that band, and a VFO tuned into another band leaves the other as it was, see [Band keys](#band-keys)) |
+| STATION | First-start guide (Start runs the [first-start guide](#first-start-guide) again), callsign (an empty field clears it), QTH locator, Country (the country you operate from, "-" for none, the default; the names in the screen's language, from the Unicode CLDR; the MFK goes down the list to the last one, its lines a little closer together than in a short list, where up to v0.3.13 it stopped scrolling at Suriname, issue #310; the band plan's Auto takes its region when the GPS and the locator do not tell, see [Band plan](#band-plan); the [CB](#cb) app takes its plan until one is chosen there), Band plan (Auto, Region 1, 2 or 3, US Extra, Advanced, General or Technician: see [Band plan](#band-plan)), Weather from (where APP > Weather, its notices and the web Weather page ask the weather for: Auto, the default, where the radio is; Locator, the QTH locator whatever the GPS says; Typed, the Weather place below), Weather place (degrees, "50.85, 4.35" or "34.9S 56.16W", or a locator, typed with the keyboard; typing one sets Weather from to Typed, an empty field clears it and Weather from goes back to Auto; see [Weather](#weather)), Units (Per app, the default, Metric or US: the whole radio's distances, speeds and heights, see [Units](#units)), Weather units (Metric, the default, or US: °F, mph, inHg, inches and miles in APP > Weather, its notices and the web Weather page, which sets it too, while Units is Per app; see [Weather](#weather)), Mode from band plan (the knob turned into another band plan segment sets its mode: CW in a CW segment, the band's sideband in a phone segment; SSB and CW only), Independent VFOs (VFO A and VFO B each keep their own band, frequency and mode: a band key moves the VFO you are on only, the VFO key brings the other one's band back, A=B copies everything to the other VFO; off, a band key brings both VFOs of that band, and a VFO tuned into another band leaves the other as it was, see [Band keys](#band-keys)) |
 | DATE / TIME | date, time, time zone, 12-hour clock (the clock at the top right as `1:05:30 PM`, off as `13:05:30`, the default; VISION shows `1:05 PM`, Ops Room's digits the hours 1 to 12 without AM or PM; Field Ops' clock and its QSO times and Walkie Talkie's clock follow it, `1:05 PM`; the logs, FT8 and the other digital modes stay on UTC; #54) |
 | CONTROLS | Freq acceleration, Accel. onset, Charger (Off, On, Shadow), Per band S-meter cal, TX shift of the band the radio is on (see [TX shift](#tx-shift)), Walkie Talkie (see [Walkie Talkie mode](#walkie-talkie-mode)) |
 | TRANSVERTERS | two transverters: from, to, shift in MHz; a shift of 0 is off, the default on both radios (see [Amateur bands only](#amateur-bands-only) and [WR12 receiver](#wr12-receiver-x6200)); TX power limit, W: Off, or 0.1 W up to the radio's top (see [Transverter TX power limit](#transverter-tx-power-limit)) |
 | WR12 RECEIVER | the X6200 only: WR12 on HOST (see [WR12 receiver](#wr12-receiver-x6200)) |
 | TCI SERVER | on/off, Port / Status (the port, "connected" while a client is), Connected from (the address of each client connected), Clients (Operate or Listen only), Ask before TX (on by default) and Allowed with Forget all (see [TCI server](#tci-server)) |
 | TEXT LOG | Keyboard modes (on by default), Size limit (1-100 MB, 10 MB by default): what PSK, Olivia, Contestia, JTTY and RTTY receive and send, on the card (see [Text log of the keyboard modes](#text-log-of-the-keyboard-modes)) |
+
+#### Units
+
+Settings > General > STATION > Units (issues #442, #397) puts the whole radio in metric or in US units, on the X6100
+and the X6200 alike:
+
+- *Per app*, the default: each app as before. APP > Weather follows Weather units, FT8/FT4 its own km or mi (Settings
+  > Display > INTERFACE > FT8/FT4 info), the other apps show kilometres. A radio updated from an earlier version
+  starts on Per app, so nothing it shows changes until Units is set.
+- *Metric* or *US*: every app below in those units, whatever Weather units and FT8/FT4 info say. Those two keep their
+  own choice, which counts again once Units is back on Per app; the web Weather page's Units choice is greyed out
+  meanwhile. The web pages can set Units too (`/api/display`, `units`: 0, 1 or 2).
+
+| What | Metric | US |
+|---|---|---|
+| APP > Weather, its notices, the web Weather page | °C, km/h, hPa, mm, km | °F, mph, inHg, in, mi |
+| FT8/FT4: the list, the "Saved QSO" message, the web FT8 page and the Panel; the speech (km while Units is Per app, as before) | km | mi |
+| JS8: the list, the station's card and line, the conversation, the map, the speech | km | mi |
+| Field Ops: the distance to a reference, the KM or MI column, the map's distance and scale | km, m | mi, ft |
+| Flights: distance, range and its rings, speed, height, climb | km, km/h, m, m/min | mi, mph, ft, ft/min |
+| WSPR's distance column, Propagation's beacons, Winlink's gateways | km | mi |
+
+Units set from the web while an app is open reaches that app within a second or so: WSPR's column (title and
+numbers), Field Ops' list and map and all of Flights change together and in place, the selected row and the map's
+view as they were. Weather redraws itself; the other screens write each distance with its unit and take the new
+choice at their next redraw.
+
+Only what is shown changes. The radio keeps, sends and works with metric values (a distance in km, the range Flights
+asks for, the weather as the services give it, the warnings' limits), each converted once, where it is shown. Bearings,
+tracks, squawks, SNRs and locators stay as they are. A distance under 10 keeps its decimals in either unit; a Flights
+height or climb in feet is on ADS-B's own steps (25 ft, 64 ft/min), so FL370 reads 37000 ft. Not yet in US units: the
+web JS8, Flights and Field Ops pages, and the web FT8 page's line about the station in QSO.
 
 Main knob acceleration. Where: Settings > General > CONTROLS > Freq
 acceleration.
@@ -7403,7 +7435,9 @@ nothing keys it; ESC closes.
   is rounded as below. The choice came from the CX8ANM edition (condoruy).
 - Times are the place's own (its time zone as Open-Meteo gives it), with the
   zone's abbreviation: "Mon 16 15:00 to Tue 17 09:00 CET".
-- Units: Settings > General > STATION > Weather units. *Metric*, the
+- Units: Settings > General > STATION > Weather units, while Units there
+  is Per app; Metric or US there decides instead (see [Units](#units)),
+  and the web page's Units choice waits, greyed out. *Metric*, the
   default: °C, km/h, hPa, mm and km. *US*: °F, mph, inHg, inches and miles,
   rounded as a US forecast has them: whole degrees and mph, the pressure and
   the rain to the hundredth (29.92 inHg, 0.25 in), the visibility to a tenth
@@ -9564,7 +9598,8 @@ than the screen). This browser keeps the choice. At the bottom, the list
 follows the newest once you have scrolled to its end; on top, what you are
 reading stays put while you are scrolled down. The distance is in km or in
 miles as the radio's Settings > Display > INTERFACE > FT8/FT4 info has it
-(mi or Country + mi), and the radio's "Saved QSO" message follows it too.
+(mi or Country + mi), or as its Settings > General > STATION > Units says
+when that is Metric or US; the radio's "Saved QSO" message follows it too.
 The sender's country has its flag in front, the radio's own as on its FT8
 list; a call of no known country has neither.
 Up to v0.3.9 the page showed km only, the radio's message too (issue #227).

@@ -24,6 +24,7 @@
 #include "gui_styles.h"
 #include "theme.h"
 #include "board.h"
+#include "units.h"
 
 #include <math.h>
 #include <stdio.h>
@@ -56,6 +57,7 @@ static tile_t   cache[CACHE_N];
 static uint32_t use_clock;
 
 static lv_obj_t *map;
+static bool      map_mi;     /* the distance to the reference and the scale in mi: field_map_miles() */
 static bool      have_target, have_me;
 static double    t_lat, t_lon, m_lat, m_lon;
 static int       m_acc;
@@ -393,7 +395,8 @@ static void draw_cb(lv_event_t *e) {
             lv_coord_t px = l.x + (r.x - l.x) * i / 10, py = l.y + (r.y - l.y) * i / 10;
             line(ctx, px, py, tip.x, tip.y, me_c, 2);
         }
-        snprintf(s, sizeof(s), "you %.0f km", metres(m_lat, m_lon, t_lat, t_lon) / 1000);
+        snprintf(s, sizeof(s), "you %.0f %s", units_dist(metres(m_lat, m_lon, t_lat, t_lon) / 1000, map_mi),
+                 units_dist_unit(map_mi));     /* km or mi: Units (#397) */
         text_box(ctx, LV_CLAMP(area.x1 + 6, ax - 40 - (lv_coord_t)(30 * cos(ang)), area.x2 - 90),
                  LV_CLAMP(area.y1 + 6, ay - 10 - (lv_coord_t)(24 * sin(ang)), area.y2 - 26), s, &sony_16, me_c);
     }
@@ -432,11 +435,10 @@ static void draw_cb(lv_event_t *e) {
 
     /* scale, north, zoom */
     double     mpp = 156543.03 * cos((have_target ? t_lat : m_lat) * M_PI / 180) / (1 << z);
-    int        bar_m = z >= 17 ? 50 : z >= 15 ? 200 : 1000;
+    double     bar_m = units_scale_bar(z, map_mi, s, sizeof(s));             /* 1 km or 1 mi..., its label in s */
     lv_coord_t bar = (lv_coord_t)(bar_m / mpp);
 
     line(ctx, area.x1 + 10, area.y2 - 12, area.x1 + 10 + bar, area.y2 - 12, TC(text_value), 3);
-    snprintf(s, sizeof(s), bar_m >= 1000 ? "%d km" : "%d m", bar_m >= 1000 ? bar_m / 1000 : bar_m);
     text_box(ctx, area.x1 + 10, area.y2 - 34, s, &sony_14, TC(text_value));
     text_box(ctx, area.x2 - 20, area.y1 + 6, "N", &sony_16, TC(vfo_line));
     /* the zoom, automatic or by hand, and the tiles' credit, right-aligned in the bottom corner */
@@ -504,6 +506,13 @@ void field_map_gone(void) {
 
 static void redraw(void) {
     if (map) lv_obj_invalidate(map);
+}
+
+/* km or mi, as the screen around the map shows them: both change together (#397) */
+void field_map_miles(bool mi) {
+    if (mi == map_mi) return;
+    map_mi = mi;
+    redraw();
 }
 
 void field_map_target(bool have, double lat, double lon, const char *name) {

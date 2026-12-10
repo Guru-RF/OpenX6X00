@@ -14,3 +14,5 @@ extern ParamText *cfg_meteo_place;
 size_t param_t_get(const ParamText *p, char *out, size_t size);
 /* Weather units, which meteo.c reads for the notices' words (METEO_UNITS_*) */
 extern ParamInt  *cfg_meteo_units;
+/* Settings > General > STATION > Units (#442), which units.c reads over Weather units */
+extern ParamInt  *cfg_units;

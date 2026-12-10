@@ -16,6 +16,7 @@
 TOP    := ../..
 SRC    := $(TOP)/src
 LVGL   ?= $(TOP)/lvgl
+UNITS  := $(wildcard $(SRC)/units.c)     # Units (#442), which meteo_us() asks first
 BOTTLE ?= $(patsubst %/,%,$(dir $(firstword $(wildcard \
               $(TOP)/../AetherX6200Buildroot/build/build/python-bottle-*/bottle.py \
               $(TOP)/../AetherX6100Buildroot/build/build/python-bottle-*/bottle.py))))
@@ -33,8 +34,8 @@ build/station_position.c: $(SRC)/station.c
 	grep -q '^bool station_position(' $@ || { rm -f $@; echo "station_position not found in $<"; exit 1; }
 	grep -q '^bool station_locator_position(' $@ || { rm -f $@; echo "station_locator_position not found in $<"; exit 1; }
 
-meteo_c_test: meteo_c_test.c build/station_position.c $(SRC)/meteo.c $(SRC)/meteo.h $(SRC)/cJSON.c $(SRC)/qth/qth.c
-	$(CC) $(CFLAGS) -o $@ meteo_c_test.c $(SRC)/meteo.c $(SRC)/cJSON.c $(SRC)/qth/qth.c -lm
+meteo_c_test: meteo_c_test.c build/station_position.c $(UNITS) $(SRC)/meteo.c $(SRC)/meteo.h $(SRC)/cJSON.c $(SRC)/qth/qth.c
+	$(CC) $(CFLAGS) -o $@ meteo_c_test.c $(SRC)/meteo.c $(SRC)/cJSON.c $(SRC)/qth/qth.c $(UNITS) -lm
 
 build/.copied: $(SRC)/meteo_alerts.c $(SRC)/meteo_alerts.h
 	mkdir -p build && cp $^ build/ && touch $@
@@ -49,7 +50,8 @@ build/sbin/x6100-meteo:
 
 meteo_alerts_test: meteo_alerts_test.c build/.copied $(SRC)/meteo.c $(SRC)/meteo.h $(SRC)/cJSON.c $(SRC)/qth/qth.c \
                    $(wildcard stub_include/*.h stub_include/*/*.h)
-	$(CC) $(NFLAGS) -o $@ meteo_alerts_test.c $(SRC)/meteo.c $(SRC)/cJSON.c $(SRC)/qth/qth.c -lm -Wl,--wrap=time
+	$(CC) $(NFLAGS) -o $@ meteo_alerts_test.c $(SRC)/meteo.c $(SRC)/cJSON.c $(SRC)/qth/qth.c $(UNITS) -lm \
+	    -Wl,--wrap=time
 
 test: meteo_c_test meteo_alerts_test build/sbin/x6100-meteo
 	./meteo_c_test
