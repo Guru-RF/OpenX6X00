@@ -182,13 +182,13 @@ static bool if_shift_supported() {
     return (radio_caps() & HW_CAP_IF_SHIFT) != 0;
 }
 
-void controls_encoder_update(cfg_ctrl_t ctrl, int32_t diff, std::string &msg) {
+bool controls_encoder_update(cfg_ctrl_t ctrl, int32_t diff, std::string &msg) {
     char  *buf  = msg.data();
     size_t size = msg.capacity();
     int32_t i;
 
     if (from_table(ctrl, diff, buf, size)) {
-        return;
+        return true;
     }
     switch (ctrl) {
         case CTRL_VOL:
@@ -305,12 +305,14 @@ void controls_encoder_update(cfg_ctrl_t ctrl, int32_t diff, std::string &msg) {
                 snprintf(buf, size, "IF shift: %i Hz", turn(cfg_sm.p_band_if_shift, diff, 100));
             } else {
                 msg_update_text_fmt("IF shift is not supported");
+                return false;
             }
             break;
 
         default:
             break;
     }
+    return true;
 }
 
 /* The next control (dir > 0) or the one before bound to this knob, round the list;

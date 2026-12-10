@@ -16,18 +16,23 @@
 #include "gui_events.h"
 #include "voice.h"
 
+#include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
+#include <string.h>
 
 #define FADE_MS       250
 #define SHOW_MS       2000
 #define SHOW_LONG_MS  4000
 
+typedef enum { KNOB_NONE, KNOB_NAME, KNOB_VALUE } knob_field_t;
+
 typedef struct {
-    char     text[128];
-    bool     queued;        /* after the messages already waiting; else now */
-    uint16_t ms;            /* on screen, fades included */
-    bool     quiet;         /* not read out: its poster said it already (voice_msg_hold()) */
+    knob_field_t knob;
+    char         text[128];
+    bool         queued;        /* after the messages already waiting; else now */
+    uint16_t     ms;            /* on screen, fades included */
+    bool         quiet;         /* not read out: its poster said it already (voice_msg_hold()) */
 } note_t;
 
 static lv_obj_t   *label;
@@ -61,6 +66,67 @@ static void place(void) {
     lv_obj_align(label, portrait ? LV_ALIGN_CENTER : LV_ALIGN_TOP_MID, 0, portrait ? 0 : 270);
 }
 
+/* Contrast of the solid selection block, its reversed text and the plain field
+ * on the popup. Use the theme's ink first, including its ink/paper in 1bit. */
+static float linear_channel(uint32_t byte) {
+    float c = (byte & 255) / 255.0f;
+    return c <= 0.04045f ? c / 12.92f : powf((c + 0.055f) / 1.055f, 2.4f);
+}
+
+static float luminance(uint32_t rgb) {
+    return 0.2126f * linear_channel(rgb >> 16) + 0.7152f * linear_channel(rgb >> 8) + 0.0722f * linear_channel(rgb);
+}
+
+static uint32_t legible_ink(uint32_t preferred, float background) {
+    uint32_t inks[] = {preferred, theme_hex(TC_text)};
+    for (size_t i = 0; i < sizeof(inks) / sizeof(inks[0]); i++) {
+        float ink = luminance(inks[i]);
+        if (LV_MAX(ink, background) + 0.05f >= 4.5f * (LV_MIN(ink, background) + 0.05f)) {
+            return inks[i];
+        }
+    }
+    return background >= 0.175f ? 0x000000 : 0xffffff;
+}
+
+static void show_knob(const note_t *note) {
+    /* Translate the original whole recolor span exactly once. Only then change
+     * its ink and select characters. A literal value such as Manual stays in context. */
+    const char *translated = i18n_tr(note->text);
+    uint32_t    popup = theme_hex(TC_popup);
+    float       bg = luminance(popup);
+    bool        edit = note->knob == KNOB_VALUE;
+    uint32_t    plain = legible_ink(theme_hex(edit ? TC_text : TC_text_soft), bg);
+    const size_t prefix = sizeof("#rrggbb ") - 1;
+    bool has_prefix = translated[0] == '#' && strlen(translated) >= prefix && translated[prefix - 1] == ' ' &&
+                      strncmp(translated, note->text, prefix) == 0;
+
+    if (has_prefix) {
+        (lv_label_set_text_fmt)(label, "#%06x %s", plain, translated + prefix);
+    } else {
+        (lv_label_set_text)(label, translated);   /* a catalog entry for the entire marked-up line */
+    }
+    const char *text = lv_label_get_text(label);
+    const char *name = text + (has_prefix ? prefix : 0);
+    const char *sep = strstr(name, ": ");
+    if (!sep) return;     /* empty readout */
+
+    /* When the value was kept verbatim, anchor from the end: a translated name
+     * may itself contain a colon. Values can contain colons too (compressor ratios). */
+    const char *suffix = strstr(note->text, ": ");
+    size_t      len = strlen(name);
+    if (suffix && strlen(suffix) <= len) {
+        const char *tail = name + len - strlen(suffix);
+        if (strcmp(tail, suffix) == 0) sep = tail;
+    }
+    const char *start = edit ? sep + 2 : name;
+    if (edit && !*start) start--;    /* empty cluster spot: highlight its space */
+    lv_obj_set_style_bg_color(label, lv_color_hex(legible_ink(theme_hex(TC_info), bg)), LV_PART_SELECTED);
+    lv_obj_set_style_text_color(label, lv_color_hex(popup), LV_PART_SELECTED);
+    lv_label_set_text_sel_start(label, _lv_txt_encoded_get_char_id(text, start - text));
+    uint32_t end = edit ? _lv_txt_get_encoded_length(text) : _lv_txt_encoded_get_char_id(text, sep - text);
+    lv_label_set_text_sel_end(label, end);
+}
+
 static void show_cb(lv_timer_t *t) {
     note_t *note = t->user_data;
 
@@ -69,7 +135,13 @@ static void show_cb(lv_timer_t *t) {
         lv_timer_del(hide_timer);
     }
     place();
-    lv_label_set_text(label, note->text);
+    lv_label_set_text_sel_start(label, LV_LABEL_TEXT_SELECTION_OFF);
+    lv_label_set_text_sel_end(label, LV_LABEL_TEXT_SELECTION_OFF);
+    if (note->knob != KNOB_NONE) {
+        show_knob(note);
+    } else {
+        lv_label_set_text(label, note->text);
+    }
     lv_obj_move_foreground(label);
     fade_to(LV_OPA_COVER);
     hide_timer = lv_timer_create(hide_cb, note->ms - FADE_MS, NULL);
@@ -102,6 +174,7 @@ static void post(bool queued, uint16_t ms, const char *fmt, va_list ap) {
     note_t *note = malloc(sizeof(note_t));
 
     vsnprintf(note->text, sizeof(note->text), i18n_tr(fmt), ap);   /* the language's, its conversions checked as read */
+    note->knob = KNOB_NONE;
     note->queued = queued;
     note->ms = ms;
     note->quiet = voice_msg_held();
@@ -134,6 +207,17 @@ void msg_update_text_fmt(const char *fmt, ...) {
     va_start(ap, fmt);
     post(false, SHOW_MS, fmt, ap);
     va_end(ap);
+}
+
+void msg_update_knob(const char *line, bool edit) {
+    note_t *note = malloc(sizeof(*note));
+
+    snprintf(note->text, sizeof(note->text), i18n_tr("#%06x %s"), theme_hex(edit ? TC_text : TC_text_soft), line);
+    note->knob = edit ? KNOB_VALUE : KNOB_NAME;
+    note->queued = false;
+    note->ms = SHOW_MS;
+    note->quiet = true;     /* the knob already handled speech */
+    event_send(label, EVENT_MSG_UPDATE, note);
 }
 
 void msg_schedule_text_fmt(const char *fmt, ...) {
