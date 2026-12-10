@@ -93,6 +93,10 @@
 #define QRZ_RETRY    (5 * 60 * 1000)   /* ms: the next try while QSOs wait; the helper itself waits longer after
                                         * each failed run */
 
+#define WRL_AUTO_CONF FIELD_DIR "/wrl_auto.conf"
+#define WRL_OUTBOX FIELD_DIR "/wrl.outbox"
+#define WRL_INBOX FIELD_DIR "/wrl.inbox"
+
 #define W           BOARD_DISP_W
 #define HEAD_H      46
 #define STATUS_H    34
@@ -747,13 +751,56 @@ void dialog_field_qrz_start(void) {
     lv_timer_set_repeat_count(lv_timer_create(qrz_start_cb, 75000, NULL), 1);
 }
 
-/* A QSO into a log of LOGS_DIR, with its note for the QRZ upload when that is switched on */
-static bool qso_file_add(const char *path, const field_qso_t *q, const field_station_t *sta) {
-    char gen[40];
+/* A new QSO wakes the WRL helper in its own thread. The minute timer also drains work after a
+ * reboot or a QSO logged as the previous worker finishes. x6100-wrl enforces the persisted due
+ * time on every invocation, including a wake for a new QSO. Status is on the Field Ops page. */
+static atomic_bool wrl_busy;
 
-    if (field_upload_gen(QRZ_AUTO_CONF, gen, sizeof(gen)))
-        return field_log_add_upload(path, q, sta, QRZ_OUTBOX, gen);
-    return field_log_add(path, q, sta);
+static void *wrl_thread(void *arg) {
+    (void)arg;
+    if (system("x6100-wrl sync >/dev/null 2>&1") == -1)
+        fprintf(stderr, "Could not start WRL upload helper\n");
+    atomic_store(&wrl_busy, false);
+    return NULL;
+}
+
+static void wrl_kick(void) {
+    pthread_t t;
+    bool idle = false;
+    if (!atomic_compare_exchange_strong(&wrl_busy, &idle, true))
+        return;
+    if (pthread_create(&t, NULL, wrl_thread, NULL) == 0)
+        pthread_detach(t);
+    else
+        atomic_store(&wrl_busy, false);
+}
+
+static void wrl_timer_cb(lv_timer_t *t) {
+    (void)t;
+    /* Also collect notes left by an interrupted/disabled generation for the operator. */
+    if (field_upload_gen(WRL_AUTO_CONF, NULL, 0) || access(WRL_OUTBOX, F_OK) == 0 || access(WRL_INBOX, F_OK) == 0)
+        wrl_kick();
+}
+
+void dialog_field_wrl_start(void) {
+    lv_timer_create(wrl_timer_cb, 60000, NULL);
+}
+
+/* Only the radio's day and activation log carry intent. Each switch has its own generation. */
+static bool qso_file_add(const char *path, const field_qso_t *q, const field_station_t *sta) {
+    char qrz_gen[40], wrl_gen[40];
+    const char *qrz_outbox = field_upload_gen(QRZ_AUTO_CONF, qrz_gen, sizeof(qrz_gen)) ? QRZ_OUTBOX : NULL;
+
+    if (field_upload_gen(WRL_AUTO_CONF, wrl_gen, sizeof(wrl_gen))) {
+        bool receipted;
+        bool saved = field_log_add_wrl(path, q, sta, qrz_outbox, qrz_gen, WRL_OUTBOX, wrl_gen, &receipted);
+        if (saved && !receipted)
+            msg_schedule_long_text_fmt("QSO saved. WRL upload note could not be confirmed on the card. Check Field Ops.");
+        if (saved)
+            wrl_kick();
+        return saved;
+    }
+    return field_log_add_upload(path, q, sta, qrz_outbox, qrz_gen);
 }
 
 /* The nearest references, looked up in a thread (the list has ~260000 lines) */

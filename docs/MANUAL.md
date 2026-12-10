@@ -7847,7 +7847,7 @@ The menu has General and six groups:
 | | Digital modes | add, edit and delete the FT8/FT4, JS8, WSPR and FT2 frequencies, and your own for PSK, Olivia and JTTY in the place of their built-in ones; a card shows what the band keys of those three step through, with the band plan ([Frequencies of PSK, Olivia and JTTY](#frequencies-of-psk-olivia-and-jtty)); WSPR band hopping: Hop and each band's Off, RX or RX+TX, set live (see [Band hopping](#band-hopping)) |
 | | Memories | MEM 1-9 slots and the named channel list ([Channels](#channels)), on the frequencies the radio tunes; Opens: the app a channel opens when recalled (RTTY, WeFax, NAVTEX, SSTV) |
 | Operating | Cluster | DX cluster servers, filters and alerts (writes `/mnt/cluster.conf`) |
-| | Field Ops | QRZ Logbook profiles (three callsigns with their API keys, the active one), Upload every QSO ([QRZ Logbook](#qrz-logbook)), HOTA key, WWFF key, update the reference lists, download the activation logs |
+| | Field Ops | QRZ Logbook profiles (three callsigns with their API keys, the active one), Upload every QSO ([QRZ Logbook](#qrz-logbook)), [World Radio League](#world-radio-league) automatic upload and history, HOTA key, WWFF key, update the reference lists, download the activation logs |
 | | Wavelog | every logged QSO to your Wavelog: URL, API key, station profile (one, or Automatic by the radio's callsign), connection test, Send now; the live link: Show the radio in Wavelog, Radio name, Tune from Wavelog, the radio's address for Wavelog, Wavelog in the browser (writes `/mnt/field/wavelog.conf`, see [Wavelog](#wavelog) and [live link](#live-link)) |
 | | Winlink | Winlink email over HF with Pat and ARDOP, or Mercury or XARA (both experimental): Enabled, callsign, locator, the Winlink password (write only, and where Pat's is set), the modem, ARDOP's, Mercury's or XARA's bandwidth, the VARA HF licence tick box (XARA's full speed; the radio does not check it), the status and Open the mailbox (Pat's page on port 8080), the radio before a connection, the last connection with what to do next, and the logs as a download (writes `/mnt/winlink.conf`, see [Winlink](#winlink)) |
 | | GhostNet | GhostNet's nets of the next 7 days in UTC and the radio's own time, the reminder and the nets it is for, the own net, the regional group, the two translation switches, the messages JS8 heard and sent there with their translations, the stations heard, a short guide (writes `/mnt/ghostnet.conf`, see [GhostNet](#ghostnet)) |
@@ -7914,7 +7914,7 @@ the channel with its frequency, the band), and for twenty seconds the status
 line offers Undo, which puts the entry back where it was. QSO logs and
 activation logs cannot be undone and say so, with the advice to export first.
 
-Stored secrets (the QRZ Logbook keys, the HOTA and WWFF keys, the Wavelog
+Stored secrets (the QRZ Logbook and WRL keys, the HOTA and WWFF keys, the Wavelog
 key, the Winlink password) are never sent back to the browser: not shown on
 their page, not in any answer of the radio, not on the Files page. Each row
 says only Set or Not set. A key or password typed in replaces the stored one,
@@ -8154,6 +8154,61 @@ gives with a paid QRZ.com subscription (XML level or higher).
   and `qrz.state` (what waits, what was sent). The keys stay in
   `field/qrz.conf` and go only to `logbook.qrz.com`, over a verified
   connection.
+
+## World Radio League
+
+On the web configurator's **Field Ops** page, **World Radio League** can send each new radio-logged QSO
+to one of your WRL logbooks. Upload starts switched off, including on an upgrade.
+
+1. In your WRL account open **Integrations → Developer API** and generate a key. WRL shows it once.
+   One key covers the account. Access depends on WRL's permissions for that account, key and source
+   address. A membership restriction or missing scope can prevent writing.
+2. On the radio's local web page enter the key and click **Load logbooks**. The radio checks the account
+   and lists up to 100 logbooks. Loading the list sends no contacts and leaves the current settings in effect.
+3. Check the account and destination. The page selects the WRL default when the list includes it as unlocked.
+   With several books and no default, choose one explicitly. If more books exist, enter the UUID of another.
+   If none is usable, create or unlock one in WRL and reload the list.
+4. Click **Turn on for this logbook**. The radio verifies the account and that WRL reports this specific book
+   as unlocked. Every write includes its ID, even if the default changes later. The key stays on the radio's
+   system partition, outside the web backup. A new card image may require entering it again.
+
+The upload takes a snapshot as the radio saves a QSO in its day or activation log. It sends UTC date and time,
+frequency in MHz, band and the most specific logged mode (including FT4, FT2, JS8 and PSK31). Available reports,
+callsigns, locators, name, QTH, comments and supported activity references also go with it. WRL accepts POTA,
+SOTA, IOTA and WWFF activities. Other programmes remain in the local ADIF. A missing required field, a CB contact
+or a reference WRL rejects goes to the local history for review. Changes in the Logs editor do not change a
+queued snapshot. Deleting the local entry also leaves that snapshot in the queue. Make later corrections in WRL.
+
+Only new day and activation log saves produce upload intent. Existing logs, ADIF imports and worked-before
+records produce none. FT8/FT4/FT2 and JS8 save to SQLite before the day-log write. Power loss in between
+can leave a worked-before record with no WRL upload. The day-log writer records a WRL note before the append
+and a receipt after the QSO reaches disk. A note missing its receipt goes to history for review. If the card
+cannot store even the note, the radio still tries to save the local QSO and reports the missing upload receipt.
+
+**Refresh status** shows the processed queue and upload history, with the original account and logbook IDs.
+A new QSO wakes the background sender. A minute timer checks again after restart and when work waits.
+
+- **Pending** waits on the card. A failed connection before sending backs off from one minute to one hour.
+  Upload runs send up to 12 contacts. WRL documents 60 writes per minute and 5,000 per day, with separate read
+  budgets. A documented rate-limit refusal with a delay in seconds waits at least that long, across new saves and
+  restarts. A missing or malformed delay holds writes for manual review with a one-day minimum. A delay over
+  one day also needs verification and keeps the longer deadline. Clearing the key does not reset a quota wait.
+- A key, access or logbook refusal pauses this destination. After correcting the problem, load the logbooks
+  again, select the same book and turn uploads on. An unchanged account, key and book can resume eligible
+  pending records. Changing any of them, turning off, or forgetting the key retires the old pending records.
+  History retains their original destination for manual reconciliation.
+- **Confirmed** carries WRL's created contact ID. **Duplicate** carries the existing contact ID from WRL.
+  WRL matches the worked call, station callsign, band and a compatible mode within **15 minutes**. SSB, USB and
+  LSB match, as do a parent mode and its submode. Different submodes such as FT4 and JS8 are distinct. WRL
+  checks a contest logbook on its own and other logbooks across the account. Check the matched contact in WRL
+  to compare its time, reports and other fields.
+- **Unconfirmed** can mean the radio restarted at the send boundary, WRL accepted the QSO but its answer
+  was lost, or the reply could not be verified. The reason also identifies missing local receipts. The
+  sender never automatically retries an unconfirmed record. Check the original account and the local log
+  before manually entering a missing QSO. **Rejected** and **Retired** also stay in the history.
+- WRL has its own switch, queue and key. QRZ and Wavelog each follow their own settings. The radio sends
+  WRL individual contacts only. WRL's account limits and matching rules are in its
+  [versioned API guide](https://api.worldradioleague.com/v1/llms.txt).
 
 ## Winlink
 
