@@ -1832,6 +1832,22 @@ msgid "HOTA"
 msgstr ""
 
 #: src/cluster/client.c
+msgid "DLFF"
+msgstr ""
+
+#: src/cluster/client.c
+msgid "ONFF"
+msgstr ""
+
+#: src/cluster/client.c
+msgid "SPFF"
+msgstr ""
+
+#: src/cluster/client.c
+msgid "VKFF"
+msgstr ""
+
+#: src/cluster/client.c
 msgid "AMFM"
 msgstr ""
 
@@ -3560,6 +3576,11 @@ msgid "x6100-wavelog sync 2>/dev/null"
 msgstr ""
 
 #: src/dialog_field.c
+#, c-format
+msgid "x6100-qrz sync%s 2>/dev/null"
+msgstr ""
+
+#: src/dialog_field.c
 msgid ""
 "Summits\n"
 "On The Air"
@@ -3731,6 +3752,14 @@ msgstr ""
 
 #: src/dialog_field.c
 msgid "error Wavelog: no answer"
+msgstr ""
+
+#: src/dialog_field.c
+msgid "error QRZ: no answer"
+msgstr ""
+
+#: src/dialog_field.c
+msgid "QSO saved. WRL upload note could not be confirmed on the card. Check Field Ops."
 msgstr ""
 
 #: src/dialog_field.c
@@ -3964,6 +3993,10 @@ msgid "4-character locator: Ref... your tile, or GPS"
 msgstr ""
 
 #: src/dialog_field.c
+msgid "MFK: a tile (mi: to its edge).  Ref...: any tile"
+msgstr ""
+
+#: src/dialog_field.c
 msgid "MFK: a tile (km: to its edge).  Ref...: any tile"
 msgstr ""
 
@@ -3999,7 +4032,7 @@ msgstr ""
 
 #: src/dialog_field.c
 #, c-format
-msgid "%s\tKM\tNAME"
+msgid "%s\t%s\tNAME"
 msgstr ""
 
 #: src/dialog_field.c
@@ -4506,6 +4539,11 @@ msgstr ""
 
 #: src/dialog_flights.c
 #, c-format
+msgid "%d aircraft   %d mi"
+msgstr ""
+
+#: src/dialog_flights.c
+#, c-format
 msgid "%d aircraft   %d km"
 msgstr ""
 
@@ -4542,7 +4580,7 @@ msgstr ""
 #, c-format
 msgid ""
 "Range:\n"
-"%d km"
+"%s"
 msgstr ""
 
 #: src/dialog_flights.c
@@ -8275,7 +8313,7 @@ msgstr ""
 
 #: src/js8_map.c
 #, c-format
-msgid "  %s%.0f km  az %.0f"
+msgid "  %s%.0f %s  az %.0f"
 msgstr ""
 
 #: src/js8_map.c
@@ -10448,7 +10486,7 @@ msgid "Cached"
 msgstr ""
 
 #: src/main.h
-msgid "OpenX6X00 - v0.3.13"
+msgid "OpenX6X00 - v0.3.15"
 msgstr ""
 
 #: src/meteo.c
@@ -10595,6 +10633,10 @@ msgstr ""
 
 #: src/mic_keys.c
 msgid "BAND DOWN"
+msgstr ""
+
+#: src/msg_box.c
+msgid "#rrggbb "
 msgstr ""
 
 #: src/navtex_window.c src/wefax_window.c
@@ -12572,6 +12614,17 @@ msgid "Weather place"
 msgstr ""
 
 #: src/settings_window.cpp
+msgid "Units"
+msgstr ""
+
+#: src/settings_window.cpp
+msgid ""
+" Per app \n"
+" Metric \n"
+" US "
+msgstr ""
+
+#: src/settings_window.cpp
 msgid "Weather units"
 msgstr ""
 
@@ -14344,6 +14397,26 @@ msgstr ""
 #: src/tx_player.c
 #, c-format
 msgid "TX 0 W: level %.0f dB, Line-in %u"
+msgstr ""
+
+#: src/units.c
+#, c-format
+msgid "%ld mph"
+msgstr ""
+
+#: src/units.c
+#, c-format
+msgid "%ld ft"
+msgstr ""
+
+#: src/units.c
+#, c-format
+msgid "%+ld ft/min"
+msgstr ""
+
+#: src/units.c
+#, c-format
+msgid "%d ft"
 msgstr ""
 
 #: src/voice.cpp
@@ -16200,6 +16273,24 @@ msgid "Modem"
 msgstr ""
 
 #: src/winlink_mail.c
+#, c-format
+msgid ""
+"%s\n"
+"next"
+msgstr ""
+
+#: src/winlink_mail.c
+#, c-format
+msgid ""
+"%s\n"
+"now"
+msgstr ""
+
+#: src/winlink_mail.c
+msgid "Mercury"
+msgstr ""
+
+#: src/winlink_mail.c
 msgid ""
 "Set\n"
 "freq"
@@ -16238,11 +16329,11 @@ msgid ""
 msgstr ""
 
 #: src/winlink_mail.c
-msgid "(MAIL 1:3)"
+msgid "(MAIL 1:4)"
 msgstr ""
 
 #: src/winlink_mail.c
-msgid "(MAIL 2:3)"
+msgid "(MAIL 2:4)"
 msgstr ""
 
 #: src/winlink_mail.c
@@ -16250,7 +16341,11 @@ msgid "Password"
 msgstr ""
 
 #: src/winlink_mail.c
-msgid "(MAIL 3:3)"
+msgid "(MAIL 3:4)"
+msgstr ""
+
+#: src/winlink_mail.c
+msgid "(MAIL 4:4)"
 msgstr ""
 
 #: src/winlink_mail.c
@@ -16288,11 +16383,29 @@ msgid "(PAT ASKS)"
 msgstr ""
 
 #: src/winlink_mail.c
-msgid "Read"
+msgid "Wait: reading Winlink's state"
+msgstr ""
+
+#: src/winlink_mail.c
+msgid "A connection is under way: the modem after it"
+msgstr ""
+
+#: src/winlink_mail.c
+#, c-format
+msgid "Wait: switching to %s"
+msgstr ""
+
+#: src/winlink_mail.c
+#, c-format
+msgid "%s is the modem already"
 msgstr ""
 
 #: src/winlink_mail.c
 msgid "Wait, still busy"
+msgstr ""
+
+#: src/winlink_mail.c
+msgid "Read"
 msgstr ""
 
 #: src/winlink_mail.c
@@ -16362,10 +16475,6 @@ msgid "#%06x Winlink:# %s failed"
 msgstr ""
 
 #: src/winlink_mail.c
-msgid "Wait: reading Winlink's state"
-msgstr ""
-
-#: src/winlink_mail.c
 msgid "A connection is under way: Abort it first"
 msgstr ""
 
@@ -16388,15 +16497,6 @@ msgstr ""
 
 #: src/winlink_mail.c
 msgid "not changed"
-msgstr ""
-
-#: src/winlink_mail.c
-msgid "A connection is under way: the modem after it"
-msgstr ""
-
-#: src/winlink_mail.c
-#, c-format
-msgid "Wait: switching to %s"
 msgstr ""
 
 #: src/winlink_mail.c
