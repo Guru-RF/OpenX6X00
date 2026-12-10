@@ -10762,6 +10762,24 @@ web configurator, read the file on a PC.
    whose DATA partition did not mount, or went read-only after card errors,
    has all its lines in that file too, the GUI's included.
 
+#### An X6200 stays dark with the card in
+
+Some X6200s do not start from the card: the LEDs come on, the screen
+stays black and the radio goes off again, while the same radio starts
+Xiegu's firmware with the card out (issue #47). Three affected radios
+reportedly started with the original clock change. The v0.3.15 X6200 SD
+image also stops the boot if the clock fails to indicate lock in time.
+The two changes together started once on the owner's normally booting
+X6200 using a v0.3.14 bench card. An affected radio may still stay dark.
+
+Trying the changed boot loader is optional. Once the official v0.3.15
+X6200 SD image is published, keep your working card and write the image to
+a spare. OTA updates cannot deliver the boot loader. Leave the radio's
+internal storage alone. Compare cold starts on the old and new cards using
+the same power source. In issue #47, report the hardware and base versions,
+power source, and successes and failures for each card. If the new card
+fails, power off and put your known-good card back in.
+
 #### "Settings file damaged, restored from 2026-11-13 14:02"
 
 The radio keeps a last good copy of its settings: a minute after each start

@@ -217,6 +217,17 @@ if [ $MODEL = x6200 ]; then
     # X6200's own spurs in channel 11 (host_spur_khz, set in rootfs/etc/modprobe.d/x6200-wifi-spur.conf)
     # (buildroot/x6200/rtw88, README.md there)
     cp $GUI/buildroot/x6200/rtw88/*.patch $EXT/package/rtw88/
+    # U-Boot 2023.01 (the X6200's; the X6100 builds 2026.07): the SPL's CPU PLL change, for the X6200s that stay dark
+    # with the card in (issue #47; buildroot/x6200/uboot). buildroot applies what is in BR2_GLOBAL_PATCH_DIR
+    grep -qF 'BR2_GLOBAL_PATCH_DIR="$(BR2_EXTERNAL_X6200_PATH)/board/X6200/patches"' $DEFCONFIG
+    # This directory belongs to this overlay. Drop any patch left there by an earlier build.
+    uboot_patches=$EXT/board/X6200/patches/uboot
+    rm -rf "$uboot_patches"
+    mkdir -p "$uboot_patches"
+    for patch in "$GUI"/buildroot/x6200/uboot/*.patch; do
+        [ -s "$patch" ] || { echo "Missing or empty X6200 U-Boot patch: $patch" >&2; exit 1; }
+        cp "$patch" "$uboot_patches"/
+    done
     sed -i "s/BR2_EXTERNAL_X6100_PATH/BR2_EXTERNAL_X6200_PATH/" $BOARD/device_table.txt 2>/dev/null || true
 fi
 grep -q "^default-sample-rate = 44100" $BOARD/rootfs-overlay/etc/pulse/daemon.conf
@@ -398,6 +409,19 @@ make libsndfile-dirclean
 if [ $MODEL = x6200 ] && ls -d $BR/build/build/rtw88-*/ > /dev/null 2>&1 \
         && ! grep -qs "0002-wifi-rtw88-8723d-notch" $BR/build/build/rtw88-*/.applied_patches_list; then
     make rtw88-dirclean
+fi
+if [ "$MODEL" = x6200 ]; then
+    # Buildroot's .applied_patches_list records names only. Record the bytes after a successful patch step,
+    # so a reused tree also gets rebuilt when a patch changes under the same name or a patch is removed.
+    uboot_ver=$(sed -n 's/^BR2_TARGET_UBOOT_VERSION="\(.*\)"$/\1/p' .config)
+    uboot_dir=$BR/build/build/uboot-$uboot_ver
+    uboot_manifest=$(cd "$uboot_patches" && export LC_ALL=C && sha256sum *.patch)
+    if [ ! -f "$uboot_dir/.stamp_patched" ] || [ ! -f "$uboot_dir/.openx6x00-patches" ] \
+            || [ "$(<"$uboot_dir/.openx6x00-patches")" != "$uboot_manifest" ]; then
+        if [ -d "$uboot_dir" ]; then make uboot-dirclean; fi
+        make uboot-patch
+        printf '%s\n' "$uboot_manifest" > "$uboot_dir/.openx6x00-patches"
+    fi
 fi
 if [ $MODEL = x6100 ] && ls -d $BR/build/build/rtl8723bu-wifi-*/ > /dev/null 2>&1 \
         && ! grep -qs "0005-ht-capabilities-element" $BR/build/build/rtl8723bu-wifi-*/.applied_patches_list; then
