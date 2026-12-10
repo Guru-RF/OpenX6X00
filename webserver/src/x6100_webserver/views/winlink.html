@@ -67,7 +67,7 @@
     <div class="dp-ctl"><input id="password" type="password" autocomplete="new-password" maxlength="64" placeholder="New password (empty = keep)"> <button type="button" id="pw-clear">Clear</button></div>
   </div>
   <div class="dp-row">
-    <div class="dp-lbl"><label for="modem"><b>Modem</b></label><span>ARDOP: the gateways in Pat's list. Mercury: faster on a good path, but only with a station that runs Mercury 1.9.25, as the radio does: 1.9.24 and older do not connect to it (station to station, or one of the few gateways that run it), dialled by hand in Pat as VARA HF. XARA: speaks VARA HF, so the VARA HF gateways in Pat's list answer it (Connect, VARA HF), at VARA's free speed unless you tick your VARA HF licence below. Mercury and XARA cost the radio more processor and heat. One runs at a time: a connection in Pat through the other transport switches to it (VARA HF: the last of Mercury and XARA chosen, XARA at first), and this row follows</span></div>
+    <div class="dp-lbl"><label for="modem"><b>Modem</b></label><span>ARDOP: the gateways in Pat's list. Mercury: faster on a good path, but only with a station that runs a Mercury of the version chosen below (station to station, or one of the few gateways that run it), dialled by hand in Pat as VARA HF. XARA: speaks VARA HF, so the VARA HF gateways in Pat's list answer it (Connect, VARA HF), at VARA's free speed unless you tick your VARA HF licence below. Mercury and XARA cost the radio more processor and heat. One runs at a time: a connection in Pat through the other transport switches to it (VARA HF: the last of Mercury and XARA chosen, XARA at first), and this row follows</span></div>
     <div class="dp-ctl"><select id="modem"><option value="ardop">ARDOP</option><option value="mercury">Mercury (experimental)</option><option value="xara">XARA (experimental, VARA-compatible)</option></select></div>
   </div>
   <div class="dp-row" id="row-bandwidth">
@@ -77,6 +77,10 @@
   <div class="dp-row" id="row-mercury-bandwidth">
     <div class="dp-lbl"><label for="mercury_bandwidth"><b>Mercury bandwidth</b></label><span>What Pat asks Mercury for, unless a connection names another. 2300 Hz uses Mercury's modes up to 2250 Hz wide; 500 Hz keeps it within about 560 Hz, its most robust mode then a 500 Hz MFSK at half the speed (27 s a frame); 2750 Hz has two modes 2750 Hz wide at the top, for a good path. The narrower of the two stations' is used</span></div>
     <div class="dp-ctl"><select id="mercury_bandwidth"><option value="500">500 Hz</option><option value="2300">2300 Hz</option><option value="2750">2750 Hz</option></select></div>
+  </div>
+  <div class="dp-row" id="row-mercury-version">
+    <div class="dp-lbl"><label for="mercury_version"><b>Mercury version</b></label><span>A Mercury station connects only to one that speaks its protocol. Legacy, Mercury 1.9.25, the radio's until now: stations on 1.9.25 (and by Mercury's own notes 1.9.26); 1.9.24 and older do not connect to it. Current, Mercury 1.9.27: stations on 1.9.27. The two refuse each other's calls: ask the other station which one it runs. Change it on its own, nothing else with it, and Save: it restarts Pat and Mercury, only while no connection is under way, and is put back when the new one does not start. Running: <b id="mercury-running"></b></span></div>
+    <div class="dp-ctl"><select id="mercury_version"><option value="legacy">Legacy: Mercury 1.9.25</option><option value="current" id="mercury-current">Current: Mercury 1.9.27</option></select></div>
   </div>
   <div class="dp-row" id="row-xara-bandwidth">
     <div class="dp-lbl"><label for="xara_bandwidth"><b>XARA bandwidth</b></label><span>What Pat asks XARA for, unless a connection names another: VARA HF's 500, 2300 or 2750 Hz. Call a gateway at the bandwidth Pat's VARA HF list gives it; 2300 Hz is the usual one, 500 Hz keeps to about 520 Hz on a crowded band</span></div>
@@ -235,6 +239,7 @@ const form = EditFlow.form($("#conf"), $("#status"), $("#conf button[type=submit
 // The Modem row follows the radio's choice: a connection through the other transport in Pat switches the modem
 // (#296). Not while a choice made here is not saved yet; other fields being edited stay as they are
 var shownModem = null;
+var shownVersion = "legacy";   /* Mercury's, as saved (#432): a Save that changes it may take 200 s */
 var followModem = function(st) {
   const now = st.modem_choice || "ardop";
   if (shownModem === null || now === shownModem || $("#modem").val() !== shownModem) return;
@@ -260,16 +265,25 @@ var renderState = function(st) {
   if (!st.installed) notes.push("Pat and ARDOP are not on this radio yet: they come with the update that brings Winlink.");
   else if (st.modem_choice === "xara" && !st.xara_installed) notes.push("XARA is not on this radio yet: it comes with the update that brings it. Choose ARDOP or Mercury meanwhile.");
   if (!st.host_ok) notes.push(st.name_refused ? st.name_refused + "." : "This page was opened by a name the radio does not know as its own. Open it by the radio's address or its .local name to change Winlink; the mailbox only opens by those names too.");
+  if (st.mercury_version === "current" && st.mercury_current === false) notes.push("Mercury 1.9.27 is not on this radio: Mercury 1.9.25 runs until an update brings it.");
   if (st.enabled && !st.mycall && !st.radio_mycall) notes.push("No callsign: set yours below, or the radio's in Settings > General.");
   if (st.enabled && st.password === "none") notes.push("No Winlink password on the radio: when the gateway asks for it, Pat asks in the mailbox and gives up after a minute (\"context deadline exceeded\"). Set it below before you connect, or keep the mailbox open to type it there. A new account's first connection needs none.");
   const pw = st.password || (st.password_set ? "page" : "none");
   $("#pw-state").text(PW_STATE[pw] || PW_STATE.none);
   $("#pw-clear").prop("disabled", pw === "none");
+  $("#mercury-running").text(mercuryRunning(st.mercury_running));
+  $("#mercury-current").prop("disabled", st.mercury_current === false);
   renderConnections(st);
   renderRadio(st);
   $("#logs").toggle(!!st.host_ok);   /* like the Files page: only by the radio's own names */
   $("#notice").toggle(notes.length > 0);
   $("#notice-text").text(notes.join(" "));
+}
+
+// Mercury's version that runs, as it said itself at its start (#432), or why none does
+var mercuryRunning = function(r) {
+  if (/^[0-9]+[.][0-9]+[.][0-9]+$/.test(r || "")) return "Mercury " + r;
+  return {starting: "starting", stopped: "stopped"}[r] || "not running";
 }
 
 var render = function(st) {
@@ -283,6 +297,8 @@ var render = function(st) {
   $("#modem").val(st.modem_choice || "ardop");
   shownModem = st.modem_choice || "ardop";
   $("#mercury_bandwidth").val(String(st.mercury_bandwidth || 2300));
+  $("#mercury_version").val(st.mercury_version || "legacy");
+  shownVersion = st.mercury_version || "legacy";
   $("#xara_bandwidth").val(String(st.xara_bandwidth || 2300));
   $("#vara_licence").prop("checked", !!st.vara_licence);
   $("#after_call").val(st.after_call || "back");
@@ -294,26 +310,26 @@ var render = function(st) {
 var showModem = function() {
   const modem = $("#modem").val();
   $("#row-bandwidth").toggle(modem === "ardop");
-  $("#row-mercury-bandwidth").toggle(modem === "mercury");
+  $("#row-mercury-bandwidth, #row-mercury-version").toggle(modem === "mercury");
   $("#row-xara-bandwidth, #row-vara-licence").toggle(modem === "xara");
 }
 $("#modem").on("change", showModem);
 
 var refresh = function() { $.get('/api/winlink', {}, renderState); }
 
-var post = function(body, done) {
+var post = function(body, done, ms) {
   $.ajax({
     url: "/api/winlink",
     type: "POST",
     data: JSON.stringify(body),
     contentType: "application/json; charset=utf-8",
     dataType: "json",
-    timeout: 135000,   /* up to three runs of x6100-winlink, 40 s each (set_winlink) */
+    timeout: ms || 135000,   /* up to three runs of x6100-winlink, 40 s each (set_winlink); ms: Mercury's version */
     success: done,
     error: function(xhr, why) {
       busy = false;
       refresh();
-      showStatus(body.enabled === undefined ? "#status" : "#sstatus", x6100FailText(xhr, why, 135000), true);
+      showStatus(body.enabled === undefined ? "#status" : "#sstatus", x6100FailText(xhr, why, ms || 135000), true);
     }
   });
 }
@@ -329,12 +345,14 @@ $("#enabled").on("change", function() {
 $("#conf").on("submit", function(e) {
   e.preventDefault();
   showStatus("#status", "Saving...");
+  const version = $("#mercury_version").val();
   post({mycall: $("#mycall").val().trim(), locator: $("#locator").val().trim(),
         bandwidth: parseInt($("#bandwidth").val(), 10), modem_choice: $("#modem").val(),
-        mercury_bandwidth: parseInt($("#mercury_bandwidth").val(), 10),
+        mercury_bandwidth: parseInt($("#mercury_bandwidth").val(), 10), mercury_version: version,
         xara_bandwidth: parseInt($("#xara_bandwidth").val(), 10), vara_licence: $("#vara_licence").prop("checked"),
         after_call: $("#after_call").val(), password: $("#password").val()},
-       function(r) { render(r); showStatus("#status", r.enabled ? "Saved: Pat restarts with it" : "Saved"); });
+       function(r) { render(r); showStatus("#status", r.enabled ? "Saved: Pat restarts with it" : "Saved"); },
+       version !== shownVersion ? 210000 : undefined);   /* the helper's 200 s (WINLINK_MERCURY_WAIT) and a margin */
 });
 
 /* The password is only ever replaced by a typed one or taken away by Clear: an empty field changes nothing */

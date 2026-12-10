@@ -110,6 +110,12 @@ else()
         # built only when asked for by name, for the Winlink tests (tools/winlink)
         add_subdirectory(third-party/ardopcf)
         add_subdirectory(third-party/mercury)
+# Mercury Current (#432): upstream's pinned 1.9.27 beside it, from the tree third-party/mercury-current/source.py
+# prints (buildroot/local-build.sh passes it). Without one, Mercury Legacy alone, as before
+set(MERCURY_CURRENT_SOURCE "" CACHE PATH "Mercury Current's source tree, from third-party/mercury-current/source.py")
+if(MERCURY_CURRENT_SOURCE)
+    add_subdirectory(third-party/mercury-current)
+endif()
 
         # Installed into the buildroot target: the GUI, the rootfs overlay
         # (init scripts, tools, data) and the images

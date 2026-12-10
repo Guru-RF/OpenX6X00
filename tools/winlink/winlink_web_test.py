@@ -40,7 +40,7 @@ class Web(unittest.TestCase):
         con.close()
         self.calls = []
         for k in ("WINLINK_CONF", "WINLINK_STATUS", "WINLINK_PASSWORD", "WINLINK_RADIO", "WINLINK_PROGRAMS",
-                  "WINLINK_XARA", "winlink_run"):
+                  "WINLINK_XARA", "WINLINK_MERCURY_CURRENT", "winlink_run"):
             self.addCleanup(setattr, apps, k, getattr(apps, k))
         self.addCleanup(setattr, settings, "DB_PATH", settings.DB_PATH)
         settings.DB_PATH = db
@@ -50,6 +50,7 @@ class Web(unittest.TestCase):
         apps.WINLINK_RADIO = os.path.join(self.root, "radio")
         apps.WINLINK_PROGRAMS = ()
         apps.WINLINK_XARA = os.path.join(self.root, "xara")      # not there: a radio updated from before it
+        apps.WINLINK_MERCURY_CURRENT = os.path.join(self.root, "x6x00-mercury-current")     # nor Mercury Current
         apps.winlink_run = lambda args, stdin=None: self.calls.append(args)
 
     def req(self, method, path, body=None):
@@ -300,6 +301,117 @@ class Page(unittest.TestCase):
         r = subprocess.run(["node", os.path.join(HERE, "winlink_page_test.js")], capture_output=True, text=True,
                            timeout=60)
         self.assertEqual((r.returncode, r.stdout.strip().splitlines()[-1:]), (0, ["PAGE OK"]), r.stdout + r.stderr)
+
+
+class MercuryVersion(Web):
+    """Mercury's version (#432): Legacy 1.9.25 the default, Current 1.9.27 chosen on the page; the change goes through
+    the helper's guarded one (x6100-winlink mercury), never written here"""
+
+    def test_defaults(self):
+        code, st = self.req("GET", "/api/winlink")
+        self.assertEqual(code, 200)
+        self.assertEqual((st["mercury_version"], st["mercury_versions"], st["mercury_current"]),
+                         ("legacy", {"legacy": "1.9.25", "current": "1.9.27"}, False))
+
+    def test_chosen_apart_from_what_runs(self):
+        with open(apps.WINLINK_CONF, "w") as f:
+            f.write("enabled=1\nmodem=mercury\nmercury_version=current\n")
+        with open(apps.WINLINK_STATUS, "w") as f:
+            f.write("state=running\nmercury=running\nmercury_version=current\nmercury_running=1.9.25\n")
+        code, st = self.req("GET", "/api/winlink")
+        self.assertEqual((st["mercury_version"], st["mercury_running"]), ("current", "1.9.25"))
+
+    def test_chosen_through_the_helper(self):
+        code, st = self.req("POST", "/api/winlink", {"mercury_version": "current"})
+        self.assertEqual(code, 200, st)
+        self.assertEqual(self.calls, [["mercury", "current"]])
+        self.assertFalse(os.path.exists(apps.WINLINK_CONF))      # the helper writes it, under its locks
+
+    def test_the_same_again_nothing(self):
+        with open(apps.WINLINK_CONF, "w") as f:
+            f.write("enabled=0\nmercury_version=current\n")
+        code, st = self.req("POST", "/api/winlink", {"mercury_version": "current", "mercury_bandwidth": 500})
+        self.assertEqual(code, 200, st)
+        self.assertEqual(self.calls, [])
+        self.assertEqual(self.conf()["mercury_version"], "current")
+        code, st = self.req("POST", "/api/winlink", {"mercury_version": "legacy"})
+        self.assertEqual(self.calls, [["mercury", "legacy"]])
+
+    def test_refused(self):
+        for v in ("1.9.27", "/usr/bin/x6x00-mercury-current", 2, None, True, "Current", ""):
+            code, r = self.req("POST", "/api/winlink", {"mercury_version": v, "mycall": "N0AAA"})
+            self.assertEqual(code, 400, v)
+        self.assertEqual(self.calls, [])
+        self.assertFalse(os.path.exists(apps.WINLINK_CONF))
+
+    def test_the_helpers_refusal_saves_nothing(self):
+        def run(args, stdin=None):
+            self.calls.append(args)
+            return "a connection is under way: after it" if args[0] == "mercury" else None
+        apps.winlink_run = run
+        code, r = self.req("POST", "/api/winlink", {"mercury_version": "current"})
+        self.assertEqual(code, 500)
+        self.assertIn("a connection is under way", json.dumps(r))
+        self.assertEqual(self.calls, [["mercury", "current"]])
+        self.assertFalse(os.path.exists(apps.WINLINK_CONF))
+
+    # Winlink on with Mercury, every setting the page has written out
+    LIVE = ("enabled=1\nmycall=N0AAA\nlocator=JO20\nbandwidth=500\nmodem=mercury\nmercury_bandwidth=2300\n"
+            "xara_bandwidth=2300\nvara_licence=0\nafter_call=back\nvarahf_modem=mercury\n")
+    FORM = {"mycall": "N0AAA", "locator": "JO20", "bandwidth": 500, "modem_choice": "mercury",
+            "mercury_bandwidth": 2300, "mercury_version": "current", "xara_bandwidth": 2300, "vara_licence": False,
+            "after_call": "back", "password": ""}          # the page's Save with the version alone changed
+
+    def test_on_its_own_or_not_at_all(self):
+        """A Save that changes the version and anything else is refused whole, before the helper: the rest came after
+        the helper's guarded restart as a second one of its own (apply), which cut a connection begun in between, and
+        failed or not apart from the version. Nothing run, nothing written"""
+        def run(args, stdin=None):
+            self.calls.append(args)
+            return "refused by the stand-in" if args[0] in ("set-password", "apply") else None
+        apps.winlink_run = run
+        for other in ({"mycall": "N0BBB"}, {"locator": "JO21"}, {"bandwidth": 2000}, {"modem_choice": "ardop"},
+                      {"mercury_bandwidth": 500}, {"xara_bandwidth": 500}, {"vara_licence": True},
+                      {"after_call": "stay"}, {"enabled": False}, {"password": "synthetic-pw-1"},
+                      {"clear_password": True}):
+            with open(apps.WINLINK_CONF, "w") as f:
+                f.write(self.LIVE)
+            self.calls.clear()
+            code, r = self.req("POST", "/api/winlink", {**self.FORM, **other})
+            self.assertEqual(code, 409, (other, r))
+            self.assertIn("on its own", r.get("msg", ""), other)
+            self.assertEqual(self.calls, [], other)
+            with open(apps.WINLINK_CONF) as f:
+                self.assertEqual(f.read(), self.LIVE, other)
+            self.assertFalse(os.path.exists(apps.WINLINK_PASSWORD), other)
+
+    def test_the_page_with_the_version_alone(self):
+        """The page's whole form with the version alone changed: the helper, once; nothing written here, no apply (no
+        second restart), Winlink on stays on. Also from a settings file of before #296, without varahf_modem"""
+        for live in (self.LIVE, self.LIVE.replace("varahf_modem=mercury\n", "")):
+            with open(apps.WINLINK_CONF, "w") as f:
+                f.write(live)
+            self.calls.clear()
+            code, st = self.req("POST", "/api/winlink", self.FORM)
+            self.assertEqual(code, 200, st)
+            self.assertEqual(self.calls, [["mercury", "current"], ["on"]])
+            with open(apps.WINLINK_CONF) as f:
+                self.assertEqual(f.read(), live)           # the helper writes the version (a stand-in here)
+
+    def test_the_same_version_with_other_changes_as_before(self):
+        with open(apps.WINLINK_CONF, "w") as f:
+            f.write(self.LIVE)
+        code, st = self.req("POST", "/api/winlink", {**self.FORM, "mercury_version": "legacy", "mycall": "N0BBB"})
+        self.assertEqual(code, 200, st)
+        self.assertEqual(self.calls, [["apply"], ["on"]])
+        self.assertEqual(self.conf()["mycall"], "N0BBB")
+
+    def test_the_page(self):
+        code, html = self.req("GET", "/winlink")
+        self.assertEqual(code, 200)
+        self.assertIn('id="mercury_version"', html)
+        for words in ("1.9.25", "1.9.27", 'value="legacy"', 'value="current"', "on its own"):
+            self.assertIn(words, html)
 
 
 if __name__ == "__main__":

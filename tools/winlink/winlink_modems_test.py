@@ -355,6 +355,9 @@ def pat_cmd(pat, d, port, call, *args, listen=False, gate=None):
     return argv + list(args), env
 
 
+MERCURY_VERSION = "1.9.25"     # the version --mercury is (--mercury-version): x6x00-mercury's, Mercury Legacy (#432)
+
+
 def version_check(port):
     """Pat's start of the modem: its start-up commands, then VERSION. Pat-Vara's Version() waits, with no timeout,
     for a line that starts VERSION or WRONG. Mercury 1.9.21 said WRONG to CWID ON, which ended that wait only when
@@ -369,7 +372,8 @@ def version_check(port):
     c.sendall(b"VERSION\r")
     got = read_until(c, lambda g: any(l.startswith(b"VERSION") for l in g.split(b"\r")[:-1]), 3)
     line = next((l for l in got.split(b"\r") if l.startswith(b"VERSION")), b"").decode()
-    check(line == "VERSION Mercury 1.9.25", f"and VERSION with a VERSION line, what Pat waits for ({line!r})")
+    check(line == f"VERSION Mercury {MERCURY_VERSION}",
+          f"and VERSION with a VERSION line, what Pat waits for ({line!r})")
     c.close()
 
 
@@ -746,14 +750,18 @@ def xara_test(procs, tmp, xara, pat, registered):
 
 
 def main():
+    global MERCURY_VERSION
     ap = argparse.ArgumentParser()
     ap.add_argument("--ardopcf", required=True)
     ap.add_argument("--mercury", required=True)
+    ap.add_argument("--mercury-version", default=MERCURY_VERSION,
+                    help="Mercury's version (#432): 1.9.25 for x6x00-mercury, 1.9.27 for x6x00-mercury-current")
     ap.add_argument("--xara", help="XARA built for this PC (tools/xara/build.sh --host); without it, no XARA test")
     ap.add_argument("--pat", required=True)
     ap.add_argument("--keep", help="keep the logs in this directory")
     ap.add_argument("--only", choices=("ardop", "mercury", "xara"))
     a = ap.parse_args()
+    MERCURY_VERSION = a.mercury_version
     need = {"ardop": [a.ardopcf], "mercury": [a.mercury], "xara": [a.xara]}
     for p in sum(need.values(), []) if a.only is None else need[a.only]:
         if p and not os.access(p, os.X_OK):

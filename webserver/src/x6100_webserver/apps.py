@@ -1042,6 +1042,12 @@ WINLINK_CONF = "/mnt/winlink.conf"
 WINLINK_PASSWORD = "/var/lib/winlink/password"
 WINLINK_PROGRAMS = ("/usr/bin/pat", "/usr/bin/ardopcf")
 WINLINK_XARA = "/usr/bin/xara"                        # not on a radio updated from before it
+WINLINK_MERCURY_CURRENT = "/usr/bin/x6x00-mercury-current"   # Mercury Current (#432): not on a radio without it
+# mercury_version= (#432, as x6100-winlink's MERCURY_VERSIONS): Legacy, the one the releases had and the default, or
+# Current. Changed through the helper only (x6100-winlink mercury): it restarts Pat and Mercury for it under the
+# session lock and puts it back when the new one does not start, which may take this long (WINLINK_MERCURY_WAIT, s)
+WINLINK_MERCURY_VERSIONS = {"legacy": "1.9.25", "current": "1.9.27"}
+WINLINK_MERCURY_WAIT = 200
 WINLINK_PORT = 8080                                   # Pat's mailbox
 WINLINK_CALL_RE = re.compile(r"[A-Z0-9]{3,12}(-[0-9]{1,2})?")   # as x6100-winlink checks them
 WINLINK_LOCATOR_RE = re.compile(r"[A-R]{2}[0-9]{2}([A-X]{2})?", re.I)
@@ -1100,6 +1106,9 @@ def winlink_state():
               if conf["xara_bandwidth"] in [str(b) for b in WINLINK_XARA_BANDWIDTHS] else 2300,
               vara_licence=conf["vara_licence"] == "1", xara_installed=os.access(WINLINK_XARA, os.X_OK),
               after_call=conf.get("after_call") if conf.get("after_call") in WINLINK_AFTER_CALL else "back",
+              mercury_version=winlink_mercury_version(conf), mercury_versions=WINLINK_MERCURY_VERSIONS,
+              mercury_current=os.access(WINLINK_MERCURY_CURRENT, os.X_OK),
+              mercury_running=st.get("mercury_running") or "off",
               password_set=password_set,
               password="page" if password_set else "pat" if st.get("password") == "pat" else "none",
               radio_mycall=max(read_callsign().upper().split("/"), key=len),   # ON6URE of ON6URE/P
@@ -1133,14 +1142,26 @@ def winlink_radio():
     return radio
 
 
+def winlink_mercury_version(conf):
+    """Mercury's version chosen (#432): legacy unless current, as x6100-winlink reads it"""
+    return "current" if conf.get("mercury_version") == "current" else "legacy"
+
+
 def winlink_run(args, stdin=None):
-    """The helper; its error line, None when it went well"""
+    """The helper; its error line, None when it went well. One that answers in JSON (mercury) has its error there"""
     try:
-        r = subprocess.run([WINLINK_CMD, *args], input=stdin, capture_output=True, text=True, timeout=40)
+        r = subprocess.run([WINLINK_CMD, *args], input=stdin, capture_output=True, text=True,
+                           timeout=WINLINK_MERCURY_WAIT if args[:1] == ["mercury"] else 40)
     except (OSError, subprocess.SubprocessError) as e:
         return str(e)
     if r.returncode != 0:
-        msg = (r.stderr.strip().splitlines() or [f"exit code {r.returncode}"])[-1]
+        lines = r.stderr.strip().splitlines()
+        if not lines:
+            try:
+                lines = [str(json.loads(r.stdout)["error"])]
+            except (ValueError, KeyError, TypeError):
+                lines = [f"exit code {r.returncode}"]
+        msg = lines[-1]
         return hide_secrets(msg[6:] if msg.startswith("error ") else msg, stdin)
     return None
 
@@ -1175,8 +1196,8 @@ def winlink_logs():
 @app.post('/api/winlink')
 def set_winlink():
     """Any of enabled, mycall, locator, bandwidth, modem_choice (ardop, mercury or xara), mercury_bandwidth,
-    xara_bandwidth, vara_licence, after_call (back or stay: saved, nothing restarts for it) and password; what is not
-    sent stays. An empty callsign or locator is the radio's own,
+    xara_bandwidth, vara_licence, after_call (back or stay: saved, nothing restarts for it), mercury_version (legacy or
+    current: changed by the helper, before the rest is saved) and password; what is not sent stays. An empty callsign or locator is the radio's own,
     an empty password keeps the one set. clear_password: true takes the password away, the page's and the one typed
     in Pat's own Settings"""
     try:
@@ -1234,6 +1255,9 @@ def set_winlink():
             if data["after_call"] not in WINLINK_AFTER_CALL or not isinstance(data["after_call"], str):
                 return api_error(400, "After a call from the radio: back or stay")
             new["after_call"] = data["after_call"]
+        mercury = data.get("mercury_version")
+        if "mercury_version" in data and (not isinstance(mercury, str) or mercury not in WINLINK_MERCURY_VERSIONS):
+            return api_error(400, "Mercury version: legacy (1.9.25) or current (1.9.27)")
         password = data.get("password", "")
         password = password.strip() if isinstance(password, str) else None
         if password is None or len(password) > 64 or any(ord(c) < 32 or ord(c) == 127 for c in password):
@@ -1241,6 +1265,22 @@ def set_winlink():
         clear = data.get("clear_password") is True
         if password and clear:
             return api_error(400, "A new password or Clear, not both")
+        if mercury and mercury != winlink_mercury_version(conf):
+            # By the helper alone (#432): it writes the setting under its locks, restarts Pat and Mercury for it only
+            # while no connection is under way, and puts it back when the new one does not start. On its own: the
+            # rest of the same Save would come after it, with a restart of Pat of its own (apply) that does not wait
+            # for a connection begun meanwhile, and would be saved or fail apart from the version. Refused whole,
+            # nothing saved (varahf_modem follows the modem; after_call without its line is back)
+            same = {**conf, "after_call": conf.get("after_call", "back")}
+            if password or clear or any(v != same.get(k) for k, v in new.items()
+                                        if k not in ("mercury_version", "varahf_modem")):
+                return api_error(409, "The Mercury version is saved on its own: put it back and Save the other "
+                                      "changes first, then choose the version and Save again. Nothing was saved")
+            err = winlink_run(["mercury", mercury])
+            if err:
+                return api_error(500, "Winlink: " + err)
+            conf = winlink_conf()                 # as the helper left it: nothing more to write here
+            new = dict(conf)
         if password:
             err = winlink_run(["set-password"], password)
             if err:
