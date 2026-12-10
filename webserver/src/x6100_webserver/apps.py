@@ -5356,6 +5356,16 @@ def flights_get():
 # answer stays metric, the page's script shows it in the radio's units.
 
 
+def units_global(v):
+    """Settings > General > STATION > Units (#442) from the GUI's answer or params.db: 1 Metric, 2 US, else 0 (Per app:
+    each app its own, Weather units here)"""
+    try:
+        v = int(v)
+    except (TypeError, ValueError):
+        return 0
+    return v if v in (1, 2) else 0
+
+
 def meteo_position(grid):
     """{lat, lon, src, where, cc, lang, notices, us} for the page: the locator typed on it, else what the radio asks
     for (its GPS, the phone's, the QTH locator, else the country's capital, or the locator alone or a place typed as
@@ -5367,7 +5377,9 @@ def meteo_position(grid):
     lang = str(reply.get("lang") or "") if ok else read_param("language")
     pos = {"cc": cc if re.fullmatch(r"[A-Z]{2}", cc or "") else "-", "lang": lang or "en",
            "notices": bool(reply.get("notices")) if ok else read_param("meteo_alerts") == "1",
-           "us": reply.get("units") == 1 if ok else read_param("meteo_units") == "1"}
+           "units_global": units_global(reply.get("units_global") if ok else read_param("units"))}
+    pos["us"] = (pos["units_global"] == 2 if pos["units_global"] else
+                 reply.get("units") == 1 if ok else read_param("meteo_units") == "1")
     if grid:
         c = locator_center(grid)
         return dict(pos, lat=c[0], lon=c[1], src="Locator", where=grid.strip().upper()) if c else None
@@ -5421,6 +5433,7 @@ def meteo_get():
     doc["where"] = pos["where"]
     doc["notices"] = pos["notices"]
     doc["us"] = pos["us"]
+    doc["units_global"] = pos["units_global"]
     return doc
 
 

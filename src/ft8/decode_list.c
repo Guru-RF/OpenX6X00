@@ -19,6 +19,7 @@
 #include "../i18n.h"
 #include "../styles.h"
 #include "../theme.h"
+#include "../units.h"
 #include "../voice.h"
 #include "../voice_focus.h"
 
@@ -590,7 +591,7 @@ static lv_coord_t draw_pota(lv_obj_draw_part_dsc_t *dsc, const lv_area_t *row, l
 bool decode_list_miles(void) {
     int32_t info = param_i_get(cfg_ft8_info);
 
-    return info == 1 || info == 4;
+    return units_us(info == 1 || info == 4);     /* Settings > General > STATION > Units over it (#442) */
 }
 
 /* On a received message, right-aligned from the right edge: the SNR, the distance, the country */

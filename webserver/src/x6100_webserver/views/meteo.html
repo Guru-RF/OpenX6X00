@@ -27,20 +27,22 @@ warnings in force, in the place's own time. The radio asks for it (it needs WiFi
 in view, every 15 minutes. Its position leaves the radio rounded to 0.1 degree (about 11 km): the radio's GPS, the
 phone's from the Panel, its QTH locator, else the capital of the country set on the radio; or, as Weather from in
 Settings &gt; General &gt; STATION says, the QTH locator alone or a place typed there (Weather place). In metric units or
-US units (°F, mph, inHg, inches, miles), as Weather units there says.</p>
+US units (°F, mph, inHg, inches, miles), as Units there says: Per app, its default, leaves it to Weather units.</p>
 
 <section class="dp-card">
 <div class="dp-body">
 <div class="mt-ctl">
   <div><label for="mt-grid">Place</label><input id="mt-grid" maxlength="8" placeholder="the radio's position" autocomplete="off" spellcheck="false"></div>
-  <div><label for="mt-units">Units</label><select id="mt-units"><option value="0">Metric</option><option value="1">US</option></select></div>
+  <div><label for="mt-units">Units</label><select id="mt-units"><option value="0">Metric</option><option value="1">US</option></select>
+    <span class="mt-note" id="mt-units-why" style="display:none">as the radio's Units says (Settings &gt; General &gt; STATION &gt; Units)</span></div>
   <button id="mt-upd" type="button"><svg class="i"><use href="#i-sync"/></svg>Update</button>
   <span class="status" id="mt-status"></span>
 </div>
 <p class="mt-note">Place: empty for the radio's own position, or a locator (JO20, JO20ab) for a look somewhere else. The
 country, the QTH locator and where the radio's weather is for are set on the radio: Settings &gt; General &gt; STATION
 (Weather from, Weather place). Units is the radio's Weather units there: set here, it changes on the radio too, and
-APP &gt; Weather and its notices follow.</p>
+APP &gt; Weather and its notices follow. While the radio's Units there is Metric or US, that one decides for every app,
+and this choice waits, greyed out, until Units is Per app again.</p>
 </div>
 </section>
 
@@ -240,6 +242,10 @@ function update(asked) {
     success: (d) => {
       mt.data = d;
       if (gen === mt.unitsGen) { mt.us = !!d.us; $("#mt-units").val(mt.us ? "1" : "0"); }
+      // Units on the radio (#442): Metric or US there decides, this choice waits until it is Per app again
+      const over = d.units_global === 1 || d.units_global === 2;
+      $("#mt-units").prop("disabled", over);
+      $("#mt-units-why").toggle(over);
       render(); mtStatus(d.where + " · " + d.updated + " " + tz()); schedule(900);
     },
     error: (x) => { mtStatus(x.responseJSON ? x.responseJSON.msg : "No answer from the radio", true); schedule(120); },

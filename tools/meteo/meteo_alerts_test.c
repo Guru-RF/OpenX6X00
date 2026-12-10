@@ -62,6 +62,7 @@ ParamInt       *cfg_meteo_from  = &from;
 ParamText      *cfg_meteo_place = NULL;
 static ParamInt units = {0};    /* Weather units: metric */
 ParamInt       *cfg_meteo_units = &units;
+ParamInt       *cfg_units       = NULL;  /* Settings > General > STATION > Units (#442): none, Weather units decides */
 
 size_t param_t_get(const ParamText *p, char *out, size_t size) {
     (void)p;

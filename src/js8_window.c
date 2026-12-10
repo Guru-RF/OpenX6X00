@@ -52,6 +52,7 @@
 #include "textarea_window.h"
 #include "tx_player.h"
 #include "tx_info.h"
+#include "units.h"
 #include "theme.h"
 #include "util.h"
 #include "widgets/lv_finder.h"
@@ -1171,6 +1172,15 @@ static void draw_flag(lv_draw_ctx_t *ctx, int flag, lv_coord_t x, const lv_area_
     lv_draw_img(ctx, &id, &a, img);
 }
 
+/* A station's distance as shown: "1200 km", "~746 mi" from its country's middle (Settings > General > STATION >
+ * Units, #442) */
+static void where_dist(char *buf, size_t size, const where_t *w) {
+    char d[12];
+
+    units_dist_fmt(d, sizeof(d), w->km, 0, units_us(false));
+    snprintf(buf, size, "%s%s", w->approx ? "~" : "", d);
+}
+
 /* A message's sender, right-aligned after its text where it fits: flag, country and km; else the prefix; else
  * the flag and km; else nothing */
 static void draw_message_where(lv_obj_draw_part_dsc_t *d, lv_obj_t *tbl, uint32_t row, const js8_rx_msg_t *msg)
@@ -1196,7 +1206,7 @@ static void draw_message_where(lv_obj_draw_part_dsc_t *d, lv_obj_t *tbl, uint32_
     line.y1 += lv_obj_get_style_pad_top(tbl, LV_PART_ITEMS);
     line.y2 = line.y1 + lv_font_get_line_height(d->label_dsc->font) - 1;
 
-    if (w->km >= 0) snprintf(km, sizeof(km), "%s%d km", w->approx ? "~" : "", w->km);
+    if (w->km >= 0) where_dist(km, sizeof(km), w);
 
     const char *names[3] = {w->country, w->prefix, ""};
     for (int i = 0; i < 3; i++) {
@@ -1238,7 +1248,7 @@ static void station_fields(const js8_station_t *stn, int64_t now, station_fields
     out->flag = w ? w->flag : -1;
     if (!w) return;
     snprintf(out->country, sizeof(out->country), "%s", w->country);
-    if (w->km >= 0) snprintf(out->dist, sizeof(out->dist), "%s%d km", w->approx ? "~" : "", w->km);
+    if (w->km >= 0) where_dist(out->dist, sizeof(out->dist), w);
 }
 
 /* Who is on the cursor's row (either view). False on text rows and on rows
@@ -3049,9 +3059,12 @@ static void card_show(card_t *c, const js8_station_t *st, bool sel)
 
     char info[64] = "";
     if (w && w->country[0]) snprintf(info, sizeof(info), "%s", w->country);
-    if (w && w->km >= 0)
-        snprintf(info + strlen(info), sizeof(info) - strlen(info), "%s%s%d km", info[0] ? "  " : "",
-                 w->approx ? "~" : "", w->km);
+    if (w && w->km >= 0) {
+        char d[16];
+
+        where_dist(d, sizeof(d), w);
+        snprintf(info + strlen(info), sizeof(info) - strlen(info), "%s%s", info[0] ? "  " : "", d);
+    }
     lv_label_set_text(c->info, info);
 
     /* their signal as we hear it, -24 dB one bar to -4 dB five */
@@ -3129,7 +3142,13 @@ static void card_say(int k)
     else if (st->heard_me && st->has_reported_snr) snprintf(tag, sizeof(tag), ", heard you, %+d", st->reported_snr);
     else if (st->heard_me) snprintf(tag, sizeof(tag), ", heard you");
     else if (role[0]) snprintf(tag, sizeof(tag), ", %s", !strcmp(role, "CQ") ? "C Q" : !strcmp(role, "HB") ? "heartbeat" : role);
-    if (w && w->country[0] && w->km >= 0) snprintf(where, sizeof(where), ", %s, %s%d km", w->country, w->approx ? "about " : "", w->km);
+    if (w && w->country[0] && w->km >= 0) {
+        bool mi = units_us(false);
+        char d[12];
+
+        units_dist_num(d, sizeof(d), w->km, 0, mi);
+        snprintf(where, sizeof(where), ", %s, %s%s %s", w->country, w->approx ? "about " : "", d, units_dist_word(mi));
+    }
     else if (w && w->country[0]) snprintf(where, sizeof(where), ", %s", w->country);
     voice_delay_say_text_fmt("%s%s, %d d B%s, %d of %d", call, tag, st->snr, where, k + 1, board_n);
 }
@@ -4365,7 +4384,7 @@ static void conv_fill(void)
         lv_obj_add_flag(conv_flag, LV_OBJ_FLAG_HIDDEN);
     }
     lv_label_set_text(conv_title, conv_call);
-    if (w && w->km >= 0) snprintf(km, sizeof(km), "%s%d km", w->approx ? "~" : "", w->km);
+    if (w && w->km >= 0) where_dist(km, sizeof(km), w);
     snprintf(info, sizeof(info), "%s  %s  %s", w ? w->country : "", known ? st.grid : "", km);
     if (known)
         snprintf(info + strlen(info), sizeof(info) - strlen(info), "   %+d dB%s", st.snr,

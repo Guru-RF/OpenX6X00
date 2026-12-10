@@ -781,6 +781,11 @@ class SettingsManager {
     // thresholds stay metric (meteo.h, meteo_format)
     Parameter<int32_t> p_meteo_units{"meteo_units", 0, 0, 1,
         StorageType::GLOBAL, pending_writes_, &global_params_};
+    // The units the screens show (Settings > General > STATION > Units, #442, #397, units.h): 0 Per app, the default
+    // and what a radio updated from before has (no row): each app its own, Weather units, FT8/FT4 info's km or mi, km
+    // elsewhere; 1 Metric and 2 US over them. Any other value, also one read from params.db, is Per app
+    Parameter<int32_t> p_units{"units", 0, [](int32_t v) { return v == 1 || v == 2 ? v : 0; },
+        StorageType::GLOBAL, pending_writes_, {}, &global_params_};
 
     // Waterfall Mode Fixed (Settings > Display > WATERFALL, live, #10): the view moves on when 0 the line (or what is
     // received) is 40% of the span from the centre, 1 the passband's edge 100 Hz from the screen's edge, 2 the line

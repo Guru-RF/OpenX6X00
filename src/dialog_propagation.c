@@ -37,6 +37,7 @@
 #include "styles.h"
 #include "sun.h"
 #include "theme.h"
+#include "units.h"
 
 #include <math.h>
 #include <stdio.h>
@@ -384,7 +385,9 @@ static void bcn_fill(time_t t) {
 
     qth_str_to_pos(beacons[sel].grid, &lat, &lon);
     p += snprintf(buf + p, sizeof(buf) - p, "%s %s", beacons[sel].call, beacons[sel].where);
-    if (have_qth) p += snprintf(buf + p, sizeof(buf) - p, ", %.0f km", qth_pos_dist(my_lat, my_lon, lat, lon));
+    if (have_qth)
+        p += snprintf(buf + p, sizeof(buf) - p, ", %.0f %s", units_dist(qth_pos_dist(my_lat, my_lon, lat, lon), units_us(false)),
+                      units_dist_unit(units_us(false)));
     for (int b = 0; b < BEACON_BANDS && p < (int)sizeof(buf); b++) {
         const beacon_heard_t *h = beacons_heard(sel, b);
         if (!h->heard || t - h->when >= HEARD_S) continue;
