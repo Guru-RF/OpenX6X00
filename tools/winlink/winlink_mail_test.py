@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Host test of rootfs/usr/sbin/x6100-winlink-mail (APP > Mail, #294) against a real Pat.
 
-Pat v1.0.1 with tools/pat/patches, built for this PC, runs its HTTP API on a port of its own, with a config and
+Pat v1.1.0 with tools/pat/patches, built for this PC, runs its HTTP API on a port of its own, with a config and
 a mailbox under a temporary root (X6100_WINLINK_ROOT), as x6100-winlink lays them out on the radio. The helper is
 run as the GUI runs it, and its answers checked:
 
