@@ -53,6 +53,7 @@
 #include "remote_server.h"
 #include "scheduler.h"
 #include "station.h"
+#include "voice.h"
 #include "gui_styles.h"
 #include "text_popup.h"
 #include "theme.h"
@@ -68,12 +69,15 @@
 #include "ft8/qso.h"
 #include "ft8/decode_list.h"
 #include "ft8/heard.h"
+#include "ft8/row_look.h"
+#include "ft8/slot_diag.h"
 #include "ft8/time_sync.h"
 #include "ft8/tx_worker.h"
 #include "ft8/utils.h"
 #include "ft8/worker.h"
 #include "widgets/tune_marker.h"
 #include "widgets/app_waterfall.h"
+#include "units.h"
 
 #define SAMPLE_RATE     (AUDIO_CAPTURE_RATE / AUDIO_DECIM)
 
@@ -202,6 +206,10 @@ static bool kb_freq;                /* that keyboard is for the dial frequency, 
 
 static audio_worker_t  *audio_worker;
 static int              dec_proto;  /* the mode the decoder runs in: set before its thread starts */
+/* The decoder's record of each slot (ft8/slot_diag.h, #228): off unless asked for as the decoder starts; this timer
+ * takes the records then, once a second */
+static lv_timer_t      *diag_timer;
+static uint32_t         diag_runs;  /* the decoder's starts with the record on, this GUI run */
 static FTxQsoProcessor *qso;
 static adif_log         ft8_log;
 
@@ -223,6 +231,8 @@ typedef struct {
     uint32_t    win_gen;
 } row_job_t;
 
+static bool      board_on;              /* View: the tiles show, else the traffic (the list); kept while the GUI runs */
+static char      board_sel_call[16];    /* the tile selected, "" none */
 static void lane_update(void);
 static void board_update(void);
 
@@ -238,21 +248,23 @@ static void row_apply(void *arg) {
     if (j->cd.cell_type == CELL_RX_CQ || j->cd.cell_type == CELL_RX_MSG || j->cd.cell_type == CELL_RX_TO_ME) {
         j->cd.new_dxcc = j->cd.cty_prefix[0] && !ft8_worked_has(j->cd.cty_prefix);
         ft8_heard_add(&j->cd, lv_tick_get());
-        if (j->cd.cell_type == CELL_RX_TO_ME && board_on && !strcmp(board_sel_call, j->cd.meta.call_de))
-            ft8_heard_seen(board_sel_call);     /* its tile selected: seen already */
+        /* a call of the station whose tile is selected: seen already, no red */
+        if (board_on && board_sel_call[0] && !strcmp(j->cd.meta.call_de, board_sel_call)) ft8_heard_seen(board_sel_call);
         lane_update();
         board_update();
     }
     table_view_add_msg_cb(&j->cd);
 }
 
-static void row_post(const cell_data_t *cd) {
+/* False: the GUI queue was full, the row is lost */
+static bool row_post(const cell_data_t *cd) {
     row_job_t j = {.cd = *cd, .win_gen = win_gen};
 
-    scheduler_put(row_apply, &j, sizeof(j));
+    return scheduler_put(row_apply, &j, sizeof(j));
 }
 
 static void give_list_the_mfk(void) {
+    /* Tiles routes both knobs through the hidden list. LVGL skips it when choosing focus automatically. */
     lv_group_add_obj(keyboard_group, table_view_obj());
     lv_group_focus_obj(table_view_obj());
     lv_group_set_editing(keyboard_group, true);
@@ -273,7 +285,7 @@ static void worked_add_call(const char *call, void *ud) {
 
 static lv_obj_t *lane;
 static lv_obj_t *board;                 /* the tiles, over the hidden list */
-static lv_timer_t *heard_timer;         /* each second: the red of 3 minutes, the stations of 2 */
+static lv_timer_t *heard_timer;         /* each second: the red of a minute, the stations of 2 */
 
 static lv_coord_t lane_x(float hz) {
     if (filter_high <= filter_low) return 0;
@@ -402,10 +414,10 @@ static void card_show(card_t *c, const ft8_heard_t *st, bool sel) {
     lv_color_t col = TC(text_mute);
 
     switch (ft8_heard_tag(st, now)) {
-        case FT8_TAG_CALLS_YOU:     /* in the text's colour: the tile is red already */
+        case FT8_TAG_CALLS_YOU:     /* in the text's colour: the tile is red already; grey once it is plain */
             if (st->has_report) snprintf(tag, sizeof(tag), _("calls you %+03d"), st->report);
             else snprintf(tag, sizeof(tag), "%s", _("calls you"));
-            col = TC(text);
+            if (fresh) col = TC(text);
             break;
         case FT8_TAG_NEW:
             snprintf(tag, sizeof(tag), "%s", _("NEW"));
@@ -453,17 +465,45 @@ static void board_update(void) {
     }
 }
 
+/* Speech: a tile as said, "Calling you, K 1 A B C, CQ, minus 12 dB, United States, 1200 km, new country, 3 of 9" */
+static void tile_say(int k) {
+    const ft8_heard_t *st = board_st[k];
+    const cell_data_t *cd = &st->cd;
+    char               call[48], what[64] = "", where[80] = "";
+
+    if (!voice_auto_active()) return;
+    voice_spell_calls(cd->meta.call_de, call, sizeof(call));
+    if (ft8_heard_tag(st, lv_tick_get()) == FT8_TAG_CALLS_YOU) snprintf(what, sizeof(what), "Calling you, ");
+    if (cd->country[0] && cd->dist > 0) {
+        /* Units US says miles (#442); Per app says km as up to now, whatever FT8/FT4 info shows */
+        bool miles = units_global() == UNITS_US;
+
+        snprintf(where, sizeof(where), ", %s, %i %s", cd->country,
+                 miles ? (int)(cd->dist * 0.621371f + 0.5f) : cd->dist, miles ? "miles" : "km");
+    }
+    else if (cd->country[0]) snprintf(where, sizeof(where), ", %s", cd->country);
+    voice_delay_say_text_fmt("%s%s%s, %i d B%s%s%s, %i of %i", what, call,
+                             cd->cell_type == CELL_RX_CQ ? ", C Q" : "", cd->meta.local_snr, where,
+                             cd->new_dxcc ? ", new country" : "",
+                             cd->cell_type == CELL_RX_CQ && cd->worked_type == SEARCH_WORKED_SAME_MODE ? ", worked" : "",
+                             k + 1, board_n);
+}
+
 /* The MFK on the tiles: the next one, the tiles' page following it; its station's offset marked on the waterfall */
 static void board_move(int step) {
-    if (!board_n) return;
+    if (!board_n) {
+        if (voice_auto_active()) voice_say_text_fmt("No stations yet");
+        return;
+    }
 
     int k = board_sel >= 0 ? (board_sel + step + board_n) % board_n : 0;
 
     snprintf(board_sel_call, sizeof(board_sel_call), "%s", board_st[k]->cd.meta.call_de);
-    ft8_heard_seen(board_sel_call);    /* selected: the red goes */
+    ft8_heard_seen(board_sel_call);     /* selected: seen, the red goes (OlivLoze's fork, 0d1875b4) */
     lv_finder_set_cursor(finder, board_st[k]->cd.meta.freq_hz);
     board_update();
     lane_update();
+    tile_say(board_sel >= 0 ? board_sel : k);     /* board_update() sorted the tiles again: the one chosen by its call */
 }
 
 static void board_call(int k) {
@@ -599,7 +639,7 @@ static void build_board(void) {
     lv_obj_add_flag(b, LV_OBJ_FLAG_HIDDEN);
 }
 
-/* Each second: a red tile goes plain 3 minutes after its call, a station 2 minutes after its last row, with no new
+/* Each second: a red tile goes plain a minute after its call, a station 2 minutes after its last row, with no new
  * decode to tell */
 static void heard_timer_cb(lv_timer_t *t) {
     (void)t;
@@ -675,13 +715,24 @@ static void udp_check_cb(lv_timer_t *t) {
  * A full queue is tried again for a while, never waited on for good: the GUI joins this thread
  * when the window closes */
 static void set_tx_freq(int32_t hz);
+static int64_t clock_ns(clockid_t id);
 
+/* The wait goes into the decoder's record of the slot when that is on (t0: a clock read only then) */
 static void gui_post(scheduler_fn_t fn, const void *arg, size_t n) {
+    int64_t t0 = 0;
+
     for (int i = 0; i < 100; i++) {
-        if (scheduler_put(fn, (void *)arg, n)) return;
+        if (scheduler_put(fn, (void *)arg, n)) {
+            if (t0) audio_worker_diag_wait(clock_ns(CLOCK_MONOTONIC) - t0, false);
+            return;
+        }
+        if (!i && audio_worker_diag_on()) t0 = clock_ns(CLOCK_MONOTONIC);
         usleep(20000);
     }
-    if (!scheduler_put_urgent(fn, (void *)arg, n)) LV_LOG_ERROR("FT8: the GUI queue stayed full, a job was dropped");
+    bool put = scheduler_put_urgent(fn, (void *)arg, n);
+
+    if (t0) audio_worker_diag_wait(clock_ns(CLOCK_MONOTONIC) - t0, !put);
+    if (!put) LV_LOG_ERROR("FT8: the GUI queue stayed full, a job was dropped");
 }
 
 typedef struct {
@@ -847,6 +898,18 @@ static void on_psd(const float *psd, uint16_t nfft, float sec, const slot_info_t
 static void on_slot_end(const slot_info_t *slot, void *ctx);
 static void on_tick(const slot_info_t *slot, bool new_slot, float sec, void *ctx);
 
+/* A line of the record: to the GUI's log (stderr, unbuffered: one write) and the Panel's clients */
+static void diag_line(const char *text, void *ctx) {
+    (void)ctx;
+    fprintf(stderr, "%s\n", text);
+    remote_server_ft8_diag(text);
+}
+
+static void diag_timer_cb(lv_timer_t *t) {
+    (void)t;
+    if (audio_worker) ft8_slot_diag_flush(audio_worker, remote_server_panel_clients(), diag_line, NULL);
+}
+
 static void decoder_start(void) {
     FTxQsoProcessor *p = ftx_qso_processor_init(params.callsign.x, station_qth(), qso_completed,
                                                 param_i_get(cfg_ft8_max_repeats));
@@ -872,6 +935,10 @@ static void decoder_start(void) {
 
     dec_proto    = cur_proto();
     audio_worker = audio_worker_create(SAMPLE_RATE, dec_proto, filter_low, filter_high, &cb);
+    if (audio_worker && ft8_slot_diag_wanted()) {
+        audio_worker_diag_start(audio_worker, ++diag_runs);
+        diag_timer = lv_timer_create(diag_timer_cb, 1000, NULL);
+    }
     if (audio_worker) audio_worker_start(audio_worker);
 }
 
@@ -884,6 +951,12 @@ static void decoder_stop(void) {
     tx_gen++;
     qso_unlock();
     if (audio_worker) {
+        if (diag_timer) {       /* the record on: its last lines after the thread's join */
+            audio_worker_stop(audio_worker);
+            ft8_slot_diag_close(audio_worker, remote_server_panel_clients(), diag_line, NULL);
+            lv_timer_del(diag_timer);
+            diag_timer = NULL;
+        }
         audio_worker_destroy(audio_worker);
         audio_worker = NULL;
     }
@@ -1193,6 +1266,11 @@ static const char *foryou_label(void) {
     return switch_label(buf, sizeof(buf), "For you", param_i_get(cfg_ft8_foryou));
 }
 
+/* CQ rows: F4OLI's plain rows with a green edge, or the green rows of v0.3.12 (#359) */
+static const char *cq_rows_label(void) {
+    return param_i_get(cfg_ft8_cq_rows) == FT8_CQ_ROWS_FILLED ? "CQ rows:\nFilled" : "CQ rows:\nEdge";
+}
+
 static const char *freq_label(void) {
     static char buf[32];
     if (!params.ft8_custom_on.x) return "Freq:\nPreset";
@@ -1237,6 +1315,13 @@ static void view_cb(button_data_t *btn) {
     if (kb_open) return;
     board_show(!board_on);
     buttons_refresh(btn);
+    if (voice_auto_active()) {
+        if (board_on)
+            voice_say_text_fmt("Tiles, %i station%s. M F K: station by station, press: call it", board_n,
+                               board_n == 1 ? "" : "s");
+        else
+            voice_say_text_fmt("Traffic, the decode list");
+    }
 }
 
 /* FT8 -> FT4 -> FT2 -> FT8 */
@@ -1730,10 +1815,18 @@ static void foryou_cb(button_data_t *btn) {
     table_view_pin_clear();
 }
 
+static void cq_rows_cb(button_data_t *btn) {
+    if (kb_open) return;
+    param_i_set(cfg_ft8_cq_rows, param_i_get(cfg_ft8_cq_rows) == FT8_CQ_ROWS_FILLED ? FT8_CQ_ROWS_EDGE
+                                                                                     : FT8_CQ_ROWS_FILLED);
+    lv_obj_invalidate(table_view_obj());    /* the rows drawn again, at once */
+}
+
 static buttons_page_t page_1, page_2, page_3, page_4, page_5;
 
 /* The labels show the state now; a press changes it. F4OLI's pages: operate, the QSO, the band, the tools; then
- * ours that their four left to a hold (Log Map, For you) as buttons of their own. Auto Sync: on the GPS / Clock page */
+ * ours that their four left to a hold (Log Map, For you) as buttons of their own, and CQ rows. Auto Sync: on the
+ * GPS / Clock page */
 static button_data_t button_page_1  = {.type = BTN_TEXT, .label = "(FT8 1:5)", .press = button_next_page_cb, .next = &page_2};
 static button_data_t button_tx_cq   = {.type = BTN_TEXT_FN, .label_fn = tx_cq_label, .press = tx_cq_cb};
 static button_data_t button_tx_call = {.type = BTN_TEXT_FN, .label_fn = tx_call_label, .press = tx_call_cb};
@@ -1760,19 +1853,20 @@ static button_data_t button_live_map = {.type = BTN_TEXT, .label = "Live\nMap", 
 static button_data_t button_page_5  = {.type = BTN_TEXT, .label = "(FT8 5:5)", .press = button_next_page_cb, .next = &page_1};
 static button_data_t button_log_map = {.type = BTN_TEXT, .label = "Log\nMap", .press = map_cb};
 static button_data_t button_foryou  = {.type = BTN_TEXT_FN, .label_fn = foryou_label, .press = foryou_cb};
+static button_data_t button_cq_rows = {.type = BTN_TEXT_FN, .label_fn = cq_rows_label, .press = cq_rows_cb};
 
 static buttons_page_t page_1 = {{&button_page_1, &button_tx_cq, &button_tx_call, &button_show, &button_view}};
 static buttons_page_t page_2 = {{&button_page_2, &button_auto, &button_hold, &button_retries, &button_force}};
 static buttons_page_t page_3 = {{&button_page_3, &button_mode, &button_freq, &button_hound, &btn_dig_pwr}};
 static buttons_page_t page_4 = {{&button_page_4, &button_cq_mod, &button_sync, &button_live_map, &btn_ext_tune}};
-static buttons_page_t page_5 = {{&button_page_5, &button_log_map, &button_foryou}};
+static buttons_page_t page_5 = {{&button_page_5, &button_log_map, &button_foryou, &button_cq_rows}};
 
 /* ---- keyboard window ---- */
 
 static void kb_close(void) {
     textarea_window_close();
-    lv_group_add_obj(keyboard_group, table_view_obj());
-    lv_group_set_editing(keyboard_group, true);
+    /* A map or preset picker under the editor keeps the knobs. On app close the spectrum gets them back. */
+    if (dialog.run && !lv_group_get_focused(keyboard_group)) give_list_the_mfk();
     kb_open = false;
     kb_freq = false;
 }
@@ -2062,7 +2156,7 @@ static void add_rx_text(int16_t snr, const char *text, const slot_info_t *slot, 
         qth_str_to_pos(meta.grid, &lat, &lon);
         row.dist = qth_pos_dist(lat, lon, my_lat, my_lon);
     }
-    row_post(&row);
+    audio_worker_diag_row(row_post(&row));      /* the slot's record, when on */
 }
 
 /* ---- audio_worker callbacks (the decoder thread) ---- */
@@ -2127,7 +2221,10 @@ static void on_psd(const float *psd, uint16_t nfft, float sec, const slot_info_t
         free(sorted);
     }
     for (size_t i = 0; i < row.n; i++) row.db[i] -= floor_db;
-    if (!scheduler_put(wf_row_add, &row, sizeof(row))) free(row.db);    /* a full queue: this row is lost */
+    bool taken = scheduler_put(wf_row_add, &row, sizeof(row));
+
+    if (!taken) free(row.db);       /* a full queue: this row is lost */
+    audio_worker_diag_wf(taken);    /* the slot's record, when on */
 }
 
 static void on_slot_end(const slot_info_t *slot, void *ctx) {
@@ -2275,6 +2372,7 @@ static void construct_cb(lv_obj_t *parent) {
     button_hold.subj    = (Subject *)cfg_ft8_hold_freq;
     button_auto.subj    = (Subject *)cfg_ft8_auto;
     button_foryou.subj  = (Subject *)cfg_ft8_foryou;
+    button_cq_rows.subj = (Subject *)cfg_ft8_cq_rows;
     button_retries.subj = (Subject *)cfg_ft8_max_repeats;
 
     /* TX CQ starts off each time, TX Call as it was left */
@@ -2335,8 +2433,7 @@ static void construct_cb(lv_obj_t *parent) {
     lv_anim_set_exec_cb(&fade, fade_exec_cb);
     lv_anim_set_ready_cb(&fade, fade_ready_cb);
 
-    lv_group_add_obj(keyboard_group, table_view_obj());
-    lv_group_set_editing(keyboard_group, true);
+    give_list_the_mfk();
 
     load_base();
     hound_on = false;

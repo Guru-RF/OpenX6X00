@@ -34,6 +34,7 @@
 #include "smeter_att.h"
 #include "computed_parameter.h"
 #include "encoder_bind_types.h"
+#include "freq_steps.h"
 #include "parameter.h"
 #include "pending_writes.h"
 #include "settings_manager_api.h"
@@ -162,6 +163,11 @@ class SettingsManager {
     // lines hide after 0 never (the default), 1 3 s, 2 5 s, 3 10 s without a key (screen_main.c)
     Parameter<int32_t> p_buttons_hide{"buttons_hide", 0, 0, 3,
         StorageType::GLOBAL, pending_writes_, &global_params_};
+    // Settings > Apps (live, #351): the apps taken out of the APP grid and the APP button pages, by their names in
+    // apps_list.c with commas between ("zello,dmr"); "" (the default) shows them all. What is hidden, not what is
+    // shown: an app a later version adds is shown
+    Parameter<std::string> p_apps_hidden{"apps_hidden", "", apps_hidden_validate,
+        StorageType::GLOBAL, pending_writes_, {}, &global_params_};
     // Keep knob lines (Settings > Display > INTERFACE, live, #128): with Hide buttons on, the two knob lines stay
     // on the screen, where they are, when the buttons hide (knob_info.cpp). Off (the default): they hide with them
     Parameter<int32_t> p_knob_lines_stay{"knob_lines_stay", false, 0, 1,
@@ -170,6 +176,11 @@ class SettingsManager {
     // the next control on its list, ready to change; a held one does what any press does with it off (screen_main.c,
     // knob_press.h). Off (the default): a press switches between changing the value and choosing the control
     Parameter<int32_t> p_knob_press_next{"knob_press_next", false, 0, 1,
+        StorageType::GLOBAL, pending_writes_, &global_params_};
+    // MFK rings (Settings > Display > INTERFACE, the X6200 only, live, #354): 0 Stock (the default), the lower knob's
+    // outer ring is the MFK and its inner ring steps the MFK's control; 1 Swapped, the other way round (mfk_rings.h,
+    // mfk_device.c reads it at each read). The X6100's MFK has one ring: no row there, and the value is not looked at
+    Parameter<int32_t> p_mfk_rings{"mfk_rings", 0, 0, 1,
         StorageType::GLOBAL, pending_writes_, &global_params_};
     // Panel stripes fix (Settings > Display > BACKLIGHT, live, #239): the display engine's gamma table sends 8..31
     // out as 32 in each colour, for panels that stripe in those dark values (panel_stripes.c, tcon_gamma.h). Off
@@ -198,6 +209,17 @@ class SettingsManager {
     // Step per zoom (Settings > Display, #132): on, each zoom keeps the last tuning step chosen at it, and a zoom
     // change brings that step back (step_zoom). Per mode or for every mode, as p_zoom_step_per_mode has it
     Parameter<int32_t> p_step_per_zoom{"step_per_zoom", false, 0, 1,
+        StorageType::GLOBAL, pending_writes_, &global_params_};
+    // Tuning steps (Settings > Display): FST, a keyboard's + and _ and a knob's Step go through the steps from
+    // freq_steps[lo] to freq_steps[hi] (freq_steps.h), 10 Hz to 100 kHz by default
+    Parameter<int32_t> p_freq_step_lo{"freq_step_lo", 0, 0, FREQ_STEPS_N - 1,
+        StorageType::GLOBAL, pending_writes_, &global_params_};
+    Parameter<int32_t> p_freq_step_hi{"freq_step_hi", FREQ_STEPS_N - 1, 0, FREQ_STEPS_N - 1,
+        StorageType::GLOBAL, pending_writes_, &global_params_};
+    // The user's frequency lock (FST held, LOCK, the Panel's LOCK, a key given Frequency lock), kept across a
+    // restart (#342): screen_main.c writes it with each change of the user's lock and starts with it. No row in
+    // Settings. An app's hold of the dial is never in it (dial_lock.h)
+    Parameter<int32_t> p_dial_lock{"dial_lock", false, 0, 1,
         StorageType::GLOBAL, pending_writes_, &global_params_};
     // Birdies (birdie.c): 0 nothing, 1 marked on the waterfall, 2 marked and notched in the passband
     Parameter<int32_t> p_birdie_marks{"birdie_marks", 1, 0, 2,
@@ -234,6 +256,9 @@ class SettingsManager {
         StorageType::GLOBAL, pending_writes_, &global_params_};
     // Walkie Talkie: the microphone while its screen is up (radio_mic_sel_t); p_mic stays as saved
     Parameter<int32_t> p_walkie_mic{"walkie_mic", radio_mic_builtin, 0, 2,
+        StorageType::GLOBAL, pending_writes_, &global_params_};
+    // Walkie Talkie: a small waterfall in place of its bandscope (walkie.c, #302)
+    Parameter<int32_t> p_walkie_wf{"walkie_wf", false, 0, 1,
         StorageType::GLOBAL, pending_writes_, &global_params_};
     // S-meter drawn as a needle on a dial instead of the bars
     // Waterfall colours: 0 the theme's, then classic, gauss, grey, fire, ice, rainbow (theme.c)
@@ -415,6 +440,10 @@ class SettingsManager {
     /* "For you": the callers pinned under the list (off: the list only) */
     Parameter<int32_t> p_ft8_foryou{"ft8_foryou", true, 0, 1,
         StorageType::GLOBAL, pending_writes_, &global_params_};
+    /* CQ rows (page 5, #359): 0 Edge, F4OLI's plain CQ rows with a green edge (the default since v0.3.13); 1 Filled,
+     * the green CQ rows of v0.3.12 (ft8/row_look.h) */
+    Parameter<int32_t> p_ft8_cq_rows{"ft8_cq_rows", 0, 0, 1,
+        StorageType::GLOBAL, pending_writes_, &global_params_};
     /* Auto Sync (Settings > GPS / Clock): the clock set from the decodes' DT when neither NTP nor the GPS keeps it (ft8/time_sync.h);
      * off by default */
     Parameter<int32_t> p_ft8_auto_sync{"ft8_auto_sync", false, 0, 1,
@@ -493,6 +522,10 @@ class SettingsManager {
         StorageType::GLOBAL, pending_writes_, &global_params_};
     Parameter<int32_t> p_svx_id_min{"svx_id_min", 60, 5, 120,
         StorageType::GLOBAL, pending_writes_, &global_params_};
+    // The CTCSS tone under what the Simplex repeaters (Zello, SVXConnect) transmit in FM, in tenths of a Hz (#141);
+    // 0 off. One for both: it belongs to the frequency, not to the network
+    Parameter<int32_t> p_link_ctcss{"link_ctcss", 0, 0, 2541,
+        StorageType::GLOBAL, pending_writes_, &global_params_};
     // The DMR app (dialog_dmr.c): the talkgroup last listened to, which Connect asks for again; 0 none yet
     Parameter<int32_t> p_dmr_tg{"dmr_tg", 0, 0, 16'777'215,
         StorageType::GLOBAL, pending_writes_, &global_params_};
@@ -538,6 +571,33 @@ class SettingsManager {
         &global_params_};
     Parameter<int32_t> p_bt_rx_eq_treble{"bt_rx_eq_treble", 0, -12, 12, StorageType::GLOBAL, pending_writes_,
         &global_params_};
+
+    // Spoken feedback (voice.cpp, Settings > Voice). The same names in the database as Jimr9's speech builds.
+    // Mode: 0 Off (the default: nothing is loaded, nothing runs), 1 only while the screen is dark, 2 Always.
+    // A blind operator turns it on with the DFN key held (params.long_dfn), twice for Always
+    Parameter<int32_t> p_voice_mode{"voice_mode", 0, 0, 2,
+        StorageType::GLOBAL, pending_writes_, &global_params_};
+    // voice_item[] (voice.cpp): the voices of the card image
+    Parameter<int32_t> p_voice_lang{"voice_lang", 0, 0, 3,
+        StorageType::GLOBAL, pending_writes_, &global_params_};
+    Parameter<int32_t> p_voice_rate{"voice_rate", 100, 50, 150,
+        StorageType::GLOBAL, pending_writes_, &global_params_};
+    Parameter<int32_t> p_voice_pitch{"voice_pitch", 100, 50, 150,
+        StorageType::GLOBAL, pending_writes_, &global_params_};
+    Parameter<int32_t> p_voice_volume{"voice_volume", 100, 50, 150,
+        StorageType::GLOBAL, pending_writes_, &global_params_};
+    // A new announcement cuts off the one speaking (screen-reader style), after this delay
+    Parameter<int32_t> p_voice_interrupt{"voice_interrupt", true, 0, 1,
+        StorageType::GLOBAL, pending_writes_, &global_params_};
+    Parameter<int32_t> p_voice_repeat_count{"voice_repeat_count", 5, 0, 20,
+        StorageType::GLOBAL, pending_writes_, &global_params_};
+    Parameter<int32_t> p_voice_interrupt_delay_ms{"voice_interrupt_delay_ms", 100, 0, 1000,
+        StorageType::GLOBAL, pending_writes_, &global_params_};
+    Parameter<int32_t> p_voice_freq_interrupt_delay_ms{"voice_freq_interrupt_delay_ms", 1000, 0, 1000,
+        StorageType::GLOBAL, pending_writes_, &global_params_};
+    // What the CW decoder, RTTY, PSK, Olivia and JTTY receive, read aloud (voice_text.c)
+    Parameter<int32_t> p_voice_read_text{"voice_read_text", true, 0, 1,
+        StorageType::GLOBAL, pending_writes_, &global_params_};
 
     // SWR scan
     Parameter<int32_t> p_swrscan_linear{"swrscan_linear", true, 0, 1,
@@ -698,11 +758,29 @@ class SettingsManager {
     // the main screen (main_call.c), and on the boot logo from the next start (bootanim/bootanim.c reads it)
     Parameter<int32_t> p_callsign_show{"callsign_show", 0, 0, 1,
         StorageType::GLOBAL, pending_writes_, &global_params_};
+    // Frequency (Settings > Display > MAIN SCREEN, live, #344): the main screen writes a frequency as 14.074.000 (0,
+    // as up to v0.3.13) or as one decimal number, 14.074000 (1): freq_strip_dot() (freq_strip.c)
+    Parameter<int32_t> p_freq_one_dot{"freq_one_dot", 0, 0, 1,
+        StorageType::GLOBAL, pending_writes_, &global_params_};
+    // CW tune and WPM (Settings > Display > MAIN SCREEN, live, #308): in CW the CW Tuner's bars and the decoder's
+    // speed on the spectrum (0, as up to v0.3.13) or in the frequency strip, between the band and the frequency (1,
+    // freq_strip.c), back on the spectrum while the strip has no room for them
+    Parameter<int32_t> p_cw_tune_place{"cw_tune_place", 0, 0, 1,
+        StorageType::GLOBAL, pending_writes_, &global_params_};
 
     // Text log of the keyboard modes (digi_textlog.c, #55): on by default, and the most the folder keeps, MB
     Parameter<int32_t> p_textlog{"textlog", true, 0, 1,
         StorageType::GLOBAL, pending_writes_, &global_params_};
     Parameter<int32_t> p_textlog_mb{"textlog_mb", 10, 1, 100,
+        StorageType::GLOBAL, pending_writes_, &global_params_};
+    // Settings > Info > STORAGE > Low space warning (card_space.h, #341): a start with less room on the DATA
+    // partition says so once. A card_warn_t: 0 Off, 1 under 100 MB (the default), 2 250 MB, 3 500 MB, 4 1 GB
+    Parameter<int32_t> p_card_space_warn{"card_space_warn", 1, 0, 4,
+        StorageType::GLOBAL, pending_writes_, &global_params_};
+    // Settings > Info > SYSTEM > Load meter (load_meter.c, #233): the processor's, the GUI thread's and the memory's
+    // load in thin bars at the screen's left edge, over every screen, and a mark when the GUI loop was late. Off (the
+    // default): nothing is read or drawn. A diagnosis for keys that go missing, not a look
+    Parameter<int32_t> p_load_meter{"load_meter", 0, 0, 1,
         StorageType::GLOBAL, pending_writes_, &global_params_};
 
     // The first-start guide had (first_start.c): finished, skipped or left once. No row on a new card or after a
@@ -724,6 +802,16 @@ class SettingsManager {
     Parameter<int32_t> p_meteo_from{"meteo_from", 0, 0, 2,
         StorageType::GLOBAL, pending_writes_, &global_params_};
     Parameter<std::string> p_meteo_place{"meteo_place", "", meteo_place_validate,
+        StorageType::GLOBAL, pending_writes_, {}, &global_params_};
+    // The units the weather is shown in (Settings > General > STATION > Weather units, #315): 0 metric, as the
+    // services give it, 1 US (°F, mph, inHg, inches, miles). Only what is shown: the data and the warnings'
+    // thresholds stay metric (meteo.h, meteo_format)
+    Parameter<int32_t> p_meteo_units{"meteo_units", 0, 0, 1,
+        StorageType::GLOBAL, pending_writes_, &global_params_};
+    // The units the screens show (Settings > General > STATION > Units, #442, #397, units.h): 0 Per app, the default
+    // and what a radio updated from before has (no row): each app its own, Weather units, FT8/FT4 info's km or mi, km
+    // elsewhere; 1 Metric and 2 US over them. Any other value, also one read from params.db, is Per app
+    Parameter<int32_t> p_units{"units", 0, [](int32_t v) { return v == 1 || v == 2 ? v : 0; },
         StorageType::GLOBAL, pending_writes_, {}, &global_params_};
 
     // Waterfall Mode Fixed (Settings > Display > WATERFALL, live, #10): the view moves on when 0 the line (or what is
@@ -907,7 +995,8 @@ class SettingsManager {
     // CWR → +key_tone, else 0; 0 in every mode with HW_CAP_CW_SPECTRUM_ON_DIAL.
     // Driven by cp_cur_mode, p_key_tone and hw_caps_.
     ComputedParameter<int32_t> cp_mode_lo_offset;
-    // The same while the base transmits: cp_mode_lo_offset's, 0 with HW_CAP_TX_SPECTRUM_ON_DIAL (#191).
+    // The same while the base transmits: cp_mode_lo_offset's, over the zoom (p_mode_zoom) with
+    // HW_CAP_TX_SPECTRUM_ON_DIAL, Xiegu's X6100 base from 1.1.9 on (lo_offset.h, #191).
     ComputedParameter<int32_t> cp_mode_tx_lo_offset;
 
     // Computed current filter params for the active MODE category. The compute
@@ -1182,6 +1271,8 @@ class SettingsManager {
     // on, is kept for the zoom in use. step_zoom_slot: the zoom's p_mode_step_z*, nullptr for a zoom not 1, 2, 4, 8
     Parameter<int32_t> *step_zoom_slot(int32_t zoom);
     void step_zoom(Subject *subj);
+    // After a mode's zoom, step and zoom's steps are loaded: the step of the zoom in use is the mode's step (#348)
+    void step_zoom_agree();
     static void step_zoom_cb(Subject *subj, void *user_data);
 
     // Switch-time band loads: never loads current_vfo; when `implicit` is true
@@ -1233,6 +1324,8 @@ class SettingsManager {
     // The boot sound's own text as p_boot_text keeps it (boot_cw_clean). Pure function
     static std::string boot_text_validate(const std::string &val);
     static std::string kbd_dev_volume_validate(const std::string &val);
+    // The hidden apps as p_apps_hidden keeps them: the names apps_list.c knows, in its order. Pure function
+    static std::string apps_hidden_validate(const std::string &val);
 
     // Filter category of a mode (SSB/AM/FM/CW; unknown/default -> SSB).
     enum class FilterMode {

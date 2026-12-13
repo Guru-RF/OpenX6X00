@@ -30,7 +30,35 @@ after one it is that key's, 2.5 s later another transmission's and holds nothing
 and the radio file the Winlink page reads
 (`build/radio` here): Winlink's cap of 7 W, 5 W with the X6200 on its battery
 (`WL_PWR_MAX=5`, said in `cap_battery`), and 0.5 W under a transverter's TX power limit
-(`WL_PWR_XVTR=0.5`, said in `cap_transverter`, not `cap_battery`). It prints `PROTO OK`.
+(`WL_PWR_XVTR=0.5`, said in `cap_transverter`, not `cap_battery`). Last, APP > Mail's
+Connect as the app presses it (#322; `WL_PRESET`, the steps in `stubs.c`): the first
+press puts the radio on the gateway's frequency in USB-D and keys nothing, with no
+connection under way that would hold TUNE; another gateway, the dial turned, an app
+open, a frequency the radio cannot tune, the radio on the air; the way back to where
+the radio was, also once the modem's last frame is out; and the second press, where
+Pat's QSY finds the radio there and its tune back leaves it there; no first press
+within 4 s of a tune of Pat's (a connection that begins, also from the web mailbox,
+before Pat says it is dialing); and After call: Stay (#336, `winlink_preset_stay()`):
+the radio left on the gateway's frequency in USB-D, a way back asked later moving
+nothing, also as the modem's last frame is on the air. Then APP > Mail's Listen (#357;
+`WL_LISTEN`, the steps in `stubs.c`): Listen on in CW sets USB-D and writes the listen
+file (`build/listen` here), each keep stamps it again, and with no keep for 3.6 s (a GUI
+that hangs) it is stale as Pat reads it; it stops, the file gone, when XIT is set, the
+dial or the mode changes, or the screen goes dark; it does not start on a dark screen,
+with RIT, with an app open, with no TX there, with an app holding the mode, for a
+transport no modem has, with the radio on the air, or within 4 s of a tune of Pat's. A
+modem's answer to a call keys while listening, on that frequency only; a session that
+came in keys on after Listen off; a key that belongs to no connection is refused for
+10 s after Listen goes off ("P2P listening was just turned off"), each refused one
+starting that wait again, and keys once the modem was quiet that long; Pat's QSY for a
+connection from the web mailbox keys there, and the next keep ends listening. Last, a
+listen file left by a GUI before goes as the GUI starts. It prints `PROTO OK`. What Pat
+itself says of a connection under way is `x6100-winlink-mail busy`, asked by the app
+before that press: in `winlink_test.py` (`MailBusy`, a stand-in for Pat's
+`/api/status`, and the switch lock). The After call setting itself (`after_call=` in
+`/mnt/winlink.conf`): `x6100-winlink after` and the helper's status in
+`winlink_test.py` (`AfterCall`, `MailBusy`), the Winlink page's in
+`winlink_web_test.py` (`AfterCall`).
 
 `make modems` runs `winlink_modems_test.py` with the real modems, in a network
 namespace of its own with loopback only (`unshare -rn`), so Pat reaches nothing
@@ -54,13 +82,34 @@ it, the first time with a download of about 150 MB, then it only gives the path;
   channel is noise only: a tone is a busy channel, which holds that ID back.
   `PROTOCOLMODE FEC`, then `BOGUS`: `FAULT Syntax Err`, the mode still FEC;
   `PROTOCOLMODE ARQ`, as Pat sets it: `PROTOCOLMODE now ARQ`.
-- Mercury: two stations, each a `winlink_host` and an `x6x00-mercury`, what one
-  transmits the other hears with a little noise under it. Mercury answers Pat's
-  `VERSION` with a `VERSION` line even when the `WRONG` for `CWID ON` came first (the
-  order that hung Pat). Pat B listens on varahf; Pat A sends B a 1500-byte message
-  peer to peer (`varahf:///N0BBB?p2p=true`): connected, sent, disconnected, the message
-  in B's inbox, no key stopped by the GUI, both bridges stop on SIGTERM. About a minute
-  (2026-10-29: 58 s, six keys a station, the longest 3.8 s).
+- Mercury (1.9.25): two stations, each a `winlink_host` and an `x6x00-mercury`, what
+  one transmits the other hears with a little noise under it. Mercury takes Pat's
+  start-up commands, `CWID ON` too (1.9.21 said `WRONG` to it), and answers `VERSION`
+  with the line `VERSION Mercury 1.9.25` (our patch; Pat waits for a `VERSION` line
+  with no timeout). Pat B listens on varahf as on the radio (#357): given `--listen`, it
+  listens to nothing until the GUI's listen file is there (a thread stamps it as APP >
+  Mail's Listen does), and stops 3 s after its last stamp (2026-11-24: 3.0 s); Pat A
+  sends B a 1500-byte message peer to
+  peer (`varahf:///N0BBB?p2p=true`): connected, sent, disconnected, the message in B's
+  inbox, no key stopped by the GUI. Each station's last key peaks between -7.5 and
+  -5.5 dBFS as the GUI's player gets it: Mercury 1.9.21's level, which the
+  supervisor's `tx_gain_db = -4` keeps (2026-11-22: -6.0 dBFS a data mode, -6.5 the
+  MFSK; with `tx_gain_db = 0`, 1.9.25's own level, -2.0 and -2.5, and the check
+  fails). Then the stop. A session of the two Mercurys alone (`CONNECT` on A's host
+  port) and SIGTERM to A's bridge: it has Mercury end the session on the air first,
+  so B's Mercury says `DISCONNECTED` (22 s later here: the DISCONNECT waits for its
+  turn), the goodbye is keyed through the GUI and played to its end, A leaves with
+  code 0 within the bridge's 42 s and the stop, and keys no more; B, with no session
+  left, stops at once (0.0 s) with no goodbye. Both bridges start again for a second
+  session: a second SIGTERM during A's goodbye stops it at once (0.7 s after the
+  first), and B's goodbye, with nobody there to answer, still ends (14.5 s). The
+  bound itself (a goodbye that never gets out: given up at 42 s, SIGALRM behind it)
+  is not reached here; the supervisor's side of it is in `winlink_test.py`
+  (`ModemStop`, with a stand-in that never ends). About
+  three minutes (2026-11-22, 1.9.25: Pat's session 68 s, eight keys a station,
+  the longest 3.8 s; 2026-10-29, 1.9.21: 58 s, six keys). Both stations are the same
+  build: that 1.9.25 refuses 1.9.24 and older is upstream's word and its code
+  (`datalink_arq/arq.c`), not tested here.
 - XARA: two stations the same way (ON4AAA and ON4BBB at the free speed, N0AAA and
   N0BBB at full speed), each a `winlink_host` and our patched XARA (`tools/xara`),
   started as `x6100-winlink` starts it (`xara --config` with the settings it writes,
@@ -116,14 +165,33 @@ session and none from before. Also: a subject and a text in Latin-1 sent as
 typed, what is beyond Latin-1 written out before Pat would make it "?", a broken
 UTF-8 letter sent as "?" (not refused); Mercury
 and XARA listing the VARA HF gateways; on a band chosen, a gateway called
-lately on another band not put on top. It prints `MAIL OK` (2026-11-16: about
-6 s).
+lately on another band not put on top. Then the gateway list Pat downloads
+(#439), under the service codes the supervisor gives Pat (#324): Winlink's
+service is a stand-in on loopback, an HTTP CONNECT proxy in Pat's `HTTPS_PROXY`
+and a throwaway certificate for api.winlink.org in its `SSL_CERT_FILE`, made
+with `openssl` (these cases are skipped without it). An answer cut short gives
+Pat's built-in list, kept whole on the card, never "Pat: unexpected EOF"; a half
+list a Pat before left on the card is downloaded again; the web mailbox's Update
+cache (a forced download) cut short is an error and keeps the list there was;
+Pat stopped during a download leaves no half list, and the next Connect has a
+list. A Pat without `tools/pat` 0012 fails 8 of these (2026-12-05). It prints
+`MAIL OK` (2026-11-16: about 6 s; 2026-12-05, with the downloads: 13 s).
 
 Also here, in Python alone: `winlink_test.py`, the tests of the supervisor
 (`rootfs/usr/sbin/x6100-winlink`: the settings, Pat's config, Mercury's and
 XARA's, XARA's callsign, its speed and the VARA HF licence tick, the outcome of
-each connection from the logs in `fixtures/`, and Pat's own switch of the modem,
-#296), and `winlink_web_test.py`, the web
+each connection from the logs in `fixtures/`, Pat's own switch of the modem,
+#296, Pat's service codes, all three always with the user's own kept, #324, and
+`x6100-winlink modem`, APP > Mail's Modem, #322 and #323: chosen as the page does,
+refused when the modem is not there, XARA without a callsign, during a switch of
+Pat's; APP > Mail's Listen, #357, in `Listening`: the listen file as our Pat reads
+it, fresh, stale, ahead or for another transport; Pat's listeners in the status and
+the supervisor's text; a call answered as a connection, "N0AAA called on 7.101.500,
+exchanging mail", its end and a link that dropped; the radio's refusals for
+listening with what to do; the file in the logs; in `PatStart` Pat given the file,
+its config's listen still empty after Pat's Configure page ticked it; in
+`MailBusy` the helper's status with Pat's listeners and the station that called),
+and `winlink_web_test.py`, the web
 configurator's Winlink page and its API, which needs bottle 0.13
 (`PYTHONPATH=<a directory with bottle.py>`; 0.12 does not import on Python 3.13
 and later). Both run with `python3 -B <file>`, and `make` (`make test`) runs them

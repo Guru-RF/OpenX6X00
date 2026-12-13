@@ -92,6 +92,7 @@ static ftx_message_t  *decoded_hashtable[MAX_DECODED_MESSAGES];
 static ftx_waterfall_t wf;
 static int             find_candidates_at;
 static char            own_call[12];   /* kept in the hash table: remember_own_call() */
+static ftx_worker_stats_t stats;       /* ftx_worker_take_stats() */
 
 static void decode_messages(const ftx_waterfall_t *wf, int *num_candidates, ftx_candidate_t *candidate_list,
                             ftx_message_t *decoded, ftx_message_t **decoded_hashtable, int ldpc_iterations,
@@ -126,6 +127,7 @@ void ftx_worker_set_own_call(const char *call) {
  */
 void ftx_worker_init(int sample_rate, ftx_protocol_t protocol) {
     ftx_min_score_load_or_create();
+    memset(&stats, 0, sizeof(stats));   /* nothing of a decoder before */
     float slot_period;
 
     switch ((int)protocol) {
@@ -349,6 +351,12 @@ void ftx_worker_decode(decoded_msg_cb msg_cb, bool last, void *user_data) {
     if (wf.num_blocks >= find_candidates_at) {
         if (num_candidates == 0) {
             num_candidates = ftx_find_candidates(&wf, MAX_CANDIDATES, candidate_list, ft8lib_min_score);
+            stats.searches++;
+            stats.candidates += num_candidates;
+            if (last) {     /* not decoded: the caller resets after its last pass */
+                stats.last_searches++;
+                stats.last_dropped += num_candidates;
+            }
         } else if (last) {
             // Last decoding
             decode_messages(&wf, &num_candidates, candidate_list, decoded, decoded_hashtable, LDPC_ITERATIONS, msg_cb,
@@ -367,6 +375,11 @@ int ftx_worker_get_block_size() {
 
 bool ftx_worker_is_full() {
     return wf.max_blocks <= wf.num_blocks;
+}
+
+void ftx_worker_take_stats(ftx_worker_stats_t *out) {
+    *out = stats;
+    memset(&stats, 0, sizeof(stats));
 }
 
 static void decode_messages(const ftx_waterfall_t *wf, int *num_candidates, ftx_candidate_t *candidate_list,
@@ -391,6 +404,7 @@ static void decode_messages(const ftx_waterfall_t *wf, int *num_candidates, ftx_
         }
 
         to_delete_idx[to_delete_size++] = idx;
+        stats.tried++;
 
         ftx_message_t       message;
         ftx_decode_status_t status;
@@ -402,6 +416,7 @@ static void decode_messages(const ftx_waterfall_t *wf, int *num_candidates, ftx_
             }
             continue;
         }
+        stats.decoded++;
 
         float freq_hz = (cand->freq_offset + (float)cand->freq_sub / FREQ_OSR) / symbol_period;
         float time_sec = (cand->time_offset + (float)cand->time_sub / TIME_OSR) * symbol_period;
@@ -425,6 +440,8 @@ static void decode_messages(const ftx_waterfall_t *wf, int *num_candidates, ftx_
                 probes++;
             }
         } while (!found_empty_slot && !found_duplicate && probes < MAX_DECODED_MESSAGES);
+        if (found_duplicate) stats.duplicates++;
+        else if (!found_empty_slot) stats.table_full++;     /* the slot's table of messages full: this one is lost */
 
         if (found_empty_slot) {
             // Fill the empty hashtable slot
@@ -437,7 +454,9 @@ static void decode_messages(const ftx_waterfall_t *wf, int *num_candidates, ftx_
                 unpack_status = FTX_MESSAGE_RC_OK; /* a Fox's multi-stream message */
             if (unpack_status != FTX_MESSAGE_RC_OK) {
                 LV_LOG_INFO("Error [%d] while unpacking!", (int)unpack_status);
+                stats.unpack_errors++;
             } else {
+                stats.delivered++;
                 int snr = get_message_snr(wf, cand, &message);
                 msg_cb(text, snr, freq_hz, time_sec, user_data);
             }

@@ -195,26 +195,27 @@ static time_t      join_t0;         /* the start of the chart joined */
  * Page 1 what the app is for off-grid, 2 reception by hand, 3 the live picture's settings and TX power, 4 the
  * charts at night. The tiles, a chart large and the full screen have their own buttons, F5 one level up there */
 
-static button_data_t btn_page_1   = {.type = BTN_TEXT, .label = "(FAX 1:4)", .press = page_2_cb};
+/* Each page button held goes to the page before (#317) */
+static button_data_t btn_page_1   = {.type = BTN_TEXT, .label = "(FAX 1:4)", .press = page_2_cb, .hold = page_4_cb};
 static button_data_t btn_plan     = {.type = BTN_TEXT_FN, .label_fn = plan_label, .press = plan_cb};
 static button_data_t btn_bulletin = {.type = BTN_TEXT, .label = "Bulletin", .press = bulletin_cb};
 static button_data_t btn_all      = {.type = BTN_TEXT, .label = "All\nCharts", .press = all_charts_cb};
 static button_data_t btn_close    = {.type = BTN_TEXT, .label = "Close", .press = close_cb};
 
-static button_data_t btn_page_2  = {.type = BTN_TEXT, .label = "(FAX 2:4)", .press = page_3_cb};
+static button_data_t btn_page_2  = {.type = BTN_TEXT, .label = "(FAX 2:4)", .press = page_3_cb, .hold = page_1_cb};
 static button_data_t btn_freq    = {.type = BTN_TEXT, .label = "Freq.", .press = freq_cb};
 static button_data_t btn_rx_mode = {.type = BTN_TEXT_FN, .label_fn = rx_mode_label, .press = rx_mode_cb};
 static button_data_t btn_view    = {.type = BTN_TEXT, .label = "View\nBig", .press = view_cb};
 static button_data_t btn_clear   = {.type = BTN_TEXT, .label = "Clear", .press = clear_cb};
 
-static button_data_t btn_page_3 = {.type = BTN_TEXT, .label = "(FAX 3:4)", .press = page_4_cb};
+static button_data_t btn_page_3 = {.type = BTN_TEXT, .label = "(FAX 3:4)", .press = page_4_cb, .hold = page_2_cb};
 static button_data_t btn_align  = {.type = BTN_TEXT_FN, .label_fn = align_label, .press = align_cb,
                                    .ctrl = CTRL_WEFAX_ALIGN, .encoder_allowed = true};
 static button_data_t btn_tilt   = {.type = BTN_TEXT_FN, .label_fn = tilt_label, .press = tilt_cb,
                                    .ctrl = CTRL_WEFAX_TILT, .encoder_allowed = true};
 static button_data_t btn_save   = {.type = BTN_TEXT, .label = "Save", .press = save_cb};
 
-static button_data_t btn_page_4 = {.type = BTN_TEXT, .label = "(FAX 4:4)", .press = page_1_cb};
+static button_data_t btn_page_4 = {.type = BTN_TEXT, .label = "(FAX 4:4)", .press = page_1_cb, .hold = page_3_cb};
 static button_data_t btn_night  = {.type = BTN_TEXT_FN, .label_fn = night_label, .press = night_cb};
 
 static buttons_page_t page_1 = {.items = {&btn_page_1, &btn_plan, &btn_bulletin, &btn_all, &btn_close}};
@@ -1320,7 +1321,7 @@ static void apply_view(void)
         return;
 
     if (view == VIEW_SMALL) {
-        lv_obj_set_size(dialog.obj, 795, 182);
+        lv_obj_set_size(dialog.obj, TEXT_PANEL_W, 182);
         lv_obj_align(dialog.obj, LV_ALIGN_CENTER, 0, 84);
         lv_obj_set_style_bg_img_src(dialog.obj, NULL, LV_PART_MAIN);
         lv_obj_set_style_bg_opa(dialog.obj, LV_OPA_TRANSP, LV_PART_MAIN);
@@ -1340,13 +1341,13 @@ static void apply_view(void)
         lv_obj_align(canvas, LV_ALIGN_BOTTOM_MID, 0, 0);
 
         if (panel) {
-            lv_obj_set_size(panel, 795, 182);
+            lv_obj_set_size(panel, TEXT_PANEL_W, 182);
             lv_obj_center(panel);
             lv_obj_clear_flag(panel, LV_OBJ_FLAG_HIDDEN);
             lv_obj_move_background(panel);
         }
     } else {
-        lv_obj_set_size(dialog.obj, 795, DIALOG_H);
+        lv_obj_set_size(dialog.obj, TEXT_PANEL_W, DIALOG_H);
         lv_obj_align(dialog.obj, LV_ALIGN_TOP_MID, 0, DIALOG_Y);
         lv_obj_remove_local_style_prop(dialog.obj, LV_STYLE_BG_IMG_SRC, LV_PART_MAIN);
         lv_obj_remove_local_style_prop(dialog.obj, LV_STYLE_BG_OPA, LV_PART_MAIN);
@@ -1403,7 +1404,7 @@ static void app_open(lv_obj_t *parent)
     }
 
     dialog.obj = dialog_init(parent);
-    lv_obj_set_size(dialog.obj, 795, DIALOG_H);
+    lv_obj_set_size(dialog.obj, TEXT_PANEL_W, DIALOG_H);
     lv_obj_align(dialog.obj, LV_ALIGN_TOP_MID, 0, DIALOG_Y);
 
     /* no background image of dialog_init: its own white edges would show around ours */
@@ -1414,7 +1415,7 @@ static void app_open(lv_obj_t *parent)
     /* transparent clip of the canvas (in Small it shows only the bottom of it) */
     viewport = lv_obj_create(dialog.obj);
     lv_obj_remove_style_all(viewport);
-    lv_obj_set_size(viewport, 795, DIALOG_H);
+    lv_obj_set_size(viewport, TEXT_PANEL_W, DIALOG_H);
     lv_obj_center(viewport);
     lv_obj_clear_flag(viewport, LV_OBJ_FLAG_SCROLLABLE);
     lv_obj_clear_flag(viewport, LV_OBJ_FLAG_CLICKABLE);
@@ -1430,7 +1431,7 @@ static void app_open(lv_obj_t *parent)
     lv_obj_remove_style_all(panel);
     lv_obj_add_style(panel, &panel_style, 0);
     lv_obj_set_style_bg_img_src(panel, NULL, LV_PART_MAIN);
-    lv_obj_set_size(panel, 795, DIALOG_H);
+    lv_obj_set_size(panel, TEXT_PANEL_W, DIALOG_H);
     lv_obj_center(panel);
     lv_obj_set_style_bg_color(panel, TC(frame), LV_PART_MAIN);
     lv_obj_set_style_bg_opa(panel, LV_OPA_COVER, LV_PART_MAIN);

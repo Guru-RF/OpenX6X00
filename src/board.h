@@ -20,6 +20,12 @@
 #define BOARD_FB_ROTATE_90  1
 #endif
 
+/* The backlight's sysfs value for the GUI's level 0..10: the X6100's and the X6200's driver counts the other way
+ * (0 is full), so they write 10 - level. A board whose driver counts up (0 is off) sets this to 0 */
+#ifndef BOARD_BACKLIGHT_INVERTED
+#define BOARD_BACKLIGHT_INVERTED 1
+#endif
+
 /* The AF volume's range, the base's own: the X6200 takes 0..100 (gdyuldin's X6200 GUI, 0d504863), the X6100 0..55 */
 #ifdef BOARD_X6200
 #define BOARD_VOL_MAX       100
@@ -107,6 +113,31 @@
 #define BOARD_BAT_EXT_MIN   120
 #else
 #define BOARD_BAT_LOW       60
+#endif
+
+/* Near the end of the battery the % shown is no more than 10 % from BOARD_BAT_END down and 3 % from BOARD_BAT_LAST
+ * down, whatever the base says (bat_watch.h). The X6100: 6.5 and 6.3 V, measured on a worn pack that ended at 6.1 V
+ * (CX8ANM's fork). The X6200 never gets there, its power-off is at 7.0 V: 7.2 and 7.1 V, not measured on a worn
+ * pack. In #160's run on a good one 7.2 V came half an hour before the power-off, of 4 h 15 min, and the voltage's
+ * own % there is 9 and 3 */
+#ifdef BOARD_X6200
+#define BOARD_BAT_END       72
+#define BOARD_BAT_LAST      71
+#else
+#define BOARD_BAT_END       65
+#define BOARD_BAT_LAST      63
+#endif
+
+/* A USB Bluetooth dongle in place of the radio's own Bluetooth, for a headset's mic on the air (Settings > Bluetooth >
+ * USB dongle: src/bt_pick.h, /usr/sbin/bt-dongle). The radio's own is told from a dongle by its USB host: on the
+ * X6100 its WiFi/BT chip is the adapter on the MUSB host (musb-hdrc in its sysfs path, F4OLI's radio), a dongle in
+ * the USB-A port any other. Nobody has looked where the X6200's chip sits: taken for a dongle, it would carry a
+ * headset on the hands-free profile, whose SCO link on the X6100's chip gives no audio and drops the WiFi. Off there
+ * until a bench X6200 shows it (readlink /sys/class/bluetooth/hci0 with WiFi on); bt-dongle says the same */
+#ifdef BOARD_X6200
+#define BOARD_BT_DONGLE     0
+#else
+#define BOARD_BT_DONGLE     1
 #endif
 
 #ifdef HOST_BUILD

@@ -14,9 +14,11 @@
 #   x6100-tailscale funnel on|off   the browser Panel on the internet through Tailscale Funnel, or not
 #   x6100-tailscale funnel-clear [s]   Funnel off and out of tailscaled, waited for (x6100-update, before it goes
 #                              back to a version without Funnel): "ok ..." when sure, an error when not
-#   x6100-tailscale status     the state as key=value lines: state, text, url, name, ip, version, and
+#   x6100-tailscale restart    after a firmware update (x6100-update confirm): a supervisor of another
+#                              version hands over to this one (#416, below)
+#   x6100-tailscale status     the state as key=value lines: state, text, url, name, ip, version, update, and
 #                              funnel (off, starting, enable, on, error), funnel_text, funnel_url, public
-#   x6100-tailscale run        the supervisor itself, started by the commands above
+#   x6100-tailscale run [wait] the supervisor itself, started by the commands above (wait: for the lock)
 #
 # The program lives on the DATA partition, which the web pages can write (Backup restore), so its SHA-256
 # is checked before every start. The login (the node key) lives on the root filesystem, where the web
@@ -26,6 +28,21 @@
 # On and off only change the setting: the supervisor follows it within a poll, also during the download,
 # and a supervisor that stops while the setting is back on starts the next one. SIGTERM (S97tailscale
 # stop, at shutdown) stops it and keeps the setting.
+#
+# A firmware update that pins a newer Tailscale (#416). version= in the status is the version of the program file the
+# supervisor starts or runs, told by its SHA-256 against the pins (tailscaled is not asked); while it has none (off,
+# the download of the pinned one) it is the version pinned here. The supervisor of the version before runs on in memory
+# after an update, with its own program: x6100-update confirm runs "restart" once the new version is confirmed, which
+# stops it (SIGTERM: the setting kept) and starts this one in its place. A program of an earlier version this script
+# knows (EARLIER, checked by its SHA-256 as the pinned one is) starts at once, so the radio stays on the tailnet with
+# its login. Once it is connected, a thread of its own (Fetch) downloads the pinned version into NEXT: a download that
+# stalls never holds up the supervisor, which takes Funnel off, off and the shutdown at its next poll as always. The
+# supervisor alone puts NEXT in BIN's place, checked again and with tailscaled stopped, the earlier program kept as
+# PREV through the new one's first start (its trial): connected within TRIAL s, PREV goes; not started, stopped or not
+# connected by then, PREV comes back and runs, and the pinned one waits as NEXT for the supervisor's next start. A
+# change cut short (a power cut between the renames) is found at the next start: PREV back. A download that breaks off
+# or fails its check leaves the earlier one running and says so (update=), and is tried again UPDATE_RETRY s later,
+# from where it stopped. A program not known never starts.
 #
 # Funnel (#58) puts https://<name>.<tailnet>.ts.net/panel on the internet: the Panel and the Screen page,
 # which the web server writes to FUNNEL_DIR at its start and when the name in STATUS changes, and tailscaled
@@ -53,19 +70,27 @@ import signal
 import socket
 import subprocess
 import sys
+import threading
 import time
+import urllib.error
 import urllib.parse
 import urllib.request
 
-VERSION = "1.104.2"
+VERSION = "1.106.4"
 TGZ_URL = f"https://pkgs.tailscale.com/stable/tailscale_{VERSION}_arm.tgz"
-TGZ_SHA256 = "b694ff9c67235da98798b9592a0cc900bc9d1613041f77722ec9bf4ce2d215cf"
-TGZ_SIZE = 36970941                                                                  # bytes, so a cut shows
-BIN_SHA256 = "9404866023e64385091fe5e9faebe88f9051f035b26785b656c410f174e5eb25"    # tailscaled in it
+TGZ_SHA256 = "6ecc5b5f00c904fb2d43c4cde328093e7fce112f3b4a844012d455dc4671550a"
+TGZ_SIZE = 37514550                                                                  # bytes, so a cut shows
+BIN_SHA256 = "d64ffb5af8b6f6670fd04bc8aefe76bb35ec3d8e1c664fddd7914f6894ccd14c"    # tailscaled in it
+# tailscaled of the versions pinned before (#416), each this script's BIN_SHA256 once: one of them on the card runs
+# while the pinned one is downloaded, and while that download fails
+EARLIER = {"9404866023e64385091fe5e9faebe88f9051f035b26785b656c410f174e5eb25": "1.104.2",   # v0.3.7 to v0.3.13
+           "7b6e407353575cb4dcd1d95da7a1b197c9e6c0597b9570007d7564d2929a7ae4": "1.104.7"}   # bench builds of 2026-12
 
 CONF = "/mnt/tailscale.conf"          # enabled=0|1, funnel=0|1: on the DATA partition, it survives a new image
 DIR = "/mnt/tailscale"                # the program (and the download while it runs)
 BIN = os.path.join(DIR, "tailscaled")
+NEXT = os.path.join(DIR, "tailscaled.next")     # the pinned version's, downloaded beside an earlier one (#416)
+PREV = os.path.join(DIR, "tailscaled.prev")     # that earlier one, kept through the pinned one's trial
 STATE = "/var/lib/tailscale"          # the login: root filesystem only
 STATE_FILE = os.path.join(STATE, "tailscaled.state")    # tailscaled's own (--statedir): the serve config too
 DROP = os.path.join(STATE, "files")   # Taildrop's inbox: a tmpfs of TS_DROP_KB on it
@@ -78,6 +103,8 @@ LOG_MAX = 512 * 1024
 PORT = 41641                          # WireGuard's UDP port: a fixed one helps a router keep the path open
 POLL = 2                              # s between status reads
 RETRY = 60                            # s before a failed download or start is tried again
+UPDATE_RETRY = 900                    # s before the pinned version is downloaded again while an earlier one runs
+TRIAL = 120                           # s for the pinned version's first start to come up connected (#416)
 UP_WAIT = 30                          # s for a new tailscaled to answer on its socket
 DROP_KB = 1024
 
@@ -153,10 +180,14 @@ def network_name():
         return "x6100"
 
 
+_prog = {"version": None, "update": None}     # the supervisor's: the program it starts, and why that is an earlier one
+
+
 def say(state, text, **kw):
     """The status file the GUI and the web page read: written when it changes (the file, not a copy
-    in memory: a command may have written it meanwhile)"""
-    fields = {"state": state, "text": text, "version": VERSION, **kw}
+    in memory: a command may have written it meanwhile). version: the program the supervisor starts or
+    runs, by its SHA-256; the pinned one while it has none"""
+    fields = {"state": state, "text": text, "version": _prog["version"] or VERSION, "update": _prog["update"], **kw}
     body = "".join(f"{k}={str(v).replace(chr(10), ' ')}\n" for k, v in fields.items() if v is not None)
     try:
         with open(STATUS) as f:
@@ -181,11 +212,14 @@ def sha256(path):
     return h.hexdigest()
 
 
-def have_program():
+def program_version():
+    """The version of the program on the card, by its SHA-256: VERSION, an earlier one (EARLIER), or None for none
+    or one not known, which never starts"""
     try:
-        return sha256(BIN) == BIN_SHA256
+        h = sha256(BIN)
     except OSError:
-        return False
+        return None
+    return VERSION if h == BIN_SHA256 else EARLIER.get(h)
 
 
 def remove(path):
@@ -195,8 +229,10 @@ def remove(path):
         pass
 
 
-def download():
-    """Tailscale's tarball, checked against the pinned SHA-256, and tailscaled out of it.
+def download(progress=True, dest=None):
+    """Tailscale's tarball, checked against the pinned SHA-256, and tailscaled out of it into dest: BIN, or NEXT
+    beside an earlier version's program that runs (#416, Fetch), without progress in the status, which is about that
+    one then.
 
     A link that breaks off mid-way leaves the part already received, and the next try asks for the rest only
     (an HTTP range). A cut used to be found out only by the checksum: Python's reader takes a connection that
@@ -241,13 +277,15 @@ def download():
                     h.update(chunk)
                     got += len(chunk)
                     pct = min(got * 100 // TGZ_SIZE, 100)
-                    if pct != shown:
+                    if progress and pct != shown:
                         say("download", f"Downloading Tailscale: {pct} %", pct=pct)
                         shown = pct
     except Stopped:
         remove(part)                               # turned off: nothing left on the card
         raise
     except OSError as e:
+        if isinstance(e, urllib.error.HTTPError):
+            e.close()                              # its answer, else held open until it is collected
         raise Fail(f"download failed at {got >> 20} of {TGZ_SIZE >> 20} MB: {getattr(e, 'reason', e)}")
     if got < TGZ_SIZE:
         raise Fail(f"the download broke off at {got >> 20} of {TGZ_SIZE >> 20} MB")
@@ -265,8 +303,25 @@ def download():
         shutil.rmtree(tmp, ignore_errors=True)
         raise Fail("tailscaled could not be unpacked")
     os.chmod(src, 0o755)
-    os.replace(src, BIN)
+    # On the card before it takes the name (#416): what is there is a program whole or none, and the SHA-256 before
+    # every start, and before NEXT is taken, catches what a power cut on the FAT may leave all the same
+    with open(src, "rb") as f:
+        os.fsync(f.fileno())
+    os.replace(src, dest or BIN)
+    sync_dir()
     shutil.rmtree(tmp, ignore_errors=True)
+
+
+def sync_dir():
+    """DIR's names on the card: a rename there kept through a power cut"""
+    try:
+        fd = os.open(DIR, os.O_RDONLY)
+        try:
+            os.fsync(fd)
+        finally:
+            os.close(fd)
+    except OSError:
+        pass
 
 
 # ---- tailscaled's local API ------------------------------------------------------------------
@@ -686,12 +741,70 @@ def report(st, funnel):
         say("starting", "Starting Tailscale...", **funnel)
 
 
-def run():
+class Fetch(threading.Thread):
+    """The pinned version's program downloaded into NEXT while an earlier one runs (#416), in a thread of its own: a
+    download that stalls (the connect, a read, the card) never holds up the supervisor's poll. It never touches BIN.
+    A daemon thread: a supervisor that stops does not wait for it, and it gives up at its next chunk (stopping())"""
+
+    def __init__(self):
+        super().__init__(name="tailscale-fetch", daemon=True)
+        self.error = None
+
+    def run(self):
+        try:
+            download(progress=False, dest=NEXT)
+        except Exception as e:                     # Stopped too: the supervisor stops then
+            self.error = str(e) or type(e).__name__
+
+
+def staged():
+    """NEXT holds the pinned version's program, checked; one that does not is deleted"""
+    try:
+        if sha256(NEXT) == BIN_SHA256:
+            return True
+    except OSError:
+        return False
+    remove(NEXT)
+    return False
+
+
+def activate():
+    """NEXT in BIN's place (#416), by the supervisor alone and with tailscaled stopped: the earlier program kept as
+    PREV through the pinned one's trial. False when it could not be done (the start puts PREV back if BIN is gone)"""
+    try:
+        os.replace(BIN, PREV)
+        os.replace(NEXT, BIN)
+    except OSError as e:
+        _prog["update"] = f"Tailscale {VERSION} could not be put in place ({e})"
+        return False
+    finally:
+        sync_dir()
+    return True
+
+
+def fall_back(why):
+    """The pinned version failed its trial (#416): the earlier program back in BIN's place from PREV, the pinned one
+    back to NEXT for the supervisor's next start (not downloaded again)"""
+    try:
+        if os.path.exists(PREV):
+            os.replace(BIN, NEXT)
+            os.replace(PREV, BIN)
+    except OSError:
+        pass                                       # the start finds what is there, checked as ever
+    finally:
+        sync_dir()
+    _prog.update(version=None, update=f"Tailscale {VERSION} did not come up ({why}); the one before runs again, and "
+                                     f"{VERSION} is tried when Tailscale next starts")
+
+
+def run(wait=None):
+    """The supervisor; "wait" (restart): it waits for the lock of the one that stops, and follows it"""
     os.makedirs(RUN, exist_ok=True)
     lock = open(LOCK, "a+")                        # not "w": that would empty a running supervisor's pid
     try:
-        fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        fcntl.flock(lock, fcntl.LOCK_EX if wait == "wait" else fcntl.LOCK_EX | fcntl.LOCK_NB)
     except OSError:
+        lock.close()
         return 0                                   # one supervisor already runs
     lock.truncate(0)
     lock.write(f"{os.getpid()}\n")
@@ -701,13 +814,40 @@ def run():
     daemon = None
     asked = 0.0                                    # when a login link was last asked for
     fun = Funnel()
+    retry = 0.0                                    # when the pinned version is downloaded (an earlier one runs)
+    fetch = None                                   # that download (#416), a thread of its own
+    trial = None                                   # when the pinned version's first start began, PREV kept
+    given_up = False                               # it failed its trial: not again in this supervisor's life
     try:
         while not stopping():
             if daemon is None:
+                trial = None
+                _prog["version"] = None            # none to start yet: the pinned one's, while it is downloaded
                 try:
-                    if not have_program():
+                    prog = program_version()
+                    if prog != VERSION and os.path.exists(PREV):
+                        if prog is None:           # the change to NEXT cut short, or not right on the card (#416)
+                            os.replace(PREV, BIN)
+                            sync_dir()
+                            prog = program_version()
+                            _prog["update"] = (f"Tailscale {VERSION} could not be put in place; tried again in "
+                                               f"{UPDATE_RETRY // 60} minutes")
+                            retry = time.time() + UPDATE_RETRY
+                        else:
+                            remove(PREV)
+                    if prog is None:               # none, or one not known: the pinned one first
                         say("download", "Downloading Tailscale: 0 %", pct=0)
                         download()
+                        prog = VERSION
+                    if prog == VERSION:
+                        remove(NEXT)               # one left over: this is it
+                        if os.path.exists(PREV):
+                            trial = time.time()    # its first start: the earlier one kept until it is connected
+                    _prog["version"] = prog        # an earlier one starts as it is, the pinned one follows (#416)
+                    if prog == VERSION:
+                        _prog["update"] = None
+                    elif not _prog["update"]:
+                        _prog["update"] = f"Tailscale {VERSION} comes once it is downloaded"
                     say("starting", "Starting Tailscale...")
                     daemon = start_daemon()
                     wait_up(daemon)
@@ -718,14 +858,22 @@ def run():
                 except (Fail, OSError, ValueError) as e:
                     stop_tailscaled(daemon)
                     daemon = None
+                    if trial is not None:          # the pinned one did not start: the earlier one at once
+                        fall_back(str(e))
+                        given_up = True
+                        continue
                     say("error", f"Tailscale: {e}; trying again in a minute")
                     nap(RETRY)
                     continue
             if daemon.poll() is not None:
+                if trial is not None:
+                    fall_back(f"it stopped, code {daemon.returncode}")
+                    given_up = True
                 say("error", f"tailscaled stopped (code {daemon.returncode}); starting it again")
                 daemon = None
                 nap(10)
                 continue
+            bs = None
             try:
                 st = api("GET", "status?peers=false")
                 bs = st.get("BackendState")
@@ -737,6 +885,46 @@ def run():
                 report(st, funnel_step(fun, st) if bs == "Running" else funnel_idle())
             except (Fail, OSError, ValueError) as e:
                 say("starting", f"Starting Tailscale... ({e})")
+            # The pinned version (#416). Its trial: connected, the earlier program kept as PREV goes; not within
+            # TRIAL s, the earlier one comes back. While an earlier one runs connected, Fetch downloads the pinned one
+            # into NEXT beside it, never holding up this poll; once it is there and checked, it is started in its
+            # place, a few seconds off the tailnet with the login kept. A failed download leaves the earlier one on
+            change = None
+            if trial is not None:
+                if bs == "Running":
+                    remove(PREV)
+                    sync_dir()
+                    trial = None
+                elif time.time() - trial > TRIAL:
+                    change = f"not connected within {TRIAL} s"
+            elif _prog["version"] != VERSION and not given_up and bs == "Running":
+                if fetch is not None and not fetch.is_alive():
+                    if fetch.error is None and staged():
+                        change = "next"
+                    else:
+                        _prog["update"] = (f"Tailscale {VERSION} could not be downloaded yet "
+                                           f"({fetch.error or 'it is not what it should be'}); tried again in "
+                                           f"{UPDATE_RETRY // 60} minutes")
+                        retry = time.time() + UPDATE_RETRY
+                    fetch = None
+                elif fetch is None and time.time() >= retry:
+                    if staged():                   # one a supervisor before downloaded
+                        change = "next"
+                    else:
+                        fetch = Fetch()
+                        fetch.start()
+            if change and not stopping():
+                if change == "next":
+                    _prog["update"] = None         # it comes now
+                say("starting", "Starting Tailscale...")
+                stop_tailscaled(daemon)
+                daemon = None
+                if change != "next":
+                    fall_back(change)
+                    given_up = True
+                elif not stopping() and not activate():
+                    retry = time.time() + UPDATE_RETRY
+                continue
             try:
                 if os.path.getsize(LOG) > LOG_MAX:
                     os.truncate(LOG, 0)            # opened for appending: tailscaled goes on from 0
@@ -747,6 +935,7 @@ def run():
         if daemon and daemon.poll() is None:
             say("stopping", "Stopping Tailscale...")
         stop_tailscaled(daemon)
+        _prog.update(version=None, update=None)    # none runs: the version pinned, as the commands say it
         say("off", "Off")
         lock.close()                               # released: the next supervisor may start
     # Turned on again while this one stopped (off, then on at once): the next one takes over. Not after
@@ -776,10 +965,11 @@ def supervisor_pid():
             return 0
 
 
-def spawn():
-    """A supervisor, unless one runs (two at once: the second finds the lock taken and leaves)"""
-    if not supervisor_pid():
-        subprocess.Popen([os.path.abspath(sys.argv[0]), "run"], stdin=subprocess.DEVNULL,
+def spawn(wait=False):
+    """A supervisor, unless one runs (two at once: the second finds the lock taken and leaves). wait (restart):
+    one that waits for the lock of the supervisor that stops, and follows it"""
+    if wait or not supervisor_pid():
+        subprocess.Popen([os.path.abspath(sys.argv[0]), "run"] + (["wait"] if wait else []), stdin=subprocess.DEVNULL,
                          stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
 
 
@@ -809,6 +999,25 @@ def cmd_off():
     else:
         return 0                                   # still stopping: its status says so, then Off
     say("off", "Off")                              # also when none ran: no stale state is left
+    return 0
+
+
+def cmd_restart():
+    """After a firmware update (#416, x6100-update confirm): the supervisor of the version before runs on in memory
+    with its own program. One that does not run this version (version= of the status) is stopped as at the shutdown
+    (SIGTERM: the setting stays, the funnel out of tailscaled until the next one sets it again), and this version's
+    follows it, waiting for its lock. Nothing while Tailscale is off, nor when this version runs already"""
+    if not enabled():
+        return 0
+    pid = supervisor_pid()
+    if pid and status_field("version") == VERSION:
+        return 0
+    if pid:
+        try:
+            os.kill(pid, signal.SIGTERM)
+        except ProcessLookupError:
+            pass
+    spawn(wait=True)
     return 0
 
 
@@ -913,13 +1122,13 @@ def cmd_status():
 
 
 def main(argv):
-    cmds = {"on": cmd_on, "off": cmd_off, "logout": cmd_logout, "hostname": cmd_hostname,
+    cmds = {"on": cmd_on, "off": cmd_off, "restart": cmd_restart, "logout": cmd_logout, "hostname": cmd_hostname,
             "funnel": cmd_funnel, "funnel-clear": cmd_funnel_clear, "status": cmd_status, "run": run}
     if argv and argv[0] not in cmds:
         print("usage: x6100-tailscale [" + "|".join(cmds) + "]", file=sys.stderr)
         return 1
     try:
-        if argv and argv[0] in ("funnel", "funnel-clear"):
+        if argv and argv[0] in ("funnel", "funnel-clear", "run"):
             return cmds[argv[0]](argv[1] if len(argv) > 1 else None)
         return cmds[argv[0]]() if argv else cmd_boot()
     except (Fail, OSError) as e:                   # OSError: tailscaled not answering on its socket

@@ -6,6 +6,9 @@
  *  The web configurator's local socket: one JSON object per line, one request per connection.
  *    {"cmd":"disp_get"}                               -> {"t":"disp", option: value..., "theme":name, "themes":[...]}
  *    {"cmd":"disp_set","text":name,"val":v}           -> {"t":"ok"} or {"t":"err","err":"..."}; "theme":name for the theme
+ *    {"cmd":"disp_set","text":"app_hide","app":key,"val":0|1}   an app out of the APP menus or back (Settings > Apps,
+ *                                                        #351; disp_get's "apps":[[key,name,hidden]...]), and
+ *    {"cmd":"disp_set","text":"apps_show_all","val":1}   all of them back
  *    {"cmd":"eth_get"}                                -> {"t":"eth", ...}
  *    {"cmd":"eth_set","dhcp":0|1,"ip":..,"mask":..,"gw":..,"dns":..}
  *    {"cmd":"band_use","lo":hz,"hi":hz}               -> {"t":"band_use","use":0|1|2} (none, receive, transmit)
@@ -18,13 +21,14 @@
  *                                                        Wavelog; frequency and mode only, refused while transmitting
  *    {"cmd":"pos_get"}                                -> {"t":"pos","lat":..,"lon":..,"src":"GPS"|"Phone"|"Locator"|
  *                                                        "Typed"|"Country","place":..,"cc":"BE","country":..,
- *                                                        "lang":"nl","notices":0|1}: where the weather is asked for
- *                                                        (meteo_position: where the radio is, or the locator or the
- *                                                        place typed as Settings > General > STATION > Weather from
- *                                                        says, else the place of its country), "src":"" without any;
- *                                                        "place" the one typed; the country, the GUI's language and
- *                                                        APP > Weather > Notices. For the web Flights page (which
- *                                                        leaves "Country" aside) and the web Weather page
+ *                                                        "lang":"nl","notices":0|1,"units":0|1}: where the weather
+ *                                                        is asked for (meteo_position: where the radio is, or the
+ *                                                        locator or the place typed as Settings > General > STATION >
+ *                                                        Weather from says, else the place of its country), "src":""
+ *                                                        without any; "place" the one typed; the country, the GUI's
+ *                                                        language, APP > Weather > Notices and Weather units
+ *                                                        (METEO_UNITS_*). For the web Flights page (which leaves
+ *                                                        "Country" aside) and the web Weather page
  *  The values are checked here and applied on the LVGL thread through the scheduler, as the
  *  Settings pages apply them.
  *
@@ -35,6 +39,7 @@
 
 #include "cfg/settings_manager.h"
 #include "cfg/settings_manager_api.h"
+#include "cfg/apps_list.h"
 #include "wifi.h"
 
 #include <cstdio>
@@ -116,17 +121,29 @@ static const struct {
     {"buttons_hide", &cfg_sm.p_buttons_hide, 0, 3},     /* live: screen_main.c follows it */
     {"knob_lines_stay", &cfg_sm.p_knob_lines_stay, 0, 1},   /* live: knob_info.cpp follows it */
     {"knob_press_next", &cfg_sm.p_knob_press_next, 0, 1},   /* live: screen_main.c reads it at each press */
+#ifdef BOARD_X6200
+    {"mfk_rings", &cfg_sm.p_mfk_rings, 0, 1},           /* live: mfk_device.c reads it; the X6100 has one ring, no row */
+#endif
     {"panel_stripes", &cfg_sm.p_panel_stripes, 0, 1},   /* live: panel_stripes.c follows it */
     {"walkie", &cfg_sm.p_walkie, 0, 1},                 /* live: walkie.c follows it */
+    {"walkie_wf", &cfg_sm.p_walkie_wf, 0, 1},           /* live: walkie.c looks at it ten times a second (#302) */
     {"speaker_off", &cfg_sm.p_speaker_off, 0, 1},       /* live: radio.c follows it */
     {"indep_vfo", &cfg_sm.p_indep_vfo, 0, 1},           /* Station: independent VFOs */
     {"mode_from_plan", &cfg_sm.p_mode_from_plan, 0, 1}, /* Station: the mode follows the band plan */
     {"band_region", &cfg_sm.p_band_region, 0, BP_PLAN_COUNT - 1},  /* Station: the band plan; live, screen_main.c */
+    {"meteo_units", &cfg_sm.p_meteo_units, 0, 1},       /* Station: Weather units, the web Weather page (#315); live,
+                                                         * dialog_meteo.c draws again */
+    {"units", &cfg_sm.p_units, 0, 2},                   /* Station: Units over each app's own (#442); live, the apps
+                                                         * read it as they draw */
     {"birdie_marks", &cfg_sm.p_birdie_marks, 0, 2},     /* Main screen: Birdie Cal's carriers */
     {"zoom_step_per_mode", &cfg_sm.p_zoom_step_per_mode, 0, 1},   /* Main screen: live, zoom_step_scope follows it */
     {"step_per_zoom", &cfg_sm.p_step_per_zoom, 0, 1},   /* Main screen (#132): live, step_zoom follows it */
+    {"freq_step_lo", &cfg_sm.p_freq_step_lo, 0, FREQ_STEPS_N - 1},  /* Main screen: Tuning steps, read at each FST */
+    {"freq_step_hi", &cfg_sm.p_freq_step_hi, 0, FREQ_STEPS_N - 1},
     {"power_display", &cfg_sm.p_power_display, 0, 3},  /* Main screen: live, clock.c reads it */
     {"callsign_show", &cfg_sm.p_callsign_show, 0, 1},  /* Main screen (#292): live, main_call.c follows it */
+    {"freq_one_dot", &cfg_sm.p_freq_one_dot, 0, 1},    /* Main screen (#344): live, freq_strip.c follows it */
+    {"cw_tune_place", &cfg_sm.p_cw_tune_place, 0, 1},  /* Main screen (#308): live, freq_strip.c follows it */
     {"tx_outside_bands", &cfg_sm.p_tx_outside_bands, 0, 1},   /* TX Cal (#121): live, radio.c, info_bar.c and
                                                                  * freq_strip.c follow it */
     {"tx_ranges", &cfg_sm.p_tx_ranges, TX_RANGES_BANDS, TX_RANGES_OWN},  /* TX Cal (#247): the same; Own list reads
@@ -219,6 +236,15 @@ static void disp_apply(void *arg) {
         params_uint8_set(&params.screen_saver_speed, d->val);
     } else if (!strcmp(d->name, "bright_buttons")) {
         backlight_set_buttons((buttons_light_t)d->val);
+    } else if (!strcmp(d->name, "app_hide")) {
+        /* as Settings > Apps (#351): the APP grid and the APP pages follow it */
+        char text[APPS_HIDDEN_LEN];
+
+        apps_hidden_format(apps_hidden_set(apps_hidden_parse(cfg_sm.p_apps_hidden.get().c_str()),
+                                           apps_list_find(d->text), d->val != 0), text, sizeof(text));
+        cfg_sm.p_apps_hidden.set(text);
+    } else if (!strcmp(d->name, "apps_show_all")) {
+        cfg_sm.p_apps_hidden.set("");
     } else if (!strcmp(d->name, "theme")) {
         /* as Settings: saved and applied live */
         params_str_set(&params.theme_name, d->text);
@@ -253,6 +279,16 @@ static const char *disp_set(cJSON *req, disp_set_t *d) {
     }
     int32_t min = 0, max = 1;
     bool    known = false;
+    if (!strcmp(d->name, "app_hide")) {
+        cJSON *a = cJSON_GetObjectItemCaseSensitive(req, "app");
+
+        if (!cJSON_IsString(a) || !apps_list_can_hide(apps_list_find(a->valuestring)))
+            return "Unknown app";       /* Settings too: never hidden */
+        snprintf(d->text, sizeof(d->text), "%s", a->valuestring);
+        known = true;
+    }
+    if (!strcmp(d->name, "apps_show_all"))
+        min = 1, known = true;
     for (auto &o : disp_ints)
         if (!strcmp(d->name, o.name)) {
             min = o.min, max = o.max, known = true;
@@ -293,6 +329,32 @@ static int tx_own_fields(char *buf, size_t size) {
                     st.count, st.bad, st.first_bad, st.missing ? 1 : 0);
 }
 
+/* LVGL thread, the socket's thread waiting: the hidden apps' set (a text setting is not read from another thread) */
+static void apps_hidden_cb(void *arg) {
+    *(uint32_t *)arg = apps_hidden_parse(cfg_sm.p_apps_hidden.get().c_str());
+}
+
+/* ',"apps":[["modes","Modes",0],...]': the apps that can be hidden, in the APP grid's order, 1 for a hidden one.
+ * Nothing when it would not fit whole or the GUI thread does not answer: the page then shows no Apps card */
+static int apps_fields(char *buf, size_t size) {
+    uint32_t hidden = 0;
+    size_t   need = 16;
+    int      l;
+
+    for (int id = 0; id < APPID_COUNT; id++)
+        if (apps_list_can_hide(id))
+            need += strlen(apps_list_key(id)) + strlen(apps_list_name(id)) + 10;
+    if (need >= size || !scheduler_call(apps_hidden_cb, &hidden))
+        return 0;
+    l = snprintf(buf, size, ",\"apps\":[");
+    for (int id = 0, n = 0; id < APPID_COUNT; id++)
+        if (apps_list_can_hide(id))
+            l += snprintf(buf + l, size - l, "%s[\"%s\",\"%s\",%d]", n++ ? "," : "", apps_list_key(id),
+                          apps_list_name(id), apps_hidden_has(hidden, id) ? 1 : 0);
+    l += snprintf(buf + l, size - l, "]");
+    return l;
+}
+
 static int disp_get(char *buf, size_t size) {
     int  l = snprintf(buf, size, "{\"t\":\"disp\"");
     char names[32][32];
@@ -319,6 +381,8 @@ static int disp_get(char *buf, size_t size) {
     l += snprintf(buf + l, size - l, ",\"band_region_now\":%d,\"band_region_auto\":%d,\"band_region_how\":\"%s\","
                   "\"band_region_at\":\"%s\"", band_plan_now(), region, how, at);
     l += tx_own_fields(buf + l, size - l);
+    if (l < (int)size - 4)
+        l += apps_fields(buf + l, size - l - 4);    /* room for the end kept */
     l += snprintf(buf + l, size - l, "}\n");
     return l;
 }
@@ -480,6 +544,8 @@ static const char *pos_get(char *out, size_t size, int *l) {
     cJSON_AddStringToObject(o, "country", country_name(country_now()));
     cJSON_AddStringToObject(o, "lang", i18n_code()[0] ? i18n_code() : "en");
     cJSON_AddNumberToObject(o, "notices", cfg_sm.p_meteo_alerts.get());
+    cJSON_AddNumberToObject(o, "units", cfg_sm.p_meteo_units.get());
+    cJSON_AddNumberToObject(o, "units_global", cfg_sm.p_units.get());   /* Units over it (#442): 0 Per app */
     text = cJSON_PrintUnformatted(o);
     cJSON_Delete(o);
     if (!text)

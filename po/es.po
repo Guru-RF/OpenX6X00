@@ -731,8 +731,8 @@ msgid "GPS / Clock"
 msgstr "GPS / Reloj"
 
 #: src/apps_menu.c
-msgid "Position, clock"
-msgstr "Posición, reloj"
+msgid "Position, time"
+msgstr "Posición, hora"
 
 #: src/apps_menu.c
 msgid "Screen Rec"
@@ -806,7 +806,7 @@ msgstr "Rutas oceánicas, VOLMET"
 msgid "27 MHz channels"
 msgstr "Canales de 27 MHz"
 
-#: src/apps_menu.c src/button_bar.cpp src/screen_main.c
+#: src/apps_menu.c src/button_bar.cpp src/rtty_tx.c src/screen_main.c
 msgid "Weather"
 msgstr "Meteo"
 
@@ -815,6 +815,7 @@ msgid "Forecast, warnings"
 msgstr "Pronóstico, alertas"
 
 #: src/apps_menu.c src/button_bar.cpp src/js8_window.c src/screen_main.c
+#: src/settings_window.cpp
 msgid "Settings"
 msgstr "Ajustes"
 
@@ -843,6 +844,10 @@ msgid "X6100 GUI Network voice"
 msgstr ""
 
 #: src/audio.c
+msgid "X6100 GUI Headset mic"
+msgstr ""
+
+#: src/audio.c
 msgid "X6100 GUI Local"
 msgstr ""
 
@@ -856,6 +861,10 @@ msgstr ""
 
 #: src/audio.c
 msgid "X6100 GUI SVXConnect"
+msgstr ""
+
+#: src/audio.c
+msgid "X6100 GUI Speech"
 msgstr ""
 
 #: src/audio.c
@@ -908,7 +917,7 @@ msgstr "Buscando %s en %.3f MHz, %d encontrados hasta ahora"
 msgid "%s: %d new"
 msgstr "%s: %d nuevos"
 
-#: src/birdie.c src/dialog_cluster.c src/dialog_iradio.c
+#: src/birdie.c src/dialog_cluster.c src/dialog_iradio.c src/swrscan_window.c
 msgid "Stopped"
 msgstr "Detenido"
 
@@ -928,6 +937,11 @@ msgstr ""
 
 #: src/bt_dev.c
 #, c-format
+msgid "%s/dev_%.17s"
+msgstr ""
+
+#: src/bt_dev.c
+#, c-format
 msgid "D-Bus: %s"
 msgstr ""
 
@@ -943,6 +957,11 @@ msgstr "emparejamiento abierto"
 #, c-format
 msgid "Keyboard %s"
 msgstr "Teclado %s"
+
+#: src/bt_dev.c
+#, c-format
+msgid "adapter: %s"
+msgstr ""
 
 #: src/bt_dev.c
 msgid "Discoverable"
@@ -1166,14 +1185,15 @@ msgstr "Movido a la perilla MFK"
 msgid "Removed from MFK encoder"
 msgstr "Quitado de la perilla MFK"
 
-#: src/button_bar.cpp src/js8_window.c src/knob_info.cpp src/radio_controls.cpp
-#: src/screen_main.c src/settings_window.cpp
+#: src/button_bar.cpp src/charger_step.h src/js8_window.c src/knob_info.cpp
+#: src/radio_controls.cpp src/rtty_send.c src/screen_main.c
+#: src/settings_window.cpp
 msgid "On"
 msgstr "Sí"
 
-#: src/button_bar.cpp src/js8_window.c src/knob_info.cpp src/radio_controls.cpp
-#: src/screen_light.c src/screen_main.c src/settings_window.cpp
-#: src/wifi_window.c src/wspr/wspr_hop.c
+#: src/button_bar.cpp src/charger_step.h src/js8_window.c src/knob_info.cpp
+#: src/radio_controls.cpp src/rtty_send.c src/screen_light.c src/screen_main.c
+#: src/settings_window.cpp src/wifi_window.c src/wspr/wspr_hop.c
 msgid "Off"
 msgstr "No"
 
@@ -1701,7 +1721,7 @@ msgstr ""
 "GPS /\n"
 "Reloj"
 
-#: src/button_bar.cpp
+#: src/button_bar.cpp src/settings_window.cpp
 msgid "Rate"
 msgstr "Velocidad"
 
@@ -1716,6 +1736,63 @@ msgstr "Centro"
 #: src/button_bar.cpp
 msgid "Reverse"
 msgstr "Invertir"
+
+#: src/button_bar.cpp
+#, c-format
+msgid "%s, page %d of %d"
+msgstr "%s, página %d de %d"
+
+#: src/button_bar.cpp
+msgid "Filter page"
+msgstr "Página de filtros"
+
+#: src/button_bar.cpp
+#, c-format
+msgid "%s page %d"
+msgstr "%s página %d"
+
+#: src/button_bar.cpp
+#, c-format
+msgid "%s, unavailable"
+msgstr "%s, no disponible"
+
+#: src/button_bar.cpp
+msgid "no long press"
+msgstr "sin pulsación larga"
+
+#: src/button_bar.cpp
+msgid "not used"
+msgstr "sin uso"
+
+#: src/card_space.c
+#, c-format
+msgid "%s free of %s"
+msgstr "%s libres de %s"
+
+#: src/card_space.h
+msgid ""
+" Off \n"
+" Under 100 MB \n"
+" Under 250 MB \n"
+" Under 500 MB \n"
+" Under 1 GB "
+msgstr ""
+" No \n"
+" Menos de 100 MB \n"
+" Menos de 250 MB \n"
+" Menos de 500 MB \n"
+" Menos de 1 GB "
+
+#: src/card_space_notice.c
+#, c-format
+msgid ""
+"Card almost full: %s free\n"
+"Delete recordings or pictures\n"
+"on the web Gallery page"
+msgstr ""
+"Tarjeta casi llena: %s libres\n"
+"Borre grabaciones o imágenes\n"
+"en la página web Gallery"
 
 #: src/cb.c
 msgid "Europe (CEPT)"
@@ -1806,6 +1883,10 @@ msgid "Unknown theme"
 msgstr "Tema desconocido"
 
 #: src/cfg_socket.cpp
+msgid "Unknown app"
+msgstr "App desconocida"
+
+#: src/cfg_socket.cpp
 msgid "Unknown option"
 msgstr "Opción desconocida"
 
@@ -1860,6 +1941,11 @@ msgstr "LENTO"
 #: src/channel_list.c src/info_bar.c
 msgid "FAST"
 msgstr "RÁPIDO"
+
+#. not in the list: a line or a word of a longer text
+#: src/charger_step.h
+msgid "Shadow"
+msgstr "Sombra"
 
 #: src/clock.c
 msgid "Time is synchronized with NTP"
@@ -1919,6 +2005,22 @@ msgstr ""
 
 #: src/cluster/client.c src/dialog_field.c src/field/flog.c
 msgid "HOTA"
+msgstr ""
+
+#: src/cluster/client.c
+msgid "DLFF"
+msgstr ""
+
+#: src/cluster/client.c
+msgid "ONFF"
+msgstr ""
+
+#: src/cluster/client.c
+msgid "SPFF"
+msgstr ""
+
+#: src/cluster/client.c
+msgid "VKFF"
 msgstr ""
 
 #: src/cluster/client.c
@@ -2055,7 +2157,7 @@ msgstr "Indicativo [env [rec]]: "
 msgid "New"
 msgstr "Nuevo"
 
-#: src/cw_messages.c src/dialog_channels.c src/winlink_mail.c
+#: src/cw_messages.c src/winlink_mail.c
 msgid "Edit"
 msgstr "Editar"
 
@@ -2332,6 +2434,16 @@ msgstr ""
 "Baliza: %s%s%s"
 
 #: src/cw_messages.c
+#, c-format
+msgid "%s%sNo messages yet. F3 adds one"
+msgstr "%s%sTodavía no hay mensajes. F3 agrega uno"
+
+#: src/cw_messages.c src/dialog_iradio.c
+#, c-format
+msgid "%s%s%s, %i of %i"
+msgstr "%s%s%s, %i de %i"
+
+#: src/cw_messages.c
 msgid "Empty message"
 msgstr "Mensaje vacío"
 
@@ -2415,6 +2527,15 @@ msgid "MFK: choose - press: tune"
 msgstr "MFK: elegir - pulsar: sintonizar"
 
 #: src/dialog_aero.c
+#, c-format
+msgid "%s%s%u kilohertz, %s, %s%s%s, %i of %i"
+msgstr "%s%s%u kilohercios, %s, %s%s%s, %i de %i"
+
+#: src/dialog_aero.c
+msgid ", on the air: "
+msgstr ", al aire: "
+
+#: src/dialog_aero.c
 msgid "HF Air Band: not while transmitting"
 msgstr "Banda aérea HF: no mientras transmite"
 
@@ -2423,9 +2544,14 @@ msgstr "Banda aérea HF: no mientras transmite"
 msgid "Saved channel %s"
 msgstr "Canal guardado %s"
 
-#: src/dialog_aero.c src/dialog_cb.c
+#: src/dialog_aero.c src/dialog_cb.c src/dialog_channels.c
 msgid "Channel not saved"
 msgstr "Canal no guardado"
+
+#: src/dialog_aero.c
+#, c-format
+msgid "HF Air Band, %s. Small knob: the frequencies, press: tune. F1 area, F3 save, F4 scan"
+msgstr "Banda aérea HF, %s. Perilla pequeña: las frecuencias, pulsar: sintonizar. F1 zona, F3 guardar, F4 buscar"
 
 #: src/dialog_bands.c
 msgid "(BANDS 1:1)"
@@ -2760,7 +2886,7 @@ msgstr "(la ventana se cerró; la banda base sigue prestada hasta que se apague 
 
 #: src/dialog_birdie.c src/dialog_cw_kbd.c src/dialog_cw_trainer.c
 #: src/dialog_jtty.c src/dialog_scan.c src/dialog_wspr.c src/js8_window.c
-#: src/navtex_window.c src/wefax_window.c
+#: src/navtex_window.c src/rtty_send.c src/wefax_window.c
 msgid "Clear"
 msgstr "Borrar"
 
@@ -2861,6 +2987,11 @@ msgid "Channel"
 msgstr "Canal"
 
 #: src/dialog_cb.c
+#, c-format
+msgid "%s%s%s, %s, %s%s%s, %i of %i"
+msgstr "%s%s%s, %s, %s%s%s, %i de %i"
+
+#: src/dialog_cb.c
 msgid "CB: not while transmitting"
 msgstr "CB: no mientras transmite"
 
@@ -2874,12 +3005,29 @@ msgid "Add"
 msgstr "Agregar"
 
 #: src/dialog_channels.c
+msgid ""
+"Edit\n"
+"hold: App"
+msgstr ""
+"Editar\n"
+"mantener: App"
+
+#: src/dialog_channels.c
 msgid "Drag"
 msgstr "Arrastrar"
 
 #: src/dialog_channels.c
 msgid "Drop"
 msgstr "Soltar"
+
+#: src/dialog_channels.c
+msgid "No channels. F2 adds the current frequency"
+msgstr "Sin canales. F2 agrega la frecuencia actual"
+
+#: src/dialog_channels.c
+#, c-format
+msgid "%s%s%s, %s, opens %s"
+msgstr "%s%s%s, %s, abre %s"
 
 #: src/dialog_channels.c
 msgid "the app holds the frequency"
@@ -2897,6 +3045,15 @@ msgstr "Canal no sintonizado: %s"
 #: src/dialog_channels.c
 msgid "Channel name"
 msgstr "Nombre del canal"
+
+#: src/dialog_channels.c
+#, c-format
+msgid "Channel opens %s"
+msgstr "El canal abre %s"
+
+#: src/dialog_channels.c
+msgid "Channel opens no app"
+msgstr "El canal no abre ninguna app"
 
 #: src/dialog_channels.c
 msgid "CHANNELS"
@@ -3329,6 +3486,11 @@ msgstr ""
 
 #: src/dialog_cw_trainer.c
 #, c-format
+msgid "%sunknown"
+msgstr "%sdesconocido"
+
+#: src/dialog_cw_trainer.c
+#, c-format
 msgid "CW TRAINER - #%06x Calls#"
 msgstr "PRÁCTICA CW - #%06x Indicativos#"
 
@@ -3370,6 +3532,11 @@ msgid ""
 msgstr ""
 "\n"
 "#%06x Serie terminada - puntaje final %s#"
+
+#: src/dialog_cw_trainer.c
+#, c-format
+msgid ". Run complete, score %s"
+msgstr ". Serie terminada, puntaje %s"
 
 #: src/dialog_cw_trainer.c
 msgid "Start: a new run of 50 callsigns"
@@ -3601,6 +3768,10 @@ msgid "the master's talkgroups"
 msgstr "los TG del servidor"
 
 #: src/dialog_dmr.c
+msgid ", listening"
+msgstr ", escuchando"
+
+#: src/dialog_dmr.c
 msgid "Heard"
 msgstr "Escuchados"
 
@@ -3626,7 +3797,7 @@ msgstr "Sin conexión: elija un TG con la MFK, o Conectar"
 
 #: src/dialog_dmr.c
 msgid "hotspot"
-msgstr ""
+msgstr "hotspot"
 
 #: src/dialog_dmr.c
 msgid "Logging in to the network"
@@ -3644,6 +3815,27 @@ msgstr "una llamada privada para usted"
 msgid "Listening only: the radio never transmits for DMR"
 msgstr "Solo escuchar: la radio nunca transmite para DMR"
 
+#: src/dialog_dmr.c src/dialog_iradio.c
+msgid "List"
+msgstr "Lista"
+
+#: src/dialog_dmr.c src/js8_window.c
+msgid "Map"
+msgstr "Mapa"
+
+#: src/dialog_dmr.c
+msgid "its callsign is not known yet"
+msgstr "su indicativo todavía no se conoce"
+
+#: src/dialog_dmr.c
+#, c-format
+msgid "%d stations heard in the last 24 hours, each in its callsign's country"
+msgstr "%d estaciones escuchadas en las últimas 24 horas, cada una en el país de su indicativo"
+
+#: src/dialog_dmr.c
+msgid "No station heard in the last 24 hours: the ones the app hears come here"
+msgstr "Ninguna estación escuchada en las últimas 24 horas: aquí aparecen las que escuche la app"
+
 #: src/dialog_dmr.c
 msgid "set it up on the radio's web page first (DMR)"
 msgstr "primero configúrelo en la página web de la radio (DMR)"
@@ -3658,6 +3850,11 @@ msgstr "TG por internet, solo escuchar, nunca al aire"
 
 #: src/dialog_field.c
 msgid "x6100-wavelog sync 2>/dev/null"
+msgstr ""
+
+#: src/dialog_field.c
+#, c-format
+msgid "x6100-qrz sync%s 2>/dev/null"
 msgstr ""
 
 #: src/dialog_field.c
@@ -3851,9 +4048,22 @@ msgid "error Wavelog: no answer"
 msgstr ""
 
 #: src/dialog_field.c
+msgid "error QRZ: no answer"
+msgstr ""
+
+#: src/dialog_field.c
+msgid "QSO saved. WRL upload note could not be confirmed on the card. Check Field Ops."
+msgstr ""
+
+#: src/dialog_field.c
 #, c-format
 msgid "here (%s)"
 msgstr "aquí (%s)"
+
+#: src/dialog_field.c src/dialog_flights.c
+#, c-format
+msgid ", %i of %i"
+msgstr ", %i de %i"
 
 #: src/dialog_field.c
 msgid "FIELD OPS"
@@ -3991,6 +4201,11 @@ msgid ""
 msgstr ""
 
 #: src/dialog_field.c
+#, c-format
+msgid "%s, %s, %i of %i"
+msgstr "%s, %s, %i de %i"
+
+#: src/dialog_field.c
 msgid "FIELD OPERATIONS"
 msgstr "OPERACIÓN DE CAMPO"
 
@@ -4091,6 +4306,10 @@ msgid "4-character locator: Ref... your tile, or GPS"
 msgstr "Locator de 4 caracteres: Ref... su cuadro, o GPS"
 
 #: src/dialog_field.c
+msgid "MFK: a tile (mi: to its edge).  Ref...: any tile"
+msgstr ""
+
+#: src/dialog_field.c
 msgid "MFK: a tile (km: to its edge).  Ref...: any tile"
 msgstr "MFK: un cuadro (km: hasta su borde).  Ref...: cualquier cuadro"
 
@@ -4126,8 +4345,8 @@ msgstr "ESTADO"
 
 #: src/dialog_field.c
 #, c-format
-msgid "%s\tKM\tNAME"
-msgstr "%s\tKM\tNOMBRE"
+msgid "%s\t%s\tNAME"
+msgstr ""
 
 #: src/dialog_field.c
 #, c-format
@@ -4596,6 +4815,22 @@ msgid "ground"
 msgstr "en tierra"
 
 #: src/dialog_flights.c
+msgid "near, on the ground"
+msgstr "cerca, en tierra"
+
+#: src/dialog_flights.c
+msgid "near and low, descending"
+msgstr "cerca y bajo, descendiendo"
+
+#: src/dialog_flights.c
+msgid "near and low, climbing"
+msgstr "cerca y bajo, ascendiendo"
+
+#: src/dialog_flights.c
+msgid "near and low"
+msgstr "cerca y bajo"
+
+#: src/dialog_flights.c
 msgid "No aircraft in range just now: only those a volunteer's receiver nearby picks up are there"
 msgstr "Ningún avión al alcance ahora: solo aparecen los que capta algún receptor voluntario cercano"
 
@@ -4620,6 +4855,15 @@ msgstr "VUELOS"
 #: src/dialog_flights.c src/dialog_meteo.c src/first_start.c src/meteo.c
 #: src/station.c
 msgid "Locator"
+msgstr ""
+
+#: src/dialog_flights.c
+msgid "Air band: near and low ringed"
+msgstr "Banda aérea: anillo = cerca y bajo"
+
+#: src/dialog_flights.c
+#, c-format
+msgid "%d aircraft   %d mi"
 msgstr ""
 
 #: src/dialog_flights.c
@@ -4648,6 +4892,11 @@ msgstr "Datos:"
 msgid "updated"
 msgstr "actualizado"
 
+#: src/dialog_flights.c
+#, c-format
+msgid ", %d kilometers %s"
+msgstr ", %d kilómetros %s"
+
 #: src/dialog_flights.c src/dialog_meteo.c
 msgid "No answer from the helper"
 msgstr "Sin respuesta del programa auxiliar"
@@ -4656,10 +4905,8 @@ msgstr "Sin respuesta del programa auxiliar"
 #, c-format
 msgid ""
 "Range:\n"
-"%d km"
+"%s"
 msgstr ""
-"Radio:\n"
-"%d km"
 
 #: src/dialog_flights.c
 msgid "Flight"
@@ -4900,10 +5147,6 @@ msgstr "Mensaje para Reporter:"
 msgid "Favourite"
 msgstr "Favorita"
 
-#: src/dialog_iradio.c
-msgid "List"
-msgstr "Lista"
-
 #. not in the list: a line or a word of a longer text
 #: src/dialog_iradio.c src/dialog_meteo.c src/first_start.c src/meteo.c
 #: src/settings_window.cpp
@@ -5030,8 +5273,12 @@ msgid "Not a stream address"
 msgstr "No es una dirección de stream"
 
 #: src/dialog_iradio.c
-msgid "Station, genre or a stream address (http://...): "
-msgstr "Emisora, género o dirección de stream (http://...): "
+msgid "Search: "
+msgstr "Buscar: "
+
+#: src/dialog_iradio.c
+msgid "station, genre or http://..."
+msgstr "emisora, género o http://..."
 
 #: src/dialog_iradio.c
 msgid "Stations from the directory of radio-browser.info"
@@ -5049,7 +5296,7 @@ msgstr ""
 "Texto\n"
 "libre"
 
-#: src/dialog_jtty.c src/dialog_olivia.c src/dialog_psk.c
+#: src/dialog_jtty.c src/dialog_olivia.c src/dialog_psk.c src/rtty_send.c
 msgid ""
 "Stop\n"
 "TX"
@@ -5085,7 +5332,7 @@ msgstr ""
 msgid "Knob: dial, 1 kHz steps"
 msgstr "Perilla: dial, pasos de 1 kHz"
 
-#: src/dialog_jtty.c src/dialog_olivia.c src/dialog_psk.c
+#: src/dialog_jtty.c src/dialog_olivia.c src/dialog_psk.c src/rtty_send.c
 #, c-format
 msgid ""
 "DX call\n"
@@ -5133,11 +5380,11 @@ msgstr "Su indicativo (DX)"
 msgid "599 Nr"
 msgstr "599 N.º"
 
-#: src/dialog_jtty.c src/dialog_olivia.c src/dialog_psk.c
+#: src/dialog_jtty.c src/dialog_olivia.c src/dialog_psk.c src/rtty_send.c
 msgid "Macro deleted"
 msgstr "Macro borrada"
 
-#: src/dialog_jtty.c src/dialog_olivia.c src/dialog_psk.c
+#: src/dialog_jtty.c src/dialog_olivia.c src/dialog_psk.c src/rtty_send.c
 msgid "Macro saved"
 msgstr "Macro guardada"
 
@@ -5151,7 +5398,7 @@ msgstr "#%06x No se pudo escribir %s#"
 msgid "Text (%M %H %E):"
 msgstr "Texto (%M %H %E):"
 
-#: src/dialog_jtty.c src/dialog_olivia.c src/dialog_psk.c
+#: src/dialog_jtty.c src/dialog_olivia.c src/dialog_psk.c src/rtty_send.c
 msgid "Macro name:"
 msgstr "Nombre de la macro:"
 
@@ -5178,11 +5425,11 @@ msgstr "Mensaje JTTY:"
 msgid "JTTY RX restart"
 msgstr "JTTY RX reiniciada"
 
-#: src/dialog_jtty.c src/dialog_olivia.c src/dialog_psk.c
+#: src/dialog_jtty.c src/dialog_olivia.c src/dialog_psk.c src/rtty_send.c
 msgid "DX call:"
 msgstr "Indicativo DX:"
 
-#: src/dialog_jtty.c src/dialog_olivia.c src/dialog_psk.c
+#: src/dialog_jtty.c src/dialog_olivia.c src/dialog_psk.c src/rtty_send.c
 msgid "QSO cleared"
 msgstr "QSO borrado"
 
@@ -5387,10 +5634,6 @@ msgid "Pressure"
 msgstr "Presión"
 
 #: src/dialog_meteo.c
-msgid " hPa"
-msgstr ""
-
-#: src/dialog_meteo.c
 msgid "Rain today"
 msgstr "Lluvia hoy"
 
@@ -5475,6 +5718,11 @@ msgstr "Consultando el tiempo..."
 #: src/dialog_meteo.c
 msgid "Notices on: the warnings asked every 30 minutes"
 msgstr "Avisos encendidos: alertas consultadas cada 30 minutos"
+
+#: src/dialog_meteo.c
+#, c-format
+msgid "Weather, %s"
+msgstr "Meteo, %s"
 
 #: src/dialog_meteo.c
 msgid "No position: plug in a GPS, or set the QTH locator or the country in Settings > General > STATION"
@@ -5572,7 +5820,7 @@ msgstr ""
 "Modo\n"
 "%s%s"
 
-#: src/dialog_olivia.c src/dialog_psk.c
+#: src/dialog_olivia.c src/dialog_psk.c src/rtty_send.c
 #, c-format
 msgid ""
 "RST snt\n"
@@ -5601,21 +5849,21 @@ msgstr "%s: se detiene después de este bloque"
 msgid "%s RX resync"
 msgstr "%s RX resincronizada"
 
-#: src/dialog_olivia.c src/dialog_psk.c
+#: src/dialog_olivia.c src/dialog_psk.c src/rtty_send.c
 msgid "Empty slot - hold to create a macro"
 msgstr "Lugar vacío - mantenga para crear una macro"
 
-#: src/dialog_olivia.c src/dialog_psk.c
+#: src/dialog_olivia.c src/dialog_psk.c src/rtty_send.c
 #, c-format
 msgid "#%06x No DX call - set it on page 2#"
 msgstr "#%06x Sin indicativo DX - póngalo en la página 2#"
 
-#: src/dialog_olivia.c src/dialog_psk.c
+#: src/dialog_olivia.c src/dialog_psk.c src/rtty_send.c
 #, c-format
 msgid "#%06x %s is empty#"
 msgstr "#%06x %s está vacío#"
 
-#: src/dialog_olivia.c src/dialog_psk.c
+#: src/dialog_olivia.c src/dialog_psk.c src/rtty_send.c
 #, c-format
 msgid "#%06x All %d macro slots are used#"
 msgstr "#%06x Los %d lugares de macro están ocupados#"
@@ -5625,7 +5873,7 @@ msgstr "#%06x Los %d lugares de macro están ocupados#"
 msgid "#%06x Could not write /mnt/olivia_macros.txt#"
 msgstr "#%06x No se pudo escribir /mnt/olivia_macros.txt#"
 
-#: src/dialog_olivia.c src/dialog_psk.c
+#: src/dialog_olivia.c src/dialog_psk.c src/rtty_send.c
 msgid "Macro text:"
 msgstr "Texto de la macro:"
 
@@ -5675,7 +5923,7 @@ msgstr ""
 msgid "%s here. "
 msgstr "Aquí: %s. "
 
-#: src/dialog_propagation.c
+#: src/dialog_propagation.c src/settings_window.cpp
 msgid "Day"
 msgstr "Día"
 
@@ -5764,6 +6012,11 @@ msgstr ": todavía no se escuchó aquí (o está fuera del aire)"
 #: src/dialog_propagation.c
 msgid ": not listened to yet"
 msgstr ": todavía sin escuchar"
+
+#: src/dialog_propagation.c
+#, c-format
+msgid "%s, day %s, night %s"
+msgstr "%s, día %s, noche %s"
 
 #: src/dialog_propagation.c
 msgid "PROPAGATION"
@@ -6148,6 +6401,23 @@ msgstr ""
 "Pausa:\n"
 "%d s"
 
+#: src/dialog_svx.c src/dialog_zello.c
+msgid ""
+"Tone:\n"
+"Off"
+msgstr ""
+"Tono:\n"
+"No"
+
+#: src/dialog_svx.c src/dialog_zello.c
+#, c-format
+msgid ""
+"Tone:\n"
+"%d.%d Hz"
+msgstr ""
+"Tono:\n"
+"%d.%d Hz"
+
 #: src/dialog_svx.c
 #, c-format
 msgid "SVXConnect: %s"
@@ -6393,6 +6663,11 @@ msgid "WSPR: %d spot%s"
 msgstr "WSPR: %d spot%s"
 
 #: src/dialog_wspr.c
+#, c-format
+msgid "WSPR, %d spot%s:"
+msgstr ""
+
+#: src/dialog_wspr.c
 msgid "Use"
 msgstr "Uso"
 
@@ -6408,7 +6683,7 @@ msgstr "Acuerdo ATU"
 msgid "Off slots"
 msgstr "Turnos libres"
 
-#: src/dialog_wspr.c
+#: src/dialog_wspr.c src/walkie.c
 msgid "Stored"
 msgstr "Guardado"
 
@@ -6850,6 +7125,11 @@ msgstr ": ATU encendido"
 
 #: src/ext_tune.c
 #, c-format
+msgid ", %.1f watts, S W R %.1f"
+msgstr ", %.1f vatios, R O E %.1f"
+
+#: src/ext_tune.c
+#, c-format
 msgid "TUNE over: %d s limit"
 msgstr "TUNE terminado: límite de %d s"
 
@@ -7130,6 +7410,11 @@ msgstr "%s funciona: escriba algo para probarlo"
 msgid "A keyboard works: type something to try it"
 msgstr "Un teclado funciona: escriba algo para probarlo"
 
+#: src/first_start.c
+#, c-format
+msgid ". %i keyboard%s found"
+msgstr ". Hay %i teclado%s"
+
 #: src/first_start.c src/meteo.c
 msgid "Typed"
 msgstr "Escrito"
@@ -7384,6 +7669,28 @@ msgid "FIRST START"
 msgstr "PRIMER INICIO"
 
 #: src/first_start.c
+#, c-format
+msgid "First start, step %i of %i, %s"
+msgstr "Primer inicio, paso %i de %i, %s"
+
+#: src/first_start.c
+#, c-format
+msgid "%s%s%s%s%s%sF4 skip, F5 %s"
+msgstr "%s%s%s%s%s%sF4 saltar, F5 %s"
+
+#: src/first_start.c
+msgid "F1 back, "
+msgstr "F1 volver, "
+
+#: src/first_start.c
+msgid "F3 locator, "
+msgstr ""
+
+#: src/first_start.c
+msgid "F5 done"
+msgstr "F5 listo"
+
+#: src/first_start.c
 msgid ""
 "Skip the guide?\n"
 "Press ESC again to skip it"
@@ -7407,6 +7714,16 @@ msgstr "Frecuencia incorrecta"
 msgid "Freq in MHz"
 msgstr "Frecuencia en MHz"
 
+#: src/freq_list.c
+#, c-format
+msgid "%s%s%s, %s, %s%s%s%s%s, %i of %i"
+msgstr "%s%s%s, %s, %s%s%s%s%s, %i de %i"
+
+#: src/freq_list.c
+#, c-format
+msgid "%s, frequency list. Small knob: choose, press: tune"
+msgstr "%s, lista de frecuencias. Perilla pequeña: elegir, pulsar: sintonizar"
+
 #: src/freq_strip.c src/remote_server.c
 msgid "LOCK"
 msgstr ""
@@ -7414,6 +7731,27 @@ msgstr ""
 #: src/ft8/decode_list.c
 msgid "Wait sync"
 msgstr "Esperando sincronismo"
+
+#: src/ft8/decode_list.c
+#, c-format
+msgid "Slot %s"
+msgstr "Turno %s"
+
+#: src/ft8/decode_list.c
+msgid "Sent, "
+msgstr "Enviado, "
+
+#: src/ft8/decode_list.c
+msgid ", worked"
+msgstr ", trabajado"
+
+#: src/ft8/decode_list.c
+msgid ", worked on another band or mode"
+msgstr ", trabajado en otra banda o modo"
+
+#: src/ft8/decode_list.c
+msgid ", new"
+msgstr ", nuevo"
 
 #: src/ft8/decode_list.c src/ft8_window.c
 msgid "worked"
@@ -7439,6 +7777,10 @@ msgstr "lo llamó"
 #: src/ft8_window.c
 msgid "Listening... the stations heard come here"
 msgstr "Escuchando... aquí aparecen las estaciones escuchadas"
+
+#: src/ft8_window.c
+msgid "Calling you, "
+msgstr "Lo llama, "
 
 #: src/ft8_window.c
 #, c-format
@@ -7491,6 +7833,22 @@ msgstr "Fijar frec."
 #: src/ft8_window.c
 msgid "For you"
 msgstr "Para usted"
+
+#: src/ft8_window.c
+msgid ""
+"CQ rows:\n"
+"Filled"
+msgstr ""
+"Filas CQ:\n"
+"Rellenas"
+
+#: src/ft8_window.c
+msgid ""
+"CQ rows:\n"
+"Edge"
+msgstr ""
+"Filas CQ:\n"
+"Borde"
 
 #: src/ft8_window.c
 msgid ""
@@ -8032,7 +8390,7 @@ msgstr ""
 "Dejar de\n"
 "escuchar"
 
-#: src/gps_window.c src/voice_messages.c
+#: src/gps_window.c src/voice_messages.c src/winlink_mail.c
 msgid "Listen"
 msgstr "Escuchar"
 
@@ -8076,6 +8434,10 @@ msgid ""
 msgstr ""
 "Sinc. auto encendida\n"
 "FT8 y FT4 ponen el reloj en hora"
+
+#: src/gps_window.c
+msgid "MFK press, APP or ESC: close"
+msgstr "Pulsar MFK, APP o ESC: cerrar"
 
 #: src/gui_main.c
 msgid ""
@@ -8153,6 +8515,11 @@ msgstr "ESPECTRO ±%d.%dk"
 #, c-format
 msgid "SCOPE ±%dk"
 msgstr "ESPECTRO ±%dk"
+
+#: src/info_bar.c
+#, c-format
+msgid "up=$(hciconfig %s 2>/dev/null | grep -c 'UP RUNNING'); echo $up; [ \"$up\" = 1 ] && { hcitool con 2>/dev/null | grep -c ACL; pactl list sinks short 2>/dev/null | grep -c bluez_sink; }"
+msgstr ""
 
 #: src/input_caps.c
 #, c-format
@@ -8468,7 +8835,7 @@ msgstr ""
 
 #: src/js8_map.c
 #, c-format
-msgid "  %s%.0f km  az %.0f"
+msgid "  %s%.0f %s  az %.0f"
 msgstr ""
 
 #: src/js8_map.c
@@ -8522,13 +8889,9 @@ msgstr "Auto: x%d"
 msgid "Query >"
 msgstr "Consultar >"
 
-#: src/js8_window.c
+#: src/js8_window.c src/rtty_send.c
 msgid "Send..."
 msgstr "Enviar..."
-
-#: src/js8_window.c
-msgid "Map"
-msgstr "Mapa"
 
 #: src/js8_window.c
 msgid "Settings..."
@@ -8583,6 +8946,11 @@ msgid "Listening for JS8..."
 msgstr "Escuchando JS8..."
 
 #: src/js8_window.c
+#, c-format
+msgid "From %s: %s"
+msgstr "De %s: %s"
+
+#: src/js8_window.c
 msgid "In your language already"
 msgstr "Ya está en su idioma"
 
@@ -8601,13 +8969,13 @@ msgstr "MyMemory no dio traducción"
 
 #: src/js8_window.c
 #, c-format
-msgid "heard you (%s)"
-msgstr "te escuchó (%s)"
+msgid "heard you %s"
+msgstr "lo escuchó %s"
 
 #: src/js8_window.c
 #, c-format
-msgid "heard you %+03d (%s)"
-msgstr "te escuchó %+03d (%s)"
+msgid "heard you %+03d %s"
+msgstr "lo escuchó %+03d %s"
 
 #: src/js8_window.c
 msgid "No stations heard yet"
@@ -8881,6 +9249,20 @@ msgstr "lo escuchó"
 #: src/js8_window.c
 msgid "Listening... the stations heard come here. HB tells them you are here."
 msgstr "Escuchando... aquí aparecen las estaciones escuchadas. HB les avisa que usted está aquí."
+
+#: src/js8_window.c
+#, c-format
+msgid ", %d new message%s"
+msgstr ", %d mensaje%s sin leer"
+
+#: src/js8_window.c
+#, c-format
+msgid ", heard you, %+d"
+msgstr ", lo escuchó, %+d"
+
+#: src/js8_window.c
+msgid ", heard you"
+msgstr ", lo escuchó"
 
 #: src/js8_window.c
 msgid ""
@@ -10690,8 +11072,20 @@ msgstr ""
 msgid "AAAAAAACEEEEIIIIDNOOOOOxOUUUUYPSaaaaaaaceeeeiiiidnooooo/ouuuuypy"
 msgstr ""
 
+#: src/load_stat.c
+msgid "Buffers"
+msgstr ""
+
+#: src/load_stat.c
+msgid "Cached"
+msgstr ""
+
 #: src/main.h
-msgid "OpenX6X00 - v0.3.12"
+msgid "OpenX6X00 - v0.3.15"
+msgstr ""
+
+#: src/meteo.c
+msgid "hPa"
 msgstr ""
 
 #: src/meteo.c
@@ -10728,8 +11122,18 @@ msgstr "Extremo"
 
 #: src/meteo.c
 #, c-format
+msgid "gusts up to %d mph"
+msgstr "ráfagas de hasta %d mph"
+
+#: src/meteo.c
+#, c-format
 msgid "gusts up to %d km/h"
 msgstr "ráfagas de hasta %d km/h"
+
+#: src/meteo.c
+#, c-format
+msgid "%.2f in of rain"
+msgstr "%.2f in de lluvia"
 
 #: src/meteo.c
 #, c-format
@@ -10746,8 +11150,18 @@ msgstr "tormentas con granizo"
 
 #: src/meteo.c
 #, c-format
+msgid "heat, a high of %d °F"
+msgstr "calor, máxima de %d °F"
+
+#: src/meteo.c
+#, c-format
 msgid "heat, a high of %d °C"
 msgstr "calor, máxima de %d °C"
+
+#: src/meteo.c
+#, c-format
+msgid "cold, a low of %d °F"
+msgstr "frío, mínima de %d °F"
 
 #: src/meteo.c
 #, c-format
@@ -10814,6 +11228,10 @@ msgstr ""
 
 #: src/mic_keys.c
 msgid "BAND DOWN"
+msgstr ""
+
+#: src/msg_box.c
+msgid "#rrggbb "
 msgstr ""
 
 #: src/navtex_window.c src/wefax_window.c
@@ -10906,6 +11324,11 @@ msgid "ROUTINE"
 msgstr "RUTINA"
 
 #: src/navtex_window.c
+#, c-format
+msgid "D S C call, %s"
+msgstr "Llamada D S C, %s"
+
+#: src/navtex_window.c
 msgid "DSC 100 Bd / 170 Hz   MFK: scroll   Freq.: channels"
 msgstr "DSC 100 Bd / 170 Hz   MFK: desplazar   Frec.: canales"
 
@@ -10958,11 +11381,11 @@ msgstr ""
 msgid "CQ CQ CQ de <MYCALL> <MYCALL> <MYCALL> pse k"
 msgstr ""
 
-#: src/olivia_macro.c src/psk_macro.c
+#: src/olivia_macro.c src/psk_macro.c src/rtty_macro.c
 msgid "Answer"
 msgstr "Respuesta"
 
-#: src/olivia_macro.c src/psk_macro.c
+#: src/olivia_macro.c src/psk_macro.c src/rtty_macro.c
 msgid "Report"
 msgstr "Reporte"
 
@@ -10993,6 +11416,10 @@ msgstr "RESTA"
 #: src/ops_room.c
 msgid "FULL"
 msgstr "LLENA"
+
+#: src/ops_room.c src/smeter.c
+msgid "AUDIO"
+msgstr "AUDIO"
 
 #: src/ops_room.c src/smeter.c
 msgid "SIGNAL"
@@ -11620,8 +12047,63 @@ msgid " (admin)"
 msgstr ""
 
 #: src/rtty.c
-msgid "RTTY TX busy"
-msgstr "RTTY TX ocupada"
+msgid "RTTY: not sent, the radio is transmitting"
+msgstr "RTTY: no enviado, la radio está transmitiendo"
+
+#: src/rtty.c
+#, c-format
+msgid "#%06x RTTY TX: LSB or USB only#"
+msgstr "#%06x RTTY TX: solo LSB o USB#"
+
+#: src/rtty.c
+#, c-format
+msgid "#%06x RTTY: TX busy#"
+msgstr "#%06x RTTY: TX ocupado#"
+
+#: src/rtty.c
+#, c-format
+msgid "#%06x RTTY: TX queue full#"
+msgstr "#%06x RTTY: cola de TX llena#"
+
+#: src/rtty.c
+msgid "RTTY TX stopped"
+msgstr "RTTY TX detenido"
+
+#: src/rtty_macro.c
+msgid "CQ CQ CQ DE <MYCALL> <MYCALL> <MYCALL> K"
+msgstr ""
+
+#: src/rtty_macro.c
+msgid "QRZ? DE <MYCALL> <MYCALL> K"
+msgstr ""
+
+#: src/rtty_send.c
+#, c-format
+msgid ""
+"Preset:\n"
+"%s"
+msgstr ""
+"Predefinido:\n"
+"%s"
+
+#: src/rtty_send.c
+#, c-format
+msgid "%g Bd, %i Hz, Reverse %s"
+msgstr "%g Bd, %i Hz, invertir %s"
+
+#: src/rtty_send.c
+#, c-format
+msgid "#%06x No callsign: Settings > General > STATION#"
+msgstr "#%06x Sin indicativo: Ajustes > General > ESTACIÓN#"
+
+#: src/rtty_send.c
+#, c-format
+msgid "#%06x Could not write /mnt/rtty_macros.txt#"
+msgstr "#%06x No se pudo escribir /mnt/rtty_macros.txt#"
+
+#: src/rtty_tx.c
+msgid "Ham"
+msgstr "Radioaf."
 
 #: src/screen_main.c
 msgid "Dial locked"
@@ -11707,6 +12189,44 @@ msgid "Saved in memory %i"
 msgstr "Guardado en la memoria %i"
 
 #: src/screen_main.c
+#, c-format
+msgid "F-keys: %s"
+msgstr "Teclas F: %s"
+
+#: src/screen_main.c
+#, c-format
+msgid ", battery %u percent%s"
+msgstr ", batería %u por ciento%s"
+
+#: src/screen_main.c
+msgid ", charging"
+msgstr ", cargando"
+
+#: src/screen_main.c
+#, c-format
+msgid ", %.*s meters"
+msgstr ", %.*s metros"
+
+#: src/screen_main.c
+#, c-format
+msgid ", WiFi address %s"
+msgstr ", dirección WiFi %s"
+
+#: src/screen_main.c
+#, c-format
+msgid "Split %s"
+msgstr ""
+
+#: src/screen_main.c src/settings_window.cpp
+msgid "Charger"
+msgstr "Cargador"
+
+#: src/screen_main.c
+#, c-format
+msgid "%.*s meters, "
+msgstr "%.*s metros, "
+
+#: src/screen_main.c
 msgid "Snake"
 msgstr "Viborita"
 
@@ -11733,6 +12253,14 @@ msgstr "Cascada 3D"
 #: src/screen_main.c
 msgid "Not used in this mode"
 msgstr "No se usa en este modo"
+
+#: src/screen_main.c
+msgid "PTT off: the headset is gone"
+msgstr "PTT apagado: los auriculares se desconectaron"
+
+#: src/screen_main.c
+msgid "Headset mic busy"
+msgstr "Micrófono de los auriculares ocupado"
 
 #: src/screen_main.c
 #, c-format
@@ -11778,6 +12306,10 @@ msgstr "PTT encendido: CapsLock+Espacio para apagar"
 #: src/screen_main.c
 msgid "PTT off: keyboard gone"
 msgstr "PTT apagado: se desconectó el teclado"
+
+#: src/screen_main.c
+msgid "Full screen: not over an app"
+msgstr "Pantalla completa: no sobre una app"
 
 #: src/screen_main.c
 #, c-format
@@ -11848,6 +12380,24 @@ msgid "TEST ONLY, not validated on a radio"
 msgstr "SOLO DE PRUEBA, no validada en una radio"
 
 #: src/settings_window.cpp
+#, c-format
+msgid "%s, page %d of 3:"
+msgstr "%s, página %d de 3:"
+
+#: src/settings_window.cpp
+#, c-format
+msgid ". F1 more tabs. %s tab"
+msgstr ". F1 más pestañas. Pestaña %s"
+
+#: src/settings_window.cpp
+msgid ". F1 more tabs"
+msgstr ". F1 más pestañas"
+
+#: src/settings_window.cpp
+msgid "Settings tabs"
+msgstr "Pestañas de Ajustes"
+
+#: src/settings_window.cpp
 msgid ""
 "(SETTINGS\n"
 "1:3)"
@@ -11879,7 +12429,7 @@ msgstr "General"
 msgid "Display"
 msgstr "Pantalla"
 
-#: src/settings_window.cpp
+#: src/settings_window.cpp src/smeter.c
 msgid "Audio"
 msgstr "Audio"
 
@@ -11900,8 +12450,40 @@ msgid "Info"
 msgstr "Info"
 
 #: src/settings_window.cpp
+msgid "Voice"
+msgstr "Voz"
+
+#: src/settings_window.cpp
+msgid "Apps"
+msgstr ""
+
+#: src/settings_window.cpp
 msgid "Font: this theme has its own"
 msgstr "Fuente: este tema usa la suya"
+
+#: src/settings_window.cpp
+msgid "Tuning steps from, to"
+msgstr "Pasos de sintonía de, a"
+
+#: src/settings_window.cpp
+msgid "Month"
+msgstr "Mes"
+
+#: src/settings_window.cpp
+msgid "Year"
+msgstr "Año"
+
+#: src/settings_window.cpp
+msgid "Hour"
+msgstr "Hora"
+
+#: src/settings_window.cpp
+msgid "Minute"
+msgstr "Minuto"
+
+#: src/settings_window.cpp
+msgid "Second"
+msgstr "Segundo"
 
 #: src/settings_window.cpp
 msgid "Timeout (0 off), Brightness"
@@ -11992,8 +12574,16 @@ msgid " Mute "
 msgstr " Silenciar "
 
 #: src/settings_window.cpp
+msgid " Charger Off/On/Shadow "
+msgstr " Cargador No/Sí/Sombra "
+
+#: src/settings_window.cpp
 msgid " Frequency lock on/off "
 msgstr " Bloqueo de frecuencia sí/no "
+
+#: src/settings_window.cpp
+msgid " Speech mode "
+msgstr " Modo de voz "
 
 #: src/settings_window.cpp
 msgid " Step up "
@@ -12010,6 +12600,10 @@ msgstr " Modo cascada "
 #: src/settings_window.cpp
 msgid " WF 3D on/off "
 msgstr " Cascada 3D sí/no "
+
+#: src/settings_window.cpp
+msgid " WF full screen on/off "
+msgstr " Cascada pant. completa sí/no "
 
 #: src/settings_window.cpp
 msgid " CW decoder on/off "
@@ -12256,10 +12850,6 @@ msgid "Pairing (3 min)"
 msgstr "Emparejar (3 min)"
 
 #: src/settings_window.cpp
-msgid "Charger"
-msgstr "Cargador"
-
-#: src/settings_window.cpp
 msgid ""
 " Off \n"
 " On \n"
@@ -12318,8 +12908,35 @@ msgstr ""
 
 #: src/settings_window.cpp
 #, c-format
+msgid "%s%s%s%s%s, %i of %i"
+msgstr "%s%s%s%s%s, %i de %i"
+
+#: src/settings_window.cpp
+msgid ", menu, "
+msgstr ", menú, "
+
+#: src/settings_window.cpp
+#, c-format
 msgid "MFK: choose - press: confirm - %s: close"
 msgstr "MFK: elegir - pulsar: confirmar - %s: cerrar"
+
+#: src/settings_window.cpp
+#, c-format
+msgid ", address %s"
+msgstr ", dirección %s"
+
+#: src/settings_window.cpp
+#, c-format
+msgid "%s%s%s%s, %s, signal %u percent, %i of %i"
+msgstr "%s%s%s%s, %s, señal %u por ciento, %i de %i"
+
+#: src/settings_window.cpp src/wifi_window.c
+msgid ", connected"
+msgstr ", conectado"
+
+#: src/settings_window.cpp src/wifi_window.c
+msgid ", saved"
+msgstr ", guardada"
 
 #: src/settings_window.cpp
 msgid "Ethernet in use"
@@ -12337,6 +12954,11 @@ msgstr "Encendiendo"
 #: src/settings_window.cpp src/wifi_window.c
 msgid "A WPA password has 8 to 63 characters"
 msgstr "Una clave WPA tiene de 8 a 63 caracteres"
+
+#: src/settings_window.cpp
+#, c-format
+msgid "Password for %s. Small knob: the keys, press: type, done: finish"
+msgstr "Contraseña de %s. Perilla pequeña: las teclas, pulsar: escribir, listo: terminar"
 
 #: src/settings_window.cpp src/wifi_window.c
 msgid " Password"
@@ -12371,6 +12993,19 @@ msgid "not connected"
 msgstr "no conectado"
 
 #: src/settings_window.cpp
+#, c-format
+msgid "%s, %s%s, %i of %i"
+msgstr "%s, %s%s, %i de %i"
+
+#: src/settings_window.cpp
+msgid "new, press to pair"
+msgstr "nuevo, pulse para emparejar"
+
+#: src/settings_window.cpp
+msgid ", not connected"
+msgstr ", no conectado"
+
+#: src/settings_window.cpp
 msgid "no headphones or keyboards found"
 msgstr "no se encontraron auriculares ni teclados"
 
@@ -12403,6 +13038,10 @@ msgid "rx off"
 msgstr "rx no"
 
 #: src/settings_window.cpp
+msgid "USB dongle"
+msgstr "Adaptador USB"
+
+#: src/settings_window.cpp
 msgid "Headphones, keyboards"
 msgstr "Auriculares, teclados"
 
@@ -12423,13 +13062,16 @@ msgid "AF 0 while connected"
 msgstr "AF en 0 mientras está conectado"
 
 #: src/settings_window.cpp
-msgid "1 viewer"
-msgstr "1 espectador"
+msgid "Mic"
+msgstr "Mic."
 
 #: src/settings_window.cpp
-#, c-format
-msgid "%s, port %d"
-msgstr "%s, puerto %d"
+msgid "Mic gain"
+msgstr "Ganancia mic."
+
+#: src/settings_window.cpp
+msgid "1 viewer"
+msgstr "1 espectador"
 
 #: src/settings_window.cpp
 #, c-format
@@ -12438,8 +13080,12 @@ msgstr "%s.local/remote, puerto %d"
 
 #: src/settings_window.cpp
 #, c-format
-msgid "%d paired: %s"
-msgstr "%d emparejados: %s"
+msgid ""
+"%d paired:\n"
+"%s"
+msgstr ""
+"%d emparejado(s):\n"
+"%s"
 
 #: src/settings_window.cpp
 msgid "no browser paired yet"
@@ -12483,8 +13129,12 @@ msgstr "sin cliente"
 
 #: src/settings_window.cpp
 #, c-format
-msgid "%d allowed: %s"
-msgstr "%d permitidos: %s"
+msgid ""
+"%d allowed:\n"
+"%s"
+msgstr ""
+"%d permitido(s):\n"
+"%s"
 
 #: src/settings_window.cpp
 msgid "none allowed always"
@@ -12493,6 +13143,10 @@ msgstr "ninguno permitido siempre"
 #: src/settings_window.cpp
 msgid "Port / Status"
 msgstr "Puerto / Estado"
+
+#: src/settings_window.cpp
+msgid "Connected from"
+msgstr "Conectado desde"
 
 #: src/settings_window.cpp
 msgid "Clients"
@@ -12611,6 +13265,29 @@ msgstr ""
 #: src/settings_window.cpp
 msgid "Weather place"
 msgstr "Lugar meteo"
+
+#: src/settings_window.cpp
+msgid "Units"
+msgstr ""
+
+#: src/settings_window.cpp
+msgid ""
+" Per app \n"
+" Metric \n"
+" US "
+msgstr ""
+
+#: src/settings_window.cpp
+msgid "Weather units"
+msgstr "Unidades meteo"
+
+#: src/settings_window.cpp
+msgid ""
+" Metric \n"
+" US "
+msgstr ""
+" Métrico \n"
+" EE. UU. "
 
 #: src/settings_window.cpp
 msgid "First-start guide"
@@ -12783,6 +13460,64 @@ msgid "Microphone"
 msgstr "Micrófono"
 
 #: src/settings_window.cpp
+msgid "Mini waterfall"
+msgstr "Mini cascada"
+
+#: src/settings_window.cpp
+msgid "VOICE"
+msgstr "VOZ"
+
+#: src/settings_window.cpp src/speech_engine.c
+msgid "Speech"
+msgstr "Voz"
+
+#: src/settings_window.cpp
+msgid "Needs a newer card image"
+msgstr "Requiere una imagen de tarjeta más nueva"
+
+#: src/settings_window.cpp
+msgid "Voice mode"
+msgstr "Modo de voz"
+
+#: src/settings_window.cpp
+msgid ""
+"Off\n"
+"Screen off only\n"
+"Always"
+msgstr ""
+"No\n"
+"Solo pantalla apagada\n"
+"Siempre"
+
+#: src/settings_window.cpp
+msgid "Pitch"
+msgstr "Tono"
+
+#: src/settings_window.cpp
+msgid "VOICE BEHAVIOUR"
+msgstr "COMPORTAMIENTO DE VOZ"
+
+#: src/settings_window.cpp
+msgid "New speech interrupts"
+msgstr "Lo nuevo interrumpe"
+
+#: src/settings_window.cpp
+msgid "Read decoded text"
+msgstr "Leer texto decodificado"
+
+#: src/settings_window.cpp
+msgid "Interrupt delay"
+msgstr "Retardo de interrupción"
+
+#: src/settings_window.cpp
+msgid "Tuning delay"
+msgstr "Retardo sintonía"
+
+#: src/settings_window.cpp
+msgid "Name repeats"
+msgstr "Repetir nombre"
+
+#: src/settings_window.cpp
 msgid "zxcvbnm,./"
 msgstr ""
 
@@ -12891,16 +13626,12 @@ msgid "its [ ] keys"
 msgstr "sus teclas [ ]"
 
 #: src/settings_window.cpp
-msgid "[ ] keys"
-msgstr "Teclas [ ]"
+msgid "[ ] keys by device"
+msgstr "Teclas [ ] por dispositivo"
 
 #: src/settings_window.cpp
-msgid "set for each device above"
-msgstr "se ajusta para cada dispositivo de arriba"
-
-#: src/settings_window.cpp
-msgid "connect a keyboard or knob, then open this page"
-msgstr "conecte un teclado o una perilla y vuelva a abrir esta página"
+msgid "none connected"
+msgstr "ninguno conectado"
 
 #: src/settings_window.cpp
 msgid "FRONT KEYS, LONG PRESS"
@@ -13397,6 +14128,22 @@ msgstr ""
 " % + V "
 
 #: src/settings_window.cpp
+msgid "Frequency"
+msgstr "Frecuencia"
+
+#: src/settings_window.cpp
+msgid "CW tune and WPM"
+msgstr "Sintonía CW y WPM"
+
+#: src/settings_window.cpp
+msgid ""
+" Spectrum \n"
+" Frequency strip "
+msgstr ""
+" Espectro \n"
+" Franja de frecuencia "
+
+#: src/settings_window.cpp
 msgid "INTERFACE"
 msgstr "INTERFAZ"
 
@@ -13431,6 +14178,18 @@ msgstr "Mantener líneas de perillas"
 #: src/settings_window.cpp
 msgid "Knob press: next control"
 msgstr "Pulsar perilla: control siguiente"
+
+#: src/settings_window.cpp
+msgid "MFK rings"
+msgstr "Anillos MFK"
+
+#: src/settings_window.cpp
+msgid ""
+" Stock \n"
+" Swapped "
+msgstr ""
+" Original \n"
+" Invertidos "
 
 #: src/settings_window.cpp
 msgid "Decoder text"
@@ -13716,12 +14475,40 @@ msgid "visible and pairable"
 msgstr "visible y emparejable"
 
 #: src/settings_window.cpp
-msgid "bridge not running"
-msgstr "puente detenido"
+msgid "the radio's own in use"
+msgstr "en uso el interno de la radio"
 
 #: src/settings_window.cpp
-msgid "none connected"
-msgstr "ninguno conectado"
+msgid "in use, the radio's own off"
+msgstr "en uso, el interno apagado"
+
+#: src/settings_window.cpp
+msgid "not plugged in"
+msgstr "no conectado"
+
+#: src/settings_window.cpp
+msgid "the side PTT sends it"
+msgstr "lo envía el PTT lateral"
+
+#: src/settings_window.cpp
+msgid "with a USB dongle only"
+msgstr "solo con un adaptador USB"
+
+#: src/settings_window.cpp
+msgid "no dongle plugged in"
+msgstr "sin adaptador conectado"
+
+#: src/settings_window.cpp
+msgid "none: music only (A2DP)"
+msgstr "ninguno: solo música (A2DP)"
+
+#: src/settings_window.cpp
+msgid "no headset"
+msgstr "sin auriculares"
+
+#: src/settings_window.cpp
+msgid "bridge not running"
+msgstr "puente detenido"
 
 #: src/settings_window.cpp
 #, c-format
@@ -13945,6 +14732,22 @@ msgid "Daily base check"
 msgstr "Revisión diaria de la banda base"
 
 #: src/settings_window.cpp
+msgid "All apps shown"
+msgstr "Todas las apps visibles"
+
+#: src/settings_window.cpp
+msgid "Hidden apps"
+msgstr "Apps ocultas"
+
+#: src/settings_window.cpp
+msgid "Show all"
+msgstr "Ver todas"
+
+#: src/settings_window.cpp
+msgid "always shown"
+msgstr "siempre visible"
+
+#: src/settings_window.cpp
 msgid "FIRMWARE"
 msgstr "FIRMWARE"
 
@@ -13997,6 +14800,60 @@ msgstr "valores iniciales, aprendiendo"
 #: src/settings_window.cpp
 msgid "Time left"
 msgstr "Tiempo restante"
+
+#: src/settings_window.cpp
+msgid "STORAGE"
+msgstr "ALMACENAMIENTO"
+
+#: src/settings_window.cpp
+msgid "not known"
+msgstr "desconocido"
+
+#: src/settings_window.cpp
+msgid "DATA partition"
+msgstr "Partición DATA"
+
+#: src/settings_window.cpp
+msgid "System"
+msgstr "Sistema"
+
+#: src/settings_window.cpp
+msgid "Low space warning"
+msgstr "Aviso de poco espacio"
+
+#: src/settings_window.cpp
+msgid "SYSTEM"
+msgstr "SISTEMA"
+
+#: src/settings_window.cpp
+#, c-format
+msgid "%u of %u MB in use"
+msgstr "%u de %u MB en uso"
+
+#: src/settings_window.cpp
+msgid "Memory"
+msgstr "Memoria"
+
+#: src/settings_window.cpp
+msgid "Swap"
+msgstr "Intercambio"
+
+#: src/settings_window.cpp
+msgid "Load meter"
+msgstr "Medidor de carga"
+
+#: src/settings_window.cpp
+msgid "Settings. Tabs on the F-keys"
+msgstr "Ajustes. Pestañas en las teclas F"
+
+#: src/smeter.c
+#, c-format
+msgid "Audio %d dB"
+msgstr ""
+
+#: src/speech_engine.c
+msgid "OpenX6X00 Speech"
+msgstr ""
 
 #: src/sstv/sstv_mode.c
 msgid "Robot 8 BW"
@@ -14282,6 +15139,174 @@ msgstr "TX detenida: sin audio por %d s"
 msgid "TX 0 W: level %.0f dB, Line-in %u"
 msgstr "TX 0 W: nivel %.0f dB, entrada de línea %u"
 
+#: src/units.c
+#, c-format
+msgid "%ld mph"
+msgstr ""
+
+#: src/units.c
+#, c-format
+msgid "%ld ft"
+msgstr ""
+
+#: src/units.c
+#, c-format
+msgid "%+ld ft/min"
+msgstr ""
+
+#: src/units.c
+#, c-format
+msgid "%d ft"
+msgstr ""
+
+#: src/voice.cpp
+msgid "SLT (En, female)"
+msgstr "SLT (En, femenina)"
+
+#: src/voice.cpp
+msgid "Hello. This is voice S L T"
+msgstr ""
+
+#: src/voice.cpp
+msgid "Alan (En, male)"
+msgstr "Alan (En, masculina)"
+
+#: src/voice.cpp
+msgid "Hello. This is voice Alan"
+msgstr ""
+
+#: src/voice.cpp
+msgid "CLB (En, female)"
+msgstr "CLB (En, femenina)"
+
+#: src/voice.cpp
+msgid "Hello. This is voice C L B"
+msgstr ""
+
+#: src/voice.cpp
+msgid "BDL (En, male)"
+msgstr "BDL (En, masculina)"
+
+#: src/voice.cpp
+msgid "Hello. This is voice B D L"
+msgstr ""
+
+#: src/voice.cpp
+msgid "Speech is not on this card image"
+msgstr "La voz no está en esta imagen de tarjeta"
+
+#: src/voice.cpp
+msgid "Speech: when the screen is off"
+msgstr "Voz: con la pantalla apagada"
+
+#: src/voice.cpp
+msgid "Speech: always"
+msgstr "Voz: siempre"
+
+#: src/voice.cpp
+msgid "Speech: off"
+msgstr "Voz: apagada"
+
+#: src/voice_focus.c
+#, c-format
+msgid "%s%s%d line%s. Small knob: line by line. %s"
+msgstr "%s%s%d línea%s. Perilla pequeña: línea por línea. %s"
+
+#: src/voice_focus.c
+#, c-format
+msgid "%d of %d"
+msgstr "%d de %d"
+
+#: src/voice_focus.c
+msgid "hide keyboard"
+msgstr "ocultar teclado"
+
+#: src/voice_focus.c
+msgid "cursor left"
+msgstr "cursor a la izquierda"
+
+#: src/voice_focus.c
+msgid "cursor right"
+msgstr "cursor a la derecha"
+
+#: src/voice_focus.c
+msgid "numbers and symbols"
+msgstr "números y símbolos"
+
+#: src/voice_focus.c
+msgid "lower case"
+msgstr "minúsculas"
+
+#: src/voice_focus.c
+msgid "upper case"
+msgstr "mayúsculas"
+
+#: src/voice_focus.c
+msgid "left paren"
+msgstr "abre paréntesis"
+
+#: src/voice_focus.c
+msgid "right paren"
+msgstr "cierra paréntesis"
+
+#: src/voice_focus.c
+msgid "question mark"
+msgstr "signo de interrogación"
+
+#: src/voice_focus.c
+msgid "less than"
+msgstr "menor que"
+
+#: src/voice_focus.c
+msgid "greater than"
+msgstr "mayor que"
+
+#: src/voice_focus.c
+msgid "left bracket"
+msgstr "abre corchete"
+
+#: src/voice_focus.c
+msgid "right bracket"
+msgstr "cierra corchete"
+
+#: src/voice_focus.c
+msgid "left brace"
+msgstr "abre llave"
+
+#: src/voice_focus.c
+msgid "right brace"
+msgstr "cierra llave"
+
+#: src/voice_focus.c
+msgid "back tick"
+msgstr "acento grave"
+
+#: src/voice_focus.c
+msgid "plus minus"
+msgstr "más menos"
+
+#: src/voice_focus.c
+msgid "not checked"
+msgstr "no marcado"
+
+#: src/voice_focus.c
+#, c-format
+msgid ", %u of %u"
+msgstr ", %u de %u"
+
+#: src/voice_focus.c
+msgid "hidden text"
+msgstr "texto oculto"
+
+#: src/voice_focus.c
+#, c-format
+msgid "%u of %u"
+msgstr "%u de %u"
+
+#: src/voice_focus.c
+msgid "edit text"
+msgstr "campo de texto"
+
 #: src/voice_link.c
 msgid "Net"
 msgstr "Red"
@@ -14323,6 +15348,16 @@ msgstr "Enlace: solo bandas de aficionado"
 #, c-format
 msgid "RF>%s: outside the amateur bands, check your licence"
 msgstr "RF>%s: fuera de las bandas de aficionado, revise su licencia"
+
+#: src/voice_messages.c
+#, c-format
+msgid "%s%sNo messages yet. F2 records one"
+msgstr "%s%sTodavía no hay mensajes. F2 graba uno"
+
+#: src/voice_messages.c
+#, c-format
+msgid "%s%s%s, %.1f seconds, %i of %i"
+msgstr "%s%s%s, %.1f segundos, %i de %i"
 
 #: src/voice_messages.c
 msgid "No messages yet: press Rec"
@@ -14562,6 +15597,20 @@ msgid "no Bluetooth mic connected"
 msgstr "no hay micrófono Bluetooth conectado"
 
 #: src/walkie.c
+#, c-format
+msgid "%s%sChannel %d, empty, Store puts the frequency in it"
+msgstr "%s%sCanal %d, vacío, Guardar pone la frecuencia en él"
+
+#: src/walkie.c
+#, c-format
+msgid "%s%sChannel %d, %s, %s"
+msgstr "%s%sCanal %d, %s, %s"
+
+#: src/walkie.c
+msgid "Memory mode, the tuning knob steps the channels"
+msgstr "Modo memoria, la perilla principal pasa los canales"
+
+#: src/walkie.c
 msgid "Band +"
 msgstr "Banda +"
 
@@ -14618,6 +15667,10 @@ msgstr "ROE %.1f ALTA"
 #: src/walkie.c
 msgid "No digital modes in walkie mode"
 msgstr "Sin modos digitales en modo walkie"
+
+#: src/walkie.c
+msgid "Hold APP to leave walkie mode"
+msgstr "Mantenga APP para salir del modo walkie"
 
 #: src/wavelog_cat.c
 msgid "No such mode"
@@ -15328,6 +16381,24 @@ msgid "NetworkManager is not running"
 msgstr "NetworkManager no está en marcha"
 
 #: src/wifi_window.c
+msgid "No networks found yet"
+msgstr "Todavía no se encontraron redes"
+
+#: src/wifi_window.c
+msgid "WiFi is off"
+msgstr "WiFi apagada"
+
+#: src/wifi_window.c
+#, c-format
+msgid "%s%s%s, %s, %u of %u"
+msgstr "%s%s%s, %s, %u de %u"
+
+#: src/wifi_window.c
+#, c-format
+msgid "%s%s%s, %s, signal %u percent, %u of %u"
+msgstr "%s%s%s, %s, señal %u por ciento, %u de %u"
+
+#: src/wifi_window.c
 msgid "Password is required"
 msgstr "Se necesita contraseña"
 
@@ -15431,11 +16502,11 @@ msgstr "Winlink: sin QSY a %s MHz, %s"
 #: src/winlink.c
 #, c-format
 msgid "the radio is in %s, not USB-D%s"
-msgstr ""
+msgstr "la radio está en %s, no en USB-D%s"
 
 #: src/winlink.c
 msgid " (an app holds the mode)"
-msgstr ""
+msgstr " (una app retiene el modo)"
 
 #: src/winlink.c
 #, c-format
@@ -15476,6 +16547,14 @@ msgid "the radio was busy, try again"
 msgstr "la radio estaba ocupada, intente de nuevo"
 
 #: src/winlink.c
+msgid "Pat just tuned the radio for a connection, try again in a moment"
+msgstr "Pat acaba de sintonizar la radio para una conexión, intente de nuevo en un momento"
+
+#: src/winlink.c
+msgid "the radio did not tune there"
+msgstr "la radio no sintonizó ahí"
+
+#: src/winlink.c
 #, c-format
 msgid "RPRT %d\n"
 msgstr ""
@@ -15502,6 +16581,46 @@ msgstr "Winlink: sin TX %s por %d minutos, revise la antena"
 msgid "high SWR %s, the hold ends in %d min"
 msgstr "ROE alta %s, la espera termina en %d min"
 
+#: src/winlink.c
+msgid "the screen is dark"
+msgstr "la pantalla está apagada"
+
+#: src/winlink.c
+msgid "no modem Pat listens with"
+msgstr "Pat no tiene un módem con que escuchar"
+
+#: src/winlink.c
+#, c-format
+msgid "the radio is in %s and an app holds the mode"
+msgstr "la radio está en %s y una app retiene el modo"
+
+#: src/winlink.c
+#, c-format
+msgid "%s could not be written"
+msgstr "no se pudo escribir %s"
+
+#: src/winlink.c
+msgid "listening is off"
+msgstr "la escucha está apagada"
+
+#: src/winlink.c
+msgid "Pat tuned the radio for a connection"
+msgstr "Pat sintonizó la radio para una conexión"
+
+#: src/winlink.c
+#, c-format
+msgid "the radio is in %s, not USB-D"
+msgstr "la radio está en %s, no en USB-D"
+
+#: src/winlink.c
+#, c-format
+msgid "the radio left the listening frequency %s MHz"
+msgstr "la radio dejó la frecuencia de escucha %s MHz"
+
+#: src/winlink.c
+msgid "P2P listening was just turned off"
+msgstr "la escucha P2P se acaba de apagar"
+
 #: src/winlink_mail.c
 msgid "Outbox"
 msgstr "Salida"
@@ -15519,6 +16638,58 @@ msgstr "#%06x %s:# %s no se ejecutó"
 #, c-format
 msgid "#%06x %s:# no answer"
 msgstr "#%06x %s:# sin respuesta"
+
+#: src/winlink_mail.c
+#, c-format
+msgid "#%06x Modem:# now %s, chosen elsewhere meanwhile"
+msgstr "#%06x Módem:# ahora %s, elegido en otro lugar mientras tanto"
+
+#: src/winlink_mail.c
+#, c-format
+msgid "Modem: %s, it starts with Winlink On"
+msgstr "Módem: %s, arranca con Winlink On"
+
+#: src/winlink_mail.c
+#, c-format
+msgid "#%06x Modem: %s is ready#"
+msgstr "#%06x Módem: %s está listo#"
+
+#: src/winlink_mail.c
+#, c-format
+msgid "#%06x Modem: %s did not start:# %s"
+msgstr "#%06x Módem: %s no arrancó:# %s"
+
+#: src/winlink_mail.c
+#, c-format
+msgid "#%06x Modem: %s is not ready yet:# %s"
+msgstr "#%06x Módem: %s todavía no está listo:# %s"
+
+#: src/winlink_mail.c
+msgid "Winlink: P2P listening stopped"
+msgstr "Winlink: escucha P2P detenida"
+
+#: src/winlink_mail.c
+#, c-format
+msgid "#%06x Listening stopped:# %s"
+msgstr "#%06x Escucha detenida:# %s"
+
+#: src/winlink_mail.c
+#, c-format
+msgid "Winlink: call from %s ended"
+msgstr "Winlink: terminó la llamada de %s"
+
+#: src/winlink_mail.c
+#, c-format
+msgid "Winlink: a call from %s"
+msgstr "Winlink: una llamada de %s"
+
+#: src/winlink_mail.c
+msgid "Winlink went off, or Pat restarted"
+msgstr "Winlink se apagó, o Pat se reinició"
+
+#: src/winlink_mail.c
+msgid "the modem changed"
+msgstr "cambió el módem"
 
 #: src/winlink_mail.c
 msgid "Reading the mailbox..."
@@ -15665,6 +16836,15 @@ msgstr "La radio transmite cuando Pat llama."
 
 #: src/winlink_mail.c
 #, c-format
+msgid "#%06x Connected:# #%06x %s# called"
+msgstr "#%06x Conectado:# #%06x %s# llamó"
+
+#: src/winlink_mail.c
+msgid "A P2P call answered while listening: Pat exchanges mail with it. Abort ends it."
+msgstr "Llamada P2P atendida durante la escucha: Pat intercambia correo con la estación. Abortar la termina."
+
+#: src/winlink_mail.c
+#, c-format
 msgid "#%06x A connection is under way#"
 msgstr "#%06x Hay una conexión en curso#"
 
@@ -15675,6 +16855,99 @@ msgstr "Iniciada desde el buzón web, o antes de cerrar la app: Abortar la termi
 #: src/winlink_mail.c
 msgid "No connection"
 msgstr "Sin conexión"
+
+#: src/winlink_mail.c
+#, c-format
+msgid "#%06x Connected:# #%06x %s# called on %s"
+msgstr "#%06x Conectado:# #%06x %s# llamó en %s"
+
+#: src/winlink_mail.c
+msgid "Pat exchanges mail with it. Abort ends the connection."
+msgstr "Pat intercambia correo con la estación. Abortar termina la conexión."
+
+#: src/winlink_mail.c
+#, c-format
+msgid "#%06x Listening# for calls to #%06x %s# on %s, %s"
+msgstr "#%06x Escuchando# llamadas a #%06x %s# en %s, %s"
+
+#: src/winlink_mail.c
+msgid "The radio transmits when a station calls. Stay with it: Listen off, closing this app, another app, the dial or the mode changed, or the screen dark ends listening."
+msgstr "La radio transmite cuando llama una estación. Quédese con ella: la escucha termina con Escuchar apagado, al cerrar esta app, con otra app, si cambian el dial o el modo, o con la pantalla apagada."
+
+#: src/winlink_mail.c
+#, c-format
+msgid "#%06x Starting to listen# on %s, %s..."
+msgstr "#%06x Empezando a escuchar# en %s, %s..."
+
+#: src/winlink_mail.c
+msgid "Pat sets the modem up to answer calls."
+msgstr "Pat prepara el módem para atender llamadas."
+
+#: src/winlink_mail.c
+msgid "Pat has not said it listens yet: see its log in the web mailbox. The radio may still answer a call."
+msgstr "Pat todavía no confirmó que escucha: vea su registro en el buzón web. La radio igual puede atender una llamada."
+
+#: src/winlink_mail.c
+#, c-format
+msgid "#%06x Not listening#"
+msgstr "#%06x Sin escucha#"
+
+#: src/winlink_mail.c
+#, c-format
+msgid "Listen: Pat answers a station that calls %s peer to peer (P2P) on %s, %s, and the radio transmits for it."
+msgstr "Escuchar: Pat atiende a una estación que llama a %s de igual a igual (P2P) en %s, %s, y la radio transmite para él."
+
+#: src/winlink_mail.c
+#, c-format
+msgid "Last call: %s"
+msgstr "Última llamada: %s"
+
+#: src/winlink_mail.c
+msgid "Only with you at the radio: listening ends as this app closes or another opens, the dial or the mode changes, the screen goes dark, Winlink goes off or the radio restarts. Tune and set the power first: every check of a connection applies."
+msgstr "Solo con usted junto a la radio: la escucha termina al cerrarse esta app o abrirse otra, si cambian el dial o el modo, si la pantalla se apaga, si Winlink se apaga o si la radio se reinicia. Antes sintonice y ajuste la potencia: valen todos los controles de una conexión."
+
+#: src/winlink_mail.c
+#, c-format
+msgid "%s%s %s, %s%s, %s, %d of %d"
+msgstr "%s%s %s, %s%s, %s, %d de %d"
+
+#: src/winlink_mail.c
+msgid "Unread, "
+msgstr "Sin leer, "
+
+#: src/winlink_mail.c
+msgid "no subject"
+msgstr "sin asunto"
+
+#: src/winlink_mail.c
+msgid ", with attachments"
+msgstr ", con adjuntos"
+
+#: src/winlink_mail.c
+#, c-format
+msgid "%s, %.1f kilohertz, %d kilometres, %s%s, %d of %d"
+msgstr "%s, %.1f kilohercios, %d kilómetros, %s%s, %d de %d"
+
+#: src/winlink_mail.c
+msgid ", called lately"
+msgstr ", llamada hace poco"
+
+#: src/winlink_mail.c
+#, c-format
+msgid "%s, %.1f kilohertz, %s%s, %d of %d"
+msgstr "%s, %.1f kilohercios, %s%s, %d de %d"
+
+#: src/winlink_mail.c
+msgid "Message"
+msgstr "Mensaje"
+
+#: src/winlink_mail.c
+msgid "Receiving"
+msgstr "Recibiendo"
+
+#: src/winlink_mail.c
+msgid "Sending"
+msgstr "Enviando"
 
 #: src/winlink_mail.c
 msgid "WINLINK MAIL"
@@ -15693,8 +16966,17 @@ msgid "CONNECTION"
 msgstr "CONEXIÓN"
 
 #: src/winlink_mail.c
+msgid "LISTEN - P2P"
+msgstr "ESCUCHAR - P2P"
+
+#: src/winlink_mail.c
 msgid "Calling"
 msgstr "Llamando"
+
+#: src/winlink_mail.c
+#, c-format
+msgid "#%06x Listening %s#"
+msgstr "#%06x Escuchando %s#"
 
 #: src/winlink_mail.c
 #, c-format
@@ -15720,6 +17002,11 @@ msgstr "Winlink apagado"
 
 #: src/winlink_mail.c
 #, c-format
+msgid "#%06x Modem: switching to %s...# %s"
+msgstr "#%06x Módem: cambiando a %s...# %s"
+
+#: src/winlink_mail.c
+#, c-format
 msgid "#%06x No Winlink password set:# Password (page 2) sets it"
 msgstr "#%06x Sin contraseña Winlink:# Contraseña (página 2) la pone"
 
@@ -15741,8 +17028,13 @@ msgid "Up / Down or MFK: scroll - R: reply - Esc: back"
 msgstr "Arriba / Abajo o MFK: desplazar - R: responder - Esc: volver"
 
 #: src/winlink_mail.c
-msgid "+ called lately - Connect twice: the radio transmits"
-msgstr "+ llamada hace poco - Conectar dos veces: la radio transmite"
+#, c-format
+msgid "#%06x On %.1f kHz for %s, nothing sent: tune the antenna now if needed - Connect calls, the radio transmits#"
+msgstr "#%06x En %.1f kHz para %s, sin transmitir: sintonice la antena ahora si hace falta - Conectar llama, la radio transmite#"
+
+#: src/winlink_mail.c
+msgid "+ called lately - Set freq: the radio goes there, nothing sent - then Connect calls"
+msgstr "+ llamada hace poco - Poner frec.: la radio va ahí, sin transmitir - después Conectar llama"
 
 #: src/winlink_mail.c
 msgid "Pat waits for the answer: a button here, or the web mailbox"
@@ -15753,8 +17045,17 @@ msgid "Abort ends the connection; Back leaves it running"
 msgstr "Abortar termina la conexión; Volver la deja en marcha"
 
 #: src/winlink_mail.c
-msgid "Enter: read - N: new - C: connect - B: next box"
-msgstr "Intro: leer - N: nuevo - C: conectar - B: siguiente carpeta"
+#, c-format
+msgid "#%06x The radio transmits when a station calls: stay with it#"
+msgstr "#%06x La radio transmite cuando llama una estación: quédese con ella#"
+
+#: src/winlink_mail.c
+msgid "Listen: P2P calls answered while this app is open, with you at the radio"
+msgstr "Escuchar: llamadas P2P atendidas mientras esta app está abierta, con usted junto a la radio"
+
+#: src/winlink_mail.c
+msgid "Enter: read - N: new - C: connect - B: next box - L: listen"
+msgstr "Enter: leer - N: nuevo - C: conectar - B: otra bandeja - L: escuchar"
 
 #: src/winlink_mail.c
 msgid "MFK: choose - MFK press: read"
@@ -15777,21 +17078,91 @@ msgid ""
 msgstr ""
 
 #: src/winlink_mail.c
+msgid "Modem"
+msgstr "Módem"
+
+#: src/winlink_mail.c
+#, c-format
+msgid ""
+"%s\n"
+"next"
+msgstr ""
+
+#: src/winlink_mail.c
+#, c-format
+msgid ""
+"%s\n"
+"now"
+msgstr ""
+
+#: src/winlink_mail.c
+msgid "Mercury"
+msgstr ""
+
+#: src/winlink_mail.c
+msgid ""
+"Set\n"
+"freq"
+msgstr ""
+"Poner\n"
+"frec."
+
+#: src/winlink_mail.c
+msgid "After call"
+msgstr "Tras llamada"
+
+#: src/winlink_mail.c
+msgid "Stay"
+msgstr "Quedarse"
+
+#: src/winlink_mail.c
+msgid "Go back"
+msgstr "Volver"
+
+#: src/winlink_mail.c
 msgid "Connection"
 msgstr "Conexión"
 
 #: src/winlink_mail.c
-msgid "(MAIL 1:2)"
-msgstr "(CORREO 1:2)"
+msgid "Listening"
+msgstr "Escuchando"
 
 #: src/winlink_mail.c
-msgid "(MAIL 2:2)"
-msgstr "(CORREO 2:2)"
+msgid ""
+"Listen:\n"
+"On"
+msgstr ""
+"Escuchar:\n"
+"Sí"
+
+#: src/winlink_mail.c
+msgid ""
+"Listen:\n"
+"Off"
+msgstr ""
+"Escuchar:\n"
+"No"
+
+#: src/winlink_mail.c
+msgid "(MAIL 1:4)"
+msgstr ""
+
+#: src/winlink_mail.c
+msgid "(MAIL 2:4)"
+msgstr ""
 
 #. not in the list: a line or a word of a longer text
 #: src/winlink_mail.c
 msgid "Password"
 msgstr "Contraseña"
+
+#: src/winlink_mail.c
+msgid "(MAIL 3:4)"
+msgstr ""
+
+#: src/winlink_mail.c
+msgid "(MAIL 4:4)"
+msgstr ""
 
 #: src/winlink_mail.c
 msgid "(READ 1:1)"
@@ -15806,8 +17177,12 @@ msgstr ""
 "siguiente"
 
 #: src/winlink_mail.c
-msgid "(CONNECT 1:1)"
-msgstr "(CONECTAR 1:1)"
+msgid "(CONNECT 1:2)"
+msgstr "(CONECTAR 1:2)"
+
+#: src/winlink_mail.c
+msgid "(CONNECT 2:2)"
+msgstr "(CONECTAR 2:2)"
 
 #: src/winlink_mail.c
 msgid "(LINK 1:1)"
@@ -15818,16 +17193,38 @@ msgid "Abort"
 msgstr "Abortar"
 
 #: src/winlink_mail.c
+msgid "(LISTEN 1:1)"
+msgstr "(ESCUCHAR 1:1)"
+
+#: src/winlink_mail.c
 msgid "(PAT ASKS)"
 msgstr "(PAT PREGUNTA)"
 
 #: src/winlink_mail.c
-msgid "Read"
-msgstr "Leer"
+msgid "Wait: reading Winlink's state"
+msgstr "Espere: leyendo el estado de Winlink"
+
+#: src/winlink_mail.c
+msgid "A connection is under way: the modem after it"
+msgstr "Hay una conexión en curso: el módem, después"
+
+#: src/winlink_mail.c
+#, c-format
+msgid "Wait: switching to %s"
+msgstr "Espere: cambiando a %s"
+
+#: src/winlink_mail.c
+#, c-format
+msgid "%s is the modem already"
+msgstr ""
 
 #: src/winlink_mail.c
 msgid "Wait, still busy"
 msgstr "Espere, todavía ocupado"
+
+#: src/winlink_mail.c
+msgid "Read"
+msgstr "Leer"
 
 #: src/winlink_mail.c
 msgid "Deleted"
@@ -15896,12 +17293,12 @@ msgid "#%06x Winlink:# %s failed"
 msgstr "#%06x Winlink:# %s falló"
 
 #: src/winlink_mail.c
-msgid "Wait: reading Winlink's state"
-msgstr "Espere: leyendo el estado de Winlink"
-
-#: src/winlink_mail.c
 msgid "A connection is under way: Abort it first"
 msgstr "Hay una conexión en curso: abórtela primero"
+
+#: src/winlink_mail.c
+msgid "Winlink went off"
+msgstr "Winlink se apagó"
 
 #: src/winlink_mail.c
 msgid "Stopping Pat and the modem..."
@@ -15910,6 +17307,32 @@ msgstr "Deteniendo Pat y el módem..."
 #: src/winlink_mail.c
 msgid "Starting Pat and the modem..."
 msgstr "Iniciando Pat y el módem..."
+
+#: src/winlink_mail.c
+#, c-format
+msgid "#%06x Modem:# %s"
+msgstr "#%06x Módem:# %s"
+
+#: src/winlink_mail.c
+msgid "not changed"
+msgstr "sin cambios"
+
+#: src/winlink_mail.c
+msgid "No other modem on this radio"
+msgstr "No hay otro módem en esta radio"
+
+#: src/winlink_mail.c
+#, c-format
+msgid "#%06x After call:# %s"
+msgstr "#%06x Tras llamada:# %s"
+
+#: src/winlink_mail.c
+msgid "After call: the radio stays on the gateway's frequency, in USB-D"
+msgstr "Tras llamada: la radio se queda en la frecuencia de la pasarela, en USB-D"
+
+#: src/winlink_mail.c
+msgid "After call: the radio goes back to where it was before Set freq"
+msgstr "Tras llamada: la radio vuelve a donde estaba antes de Poner frec."
 
 #: src/winlink_mail.c
 msgid "Password set: Pat starts again with it"
@@ -16009,13 +17432,30 @@ msgid "Winlink: %s"
 msgstr ""
 
 #: src/winlink_mail.c
+#, c-format
+msgid "#%06x Not on %.1f kHz:# %s"
+msgstr "#%06x No se movió a %.1f kHz:# %s"
+
+#: src/winlink_mail.c
+msgid "a connection is under way"
+msgstr "hay una conexión en curso"
+
+#: src/winlink_mail.c
 msgid "A connection is under way"
 msgstr "Hay una conexión en curso"
 
 #: src/winlink_mail.c
+msgid "Listening for P2P calls: Listen off first (MAIL 3:3)"
+msgstr "Escuchando llamadas P2P: primero apague Escuchar (CORREO 3:3)"
+
+#: src/winlink_mail.c
+msgid "Asking Pat that no connection is under way..."
+msgstr "Consultando a Pat que no haya una conexión en curso..."
+
+#: src/winlink_mail.c
 #, c-format
-msgid "#%06x Connect to %s on %.1f kHz: press again, the radio transmits#"
-msgstr "#%06x Conectar con %s en %.1f kHz: pulse otra vez, la radio transmite#"
+msgid "#%06x Connect to %s: press again, the radio transmits where it is#"
+msgstr "#%06x Conectar con %s: pulse otra vez, la radio transmite donde está#"
 
 #: src/winlink_mail.c
 #, c-format
@@ -16037,6 +17477,45 @@ msgstr "Terminando la conexión (Abortar otra vez: de inmediato)"
 #: src/winlink_mail.c
 msgid "Wait, still busy: Abort again"
 msgstr "Espere, todavía ocupado: Abortar otra vez"
+
+#: src/winlink_mail.c
+msgid "Listen off: Pat answers no call"
+msgstr "Escuchar apagado: Pat no atiende llamadas"
+
+#: src/winlink_mail.c
+#, c-format
+msgid "#%06x Not listening:# Winlink is off, On (page 2) starts it"
+msgstr "#%06x Sin escucha:# Winlink está apagado, On (página 2) lo inicia"
+
+#: src/winlink_mail.c
+#, c-format
+msgid "#%06x Not listening:# Pat and the modem are starting, try again in a moment"
+msgstr "#%06x Sin escucha:# Pat y el módem están arrancando, intente de nuevo en un momento"
+
+#: src/winlink_mail.c
+#, c-format
+msgid "#%06x Not listening:# a connection is under way"
+msgstr "#%06x Sin escucha:# hay una conexión en curso"
+
+#: src/winlink_mail.c
+#, c-format
+msgid "#%06x Not listening:# %s cannot answer calls on this radio"
+msgstr "#%06x Sin escucha:# %s no puede atender llamadas en esta radio"
+
+#: src/winlink_mail.c
+#, c-format
+msgid "#%06x Not listening:# %s does not run, the Winlink page says why"
+msgstr "#%06x Sin escucha:# %s no está en marcha, la página Winlink dice por qué"
+
+#: src/winlink_mail.c
+#, c-format
+msgid "#%06x Not listening:# no callsign, set it on the Winlink page"
+msgstr "#%06x Sin escucha:# sin indicativo, póngalo en la página Winlink"
+
+#: src/winlink_mail.c
+#, c-format
+msgid "#%06x Not listening:# %s"
+msgstr "#%06x Sin escucha:# %s"
 
 #: src/wr12.c
 msgid "ERROR"
@@ -16095,6 +17574,358 @@ msgstr "ENLACE ZELLO"
 #: src/zello.c
 msgid "not on a channel yet"
 msgstr "todavía sin canal"
+
+#. not in the list: a line or a word of a longer text
+msgid "Receiving picture, %s"
+msgstr "Recibiendo imagen, %s"
+
+#. not in the list: a line or a word of a longer text
+msgid "Closed"
+msgstr "Cerrado"
+
+#. not in the list: a line or a word of a longer text
+msgid "%s, %s, %s, %i of %i"
+msgstr "%s, %s, %s, %i de %i"
+
+#. not in the list: a line or a word of a longer text
+msgid "F%d, not used"
+msgstr "F%d, sin uso"
+
+#. not in the list: a line or a word of a longer text
+msgid "CW messages. Small knob: the messages. F2 send, F3 new, F4 edit"
+msgstr "Mensajes CW. Perilla pequeña: los mensajes. F2 enviar, F3 nuevo, F4 editar"
+
+#. not in the list: a line or a word of a longer text
+msgid "Opens %s"
+msgstr "Abre %s"
+
+#. not in the list: a line or a word of a longer text
+msgid "Opens no app"
+msgstr "No abre ninguna app"
+
+#. not in the list: a line or a word of a longer text
+msgid "Moving %s. Turn the small knob to move it, F5 to drop it there"
+msgstr "Moviendo %s. Gire la perilla pequeña para moverlo, F5 para soltarlo ahí"
+
+#. not in the list: a line or a word of a longer text
+msgid "the channel"
+msgstr "el canal"
+
+#. not in the list: a line or a word of a longer text
+msgid "Dropped at %d of %d, saved"
+msgstr "Soltado en %d de %d, guardado"
+
+#. not in the list: a line or a word of a longer text
+msgid "Not saved: the order is as before"
+msgstr "No guardado: el orden queda como antes"
+
+#. not in the list: a line or a word of a longer text
+msgid "%s, %s%s%s, spotted by %s, %i of %i"
+msgstr "%s, %s%s%s, reportado por %s, %i de %i"
+
+#. not in the list: a line or a word of a longer text
+msgid "DX cluster. Small knob: the spots, press: tune. F3 tune"
+msgstr "Cluster DX. Perilla pequeña: los spots, pulsar: sintonizar. F3 sintonizar"
+
+#. not in the list: a line or a word of a longer text
+msgid "Right, %i W P M%s"
+msgstr "Bien, %i P P M%s"
+
+#. not in the list: a line or a word of a longer text
+msgid "Wrong, it was %s, %i W P M%s"
+msgstr "Mal, era %s, %i P P M%s"
+
+#. not in the list: a line or a word of a longer text
+msgid "OK, done"
+msgstr "OK, listo"
+
+#. not in the list: a line or a word of a longer text
+msgid "Right, %s. Score %i of %i"
+msgstr "Bien, %s. Puntaje %i de %i"
+
+#. not in the list: a line or a word of a longer text
+msgid "Wrong, sent %s, typed %s. Score %i of %i"
+msgstr "Mal, enviado %s, escrito %s. Puntaje %i de %i"
+
+#. not in the list: a line or a word of a longer text
+msgid "Wrong, sent %s, heard %s"
+msgstr "Mal, enviado %s, oído %s"
+
+#. not in the list: a line or a word of a longer text
+msgid "Talking: %s, a private call to you"
+msgstr "Hablando: %s, una llamada privada para usted"
+
+#. not in the list: a line or a word of a longer text
+msgid "Talking: %s, T G %u"
+msgstr "Hablando: %s, T G %u"
+
+#. not in the list: a line or a word of a longer text
+msgid "DMR, talkgroups on the internet, listening only. MFK: choose a talkgroup"
+msgstr "DMR, grupos de conversación por internet, solo escuchar. MFK: elija un grupo"
+
+#. not in the list: a line or a word of a longer text
+msgid "R A D E sync"
+msgstr "R A D E sincronizado"
+
+#. not in the list: a line or a word of a longer text
+msgid "R A D E searching"
+msgstr "R A D E buscando"
+
+#. not in the list: a line or a word of a longer text
+msgid "Heard %s"
+msgstr "Escuchado %s"
+
+#. not in the list: a line or a word of a longer text
+msgid "%s, %s%s%s, %i of %i"
+msgstr "%s, %s%s%s, %i de %i"
+
+#. not in the list: a line or a word of a longer text
+msgid "Digital modes"
+msgstr "Modos digitales"
+
+#. not in the list: a line or a word of a longer text
+msgid "Propagation, conditions"
+msgstr "Propagación, condiciones"
+
+#. not in the list: a line or a word of a longer text
+msgid "Busy, %s"
+msgstr "Ocupado, %s"
+
+#. not in the list: a line or a word of a longer text
+msgid "Scanning"
+msgstr "Buscando"
+
+#. not in the list: a line or a word of a longer text
+msgid "Paused, %s"
+msgstr "En pausa, %s"
+
+#. not in the list: a line or a word of a longer text
+msgid "Scanner stopped"
+msgstr "Escáner detenido"
+
+#. not in the list: a line or a word of a longer text
+msgid "Tune over, %d second limit%s"
+msgstr "Sintonía terminada, límite de %d segundos%s"
+
+#. not in the list: a line or a word of a longer text
+msgid "Tune stopped%s%s"
+msgstr "Sintonía detenida%s%s"
+
+#. not in the list: a line or a word of a longer text
+msgid "For you: %s"
+msgstr "Para usted: %s"
+
+#. not in the list: a line or a word of a longer text
+msgid "%i C Q, %i other"
+msgstr "%i C Q, %i más"
+
+#. not in the list: a line or a word of a longer text
+msgid "%i decoded"
+msgstr "Decodificados: %i"
+
+#. not in the list: a line or a word of a longer text
+msgid "%s, %u of %u"
+msgstr "%s, %u de %u"
+
+#. not in the list: a line or a word of a longer text
+msgid "%s%s%s, %i d B%s%s%s, %i of %i"
+msgstr "%s%s%s, %i d B%s%s%s, %i de %i"
+
+#. not in the list: a line or a word of a longer text
+msgid ", new country"
+msgstr ", país nuevo"
+
+#. not in the list: a line or a word of a longer text
+msgid "No stations yet"
+msgstr "Todavía no hay estaciones"
+
+#. not in the list: a line or a word of a longer text
+msgid "Tiles, %i station%s. M F K: station by station, press: call it"
+msgstr "Mosaico, %i indicativo%s. M F K: uno por uno, pulsar: llamarlo"
+
+#. not in the list: a line or a word of a longer text
+msgid "Traffic, the decode list"
+msgstr "Tráfico, la lista de decodificaciones"
+
+#. not in the list: a line or a word of a longer text
+msgid "GPS fix, %s, grid %s"
+msgstr "Posición GPS, %s, cuadrícula %s"
+
+#. not in the list: a line or a word of a longer text
+msgid "GPS fix lost"
+msgstr "Posición GPS perdida"
+
+#. not in the list: a line or a word of a longer text
+msgid "Open X 6 X hundred, ready"
+msgstr "Open X 6 X hundred, listo"
+
+#. not in the list: a line or a word of a longer text
+msgid "For you, from %s: %s"
+msgstr "Para usted, de %s: %s"
+
+#. not in the list: a line or a word of a longer text
+msgid "%s%s, %d d B%s, %d of %d"
+msgstr "%s%s, %d d B%s, %d de %d"
+
+#. not in the list: a line or a word of a longer text
+msgid "Tuner done, S W R %.1f"
+msgstr "Sintonía lista, R O E %.1f"
+
+#. not in the list: a line or a word of a longer text
+msgid "Tuner done"
+msgstr "Sintonía lista"
+
+#. not in the list: a line or a word of a longer text
+msgid "Volume,"
+msgstr "Volumen,"
+
+#. not in the list: a line or a word of a longer text
+msgid "Pair code: %s. Again: %s. Good for 2 minutes."
+msgstr "Código de emparejamiento: %s. Otra vez: %s. Vale por 2 minutos."
+
+#. not in the list: a line or a word of a longer text
+msgid ", dial locked"
+msgstr ", dial bloqueado"
+
+#. not in the list: a line or a word of a longer text
+msgid "Band locked by the app"
+msgstr "Banda bloqueada por la app"
+
+#. not in the list: a line or a word of a longer text
+msgid "No long press action set"
+msgstr "Sin acción de pulsación larga"
+
+#. not in the list: a line or a word of a longer text
+msgid "VFO locked by the app"
+msgstr "VFO bloqueado por la app"
+
+#. not in the list: a line or a word of a longer text
+msgid "VFO %s copied to %s"
+msgstr "VFO %s copiado a %s"
+
+#. not in the list: a line or a word of a longer text
+msgid "Mode locked by the app"
+msgstr "Modo bloqueado por la app"
+
+#. not in the list: a line or a word of a longer text
+msgid "V M, not used here"
+msgstr "V M, sin uso aquí"
+
+#. not in the list: a line or a word of a longer text
+msgid "Not used"
+msgstr "Sin uso"
+
+#. not in the list: a line or a word of a longer text
+msgid "Channel %s, %s"
+msgstr "Canal %s, %s"
+
+#. not in the list: a line or a word of a longer text
+msgid "No channels"
+msgstr "Sin canales"
+
+#. not in the list: a line or a word of a longer text
+msgid "Screen dims after, seconds, 0 never"
+msgstr "Atenuar pantalla tras, segundos, 0 nunca"
+
+#. not in the list: a line or a word of a longer text
+msgid "Brightness, dimmed and normal"
+msgstr "Brillo, atenuado y normal"
+
+#. not in the list: a line or a word of a longer text
+msgid "Press again to log out"
+msgstr "Pulse de nuevo para cerrar sesión"
+
+#. not in the list: a line or a word of a longer text
+msgid "Downloaded %d percent"
+msgstr "Descargado %d por ciento"
+
+#. not in the list: a line or a word of a longer text
+msgid "%s, nothing measured"
+msgstr "%s, nada medido"
+
+#. not in the list: a line or a word of a longer text
+msgid "%s, lowest S W R %.1f at %s, highest %.1f at %s"
+msgstr "%s, R O E más baja %.1f en %s, más alta %.1f en %s"
+
+#. not in the list: a line or a word of a longer text
+msgid "Speech when the screen is off"
+msgstr "Voz con la pantalla apagada"
+
+#. not in the list: a line or a word of a longer text
+msgid "Speech always"
+msgstr "Voz siempre"
+
+#. not in the list: a line or a word of a longer text
+msgid "Speech off. Hold D F N for speech again"
+msgstr "Voz apagada. Mantenga D F N para volver a activarla"
+
+#. not in the list: a line or a word of a longer text
+msgid "%s is %s"
+msgstr "%s está %s"
+
+#. not in the list: a line or a word of a longer text
+msgid "Nothing to read"
+msgstr "Nada que leer"
+
+#. not in the list: a line or a word of a longer text
+msgid "%s, nothing to read"
+msgstr "%s, nada que leer"
+
+#. not in the list: a line or a word of a longer text
+msgid "%s, %d of %d"
+msgstr "%s, %d de %d"
+
+#. not in the list: a line or a word of a longer text
+msgid "%i seconds"
+msgstr "%i segundos"
+
+#. not in the list: a line or a word of a longer text
+msgid "Interval, %i seconds. Turn the small knob to change, F2 to keep"
+msgstr "Intervalo, %i segundos. Gire la perilla pequeña para cambiarlo, F2 para conservarlo"
+
+#. not in the list: a line or a word of a longer text
+msgid "Interval kept, %i seconds"
+msgstr "Intervalo conservado, %i segundos"
+
+#. not in the list: a line or a word of a longer text
+msgid "Voice keyer. Small knob: the messages, press: listen. F2 record, F3 listen, F4 send, F5 auto call"
+msgstr "Mensajes de voz. Perilla pequeña: los mensajes, pulsar: escuchar. F2 grabar, F3 escuchar, F4 enviar, F5 llamada auto"
+
+#. not in the list: a line or a word of a longer text
+msgid "V F O mode, the tuning knob tunes"
+msgstr "Modo V F O, la perilla principal sintoniza"
+
+#. not in the list: a line or a word of a longer text
+msgid "Channel %d cleared"
+msgstr "Canal %d borrado"
+
+#. not in the list: a line or a word of a longer text
+msgid "Walkie screen, the F-keys down the left, F1 at the top"
+msgstr "Pantalla walkie, las teclas F a la izquierda, F1 arriba"
+
+#. not in the list: a line or a word of a longer text
+msgid "Walkie off"
+msgstr "Walkie apagado"
+
+#. not in the list: a line or a word of a longer text
+msgid "WiFi connected"
+msgstr "WiFi conectada"
+
+#. not in the list: a line or a word of a longer text
+msgid "WiFi connected, address %s"
+msgstr "WiFi conectada, dirección %s"
+
+#. not in the list: a line or a word of a longer text
+msgid "WiFi. %s. Small knob: the networks. F-keys: connect, scan, password, delete"
+msgstr "WiFi. %s. Perilla pequeña: las redes. Teclas F: conectar, buscar, contraseña, borrar"
+
+#. not in the list: a line or a word of a longer text
+msgid "Password for the network. Turn the small knob for the keys, press it to type, done to finish"
+msgstr "Contraseña de la red. Gire la perilla pequeña para las teclas, púlsela para escribir, listo para terminar"
+
+#. not in the list: a line or a word of a longer text
+msgid "Message. Up, Down or M F K: line by line. R: reply. Escape: back"
+msgstr "Mensaje. Arriba, Abajo o M F K: línea por línea. R: responder. Escape: volver"
 
 #. not in the list: a line or a word of a longer text
 msgid "Small"
@@ -16291,10 +18122,6 @@ msgstr "País + km"
 #. not in the list: a line or a word of a longer text
 msgid "Country + mi"
 msgstr "País + mi"
-
-#. not in the list: a line or a word of a longer text
-msgid "Shadow"
-msgstr "Sombra"
 
 #. not in the list: a line or a word of a longer text
 msgid "Lite"
@@ -17528,6 +19355,88 @@ msgstr "Activación"
 msgid "stopping"
 msgstr "apagando"
 
+#~ msgid "%s\tKM\tNAME"
+#~ msgstr "%s\tKM\tNOMBRE"
+
+#~ msgid ""
+#~ "Range:\n"
+#~ "%d km"
+#~ msgstr ""
+#~ "Radio:\n"
+#~ "%d km"
+
+#~ msgid "(MAIL 1:3)"
+#~ msgstr "(CORREO 1:3)"
+
+#~ msgid "(MAIL 2:3)"
+#~ msgstr "(CORREO 2:3)"
+
+#~ msgid "(MAIL 3:3)"
+#~ msgstr "(CORREO 3:3)"
+
+#~ msgid "#%06x Connected:# #%06x %s# called on %.1f kHz"
+#~ msgstr "#%06x Conectado:# #%06x %s# llamó en %.1f kHz"
+
+#~ msgid "#%06x Listening# for calls to #%06x %s# on %.1f kHz, %s"
+#~ msgstr "#%06x Escuchando# llamadas a #%06x %s# en %.1f kHz, %s"
+
+#~ msgid "#%06x Starting to listen# on %.1f kHz, %s..."
+#~ msgstr "#%06x Empezando a escuchar# en %.1f kHz, %s..."
+
+#~ msgid "Listen: Pat answers a station that calls %s peer to peer (P2P) on %.1f kHz, %s, and the radio transmits for it."
+#~ msgstr "Escuchar: Pat atiende a una estación que llama a %s de igual a igual (P2P) en %.1f kHz, %s, y la radio transmite para él."
+
+#~ msgid "#%06x Listening %.1f#"
+#~ msgstr "#%06x Escuchando %.1f#"
+
+#~ msgid "Enter: read - N: new - C: connect - B: next box"
+#~ msgstr "Intro: leer - N: nuevo - C: conectar - B: siguiente carpeta"
+
+#~ msgid "(MAIL 1:2)"
+#~ msgstr "(CORREO 1:2)"
+
+#~ msgid "(MAIL 2:2)"
+#~ msgstr "(CORREO 2:2)"
+
+#~ msgid "heard you (%s)"
+#~ msgstr "te escuchó (%s)"
+
+#~ msgid "heard you %+03d (%s)"
+#~ msgstr "te escuchó %+03d (%s)"
+
+#~ msgid "(CONNECT 1:1)"
+#~ msgstr "(CONECTAR 1:1)"
+
+#~ msgid "+ called lately - Connect twice: the radio transmits"
+#~ msgstr "+ llamada hace poco - Conectar dos veces: la radio transmite"
+
+#~ msgid "#%06x Connect to %s on %.1f kHz: press again, the radio transmits#"
+#~ msgstr "#%06x Conectar con %s en %.1f kHz: pulse otra vez, la radio transmite#"
+
+#~ msgid "Station, genre or a stream address (http://...): "
+#~ msgstr "Emisora, género o dirección de stream (http://...): "
+
+#~ msgid "RTTY TX busy"
+#~ msgstr "RTTY TX ocupada"
+
+#~ msgid "%s, port %d"
+#~ msgstr "%s, puerto %d"
+
+#~ msgid "%d paired: %s"
+#~ msgstr "%d emparejados: %s"
+
+#~ msgid "%d allowed: %s"
+#~ msgstr "%d permitidos: %s"
+
+#~ msgid "[ ] keys"
+#~ msgstr "Teclas [ ]"
+
+#~ msgid "set for each device above"
+#~ msgstr "se ajusta para cada dispositivo de arriba"
+
+#~ msgid "connect a keyboard or knob, then open this page"
+#~ msgstr "conecte un teclado o una perilla y vuelva a abrir esta página"
+
 #~ msgid "TX %4.0f Hz %s  sending %d/%d   %s"
 #~ msgstr "TX %4.0f Hz %s  enviando %d/%d   %s"
 
@@ -17688,9 +19597,6 @@ msgstr "apagando"
 
 #~ msgid "Auto Tilt..."
 #~ msgstr "Inclinación auto..."
-
-#~ msgid "Position, time"
-#~ msgstr "Posición, hora"
 
 #~ msgid "Auto Sync off: the clock moves only with Time Sync"
 #~ msgstr "Sinc. auto apagada: el reloj solo se mueve con Sincronizar hora"
@@ -18848,9 +20754,6 @@ msgstr "apagando"
 
 #~ msgid "DISPLAY"
 #~ msgstr "PANTALLA"
-
-#~ msgid "AUDIO"
-#~ msgstr "AUDIO"
 
 #~ msgid "WIRELESS"
 #~ msgstr "INALÁMBRICO"

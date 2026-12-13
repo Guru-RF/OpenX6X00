@@ -13,10 +13,11 @@
 #                               the modem when another one was chosen (XARA also when its own settings changed)
 #   x6100-winlink set-password  the Winlink password, read from stdin (the web page): never on a command line
 #   x6100-winlink clear-password  the Winlink password gone: the page's, and the one typed in Pat's own Settings
-#   x6100-winlink status        the state as key=value lines: state, text, pat, ardop, mercury, xara, password, and
-#                               the outcomes kept apart: service, modem, speed (XARA's), session, browsers,
-#                               last_* (the last connection: result, gateway, freq, bandwidths, speed, counts,
-#                               text, next)
+#   x6100-winlink status        the state as key=value lines: state, text, pat, ardop, mercury, xara, password,
+#                               call (the callsign Pat runs as), and the outcomes kept apart: service, modem,
+#                               speed (XARA's), session, browsers, listening and listen_hz (APP > Mail's P2P
+#                               listening), last_* (the last connection: result, gateway, freq, bandwidths, speed,
+#                               counts, text, next, incoming)
 #   x6100-winlink logs          the logs as one text file on stdout, for a bug report (the web page's
 #                               download): every password in them masked
 #   x6100-winlink stop          stop the supervisor and wait for it, the setting kept (S98winlink stop)
@@ -24,11 +25,21 @@
 #                               our Pat, before it dials through that transport (tools/pat, 0008): the modem for
 #                               it running and ready, switched to when the other one ran; bw=<Hz> on stdout for
 #                               VARA HF. Exit status 1, the reason in Pat's log, when it could not
-#   x6100-winlink run           the supervisor itself, started by the commands above
+#   x6100-winlink modem [ardop|mercury|xara]
+#                               APP > Mail's Modem (#322, #323): the modem chosen, as the web page's Modem and Save
+#                               (Pat restarts, the modem that runs stops, that one starts), not while a connection
+#                               is under way (below); without a name, the choice. One JSON object on stdout,
+#                               {"error": ...} and exit status 1 when it is not
+#   x6100-winlink after [back|stay]
+#                               APP > Mail's After call (#336): what the radio does after a connection from its
+#                               gateway list, after_call= in the settings (back when it is not there: to where the
+#                               radio was; stay: left on the gateway's frequency). The GUI's to act on: nothing
+#                               restarts. One JSON object on stdout, {"after_call": ...}, or {"error": ...} and 1
+#   x6100-winlink run          the supervisor itself, started by the commands above
 #
 # The settings are in /mnt/winlink.conf (enabled=0|1, mycall=, locator=, bandwidth=200|500|1000|2000,
 # modem=ardop|mercury|xara, mercury_bandwidth=500|2300|2750, xara_bandwidth=500|2300|2750, vara_licence=0|1,
-# varahf_modem=mercury|xara), written by the web page; an empty callsign or locator is the radio's own (Settings >
+# varahf_modem=mercury|xara, after_call=back|stay), written by the web page; an empty callsign or locator is the radio's own (Settings >
 # General: callsign and QTH). The bandwidth is the widest ARDOP may use: our Pat lowers a gateway list's wider bw= to
 # it (tools/pat, 0003).
 # modem=mercury runs Mercury in place of ardopcf, with its settings in /run/winlink/mercury.ini; modem=xara runs XARA,
@@ -36,10 +47,19 @@
 # 127.0.0.1:8300, at the modem's bandwidth unless a connection asks another. XARA runs at VARA's free speed levels
 # unless vara_licence=1, the user's own word that they hold a VARA HF licence, which nothing here checks: then its
 # `registered` line, and full speed. xara_path_ms=CAPTURE,KEYING,OUT (not on the page) is for measuring XARA's timing
-# on the bench. Pat listens for no P2P call with any modem, and XARA answers none before Pat asks (tools/xara).
+# on the bench. XARA answers no P2P call before Pat asks (tools/xara), nor Mercury, nor ardopcf once Pat set it up.
+#
+# Pat answers P2P calls only while APP > Mail is open on the radio with its Listen on, its operator at the radio
+# (#357): the radio transmits when a station calls. Our Pat (tools/pat, 0011) listens on the transport the GUI's
+# listen file (/run/winlink/listen, src/winlink.c) names, ardop or varahf, while the GUI keeps it fresh, and on
+# nothing else; OPENX6X00_LISTEN_GATE in its environment names that file. The GUI removes the file when Listen goes
+# off, the app is closed or another one opens, the radio leaves the frequency, the screen goes dark, and as it
+# starts; a GUI that hangs stamps it no more and Pat stops within 3 s. Pat's config's listen stays empty, and Pat no
+# longer takes it: its Configure page's "Listen for inbound P2P traffic" does nothing on the radio. A call that came
+# in is a connection as one Pat made (last_*, last_incoming=1).
 # Pat asks its VARA HF modem for a CW ID (CWID ON) as it starts it: XARA then identifies as each session closes and
 # after a call with no answer, whatever the callsign (our patch 0004; XARA alone only with a US one), and at once
-# after a call Pat cancels (0005), Mercury not (not one of its commands).
+# after a call Pat cancels (0005), Mercury not (1.9.25 takes the command and sends no CW ID).
 #
 # Pat's own Connect chooses the modem too (#296): our Pat runs `x6100-winlink switch <transport>` before it dials
 # through ARDOP or VARA HF (tools/pat, 0008; OPENX6X00_MODEM_SWITCH in its environment names this file). When the
@@ -54,9 +74,20 @@
 # 0010) sends it SIGTERM: it stops waiting and exits 1, and Pat does not dial. The modem goes on to the new one when the
 # choice was written already: the supervisor finishes that as for one made on the page, which then shows it. Going back
 # would stop the new modem and start the old one again, for a connection nobody waits for any more.
+# A modem chosen on the radio (x6100-winlink modem) has the supervisor restart Pat, which ends a connection under way:
+# it is refused while one is, whoever began it and however far it got. Our Pat (tools/pat, 0013) holds
+# /run/winlink/session.lock shared from its Connect's start (before its status says it dials: the account check, its
+# own modem switch, the QSY and the 3 s after it) to its end, and while a call that came in runs, from its accept;
+# OPENX6X00_SESSION_LOCK in its environment names that file. The command takes it exclusively, without waiting, once
+# the settings file is its own, so a connection begun while it waited for that counts too; it asks Pat's status as
+# well (a Pat without the lock). It keeps the lock until the Pat it has the supervisor restart is gone (CHANGE_HOLD at
+# the most), and Pat refuses a connection meanwhile, with a line in its log. The lock goes with the command, also one
+# that is stopped. Nothing else takes it: Pat's own switch, on, off, apply and a stop go as before, and so does the
+# Winlink page's Save, which a connection does not hold back.
 # Pat's config.json holds the password, so it lives on the root filesystem (/var/lib/winlink/pat), where the
 # web pages cannot read it. It is merged, not written whole: our keys are set (the password when the page has
-# one), every other one is kept, since Pat's own Settings page edits the file too. The mailbox is on the DATA
+# one), every other one is kept, since Pat's own Settings page edits the file too. Its service_codes, which Pat
+# asks Winlink's gateway list with, are PUBLIC, XARA and MERCURY always, then the user's own (#324). The mailbox is on the DATA
 # partition (/mnt/winlink/pat) and survives a new card image; Pat's state and the logs are in RAM (/run/winlink).
 #
 # Lines of ours go into Pat's own log ("OpenX6X00: ..."), which the mailbox's log pane shows: no password set, and
@@ -65,6 +96,9 @@
 # Pat ends a connection in progress on SIGINT and stops on the next one; SIGTERM would kill it at once,
 # perhaps in the middle of a transmission. So Pat gets SIGINT, a wait, SIGINT, a wait, then SIGKILL.
 # SIGTERM to the supervisor (S98winlink stop, at shutdown) stops both programs and keeps the setting.
+# Mercury stopped with a session still up (Pat gone without ending it, or its end not over on the air) first ends it
+# on the air, which the status says meanwhile; a second SIGTERM to the supervisor (x6100-winlink stop again, or off
+# again) stops it at once.
 #
 # SPDX-License-Identifier: LGPL-2.1-or-later
 # Copyright (c) 2026 Joeri Van Dooren ON6URE / Guru-RF
@@ -98,6 +132,7 @@ CONFIG_LOCK = os.path.join(RUN, "config.lock")
 CONF_LOCK = os.path.join(RUN, "conf.lock")       # the writers of /mnt/winlink.conf here: on, off and the switch
 SWITCH = os.path.join(RUN, "switch")             # Pat's own modem switch under way: the supervisor goes on with Pat
 SWITCH_LOCK = os.path.join(RUN, "switch.lock")
+SESSION_LOCK = os.path.join(RUN, "session.lock")  # our Pat holds it shared during a connection (choose_modem)
 PAT_LOG = os.path.join(RUN, "pat.log")
 PAT_OWN_LOG = os.path.join(RUN, "pat-own.log")   # Pat's --log: the mailbox's log pane; our notes go in it too
 ARDOP_LOG = os.path.join(RUN, "ardopcf.log")
@@ -108,12 +143,23 @@ XARA_CONF = os.path.join(RUN, "xara.conf")       # XARA's settings (its --config
 EVENT_LOG = os.path.join(RUN, "eventlog.json")   # Pat's --event-log
 RADIO = os.path.join(RUN, "radio")    # the GUI's (src/winlink.c): the radio's state while a modem is on its socket
 RADIO_FRESH = 15                      # s: an older radio file is from a GUI that is gone
+LISTEN = os.path.join(RUN, "listen")  # the GUI's too: APP > Mail's Listen (#357), fresh while the app listens
+LISTEN_ENV = "OPENX6X00_LISTEN_GATE"  # in Pat's environment: that file (tools/pat, 0011)
+LISTEN_FRESH = 3                      # s: Pat listens while the file was stamped this recently (its up_ms)
 NOTE_AGAIN = 60                       # s: the same refusal goes into Pat's log again only after this
 LOG_MAX = 256 * 1024
 PAT = ROOT + "/usr/bin/pat"
 ARDOPCF = ROOT + "/usr/bin/ardopcf"
 MERCURY = ROOT + "/usr/bin/x6x00-mercury"
 XARA = ROOT + "/usr/bin/xara"
+MERCURY_CURRENT = ROOT + "/usr/bin/x6x00-mercury-current"
+# Mercury's version (#432), mercury_version= in the settings: Legacy, the one the releases had, unless Current was
+# chosen and is on this radio. Over the air each reaches only stations of its own ARQ protocol: 1.9.25 those of 1.9.26
+# and older, 1.9.27 those of 1.9.27 and later; they refuse each other's calls. Never switched by itself, not per call
+# either. The programs' paths are fixed; each says its version as it starts (MERCURY_VERSION_RE)
+MERCURY_VERSIONS = {"legacy": ("1.9.25", MERCURY), "current": ("1.9.27", MERCURY_CURRENT)}
+MERCURY_VERSION_RE = re.compile(r"\bMercury (\d+\.\d+\.\d+) \(git [0-9a-f]+\)")
+MERCURY_WANT = ("mercury_chosen", "mercury_version")   # wanted()'s keys that Pat is not restarted for by itself
 ARDOP_SOCK = ROOT + "/run/ardop.sock"  # the GUI's audio and PTT bridge (src/winlink.c), for either modem
 ARDOP_PORT = 8515                      # ardopcf's host port on 127.0.0.1 (data on 8516)
 MERCURY_PORT = 8300                    # Mercury's TNC port on 127.0.0.1, Pat's varahf (data on 8301); XARA's too
@@ -125,7 +171,14 @@ RETRY_FIRST = 5                        # s before a program that stopped is star
 RETRY_MAX = 60
 STABLE = 120                           # s of running after which a stop counts as the first again
 PAT_INT_WAIT = (10, 5)                 # s after the first and the second SIGINT
-MODEM_TERM_WAIT = 10                   # s after SIGTERM: ardopcf stops at once, Mercury gives itself 10 s
+MODEM_TERM_WAIT = 10                   # s after SIGTERM: ardopcf and XARA stop at once
+# x6x00-mercury with a session up first has Mercury end it on the air (1.9.25: one DISCONNECT, which may wait for the
+# other station's slot; Mercury's cap is 40 s, the bridge's 42), then stops (its alarm: 10 s); with none it stops at
+# once. A second SIGTERM cuts that short: the supervisor passes on one it gets meanwhile (x6100-winlink stop again)
+MERCURY_GOODBYE = 42
+MERCURY_TERM_WAIT = MERCURY_GOODBYE + 13
+TERM_SAY = 1                           # s a modem takes to stop before the status says what it is doing
+STOP_WAIT = sum(PAT_INT_WAIT) + MERCURY_TERM_WAIT + 5   # s for a supervisor to stop Pat and the modem at the most
 BANDWIDTHS = (200, 500, 1000, 2000)   # Hz, ARDOP's ARQ bandwidths (all as MAX)
 MODEMS = ("ardop", "mercury", "xara")  # the modem= choice, ardop the default
 MERCURY_BANDWIDTHS = (500, 2300, 2750)  # Hz, VARA's BW500, BW2300 and BW2750, which Mercury takes; 2300 the default
@@ -135,11 +188,22 @@ MODEM_PROGRAMS = {"ardop": ARDOPCF, "mercury": MERCURY, "xara": XARA}
 TRANSPORTS = {"ardop": "ardop", "mercury": "varahf", "xara": "varahf"}   # Pat's transport for each modem
 TRANSPORT_NAMES = {"ardop": "ARDOP", "varahf": "VARA HF"}   # as Pat's Connect dialog names them
 VARA_MODEMS = ("mercury", "xara")      # the ones Pat reaches as VARA HF
+# Winlink's service codes (Pat's service_codes), which its gateway list is asked with: sysops register an ARDOP
+# gateway under PUBLIC, one for XARA under XARA and one for Mercury under MERCURY (#324). All three are asked
+# always, whichever modem is chosen, so the list shows every gateway the radio has a modem for
+SERVICE_CODE = "PUBLIC"
+MODEM_SERVICE_CODES = {"xara": "XARA", "mercury": "MERCURY"}
 TNC_PORTS = {"ardop": ARDOP_PORT, "mercury": MERCURY_PORT, "xara": MERCURY_PORT}   # where Pat reaches each
 SWITCH_ENV = "OPENX6X00_MODEM_SWITCH"  # in Pat's environment: this file, its modem switch (tools/pat, 0008)
+SESSION_ENV = "OPENX6X00_SESSION_LOCK"  # in Pat's environment: SESSION_LOCK (tools/pat, 0013)
 SWITCH_SETTLE = 20                     # s for a change the Winlink page made just before to be done
-SWITCH_WAIT = 45                       # s for the modem switched to to be ready: the other stops (Mercury up to 10 s)
+# s for the modem switched to to be ready: the other stops first, Mercury with a session still up (one of Pat's
+# that just ended, its teardown not over on the air) only after its goodbye (MERCURY_TERM_WAIT)
+SWITCH_WAIT = MERCURY_TERM_WAIT + 20
 SWITCH_LOOK = 0.5                      # s between looks at the status meanwhile
+# s at the most a modem chosen on the radio keeps connections out while the supervisor restarts Pat for it
+# (choose_modem): its next look at the settings, a change of the page's it may finish first, and Pat's stop
+CHANGE_HOLD = SWITCH_SETTLE + sum(PAT_INT_WAIT)
 # Our line in Pat's log when a switch did not come about: Pat did not dial (cmd_switch)
 SWITCH_FAILED_RE = re.compile(r"OpenX6X00: no connection through (ARDOP|VARA HF): (.*)$")
 MERCURY_BEHIND = 600                   # s: one of MERCURY_BEHIND_SAID this recent marks the modem behind
@@ -158,7 +222,7 @@ XARA_CALL_RE = re.compile(r"[A-Z0-9]{1,7}(-([1-9]|0[1-9]|1[0-9]))?")
 XARA_PATH_RE = re.compile(r"\d{1,4},\d{1,4},\d{1,4}")      # xara_path_ms: XARA's --x6x00-path-ms
 XARA_TAIL_MS = 20                      # XARA's PTT tail: the GUI plays out all it was sent after P 0 anyway
 CALL_RE = re.compile(r"[A-Z0-9]{3,12}(-[0-9]{1,2})?")
-LOCATOR_RE = re.compile(r"[A-Ra-r]{2}[0-9]{2}([A-Xa-x]{2})?")
+LOCATOR_RE = re.compile(r"[A-Ra-r]{2}[0-9]{2}[A-Xa-x]{2}")
 
 # Pat's own defaults (cfg.DefaultConfig of v1.0.0), for a config.json that does not exist yet: Pat reads a
 # file that exists on top of an empty config, so what it leaves out would be empty, not Pat's default
@@ -315,6 +379,25 @@ def password_where():
     return "pat" if isinstance(pw, str) and pw else "none"
 
 
+def mercury_chosen(conf):
+    """Mercury's version chosen in the settings (#432): legacy unless current, also for none or another word"""
+    return "current" if conf.get("mercury_version") == "current" else "legacy"
+
+
+def mercury_wanted(conf):
+    """wanted()'s mercury_chosen, and mercury_version: the version that is to run, the chosen one when it is on this
+    radio, else Legacy (the status says so)"""
+    chosen = mercury_chosen(conf)
+    return {"mercury_chosen": chosen,
+            "mercury_version": chosen if os.access(MERCURY_VERSIONS[chosen][1], os.X_OK) else "legacy"}
+
+
+def pat_wants(want):
+    """What Pat runs with of wanted(): all but Mercury's version, which the supervisor changes under the session
+    lock itself (run)"""
+    return {k: v for k, v in want.items() if k not in MERCURY_WANT}
+
+
 def wanted():
     """What Pat and the modem are to run with: the settings, the radio's own callsign and QTH where they are
     empty"""
@@ -331,10 +414,20 @@ def wanted():
     xbw = int(xbw) if xbw in [str(b) for b in XARA_BANDWIDTHS] else 2300
     path = conf.get("xara_path_ms", "")
     path = path if XARA_PATH_RE.fullmatch(path) and all(int(n) <= 1000 for n in path.split(",")) else ""
-    return {"mycall": mycall, "locator": norm_locator(conf.get("locator", "")) or norm_locator(qth),
+    return {"mycall": mycall, "locator": norm_locator(conf.get("locator", "").strip() or qth),
             "bandwidth": bw, "modem": conf.get("modem") if conf.get("modem") in MODEMS else "ardop",
             "mercury_bandwidth": mbw, "xara_bandwidth": xbw, "vara_licence": conf.get("vara_licence") == "1",
-            "xara_path_ms": path}
+            "xara_path_ms": path, "varahf_modem": varahf_modem(conf), **mercury_wanted(conf)}
+
+
+def service_codes(had):
+    """Pat's service_codes: PUBLIC, XARA and MERCURY always, then every other code the file had (the user's own,
+    typed on Pat's Settings page), each once"""
+    codes = [SERVICE_CODE, *MODEM_SERVICE_CODES.values()]
+    for c in had if isinstance(had, list) else []:
+        if isinstance(c, str) and c.strip() and c.strip().upper() not in codes and c.strip() not in codes:
+            codes.append(c.strip())
+    return codes
 
 
 def write_config(want, password):
@@ -353,14 +446,21 @@ def write_config(want, password):
                 raise ValueError("not an object")
         except FileNotFoundError:
             cfg = copy.deepcopy(PAT_DEFAULTS)
-        except (OSError, ValueError, UnicodeDecodeError):
-            # Broken (by hand, or the power gone while Pat wrote it): kept aside, and a new one
-            try:
-                os.replace(PAT_CONFIG, PAT_CONFIG + ".bad")
-            except OSError:
-                pass
-            old = None
-            cfg = copy.deepcopy(PAT_DEFAULTS)
+        except ValueError:
+            raise Fail("Cannot read Pat config.json. Check the existing file before restarting Winlink.") from None
+
+        # Pat's JSON decoder also accepts mixed-case field names in hand-edited profiles.
+        listen = None
+        for key, value in cfg.items():
+            if key.casefold() == "listen":
+                listen = value
+            elif key.casefold() == "pactor" and isinstance(value, dict):
+                for field, engine in value.items():
+                    if field.casefold() == "engine" and engine not in (None, "", "serial"):
+                        raise Fail("Unsupported PACTOR engine in Pat config.json. This build supports serial PACTOR.")
+        if isinstance(listen, list) and any(isinstance(method, str) and method.lower().startswith("pactor+")
+                                            and method.lower() != "pactor+serial" for method in listen):
+            raise Fail("Unsupported PACTOR listen transport in Pat config.json. Serial PACTOR is outbound only.")
 
         def sub(name):
             v = cfg.get(name)
@@ -368,8 +468,16 @@ def write_config(want, password):
                 v = cfg[name] = {}
             return v
 
-        cfg.update({"mycall": want["mycall"], "locator": want["locator"],
+        # No listen: Pat answers P2P calls only while APP > Mail listens (LISTEN), never from its config
+        cfg.update({"mycall": want["mycall"],
                     "http_addr": f":{HTTP_PORT}", "listen": [], "version_reporting_disabled": True})
+        # A legacy grid may be the operator's only saved location. Keep it until a full grid is
+        # supplied. start_pat passes the effective value separately, including an unknown location.
+        if want["locator"]:
+            cfg["locator"] = want["locator"]
+        # The gateways of the modem in use in Pat's list too, not only the PUBLIC ones (#324): in a config.json from
+        # before as well, at Pat's next start
+        cfg["service_codes"] = service_codes(cfg.get("service_codes"))
         # The Winlink page's password; with none there, the one typed on Pat's own Settings page is kept. It was
         # emptied at each start of Pat, which then asked for it in the mailbox when the gateway's challenge came and
         # gave up after a minute: "Exchange failed: context deadline exceeded" (#80)
@@ -384,9 +492,11 @@ def write_config(want, password):
         vbw = want.get("xara_bandwidth", 2300) if want.get("modem") == "xara" else want["mercury_bandwidth"]
         sub("varahf").update({"addr": f"127.0.0.1:{MERCURY_PORT}", "bandwidth": vbw, "rig": RIG, "ptt_ctrl": False})
         sub("prediction")["engine"] = "disabled"
-        body = json.dumps(cfg, indent=2) + "\n"
-        if body == old:
+        if old is not None and json.dumps(cfg) == json.dumps(json.loads(old)):
+            if os.stat(PAT_CONFIG).st_mode & 0o077:
+                os.chmod(PAT_CONFIG, 0o600)
             return False
+        body = json.dumps(cfg, indent=2) + "\n"
         tmp = f"{PAT_CONFIG}.{os.getpid()}"
         fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
         with os.fdopen(fd, "w") as f:
@@ -439,15 +549,18 @@ def last_line(path):
 class Program:
     """Pat or a modem: its process, and when it may be started again after it stopped by itself"""
 
-    def __init__(self, label, log):
+    def __init__(self, label, log, term_wait=MODEM_TERM_WAIT):
         self.label, self.log = label, log
+        self.term_wait = term_wait                 # s it may take to stop after SIGTERM
         self.proc = None
         self.started = 0.0
         self.fails = 0
         self.next = 0.0
         self.why = ""
         self.answered = False                      # Pat: its web mailbox answered since this start
-        self.settings = None                       # Pat and XARA: what it was started with
+        self.settings = None                       # Pat and XARA: what it was started with; Mercury: its version
+        self.log_at = 0                            # the log's size at the last start: its lines since begin there
+        self.version = ""                          # Mercury: the version it said since its start (mercury_state)
 
     def alive(self):
         return self.proc is not None and self.proc.poll() is None
@@ -456,6 +569,11 @@ class Program:
         self.started = time.time()                 # also for a start that fails: the next try waits longer
         self.answered = False
         os.makedirs(RUN, exist_ok=True)
+        try:
+            self.log_at = os.path.getsize(self.log)
+        except OSError:
+            self.log_at = 0
+        self.version = ""
         log = open(self.log, "ab")
         try:
             self.proc = subprocess.Popen(argv, stdin=subprocess.DEVNULL, stdout=log, stderr=log, env=env, cwd=RUN,
@@ -503,16 +621,45 @@ def stop_pat(p):
     p.wait()
 
 
-def stop_modem(p):
-    """ardopcf, x6x00-mercury or xara: SIGTERM, then SIGKILL if it still runs"""
+def stop_modem(p, wait=MODEM_TERM_WAIT, busy=None, hurry=None):
+    """ardopcf, x6x00-mercury or xara: SIGTERM, then SIGKILL if it still runs after wait. One that takes more than
+    TERM_SAY (x6x00-mercury ending a session on the air): busy() is called once, for the status to say so, and
+    a second SIGTERM goes to it as soon as hurry() says so, at which x6x00-mercury stops at once. Either way it
+    ends here: the GUI unkeys the radio when the modem leaves its socket"""
     if p is None or p.poll() is not None:
         return
     p.terminate()
+    end = time.time() + wait
     try:
-        p.wait(MODEM_TERM_WAIT)
+        p.wait(min(TERM_SAY, wait))
+        return
     except subprocess.TimeoutExpired:
-        p.kill()
-        p.wait()
+        pass
+    if busy:
+        busy()
+    hurried = False
+    while time.time() < end:
+        if hurry and not hurried and hurry():
+            hurried = True
+            p.terminate()
+        try:
+            p.wait(0.2)
+            return
+        except subprocess.TimeoutExpired:
+            pass
+    p.kill()
+    p.wait()
+
+
+def stop_program(p, kind, state, pat, **st):
+    """A modem's Program stopped, as long as it may take (term_wait). While Mercury ends a session on the air the
+    status says so: state and st are the status' state and its keys as they stand, with that modem still running.
+    A SIGTERM to the supervisor meanwhile (x6100-winlink stop, the radio shutting down) ends it at once"""
+    seen = len(_stop)
+    stop_modem(p.proc, p.term_wait,
+               busy=lambda: say(state, f"{MODEM_NAMES[kind]} is ending its session on the air before it stops (up to "
+                                       f"{MERCURY_GOODBYE} s)...", pat=pat, **{**st, kind: "running"}),
+               hurry=lambda: len(_stop) > seen)
 
 
 def start_ardop(ardop, want):
@@ -521,13 +668,17 @@ def start_ardop(ardop, want):
 
 def write_mercury_ini(want):
     """Mercury's settings (common/cfg_utils.c), in RAM: its TNC ports for Pat (127.0.0.1 only, our patch), no UI and
-    no spectrum, the callsign (Pat sends its own too), no gain or delay of its own (the GUI sets the drive and holds
-    the audio until the radio is keyed), its busy check off (upstream's default), a keepalive well within Pat's 2
-    minutes, and no message store on the root filesystem"""
+    no spectrum, the callsign (Pat sends its own too), its level as before 1.9.25 and no delay of its own (the GUI
+    sets the drive and holds the audio until the radio is keyed), its busy check off (upstream's default), a
+    keepalive well within Pat's 2 minutes, and no message store on the root filesystem.
+    tx_gain_db: Mercury 1.9.25's modulator (modem/modem.c, TX_BASE_GAIN) raises every mode 4 dB, to peaks at -2 dBFS
+    (-2.5 MFSK), before the samples come to x6x00-mercury and the GUI's socket; -4 keeps the -6 dBFS (-6.5 MFSK) of
+    1.9.21 to 1.9.24, the level the GUI's drive was set up and tried on the air with (upstream's own word for the
+    1.9.24 level, docs/RELEASE-1.9.25.md; `make modems` reads the peaks)"""
     call = f"callsign = {want['mycall']}\n" if want["mycall"] else ""
     body = (f"[main]\nui_enabled = false\nwaterfall_enabled = false\narq_tcp_base_port = {MERCURY_PORT}\n"
             f"broadcast_tcp_port = {MERCURY_BROADCAST_PORT}\n{call}\n"
-            "[audio]\ntx_gain_db = 0.0\ntx_delay_ms = 10\n\n[channel]\nbusy_detect = false\n\n"
+            "[audio]\ntx_gain_db = -4.0\ntx_delay_ms = 10\n\n[channel]\nbusy_detect = false\n\n"
             "[tnc]\nkeepalive_s = 60\n\n[store]\nenabled = false\n")
     os.makedirs(RUN, exist_ok=True)
     tmp = f"{MERCURY_INI}.{os.getpid()}"
@@ -542,7 +693,29 @@ def start_mercury(mercury, want):
     # is in RAM, where anything it would keep there goes
     env = {k: v for k, v in os.environ.items() if not k.startswith("MERCURY_")}
     env["HOME"] = RUN
-    mercury.start([MERCURY, f"SOCK:{ARDOP_SOCK}", "-C", MERCURY_INI], env=env)
+    # The version chosen (#432): its program at its fixed path, the same settings for either
+    version = want.get("mercury_version", "legacy")    # a want of its own, from before #432: Legacy
+    ver, program = MERCURY_VERSIONS[version]
+    mercury.label = "Mercury (x6x00-mercury)" if program == MERCURY else f"Mercury {ver} ({os.path.basename(program)})"
+    mercury.start([program, f"SOCK:{ARDOP_SOCK}", "-C", MERCURY_INI], env=env)
+    mercury.settings = version
+
+
+def mercury_state(mercury, kind):
+    """The status' mercury_running (#432): the version the x6x00-mercury that runs said itself as it started (its log
+    since then), starting until it did; stopped when Mercury is the modem chosen and it does not run, off when not"""
+    if not mercury.alive():
+        return "stopped" if kind == "mercury" else "off"
+    if not mercury.version:
+        try:
+            with open(mercury.log, "rb") as f:
+                if os.fstat(f.fileno()).st_size >= mercury.log_at:      # else trim_logs emptied it meanwhile
+                    f.seek(mercury.log_at)
+                found = MERCURY_VERSION_RE.search(f.read(65536).decode(errors="replace"))
+            mercury.version = found.group(1) if found else ""
+        except OSError:
+            pass
+    return mercury.version or "starting"
 
 
 def xara_refused(want):
@@ -601,8 +774,10 @@ def start_pat(pat, want):
         os.makedirs(d, exist_ok=True)
     # Pat takes PAT_* variables over its config file: none from outside
     env = {k: v for k, v in os.environ.items() if not k.startswith(("PAT_", "ARDOP_", "XDG_"))}
-    env.update(XDG_CONFIG_HOME=LIB, XDG_DATA_HOME=DATA, XDG_STATE_HOME=STATE)
+    env.update(XDG_CONFIG_HOME=LIB, XDG_DATA_HOME=DATA, XDG_STATE_HOME=STATE, PAT_LOCATOR=want["locator"])
     env[SWITCH_ENV] = os.path.abspath(__file__)    # our Pat runs `<this> switch ardop|varahf` before it dials
+    env[SESSION_ENV] = SESSION_LOCK                # and holds that lock while a connection is under way
+    env[LISTEN_ENV] = LISTEN                       # and listens only while APP > Mail says so there
     # Pat empties its log as it opens it, a moment after it starts: emptied here first, so that the Watch, which
     # reads it from the start from now on, does not take the last run's lines for new ones meanwhile
     try:
@@ -611,7 +786,7 @@ def start_pat(pat, want):
         pass
     pat.start([PAT, "--log", PAT_OWN_LOG, "--event-log", EVENT_LOG,
                "http", "--addr", f":{HTTP_PORT}"], env=env, nice=10)   # behind the GUI and the modem
-    pat.settings = (want, hashlib.sha256(password.encode()).hexdigest())
+    pat.settings = (pat_wants(want), hashlib.sha256(password.encode()).hexdigest())
 
 
 def answers(port):
@@ -684,7 +859,11 @@ PAT_TIME_RE = re.compile(r"^(\d{4}/\d\d/\d\d \d\d:\d\d:\d\d)(?:\.\d+)? (.*)$")
 ARDOP_STATUS_RE = re.compile(r"\[STATUS: (.*)\]\s*$")
 PAT_QSY_RE = re.compile(r"QSY (ardop|varahf): (.*)$")
 PAT_CONNECTING_RE = re.compile(r"Connecting to (\S+) \((ardop|varahf)\)\.\.\.$")
+PAT_GOT_CONNECT_RE = re.compile(r"Got connect \((ardop|varahf):(\S+)\)$")   # a P2P call answered (APP > Mail)
 XARA_ECHO_RE = re.compile(r"^\s*[\d.]+ < (.*)$")       # a reply XARA sent Pat, as its console echoes it
+# Mercury 1.9.25's warning (datalink_arq/arq.c) for an answer to our call from a station of 1.9.20 to 1.9.24: those
+# still answer a 1.9.25 call, 1.9.25 ignores the answer (the versions do not connect), and Pat's call times out
+MERCURY_OLDER_RE = re.compile(r"\] ACCEPT for \S+ from Mercury 1\.9\.24 or older ")
 
 
 class Tail:
@@ -739,12 +918,14 @@ class Connection:
         self.bw_asked = self.bw_capped = ""        # the gateway list's bw= and the radio's (tools/pat, 0003)
         self.bw = 0                                # Hz, the session's (ardopcf, XARA)
         self.speed = ""                            # XARA's link: "free" (VARA's free levels) or "full"
+        self.older = False                         # Mercury: the answer came from Mercury 1.9.24 or older, ignored
         self.busy_wait = False                     # Pat waited for a clear channel
         self.ardop = ""                            # ardopcf's word: no answer, bandwidth, busy, rejected
         self.accepted = self.receiving = 0         # Pat's log: proposals the gateway accepted, messages coming in
         self.sent = self.received = None           # the event log's exchange: the true counts
         self.refused = ""                          # the radio's own "no TX" reason meanwhile (the GUI)
         self.switch = ""                           # why the modem switch for it did not come about: not dialed
+        self.incoming = False                      # a station called us: P2P, APP > Mail listening (#357)
         self.noted = False                         # its outcome is in Pat's log
 
 
@@ -761,6 +942,7 @@ class Outcome:
         self.capped = ("", "")                     # our Pat's bandwidth line, for the next "Connecting"
         self.chosen = "ardop"                      # the modem on the Winlink page
         self.xara_full = None                      # XARA runs registered (full speed), as its REGISTERED line says
+        self.listen_hz = 0                         # Hz, where APP > Mail listens (LISTEN), 0 not: a call's frequency
 
     def _new(self, gateway, at, transport="ardop"):
         self.last = Connection(gateway, at, self.qsy, transport, self.chosen)
@@ -827,6 +1009,11 @@ class Outcome:
         if q:
             self._new(q.group(1), at, q.group(2))
             return
+        q = PAT_GOT_CONNECT_RE.match(text)
+        if q:                                      # a call answered: Pat exchanges at once, its end as for ours
+            c = self._new(q.group(2), at, q.group(1))
+            c.incoming, c.stage, c.freq = True, "connected", self.listen_hz
+            return
         if text.startswith(("ARDOP TNC initialization failed", "vara initialization failed", "Unable to QSY: ")):
             via = "ardop" if text.startswith("ARDOP") else "varahf" if text.startswith("vara") else self.qsy_via
             self._not_dialed(at, via, text)        # before any "Connecting"
@@ -879,6 +1066,15 @@ class Outcome:
             c.ardop = c.ardop or "no answer"
         elif st.startswith("ARQ CONNECTION REJECTED BY"):
             c.ardop = c.ardop or "rejected"
+
+    def mercury_line(self, line):
+        """A line of Mercury's own log: the other station answered our call with Mercury 1.9.24 or older
+        (MERCURY_OLDER_RE). Pat's timeout for that call may have been read first, in the same poll"""
+        c = self.current()
+        if c is None or c.transport != "varahf" or not MERCURY_OLDER_RE.search(line):
+            return
+        if c.stage == "dialing" or (c.stage == "failed" and c.failed_in == "dial" and not c.noted):
+            c.older = True
 
     def xara_line(self, line):
         """A reply of XARA's to Pat, as its console echoes it. REGISTERED after Pat's MYCALL: with our calls when it
@@ -936,7 +1132,8 @@ class Outcome:
                 "last_bw": c.bw or "", "last_bw_asked": c.bw_asked, "last_bw_capped": c.bw_capped,
                 "last_speed": c.speed,
                 "last_sent": "" if c.sent is None else c.sent,
-                "last_received": "" if c.received is None else c.received, "last_text": text, "last_next": nxt}
+                "last_received": "" if c.received is None else c.received, "last_text": text, "last_next": nxt,
+                "last_incoming": 1 if c.incoming else ""}
 
 
 def judge(c, chosen="ardop"):
@@ -958,6 +1155,8 @@ def judge(c, chosen="ardop"):
         if c.refused:
             return "dialing", f"Calling {gw}{on}, but the radio does not transmit: {c.refused}", radio_fix(c.refused)
         return "dialing", f"Calling {gw}{on}" + (" after waiting for a clear channel" if c.busy_wait else ""), ""
+    if c.stage == "connected" and c.incoming:
+        return "connected", f"{gw} called{on}{at}, exchanging mail", ""
     if c.stage == "connected":
         return "connected", f"Connected to {gw}{at}, exchanging mail", "Keep the mailbox open: Pat asks there what it needs"
     if c.stage == "done":
@@ -970,6 +1169,11 @@ def judge(c, chosen="ardop"):
         return "failed", c.switch, ""
     if low == "pat stopped":
         return "failed", f"Pat stopped during the connection to {gw}", "Connect again once Pat runs again"
+    if c.incoming:
+        if c.refused:
+            return "failed", f"{gw} called, but the radio stopped transmitting: {c.refused}", radio_fix(c.refused)
+        return "failed", f"{gw} called{at}, then the link dropped" + (f" ({c.error})" if c.error else ""), (
+            "What was delivered before it counts; the other station may call again")
     if c.failed_in == "exchange":
         if "context deadline exceeded" in low:
             return "failed", f"Connected to {gw}{at}, then the password prompt timed out (Pat waits a minute)", (
@@ -1011,11 +1215,15 @@ def judge(c, chosen="ardop"):
     if "waiting for clear channel" in low:
         return "failed", "The frequency stayed busy, or Abort was chosen while Pat waited for it to clear", (
             "Try again later, another gateway or another band")
+    if mercury and c.older and "connect timeout" in low:
+        return "failed", f"{gw} answered{on} with Mercury 1.9.24 or older, which does not connect to this radio's", (
+            "The radio has Mercury 1.9.25, and 1.9.25 connects only to 1.9.25: the other station has to update its "
+            "Mercury. Until then try another gateway, or ARDOP")
     if mercury and "connect timeout" in low:
         return "failed", f"No answer from {gw}{on}", (
             "Check the power, the antenna and the SWR, and the radio's screen for \"Winlink: no TX\". The other "
-            "station needs Mercury 1.9.20 or later: a VARA gateway from Pat's list does not answer it. Or try "
-            "another band")
+            "station needs Mercury 1.9.25: 1.9.24 and older do not connect to it, and a VARA gateway from Pat's "
+            "list does not answer it. Or try another band")
     if xara and "connect timeout" in low:
         return "failed", f"No answer from {gw}{on}", (
             "Check the power, the antenna and the SWR, and the radio's screen for \"Winlink: no TX\"; call the "
@@ -1030,6 +1238,10 @@ def judge(c, chosen="ardop"):
 def radio_fix(refused):
     """What to do about the radio's own reason not to transmit"""
     r = refused.lower()
+    if "listening frequency" in r:
+        return "Stay on the frequency APP > Mail listens on: turning the dial ends listening"
+    if "listening was just turned off" in r:
+        return "Nothing to do: a call that came in as Listen went off is not answered"
     if " is open" in r:
         return "Close the app on the radio, then connect again"
     if "swr" in r:
@@ -1055,6 +1267,27 @@ def read_radio():
             return dict(line.rstrip("\n").split("=", 1) for line in f if "=" in line)
     except OSError:
         return {}
+
+
+def uptime():
+    """Seconds since boot, the clock the GUI stamps the listen file with (CLOCK_BOOTTIME)"""
+    try:
+        return time.clock_gettime(time.CLOCK_BOOTTIME)
+    except (AttributeError, OSError):
+        with open("/proc/uptime") as f:
+            return float(f.read().split()[0])
+
+
+def read_listen():
+    """APP > Mail's Listen as Pat reads it (tools/pat, 0011): {"transport", "hz", "call", "up_ms"} while the GUI
+    stamped it within LISTEN_FRESH s, else {}"""
+    try:
+        with open(LISTEN) as f:
+            kv = dict(line.rstrip("\n").split("=", 1) for line in f if "=" in line)
+        age = uptime() - int(kv.get("up_ms", "")) / 1000
+    except (OSError, ValueError):
+        return {}
+    return kv if -1 <= age <= LISTEN_FRESH and kv.get("transport") in TRANSPORT_NAMES else {}
 
 
 def radio_written():
@@ -1110,8 +1343,10 @@ class Watch:
         self.outcome.xara_full = None              # said again after Pat's MYCALL
 
     def mercury_line(self, line):
-        """A line of Mercury's log: x6x00-mercury on the GUI's socket or not, and its receiver falling behind
-        (MERCURY_BEHIND_SAID: the radio's processor short for it, its connects then fail)"""
+        """A line of Mercury's log: x6x00-mercury on the GUI's socket or not, its receiver falling behind
+        (MERCURY_BEHIND_SAID: the radio's processor short for it, its connects then fail), and what it says of the
+        other station (Outcome). Mercury's own lines begin with the date and time since 1.9.22, with the time
+        before: nothing here goes by where a line begins but x6x00-mercury's, which have neither"""
         if line.startswith("x6x00-mercury: connected to "):
             self.modem = True
         elif line.startswith(("x6x00-mercury: the GUI's socket closed", "x6x00-mercury: stopping")) or (
@@ -1124,6 +1359,8 @@ class Watch:
                     "processor is short for it, and its connections may fail. ARDOP needs far less (Operating > "
                     "Winlink); the logs download from that page helps us measure it"):
                 self.behind_noted = self.behind
+        else:
+            self.outcome.mercury_line(line)
 
     def xara_line(self, line):
         """A line of XARA's log: on the GUI's socket or not (our patch's lines, tools/xara), its receiver falling
@@ -1188,6 +1425,11 @@ class Watch:
         kind its name"""
         o = self.outcome
         o.chosen = kind
+        listen = read_listen()
+        try:
+            o.listen_hz = int(listen.get("hz", "0"))
+        except ValueError:
+            o.listen_hz = 0
         for line in self.pat_log.lines():
             o.pat_line(line)
         # The socket lines of the chosen modem's log only: the one that just stopped says so after the other started
@@ -1225,6 +1467,9 @@ class Watch:
         else:
             keys["session"] = "connected" if st.get("connected") else "dialing" if st.get("dialing") else "idle"
             keys["browsers"] = len(st.get("http_clients") or [])
+            # Pat's own word on its listeners, and where APP > Mail listens: both while it answers calls
+            keys["listening"] = ",".join(str(t) for t in st.get("active_listeners") or [])
+            keys["listen_hz"] = o.listen_hz if keys["listening"] else ""
         if kind == "xara" and o.xara_full is not None:
             keys["speed"] = "full" if o.xara_full else "free"     # XARA's own word, after Pat's MYCALL
         keys.update(o.result())
@@ -1239,13 +1484,14 @@ def modem_states(modems, kind):
     return {k: "running" if p.alive() else "stopped" if k == kind else "off" for k, p in modems.items()}
 
 
-def report(pat, modem, want, keys, refused=""):
+def report(pat, modem, want, keys, refused="", note=""):
     """modem: the chosen one's Program, the others stopped. refused: why the chosen modem may not start (XARA
-    without a callsign it takes)"""
+    without a callsign it takes). note: a word on Mercury's version (#432), after the text"""
     kind = want.get("modem", "ardop")
     name = MODEM_NAMES[kind]
     st = {"pat": "running" if pat.alive() and pat.answered else "starting" if pat.alive() else "stopped",
-          **{k: "off" for k in MODEMS}, kind: "running" if modem.alive() else "stopped", **keys}
+          **{k: "off" for k in MODEMS}, kind: "running" if modem.alive() else "stopped", "call": want["mycall"],
+          **keys}
     waiting = [p for p in (modem, pat) if not p.alive()]
     if refused:
         say("error", refused, **st)
@@ -1253,13 +1499,17 @@ def report(pat, modem, want, keys, refused=""):
         p = waiting[0]
         say("error", f"{p.why}; starting it again in {p.wait_left()} s", **st)
     elif st["pat"] != "running":
-        say("starting", f"Starting Pat and {name}...", **st)
+        say("starting", f"Starting Pat and {name}..." + (f" ({note})" if note else ""), **st)
     else:
         call = f"Running as {want['mycall']}" if want["mycall"] else "Running, with no callsign yet"
+        if not want["locator"]:
+            call += "; set a six-character locator in Winlink or Settings > General for gateway distances"
+        if keys.get("listening") and keys.get("listen_hz"):
+            call += f"; listening for P2P calls on {mhz(keys['listen_hz'])} (APP > Mail)"
         # The modem on the socket, not the socket there: ardopcf and x6x00-mercury try again every second until
         # the GUI listens
         gui = "" if keys.get("modem") in ("ready", "behind") else f"; {name} waits for the radio's audio (the GUI)"
-        say("running", call + gui, **st)
+        say("running", call + gui + (f"; {note}" if note else ""), **st)
 
 
 def pats_switch(settings, now):
@@ -1291,18 +1541,20 @@ def run():
     lock.flush()
     pat = Program("Pat", PAT_LOG)
     modems = {"ardop": Program("ARDOP (ardopcf)", ARDOP_LOG),
-              "mercury": Program("Mercury (x6x00-mercury)", MERCURY_LOG),
+              "mercury": Program("Mercury (x6x00-mercury)", MERCURY_LOG, MERCURY_TERM_WAIT),
               "xara": Program("XARA (xara)", XARA_LOG)}
     starts = {"ardop": start_ardop, "mercury": start_mercury, "xara": start_xara}
     watch = Watch()
     kind = "ardop"
+    quiet = None                                   # the session lock, while Mercury's version changes (#432)
     try:
         while not stopping():
             _poke.clear()
             want = wanted()
             kind = want["modem"]
             modem = modems[kind]
-            missing = [p for p in (PAT, MODEM_PROGRAMS[kind]) if not os.access(p, os.X_OK)]
+            program = MERCURY_VERSIONS[want["mercury_version"]][1] if kind == "mercury" else MODEM_PROGRAMS[kind]
+            missing = [p for p in (PAT, program) if not os.access(p, os.X_OK)]
             if missing:
                 say("error", f"{os.path.basename(missing[0])} is not on this radio: it comes with the update "
                              f"that brings {'XARA' if missing[0] == XARA else 'Winlink'}")
@@ -1310,9 +1562,31 @@ def run():
                 continue
             # XARA does not start without a callsign of its kind: said, and not tried until the settings change
             refused = xara_refused(want) if kind == "xara" else ""
-            now = (want, hashlib.sha256(read_password().encode()).hexdigest())
+            now = (pat_wants(want), hashlib.sha256(read_password().encode()).hexdigest())
             for p in (*modems.values(), pat):
                 p.reap()                           # stopped by itself: tried again later
+            # Mercury's version changed while it runs (#432), whichever way the setting came: Pat and Mercury
+            # restarted for it, once, with no connection under way and none beginning until both started again (the
+            # session lock, as the commands take it: no_session). While one is under way, the one that runs stays and
+            # the status says the change waits (mercury_pending); Pat's own modem switch is not held up
+            pending = ""
+            if kind == "mercury" and not modem.alive() and modem.settings != want["mercury_version"]:
+                modem.next = modem.fails = 0       # another version than the one that stopped: tried at once
+            if kind == "mercury" and modem.alive() and modem.settings != want["mercury_version"]:
+                try:
+                    quiet = no_session()
+                except (Fail, OSError):
+                    pending = MERCURY_VERSIONS[want["mercury_version"]][0]
+                else:
+                    ver = MERCURY_VERSIONS[want["mercury_version"]][0]
+                    say("starting", f"Restarting Pat and Mercury for Mercury {ver}...", pat="starting",
+                        **modem_states(modems, kind))
+                    stop_pat(pat.proc)
+                    pat.proc = None
+                    pat.next = pat.fails = 0
+                    stop_program(modem, kind, "starting", "starting")
+                    modem.proc = None
+                    modem.next = modem.fails = 0
             # Pat's own switch (cmd_switch): the modem alone changed, as it asked. Pat goes on, its connection waiting
             # for the modem; the switch gives it the VARA HF bandwidth, its config file has it at Pat's next start
             if pat.alive() and pat.settings != now and pats_switch(pat.settings, now):
@@ -1327,9 +1601,11 @@ def run():
                 pat.next = pat.fails = 0           # new settings: tried at once, perhaps they were the trouble
             # One modem at a time: the GUI's socket takes one. Another one chosen: the one that runs stops, after Pat
             # (just restarted: the choice is in its settings), and the chosen one starts at once
-            for p in modems.values():
+            for k, p in modems.items():
                 if p is not modem and p.alive():
-                    stop_modem(p.proc)
+                    # the chosen one "off" until it starts, as the status before this stop had it: a change is
+                    # under way (modem_settled)
+                    stop_program(p, k, "starting", "running" if pat.alive() else "starting")
                     p.proc = None
                     p.next = p.fails = 0
             # XARA's own settings changed (the callsign, the bandwidth, the licence tick): started again with them
@@ -1345,22 +1621,35 @@ def run():
                     try:
                         start(p)
                         (watch.pat_started if p is pat else watch.modem_started)()
-                    except (OSError, ValueError) as e:
+                    except (Fail, OSError, ValueError) as e:
                         p.failed(f"{p.label} could not start ({e})")
+            if quiet:                              # both started again: a connection may begin, with the new one
+                quiet.close()
+                quiet = None
             if pat.alive() and not pat.answered:
                 pat.answered = answers(HTTP_PORT)
                 if pat.answered:
                     pat_up(want)
-            report(pat, modem, want, watch.poll(pat, modem, kind), refused)
+            note = ""
+            if kind == "mercury" and want["mercury_chosen"] != want["mercury_version"]:
+                note = (f"Mercury {MERCURY_VERSIONS[want['mercury_chosen']][0]} is not on this radio: Mercury "
+                        f"{MERCURY_VERSIONS[want['mercury_version']][0]} runs")
+            elif pending:
+                note = f"Mercury {pending} starts once the connection is over"
+            report(pat, modem, want, {**watch.poll(pat, modem, kind), "mercury_version": want["mercury_chosen"],
+                                      "mercury_running": mercury_state(modems["mercury"], kind),
+                                      "mercury_pending": pending}, refused, note)
             trim_logs()
             nap(POLL)
     finally:
+        if quiet:
+            quiet.close()
         if pat.alive() or any(p.alive() for p in modems.values()):
             say("off", f"Stopping Pat and {MODEM_NAMES[kind]}...", pat="stopped" if not pat.alive() else "running",
                 **modem_states(modems, kind))
         stop_pat(pat.proc)                         # first: it ends its connection to the modem
-        for p in modems.values():
-            stop_modem(p.proc)
+        for k, p in modems.items():
+            stop_program(p, k, "off", "stopped")
         say("off", "Off")
         lock.truncate(0)                           # no pid left behind that another process may get later
         lock.close()                               # released: the next supervisor may start
@@ -1436,8 +1725,17 @@ def cmd_on():
 
 def cmd_off():
     """The setting off: the supervisor stops Pat (a connection in progress ends first) and the modem"""
+    was = enabled()
     set_enabled(False)
     poke()
+    if not was:
+        # Off again while the supervisor still stops (Mercury ending a session on the air): now, without the rest
+        pid = supervisor_pid()
+        try:
+            if pid:
+                os.kill(pid, signal.SIGTERM)
+        except OSError:
+            pass
     if wait_gone(25):
         say("off", "Off")                          # also when none ran: no stale state is left
     return 0                                       # else still stopping: its status says so, then Off
@@ -1556,12 +1854,13 @@ def mask(text, hidden):
 
 
 def cmd_logs():
-    """The Winlink logs as one text file on stdout: the status, the radio file, Pat's log (the mailbox's), what
-    Pat wrote to its output, ardopcf's console, Mercury's log, XARA's settings and log and Pat's event log, each its
-    last LOG_MAX bytes, masked"""
+    """The Winlink logs as one text file on stdout: the status, the radio file, the listen file, Pat's log (the
+    mailbox's), what Pat wrote to its output, ardopcf's console, Mercury's log, XARA's settings and log and Pat's event
+    log, each its last LOG_MAX bytes, masked"""
     hidden = secrets()
     parts = [f"OpenX6X00 Winlink logs, {time.strftime('%Y-%m-%d %H:%M:%S %Z')}\n"]
-    for title, path in (("status", STATUS), ("the radio (the GUI)", RADIO), ("Pat's log", PAT_OWN_LOG),
+    for title, path in (("status", STATUS), ("the radio (the GUI)", RADIO), ("APP > Mail's Listen", LISTEN),
+                        ("Pat's log", PAT_OWN_LOG),
                         ("Pat's output", PAT_LOG), ("ardopcf", ARDOP_LOG), ("Mercury (x6x00-mercury)", MERCURY_LOG),
                         ("XARA's settings", XARA_CONF), ("XARA (xara)", XARA_LOG), ("Pat's event log", EVENT_LOG)):
         try:
@@ -1584,7 +1883,7 @@ def cmd_stop():
             os.kill(pid, signal.SIGTERM)
         except OSError:
             return 0
-        wait_gone(30)
+        wait_gone(STOP_WAIT)
     return 0
 
 
@@ -1759,10 +2058,270 @@ def cmd_switch(args):
     return 0 if ok else 1
 
 
+# ---- the modem chosen on the radio (APP > Mail's Modem, #322 #323) ----------------------------------------------
+
+def modems_here():
+    """The modems on this radio, in the order the choice goes through them"""
+    return [m for m in MODEMS if os.access(MODEM_PROGRAMS[m], os.X_OK)]
+
+
+BUSY = "a connection is under way: after it"
+
+
+def no_session():
+    """The session lock held exclusively: no connection is under way, and none begins until it is closed. Our Pat
+    holds it shared from its Connect's start, before its status says it dials (the account check, its own modem
+    switch, the QSY), to its end, and while a call that came in runs; it refuses a connection it cannot have it for
+    (tools/pat, 0013). Fail when one is under way, also as Pat's status says (a Pat without the lock)"""
+    lock = open(SESSION_LOCK, "a")
+    try:
+        try:
+            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError:
+            raise Fail(BUSY) from None
+        st = pat_status() or {}
+        if st.get("dialing") or st.get("connected"):
+            raise Fail(BUSY)
+    except BaseException:
+        lock.close()
+        raise
+    return lock
+
+
+def started(pid):
+    """When process pid started (/proc's clock ticks since boot); None when there is none, or it has exited"""
+    try:
+        with open(f"/proc/{pid}/stat") as f:
+            rest = f.read().rsplit(")", 1)[1].split()
+        return None if rest[0] in ("Z", "X") else rest[19]
+    except (OSError, IndexError):
+        return None
+
+
+def supervised_pat():
+    """The pid of the Pat the running supervisor runs, 0 for none: its child running PAT (argv[1] for a script)"""
+    sup = supervisor_pid()
+    if not sup:
+        return 0
+    for name in os.listdir("/proc"):
+        if not name.isdigit():
+            continue
+        try:
+            with open(f"/proc/{name}/stat") as f:
+                if int(f.read().rsplit(")", 1)[1].split()[1]) != sup:
+                    continue
+            with open(f"/proc/{name}/cmdline", "rb") as f:
+                argv = f.read().split(b"\0")
+        except (OSError, ValueError, IndexError):
+            continue
+        if os.fsencode(PAT) in argv[:2]:
+            return int(name)
+    return 0
+
+
+def until_gone(pid, seconds):
+    """Process pid gone (not another one that has its pid since), waited for seconds at the most: False when not"""
+    first = started(pid) if pid else None
+    end = time.time() + seconds
+    while first is not None and started(pid) == first:
+        if time.time() >= end:
+            return False
+        time.sleep(0.05)
+    return True
+
+
+def choose_modem(target):
+    """The modem chosen, as the Winlink page's Modem and Save: the setting written (and which of Mercury and XARA was
+    the last), Pat's config with it, and the supervisor poked: it restarts Pat, stops the modem that runs and starts
+    that one. Fail with the reason when it is not chosen. The caller sees it come up in the status.
+    With Winlink on, not while a connection is under way, whenever it began: the restart would end it. The session
+    lock (no_session) is taken once the settings file is ours, so a connection that began while this waited for it
+    counts too, and held until the Pat the supervisor restarts is gone, so none begins in between (CHANGE_HOLD at the
+    most); then it goes with this process, also when that is stopped. With Winlink off the choice is kept as before"""
+    if target not in MODEMS:
+        raise Fail("the modem is one of " + ", ".join(MODEMS))
+    if not os.access(MODEM_PROGRAMS[target], os.X_OK):
+        raise Fail(f"{MODEM_NAMES[target]} is not on this radio")
+    refused = xara_refused(dict(wanted(), modem=target)) if target == "xara" else ""
+    if refused:
+        raise Fail(refused)
+    os.makedirs(RUN, exist_ok=True)
+    quiet, pat = None, 0
+    try:
+        with open(SWITCH_LOCK, "a") as lock:
+            try:
+                fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            except OSError:
+                raise Fail("Pat is switching the modem for a connection: after it") from None
+            with conf_lock():
+                conf = read_conf()
+                kind = conf_modem(conf)
+                if kind == target:
+                    return False
+                if conf.get("enabled") == "1":
+                    quiet = no_session()
+                    pat = supervised_pat()                 # before the change: the supervisor may restart Pat
+                new = {**conf, "modem": target}
+                for m in (target, kind):                   # as the page: the last of Mercury and XARA chosen
+                    if m in VARA_MODEMS:
+                        new["varahf_modem"] = m
+                        break
+                # A switch file left by a switch of Pat's that its Abort ended: this choice is not Pat's, and Pat
+                # restarts for it (its service codes are the new modem's)
+                try:
+                    os.remove(SWITCH)
+                except OSError:
+                    pass
+                write_conf(new)
+        if enabled():
+            cmd_apply()
+            if quiet:
+                until_gone(pat, CHANGE_HOLD)
+    finally:
+        if quiet:
+            quiet.close()
+    return True
+
+
+def cmd_modem(args):
+    """APP > Mail's Modem: `modem` says the choice, `modem ardop|mercury|xara` makes it. One JSON object on stdout:
+    {"modem": ..., "name": ..., "modems": [the ones on this radio], "changed": true|false}, or {"error": ...} and
+    exit status 1"""
+    try:
+        if len(args) > 1:
+            raise Fail("usage: x6100-winlink modem [ardop|mercury|xara]")
+        changed = choose_modem(args[0]) if args else False
+    except (Fail, OSError) as e:
+        print(json.dumps({"error": str(e)}))
+        return 1
+    kind = conf_modem(read_conf())
+    print(json.dumps({"modem": kind, "name": MODEM_NAMES[kind], "modems": modems_here(), "changed": changed}))
+    return 0
+
+
+def mercury_says():
+    """`x6100-winlink mercury`'s answer (#432): the version chosen, the versions, the ones on this radio, and the one
+    that runs as the status says it (the version, starting, stopped, or off)"""
+    chosen = mercury_chosen(read_conf())
+    st = read_kv(STATUS) if supervisor_pid() else {}
+    return {"mercury_version": chosen, "name": f"Mercury {MERCURY_VERSIONS[chosen][0]}",
+            "versions": {k: v for k, (v, _) in MERCURY_VERSIONS.items()},
+            "available": [k for k, (_, p) in MERCURY_VERSIONS.items() if os.access(p, os.X_OK)],
+            "running": st.get("mercury_running", "starting" if st else "off")}
+
+
+def mercury_outcome(chosen, ver):
+    """After the supervisor was poked for Mercury's version chosen (ver its version, #432): "" once the status says
+    that Mercury runs, said so itself, alone on the radio's audio with its TNC port open, and Pat with it; else why
+    not: BUSY when a connection began before the supervisor had the session lock (the change waits), the reason when
+    it stopped by itself, Winlink turned off meanwhile, or the time it was given. Only a status written for this
+    choice counts: an older one has the version chosen before"""
+    end = time.time() + SWITCH_WAIT
+    while time.time() < end:
+        st = read_kv(STATUS)
+        if st.get("mercury_version") == chosen:
+            if st.get("mercury_running") == ver and modem_ready(st, "mercury") and st.get("pat") == "running":
+                return ""
+            if st.get("mercury_pending") == ver:
+                return BUSY
+            if st.get("mercury") == "stopped" and st.get("state") == "error":
+                return f"Mercury {ver} did not start ({st.get('text', '').split('; starting it again')[0]})"
+        if not enabled() or not supervisor_pid():
+            return "Winlink was turned off meanwhile"
+        time.sleep(0.2)
+    return f"Mercury {ver} did not start within {SWITCH_WAIT} s"
+
+
+def choose_mercury(target):
+    """Mercury's version chosen (#432), as the Winlink page's Mercury version and Save: legacy (1.9.25) or current
+    (1.9.27), by name only, each one's program at its fixed path. The setting written, the other settings kept.
+    Recorded only when Winlink is off or another modem chosen: nothing starts. With Mercury running, the supervisor
+    restarts Pat and Mercury for it (run), and this waits for the new one to run: refused at once while a connection
+    is under way, whenever it began (no_session), and put back when one began before the supervisor had the lock, or
+    the new version did not start: the setting as it was, the version before running again, and the reason. One
+    change at a time, also against the modem's (SWITCH_LOCK). Whether it changed"""
+    if target not in MERCURY_VERSIONS:
+        raise Fail("usage: x6100-winlink mercury [" + "|".join(MERCURY_VERSIONS) + "]")
+    ver, program = MERCURY_VERSIONS[target]
+    if not os.access(program, os.X_OK):
+        raise Fail(f"Mercury {ver} is not on this radio: it comes with an update")
+    os.makedirs(RUN, exist_ok=True)
+    with open(SWITCH_LOCK, "a") as lock:
+        try:
+            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except OSError:
+            raise Fail("the modem is being changed: after it") from None
+        with conf_lock():
+            conf = read_conf()
+            if mercury_chosen(conf) == target:
+                return False
+            had = conf.get("mercury_version")      # None: never chosen
+            live = conf.get("enabled") == "1" and conf_modem(conf) == "mercury" and supervisor_pid() != 0
+            if live:
+                no_session().close()               # BUSY: the setting untouched
+            write_conf({**conf, "mercury_version": target})
+        if not live:
+            return True
+        poke()
+        why = mercury_outcome(target, ver)
+        if not why:
+            return True
+        with conf_lock():                          # put back, unless changed again meanwhile
+            now = read_conf()
+            if now.get("mercury_version") == target:
+                back = {k: v for k, v in now.items() if k != "mercury_version"}
+                write_conf(back if had is None else {**back, "mercury_version": had})
+        poke()
+        before = mercury_wanted(conf)
+        was = MERCURY_VERSIONS[before["mercury_version"]][0]
+        again = mercury_outcome(before["mercury_chosen"], was)
+    if why == BUSY:
+        raise Fail(BUSY)
+    raise Fail(f"{why}: Mercury {was} " + ("runs again, as before" if not again else f"not running either ({again})"))
+
+
+def cmd_mercury(args):
+    """The Winlink page's Mercury version (#432): `mercury` says the choice, `mercury legacy|current` makes it. One
+    JSON object on stdout: mercury_version (the choice), name, versions, available (the ones on this radio), running
+    (the version that runs, or starting, stopped, off) and changed; or {"error": ...} and exit status 1"""
+    try:
+        if len(args) > 1:
+            raise Fail("usage: x6100-winlink mercury [" + "|".join(MERCURY_VERSIONS) + "]")
+        changed = choose_mercury(args[0]) if args else False
+    except (Fail, OSError) as e:
+        print(json.dumps({"error": str(e)}))
+        return 1
+    print(json.dumps({**mercury_says(), "changed": changed}))
+    return 0
+
+
+AFTER_CALL = ("back", "stay")       # after_call=, back the default (as the web page's and x6100-winlink-mail's)
+
+
+def cmd_after(args):
+    """APP > Mail's After call (#336): `after` says the choice, `after back|stay` makes it, the other settings
+    kept. One JSON object on stdout: {"after_call": "back"|"stay"}, or {"error": ...} and exit status 1"""
+    try:
+        if len(args) > 1 or args and args[0] not in AFTER_CALL:
+            raise Fail("usage: x6100-winlink after [back|stay]")
+        if args:
+            with conf_lock():
+                conf = read_conf()
+                if conf.get("after_call", AFTER_CALL[0]) != args[0]:
+                    write_conf({**conf, "after_call": args[0]})
+        now = read_conf().get("after_call")
+    except (Fail, OSError) as e:
+        print(json.dumps({"error": str(e)}))
+        return 1
+    print(json.dumps({"after_call": now if now in AFTER_CALL else AFTER_CALL[0]}))
+    return 0
+
+
 def main(argv):
     cmds = {"on": cmd_on, "off": cmd_off, "apply": cmd_apply, "set-password": cmd_set_password,
             "clear-password": cmd_clear_password, "status": cmd_status, "logs": cmd_logs, "stop": cmd_stop,
-            "switch": lambda: cmd_switch(argv[1:]), "run": run}
+            "switch": lambda: cmd_switch(argv[1:]), "modem": lambda: cmd_modem(argv[1:]),
+            "after": lambda: cmd_after(argv[1:]), "mercury": lambda: cmd_mercury(argv[1:]), "run": run}
     if argv and argv[0] not in cmds:
         print("usage: x6100-winlink [" + "|".join(cmds) + "]", file=sys.stderr)
         return 1

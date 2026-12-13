@@ -9,6 +9,8 @@
  */
 
 #include "walkie.h"
+#include "freq_strip.h"
+#include "voice.h"
 #include "board.h"
 
 #include "styles.h"
@@ -21,6 +23,7 @@
 #include "info.h"
 #include "meter.h"
 #include "spectrum.h"
+#include "waterfall.h"
 #include "tx_info.h"
 #include "clock.h"
 #include "channels.h"
@@ -40,7 +43,7 @@
 
 #define W           BOARD_DISP_H
 #define SIDE_W      104             /* the bottom buttons, in a column on the left edge */
-#define SIDE_KEY_H  160             /* the F keys are 160 px apart, as the landscape buttons */
+#define SIDE_KEY_H  F_BAR_BTN_W     /* F keys match landscape F-bar button pitch */
 #define X0          (SIDE_W + 8)    /* the rest of the screen */
 #define CW          (W - X0 - 8)
 #define XC          ((X0 + CW / 2) - W / 2)     /* centre offset for LV_ALIGN_TOP_MID */
@@ -62,6 +65,10 @@ static lv_obj_t *main_obj;              /* the same while the walkie screen is u
 static lv_timer_t *timer;
 static lv_obj_t *scr, *clock_label, *bat_label, *chan_label, *freq_label, *mode_label;
 static lv_obj_t *scope, *scope_lo, *scope_span, *scope_hi;
+/* Settings > Walkie > Mini waterfall (#302): the waterfall's newest rows in the bandscope's frame in place of its
+ * trace, over the same span (the edges and the span under it stay), a line where the VFO is */
+static lv_obj_t     *scope_wf, *scope_vfo;
+static lv_img_dsc_t *scope_frame;
 static lv_obj_t *meter_box, *tx_label, *rxtx, *rxtx_label;
 static lv_obj_t *vol_bar, *vol_val, *sql_bar, *sql_val, *pwr_bar, *pwr_val;
 static lv_style_t scr_style, strip_style, meter_box_style;     /* boxes of the theme */
@@ -177,6 +184,22 @@ static void meter_draw_cb(lv_event_t *e) {
     tx_bar(obj, draw_ctx, 54, "ALC", tx_alc, TC(alc));
 }
 
+/* Paint over the children: a screen border changes the content area and shifts the layout at PTT. */
+static void tx_frame_draw_cb(lv_event_t *e) {
+    if (!tx)
+        return;
+
+    lv_draw_rect_dsc_t dsc;
+    lv_area_t         area;
+
+    lv_draw_rect_dsc_init(&dsc);
+    dsc.bg_opa = LV_OPA_TRANSP;
+    dsc.border_color = TC(tx);
+    dsc.border_width = 4;
+    lv_obj_get_coords(lv_event_get_target(e), &area);
+    lv_draw_rect(lv_event_get_draw_ctx(e), &dsc, &area);
+}
+
 /* The walkie channels: its own list of WCH_N slots, apart from the Channel Memory, in a file
  * of the same format with the slot number ("ch", 1-32) in each entry. freq 0: empty slot */
 #define WCH_N       32
@@ -270,12 +293,33 @@ static void wch_recall(int i) {
     cparam_i_set(cfg_cur_att, c->att ? radio_att_on : radio_att_off);
 }
 
+/* Spoken: the memory slot and what it holds ("Channel 3, 145.500, F M"), or that it is empty */
+static void say_channel(const char *head, bool delayed) {
+    int              i = param_i_get(cfg_walkie_ch);
+    const channel_t *c = &wch[i];
+    char             f[32], m[32], text[160];
+
+    if (!c->freq) {
+        snprintf(text, sizeof(text), "%s%sChannel %d, empty, Store puts the frequency in it", head ? head : "",
+                 head ? ", " : "", i + 1);
+    } else {
+        voice_freq_text(c->freq, f, sizeof(f));
+        voice_mode_text(channels_mode_name(c->mode), m, sizeof(m));
+        snprintf(text, sizeof(text), "%s%sChannel %d, %s, %s", head ? head : "", head ? ", " : "", i + 1, f, m);
+    }
+    if (delayed)
+        voice_delay_say_text_fmt("%s", text);
+    else
+        voice_say_text_fmt("%s", text);
+}
+
 /* The main knob in MEM: every slot in turn, the empty ones too (they can be stored into) */
 static void mem_step(int dir) {
     int i = (param_i_get(cfg_walkie_ch) + dir + WCH_N) % WCH_N;
 
     param_i_set(cfg_walkie_ch, i);
     wch_recall(i);
+    say_channel(NULL, true);
 }
 
 static void rotary_cb(lv_event_t *e) {
@@ -310,8 +354,12 @@ static void key_hold_cb(button_data_t *d) {
 
 static void mem_toggle_cb(button_data_t *d) {
     param_i_set(cfg_walkie_mem, !param_i_get(cfg_walkie_mem));
-    if (param_i_get(cfg_walkie_mem))
+    if (param_i_get(cfg_walkie_mem)) {
         wch_recall(param_i_get(cfg_walkie_ch));
+        say_channel("Memory mode, the tuning knob steps the channels", false);
+    } else {
+        voice_say_text_fmt("V F O mode, the tuning knob tunes");
+    }
 }
 
 /* Store: the VFO (frequency, mode, AGC, PRE, ATT) into the current slot, then MEM. Clear (held): the slot emptied */
@@ -327,11 +375,13 @@ static void store_cb(button_data_t *d) {
     };
     wch_save();
     param_i_set(cfg_walkie_mem, 1);
+    say_channel("Stored", false);
 }
 
 static void clear_cb(button_data_t *d) {
     wch[param_i_get(cfg_walkie_ch)] = (channel_t){0};
     wch_save();
+    voice_say_text_fmt("Channel %d cleared", (int)param_i_get(cfg_walkie_ch) + 1);
 }
 
 static void exit_cb(button_data_t *d) {
@@ -385,6 +435,8 @@ static void keypad_cb(lv_event_t *e) {
         case KEYPAD_APP:
             if (k->state == KEYPAD_RELEASE)
                 buttons_load_page(&wlk_1);
+            else if (k->state == KEYPAD_LONG)
+                exit_cb(NULL);              /* held: out of walkie mode, as "Exit hold" on the last page (#334) */
             break;
 
         /* The page keys as on the main screen; held they may start an app, unseen here */
@@ -423,6 +475,19 @@ static void keypad_cb(lv_event_t *e) {
     }
 }
 
+/* Keep the frame, badge and meter state in sync, including the first paint after re-entering. */
+static void tx_state_set(bool on_air) {
+    tx = on_air;
+    lv_obj_invalidate(scr);
+    lv_obj_set_style_bg_color(rxtx, tx ? TC(tx_bg) : TC(ok_bg), 0);
+    lv_obj_set_style_border_color(rxtx, tx ? TC(tx) : TC(ok), 0);
+    lv_obj_set_style_text_color(rxtx_label, tx ? TC(text) : TC(ok), 0);
+    lv_label_set_text(rxtx_label, tx ? "TX" : "RX");
+    lv_label_set_text(tx_label, "");
+    if (tx)
+        tx_pwr = tx_swr = tx_alc = 0.0f;    /* the bars from 0, not the last TX's readings (#53) */
+}
+
 static void update_cb(lv_timer_t *t) {
     char      buf[64];
     time_t    now = time(NULL);
@@ -455,7 +520,7 @@ static void update_cb(lv_timer_t *t) {
     set_text(chan_label, buf);
 
     split_freq(cparam_i_get(cfg_fg_freq), &mhz, &khz, &hz);
-    snprintf(buf, sizeof(buf), "%i.%03i.%03i", mhz, khz, hz);
+    snprintf(buf, sizeof(buf), "%i.%03i%s%03i", mhz, khz, freq_strip_dot(), hz);
     freq_set(buf);
 
     /* No repeater offset or tone in this firmware: split is the TX on the other VFO. LOCK: the user's frequency
@@ -464,16 +529,19 @@ static void update_cb(lv_timer_t *t) {
 
     if (param_i_get(cfg_band_split)) {
         split_freq(cparam_i_get(cfg_bg_freq), &mhz, &khz, &hz);
-        snprintf(buf, sizeof(buf), "%s - SPLIT %i.%03i.%03i%s", info_params_mode_label_get(), mhz, khz, hz, lock);
+        snprintf(buf, sizeof(buf), "%s - SPLIT %i.%03i%s%03i%s", info_params_mode_label_get(), mhz, khz, freq_strip_dot(),
+                 hz, lock);
     } else {
         snprintf(buf, sizeof(buf), "%s%s", info_params_mode_label_get(), lock);
     }
     set_text(mode_label, buf);
 
-    /* The bandscope: the main screen's spectrum data and drawing (spectrum.c), 10 frames/s */
+    /* The bandscope: the main screen's spectrum data and drawing (spectrum.c), 10 frames/s; or the mini waterfall,
+     * the rows that came since */
     float   vfo_at;
     int32_t span = spectrum_span(&vfo_at);
     int32_t lo = cparam_i_get(cfg_fg_freq) - (int32_t)(span * vfo_at);
+    bool    wf = param_i_get(cfg_walkie_wf) && scope_frame;
 
     snprintf(buf, sizeof(buf), "%.3f", lo / 1e6);
     set_text(scope_lo, buf);
@@ -481,7 +549,22 @@ static void update_cb(lv_timer_t *t) {
     set_text(scope_hi, buf);
     snprintf(buf, sizeof(buf), "%g kHz", span / 1000.0);
     set_text(scope_span, buf);
-    lv_obj_invalidate(scope);
+    if (wf == lv_obj_has_flag(scope_wf, LV_OBJ_FLAG_HIDDEN)) {      /* switched in Settings, on the web page */
+        if (wf) {
+            lv_obj_clear_flag(scope_wf, LV_OBJ_FLAG_HIDDEN);
+        } else {
+            lv_obj_add_flag(scope_wf, LV_OBJ_FLAG_HIDDEN);
+        }
+    }
+    if (wf) {
+        if (waterfall_mini_draw((lv_color_t *)scope_frame->data, scope_frame->header.w, scope_frame->header.h,
+                                lo + span / 2, span)) {
+            lv_obj_invalidate(scope_wf);
+        }
+        lv_obj_set_x(scope_vfo, (lv_coord_t)(scope_frame->header.w * vfo_at));
+    } else {
+        lv_obj_invalidate(scope);
+    }
 
     lv_bar_set_value(vol_bar, param_i_get(cfg_volume), LV_ANIM_OFF);
     snprintf(buf, sizeof(buf), "%i", (int)param_i_get(cfg_volume));
@@ -493,18 +576,8 @@ static void update_cb(lv_timer_t *t) {
     snprintf(buf, sizeof(buf), "%.1f W", param_f_get(cfg_pwr));
     set_text(pwr_val, buf);
 
-    if (on_air != tx) {
-        tx = on_air;
-        lv_obj_set_style_border_width(scr, tx ? 4 : 0, 0);
-        lv_obj_set_style_bg_color(rxtx, tx ? TC(tx_bg) : TC(ok_bg), 0);
-        lv_obj_set_style_border_color(rxtx, tx ? TC(tx) : TC(ok), 0);
-        lv_obj_set_style_text_color(rxtx_label, tx ? TC(text) : TC(ok), 0);
-        lv_label_set_text(rxtx_label, tx ? "TX" : "RX");
-        if (!tx)
-            lv_label_set_text(tx_label, "");
-        else
-            tx_pwr = tx_swr = tx_alc = 0.0f;    /* the bars from 0, not the last TX's readings (#53) */
-    }
+    if (on_air != tx)
+        tx_state_set(on_air);
     if (tx && tx_info_refresh(&tx_msg_id, &tx_alc, &tx_pwr, &tx_swr)) {
         /* SWR from 2 a warning in yellow, from 3 in red (the bar colours of the TX panel) */
         if (tx_swr >= 2.0f)
@@ -521,6 +594,13 @@ bool walkie_on(void) {
     return main_obj != NULL;
 }
 
+/* The bandscope's trace and markers, not under the mini waterfall */
+static void scope_draw_cb(lv_event_t *e) {
+    if (lv_obj_has_flag(scope_wf, LV_OBJ_FLAG_HIDDEN)) {
+        spectrum_draw_cb(e);
+    }
+}
+
 static void build(void) {
     lv_obj_t *o;
 
@@ -529,8 +609,8 @@ static void build(void) {
     styles_theme_box(&scr_style, TC_bg, TC_bg, TC_bg, 0, TI_bg, W, BOARD_DISP_W);
     lv_obj_add_style(scr, &scr_style, 0);
     lv_obj_set_style_bg_opa(scr, LV_OPA_COVER, 0);         /* opaque: nothing of the waterfall plane */
-    lv_obj_set_style_border_color(scr, TC(tx), 0);
     lv_obj_set_style_border_width(scr, 0, 0);
+    lv_obj_add_event_cb(scr, tx_frame_draw_cb, LV_EVENT_DRAW_POST_END, NULL);
     lv_obj_add_event_cb(scr, rotary_cb, EVENT_ROTARY, NULL);
     lv_obj_add_event_cb(scr, keypad_cb, EVENT_KEYPAD, NULL);
 
@@ -584,7 +664,24 @@ static void build(void) {
     lv_obj_set_style_border_color(scope, TC(bar_border), 0);
     lv_obj_set_style_radius(scope, theme_shape.radius, 0);
     lv_obj_set_style_clip_corner(scope, true, 0);
-    lv_obj_add_event_cb(scope, spectrum_draw_cb, LV_EVENT_DRAW_MAIN_END, NULL);
+    lv_obj_add_event_cb(scope, scope_draw_cb, LV_EVENT_DRAW_MAIN_END, NULL);
+    /* The mini waterfall inside the frame, hidden till update_cb() finds its setting on; without its buffer (no
+     * memory) the bandscope stays */
+    lv_coord_t bw = lv_obj_get_style_border_width(scope, 0);
+
+    scope_frame = lv_img_buf_alloc(CW - 2 * bw, SCOPE_H - 2 * bw, LV_IMG_CF_TRUE_COLOR);
+    scope_wf = lv_img_create(scope);
+    if (scope_frame) {
+        memset((void *)scope_frame->data, 0, scope_frame->data_size);
+        lv_img_set_src(scope_wf, scope_frame);
+    }
+    lv_obj_set_pos(scope_wf, 0, 0);
+    lv_obj_add_flag(scope_wf, LV_OBJ_FLAG_HIDDEN);
+    scope_vfo = lv_obj_create(scope_wf);
+    lv_obj_remove_style_all(scope_vfo);
+    lv_obj_set_size(scope_vfo, 1, SCOPE_H - 2 * bw);
+    lv_obj_set_style_bg_color(scope_vfo, TC(vfo_line), 0);
+    lv_obj_set_style_bg_opa(scope_vfo, LV_OPA_COVER, 0);
     scope_lo = label(scr, &sony_22, TC(text_soft));
     lv_obj_set_pos(scope_lo, X0 + 2, SCALE_Y);
     scope_span = label(scr, &sony_22, TC(text_soft));
@@ -643,9 +740,14 @@ static void enter(void) {
     /* The F1-F5 keys are under the screen in landscape: in portrait they run down the left
      * edge, F1 on top, so the main screen's buttons go there and the knobs work as there */
     buttons_vertical(scr, SIDE_W, SIDE_KEY_H);
+    voice_say_prefix("Walkie screen, the F-keys down the left, F1 at the top");     /* with the page said next */
     buttons_load_page(&wlk_1);
+    tx_state_set(radio_get_state() == RADIO_TX);  /* one live sample before the screen can paint */
     lv_timer_resume(timer);
     lv_scr_load(scr);
+    /* Said each time, at a start in walkie mode too: the way out was three button pages away, and a restart
+     * comes back here (#334) */
+    msg_schedule_text_fmt("Hold APP to leave walkie mode");
 }
 
 static void leave(void) {
@@ -654,6 +756,7 @@ static void leave(void) {
     radio_set_mic_override(-1);                     /* cfg_mic again, never changed */
     vol_set_ctrl(vol_saved);
     buttons_horizontal(main_scr);
+    voice_say_prefix("Walkie off");
     buttons_load_page(&buttons_page_vol_1);         /* as at start */
     main_display_portrait(false);
     lv_scr_load(main_scr);
@@ -675,6 +778,10 @@ void walkie_drop(void) {
         lv_timer_del(timer);
         lv_obj_del(scr);
         scr = NULL;
+        if (scope_frame) {
+            lv_img_buf_free(scope_frame);
+            scope_frame = NULL;
+        }
     }
 }
 

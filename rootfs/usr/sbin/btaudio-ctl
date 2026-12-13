@@ -1,7 +1,8 @@
 #!/bin/sh
-# Bluetooth headphones for the RX audio, and a headset's mic for TX. Used by Settings -> Bluetooth
-# (HEADPHONES). Scan, pair, connect and remove are in the GUI (bt_dev.c, BlueZ
-# over D-Bus); this script keeps the audio side.
+# Bluetooth headphones for the RX audio, and a headset's mic for TX on a USB
+# dongle. Used by Settings -> Bluetooth (HEADPHONES). Scan, pair, connect and
+# remove are in the GUI (bt_dev.c, BlueZ over D-Bus); this script keeps the
+# audio side.
 #
 #   btaudio-ctl status                   headphone audio state (tab separated)
 #   btaudio-ctl save                     copy the pairings to /mnt
@@ -11,18 +12,26 @@
 #   btaudio-ctl mute on|off              GUI: AF volume to 0 while headphones are connected
 #   btaudio-ctl boot                     from btcat-setup: monitor + autoconnect
 #   btaudio-ctl monitor                  keeps the cards on their profile and the loopback up
+#   btaudio-ctl sync                     the same once: the headset backend, the profiles, the loopback
 #
 # A2DP on the radio's own Bluetooth: there HFP/HSP (SCO) gives no audio and
 # drops the WiFi (see also /etc/pulse/system.pa.d/btaudio.pa). On a USB
-# dongle (bt-dongle) a headset with a mic goes hands-free (HFP) by itself
-# (F4OLI, 24/11/2026): its mic is named in $MIC for the GUI, whose PTT key
-# sends it on the air (audio.c audio_mic_bt_begin), and VOL is its volume
-# as for A2DP headphones. Headphones without a mic stay on A2DP.
-CONF=/mnt/btaudio.conf
-STATE=/tmp/btaudio-hp
-MIC=/tmp/btaudio-mic
-PIDFILE=/tmp/btaudio-monitor.pid
-LST=/tmp/btaudio-lst
+# dongle in use (Settings -> Bluetooth -> USB dongle, bt-dongle) PulseAudio
+# gets its headset backend and a headset with a mic goes hands-free (HFP) by
+# itself: its mic is named in $MIC for the GUI, whose side PTT key sends it on
+# the air (audio.c audio_mic_bt_begin), and VOL is its volume as for A2DP
+# headphones. Headphones without a mic stay on A2DP. From OlivLoze's fork
+# (F4OLI, 07a4140f, 3497515f).
+#
+# BTAUDIO_CONF, BTAUDIO_RUN (for /tmp) and BTAUDIO_DONGLE (bt-dongle) name
+# other places for the host test (tools/bt_dongle).
+CONF=${BTAUDIO_CONF:-/mnt/btaudio.conf}
+RUN=${BTAUDIO_RUN:-/tmp}
+DONGLE=${BTAUDIO_DONGLE:-/usr/sbin/bt-dongle}
+STATE=$RUN/btaudio-hp
+MIC=$RUN/btaudio-mic
+PIDFILE=$RUN/btaudio-monitor.pid
+LST=$RUN/btaudio-lst
 SOURCE=alsa_input.platform-sound.stereo-fallback
 BTAUDIO_RX=yes
 BTAUDIO_MUTE=yes
@@ -46,11 +55,30 @@ yn() { [ "$1" = "on" ] && echo yes || echo no; }
 
 hp_sinks() { pactl list short sinks 2>/dev/null | awk '$2 ~ /^bluez_sink\..*(a2dp_sink|handsfree_head_unit)$/ {print $2}'; }
 
-# Every headphone card on its profile: hands-free (HFP, the mic) for a headset on a dongle, else A2DP. Never HSP.
-# A card with neither (a phone connected for CAT) is left alone
+# PulseAudio's headset backend: its own (native: the radio as the hands-free
+# gateway, HSP off) while a dongle is in use, else none (headset=ofono without
+# oFono, as btaudio.pa loads it), so the radio's own chip never offers HFP.
+# The module loaded again drops the Bluetooth cards: the adapter changed then
+# anyway, and boot connects the headphones after it
+headset_backend() {
+	mods=$(pactl list short modules 2>/dev/null) || return 0     # PulseAudio not there (yet): the monitor asks again
+	want=ofono
+	$DONGLE dongle && want=native
+	echo "$mods" | awk '$2 == "module-bluetooth-discover"' | grep -q "headset=$want" && return 0
+	pactl unload-module module-bluetooth-discover 2>/dev/null
+	if [ $want = native ]; then
+		pactl load-module module-bluetooth-discover headset=native enable_native_hsp_hs=false >/dev/null
+	else
+		pactl load-module module-bluetooth-discover headset=ofono >/dev/null
+	fi
+}
+
+# Every headphone card on its profile: hands-free (HFP, the mic) for a headset
+# on a dongle, else A2DP; never HSP. A card with neither (a phone connected for
+# CAT) is left alone
 force_a2dp() {
 	hfp=no
-	/usr/sbin/bt-dongle dongle && hfp=yes
+	$DONGLE dongle && hfp=yes
 	pactl list cards 2>/dev/null | awk -v hfp=$hfp '
 		$1 == "Name:" {n = $2; a = 0; h = 0}
 		$1 == "a2dp_sink:" {a = 1}
@@ -64,7 +92,7 @@ force_a2dp() {
 	done
 }
 
-# The headset's mic for the GUI's PTT key, or none
+# The headset's mic for the GUI's side PTT key, or none
 apply_mic() {
 	m=$(pactl list short sources 2>/dev/null | awk '$2 ~ /^bluez_source\..*handsfree_head_unit$/ {print $2; exit}')
 	if [ -n "$m" ]; then echo "$m" > $MIC; else rm -f $MIC; fi
@@ -120,7 +148,7 @@ short_lst() {
 	printf '%s\n' $set_lst > $LST
 }
 
-sync_audio() { force_a2dp; short_lst; apply_rx; apply_mic; }
+sync_audio() { headset_backend; force_a2dp; short_lst; apply_rx; apply_mic; }
 
 status() {
 	hp=0; vol=-1
@@ -164,6 +192,7 @@ boot() {
 	# Pairings made while the copy on /mnt could not be written (0.126: this
 	# script was not executable) have no copy: make it once, a new image needs it
 	[ -f /mnt/backups/bluetooth.tgz ] || ! ls /var/lib/bluetooth/*/??:* >/dev/null 2>&1 || save_pairings
+	headset_backend     # before the headphones connect: a dongle that took over, or the radio's own back
 	pid=$(cat $PIDFILE 2>/dev/null)
 	if [ -z "$pid" ] || ! kill -0 "$pid" 2>/dev/null; then
 		monitor </dev/null >/dev/null 2>&1 &
@@ -186,5 +215,6 @@ case "$1" in
 	mute)        set_kv BTAUDIO_MUTE "$(yn "$2")";;
 	boot)        boot;;
 	monitor)     monitor;;
-	*) echo "Usage: $0 {status|save|autoconnect MAC on|off|rx on|off|volume N|mute on|off|boot|monitor}"; exit 1;;
+	sync)        sync_audio;;
+	*) echo "Usage: $0 {status|save|autoconnect MAC on|off|rx on|off|volume N|mute on|off|boot|monitor|sync}"; exit 1;;
 esac

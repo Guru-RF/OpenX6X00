@@ -35,7 +35,7 @@ typedef enum {
     ACTION_MUTE,
     ACTION_STEP_UP,
     ACTION_STEP_DOWN,
-    ACTION_VOICE_MODE,  /* unused (voice guidance removed), kept: values are stored in settings */
+    ACTION_VOICE_MODE,  /* speech mode: screen off only, always, off (voice_change_mode) */
     ACTION_BAT_INFO,    /* unused (spoken battery info removed) */
     ACTION_NR_TOGGLE,
     ACTION_NB_TOGGLE,
@@ -52,6 +52,8 @@ typedef enum {
     ACTION_CW_ZAP,      /* the CW ZAP button's: onto the signal the CW Tuner hears (#196) */
     ACTION_SWL_PANEL,   /* appended after CW_ZAP: the SWL panel, again the next station, as the X6100 mic's GENE (#155) */
     ACTION_SWL_SAVE,    /* the station the SWL panel shows saved as a channel, as the X6100 mic's NW (#155) */
+    ACTION_WF_FULL,     /* appended after SWL_SAVE: the waterfall over the whole main screen, or back (#302) */
+    ACTION_CHARGER,     /* 24, appended after WF_FULL: the Charger setting to its next state, Off, On, Shadow (#276) */
 
     ACTION_APP_RTTY = 100,
     ACTION_APP_FT8,

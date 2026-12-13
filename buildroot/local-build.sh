@@ -147,12 +147,21 @@ grep -q "select BR2_PACKAGE_AVAHI_DAEMON" $GUI_CONFIG_IN || sed -i "s/^\tselect 
 grep -q "avahi" $GUI_MK || sed -i "/^${GUI_VAR}_DEPENDENCIES/s/$/ avahi/" $GUI_MK
 grep -q "libdrm" $GUI_MK || sed -i "/^${GUI_VAR}_DEPENDENCIES/s/$/ libdrm/" $GUI_MK
 
-echo "== No RHVoice: PulseAudio selected by the GUI itself"
+echo "== Speech: RHVoice with its four free English voices, not a dependency of the GUI"
+# The GUI does not link RHVoice: src/speech_engine.c opens libRHVoice.so.5 when speech is first asked for, so the GUI
+# package depends on PulseAudio only and the same binary runs on a card image from before speech. The package itself
+# stays in the image for Settings > Voice (off by default): the library and its core (LGPL-2.1-or-later), English,
+# and the voices SLT, Alan, BDL and CLB, which doc/en/License.md of RHVoice lists without a restriction. Evgeniy and
+# Lyubov are CC BY-NC-ND 4.0 (no use in a product without their owner's permission): never selected here
 sed -i "/^${GUI_VAR}_DEPENDENCIES/s/\brhvoice\b/pulseaudio/" $GUI_MK
 sed -i "s/select BR2_PACKAGE_RHVOICE$/select BR2_PACKAGE_PULSEAUDIO/" $GUI_CONFIG_IN
 sed -i "/^BR2_PACKAGE_RHVOICE/d" $DEFCONFIG
+for o in RHVOICE RHVOICE_ENGLISH RHVOICE_SLT RHVOICE_ALAN RHVOICE_BDL RHVOICE_CLB; do
+    echo "BR2_PACKAGE_${o}=y" >> $DEFCONFIG
+done
 grep "^${GUI_VAR}_DEPENDENCIES" $GUI_MK
-! grep -in "rhvoice" $GUI_MK $GUI_CONFIG_IN $DEFCONFIG
+! grep -in "rhvoice" $GUI_MK $GUI_CONFIG_IN
+! grep -n "RHVOICE_ENGENIY_EN\|RHVOICE_LYUBOV" $DEFCONFIG
 
 echo "== System cleanup: no PCI firmware, PulseAudio at 44.1 kHz, one Bluetooth setup"
 for o in BROADCOM_TIGON3 BNX2X CXGB4_T4 CXGB4_T5 INTEL_E100 INTEL_ICE MICROCHIP_VSC85XX_PHY QLOGIC_4X RTL_8169; do
@@ -204,8 +213,21 @@ if [ $MODEL = x6200 ]; then
     # module-bluez5-device with no path= in the X6200 tree's system.pa: upstream dropped it for the X6100 (ef0d395);
     # the headphones come through module-bluetooth-discover
     sed -i '/^load-module module-bluez5-device$/d' $BOARD/rootfs-overlay/etc/pulse/system.pa
-    # rtw88 (the RTL8723DU WiFi driver, pinned at 461b696): the upstream TX report timeout fixes (buildroot/x6200/rtw88)
+    # rtw88 (the RTL8723DU WiFi driver, pinned at 461b696): the upstream TX report timeout fixes, and the notch for the
+    # X6200's own spurs in channel 11 (host_spur_khz, set in rootfs/etc/modprobe.d/x6200-wifi-spur.conf)
+    # (buildroot/x6200/rtw88, README.md there)
     cp $GUI/buildroot/x6200/rtw88/*.patch $EXT/package/rtw88/
+    # U-Boot 2023.01 (the X6200's; the X6100 builds 2026.07): the SPL's CPU PLL change, for the X6200s that stay dark
+    # with the card in (issue #47; buildroot/x6200/uboot). buildroot applies what is in BR2_GLOBAL_PATCH_DIR
+    grep -qF 'BR2_GLOBAL_PATCH_DIR="$(BR2_EXTERNAL_X6200_PATH)/board/X6200/patches"' $DEFCONFIG
+    # This directory belongs to this overlay. Drop any patch left there by an earlier build.
+    uboot_patches=$EXT/board/X6200/patches/uboot
+    rm -rf "$uboot_patches"
+    mkdir -p "$uboot_patches"
+    for patch in "$GUI"/buildroot/x6200/uboot/*.patch; do
+        [ -s "$patch" ] || { echo "Missing or empty X6200 U-Boot patch: $patch" >&2; exit 1; }
+        cp "$patch" "$uboot_patches"/
+    done
     sed -i "s/BR2_EXTERNAL_X6100_PATH/BR2_EXTERNAL_X6200_PATH/" $BOARD/device_table.txt 2>/dev/null || true
 fi
 # PulseAudio 16.1's hands-free fix (buildroot/pulseaudio): each AT command of an RFCOMM read in turn, as PulseAudio
@@ -306,6 +328,15 @@ sed -i "/_CONF_OPTS += -DXARA_BINARY=/d" $GUI_MK
 sed -i "s|^\$(eval \$(cmake-package))|${GUI_VAR}_CONF_OPTS += -DXARA_BINARY=$XARA_BIN\n&|" $GUI_MK
 grep -q "^${GUI_VAR}_CONF_OPTS += -DXARA_BINARY=$XARA_BIN" $GUI_MK
 
+echo "== Mercury Current, the opt-in Mercury 1.9.27 (third-party/mercury-current/source.py): its pinned source"
+# Upstream's tarball, kept in $HOME/.cache/openx6x00 with its SHA-256, unpacked and patched there; the GUI's CMake
+# builds it beside Mercury Legacy as /usr/bin/x6x00-mercury-current (#432)
+MERCURY_CURRENT_SRC=$(python3 -I $GUI/third-party/mercury-current/source.py)
+[ -f "$MERCURY_CURRENT_SRC/.openx6x00-prepared" ]
+sed -i "/_CONF_OPTS += -DMERCURY_CURRENT_SOURCE=/d" $GUI_MK
+sed -i "s|^\$(eval \$(cmake-package))|${GUI_VAR}_CONF_OPTS += -DMERCURY_CURRENT_SOURCE=$MERCURY_CURRENT_SRC\n&|" $GUI_MK
+grep -q "^${GUI_VAR}_CONF_OPTS += -DMERCURY_CURRENT_SOURCE=$MERCURY_CURRENT_SRC" $GUI_MK
+
 echo "== RADE, the RADE app's modem (tools/rade/build.sh): static libraries for the GUI, built with the same gcc"
 # rade_c (RADE V1) and the Opus fork with FARGAN, pinned and checked, kept in $HOME/.cache/openx6x00/rade; the GUI's
 # CMake links them (-DRADE_PREFIX) and installs their licences in /usr/share/x6100/licenses/rade. Opus is configured
@@ -379,8 +410,21 @@ make lame mpg123
 make libsndfile-dirclean
 # A package patched after an earlier build here is built again: buildroot applies patches at extraction only
 if [ $MODEL = x6200 ] && ls -d $BR/build/build/rtw88-*/ > /dev/null 2>&1 \
-        && ! grep -qs "0001-wifi-rtw88-TX-report" $BR/build/build/rtw88-*/.applied_patches_list; then
+        && ! grep -qs "0002-wifi-rtw88-8723d-notch" $BR/build/build/rtw88-*/.applied_patches_list; then
     make rtw88-dirclean
+fi
+if [ "$MODEL" = x6200 ]; then
+    # Buildroot's .applied_patches_list records names only. Record the bytes after a successful patch step,
+    # so a reused tree also gets rebuilt when a patch changes under the same name or a patch is removed.
+    uboot_ver=$(sed -n 's/^BR2_TARGET_UBOOT_VERSION="\(.*\)"$/\1/p' .config)
+    uboot_dir=$BR/build/build/uboot-$uboot_ver
+    uboot_manifest=$(cd "$uboot_patches" && export LC_ALL=C && sha256sum *.patch)
+    if [ ! -f "$uboot_dir/.stamp_patched" ] || [ ! -f "$uboot_dir/.openx6x00-patches" ] \
+            || [ "$(<"$uboot_dir/.openx6x00-patches")" != "$uboot_manifest" ]; then
+        if [ -d "$uboot_dir" ]; then make uboot-dirclean; fi
+        make uboot-patch
+        printf '%s\n' "$uboot_manifest" > "$uboot_dir/.openx6x00-patches"
+    fi
 fi
 if [ $MODEL = x6100 ] && ls -d $BR/build/build/rtl8723bu-wifi-*/ > /dev/null 2>&1 \
         && ! grep -qs "0005-ht-capabilities-element" $BR/build/build/rtl8723bu-wifi-*/.applied_patches_list; then
@@ -474,13 +518,25 @@ for d in $BR/build/build/$GUI_PKG-*/; do touch "$d/.openx6x00"; done
 # its own: python3 (the ssl module) and openssl (the command) are reconfigured when missing
 ls $BR/build/target/usr/lib/python3.11/lib-dynload/_ssl*.so > /dev/null 2>&1 || make python3-reconfigure
 [ -x $BR/build/target/usr/bin/openssl ] || make libopenssl-reconfigure
+# and RHVoice is installed again when the tree has not the four voices of the speech (a tree built before it)
+for v in slt alan bdl clb; do
+    [ -d $BR/build/target/usr/share/RHVoice/voices/$v ] || { make rhvoice-reinstall; break; }
+done
 # What a tree built stock before installed in target/ stays there (buildroot never removes what a
 # package put there) and would go into the image: the PCI firmware whose options were dropped above
-# (16 MB; RTL_815X, kept, is the rtl815x files of rtl_nic, the rest came with RTL_8169), RHVoice
-# (dropped above, 13 MB), the stock GUI's binary and data (/usr/sbin/x6200_gui, /usr/share/x6200)
+# (16 MB; RTL_815X, kept, is the rtl815x files of rtl_nic, the rest came with RTL_8169), of RHVoice
+# what the speech does not use (its audio library, GPL and not loaded: speech_engine.c plays the samples itself; its
+# test program; the two voices under non-commercial terms and any voice an earlier build put there), the stock GUI's
+# binary and data (/usr/sbin/x6200_gui, /usr/share/x6200)
 rm -rf $BR/build/target/lib/firmware/{bnx2x,cxgb4,e100,intel,microchip,qed,tigon}
 find $BR/build/target/lib/firmware/rtl_nic -type f ! -name 'rtl815*' -delete 2>/dev/null
-rm -rf $BR/build/target/usr/share/RHVoice $BR/build/target/usr/lib/libRHVoice* $BR/build/target/usr/bin/RHVoice*
+rm -rf $BR/build/target/usr/lib/libRHVoice_audio* $BR/build/target/usr/bin/RHVoice*
+for v in $BR/build/target/usr/share/RHVoice/voices/*/; do
+    case $(basename "$v") in slt|alan|bdl|clb) ;; *) rm -rf "$v" ;; esac
+done
+# each voice comes at 16 and at 24 kHz: speech_engine.c plays 24 kHz, and RHVoice speaks the same with those files
+# alone (tools/speech, with a data folder without them), which halves the voices: 19 MB of 35
+rm -rf $BR/build/target/usr/share/RHVoice/voices/*/16000
 rm -rf $BR/build/target/usr/sbin/x6200_gui $BR/build/target/usr/share/x6200
 # and the RS theme the GUI installed up to v0.3.5 (cut from an Icom RS-BA1 screenshot: not shipped any more)
 rm -rf $BR/build/target/usr/share/x6100/themes

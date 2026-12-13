@@ -10,7 +10,15 @@
  *  here, its JSON answer coming back through the scheduler. The web mailbox and the radio show the same mailbox. A
  *  connection is Pat's, through the modem and src/winlink.c, with every check before a key that a connection from
  *  the web mailbox has; Pat's questions during it (a busy channel, the password, a new account) are answered
- *  here, on the buttons. x6100-winlink turns Winlink on and off and keeps the password, as the web page does.
+ *  here, on the buttons. x6100-winlink turns Winlink on and off, keeps the password and changes the modem, as the web
+ *  page does. Connect's first press puts the radio on the gateway's frequency and sends nothing (winlink_preset(),
+ *  src/winlink.c), for the antenna tuner; the second calls.
+ *
+ *  Listen (#357, page 3): Pat answers a station's P2P call, the radio transmitting for it, only while this window is
+ *  open with Listen on, its operator at the radio. Off each time the window opens; it ends as the window closes
+ *  (another app opening closes it too), at Listen off, and when the radio leaves the frequency or its mode, the screen
+ *  goes dark, or Winlink or the modem changes (winlink_listen_*(), src/winlink.c, which tells our Pat). Not under the
+ *  screensaver: waiting for a call is minutes without a key, and any TX ends the screensaver at once.
  *
  *  Copyright (c) 2026 Joeri Van Dooren ON6URE / Guru-RF
  */
@@ -20,9 +28,12 @@
 #endif
 
 #include "winlink_mail.h"
+#include "voice.h"
+#include "voice_focus.h"
 
 #include "app_frame.h"
 #include "buttons.h"
+#include "cfg/cfg_api.h"
 #include "cJSON.h"
 #include "events.h"
 #include "keyboard.h"
@@ -32,10 +43,13 @@
 #include "styles.h"
 #include "textarea_window.h"
 #include "theme.h"
+#include "winlink.h"
+#include "units.h"
 
 #include <ctype.h>
 #include <errno.h>
 #include <fcntl.h>
+#include <math.h>
 #include <pthread.h>
 #include <signal.h>
 #include <spawn.h>
@@ -61,7 +75,11 @@ extern char **environ;
 #define LOG_LINES     6
 #define POLL_S        15                 /* s between looks at Pat's state in the lists */
 #define POLL_FAST_S   2                  /* while Winlink starts or stops */
+#define POLL_LISTEN_S 5                  /* while listening for P2P calls: a call that came in shows this soon */
 #define CONFIRM_S     5                  /* s a second press has, for Connect and Delete */
+/* s for the modem chosen to be ready: Pat restarts (15 s at most), the other one stops (Mercury with a session still
+ * up ends it on the air first, x6100-winlink's MERCURY_TERM_WAIT: 55 s at most), the chosen one starts */
+#define MODEM_WAIT_S  100
 #define TO_MAX        200
 #define SUBJECT_MAX   128                /* Pat refuses longer */
 #define BODY_MAX      8000               /* characters typed on the radio: Winlink over HF is slow */
@@ -70,7 +88,7 @@ extern char **environ;
 #define COLOR_HEAD    theme_hex(TC_text_head)
 #define COLOR_DIM     theme_hex(TC_text_dim)
 
-typedef enum { V_LIST, V_READ, V_COMPOSE, V_GATEWAYS, V_SESSION } view_t;
+typedef enum { V_LIST, V_READ, V_COMPOSE, V_GATEWAYS, V_SESSION, V_LISTEN } view_t;
 
 static const char *const boxes[]      = {"in", "out", "sent"};
 static const char *const box_names[]  = {N_("Inbox"), N_("Outbox"), N_("Sent")};
@@ -85,7 +103,7 @@ static void destruct_cb(void);
 static void key_cb(lv_event_t *e);
 static void click_cb(lv_event_t *e);
 
-static buttons_page_t page_list_1, page_list_2;
+static buttons_page_t page_list_1, page_list_2, page_list_3, page_list_4;
 
 static dialog_t dialog = {
     .run          = false,
@@ -127,6 +145,24 @@ static time_t confirm_until;         /* Connect or Delete pressed once */
 static int    confirm_what;          /* 1 Connect, 2 Delete */
 static char   confirm_url[220];      /* the gateway Connect was pressed for */
 
+/* Connect's first press for a gateway (#322): the radio is put on its frequency and nothing is sent, so the antenna
+ * tuner can be run there; the second press calls. The gateway the first press was for; the radio's side is
+ * winlink_preset() (src/winlink.c). Kept across the window: sess_running counts the helpers of connections begun here
+ * that have not ended, also once the window is closed, and the last one's end takes the radio back */
+static char   tuned_url[220];
+static char   ask_url[220];          /* the gateway of a first press, while Pat is asked that no connection runs */
+static bool   tuned_shown;           /* what the Connect button says now: the second press */
+static int    sess_running;
+/* After call (#336): Stay, the radio is left on the gateway's frequency after a connection from the list, and when
+ * the list is left with no call; false, Go back, to where it was before Set freq. The setting is after_call= in
+ * /mnt/winlink.conf, read with the status and kept past the window: a connection may end after it closed */
+static bool   stay_after;
+
+/* Modem pressed (#322, #323): the one asked for, followed in the status until it is ready or did not come up */
+static bool   modem_moving;
+static char   modem_to[16], modem_to_name[16];
+static time_t modem_until;
+
 /* A view's number: a job's answer for a view that is gone (left, or built again) changes no view */
 static unsigned view_seq, res_seq;
 static int      res_tag;             /* the job's box (a list) or band (the gateways) */
@@ -164,6 +200,16 @@ static char     prompt_all[1024], prompt_checked[1024];  /* multi-select: every 
 static bool     prompt_on;
 static bool     prompt_password_open;
 
+/* Listen (#357): P2P calls answered while this window is open with it on. The radio's side is winlink_listen_*() */
+#define LISTEN_SLOW_S 15                 /* s after Listen with no word from Pat that it listens: the page says so */
+static bool     listen_on;           /* pressed, and not ended since */
+static bool     listen_heard;        /* Pat said it listens (its active listeners) since */
+static time_t   listen_since;
+static char     listen_transport[8]; /* the one it was started with: another modem ends it */
+static char     listen_end[160];     /* why it ended, other than Listen off */
+static bool     incoming;            /* a station called: Pat's session under way, not one begun here */
+static char     incoming_call[24];
+
 static void show(void);
 static void refresh(void);
 static void set_view(view_t v);
@@ -190,6 +236,7 @@ typedef struct {
 } job_t;
 
 static void load_gateways(void);
+static void modem_followed(void);
 
 /* A helper with its stdin on a socket (the GUI never dies of SIGPIPE writing to one that has gone: MSG_NOSIGNAL) and
  * its stdout on a pipe; its stderr to nowhere. -1: it did not start */
@@ -473,11 +520,128 @@ static int list_n(void) {
     return view == V_GATEWAYS ? cJSON_GetArraySize(gateways) : cJSON_GetArraySize(list);
 }
 
+/* A gateway's dial frequency in Hz, 0 when Pat's list has none for it */
+static int32_t gw_hz(const cJSON *g) {
+    double khz = g ? jnum(g, "dial") : 0;
+
+    return khz > 0 && khz < 2000000.0 ? (int32_t)llround(khz * 1000.0) : 0;
+}
+
+/* Connect's first press was for this gateway and the radio is still on its frequency: the next press calls it */
+static bool gw_tuned(const cJSON *g) {
+    return g && tuned_url[0] && !strcmp(tuned_url, jstr(g, "url")) && winlink_preset_at(gw_hz(g));
+}
+
+/* The radio after Set freq, with no call or (after_call) once the connection is over: back where it was, or left on
+ * the gateway's frequency in USB-D when After call is Stay (#336) */
+static void radio_after(bool after_call) {
+    if (stay_after) {
+        winlink_preset_stay();
+    } else {
+        winlink_preset_back(after_call);
+    }
+}
+
+/* No call after the first press (the list left, the app closed): the radio back where it was, unless a connection
+ * begun here still runs, whose end does that */
+static void tuned_drop(void) {
+    tuned_url[0] = 0;
+    if (!sess_running) {
+        radio_after(false);
+    }
+}
+
 static const char *modem_name(void) {
     return status && jstr(status, "modem_name")[0] ? jstr(status, "modem_name") : "ARDOP";
 }
 
 /* ---- Refresh: the state, the box shown --------------------------------------------------------------------------- */
+
+/* The modem asked for with Modem, in the status just read: ready (Pat answers again, that modem runs and is on the
+ * radio's audio), not started (the supervisor's reason), or not there in time. Until then the status line says how
+ * far it is (show) */
+static void modem_followed(void) {
+    char t[160];
+
+    if (!modem_moving || !status) {
+        return;
+    }
+    plain(t, sizeof(t), jstr(status, "text"));
+    if (strcmp(jstr(status, "modem_choice"), modem_to)) {
+        modem_moving = false;       /* another one chosen meanwhile, on the Winlink page or by Pat's Connect */
+        say("#%06x Modem:# now %s, chosen elsewhere meanwhile", theme_hex(TC_warn), modem_name());
+    } else if (!winlink_on()) {
+        modem_moving = false;
+        say("Modem: %s, it starts with Winlink On", modem_to_name);
+    } else if (pat_up() && !strcmp(jstr(status, "modem_state"), "running") &&
+               (!strcmp(jstr(status, "modem"), "ready") || !strcmp(jstr(status, "modem"), "behind"))) {
+        modem_moving = false;
+        say("#%06x Modem: %s is ready#", theme_hex(TC_ok), modem_to_name);
+    } else if (!strcmp(jstr(status, "state"), "error") && !strcmp(jstr(status, "modem_state"), "stopped")) {
+        modem_moving = false;
+        say("#%06x Modem: %s did not start:# %s", theme_hex(TC_err), modem_to_name, t);
+    } else if (time(NULL) >= modem_until) {
+        modem_moving = false;
+        say("#%06x Modem: %s is not ready yet:# %s", theme_hex(TC_warn), modem_to_name, t);
+    }
+}
+
+/* Listen ends: Pat is told at once (the listen file goes), a session that came in goes on. why: what ended it, for
+ * the page and a note on the screen; NULL for Listen off and the window closing */
+static void listen_stop(const char *why) {
+    if (!listen_on) {
+        return;
+    }
+    winlink_listen_stop();
+    listen_on = listen_heard = false;
+    if (why) {
+        /* a short note over any screen, the why on the page and in the status line */
+        snprintf(listen_end, sizeof(listen_end), "%s", why);
+        msg_schedule_text_fmt("Winlink: P2P listening stopped");
+        say("#%06x Listening stopped:# %s", theme_hex(TC_warn), why);
+    } else {
+        listen_end[0] = 0;
+    }
+}
+
+/* The status just read, while listening or after: Pat's word that it listens, a station that called (Pat connected
+ * with no connection begun here: one from the web mailbox tunes the radio, which ends listening first), its end, and
+ * what ends listening here: Winlink off or Pat gone, another modem */
+static void listen_followed(void) {
+    const cJSON *l;
+    bool         heard = false;
+
+    if (!status) {
+        return;
+    }
+    if (incoming && !jbool(status, "connected")) {
+        incoming = false;       /* what came of it: the Listen page's last call, from the supervisor */
+        msg_schedule_text_fmt("Winlink: call from %s ended", incoming_call);
+    } else if (!incoming && listen_on && !sess_on && jbool(status, "connected") && jbool(status, "last_incoming")) {
+        /* the supervisor read Pat's "Got connect": a station called, not a connection from the web mailbox */
+        incoming = true;
+        plain(incoming_call, sizeof(incoming_call), jstr(status, "remote")[0] ? jstr(status, "remote") : "?");
+        msg_schedule_text_fmt("Winlink: a call from %s", incoming_call);
+        if (view == V_LIST) {
+            set_view(V_LISTEN);     /* Abort is there */
+        }
+    }
+    if (!listen_on) {
+        return;
+    }
+    if (!winlink_on() || !pat_up()) {
+        listen_stop(_("Winlink went off, or Pat restarted"));
+        return;
+    }
+    if (strcmp(jstr(status, "transport"), listen_transport)) {
+        listen_stop(_("the modem changed"));
+        return;
+    }
+    cJSON_ArrayForEach(l, cJSON_GetObjectItemCaseSensitive(status, "listening")) {
+        heard |= cJSON_IsString(l) && !strcmp(l->valuestring, listen_transport);
+    }
+    listen_heard = heard;
+}
 
 static void view_done(int rc, cJSON *out) {
     cJSON *st, *ls;
@@ -491,6 +655,7 @@ static void view_done(int rc, cJSON *out) {
     if (st) {
         cJSON_Delete(status);
         status = st;
+        stay_after = !strcmp(jstr(status, "after_call"), "stay");
     }
     if (ls && cJSON_IsArray(ls) && res_tag != box_i) {
         cJSON_Delete(ls);           /* the box before Box was pressed: the one shown now is asked again */
@@ -515,11 +680,13 @@ static void view_done(int rc, cJSON *out) {
     } else {
         cJSON_Delete(ls);
     }
+    modem_followed();
+    listen_followed();
     {
         const char *state = jstr(status, "state");
         bool        moving = winlink_on() ? !pat_up() : !strcmp(state, "stopping") || !strcmp(state, "starting");
 
-        next_poll = time(NULL) + (moving ? POLL_FAST_S : POLL_S);
+        next_poll = time(NULL) + (moving || modem_moving ? POLL_FAST_S : listen_on || incoming ? POLL_LISTEN_S : POLL_S);
     }
     if (sess_result_status_at == -1 && status && jstr(status, "last_text")[0] && sess_call[0] &&
         jint(status, "last_time", 0) >= sess_started - 5 && !strncmp(jstr(status, "last_gateway"), sess_call,
@@ -713,7 +880,10 @@ static void show_gateways(void) {
         khz = jnum(g, "dial");
         snprintf(freq, sizeof(freq), "%.1f kHz", khz);
         if (jint(g, "dist", -1) >= 0) {
-            snprintf(dist, sizeof(dist), "%d km  %s", jint(g, "dist", -1), jstr(g, "modes"));
+            char d[16];
+
+            units_dist_fmt(d, sizeof(d), jint(g, "dist", -1), 0, units_us(false));     /* km or mi: Units (#442) */
+            snprintf(dist, sizeof(dist), "%s  %s", d, jstr(g, "modes"));
         } else {
             snprintf(dist, sizeof(dist), "%s", jstr(g, "modes"));
         }
@@ -885,6 +1055,11 @@ static void build_compose(const char *to, const char *subject) {
     show_fields();
 }
 
+/* The Connection page: what goes on, what it means, Pat's last log lines. Each wraps: the outcome of a connection
+ * with what to do next ("No answer from ...: check the power, the antenna ...") was one line cut with "..." at the
+ * right edge, where the Winlink page shows it whole (#321) */
+static const int session_y[3] = {8, 40, 70};
+
 static void build_session(void) {
     lv_obj_t *l;
 
@@ -894,12 +1069,33 @@ static void build_session(void) {
         l = label(body, i == 0 ? &sony_24 : &sony_20, i == 0 ? theme_hex(TC_text) : COLOR_DIM);
         lv_label_set_recolor(l, true);
         lv_obj_set_width(l, APP_FRAME_W - 24);
-        lv_label_set_long_mode(l, i == 2 ? LV_LABEL_LONG_WRAP : LV_LABEL_LONG_DOT);
-        lv_obj_set_pos(l, 12, i == 0 ? 8 : i == 1 ? 40 : 70);
+        lv_label_set_long_mode(l, LV_LABEL_LONG_WRAP);
+        lv_obj_set_pos(l, 12, session_y[i]);
     }
 }
 
+/* Each line under the one above, where that one takes more than its one line; the log's last lines give way */
+static void session_layout(void) {
+    int y = 0;
+
+    for (int i = 0; i < 3; i++) {
+        lv_obj_t *l = lv_obj_get_child(body, i);
+
+        y = LV_MAX(y, session_y[i]);
+        lv_obj_set_y(l, y);
+        lv_obj_update_layout(l);
+        y += lv_obj_get_height(l) + (i == 0 ? 4 : 6);
+    }
+}
+
+static void show_session_lines(void);
+
 static void show_session(void) {
+    show_session_lines();
+    session_layout();
+}
+
+static void show_session_lines(void) {
     lv_obj_t *l0 = lv_obj_get_child(body, 0), *l1 = lv_obj_get_child(body, 1), *l2 = lv_obj_get_child(body, 2);
     char      buf[LOG_LINES * 170 + 400];
 
@@ -960,6 +1156,9 @@ static void show_session(void) {
         } else {
             lv_label_set_text(l1, sess_connected ? "Exchanging mail..." : "The radio transmits when Pat calls.");
         }
+    } else if (pat_busy() && incoming) {
+        lv_label_set_text_fmt(l0, "#%06x Connected:# #%06x %s# called", theme_hex(TC_ok), COLOR_HEAD, incoming_call);
+        lv_label_set_text(l1, "A P2P call answered while listening: Pat exchanges mail with it. Abort ends it.");
     } else if (pat_busy()) {
         lv_label_set_text_fmt(l0, "#%06x A connection is under way#", theme_hex(TC_warn));
         lv_label_set_text(l1, "Started from the web mailbox, or before the app was closed: Abort ends it.");
@@ -979,6 +1178,254 @@ static void show_session(void) {
         strcat(buf, "\n");
     }
     (lv_label_set_text)(l2, buf);   /* Pat's and the gateway's words: past the language hook */
+}
+
+
+/* 14100000 as "14.100.000", the radio's way, as the helper writes a call in its last-call line: one form on the page */
+static const char *dotted(char *s, size_t size, int32_t hz) {
+    snprintf(s, size, "%d.%03d.%03d", (int)(hz / 1000000), (int)(hz / 1000 % 1000), (int)(hz % 1000));
+    return s;
+}
+
+/* The Listen page (#357): whether the radio answers P2P calls now and where, what that means, the last call */
+static void show_listen(void) {
+    lv_obj_t *l0 = lv_obj_get_child(body, 0), *l1 = lv_obj_get_child(body, 1), *l2 = lv_obj_get_child(body, 2);
+    int32_t   hz = listen_on ? winlink_listen_hz() : cparam_i_get(cfg_fg_freq);
+    char      call[24], t[200], f[16];
+
+    dotted(f, sizeof(f), hz);
+    plain(call, sizeof(call), status && jstr(status, "call")[0] ? jstr(status, "call") : "?");
+    if (incoming) {         /* also after Listen went off: the session goes on */
+        lv_label_set_text_fmt(l0, "#%06x Connected:# #%06x %s# called on %s", theme_hex(TC_ok), COLOR_HEAD,
+                              incoming_call, f);
+        lv_label_set_text(l1, "Pat exchanges mail with it. Abort ends the connection.");
+    } else if (listen_on && listen_heard) {
+        lv_label_set_text_fmt(l0, "#%06x Listening# for calls to #%06x %s# on %s, %s", theme_hex(TC_warn),
+                              COLOR_HEAD, call, f, modem_name());
+        lv_label_set_text(l1, "The radio transmits when a station calls. Stay with it: Listen off, closing this app, "
+                              "another app, the dial or the mode changed, or the screen dark ends listening.");
+    } else if (listen_on) {
+        lv_label_set_text_fmt(l0, "#%06x Starting to listen# on %s, %s...", theme_hex(TC_warn), f,
+                              modem_name());
+        lv_label_set_text(l1, time(NULL) - listen_since < LISTEN_SLOW_S
+                                  ? "Pat sets the modem up to answer calls."
+                                  : "Pat has not said it listens yet: see its log in the web mailbox. The radio "
+                                    "may still answer a call.");
+    } else {
+        if (listen_end[0]) {
+            plain(t, sizeof(t), listen_end);
+            lv_label_set_text_fmt(l0, "#%06x Listening stopped:# %s", theme_hex(TC_warn), t);
+        } else {
+            lv_label_set_text_fmt(l0, "#%06x Not listening#", COLOR_HEAD);
+        }
+        lv_label_set_text_fmt(l1, "Listen: Pat answers a station that calls %s peer to peer (P2P) on %s, %s, "
+                                  "and the radio transmits for it.", call, f, modem_name());
+    }
+    if (incoming) {
+        lv_label_set_text(l2, "");      /* the last call is this one */
+    } else if (status && jbool(status, "last_incoming") && jstr(status, "last_text")[0]) {
+        plain(t, sizeof(t), jstr(status, "last_text"));
+        lv_label_set_text_fmt(l2, "Last call: %s", t);
+    } else if (!listen_on) {
+        lv_label_set_text(l2, "Only with you at the radio: listening ends as this app closes or another opens, the "
+                              "dial or the mode changes, the screen goes dark, Winlink goes off or the radio "
+                              "restarts. Tune and set the power first: every check of a connection applies.");
+    } else {
+        lv_label_set_text(l2, "");
+    }
+    session_layout();
+}
+
+/* ---- Speech: the window draws its lists and fields itself, so it says them itself ----------------------------------
+ * A view as it opens: its name and its help line, then what is chosen in it. The lists: the row chosen, "Unread, from
+ * K1ABC, Subject, 11-16 21:05, 2 of 9". Compose: the field moved to and what is in it, the characters typed echoed. A
+ * message: read a line at a time (the line reader), Up / Down or the MFK. The connection: its state and what goes over
+ * it as they change, Pat's question with its answers on the F-keys. The status line's notes as they come */
+
+static char     prompt_labels[3][24];   /* Pat's answers on the F-keys (defined with the buttons) */
+static unsigned said_view_seq = ~0u;
+static int      said_sel = -1, said_box = -1;
+static char     said_empty[300], said_l0[300], said_l1[200], said_note[200], said_prompt[300];
+
+static void clean_of(lv_obj_t *l, char *buf, size_t size) {
+    buf[0] = '\0';
+    if (l) voice_clean_text(lv_label_get_text(l), buf, size);
+}
+
+/* The row chosen, as said */
+static void sel_said(char *buf, size_t size) {
+    int n = list_n();
+
+    buf[0] = '\0';
+    if (sel < 0 || sel >= n) return;
+    if (view == V_LIST) {
+        const cJSON *m = cJSON_GetArrayItem(list, sel);
+        char         who[120], subj[200];
+
+        voice_spell_calls(box_i == 0 ? jstr(m, "from") : jstr(m, "to"), who, sizeof(who));
+        voice_clean_text(jstr(m, "subject"), subj, sizeof(subj));
+        snprintf(buf, size, "%s%s %s, %s%s, %s, %d of %d", jbool(m, "unread") ? "Unread, " : "",
+                 box_i == 0 ? "from" : "to", who, subj[0] ? subj : "no subject",
+                 jint(m, "files", 0) ? ", with attachments" : "", jstr(m, "date"), sel + 1, n);
+    } else {
+        const cJSON *g = cJSON_GetArrayItem(gateways, sel);
+        char         call[60];
+
+        voice_spell_calls(jstr(g, "call"), call, sizeof(call));
+        if (jint(g, "dist", -1) >= 0)
+            snprintf(buf, size, "%s, %.1f kilohertz, %d kilometres, %s%s, %d of %d", call, jnum(g, "dial"),
+                     jint(g, "dist", -1), jstr(g, "modes"), jbool(g, "recent") ? ", called lately" : "", sel + 1, n);
+        else
+            snprintf(buf, size, "%s, %.1f kilohertz, %s%s, %d of %d", call, jnum(g, "dial"), jstr(g, "modes"),
+                     jbool(g, "recent") ? ", called lately" : "", sel + 1, n);
+    }
+}
+
+/* A field of the message being written, as said: "Subject, Weekly net" */
+static void field_said(char *buf, size_t size) {
+    static const char *names[FIELDS] = {"To", "Cc", "Subject", "Message"};
+    const char        *t             = fields[field_i] ? lv_textarea_get_text(fields[field_i]) : "";
+    char               v[300];
+
+    voice_clean_text(t, v, sizeof(v));
+    snprintf(buf, size, "%s, %s", names[field_i], v[0] ? v : "empty");
+}
+
+/* The message's lines for the line reader: the head's, then the text's, blank lines left out */
+static void read_lines(void) {
+    voice_lines_begin();
+    if (read_box) {
+        for (uint32_t c = 0; c < lv_obj_get_child_cnt(read_box); c++) {
+            char *t = strdup(lv_label_get_text(lv_obj_get_child(read_box, c)));
+
+            if (!t) continue;
+            for (char *line = strtok(t, "\n"); line; line = strtok(NULL, "\n")) {
+                char clean[400];
+
+                voice_clean_text(line, clean, sizeof(clean));
+                if (clean[0]) voice_lines_add(clean);
+            }
+            free(t);
+        }
+    }
+    voice_lines_done("Message. Up, Down or M F K: line by line. R: reply. Escape: back");
+}
+
+static void mail_speech(void) {
+    char head[400] = "", item[1200] = "";
+
+    if (!body || !voice_auto_active()) return;
+
+    if (view_seq != said_view_seq) {        /* a view opened: its name and help */
+        char name[160], help[200];
+
+        said_view_seq = view_seq;
+        said_sel = said_box = -1;
+        said_empty[0] = said_l0[0] = said_l1[0] = '\0';
+        voice_lines_clear();
+        clean_of(frame.head_left, name, sizeof(name));
+        clean_of(frame.status, help, sizeof(help));
+        snprintf(said_note, sizeof(said_note), "%s", help);     /* said here, not again as a note */
+        snprintf(head, sizeof(head), "%s%s%s", name, help[0] ? ". " : "", help);
+        if (view == V_READ) {
+            read_lines();
+            return;
+        }
+    } else {
+        char now[200];
+
+        clean_of(frame.status, now, sizeof(now));
+        if (strcmp(now, said_note)) {       /* a note: what was done, what is wrong, a second press asked */
+            snprintf(said_note, sizeof(said_note), "%s", now);
+            if (note[0] && time(NULL) < note_until && now[0]) snprintf(head, sizeof(head), "%s", now);
+        }
+    }
+
+    switch (view) {
+        case V_LIST:
+        case V_GATEWAYS:
+            if (list_n() > 0) {
+                if (sel != said_sel || box_i != said_box) {
+                    said_sel = sel;
+                    said_box = box_i;
+                    sel_said(item, sizeof(item));
+                }
+            } else {
+                char e[300];
+
+                clean_of(empty_lbl, e, sizeof(e));
+                if (strcmp(e, said_empty)) {
+                    snprintf(said_empty, sizeof(said_empty), "%s", e);
+                    snprintf(item, sizeof(item), "%s", e);
+                }
+                said_sel = -1;
+            }
+            break;
+
+        case V_COMPOSE:
+            if (head[0] && fields[field_i]) field_said(item, sizeof(item));
+            break;
+
+        case V_SESSION:
+        case V_LISTEN: {    /* the Listen page's lines as the connection's: its state and what it means as they change */
+            lv_obj_t *l0 = lv_obj_get_child(body, 0), *l1 = lv_obj_get_child(body, 1), *l2 = lv_obj_get_child(body, 2);
+            char      a[300], b[300];
+
+            if (prompt_on) {
+                char q[300], answers[160] = "";
+
+                snprintf(q, sizeof(q), "%s %s", prompt_id, prompt_msg);
+                if (strcmp(q, said_prompt)) {
+                    char t0[300], t1[200], t2[700];
+
+                    snprintf(said_prompt, sizeof(said_prompt), "%s", q);
+                    clean_of(l0, t0, sizeof(t0));
+                    clean_of(l1, t1, sizeof(t1));
+                    clean_of(l2, t2, sizeof(t2));
+                    for (int i = 0; i < 3; i++) {
+                        size_t n = strlen(answers);
+
+                        if (prompt_labels[i][0])
+                            snprintf(answers + n, sizeof(answers) - n, "%sF%d %s", n ? ", " : "", i + 2,
+                                     prompt_labels[i]);
+                    }
+                    snprintf(item, sizeof(item), "%s. %s%s%s%s%s", t0, t1, t1[0] ? ". " : "", t2, t2[0] ? ". " : "",
+                             answers);
+                }
+                break;
+            }
+            said_prompt[0] = '\0';
+            clean_of(l0, a, sizeof(a));
+            if (prog_total > 0) {           /* the bytes go on: said once per message, not each count */
+                snprintf(b, sizeof(b), "%s %s", prog_rx ? "Receiving" : "Sending", prog_subject);
+            } else {
+                clean_of(l1, b, sizeof(b));
+            }
+            if (strcmp(a, said_l0)) {
+                snprintf(said_l0, sizeof(said_l0), "%s", a);
+                snprintf(item, sizeof(item), "%s", a);
+            }
+            if (strcmp(b, said_l1)) {
+                size_t n = strlen(item);
+
+                snprintf(said_l1, sizeof(said_l1), "%s", b);
+                if (b[0]) snprintf(item + n, sizeof(item) - n, "%s%s", n ? ". " : "", b);
+            }
+            break;
+        }
+
+        default:
+            break;
+    }
+
+    if (head[0] && item[0])
+        voice_say_text_fmt("%s. %s", head, item);
+    else if (head[0])
+        voice_say_text_fmt("%s", head);
+    else if (item[0] && (view == V_LIST || view == V_GATEWAYS))
+        voice_delay_say_text_fmt("%s", item);   /* the knob turned on: the row it stops at */
+    else if (item[0])
+        voice_say_text_fmt("%s", item);
 }
 
 /* The header, the status line, and the view's body */
@@ -1004,12 +1451,22 @@ static void show(void) {
         case V_SESSION:
             snprintf(left, sizeof(left), "%s", _("CONNECTION"));
             break;
+        case V_LISTEN:
+            snprintf(left, sizeof(left), "%s", _("LISTEN - P2P"));
+            break;
     }
     lv_label_set_text(frame.head_left, left);
 
     if (sess_on) {
         snprintf(right, sizeof(right), "#%06x %s %s#", theme_hex(sess_connected ? TC_ok : TC_warn),
                  sess_connected ? _("Connected") : _("Calling"), sess_call);
+    } else if (incoming && pat_busy()) {
+        snprintf(right, sizeof(right), "#%06x %s %s#", theme_hex(TC_ok), _("Connected"), incoming_call);
+    } else if (listen_on) {
+        /* in every view: the radio transmits when a station calls */
+        char f[16];
+        snprintf(right, sizeof(right), _("#%06x Listening %s#"), theme_hex(TC_warn),
+                 dotted(f, sizeof(f), winlink_listen_hz()));
     } else if (status && pat_up()) {
         int unread = jint(status, "unread", 0), out = jint(status, "out", 0);
 
@@ -1035,11 +1492,17 @@ static void show(void) {
         lv_label_set_text(frame.status, note);
     } else if (confirm_until && time(NULL) < confirm_until) {
         /* the note says it */
+    } else if (modem_moving && view == V_LIST) {
+        char t[160];
+
+        plain(t, sizeof(t), status ? jstr(status, "text") : "");
+        lv_label_set_text_fmt(frame.status, "#%06x Modem: switching to %s...# %s", theme_hex(TC_warn), modem_to_name,
+                              t);
     } else if (view == V_LIST && status && winlink_on() && pat_up() && !strcmp(jstr(status, "password"), "none")) {
         lv_label_set_text_fmt(frame.status, "#%06x No Winlink password set:# Password (page 2) sets it",
                               theme_hex(TC_warn));
     } else if (view == V_LIST && status && pat_up() && jstr(status, "last_text")[0]) {
-        char t[160];
+        char t[240];     /* whole: the line scrolls */
 
         plain(t, sizeof(t), jstr(status, "last_text"));
         lv_label_set_text_fmt(frame.status, "Last connection: %s", t);
@@ -1048,15 +1511,30 @@ static void show(void) {
                                                          : "MFK: next field - MFK press: type - Send when done");
     } else if (view == V_READ) {
         lv_label_set_text(frame.status, "Up / Down or MFK: scroll - R: reply - Esc: back");
+    } else if (view == V_GATEWAYS && gw_tuned(cJSON_GetArrayItem(gateways, sel))) {
+        const cJSON *g = cJSON_GetArrayItem(gateways, sel);
+        char         call[24];
+
+        plain(call, sizeof(call), jstr(g, "call"));
+        lv_label_set_text_fmt(frame.status,
+                              "#%06x On %.1f kHz for %s, nothing sent: tune the antenna now if needed - Connect calls, "
+                              "the radio transmits#",
+                              theme_hex(TC_warn), jnum(g, "dial"), call);
     } else if (view == V_GATEWAYS) {
-        lv_label_set_text(frame.status, "+ called lately - Connect twice: the radio transmits");
+        lv_label_set_text(frame.status,
+                          "+ called lately - Set freq: the radio goes there, nothing sent - then Connect calls");
     } else if (view == V_SESSION && prompt_on) {
         /* the question's page has no Back, and its Abort is an answer to Pat */
         lv_label_set_text(frame.status, "Pat waits for the answer: a button here, or the web mailbox");
-    } else if (view == V_SESSION && sess_on) {
+    } else if (view == V_SESSION && (sess_on || (incoming && pat_busy()))) {
         lv_label_set_text(frame.status, "Abort ends the connection; Back leaves it running");
+    } else if (view == V_LISTEN && listen_on) {
+        lv_label_set_text_fmt(frame.status, "#%06x The radio transmits when a station calls: stay with it#",
+                              theme_hex(TC_warn));
+    } else if (view == V_LISTEN) {
+        lv_label_set_text(frame.status, "Listen: P2P calls answered while this app is open, with you at the radio");
     } else if (view == V_LIST) {
-        lv_label_set_text(frame.status, keyboard_ready() ? "Enter: read - N: new - C: connect - B: next box"
+        lv_label_set_text(frame.status, keyboard_ready() ? "Enter: read - N: new - C: connect - B: next box - L: listen"
                                                          : "MFK: choose - MFK press: read");
     } else {
         lv_label_set_text(frame.status, "");
@@ -1072,8 +1550,10 @@ static void show(void) {
         case V_LIST:     show_list(); break;
         case V_GATEWAYS: show_gateways(); break;
         case V_SESSION:  show_session(); break;
+        case V_LISTEN:   show_listen(); break;
         default:         break;
     }
+    mail_speech();
 }
 
 /* ---- Buttons ----------------------------------------------------------------------------------------------------- */
@@ -1084,6 +1564,7 @@ static void connect_view_cb(button_data_t *b);
 static void close_cb(button_data_t *b);
 static void onoff_cb(button_data_t *b);
 static void password_cb(button_data_t *b);
+static void modem_cb(button_data_t *b);
 static void refresh_cb(button_data_t *b);
 static void session_view_cb(button_data_t *b);
 static void reply_cb(button_data_t *b);
@@ -1094,8 +1575,13 @@ static void type_cb(button_data_t *b);
 static void send_cb(button_data_t *b);
 static void band_cb(button_data_t *b);
 static void connect_cb(button_data_t *b);
+static void after_cb(button_data_t *b);
 static void abort_cb(button_data_t *b);
 static void prompt_cb(button_data_t *b);
+static void listen_view_cb(button_data_t *b);
+static void listen_onoff_cb(button_data_t *b);
+static void modem_go_cb(button_data_t *b);
+static void modem_done(int rc, cJSON *out);
 
 static const char *box_label(void) {
     static char s[64];
@@ -1108,6 +1594,49 @@ static const char *onoff_label(void) {
     return winlink_on() ? "Winlink:\nOn" : "Winlink:\nOff";
 }
 
+static const char *modem_label(void) {
+    static char s[64];
+
+    snprintf(s, sizeof(s), "%s:\n%s", _("Modem"), modem_moving ? modem_to_name : modem_name());
+    return s;
+}
+
+/* The modem row (page 4): the three modems by the names x6100-winlink uses, the chosen one marked now and the
+ * one being switched to next */
+static const char *modem_row_label(const char *id, const char *name) {
+    static char s[32];
+
+    if (modem_moving && !strcmp(modem_to, id)) {
+        snprintf(s, sizeof(s), "%s\nnext", name);
+    } else if (!modem_moving && status && !strcmp(jstr(status, "modem_choice"), id)) {
+        snprintf(s, sizeof(s), "%s\nnow", name);
+    } else {
+        snprintf(s, sizeof(s), "%s", name);
+    }
+    return s;
+}
+
+static const char *modem_ardop_label(void)   { return modem_row_label("ardop", "ARDOP"); }
+static const char *modem_mercury_label(void) { return modem_row_label("mercury", "Mercury"); }
+static const char *modem_xara_label(void)    { return modem_row_label("xara", "XARA"); }
+
+/* A modem the helper lists among this radio's: false when its program is not on this radio, and the row's button
+ * for it is dark */
+static bool modem_listed(const char *id) {
+    const cJSON *all = status ? cJSON_GetObjectItemCaseSensitive(status, "modems") : NULL;
+    const cJSON *m;
+
+    if (!all || !cJSON_IsArray(all)) {
+        return true;                    /* the status not read yet: the press says why */
+    }
+    cJSON_ArrayForEach(m, all) {
+        if (!strcmp(jstr(m, "id"), id)) {
+            return true;
+        }
+    }
+    return false;
+}
+
 static const char *band_label(void) {
     static char s[64];
 
@@ -1115,25 +1644,68 @@ static const char *band_label(void) {
     return s;
 }
 
+/* The gateway list's Connect: what the next press does for the gateway chosen */
+static const char *go_label(void) {
+    const cJSON *g = view == V_GATEWAYS ? cJSON_GetArrayItem(gateways, sel) : NULL;
+
+    tuned_shown = gw_tuned(g);
+    return tuned_shown || (g && !gw_hz(g)) ? "Connect" : "Set\nfreq";
+}
+
+/* After call (#336): what the radio does once the connection is over, or the list is left with no call */
+static const char *after_label(void) {
+    static char s[64];
+
+    snprintf(s, sizeof(s), "%s:\n%s", _("After call"), stay_after ? _("Stay") : _("Go back"));
+    return s;
+}
+
 static const char *conn_label(void) {
     return sess_on || pat_busy() ? "Connection" : "Connect";
 }
 
-static button_data_t btn_l1      = {.type = BTN_TEXT, .label = "(MAIL 1:2)", .press = button_next_page_cb,
-                                    .hold = button_prev_page_cb, .next = &page_list_2, .prev = &page_list_2};
+/* Listen (#357): page 3 opens its page, which turns it on and off */
+static const char *listen_view_label(void) {
+    return listen_on ? "Listening" : "Listen";
+}
+
+static const char *listen_label(void) {
+    return listen_on ? "Listen:\nOn" : "Listen:\nOff";
+}
+
+static button_data_t btn_l1      = {.type = BTN_TEXT, .label = "(MAIL 1:4)", .press = button_next_page_cb,
+                                    .hold = button_prev_page_cb, .next = &page_list_2, .prev = &page_list_4};
 static button_data_t btn_box     = {.type = BTN_TEXT_FN, .label_fn = box_label, .press = box_cb};
 static button_data_t btn_new     = {.type = BTN_TEXT, .label = "New", .press = new_cb};
 static button_data_t btn_conn    = {.type = BTN_TEXT_FN, .label_fn = conn_label, .press = connect_view_cb};
 static button_data_t btn_close   = {.type = BTN_TEXT, .label = "Close", .press = close_cb};
-static button_data_t btn_l2      = {.type = BTN_TEXT, .label = "(MAIL 2:2)", .press = button_next_page_cb,
-                                    .hold = button_prev_page_cb, .next = &page_list_1, .prev = &page_list_1};
+static button_data_t btn_l2      = {.type = BTN_TEXT, .label = "(MAIL 2:4)", .press = button_next_page_cb,
+                                    .hold = button_prev_page_cb, .next = &page_list_3, .prev = &page_list_1};
 static button_data_t btn_onoff   = {.type = BTN_TEXT_FN, .label_fn = onoff_label, .press = onoff_cb};
+static button_data_t btn_modem   = {.type = BTN_TEXT_FN, .label_fn = modem_label, .press = modem_cb};
 static button_data_t btn_pass    = {.type = BTN_TEXT, .label = "Password", .press = password_cb};
 static button_data_t btn_refresh = {.type = BTN_TEXT, .label = "Refresh", .press = refresh_cb};
-static button_data_t btn_close2  = {.type = BTN_TEXT, .label = "Close", .press = close_cb};
+
+static button_data_t btn_l3      = {.type = BTN_TEXT, .label = "(MAIL 3:4)", .press = button_next_page_cb,
+                                    .hold = button_prev_page_cb, .next = &page_list_4, .prev = &page_list_2};
+static button_data_t btn_listen  = {.type = BTN_TEXT_FN, .label_fn = listen_view_label, .press = listen_view_cb};
+static button_data_t btn_close3  = {.type = BTN_TEXT, .label = "Close", .press = close_cb};
+
+static button_data_t btn_l4        = {.type = BTN_TEXT, .label = "(MAIL 4:4)", .press = button_next_page_cb,
+                                      .hold = button_prev_page_cb, .next = &page_list_1, .prev = &page_list_3};
+static button_data_t btn_mod_ardop   = {.type = BTN_TEXT_FN, .label_fn = modem_ardop_label, .press = modem_go_cb};
+static button_data_t btn_mod_mercury = {.type = BTN_TEXT_FN, .label_fn = modem_mercury_label, .press = modem_go_cb};
+static button_data_t btn_mod_xara    = {.type = BTN_TEXT_FN, .label_fn = modem_xara_label, .press = modem_go_cb};
+static button_data_t btn_close4  = {.type = BTN_TEXT, .label = "Close", .press = close_cb};
 
 static buttons_page_t page_list_1 = {{&btn_l1, &btn_box, &btn_new, &btn_conn, &btn_close}};
-static buttons_page_t page_list_2 = {{&btn_l2, &btn_onoff, &btn_pass, &btn_refresh, &btn_close2}};
+/* Close is on pages 1, 3 and 4 (and Esc): the five buttons of page 2 are taken */
+static buttons_page_t page_list_2 = {{&btn_l2, &btn_onoff, &btn_modem, &btn_pass, &btn_refresh}};
+/* Listen on a page of its own, away from the buttons pressed every day: it makes the radio transmit (#357) */
+static buttons_page_t page_list_3 = {{&btn_l3, &btn_listen, NULL, NULL, &btn_close3}};
+/* The modem row: each modem of this radio chosen straight, beside the Modem button that goes through them
+ * one by one (#322, #323) */
+static buttons_page_t page_list_4 = {{&btn_l4, &btn_mod_ardop, &btn_mod_mercury, &btn_mod_xara, &btn_close4}};
 
 static button_data_t  btn_rd      = {.type = BTN_TEXT, .label = "(READ 1:1)"};
 static button_data_t  btn_reply   = {.type = BTN_TEXT, .label = "Reply", .press = reply_cb};
@@ -1148,17 +1720,31 @@ static button_data_t  btn_send    = {.type = BTN_TEXT, .label = "Send", .press =
 static button_data_t  btn_cancel  = {.type = BTN_TEXT, .label = "Cancel", .press = back_cb};
 static buttons_page_t page_compose = {{&btn_cp, &btn_next, &btn_type, &btn_send, &btn_cancel}};
 
-static button_data_t  btn_gp      = {.type = BTN_TEXT, .label = "(CONNECT 1:1)"};
+static buttons_page_t page_gateways, page_gateways_2;
+static button_data_t  btn_gp      = {.type = BTN_TEXT, .label = "(CONNECT 1:2)", .press = button_next_page_cb,
+                                     .hold = button_prev_page_cb, .next = &page_gateways_2, .prev = &page_gateways_2};
 static button_data_t  btn_band    = {.type = BTN_TEXT_FN, .label_fn = band_label, .press = band_cb};
-static button_data_t  btn_go      = {.type = BTN_TEXT, .label = "Connect", .press = connect_cb};
+static button_data_t  btn_go      = {.type = BTN_TEXT_FN, .label_fn = go_label, .press = connect_cb};
 static button_data_t  btn_sess    = {.type = BTN_TEXT, .label = "Connection", .press = session_view_cb};
 static button_data_t  btn_back2   = {.type = BTN_TEXT, .label = "Back", .press = back_cb};
 static buttons_page_t page_gateways = {{&btn_gp, &btn_band, &btn_go, &btn_sess, &btn_back2}};
+/* Page 2: After call (#336), beside the list it is about */
+static button_data_t  btn_gp2     = {.type = BTN_TEXT, .label = "(CONNECT 2:2)", .press = button_next_page_cb,
+                                     .hold = button_prev_page_cb, .next = &page_gateways, .prev = &page_gateways};
+static button_data_t  btn_after   = {.type = BTN_TEXT_FN, .label_fn = after_label, .press = after_cb};
+static button_data_t  btn_back4   = {.type = BTN_TEXT, .label = "Back", .press = back_cb};
+static buttons_page_t page_gateways_2 = {{&btn_gp2, &btn_after, NULL, NULL, &btn_back4}};
 
 static button_data_t  btn_sp      = {.type = BTN_TEXT, .label = "(LINK 1:1)"};
 static button_data_t  btn_abort   = {.type = BTN_TEXT, .label = "Abort", .press = abort_cb};
 static button_data_t  btn_back3   = {.type = BTN_TEXT, .label = "Back", .press = back_cb};
 static buttons_page_t page_session = {{&btn_sp, NULL, NULL, &btn_abort, &btn_back3}};
+
+static button_data_t  btn_lp      = {.type = BTN_TEXT, .label = "(LISTEN 1:1)"};
+static button_data_t  btn_lonoff  = {.type = BTN_TEXT_FN, .label_fn = listen_label, .press = listen_onoff_cb};
+static button_data_t  btn_labort  = {.type = BTN_TEXT, .label = "Abort", .press = abort_cb};
+static button_data_t  btn_back5   = {.type = BTN_TEXT, .label = "Back", .press = back_cb};
+static buttons_page_t page_listen = {{&btn_lp, &btn_lonoff, NULL, &btn_labort, &btn_back5}};
 
 /* Pat's question: up to three answers; .ctrl is the answer's number */
 static char           prompt_labels[3][24];
@@ -1185,12 +1771,20 @@ static void load_page(void) {
     }
     switch (view) {
         case V_LIST:
-            if (cur != &page_list_1 && cur != &page_list_2) {
+            if (cur != &page_list_1 && cur != &page_list_2 && cur != &page_list_3 && cur != &page_list_4) {
                 buttons_load_page(&page_list_1);
             } else {
                 buttons_refresh(&btn_box);
                 buttons_refresh(&btn_conn);
                 buttons_refresh(&btn_onoff);
+                buttons_refresh(&btn_modem);
+                buttons_refresh(&btn_listen);
+                buttons_refresh(&btn_mod_ardop);
+                buttons_refresh(&btn_mod_mercury);
+                buttons_refresh(&btn_mod_xara);
+                buttons_disabled(&btn_mod_ardop, !modem_listed("ardop"));
+                buttons_disabled(&btn_mod_mercury, !modem_listed("mercury"));
+                buttons_disabled(&btn_mod_xara, !modem_listed("xara"));
             }
             break;
         case V_READ:
@@ -1205,10 +1799,12 @@ static void load_page(void) {
             }
             break;
         case V_GATEWAYS:
-            if (cur != &page_gateways) {
+            if (cur != &page_gateways && cur != &page_gateways_2) {
                 buttons_load_page(&page_gateways);
             }
             buttons_refresh(&btn_band);
+            buttons_refresh(&btn_go);
+            buttons_refresh(&btn_after);
             buttons_disabled(&btn_sess, !sess_on && !pat_busy());
             break;
         case V_SESSION:
@@ -1216,6 +1812,13 @@ static void load_page(void) {
                 buttons_load_page(&page_session);
             }
             buttons_disabled(&btn_abort, !sess_on && !pat_busy());
+            break;
+        case V_LISTEN:
+            if (cur != &page_listen) {
+                buttons_load_page(&page_listen);
+            }
+            buttons_refresh(&btn_lonoff);
+            buttons_disabled(&btn_labort, !pat_busy());
             break;
     }
 }
@@ -1225,6 +1828,9 @@ static void set_view(view_t v) {
         sel       = saved_sel;
         top       = saved_top;
         sel_is_gw = false;
+    }
+    if (view == V_GATEWAYS && v != V_GATEWAYS) {
+        tuned_drop();      /* the list left with no call (a call begun counts in sess_running) */
     }
     view          = v;
     view_seq++;
@@ -1242,6 +1848,7 @@ static void set_view(view_t v) {
             build_read();
             break;
         case V_SESSION:
+        case V_LISTEN:      /* the same three lines */
             build_session();
             break;
         case V_COMPOSE:
@@ -1266,6 +1873,45 @@ static bool popup_first(void) {
         osk_end();
     }
     return true;
+}
+
+/* The modem row: this button's modem becomes the chosen one, the Modem button's way with the step through them
+ * left out: Pat restarts with it, the modem that runs stops and this one starts. Not during a connection (Pat
+ * restarts for another modem), and one switch at a time */
+static void modem_go_cb(button_data_t *b) {
+    const char *id   = b == &btn_mod_xara ? "xara" : b == &btn_mod_mercury ? "mercury" : "ardop";
+    const char *name = b == &btn_mod_xara ? "XARA" : b == &btn_mod_mercury ? "Mercury" : "ARDOP";
+
+    if (popup_first()) {
+        return;
+    }
+    if (!status) {
+        say("Wait: reading Winlink's state");
+        return;
+    }
+    if (pat_busy()) {
+        say("A connection is under way: the modem after it");     /* Pat restarts for another modem */
+        return;
+    }
+    if (modem_moving) {
+        say("Wait: switching to %s", modem_to_name);
+        return;
+    }
+    if (!strcmp(jstr(status, "modem_choice"), id)) {
+        say("%s is the modem already", name);
+        return;
+    }
+    snprintf(modem_to, sizeof(modem_to), "%s", id);
+    snprintf(modem_to_name, sizeof(modem_to_name), "%s", name);
+    if (!job_start(modem_done, NULL, SUPERVISOR, "modem", id, NULL)) {
+        say("Wait, still busy");
+        return;
+    }
+    listen_stop(_("the modem changed"));      /* Pat restarts with the other one */
+    modem_moving = true;
+    modem_until  = time(NULL) + MODEM_WAIT_S;
+    load_page();
+    show();
 }
 
 static void box_cb(button_data_t *b) {
@@ -1352,7 +1998,12 @@ static void back_cb(button_data_t *b) {
             return;
         }
     }
-    set_view(V_LIST);
+    if (view == V_LISTEN) {
+        set_view(V_LIST);
+        buttons_load_page(&page_list_3);    /* where Listen was pressed */
+    } else {
+        set_view(V_LIST);
+    }
     refresh();
 }
 
@@ -1456,6 +2107,12 @@ static void reply_cb(button_data_t *b) {
 static void field_move(int d) {
     field_i = (field_i + d + FIELDS) % FIELDS;
     show_fields();
+    if (voice_auto_active() && fields[field_i]) {
+        char t[400];
+
+        field_said(t, sizeof(t));
+        voice_say_text_fmt("%s", t);
+    }
 }
 
 static void next_field_cb(button_data_t *b) {
@@ -1591,7 +2248,100 @@ static void onoff_cb(button_data_t *b) {
         say("Wait, still busy");
         return;
     }
+    if (winlink_on()) {
+        listen_stop(_("Winlink went off"));
+    }
     say(winlink_on() ? "Stopping Pat and the modem..." : "Starting Pat and the modem...");
+}
+
+/* Modem (#322, #323): the next of the modems on this radio, as the Winlink page's Modem and Save. x6100-winlink
+ * writes the choice and has the supervisor restart Pat, stop the modem that runs and start that one; the status
+ * read every 2 s from then on says when it is ready (modem_followed) */
+static void modem_done(int rc, cJSON *out) {
+    if (rc != 0 || !out) {
+        char e[160];
+
+        plain(e, sizeof(e), out ? jstr(out, "error") : "");
+        modem_moving = false;
+        say("#%06x Modem:# %s", theme_hex(TC_err), e[0] ? e : _("not changed"));
+        load_page();
+        return;
+    }
+    next_poll = 0;
+    refresh();
+}
+
+static void modem_cb(button_data_t *b) {
+    const cJSON *all, *m, *next = NULL;
+    bool         after = false;
+
+    (void)b;
+    if (popup_first()) {
+        return;
+    }
+    if (!status) {
+        say("Wait: reading Winlink's state");
+        return;
+    }
+    if (pat_busy()) {
+        say("A connection is under way: the modem after it");     /* Pat restarts for another modem */
+        return;
+    }
+    if (modem_moving) {
+        say("Wait: switching to %s", modem_to_name);
+        return;
+    }
+    all = cJSON_GetObjectItemCaseSensitive(status, "modems");
+    cJSON_ArrayForEach(m, all) {     /* the one after the choice, the first after the last */
+        if (after && !next) {
+            next = m;
+        }
+        after |= !strcmp(jstr(m, "id"), jstr(status, "modem_choice"));
+    }
+    if (!next) {
+        next = cJSON_GetArrayItem(all, 0);
+    }
+    if (!next || !strcmp(jstr(next, "id"), jstr(status, "modem_choice"))) {
+        say("No other modem on this radio");
+        return;
+    }
+    snprintf(modem_to, sizeof(modem_to), "%s", jstr(next, "id"));
+    snprintf(modem_to_name, sizeof(modem_to_name), "%s", jstr(next, "name"));
+    if (!job_start(modem_done, NULL, SUPERVISOR, "modem", modem_to, NULL)) {
+        say("Wait, still busy");
+        return;
+    }
+    listen_stop(_("the modem changed"));      /* Pat restarts with the other one */
+    modem_moving = true;
+    modem_until  = time(NULL) + MODEM_WAIT_S;
+    load_page();
+    show();
+}
+
+/* After call (#336): Go back or Stay, written by x6100-winlink into /mnt/winlink.conf (after_call=), where the Winlink
+ * page's "After a call from the radio" has it too. Nothing restarts for it: Pat knows nothing of it */
+static void after_done(int rc, cJSON *out) {
+    if (rc != 0 || !out) {
+        char e[160];
+
+        plain(e, sizeof(e), out ? jstr(out, "error") : "");
+        say("#%06x After call:# %s", theme_hex(TC_err), e[0] ? e : _("not changed"));
+        return;
+    }
+    stay_after = !strcmp(jstr(out, "after_call"), "stay");
+    say(stay_after ? "After call: the radio stays on the gateway's frequency, in USB-D"
+                   : "After call: the radio goes back to where it was before Set freq");
+    load_page();
+}
+
+static void after_cb(button_data_t *b) {
+    (void)b;
+    if (popup_first()) {
+        return;
+    }
+    if (!job_start(after_done, NULL, SUPERVISOR, "after", stay_after ? "back" : "stay", NULL)) {
+        say("Wait, still busy");
+    }
 }
 
 static void apply_done(int rc, cJSON *out) {
@@ -1675,6 +2425,7 @@ static void gateways_done(int rc, cJSON *out) {
     cJSON_Delete(gateways);
     gateways = cJSON_IsArray(out) ? cJSON_Duplicate(out, true) : cJSON_CreateArray();
     sel = top = 0;
+    load_page();            /* Connect's label is for the gateway chosen */
     show();
 }
 
@@ -1683,6 +2434,7 @@ static void load_gateways(void) {
     gateways = cJSON_CreateArray();
     sel = top = 0;
     confirm_until = 0;
+    tuned_drop();           /* another band's list: the gateway the radio was put on is not in it */
     if (!job_start_tag(gateways_done, band_i, NULL, HELPER, "gateways", bands[band_i][0] ? bands[band_i] : NULL,
                        NULL)) {
         gateways_wanted = true;     /* when the job running now is done */
@@ -2003,6 +2755,16 @@ static void session_line_cb(void *arg) {
 static void session_end_cb(void *arg) {
     sess_msg_t *m = arg;
 
+    /* Also for a window closed meanwhile: Pat found the radio on the gateway's frequency (Connect's first press) and
+     * tuned "back" to it a second after the session. That is over by now: Pat v1.0.1 defers it in Connect
+     * (app/connect.go:154, the QSX at :243-246), /api/connect answers only once Connect has returned
+     * (api/api.go:381), and the helper ends a second after that answer. Now to where it was before that press */
+    if (sess_running > 0) {
+        sess_running--;
+    }
+    if (!sess_running) {
+        radio_after(true);
+    }
     if (m->gen != gen) {
         return;
     }
@@ -2029,9 +2791,43 @@ static void session_end_cb(void *arg) {
     refresh();
 }
 
+/* Connect's first press, once x6100-winlink-mail busy has answered: the radio to the gateway's frequency when no
+ * connection is under way, from here or from the web mailbox; else why not. Nothing for a gateway no longer the one
+ * chosen, or a list that was left */
+static void preset_asked(int rc, cJSON *out) {
+    const cJSON *g = view == V_GATEWAYS ? cJSON_GetArrayItem(gateways, sel) : NULL;
+    char         why[160];
+
+    if (res_seq != view_seq || !g || !ask_url[0] || strcmp(ask_url, jstr(g, "url"))) {
+        ask_url[0] = 0;
+        return;
+    }
+    ask_url[0] = 0;
+    if (failed(rc, out, "Connect")) {
+        return;
+    }
+    /* only Pat's plain "no" moves the radio: an answer without it is taken as a connection */
+    if (!cJSON_IsFalse(cJSON_GetObjectItemCaseSensitive(out, "busy")) || sess_running) {
+        plain(why, sizeof(why), jstr(out, "why"));
+        say("#%06x Not on %.1f kHz:# %s", theme_hex(TC_err), jnum(g, "dial"),
+            why[0] ? why : "a connection is under way");
+        return;
+    }
+    if (!winlink_preset(gw_hz(g), why, sizeof(why))) {
+        tuned_url[0] = 0;
+        say("#%06x Not on %.1f kHz:# %s", theme_hex(TC_err), jnum(g, "dial"), why);
+    } else {
+        snprintf(tuned_url, sizeof(tuned_url), "%s", jstr(g, "url"));
+        note[0] = 0;        /* the status line says what the next press does */
+    }
+    load_page();
+    show();
+}
+
 static void connect_cb(button_data_t *b) {
     const cJSON   *g = cJSON_GetArrayItem(gateways, sel);
     char          *argv[] = {HELPER, "session", NULL, NULL};
+    char           call[24];
     int            out_fd, in_fd;
     pid_t          pid;
     pthread_t      t;
@@ -2045,20 +2841,39 @@ static void connect_cb(button_data_t *b) {
     if (!g) {
         return;
     }
-    if (sess_on || pat_busy()) {
+    if (sess_on || sess_running || pat_busy()) {
         say("A connection is under way");
         return;
     }
-    /* the second press for the gateway of the first only: another chosen meanwhile asks again */
-    if (confirm_what != 1 || time(NULL) >= confirm_until || strcmp(confirm_url, jstr(g, "url"))) {
-        char call[24];
-
-        plain(call, sizeof(call), jstr(g, "call"));
+    if (listen_on) {
+        /* Set freq would move the radio off the frequency listened on, and a call would meet one coming in */
+        say("Listening for P2P calls: Listen off first (MAIL 3:3)");
+        return;
+    }
+    plain(call, sizeof(call), jstr(g, "call"));
+    if (gw_hz(g)) {
+        /* The first press (#322): the radio on the gateway's frequency, nothing sent, for as long as the antenna
+         * tuner takes. The second press, for the same gateway with the radio still there, calls; another gateway
+         * chosen or the dial turned meanwhile, and the press is a first one again */
+        if (!gw_tuned(g)) {
+            /* Pat is asked first: the radio is never moved under a connection, also one begun from the web mailbox
+             * while this list is open, which the status read in the other views does not show here */
+            snprintf(ask_url, sizeof(ask_url), "%s", jstr(g, "url"));
+            if (!job_start(preset_asked, NULL, HELPER, "busy", NULL, NULL)) {
+                ask_url[0] = 0;
+                say("Wait, still busy");
+                return;
+            }
+            say("Asking Pat that no connection is under way...");
+            return;
+        }
+    } else if (confirm_what != 1 || time(NULL) >= confirm_until || strcmp(confirm_url, jstr(g, "url"))) {
+        /* a gateway with no frequency in Pat's list: nothing to tune to, the second press within 5 s calls where the
+         * radio is */
         confirm_what  = 1;
         confirm_until = time(NULL) + CONFIRM_S;
         snprintf(confirm_url, sizeof(confirm_url), "%s", jstr(g, "url"));
-        say("#%06x Connect to %s on %.1f kHz: press again, the radio transmits#", theme_hex(TC_warn), call,
-            jnum(g, "dial"));
+        say("#%06x Connect to %s: press again, the radio transmits where it is#", theme_hex(TC_warn), call);
         return;
     }
     confirm_until = 0;
@@ -2092,6 +2907,8 @@ static void connect_cb(button_data_t *b) {
     sess_pid = pid;
     sess_in  = in_fd;
     sess_on  = true;
+    sess_running++;
+    tuned_url[0] = 0;       /* the call is made: the radio goes back when it ends (session_end_cb) */
     sess_connected = sess_dialing = false;
     sess_log_n     = 0;
     prog_total     = 0;
@@ -2128,6 +2945,64 @@ static void abort_cb(button_data_t *b) {
     }
 }
 
+/* Listen (#357), page 3 or L: its page, which says what it does before it is turned on */
+static void listen_view_cb(button_data_t *b) {
+    (void)b;
+    if (popup_first()) {
+        return;
+    }
+    set_view(V_LISTEN);
+    refresh();
+}
+
+/* Listen on: the radio, in USB-D on the dial's frequency, answers a station that calls, through the modem Pat runs.
+ * Refused while Winlink or the modem is not ready, a connection is under way, or the radio may not transmit there
+ * (winlink_listen_start); off at once. The timer keeps it (timer_cb) */
+static void listen_onoff_cb(button_data_t *b) {
+    const char *transport;
+    char        why[160], call[24];
+
+    if (popup_first()) {
+        return;
+    }
+    if (listen_on) {
+        listen_stop(NULL);
+        say("Listen off: Pat answers no call");
+        load_page();
+        show();
+        return;
+    }
+    transport = status ? jstr(status, "transport") : "";
+    plain(call, sizeof(call), status ? jstr(status, "call") : "");
+    if (!status) {
+        say("Wait: reading Winlink's state");
+    } else if (!winlink_on()) {
+        say("#%06x Not listening:# Winlink is off, On (page 2) starts it", theme_hex(TC_warn));
+    } else if (!pat_up() || modem_moving) {
+        say("#%06x Not listening:# Pat and the modem are starting, try again in a moment", theme_hex(TC_warn));
+    } else if (pat_busy()) {
+        say("#%06x Not listening:# a connection is under way", theme_hex(TC_warn));
+    } else if (strcmp(transport, "ardop") && strcmp(transport, "varahf")) {
+        say("#%06x Not listening:# %s cannot answer calls on this radio", theme_hex(TC_warn), modem_name());
+    } else if (strcmp(jstr(status, "modem_state"), "running")) {
+        /* Pat's listener would wait for a modem that is not there */
+        say("#%06x Not listening:# %s does not run, the Winlink page says why", theme_hex(TC_warn), modem_name());
+    } else if (!call[0]) {
+        say("#%06x Not listening:# no callsign, set it on the Winlink page", theme_hex(TC_warn));
+    } else if (!winlink_listen_start(transport, call, why, sizeof(why))) {
+        say("#%06x Not listening:# %s", theme_hex(TC_err), why);
+    } else {
+        listen_on    = true;
+        listen_heard = false;
+        listen_since = time(NULL);
+        listen_end[0] = 0;
+        snprintf(listen_transport, sizeof(listen_transport), "%s", transport);
+        next_poll = time(NULL) + POLL_FAST_S;      /* Pat's word that it listens, soon */
+    }
+    load_page();
+    show();
+}
+
 /* ---- Keys -------------------------------------------------------------------------------------------------------- */
 
 static bool from_encoder(void) {
@@ -2141,6 +3016,10 @@ static void move_sel(int d) {
     if (confirm_until && confirm_what == 1) {   /* Connect's first press was for the gateway left */
         confirm_until = 0;
         note[0]       = 0;
+    }
+    if (view == V_GATEWAYS) {
+        keep_sel_shown();
+        buttons_refresh(&btn_go);               /* Set freq or Connect, for the gateway chosen now */
     }
     show();
 }
@@ -2184,9 +3063,11 @@ static void compose_key(uint32_t key) {
             break;
         case LV_KEY_BACKSPACE:
             lv_textarea_del_char(ta);
+            if (voice_auto_active()) voice_say_text_fmt("deleted");
             break;
         case LV_KEY_DEL:
             lv_textarea_del_char_forward(ta);
+            if (voice_auto_active()) voice_say_text_fmt("deleted");
             break;
         case LV_KEY_LEFT:
         case LV_KEY_RIGHT:
@@ -2224,6 +3105,11 @@ static void compose_key(uint32_t key) {
             if (key >= ' ') {
                 lv_textarea_add_char(ta, key);
                 discard_armed = false;
+                if (voice_auto_active() && key < 0x7f) {      /* the character echoed, as CW Keyboard does */
+                    char c[2] = {(char)key, 0};
+
+                    voice_say_text_fmt("%s", key == ' ' ? "space" : c);
+                }
             }
             break;
     }
@@ -2272,12 +3158,10 @@ static void key_cb(lv_event_t *e) {
                     move_sel(1);
                     break;
                 case LV_KEY_HOME:
-                    sel = 0;
-                    show();
+                    move_sel(-sel);
                     break;
                 case LV_KEY_END:
-                    sel = list_n() - 1;
-                    show();
+                    move_sel(list_n() - 1 - sel);
                     break;
                 case LV_KEY_ENTER:
                 case '\r':
@@ -2314,6 +3198,12 @@ static void key_cb(lv_event_t *e) {
                         connect_view_cb(NULL);
                     }
                     break;
+                case 'l':
+                case 'L':
+                    if (view == V_LIST) {
+                        listen_view_cb(NULL);
+                    }
+                    break;
                 default:
                     break;
             }
@@ -2323,10 +3213,12 @@ static void key_cb(lv_event_t *e) {
                 case LV_KEY_UP:
                 case LV_KEY_LEFT:
                     lv_obj_scroll_by_bounded(read_box, 0, 60, LV_ANIM_OFF);
+                    if (voice_auto_active()) voice_lines_step(-1);
                     break;
                 case LV_KEY_DOWN:
                 case LV_KEY_RIGHT:
                     lv_obj_scroll_by_bounded(read_box, 0, -60, LV_ANIM_OFF);
+                    if (voice_auto_active()) voice_lines_step(1);
                     break;
                 case ' ':           /* a page on */
                     lv_obj_scroll_by_bounded(read_box, 0, -(APP_FRAME_BODY_H - 40), LV_ANIM_OFF);
@@ -2343,6 +3235,7 @@ static void key_cb(lv_event_t *e) {
             }
             break;
         case V_SESSION:
+        case V_LISTEN:
             if (key == LV_KEY_ESC) {
                 back_cb(NULL);
             }
@@ -2376,9 +3269,23 @@ static void timer_cb(lv_timer_t *t) {
     if (sess_result_status_at > 0 && now >= sess_result_status_at) {
         sess_result_status_at = -1;      /* view_done takes the supervisor's last_text */
         refresh();
-    } else if (!job_busy && !osk_open_now && now >= next_poll && (view == V_LIST || view == V_SESSION)) {
+    } else if (!job_busy && !osk_open_now && now >= next_poll &&
+               (view == V_LIST || view == V_SESSION || view == V_LISTEN || listen_on)) {
         next_poll = now + POLL_S;
         refresh();
+    }
+    if (listen_on) {
+        char why[160];
+
+        /* Pat told again that the app is open with Listen on; or it ends here: the dial or the mode changed, the
+         * screen went dark, the radio may no more transmit there */
+        if (!winlink_listen_keep(why, sizeof(why))) {
+            listen_stop(why);
+            load_page();
+            show();
+        } else if (view == V_LISTEN && !listen_heard) {
+            show();     /* "Pat has not said it listens yet" after LISTEN_SLOW_S */
+        }
     }
     if (note[0] && now >= note_until) {
         note[0] = 0;
@@ -2386,6 +3293,10 @@ static void timer_cb(lv_timer_t *t) {
     }
     if (confirm_until && now >= confirm_until) {
         confirm_until = 0;
+        show();
+    }
+    if (view == V_GATEWAYS && !osk_open_now && tuned_shown != gw_tuned(cJSON_GetArrayItem(gateways, sel))) {
+        buttons_refresh(&btn_go);    /* the dial turned after the first press: the next one is a first one again */
         show();
     }
 }
@@ -2399,6 +3310,11 @@ static void construct_cb(lv_obj_t *parent) {
     note[0]        = 0;
     confirm_until  = 0;
     next_poll      = 0;
+    modem_moving   = false;
+    listen_on      = false;      /* off each time the app opens (#357): the destruct ended it */
+    listen_heard   = false;
+    listen_end[0]  = 0;
+    incoming       = false;
     if (!sess_on) {
         sess_call[0] = sess_result[0] = 0;
         sess_log_n = 0;
@@ -2424,6 +3340,9 @@ static void construct_cb(lv_obj_t *parent) {
 /* Closed: a connection under way goes on (Pat's, as one from the web mailbox), followed no more; its answers and
  * the jobs' come back to a newer gen and are dropped */
 static void destruct_cb(void) {
+    voice_lines_clear();
+    said_view_seq = ~0u;
+    said_prompt[0] = '\0';
     if (osk_open_now || textarea_window_is_open()) {
         textarea_window_close();
         osk_open_now = false;
@@ -2437,6 +3356,11 @@ static void destruct_cb(void) {
         timer = NULL;
     }
     lv_group_remove_obj(dialog.obj);
+    /* Closed, also by another app opening: nobody looks at it now. A call that came in goes on, as a connection
+     * begun here does; Pat stops listening within a second */
+    listen_stop(NULL);
+    incoming = false;
+    tuned_drop();           /* closed after Connect's first press, with no call: the radio back where it was */
     if (sess_in >= 0) {
         close(sess_in);     /* the helper sees its stdin end and goes on to the end of the connection */
         sess_in = -1;

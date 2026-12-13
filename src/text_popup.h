@@ -41,6 +41,9 @@ void textarea_window_cancel(void);
  * on-screen keys focused a key event typed nothing */
 bool textarea_window_type(uint32_t key);
 bool textarea_window_is_open(void);
+/* The window open now is this one, as textarea_window_open() returned it; false for NULL. A caller that keeps it
+ * must forget it when it is deleted (LV_EVENT_DELETE): a later window can have its address */
+bool textarea_window_is(const lv_obj_t *w);
 
 const char *textarea_window_get();
 void textarea_window_set(const char *text);

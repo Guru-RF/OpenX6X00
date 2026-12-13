@@ -103,6 +103,7 @@
 .ft li .x { overflow:hidden; text-overflow:ellipsis; }
 .ft li .i { color:var(--pd); font-size:11px; }
 .ft li .k { grid-column:1 / span 2; color:var(--pd); font-size:11px; font-family:system-ui,sans-serif; overflow:hidden; text-overflow:ellipsis; }
+.ft li .k .flag { display:inline-block; width:20px; height:15px; margin-right:6px; border-radius:2px; vertical-align:-3px; background:url(/static/img/flags.png?v=1) no-repeat; background-size:320px auto; box-shadow:0 0 0 1px rgba(128,128,128,.3); }
 .ft li.t0, .ft li.t1 { color:var(--pd); cursor:default; }
 .ft li.t3 { background:#14301f; }
 .ft li.t4 { background:#3a2a10; color:#ffd27a; }
@@ -878,21 +879,76 @@ body.app h2, body.app #intro, body.app #intro-away { display:none; }
     ftTab.scrollTop = 0;
     ftOrderShow();
   });
-  function addFt8Row(r) {
-    const shown = ftTab.classList.contains("cur"), h = ftTab.scrollHeight;
-    const follow = ftTop ? ftTab.scrollTop < 40 : ftTab.scrollTop > 0 && h - ftTab.scrollTop - ftTab.clientHeight < 40;
-    const li = $("<li>").addClass("t" + r.t).append($("<span class='x'>").text(r.x));
-    if (r.t >= 2 && r.t <= 4) {
-      li.append($("<span class='i'>").text((r.snr > 0 ? "+" : "") + r.snr + " " + r.f));
-      const dist = r.d ? (r.mi ? Math.round(r.d * 0.621371) + " mi" : r.d + " km") : "";
-      const k = [r.k, dist, r.w === 1 ? "worked" : r.w === 2 ? "worked (mode)" : "", r.p ? "POTA" : ""].filter(Boolean).join(" · ");
-      if (k) li.append($("<span class='k'>").text(k));
-      li.on("click", function() { act("ft8 reply " + r.id); });
+
+  /* The sender's flag, as the radio's own list has it: decode.flag is the flag's number in src/flags.h (flag_px,
+   * flag_iso; -1 none), which is its cell in /static/img/flags.png (tools/flags_web: FLAG_COLS a row, 40 x 30 each,
+   * shown at half, as on the FT8 and JS8 pages). null: no flag, or a GUI from before it sent one */
+  const FLAG_COLS = 16;
+  function flagCell(k) {
+    if (!Number.isInteger(k) || k < 0) return null;
+    return {x: -(k % FLAG_COLS) * 20, y: -Math.floor(k / FLAG_COLS) * 15};
+  }
+
+  function addFt8Row(decode) {
+    const isTabVisible = ftTab.classList.contains("cur");
+    const scrollHeightBefore = ftTab.scrollHeight;
+
+    const scrolledToTop = ftTab.scrollTop < 40;
+    const scrolledToBottom = ftTab.scrollTop > 0 && scrollHeightBefore - ftTab.scrollTop - ftTab.clientHeight < 40;
+    const shouldFollow = ftTop ? scrolledToTop : scrolledToBottom;
+
+    const row = $("<li>").addClass("t" + decode.t).append($("<span class='x'>").text(decode.x));
+
+    /* as the radio's list: worked on this band and mode struck through, worked elsewhere only dimmed */
+    if (decode.w === 2) row.css({"text-decoration": "line-through", "opacity": 0.6});
+    else if (decode.w === 1) row.css("opacity", 0.8);
+
+    if (decode.t >= 2 && decode.t <= 4) {
+      const snrText = (decode.snr > 0 ? "+" : "") + decode.snr + " " + decode.f;
+      row.append($("<span class='i'>").text(snrText));
+
+      const distanceText = decode.d
+        ? (decode.mi ? Math.round(decode.d * 0.621371) + " mi" : decode.d + " km")
+        : "";
+
+      const details = [
+        decode.k,
+        distanceText,
+        decode.w === 1 ? "worked" : decode.w === 2 ? "worked (mode)" : "",
+        decode.p ? "POTA" : "",
+      ].filter(Boolean).join(" · ");
+
+      if (details) {
+        const $k = $("<span class='k'>").text(details);
+        const cell = decode.k ? flagCell(decode.flag) : null;
+        if (cell) $k.prepend($("<span class='flag'>").css("background-position", cell.x + "px " + cell.y + "px"));
+        row.append($k);
+      }
+
+      row.on("click", function() {
+        act("ft8 reply " + decode.id);
+      });
     }
-    if (ftTop) $ftrows.prepend(li); else $ftrows.append(li);
-    if (shown && ftTop && !follow) ftTab.scrollTop += ftTab.scrollHeight - h;   /* by the new row, before the trim */
-    if (++ftCount > 200) { (ftTop ? $ftrows.children().last() : $ftrows.children().first()).remove(); ftCount--; }
-    if (shown && !ftTop && follow) ftTab.scrollTop = ftTab.scrollHeight;
+
+    if (ftTop) {
+      $ftrows.prepend(row);
+    } else {
+      $ftrows.append(row);
+    }
+
+    if (isTabVisible && ftTop && !shouldFollow) {
+      ftTab.scrollTop += ftTab.scrollHeight - scrollHeightBefore;
+    }
+
+    if (++ftCount > 200) {
+      const rowToRemove = ftTop ? $ftrows.children().last() : $ftrows.children().first();
+      rowToRemove.remove();
+      ftCount--;
+    }
+
+    if (isTabVisible && !ftTop && shouldFollow) {
+      ftTab.scrollTop = ftTab.scrollHeight;
+    }
   }
   $("#ft-open").on("click", function() { act("ft8 " + (ft8 && ft8.open ? "close" : "open")); });
   $("#ft-mode").on("click", function() { act("ft8 mode"); });

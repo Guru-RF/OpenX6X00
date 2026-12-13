@@ -9,8 +9,14 @@
    PROTOCOLMODE takes FEC and ARQ (Pat's); a mode it does not have is a FAULT and leaves the mode as it was.
 2. Mercury through x6x00-mercury, protocol version 2, and Pat v1.0.1's varahf transport, as on the radio: two
    stations, each a winlink_host and a bridge, what one transmits the other hears (with a little noise). Pat B
-   listens; Pat A sends B a message peer to peer. Pat starts the modem (Mercury answers VERSION), connects,
-   sends, disconnects, and the message is in B's inbox.
+   listens as on the radio (tools/pat 0011, #357): not at its start, though asked to (--listen, the config's on
+   the radio), only once the GUI's listen file (APP > Mail's Listen on) is there, and no more once that file is
+   stamped no more (the GUI gone). Pat A sends B a message peer to peer. Pat starts the modem (Mercury answers VERSION), connects,
+   sends, disconnects, and the message is in B's inbox. The keys' level is Mercury 1.9.21's (x6100-winlink's
+   tx_gain_db = -4 under 1.9.25, which alone is 4 dB louder). Then the stop: with a session up, x6x00-mercury has
+   Mercury end it on the air first, so the other station's Mercury says DISCONNECTED at once, and it stops within
+   its bound and keys no more; with none it stops at once; a second SIGTERM during the goodbye stops it at once;
+   a goodbye nobody answers still ends.
 3. XARA (our patched build, its --audio x6x00 on the GUI's socket, protocol version 2 at 12000 Hz) and Pat's varahf,
    the same way, twice: with the settings x6100-winlink writes for the free speed (no `registered`), B's XARA says
    LINK UNREGISTERED and no level goes past VARA's free 4; with `registered` on A (the Winlink page's VARA licence
@@ -33,6 +39,7 @@ Prints MODEMS OK at the end; exits 1 at the first failure. --keep DIR keeps the 
 import argparse
 import array
 import json
+import math
 import os
 import re
 import shutil
@@ -41,11 +48,13 @@ import socket
 import subprocess
 import sys
 import tempfile
+import threading
 import time
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 PLAY_RATE = 44100
 CALL_A, CALL_B = "N0AAA", "N0BBB"
+GOODBYE_S = 42                         # x6x00-mercury's bound for a session ended on the air at its stop
 # Calls that are not of the US kind, for XARA's run at the free speed: without CWID ON from its host XARA identifies in
 # CW only with a US call
 CALL_EU_A, CALL_EU_B = "ON4AAA", "ON4BBB"
@@ -123,6 +132,14 @@ def host(procs, tmp, name, rig_port, air_in=None, air_out=None):
 def played(h):
     """The transmissions of a winlink_host so far: (samples, stopped) each."""
     return [(int(l.split()[1]), l.split()[3] == "1") for l in text(h["played"] + ".log").splitlines()]
+
+
+def peak_db(h):
+    """The peak of a winlink_host's last transmission as it was played, dBFS"""
+    a = array.array("h")
+    with open(h["played"], "rb") as f:
+        a.frombytes(f.read())
+    return 20 * math.log10(max(max(a), -min(a), 1) / 32768)
 
 
 def freqs(h):
@@ -252,7 +269,7 @@ broadcast_tcp_port = {port - 200}
 callsign = {call}
 
 [audio]
-tx_gain_db = 0.0
+tx_gain_db = -4.0
 tx_delay_ms = 10
 
 [channel]
@@ -266,8 +283,21 @@ enabled = false
 """)
     env = dict(os.environ, HOME=home, XDG_CONFIG_HOME=os.path.join(home, ".config"))
     log = os.path.join(tmp, name + "-mercury.log")
-    m = procs.start([mercury, f"SOCK:{h['sock']}", "-C", ini], log, env)
+    h["bridge"] = ([mercury, f"SOCK:{h['sock']}", "-C", ini], env, log)
+    m = procs.start(h["bridge"][0], log, env)
     return h, m, log
+
+
+def mercury_again(procs, h, nth):
+    """The station's x6x00-mercury started again on the same winlink_host, a log of its own"""
+    argv, env, log = h["bridge"]
+    log = f"{log}.{nth}"
+    return procs.start(argv, log, env), log
+
+
+def _keyed_now(h):
+    """The winlink_host has a key on"""
+    return text(h["log"]).count("[stub] keyed") > text(h["log"]).count("[stub] unkeyed")
 
 
 def pat_env(tmp, name, call):
@@ -285,7 +315,29 @@ def pat_env(tmp, name, call):
     return d
 
 
-def pat_cmd(pat, d, port, call, *args, listen=False):
+class ListenFile:
+    """The GUI's listen file as APP > Mail's Listen keeps it (src/winlink.c, #357): stamped with the time since boot
+    each half second (the GUI's each second) until stop(), then left there, stale, as a GUI that hangs leaves it"""
+
+    def __init__(self, path, transport):
+        self.path, self.transport, self.on = path, transport, True
+        self.thread = threading.Thread(target=self.run, daemon=True)
+        self.thread.start()
+
+    def run(self):
+        while self.on:
+            up = int(time.clock_gettime(time.CLOCK_BOOTTIME) * 1000)
+            with open(self.path + ".tmp", "w") as f:
+                f.write(f"transport={self.transport}\nhz=7101500\ncall={CALL_B}\nup_ms={up}\n")
+            os.replace(self.path + ".tmp", self.path)
+            time.sleep(0.5)
+
+    def stop(self):
+        self.on = False
+        self.thread.join()
+
+
+def pat_cmd(pat, d, port, call, *args, listen=False, gate=None):
     cfg = os.path.join(d, "config", "config.json")
     with open(cfg, "w") as f:
         json.dump({"mycall": call, "locator": "JO21", "version_reporting_disabled": True,
@@ -298,27 +350,30 @@ def pat_cmd(pat, d, port, call, *args, listen=False):
     env = dict(os.environ, XDG_CONFIG_HOME=os.path.join(d, "config"), XDG_DATA_HOME=os.path.join(d, "data"),
                XDG_STATE_HOME=os.path.join(d, "state"), HOME=d,
                HTTPS_PROXY="http://127.0.0.1:9", HTTP_PROXY="http://127.0.0.1:9", NO_PROXY="")
+    if gate:        # as x6100-winlink starts Pat on the radio
+        env["OPENX6X00_LISTEN_GATE"] = gate
     return argv + list(args), env
 
 
+MERCURY_VERSION = "1.9.25"     # the version --mercury is (--mercury-version): x6x00-mercury's, Mercury Legacy (#432)
+
+
 def version_check(port):
-    """Pat's start of the modem, the order that hung it: the WRONG for CWID ON read before VERSION is asked.
-    Pat-Vara's Version() then waits, with no timeout, for a line that starts VERSION or WRONG"""
+    """Pat's start of the modem: its start-up commands, then VERSION. Pat-Vara's Version() waits, with no timeout,
+    for a line that starts VERSION or WRONG. Mercury 1.9.21 said WRONG to CWID ON, which ended that wait only when
+    it came after the question; 1.9.25 takes CWID ON (and sends no CW ID), so its VERSION line alone ends it"""
     c = socket.create_connection(("127.0.0.1", port), timeout=5)
-    got = b""
-    for cmd in ("PUBLIC ON", "CWID ON", "COMPRESSION TEXT", f"MYCALL {CALL_A}", "LISTEN OFF"):
+    cmds = ("PUBLIC ON", "CWID ON", "COMPRESSION TEXT", f"MYCALL {CALL_A}", "LISTEN OFF")
+    for cmd in cmds:
         c.sendall(cmd.encode() + b"\r")
-    end = time.time() + 5
-    while b"WRONG\r" not in got and time.time() < end:
-        got += c.recv(4096)
-    check(b"WRONG\r" in got, "Mercury answers Pat's CWID ON with WRONG")
-    got = b""
+    got = read_until(c, lambda g: g.split(b"\r").count(b"OK") >= len(cmds) or b"WRONG" in g, 5)
+    check(got.split(b"\r").count(b"OK") == len(cmds) and b"WRONG" not in got,
+          f"Mercury takes Pat's start-up commands, CWID ON too ({got!r})")
     c.sendall(b"VERSION\r")
-    end = time.time() + 3
-    while not any(l.startswith(b"VERSION") for l in got.split(b"\r")) and time.time() < end:
-        got += c.recv(4096)
+    got = read_until(c, lambda g: any(l.startswith(b"VERSION") for l in g.split(b"\r")[:-1]), 3)
     line = next((l for l in got.split(b"\r") if l.startswith(b"VERSION")), b"").decode()
-    check(line == "VERSION Mercury 1.9.21", f"and VERSION with a VERSION line, what Pat waits for ({line!r})")
+    check(line == f"VERSION Mercury {MERCURY_VERSION}",
+          f"and VERSION with a VERSION line, what Pat waits for ({line!r})")
     c.close()
 
 
@@ -336,11 +391,19 @@ def mercury_test(procs, tmp, mercury, pat):
     version_check(18300)
 
     da, db = pat_env(tmp, "a", CALL_A), pat_env(tmp, "b", CALL_B)
-    # B listens; its stdin stays open, or its interactive prompt would end
-    argv, env = pat_cmd(pat, db, 18310, CALL_B, "interactive", listen=True)
-    pb = procs.start(argv, os.path.join(db, "out.txt"), env, stdin=subprocess.PIPE)
-    check(wait_for(lambda: "Listening for incoming traffic on varahf" in text(os.path.join(db, "out.txt")), 20),
-          "Pat B started Mercury and listens on varahf")
+    # B listens as on the radio (#357): only while the GUI's listen file says APP > Mail's Listen is on. Its --listen
+    # is not taken, and nothing listens before the file is there. Its stdin stays open, or its interactive prompt
+    # would end
+    gate, out_b = os.path.join(db, "listen"), os.path.join(db, "out.txt")
+    argv, env = pat_cmd(pat, db, 18310, CALL_B, "interactive", listen=True, gate=gate)
+    pb = procs.start(argv, out_b, env, stdin=subprocess.PIPE)
+    check(wait_for(lambda: "not listening on varahf as the config asks" in text(out_b), 20),
+          "Pat B, given the radio's listen file, takes no --listen")
+    time.sleep(2)
+    check("Listening for incoming traffic" not in text(out_b), "and listens to nothing while the file is not there")
+    listen = ListenFile(gate, "varahf")
+    check(wait_for(lambda: "Listening for incoming traffic on varahf" in text(out_b), 20),
+          "Pat B started Mercury and listens on varahf once the file is there (APP > Mail's Listen on)")
 
     # A's message to B, peer to peer only
     subject = f"Mercury P2P test {int(time.time())}"
@@ -371,12 +434,121 @@ def mercury_test(procs, tmp, mercury, pat):
     check(keys_a and keys_b, f"both radios keyed: A {len(keys_a)} times, B {len(keys_b)} times")
     longest = max(n for n, _ in keys_a + keys_b) / PLAY_RATE
     check(not any(s for _, s in keys_a + keys_b), f"no key stopped by the GUI (the longest {longest:.1f} s)")
+    # The level on the GUI's socket, as the radio's player gets it: each station's last key (A's a data mode, B's
+    # the MFSK of its last answer, or the other way round). Mercury 1.9.25 alone peaks at -2 dBFS (-2.5 MFSK), 4 dB
+    # over 1.9.21 to 1.9.24; with x6100-winlink's tx_gain_db = -4 it is their -6 dBFS (-6.5 MFSK) again
+    for h, n in ((ha, "A"), (hb, "B")):
+        db = peak_db(h)
+        check(-7.5 <= db <= -5.5, f"station {n}: its last key peaks at {db:.1f} dBFS, the level of Mercury 1.9.21")
+    # The file stamped no more (the GUI gone or hanging): Pat stops listening by itself, the file 3 s stale
+    listen.stop()
+    t0 = time.time()
+    check(wait_for(lambda: "P2P listening on varahf is off" in text(out_b), 8),
+          f"Pat B stops listening once the file is stale ({time.time() - t0:.1f} s after its last stamp)")
     pb.stdin.close()
     procs.stop(pb)
-    for m, h, n in ((ma, ha, "A"), (mb, hb, "B")):
-        procs.stop(m)
-        check(m.returncode == 0 and wait_for(lambda: "the modem gone" in text(h["log"]), 5),
-              f"station {n}: x6x00-mercury stopped on SIGTERM, the GUI saw it go")
+
+    # The stop. With a session up, x6x00-mercury first has Mercury end it on the air (1.9.25's goodbye, one
+    # DISCONNECT) while its audio thread still carries the key: the other station is let go at once, not by its
+    # watchdog 240 s later. With none it stops at once, as before
+    def session():
+        cs = [socket.create_connection(("127.0.0.1", p), timeout=5) for p in (18300, 18310)]
+        for c, call in zip(cs, (CALL_A, CALL_B)):
+            c.sendall(f"MYCALL {call}\rLISTEN ON\r".encode())
+        cs[0].sendall(f"CONNECT {CALL_A} {CALL_B}\r".encode())
+        for c, n in zip(cs, "AB"):
+            got = read_until(c, lambda g: b"CONNECTED " in g, 60)
+            check(b"CONNECTED " in got, f"a session of the two Mercurys alone, for the stop: {n} says CONNECTED")
+        return cs
+
+    def keyed(h):
+        return text(h["log"]).count("[stub] keyed")
+
+    def quiet_after(h, n):
+        keys = keyed(h)
+        time.sleep(1.5)
+        check(keyed(h) == keys, f"station {n}: no key after the stop")
+
+    ca, cb = session()
+    keys, sent, gone = keyed(ha), len(played(ha)), text(ha["log"]).count("the modem gone")
+    t0 = time.time()
+    ma.send_signal(signal.SIGTERM)
+    got = read_until(cb, lambda g: b"DISCONNECTED" in g, GOODBYE_S)
+    heard = time.time() - t0
+    check(b"DISCONNECTED" in got, f"A stopped with the session up: B's Mercury says DISCONNECTED {heard:.1f} s later, "
+                                  "by A's goodbye on the air")
+    try:
+        ma.wait(GOODBYE_S + 13 - heard)
+    except subprocess.TimeoutExpired:
+        fail(f"station A: x6x00-mercury still runs {GOODBYE_S + 13} s after SIGTERM")
+    secs = time.time() - t0
+    check(ma.returncode == 0 and secs < GOODBYE_S + 13,
+          f"station A: x6x00-mercury stopped {secs:.1f} s after SIGTERM, within its {GOODBYE_S} s and the stop "
+          f"(code {ma.returncode})")
+    check("x6x00-mercury: a session is up, ending it on the air first" in text(la)
+          and "x6x00-mercury: the goodbye is over" in text(la), "station A: its log says the goodbye, and that it is over")
+    check(wait_for(lambda: text(ha["log"]).count("the modem gone") == gone + 1, 5), "station A: the GUI saw it go")
+    ends = played(ha)[sent:]
+    check(keyed(ha) > keys and ends and not ends[-1][1],
+          f"station A: the goodbye was keyed through the GUI and played to its end ({len(ends)} "
+          f"transmission{'s' if len(ends) != 1 else ''} after SIGTERM, the last {ends[-1][0] / PLAY_RATE:.1f} s)"
+          if ends else "station A: the goodbye was keyed through the GUI")
+    quiet_after(ha, "A")
+    # B has no session any more: its stop is at once
+    time.sleep(3)
+    check(wait_for(lambda: not _keyed_now(hb), 20), "station B: unkeyed after the session's end")
+    t0 = time.time()
+    procs.stop(mb, 20.0)
+    secs = time.time() - t0
+    check(mb.returncode == 0 and secs < 3 and "ending it on the air first" not in text(lb),
+          f"station B: with no session up x6x00-mercury stopped at once, in {secs:.1f} s (code {mb.returncode}), "
+          "no goodbye")
+    quiet_after(hb, "B")
+    ca.close()
+    cb.close()
+
+    # A second SIGTERM during the goodbye stops at once (x6100-winlink passes on one it gets meanwhile): the GUI
+    # cuts the key when the modem goes. B is left with a session whose other end is gone: its goodbye gets no
+    # answer, and its stop still ends in time
+    ma, la = mercury_again(procs, ha, 2)
+    mb, lb = mercury_again(procs, hb, 2)
+    for log, n, port in ((la, "A", 18300), (lb, "B", 18310)):
+        check(wait_for(lambda: f"Listening on 127.0.0.1 TCP port {port}" in text(log), 15),
+              f"station {n}: x6x00-mercury started again")
+    for h, n in ((ha, "A"), (hb, "B")):
+        check(wait_for(lambda: text(h["log"]).count("the modem connected, protocol 2") >= 2, 15),
+              f"station {n}: on the GUI's socket again")
+    ca, cb = session()
+    gone = text(ha["log"]).count("the modem gone")
+    t0 = time.time()
+    ma.send_signal(signal.SIGTERM)
+    check(wait_for(lambda: "ending it on the air first" in text(la), 3, 0.05), "station A: the goodbye began")
+    time.sleep(0.5)
+    ma.send_signal(signal.SIGTERM)
+    try:
+        ma.wait(5)
+    except subprocess.TimeoutExpired:
+        fail("station A: x6x00-mercury still runs 5 s after the second SIGTERM")
+    secs = time.time() - t0
+    check(ma.returncode == 0 and "the goodbye is cut short by a second stop" in text(la)
+          and wait_for(lambda: text(ha["log"]).count("the modem gone") == gone + 1, 5),
+          f"station A: a second SIGTERM during the goodbye stopped it at once, {secs:.1f} s after the first (code "
+          f"{ma.returncode}), the GUI saw it go")
+    quiet_after(ha, "A")
+    t0 = time.time()
+    mb.send_signal(signal.SIGTERM)
+    try:
+        mb.wait(GOODBYE_S + 13)
+    except subprocess.TimeoutExpired:
+        fail(f"station B: x6x00-mercury still runs {GOODBYE_S + 13} s after SIGTERM, its goodbye unanswered")
+    secs = time.time() - t0
+    said = [l for l in text(lb).splitlines() if "x6x00-mercury: the goodbye is" in l]
+    check(mb.returncode == 0 and said,
+          f"station B: its goodbye with nobody there to answer still ended, {secs:.1f} s after SIGTERM (code "
+          f"{mb.returncode}; {said[-1].split('x6x00-mercury: ')[-1] if said else '-'})")
+    quiet_after(hb, "B")
+    ca.close()
+    cb.close()
 
 
 def supervisor(root):
@@ -578,14 +750,18 @@ def xara_test(procs, tmp, xara, pat, registered):
 
 
 def main():
+    global MERCURY_VERSION
     ap = argparse.ArgumentParser()
     ap.add_argument("--ardopcf", required=True)
     ap.add_argument("--mercury", required=True)
+    ap.add_argument("--mercury-version", default=MERCURY_VERSION,
+                    help="Mercury's version (#432): 1.9.25 for x6x00-mercury, 1.9.27 for x6x00-mercury-current")
     ap.add_argument("--xara", help="XARA built for this PC (tools/xara/build.sh --host); without it, no XARA test")
     ap.add_argument("--pat", required=True)
     ap.add_argument("--keep", help="keep the logs in this directory")
     ap.add_argument("--only", choices=("ardop", "mercury", "xara"))
     a = ap.parse_args()
+    MERCURY_VERSION = a.mercury_version
     need = {"ardop": [a.ardopcf], "mercury": [a.mercury], "xara": [a.xara]}
     for p in sum(need.values(), []) if a.only is None else need[a.only]:
         if p and not os.access(p, os.X_OK):

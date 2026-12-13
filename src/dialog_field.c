@@ -13,6 +13,7 @@
  */
 
 #include "dialog_field.h"
+#include "voice.h"
 #include "adif.h"
 #include "band_plan.h"
 #include "board.h"
@@ -43,6 +44,7 @@
 #include "main_screen.h"
 #include "meter.h"
 #include "msg.h"
+#include "units.h"
 #include "params/params.h"
 #include "qth/qth.h"
 #include "radio.h"
@@ -90,6 +92,15 @@
 #define WAVELOG_CONF FIELD_DIR "/wavelog.conf"   /* written by the web page (Wavelog) */
 #define WAVELOG_SYNC "x6100-wavelog sync 2>/dev/null"
 #define WAVELOG_RETRY (5 * 60 * 1000)   /* ms: the next try while QSOs wait for the network */
+#define QRZ_AUTO_CONF FIELD_DIR "/qrz_auto.conf"   /* written by the web page (Field Ops): enabled=, gen= */
+#define QRZ_OUTBOX   FIELD_DIR "/qrz.outbox"       /* the upload notes x6100-qrz reads (flog.h) */
+#define QRZ_SYNC     "x6100-qrz sync%s 2>/dev/null"
+#define QRZ_RETRY    (5 * 60 * 1000)   /* ms: the next try while QSOs wait; the helper itself waits longer after
+                                        * each failed run */
+
+#define WRL_AUTO_CONF FIELD_DIR "/wrl_auto.conf"
+#define WRL_OUTBOX FIELD_DIR "/wrl.outbox"
+#define WRL_INBOX FIELD_DIR "/wrl.inbox"
 
 #define W           BOARD_DISP_W
 #define HEAD_H      46
@@ -137,6 +148,11 @@ static lv_coord_t  home_step;       /* a tile and the gap after it */
 static lv_coord_t  body_h;
 static lv_timer_t *timer;
 static int         sel, rows_n;
+/* The units the reference screen shows: the list's title and distances, the map's, the tile hint alike. Taken from
+ * Units as a screen is built; the timer follows a change made with the app open, in place (#397, #442) */
+static bool        shown_mi;
+static lv_obj_t   *dist_head;      /* the list's column titles, NULL without them */
+static bool        dist_rows;      /* the list holds near[], a distance in each row's second column */
 /* The reference screen's map (field_map.c), with tiles on the card only */
 static int         map_view;      /* 0 map + list, 1 map + band, 2 the map alone */
 static lv_obj_t   *map_obj;
@@ -148,6 +164,7 @@ static bool        view_page3;    /* View was pressed: the rebuilt screen keeps 
 static void map_fill(void);
 static void maps_selected(void);
 static int  maps_view;
+static void units_take(void);
 static void prog_info_update(void);
 static void refresh(void);
 static bool map_here(void);
@@ -662,6 +679,147 @@ void dialog_field_wavelog_start(void) {
     lv_timer_set_repeat_count(lv_timer_create(wavelog_start_cb, 60000, NULL), 1);
 }
 
+/* QRZ Logbook automatic upload (#64): x6100-qrz sends the QSOs logged here to the QRZ.com logbook of their station
+ * callsign, once the web page (Field Ops) switched it on. Each QSO gets its upload note as it is logged (qso_file_add),
+ * so only QSOs logged on the radio while it is on ever go: not the logs from before, not an imported log. Runs as
+ * Wavelog's upload does, in a thread of its own: after each QSO, a minute after the start and every 5 minutes
+ * while some wait */
+
+static atomic_bool qz_busy, qz_again, qz_loud, qz_now;
+static lv_timer_t *qz_timer;
+
+static void qrz_kick(bool loud);
+
+static void qrz_retry_cb(lv_timer_t *t) {
+    qz_timer = NULL;    /* one shot: LVGL deletes it after this call */
+    qrz_kick(false);
+}
+
+/* x6100-qrz's line, as x6100-wavelog's: what was sent is always shown; a retry or an error only on the QSO that
+ * met it, not at every try. "alert <n> <message>" is always shown too: a QSO was sent and QRZ's answer never
+ * came, so it is set aside for the operator and not sent again, which is said once; n QSOs still wait */
+static void qrz_done_cb(void *arg) {
+    const char *line  = arg, *text = strchr(line, ' ');
+    bool        sent  = !strncmp(line, "ok ", 3), retry = !strncmp(line, "retry ", 6);
+    bool        alert = !strncmp(line, "alert ", 6);
+    bool        loud  = atomic_exchange(&qz_loud, false);
+
+    if (alert && atoi(line + 6) > 0)
+        retry = true;
+    if (text && (sent || retry || alert))
+        text = strchr(text + 1, ' ');   /* past the count */
+    if (text && (sent || alert || loud))
+        msg_schedule_long_text_fmt("%s", text + 1);
+    if (retry && !qz_timer) {
+        qz_timer = lv_timer_create(qrz_retry_cb, QRZ_RETRY, NULL);
+        lv_timer_set_repeat_count(qz_timer, 1);
+    }
+}
+
+static void *qrz_thread(void *arg) {
+    char  line[240], cmd[64];
+    FILE *p;
+
+    do {    /* a QSO logged while the helper runs: once more, it reads the notes again */
+        atomic_store(&qz_again, false);
+        /* a QSO just logged is tried at once; the timer's run leaves the helper its wait after a failed one */
+        snprintf(cmd, sizeof(cmd), QRZ_SYNC, atomic_exchange(&qz_now, false) ? "" : " retry");
+        snprintf(line, sizeof(line), "error QRZ: no answer");
+        if ((p = popen(cmd, "r"))) {
+            if (!fgets(line, sizeof(line), p))
+                snprintf(line, sizeof(line), "error QRZ: no answer");
+            pclose(p);
+        }
+    } while (atomic_load(&qz_again));
+    line[strcspn(line, "\r\n")] = 0;
+    atomic_store(&qz_busy, false);
+    scheduler_put(qrz_done_cb, line, sizeof(line));
+    if (atomic_load(&qz_again))     /* asked for between the last run and now */
+        qrz_kick(false);
+    return NULL;
+}
+
+/* Any thread: loud for a QSO just logged, quiet for the retries */
+static void qrz_kick(bool loud) {
+    pthread_t t;
+    bool      idle = false;
+
+    if (!field_upload_gen(QRZ_AUTO_CONF, NULL, 0))   /* off: no Python after every QSO */
+        return;
+    if (loud) {
+        atomic_store(&qz_loud, true);
+        atomic_store(&qz_now, true);
+    }
+    atomic_store(&qz_again, true);
+    if (!atomic_compare_exchange_strong(&qz_busy, &idle, true))
+        return;
+    if (pthread_create(&t, NULL, qrz_thread, NULL) != 0) {
+        atomic_store(&qz_busy, false);
+        return;
+    }
+    pthread_detach(t);
+}
+
+static void qrz_start_cb(lv_timer_t *t) {
+    qrz_kick(false);    /* what waited at the last switch off */
+}
+
+void dialog_field_qrz_start(void) {
+    lv_timer_set_repeat_count(lv_timer_create(qrz_start_cb, 75000, NULL), 1);
+}
+
+/* A new QSO wakes the WRL helper in its own thread. The minute timer also drains work after a
+ * reboot or a QSO logged as the previous worker finishes. x6100-wrl enforces the persisted due
+ * time on every invocation, including a wake for a new QSO. Status is on the Field Ops page. */
+static atomic_bool wrl_busy;
+
+static void *wrl_thread(void *arg) {
+    (void)arg;
+    if (system("x6100-wrl sync >/dev/null 2>&1") == -1)
+        fprintf(stderr, "Could not start WRL upload helper\n");
+    atomic_store(&wrl_busy, false);
+    return NULL;
+}
+
+static void wrl_kick(void) {
+    pthread_t t;
+    bool idle = false;
+    if (!atomic_compare_exchange_strong(&wrl_busy, &idle, true))
+        return;
+    if (pthread_create(&t, NULL, wrl_thread, NULL) == 0)
+        pthread_detach(t);
+    else
+        atomic_store(&wrl_busy, false);
+}
+
+static void wrl_timer_cb(lv_timer_t *t) {
+    (void)t;
+    /* Also collect notes left by an interrupted/disabled generation for the operator. */
+    if (field_upload_gen(WRL_AUTO_CONF, NULL, 0) || access(WRL_OUTBOX, F_OK) == 0 || access(WRL_INBOX, F_OK) == 0)
+        wrl_kick();
+}
+
+void dialog_field_wrl_start(void) {
+    lv_timer_create(wrl_timer_cb, 60000, NULL);
+}
+
+/* Only the radio's day and activation log carry intent. Each switch has its own generation. */
+static bool qso_file_add(const char *path, const field_qso_t *q, const field_station_t *sta) {
+    char qrz_gen[40], wrl_gen[40];
+    const char *qrz_outbox = field_upload_gen(QRZ_AUTO_CONF, qrz_gen, sizeof(qrz_gen)) ? QRZ_OUTBOX : NULL;
+
+    if (field_upload_gen(WRL_AUTO_CONF, wrl_gen, sizeof(wrl_gen))) {
+        bool receipted;
+        bool saved = field_log_add_wrl(path, q, sta, qrz_outbox, qrz_gen, WRL_OUTBOX, wrl_gen, &receipted);
+        if (saved && !receipted)
+            msg_schedule_long_text_fmt("QSO saved. WRL upload note could not be confirmed on the card. Check Field Ops.");
+        if (saved)
+            wrl_kick();
+        return saved;
+    }
+    return field_log_add_upload(path, q, sta, qrz_outbox, qrz_gen);
+}
+
 /* The nearest references, looked up in a thread (the list has ~260000 lines) */
 
 typedef struct {
@@ -933,6 +1091,8 @@ static void list_create(lv_obj_t *parent, lv_coord_t x, lv_coord_t y, lv_coord_t
     cols   = widths;
     cols_n = n;
     rows_n = 0;
+    dist_head = NULL;
+    dist_rows = false;
 }
 
 static lv_obj_t *row_create(lv_obj_t *parent, const char *text, lv_coord_t x, lv_coord_t y) {
@@ -969,11 +1129,12 @@ static lv_obj_t *row_create(lv_obj_t *parent, const char *text, lv_coord_t x, lv
 }
 
 /* The column titles above the list */
-static void list_head(const char *text, lv_coord_t x, lv_coord_t y) {
+static lv_obj_t *list_head(const char *text, lv_coord_t x, lv_coord_t y) {
     lv_obj_t *head = row_create(body, text, x, y);
 
     lv_obj_set_style_text_font(head, VF(18), 0);
     lv_obj_set_style_text_color(head, TC(text_dim), 0);
+    return head;
 }
 
 static lv_obj_t *list_add(const char *text) {
@@ -1009,11 +1170,30 @@ static void list_select(int k) {
         map_fill();
         prog_info_update();
     }
+    {
+        static char said[300];
+        char        text[300];
+        size_t      n   = 0;
+        lv_obj_t   *row = lv_obj_get_child(list, sel);
+
+        text[0] = 0;
+        for (uint32_t c = 0; row && c < lv_obj_get_child_cnt(row) && n + 4 < sizeof(text); c++) {
+            const char *t = lv_label_get_text(lv_obj_get_child(row, c));
+
+            if (t && t[0]) n += snprintf(text + n, sizeof(text) - n, "%s%s", n ? ", " : "", t);
+        }
+        if (n + 20 < sizeof(text)) snprintf(text + n, sizeof(text) - n, ", %i of %i", sel + 1, rows_n);
+        if (strcmp(text, said) && voice_auto_active()) {
+            snprintf(said, sizeof(said), "%s", text);
+            voice_say_clean(text, true);
+        }
+    }
 }
 
 /* Buttons */
 
 static void page_cb(button_data_t *b);
+static void page_back_cb(button_data_t *b);
 static void open_cb(button_data_t *b);
 static void boot_cb(button_data_t *b);
 static void respot_cb(button_data_t *b);
@@ -1049,11 +1229,11 @@ static button_data_t b_exit   = {.type = BTN_TEXT, .label = "Radio", .press = ex
 static button_data_t b_back   = {.type = BTN_TEXT, .label = "Back", .press = back_cb};
 static const char   *ref1_label(void);
 static const char   *ref2_label(void);
-static button_data_t b_ref1   = {.type = BTN_TEXT_FN, .label_fn = ref1_label, .press = page_cb};
-static button_data_t b_ref2   = {.type = BTN_TEXT_FN, .label_fn = ref2_label, .press = page_cb};
-static button_data_t b_ref3   = {.type = BTN_TEXT, .label = "(3:3)", .press = page_cb};
-static button_data_t b_act1   = {.type = BTN_TEXT, .label = "(1:2)", .press = page_cb};
-static button_data_t b_act2   = {.type = BTN_TEXT, .label = "(2:2)", .press = page_cb};
+static button_data_t b_ref1   = {.type = BTN_TEXT_FN, .label_fn = ref1_label, .press = page_cb, .hold = page_back_cb};
+static button_data_t b_ref2   = {.type = BTN_TEXT_FN, .label_fn = ref2_label, .press = page_cb, .hold = page_back_cb};
+static button_data_t b_ref3   = {.type = BTN_TEXT, .label = "(3:3)", .press = page_cb, .hold = page_back_cb};
+static button_data_t b_act1   = {.type = BTN_TEXT, .label = "(1:2)", .press = page_cb, .hold = page_back_cb};
+static button_data_t b_act2   = {.type = BTN_TEXT, .label = "(2:2)", .press = page_cb, .hold = page_back_cb};
 static button_data_t b_act    = {.type = BTN_TEXT_FN, .label_fn = activate_label, .press = activate_cb};
 static const char *spot_label(void);
 static button_data_t b_spot   = {.type = BTN_TEXT_FN, .label_fn = spot_label, .press = spot_cb};
@@ -1148,6 +1328,18 @@ static void page_cb(button_data_t *b) {
 
     buttons_unload_page();
     buttons_load_page(next);
+}
+
+/* Held: the page before (#317) */
+static void page_back_cb(button_data_t *b) {
+    buttons_page_t *prev = b == &b_ref1   ? (map_here() ? &page_ref3 : &page_ref2)
+                           : b == &b_ref2 ? &page_ref1
+                           : b == &b_ref3 ? &page_ref2
+                           : b == &b_act1 ? &page_act2
+                                          : &page_act1;
+
+    buttons_unload_page();
+    buttons_load_page(prev);
 }
 
 static void view_cb(button_data_t *b) {
@@ -1264,6 +1456,17 @@ static void home_select(int k) {
         lv_obj_set_style_bg_grad_color(t, TC(panel), 0);
     }
     home_reveal(sel);
+    {
+        static int said = -1;
+
+        if (sel != said && voice_auto_active()) {
+            char text[160];
+
+            snprintf(text, sizeof(text), "%s, %s, %i of %i", tile_name(sel), tile_sub(sel), sel + 1, HOME_TILES);
+            voice_say_clean(text, said >= 0);   /* the first one at once (the screen opening) */
+        }
+        said = sel;
+    }
 }
 
 static void tile_click_cb(lv_event_t *e) {
@@ -1291,6 +1494,8 @@ static void build_home(void) {
 
     head_set(NULL, "FIELD OPERATIONS");
     list      = NULL;
+    dist_head = NULL;
+    dist_rows = false;
     rows_n    = HOME_TILES;
     home_step = tw + HOME_GAP;
 
@@ -1429,6 +1634,11 @@ static bool map_me(double *lat, double *lon, int *acc) {
     return true;
 }
 
+static void units_take(void) {
+    shown_mi = units_us(false);
+    field_map_miles(shown_mi);
+}
+
 /* The distance and the heading to the map's reference, "" without a position */
 static void map_dist(char *buf, size_t size) {
     const field_ref_t *t = map_target();
@@ -1438,7 +1648,10 @@ static void map_dist(char *buf, size_t size) {
     buf[0] = 0;
     if (!t || !map_me(&lat, &lon, &acc)) return;
     double km = qth_pos_dist(lat, lon, t->lat, t->lon), b = bearing(lat, lon, t->lat, t->lon);
-    snprintf(buf, size, km < 10 ? "%.2f km  %s %.0f" : "%.0f km  %s %.0f", km, compass(b), b);   /* no degree sign in the fonts */
+    int    l  = units_dist_fmt(buf, size, km, 2, shown_mi);            /* km or mi: Units (#397) */
+
+    if (l > 0 && (size_t)l < size)
+        snprintf(buf + l, size - l, "  %s %.0f", compass(b), b);   /* no degree sign in the fonts */
 }
 
 static void map_fill(void) {
@@ -1533,7 +1746,8 @@ static const char *ref_hint(void) {
     return updating ? (update_text[0] ? update_text : "Downloading the reference lists...")
            : st.prog == 'G' ? (near_n == 0 && near_prog == 'G'
                                    ? "4-character locator: Ref... your tile, or GPS"
-                                   : "MFK: a tile (km: to its edge).  Ref...: any tile")
+                                   : shown_mi ? "MFK: a tile (mi: to its edge).  Ref...: any tile"
+                                              : "MFK: a tile (km: to its edge).  Ref...: any tile")
            : st.prog == 'X' && (near_n == -1 || (near_n == 0 && near_prog == 'X'))
                ? "XOTA is your own list: add places on the phone (Field Operations), or copy a xota.tsv"
            : near_n == -1 || (near_n == 0 && near_prog == st.prog)
@@ -1598,24 +1812,27 @@ static void build_ref(void) {
     if (with_map && map_view != 0)
         lv_obj_add_flag(list, LV_OBJ_FLAG_HIDDEN);
     char head[32];
-    snprintf(head, sizeof(head), "%s\tKM\tNAME", prog_of(st.prog)->what);
+    snprintf(head, sizeof(head), "%s\t%s\tNAME", prog_of(st.prog)->what, shown_mi ? "MI" : "KM");
     if (!with_map || map_view == 0)
-        list_head(head, 404, 8);
+        dist_head = list_head(head, 404, 8);
     if (near_n > 0 && near_prog == st.prog) {
         for (int k = 0; k < near_n; k++) {
             /* XOTA's references without "XOTA-": 13 characters did not fit the column, the title says XOTA */
             const char *shown = (st.prog == 'X' || st.prog == 'N') && !strncmp(near[k].ref, "XOTA-", 5)
                                     ? near[k].ref + 5 : near[k].ref;
 
+            char dist[16];
+
+            units_dist_num(dist, sizeof(dist), near[k].km, 1, shown_mi);            /* km or mi: Units (#397) */
             if (st.prog == 'N')     /* NOTA: each row's programme before its name */
-                snprintf(row, sizeof(row), "%s\t%.*f\t%s %s", shown, near[k].km < 10 ? 1 : 0, near[k].km,
-                         prog_name_of(near[k].type), near[k].name);
+                snprintf(row, sizeof(row), "%s\t%s\t%s %s", shown, dist, prog_name_of(near[k].type), near[k].name);
             else
-                snprintf(row, sizeof(row), "%s\t%.*f\t%s", shown, near[k].km < 10 ? 1 : 0, near[k].km, near[k].name);
+                snprintf(row, sizeof(row), "%s\t%s\t%s", shown, dist, near[k].name);
             list_add(row);
             if (st.have_ref && !strcmp(near[k].ref, st.ref.ref))
                 sel = k;
         }
+        dist_rows = true;
         list_select(sel);
     }
     prog_info_update();
@@ -1656,6 +1873,19 @@ static void act_update(void) {
     lv_label_set_text_fmt(act_qsos, "%d", act_count());
     lv_label_set_text_fmt(act_time, "%d:%02d", s / 3600, s / 60 % 60);
     lv_label_set_text(act_last, qsos_n ? qsos[qsos_n - 1].call : "-");
+    {
+        /* Spoken: each QSO logged, its count and call ("QSO 5, K 1 A B C"); the rest of the screen by the power key */
+        static int said_count = -1;
+        int        count      = act_count();
+
+        if (said_count >= 0 && count > said_count && qsos_n && voice_auto_active()) {
+            char call[48];
+
+            voice_spell_calls(qsos[qsos_n - 1].call, call, sizeof(call));
+            voice_say_text_fmt("Q S O %d, %s", count, call);
+        }
+        said_count = count;
+    }
 
     /* The last three QSOs, the newest at the bottom */
     char      recent[200] = "", line[64];
@@ -2681,6 +2911,7 @@ static void chips_layout(void) {
 }
 
 static void show(screen_t s) {
+    units_take();       /* what is built from here on in the units of now */
     if (st.screen != s)
         sel = 0;
     st.screen = s;
@@ -2690,6 +2921,8 @@ static void show(screen_t s) {
     info_ref  = NULL;
     act_freq  = NULL;
     list      = NULL;
+    dist_head = NULL;
+    dist_rows = false;
     home_row  = NULL;
     map_drop();
     lv_obj_clean(body);
@@ -2998,11 +3231,12 @@ static bool day_log_add(const field_qso_t *q, const char *me, bool udp) {
     snprintf(sta.grid, sizeof(sta.grid), "%s", station_qth() ? station_qth() : "");
     gmtime_r(&q->t, &tm);
     snprintf(path, sizeof(path), "%s/%04d%02d%02d.adi", LOGS_DIR, tm.tm_year + 1900, tm.tm_mon + 1, tm.tm_mday);
-    if (!field_log_add(path, q, &sta)) {
+    if (!qso_file_add(path, q, &sta)) {
         msg_schedule_text_ms(9000, "QSO not saved: %s", field_log_error(errno));   /* long: it scrolls */
         return false;
     }
     wavelog_kick(true);
+    qrz_kick(true);
     if (udp)
         udp_log(q, &sta);
     return true;
@@ -3093,11 +3327,12 @@ static bool activation_log_add(const field_qso_t *q, bool udp) {
     snprintf(sta.grid, sizeof(sta.grid), "%s", station_qth() ? station_qth() : "");
     sta.prog = st.ref.type;
     snprintf(sta.ref, sizeof(sta.ref), "%s", st.ref.ref);
-    if (!field_log_add(st.log, q, &sta)) {
+    if (!qso_file_add(st.log, q, &sta)) {
         msg_schedule_text_ms(9000, "QSO not saved: %s", field_log_error(errno));   /* long: it scrolls */
         return false;
     }
     wavelog_kick(true);
+    qrz_kick(true);
     if (udp)
         udp_log(q, &sta);
     log_load();
@@ -3957,6 +4192,27 @@ static void log_watch(void) {
         refresh();
 }
 
+/* Units changed with the app open (from Settings on the web): the reference list's title and distances, the tile
+ * hint and the map change together and in place. Nothing is built again: the selected row, the scroll position and
+ * the map's view stay */
+static void units_follow(void) {
+    if (units_us(false) == shown_mi) return;
+    const char *hint = ref_hint();      /* as the status line may show it, in the units of before */
+    bool        hinted = status && !strcmp(lv_label_get_text(status), i18n_tr(hint));
+
+    units_take();
+    if (list && dist_head) lv_label_set_text(lv_obj_get_child(dist_head, 1), shown_mi ? "MI" : "KM");
+    for (int k = 0; list && dist_rows && k < rows_n && k < near_n; k++) {
+        char dist[16];
+
+        units_dist_num(dist, sizeof(dist), near[k].km, 1, shown_mi);
+        lv_label_set_text(lv_obj_get_child(lv_obj_get_child(list, k), 1), dist);
+    }
+    if (hinted) lv_label_set_text(status, ref_hint());
+    prog_info_update();
+    if (map_obj) map_fill();
+}
+
 static void timer_cb(lv_timer_t *t) {
     static int  ticks;
     double      lat, lon;
@@ -3968,6 +4224,7 @@ static void timer_cb(lv_timer_t *t) {
     localtime_r(&now, &tm);
     position(&lat, &lon, &src, &age);
     lv_label_set_text(head_right, src[0] ? src : "NO POS");
+    units_follow();
     /* The 12-hour clock (#54): the AM or PM in a small label after the big digits, which move left for it */
     const char *ampm;
     int         h    = clock_hour(tm.tm_hour, &ampm);
@@ -4111,6 +4368,8 @@ static void destruct_cb(void) {
     field_rbn_stop();
     state_save();
     list      = NULL;
+    dist_head = NULL;
+    dist_rows = false;
     info_ref  = NULL;
     act_freq  = NULL;
     head_icon = NULL;

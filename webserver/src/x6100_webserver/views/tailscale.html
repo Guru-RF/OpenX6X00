@@ -94,7 +94,8 @@ var render = function(st) {
   if (!busy) $("#enabled").prop("checked", !!st.enabled);
   $("#enabled").prop("disabled", busy);
   $("#text").text(st.text || st.state);
-  if (st.version) $("#ver").text("Tailscale " + st.version + " on the radio, in userspace mode");
+  if (st.version) $("#ver").text("Tailscale " + st.version + " on the radio, in userspace mode" +
+                                 (st.update ? ". " + st.update : ""));
   const login = st.state === "login" && st.url;
   $("#loginrow").toggle(!!login);
   if (login) $("#login").attr("href", st.url);

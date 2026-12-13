@@ -6,6 +6,7 @@
  */
 
 #include "decode_list.h"
+#include "row_look.h"
 #include "../remote_server.h"
 
 #include <math.h>
@@ -19,6 +20,9 @@
 #include "../i18n.h"
 #include "../styles.h"
 #include "../theme.h"
+#include "../units.h"
+#include "../voice.h"
+#include "../voice_focus.h"
 
 /* The list keeps up to KEEP_ROWS rows; one more and the oldest DROP_ROWS go together, so the
  * whole table is copied up once in a while and not on every decode */
@@ -92,6 +96,77 @@ static bool has_time(const cell_data_t *cd) {
 /* What the list shows of a row: a decode and our TX without the time, which their slot line has */
 static const char *list_text(const cell_data_t *cd) {
     return has_time(cd) ? cd->text + 9 : cd->text;
+}
+
+/* ---- speech: a row as said, the messages for this station at once, a count after each slot ---- */
+
+static void row_said(const cell_data_t *cd, char *out, size_t size) {
+    const char *t = cd->text;
+    char        spelled[160];
+
+    /* the list's own line over a slot's rows: just its time */
+    if (cd->cell_type == CELL_SLOT_SEP) {
+        snprintf(out, size, "Slot %s", t);
+        return;
+    }
+    /* "12:00:15 CQ K1ABC FN42": the slot's time, which its slot line says, not worth saying again */
+    if (cd->cell_type != CELL_RX_INFO && cd->cell_type != CELL_START_QSO) {
+        t = list_text(cd);
+        voice_spell_calls(t, spelled, sizeof(spelled));
+    } else {
+        snprintf(spelled, sizeof(spelled), "%s", t);
+    }
+    snprintf(out, size, "%s%s%s%s", cd->cell_type == CELL_TX_MSG ? "Sent, " : "", spelled,
+             cd->country[0] ? ", " : "", cd->country);
+    if (cd->cell_type == CELL_RX_CQ) {
+        size_t n = strlen(out);
+
+        if (cd->worked_type == SEARCH_WORKED_SAME_MODE) {
+            snprintf(out + n, size - n, ", worked");
+        } else if (cd->worked_type == SEARCH_WORKED_YES) {
+            snprintf(out + n, size - n, ", worked on another band or mode");
+        } else if (cd->worked_type == SEARCH_WORKED_NO) {
+            snprintf(out + n, size - n, ", new");
+        }
+    }
+}
+
+static int heard_cq, heard_other;       /* since the last slot row */
+
+static void speech_on_row(const cell_data_t *cd) {
+    char said[220];
+
+    if (!voice_auto_active()) {
+        heard_cq = heard_other = 0;
+        return;
+    }
+    switch (cd->cell_type) {
+        case CELL_RX_TO_ME:
+            row_said(cd, said, sizeof(said));
+            voice_say_text_fmt("For you: %s", said);
+            heard_other++;
+            break;
+        case CELL_RX_CQ:
+            heard_cq++;
+            break;
+        case CELL_RX_MSG:
+            heard_other++;
+            break;
+        case CELL_RX_INFO:
+            if (heard_cq || heard_other) {
+                if (heard_cq && heard_other) {
+                    voice_delay_say_text_fmt("%i C Q, %i other", heard_cq, heard_other);
+                } else if (heard_cq) {
+                    voice_delay_say_text_fmt("%i C Q", heard_cq);
+                } else {
+                    voice_delay_say_text_fmt("%i decoded", heard_other);
+                }
+            }
+            heard_cq = heard_other = 0;
+            break;
+        default:
+            break;
+    }
 }
 
 /* ---- the pin table ---- */
@@ -274,6 +349,8 @@ void table_view_push_ui(const cell_data_t *cd) {
         r--;    /* a message takes its place: the slot row only shows that receiving goes on */
     }
 
+    speech_on_row(cd);
+
     /* A slot's rows under a line with its time (F4OLI's redesign): the rows go without theirs. The times are the
      * slots' starts (ft8_window.c), the same for each row of a slot */
     if (has_time(cd) && strncmp(cd->text, sep_time, 8)) {
@@ -333,9 +410,9 @@ static bool mfk_row(lv_obj_t *obj, uint32_t r) {
     return pin.sel < 0 && sel_row == r;
 }
 
-/* The row's background from what it holds; the MFK row lighter. After F4OLI's redesign the CQs stand out of the
- * traffic, to answer them fast: plain rows in the text's colour, with a green edge and a tag (draw_extras_cb), the
- * other stations' QSOs grey; to us red, ours blue as before */
+/* The row's look from what it holds and CQ rows (row_look.h): after F4OLI's redesign the CQs stand out of the
+ * traffic, to answer them fast, plain rows in the text's colour with a green edge and a tag (draw_extras_cb), or on
+ * the green rows of v0.3.12 (#359); the other stations' QSOs grey, to us red, ours blue. The MFK's row framed */
 static void draw_row_cb(lv_event_t *e) {
     lv_obj_t               *obj = lv_event_get_target(e);
     lv_obj_draw_part_dsc_t *dsc = lv_event_get_draw_part_dsc(e);
@@ -346,32 +423,14 @@ static void draw_row_cb(lv_event_t *e) {
     cell_data_t *cd = row_data(obj, r);
     lv_draw_rect_dsc_t  *rect  = dsc->rect_dsc;
     lv_draw_label_dsc_t *label = dsc->label_dsc;
+    ft8_row_look_t       look  = ft8_row_look(cd, param_i_get(cfg_ft8_cq_rows), theme_shape.mono);
 
-    rect->bg_opa = obj == pin.obj ? LV_OPA_80 : 115;
-    if (cd && cd->cell_type == CELL_SLOT_SEP) {     /* its rules: draw_extras_cb */
-        label->align   = LV_TEXT_ALIGN_CENTER;
-        label->color   = TC(text_mute);
-        rect->bg_color = TC(panel);
-    } else if (!cd || cd->cell_type == CELL_RX_INFO || cd->cell_type == CELL_START_QSO) {
-        label->align  = LV_TEXT_ALIGN_CENTER;
-        rect->bg_color = TC(row);
-    } else if (cd->cell_type == CELL_RX_CQ) {
-        rect->bg_color = TC(panel);
-        label->color   = TC(text);
-        if (cd->worked_type == SEARCH_WORKED_YES) {     /* on another band or mode */
-            label->opa = LV_OPA_80;
-        } else if (cd->worked_type == SEARCH_WORKED_SAME_MODE) {
-            label->decor = LV_TEXT_DECOR_STRIKETHROUGH;
-            label->opa   = LV_OPA_60;
-        }
-    } else if (cd->cell_type == CELL_RX_MSG) {
-        rect->bg_color = TC(panel);
-        label->color   = TC(text_mute);
-    } else if (cd->cell_type == CELL_RX_TO_ME) {
-        rect->bg_color = TC(ft8_to_me);
-    } else if (cd->cell_type == CELL_TX_MSG) {
-        rect->bg_color = TC(ft8_tx);
-    }
+    rect->bg_opa   = obj == pin.obj ? FT8_PIN_BG_OPA : FT8_ROW_BG_OPA;
+    rect->bg_color = lv_color_hex(theme_hex(look.bg));
+    if (look.text != TC_COUNT) label->color = lv_color_hex(theme_hex(look.text));
+    if (look.text_opa != LV_OPA_COVER) label->opa = look.text_opa;
+    if (look.strike) label->decor = LV_TEXT_DECOR_STRIKETHROUGH;
+    if (look.center) label->align = LV_TEXT_ALIGN_CENTER;
 
     bool mfk_here = mfk_row(obj, r);
 
@@ -388,13 +447,20 @@ static void draw_row_cb(lv_event_t *e) {
             rect->border_side = LV_BORDER_SIDE_FULL;
             rect->border_width = 1;
         }
-    } else if (mfk_here) {     /* plain over the waterfall, framed in the accent, its bar on the left (draw_extras_cb) */
-        rect->bg_color     = lv_color_lighten(rect->bg_color, 40);
-        rect->bg_opa       = LV_OPA_COVER;
-        rect->border_color = TC(accent);
+    } else if (mfk_here) {
+        /* The MFK's row in the theme's colours of a selected row, solid and framed (#355, #371). It was the row's own
+         * colour a little lighter, half see-through: on a green CQ row that showed (v0.3.12), on the near-black rows
+         * the redesign gave the CQs and the traffic (v0.3.13) it hardly did, on a pure black theme not at all */
+        ft8_mfk_look_t mfk = ft8_row_mfk_look(cd);
+
+        rect->border_color = lv_color_hex(theme_hex(mfk.border));
         rect->border_opa   = LV_OPA_COVER;
         rect->border_side  = LV_BORDER_SIDE_FULL;
-        rect->border_width = 2;
+        rect->border_width = mfk.border_width;
+        rect->bg_opa       = mfk.bg_opa;
+        rect->bg_color     = mfk.bg == TC_COUNT ? lv_color_lighten(rect->bg_color, mfk.lighten)
+                                                : lv_color_hex(theme_hex(mfk.bg));
+        if (mfk.text != TC_COUNT) label->color = lv_color_hex(theme_hex(mfk.text));
     }
 }
 
@@ -528,7 +594,7 @@ static lv_coord_t draw_pota(lv_obj_draw_part_dsc_t *dsc, const lv_area_t *row, l
 bool decode_list_miles(void) {
     int32_t info = param_i_get(cfg_ft8_info);
 
-    return info == 1 || info == 4;
+    return units_us(info == 1 || info == 4);     /* Settings > General > STATION > Units over it (#442) */
 }
 
 /* On a received message, right-aligned from the right edge: the SNR, the distance, the country */
@@ -556,13 +622,15 @@ static void draw_extras_cb(lv_event_t *e) {
     }
     if (!cd || (cd->cell_type != CELL_RX_MSG && cd->cell_type != CELL_RX_CQ && cd->cell_type != CELL_RX_TO_ME))
         return;
-    if (cd->cell_type == CELL_RX_CQ && !theme_shape.mono && !mfk_row(obj, r)) {    /* the CQ's green edge (1bit: its left border) */
+    lv_opa_t edge_opa = ft8_row_look(cd, param_i_get(cfg_ft8_cq_rows), theme_shape.mono).edge;
+
+    if (edge_opa && !mfk_row(obj, r)) {     /* the CQ's green edge (1bit: its left border; Filled: none, the row is green) */
         lv_draw_rect_dsc_t edge;
         lv_area_t          ea = *dsc->draw_area;
 
         lv_draw_rect_dsc_init(&edge);
         edge.bg_color = TC(ok);
-        edge.bg_opa   = cd->worked_type == SEARCH_WORKED_NO ? LV_OPA_COVER : LV_OPA_40;
+        edge.bg_opa   = edge_opa;
         ea.x2         = ea.x1 + 3;
         lv_draw_rect(dsc->draw_ctx, &edge, &ea);
     }
@@ -718,6 +786,20 @@ static void list_key_cb(lv_event_t *e) {
     uint32_t key = *(uint32_t *)lv_event_get_param(e);
 
     pin_follow_key(key);
+    if (!pin.own_key && voice_auto_active() &&
+        (key == LV_KEY_LEFT || key == LV_KEY_RIGHT || key == LV_KEY_UP || key == LV_KEY_DOWN)) {
+        uint16_t     row, col;
+
+        lv_table_get_selected_cell(list, &row, &col);
+        cell_data_t *cd = row_data(list, row);
+
+        if (cd) {
+            char said[220];
+
+            row_said(cd, said, sizeof(said));
+            voice_delay_say_text_fmt("%s, %u of %u", said, (unsigned)row + 1, (unsigned)list_rows.n);
+        }
+    }
     if (key == LV_KEY_ESC) {
         if (actions.on_close) actions.on_close();
     } else if (key == KEY_VOL_LEFT_EDIT || key == KEY_VOL_LEFT_SELECT) {
@@ -755,6 +837,7 @@ void table_view_build(lv_obj_t *parent, lv_coord_t x, lv_coord_t y, lv_coord_t w
     memset(&actions, 0, sizeof(actions));
 
     list = rows_table(parent, x, y, w);
+    voice_focus_quiet(list);    /* list_key_cb() and speech_on_row() speak it */
     lv_obj_add_event_cb(list, tiles_key_cb, LV_EVENT_KEY | LV_EVENT_PREPROCESS, NULL);
     lv_obj_add_event_cb(list, list_key_cb, LV_EVENT_KEY, NULL);
     lv_obj_add_event_cb(list, touch_cb, LV_EVENT_PRESSED | LV_EVENT_PREPROCESS, NULL);

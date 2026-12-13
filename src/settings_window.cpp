@@ -9,6 +9,8 @@
 #include "image_level.h"
 #include "settings_window.h"
 #include "board.h"
+#include "voice.h"
+#include "voice_focus.h"
 
 #include "dsp.h"
 #include "wifi.h"
@@ -30,6 +32,7 @@
 extern "C" {
 
     #include "app_window.h"
+    #include "settings_place.h"
 #ifdef BOARD_X6200
     #include "dialog_base_update.h"
 #endif
@@ -48,6 +51,10 @@ extern "C" {
     #include "cfg/kbd_devices.h"
     #include "clock.h"
     #include "bat_est.h"
+    #include "card_space.h"
+    #include "load_stat.h"
+    #include "apps_menu.h"
+    #include "cfg/apps_list.h"
     #include "audio.h"
     #include "smeter.h"
     #include "main.h"
@@ -110,6 +117,8 @@ static uint8_t info_row(uint8_t row, const char *label, const char *val);
 #define TEST_BASE_NOTE "TEST ONLY, not validated on a radio"
 
 static void make_walkie_page();
+static void make_voice_page();
+static void make_apps_page();
 static void wl_row_label(uint8_t row, const char *text);
 static void nn_load(char *out, size_t size);     /* the network name (Wireless) */
 static void ts_update();                         /* Tailscale (Wireless) */
@@ -137,14 +146,49 @@ static void key_cb(lv_event_t *e);
 
 /* The page button, and the APP key pressed again: the next page of buttons, and its first tab opens
  * (buttons_load_page_group presses the page button for the key) */
-static void page_press(button_data_t *btn) {
-    button_next_page_cb(btn);
-    if (btn->next && btn->next->items[1]) tab_press(btn->next->items[1]);
+static bool tabs_said;      /* a hint naming the tabs is on its way: tab_press() leaves it */
+
+/* "Settings tabs, page 2: F2 Bluetooth, F3 Keys, F4 Cluster, F5 TX Cal. F1 more tabs" */
+static void tabs_hint(const char *head, buttons_page_t *pg, int num, button_data_t *open) {
+    char   s[300];
+    size_t n = (size_t)snprintf(s, sizeof(s), "%s, page %d of 3:", head, num);
+
+    for (int i = 1; i < 5 && n + 8 < sizeof(s); i++) {
+        if (pg->items[i] && pg->items[i]->label) {
+            n += snprintf(s + n, sizeof(s) - n, "%s F%d %s", i == 1 ? "" : ",", i + 1, pg->items[i]->label);
+        }
+    }
+    /* the tab that opens with it: named, then its row ("... F1 more tabs. Info tab. Version, ...") */
+    if (open && open->label)
+        snprintf(s + n, sizeof(s) - n, ". F1 more tabs. %s tab", open->label);
+    else
+        snprintf(s + n, sizeof(s) - n, ". F1 more tabs");
+    voice_focus_hint(s);
+    tabs_said = true;
 }
 
-static button_data_t btn_p1        = { .type = BTN_TEXT, .label = "(SETTINGS\n1:3)", .press = page_press };
-static button_data_t btn_p2        = { .type = BTN_TEXT, .label = "(SETTINGS\n2:3)", .press = page_press };
-static button_data_t btn_p3        = { .type = BTN_TEXT, .label = "(SETTINGS\n3:3)", .press = page_press };
+static void page_press(button_data_t *btn) {
+    button_next_page_cb(btn);
+    if (btn->next && btn->next->items[1]) {
+        int num = btn->next->items[0] && btn->next->items[0]->label ? btn->next->items[0]->label[10] - '0' : 0;
+
+        tabs_hint("Settings tabs", btn->next, num, btn->next->items[1]);
+        tab_press(btn->next->items[1]);
+    }
+}
+
+/* Held: the page before, and its first tab (#317) */
+static void page_hold(button_data_t *btn) {
+    buttons_page_t *prev = buttons_page_before(btn);
+
+    if (!prev) return;
+    buttons_load_page(prev);
+    if (prev->items[1]) tab_press(prev->items[1]);
+}
+
+static button_data_t btn_p1        = { .type = BTN_TEXT, .label = "(SETTINGS\n1:3)", .press = page_press, .hold = page_hold };
+static button_data_t btn_p2        = { .type = BTN_TEXT, .label = "(SETTINGS\n2:3)", .press = page_press, .hold = page_hold };
+static button_data_t btn_p3        = { .type = BTN_TEXT, .label = "(SETTINGS\n3:3)", .press = page_press, .hold = page_hold };
 static button_data_t btn_general   = { .type = BTN_TEXT, .label = "General", .press = tab_press };
 static button_data_t btn_display   = { .type = BTN_TEXT, .label = "Display", .press = tab_press };
 static button_data_t btn_audio     = { .type = BTN_TEXT, .label = "Audio", .press = tab_press };
@@ -155,10 +199,12 @@ static button_data_t btn_cluster   = { .type = BTN_TEXT, .label = "Cluster", .pr
 static button_data_t btn_txcal     = { .type = BTN_TEXT, .label = "TX Cal", .press = tab_press };
 static button_data_t btn_info      = { .type = BTN_TEXT, .label = "Info", .press = tab_press };
 static button_data_t btn_walkie    = { .type = BTN_TEXT, .label = "Walkie", .press = tab_press };
+static button_data_t btn_voice     = { .type = BTN_TEXT, .label = "Voice", .press = tab_press };
+static button_data_t btn_apps      = { .type = BTN_TEXT, .label = "Apps", .press = tab_press };
 
 static buttons_page_t btn_page   = {{&btn_p1, &btn_general, &btn_display, &btn_audio, &btn_wireless}};
 static buttons_page_t btn_page_2 = {{&btn_p2, &btn_bluetooth, &btn_keys, &btn_cluster, &btn_txcal}};
-static buttons_page_t btn_page_3 = {{&btn_p3, &btn_info, &btn_walkie}};
+static buttons_page_t btn_page_3 = {{&btn_p3, &btn_info, &btn_walkie, &btn_voice, &btn_apps}};
 static buttons_page_t *btn_pages[] = {&btn_page, &btn_page_2, &btn_page_3};
 
 static dialog_t dialog = {
@@ -190,6 +236,7 @@ static const struct {
     {&btn_bluetooth, make_bluetooth_page, "bluetooth"}, {&btn_keys, make_keys_page, "keys"},
     {&btn_cluster, make_cluster_page, "cluster"},   {&btn_txcal, make_txcal_page, "txcal"},
     {&btn_info, make_info_page, "info"},            {&btn_walkie, make_walkie_page, "walkie"},
+    {&btn_voice, make_voice_page, "audio"},         {&btn_apps, make_apps_page, "channels"},
 };
 
 /* Left rail: the tabs of all button pages, numbered, the current one marked */
@@ -290,9 +337,19 @@ static void mark_tab(button_data_t *btn_data) {
     rail_mark(btn_data);
 }
 
+static button_data_t *cur_tab;     /* the tab shown: Settings opens on it again (#362) */
+
+/* A tab chosen (its button, its line on the rail, a page turned) opens at its top */
 static void tab_press(button_data_t *btn) {
+    if (!tabs_said && btn->label) {
+        voice_focus_hint(btn->label);   /* "Wireless", then its first row */
+    }
+    tabs_said = false;
     for (auto &t : tabs) {
-        if (t.btn == btn) t.make();
+        if (t.btn == btn) {
+            cur_tab = btn;
+            t.make();
+        }
     }
     mark_tab(btn);
 }
@@ -513,6 +570,18 @@ static uint8_t make_param_choice(uint8_t row, const char *label, const char *opt
     return row + 1;
 }
 
+/* Tuning steps from, to: the first and the last of the steps FST goes through (freq_steps.h). The label names both,
+ * as the other rows of two controls do (Manual min, max): "Tuning steps" over two steps did not say which is which */
+static uint8_t make_freq_steps(uint8_t row) {
+    static const char *steps = " 10 Hz \n 100 Hz \n 500 Hz \n 1 kHz \n 5 kHz \n 10 kHz \n 25 kHz \n 100 kHz ";
+    static_assert(FREQ_STEPS_N == 8, "the dropdowns name the steps of freq_steps[] one by one");
+
+    wl_row_label(row, "Tuning steps from, to");
+    row_choice(row, 1, 3, SMALL_3, steps, cfg_sm.p_freq_step_lo.get(), int_choice_cb, &cfg_sm.p_freq_step_lo);
+    row_choice(row, 4, 3, SMALL_3, steps, cfg_sm.p_freq_step_hi.get(), int_choice_cb, &cfg_sm.p_freq_step_hi);
+    return row + 1;
+}
+
 /* Spectrum and waterfall looks: while one of them is changed the window fades to 60% and the
  * main screen shows through. Not with a folder theme's window image: faded, it turns see-through. */
 static void fade_exec(void *obj, int32_t opa) {
@@ -596,7 +665,10 @@ static uint8_t make_dt_row(uint8_t row, const char *label, int first) {
     for (int i = first; i < first + 3; i++) {
         const clock_field_t *f = &clock_fields[i];
 
+        static const char *const spoken[6] = {"Day", "Month", "Year", "Hour", "Minute", "Second"};
+
         dt_spin[i] = row_spin(row, 1 + i - first, 1, dt_w[i], *dt_field(i) + f->base, f->lo, f->hi, f->digits);
+        voice_focus_set_name(dt_spin[i], spoken[i]);    /* "Day, 18", not "Date, 18" three times */
         lv_obj_add_event_cb(dt_spin[i], dt_changed_cb, LV_EVENT_VALUE_CHANGED, NULL);
         lv_obj_add_event_cb(dt_spin[i], dt_rtc_cb, LV_EVENT_FOCUSED, NULL);
     }
@@ -695,6 +767,7 @@ static uint8_t make_backlight(uint8_t row) {
     wl_row_label(row, "Timeout (0 off), Brightness");
     obj = row_spin(row, 1, 2, SMALL_2, params.brightness_timeout, SCREEN_DIM_OFF, SCREEN_DIM_MAX_S, 3);
     lv_obj_add_event_cb(obj, bl_timeout_cb, LV_EVENT_VALUE_CHANGED, NULL);
+    voice_focus_set_name(obj, "Screen dims after, seconds, 0 never");
 
     bl_slider = obj = lv_slider_create(row_cell(row, 3, 4, SMALL_4));
     dialog_item(&dialog, obj);
@@ -706,6 +779,7 @@ static uint8_t make_backlight(uint8_t row) {
     lv_obj_set_width(obj, SMALL_4 - 30);
     lv_obj_center(obj);
     lv_obj_add_event_cb(obj, bl_level_cb, LV_EVENT_VALUE_CHANGED, NULL);
+    voice_focus_set_name(obj, "Brightness, dimmed and normal");
     row++;
 
     wl_row_label(row, "Buttons brightness");
@@ -807,11 +881,14 @@ static const key_action_t front_actions[] = {
     {" RX recorder on/off ", ACTION_RECORDER},
     {" Screen rec on/off ", ACTION_SCREEN_REC},
     {" Mute ", ACTION_MUTE},
+    {" Charger Off/On/Shadow ", ACTION_CHARGER},    /* General > CONTROLS > Charger to its next state (#276) */
     {" Frequency lock on/off ", ACTION_FREQ_LOCK},
+    {" Speech mode ", ACTION_VOICE_MODE},
     {" Step up ", ACTION_STEP_UP},
     {" Step down ", ACTION_STEP_DOWN},     /* FST's long press until it is changed */
     {" WF mode ", ACTION_WF_MODE},
     {" WF 3D on/off ", ACTION_WF_3D},
+    {" WF full screen on/off ", ACTION_WF_FULL},
     {" CW decoder on/off ", ACTION_CW_DECODER},
     {" CW ZAP ", ACTION_CW_ZAP},
     {" SWL panel ", ACTION_SWL_PANEL},
@@ -860,13 +937,16 @@ static const key_action_t mic_actions[] = {
     {" RX recorder on/off ", ACTION_RECORDER},
     {" Screen rec on/off ", ACTION_SCREEN_REC},
     {" Mute ", ACTION_MUTE},
+    {" Charger Off/On/Shadow ", ACTION_CHARGER},
     {" Step up ", ACTION_STEP_UP},
     {" Step down ", ACTION_STEP_DOWN},
     {" Frequency lock on/off ", ACTION_FREQ_LOCK},
+    {" Speech mode ", ACTION_VOICE_MODE},
     {" NR toggle ", ACTION_NR_TOGGLE},
     {" NB toggle ", ACTION_NB_TOGGLE},
     {" WF mode ", ACTION_WF_MODE},
     {" WF 3D on/off ", ACTION_WF_3D},
+    {" WF full screen on/off ", ACTION_WF_FULL},
     {" CW decoder on/off ", ACTION_CW_DECODER},
     {" CW ZAP ", ACTION_CW_ZAP},
     {" SWL panel ", ACTION_SWL_PANEL},
@@ -1492,8 +1572,7 @@ static struct {
     lv_obj_t             *rx;
     lv_obj_t             *vol;
     lv_obj_t             *mute;
-    lv_obj_t             *ctl_pill;     /* the adapter in use: a USB dongle or the radio's own (bt-dongle) */
-    lv_obj_t             *ctl;
+    lv_obj_t             *dongle_note;  /* USB dongle: in use or not (bt-dongle) */
     lv_obj_t             *mic_pill;     /* a hands-free headset's mic for the side PTT key (btaudio-ctl) */
     lv_obj_t             *mic;
     lv_obj_t             *mic_gain;
@@ -1553,7 +1632,7 @@ static void wl_pill(lv_obj_t *obj, const char *text, uint32_t bg, uint32_t fg) {
  * their own grid. `grid` is the section being filled, the rows go from row 1. */
 
 #define CARD_HEAD_H     30
-#define ROW_LABEL       LV_OBJ_FLAG_USER_1     /* a row's label, with a dotted leader to its control */
+#define ROW_LABEL       SETTINGS_ROW_LABEL     /* a row's label, with a dotted leader to its control */
 
 static lv_coord_t *card_cols;
 
@@ -1810,13 +1889,28 @@ static lv_obj_t * wl_button(uint8_t row, const char *text, lv_event_cb_t cb) {
     return obj;
 }
 
+/* The notes' font: two lines of it fill a row */
+static const lv_font_t * wl_note_font() {
+    return theme_shape.vision ? &sony_18 : &sony_20;   /* one size up: two would overflow */
+}
+
 /* Note to the right of a 3-column control: two lines in its own columns, a longer one ran off the card */
 static lv_obj_t * wl_note(uint8_t row) {
-    lv_obj_t *obj = wl_label(grid, theme_shape.vision ? &sony_18 : &sony_20, theme_hex(TC_text_dim), 0);   /* one size up: two would overflow */
+    lv_obj_t *obj = wl_label(grid, wl_note_font(), theme_hex(TC_text_dim), 0);
 
     lv_obj_set_width(obj, SMALL_3);
     lv_label_set_long_mode(obj, LV_LABEL_LONG_WRAP);
     lv_obj_set_grid_cell(obj, LV_GRID_ALIGN_START, 4, 3, LV_GRID_ALIGN_CENTER, row, 1);
+    return obj;
+}
+
+/* A note of a list that may run long (the clients allowed, the paired browsers): its two lines, dots at the end of
+ * the second. It was made 330 px wide in its 181 px cell, and ran off the screen instead (#311) */
+static lv_obj_t * wl_note_list(uint8_t row) {
+    lv_obj_t *obj = wl_note(row);
+
+    lv_obj_set_height(obj, 2 * lv_font_get_line_height(wl_note_font()));
+    lv_label_set_long_mode(obj, LV_LABEL_LONG_DOT);
     return obj;
 }
 
@@ -1870,6 +1964,23 @@ static void wl_row_show(wl_row_t *r, bool show, lv_obj_t *fallback) {
 
 /* Action menu */
 
+/* Spoken: the action chosen, its note and place; first: the menu's title before it */
+static void wl_menu_say(const char *first) {
+    if (wl_sel < 0 || wl_sel >= (int)wl_items.size()) {
+        return;
+    }
+    const wl_item_t &it = wl_items[wl_sel];
+    char             text[200];
+
+    snprintf(text, sizeof(text), "%s%s%s%s%s, %i of %i", first ? first : "", first ? ", menu, " : "",
+             it.label.c_str(), it.note.empty() ? "" : ", ", it.note.c_str(), wl_sel + 1, (int)wl_items.size());
+    if (first) {
+        voice_say_clean(text, false);
+    } else {
+        voice_say_clean(text, true);
+    }
+}
+
 static void wl_menu_show_sel() {
     for (size_t i = 0; i < wl_item_rows.size(); i++) {
         bool on = (int)i == wl_sel;
@@ -1913,12 +2024,14 @@ static void wl_menu_key_cb(lv_event_t *e) {
         case LV_KEY_UP:
             if (wl_sel > 0) wl_sel--;
             wl_menu_show_sel();
+            wl_menu_say(NULL);
             break;
 
         case LV_KEY_RIGHT:
         case LV_KEY_DOWN:
             if (wl_sel < (int)wl_items.size() - 1) wl_sel++;
             wl_menu_show_sel();
+            wl_menu_say(NULL);
             break;
 
         case LV_KEY_ENTER:
@@ -2010,8 +2123,10 @@ static void wl_menu_open(const std::string &title, std::vector<wl_item_t> items)
     lv_group_add_obj(keyboard_group, wl_menu);
     lv_obj_add_event_cb(wl_menu, wl_menu_key_cb, LV_EVENT_KEY, NULL);
     lv_obj_add_event_cb(wl_menu, wl_menu_click_cb, LV_EVENT_CLICKED, NULL);
+    voice_focus_quiet(wl_menu);     /* wl_menu_say() speaks the choice */
     lv_group_focus_obj(wl_menu);
     lv_group_set_editing(keyboard_group, true);
+    wl_menu_say(title.c_str());
 }
 
 /* WiFi */
@@ -2079,6 +2194,22 @@ static void wifi_update() {
             wl_pill(r->pill_1, NULL, 0, 0);
         }
         lv_label_set_text(r->note, ap->known ? "saved" : "");
+
+        char said[240];
+
+        char addr[96] = "";
+
+        if (ap->is_connected) {
+            char ipt[80];
+
+            voice_ip_text(ipt, sizeof(ipt));
+            if (ipt[0]) snprintf(addr, sizeof(addr), ", address %s", ipt);
+        }
+        snprintf(said, sizeof(said), "%s%s%s%s, %s, signal %u percent, %i of %i", ap->ssid,
+                 ap->is_connected ? ", connected" : "", addr, ap->known ? ", saved" : "",
+                 ap->unsupported ? ap->unsupported : ap->password_validator ? "secured" : "open",
+                 (unsigned)ap->strength, i + 1, n);
+        voice_focus_set_text(r->obj, said);
     }
     lv_label_set_text(wf.status_ssid, wifi_eth_active() ? "Ethernet in use" : ssid);
 
@@ -2156,6 +2287,11 @@ static void wl_kbd_open(const wifi_ap_info_t &ap) {
     wl_kbd_ap = ap;
     wl_kbd = true;
     lv_group_remove_all_objs(keyboard_group);
+
+    char hint[160];
+
+    snprintf(hint, sizeof(hint), "Password for %s. Small knob: the keys, press: type, done: finish", ap.ssid);
+    voice_focus_hint(hint);
     textarea_window_open(wl_kbd_ok, wl_kbd_close);
     lv_textarea_set_placeholder_text(textarea_window_text(), " Password");
 }
@@ -2312,6 +2448,15 @@ static void bt_update_view() {
             lv_label_set_text(r->note, "");
         }
         lv_obj_align(r->note, LV_ALIGN_LEFT_MID, d->connected ? 580 : 430, 0);
+
+        /* Spoken: the pills are pictures to the reader. "My headphones, headphones, connected, 1 of 3" */
+        char said[200];
+
+        snprintf(said, sizeof(said), "%s, %s%s, %i of %i", d->name,
+                 !d->paired ? "new, press to pair" : d->audio ? "headphones" : d->input ? "keyboard"
+                 : d->phone ? "phone" : "CAT",
+                 d->paired ? (d->connected ? ", connected" : ", not connected") : "", (int)i + 1, (int)n);
+        voice_focus_set_text(r->obj, said);
     }
 }
 
@@ -2514,6 +2659,27 @@ static void bt_mute_cb(lv_event_t *e) {
     btaudio_mute_set(lv_obj_has_state(lv_event_get_target(e), LV_STATE_CHECKED));
 }
 
+#if BOARD_BT_DONGLE
+/* USB dongle (from OlivLoze's fork, F4OLI): a USB Bluetooth dongle in place of the radio's own, on which a headset's
+ * mic goes on the air with the side PTT key. btcat-ctl keeps it (BTCAT_DONGLE) and hands over: bt-dongle lets the
+ * radio's own go for a dongle plugged in, or takes it back */
+static void bt_dongle_cb(lv_event_t *e) {
+    bool on = lv_obj_has_state(lv_event_get_target(e), LV_STATE_CHECKED);
+
+    bt_dev_dongle_set(on);
+    btcat_run("dongle", on);
+    bt_dev_refresh();
+}
+
+static uint8_t make_bt_dongle(uint8_t row) {
+    wl_row_label(row, "USB dongle");
+    bt_switch_cell(row, 1, bt_dev_dongle_get(), bt_dongle_cb);
+    bt.dongle_note = wl_note(row);
+    return row + 1;
+}
+
+#endif
+
 static uint8_t make_bt_devices(uint8_t row) {
     lv_obj_t *obj;
 
@@ -2570,6 +2736,7 @@ static uint8_t make_headphones(uint8_t row) {
     lv_label_set_text(wl_note(row), "AF 0 while connected");
     row++;
 
+#if BOARD_BT_DONGLE
     bt.mic = bt_value_row(row++, "Mic", &bt.mic_pill);
 
     int32_t gain = param_i_get(cfg_bt_mic_gain);
@@ -2600,6 +2767,7 @@ static uint8_t make_headphones(uint8_t row) {
     obj = row_slider(obj, t, 3, 30, SMALL_4, bt_mic_agc_t_cb, NULL, "%i.%i s", t / 10, t % 10);
     lv_obj_align(obj, LV_ALIGN_LEFT_MID, 10, 0);
     row++;
+#endif
     return row;
 }
 
@@ -2665,7 +2833,7 @@ static struct {
     lv_obj_t *sw;
     lv_obj_t *port;
     lv_obj_t *pill;
-    lv_obj_t *client;
+    lv_obj_t *client;    /* the row under the pill: every client's address */
     lv_obj_t *trust;     /* Operate / Listen only (R3) */
     lv_obj_t *ask;       /* a client on the network asks before it transmits */
     lv_obj_t *allowed;   /* the note beside Forget: the clients allowed always */
@@ -2693,8 +2861,10 @@ static void rs_update() {
     }
     wl_pill(rs.pill, n ? (n == 1 ? "1 viewer" : "viewers") : NULL, theme_hex(TC_ok_bg), theme_hex(TC_ok));
     nn_load(name, sizeof(name));
+    /* a viewer's address alone: the port is the radio's, as without one, and beside the pill there is no room for
+     * both (#311) */
     if (ip)
-        snprintf(text, sizeof(text), "%s, port %d", ip, remote_server_port());
+        snprintf(text, sizeof(text), "%s", ip);
     else
         snprintf(text, sizeof(text), "%s.local/remote, port %d", name, remote_server_port());
     lv_label_set_text(rs.info, text);
@@ -2704,7 +2874,7 @@ static void rs_update() {
         char names[160];
         int  k = remote_server_sessions(names, sizeof(names));
         if (k)
-            snprintf(text, sizeof(text), "%d paired: %s", k, names);
+            snprintf(text, sizeof(text), "%d paired:\n%s", k, names);
         else
             snprintf(text, sizeof(text), "no browser paired yet");
         lv_label_set_text(rs.sess, text);
@@ -2749,9 +2919,11 @@ static uint8_t make_remote(uint8_t row) {
     lv_obj_set_flex_align(obj, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
     lv_obj_set_style_pad_column(obj, 12, 0);
     lv_obj_set_grid_cell(obj, LV_GRID_ALIGN_START, 1, 6, LV_GRID_ALIGN_CENTER, row, 1);
+    lv_obj_set_width(obj, SMALL_6);    /* the text takes what the pill leaves of the cell, dots at its end */
     rs.pill = wl_pill_create(obj, 0);
     rs.info = wl_label(obj, SF(22), theme_hex(TC_text), 0);
-    lv_obj_set_size(rs.info, 400, lv_font_get_line_height(SF(22)));
+    lv_obj_set_height(rs.info, lv_font_get_line_height(SF(22)));
+    lv_obj_set_flex_grow(rs.info, 1);
     lv_label_set_long_mode(rs.info, LV_LABEL_LONG_DOT);
     row++;
 
@@ -2764,15 +2936,14 @@ static uint8_t make_remote(uint8_t row) {
 
     wl_row_label(row, "Sessions");
     wl_button(row, "Forget all", rs_forget_cb);
-    rs.sess = wl_note(row);
-    lv_label_set_long_mode(rs.sess, LV_LABEL_LONG_DOT);
-    lv_obj_set_width(rs.sess, 330);
+    rs.sess = wl_note_list(row);
     return row + 1;
 }
 
 static void wv_update() {
-    const char *name = tci_server_client();
-    char        port[24];
+    const char      *name = tci_server_client();
+    char             port[24], addrs[320];
+    const lv_font_t *font = SF(22);
 
     rs_update();
 
@@ -2784,7 +2955,23 @@ static void wv_update() {
     snprintf(port, sizeof(port), "TCP %d", tci_server_port());
     lv_label_set_text(wv.port, port);
     wl_pill(wv.pill, name ? "connected" : NULL, theme_hex(TC_ok_bg), theme_hex(TC_ok));
-    lv_label_set_text(wv.client, name ? name : "no client");
+    /* The addresses in the row's size when they fit on one line, else on two in the notes', the first line ending
+     * after the last address that fits: LVGL would break one at a dot */
+    snprintf(addrs, sizeof(addrs), "%s", name ? name : _("no client"));
+    if (name && lv_txt_get_width(addrs, strlen(addrs), font, 0, LV_TEXT_FLAG_NONE) > SMALL_6) {
+        char *cut = NULL;
+
+        font = wl_note_font();
+        for (char *p = strstr(addrs, ", "); p; p = strstr(p + 2, ", ")) {
+            if (lv_txt_get_width(addrs, p + 1 - addrs, font, 0, LV_TEXT_FLAG_NONE) > SMALL_6) break;
+            cut = p;
+        }
+        if (cut) cut[1] = '\n';
+    }
+    if (strcmp(lv_label_get_text(wv.client), addrs)) {
+        lv_obj_set_style_text_font(wv.client, font, 0);
+        lv_label_set_text(wv.client, addrs);
+    }
     lv_obj_set_style_text_color(wv.client, name ? TC(text) : TC(text_faint), 0);
     /* Not while the list is open: the knob moves the dropdown's selection before the press
      * confirms it, and putting it back to the setting every second turned a Listen only
@@ -2802,7 +2989,7 @@ static void wv_update() {
         char list[160], text[176];
         int  k = tci_server_allowed(list, sizeof(list));
         if (k)
-            snprintf(text, sizeof(text), "%d allowed: %s", k, list);
+            snprintf(text, sizeof(text), "%d allowed:\n%s", k, list);
         else
             snprintf(text, sizeof(text), "none allowed always");
         if (strcmp(lv_label_get_text(wv.allowed), text))
@@ -2846,9 +3033,16 @@ static uint8_t make_tci(uint8_t row) {
     lv_obj_set_grid_cell(obj, LV_GRID_ALIGN_START, 1, 6, LV_GRID_ALIGN_CENTER, row, 1);
     wv.port = wl_label(obj, SF(22), theme_hex(TC_text_dim), 0);
     wv.pill = wl_pill_create(obj, 0);
-    wv.client = wl_label(obj, SF(22), theme_hex(TC_text), 0);
-    lv_obj_set_size(wv.client, 170, lv_font_get_line_height(SF(22)));   /* one line, then dots */
-    lv_label_set_long_mode(wv.client, LV_LABEL_LONG_DOT);
+    row++;
+
+    /* The clients' addresses under it, all of them: beside the port and the pill there was room for 9 characters
+     * of one, and 192.168.8.123 ran off the screen (#311). On one line when they fit, else on two in the notes' size
+     * (wv_update): four addresses, or one over Funnel with its IPv6 address */
+    wl_row_label(row, "Connected from");
+    wv.client = wl_label(grid, SF(22), theme_hex(TC_text), 0);
+    lv_obj_set_width(wv.client, SMALL_6);
+    lv_label_set_long_mode(wv.client, LV_LABEL_LONG_WRAP);
+    lv_obj_set_grid_cell(wv.client, LV_GRID_ALIGN_START, 1, 6, LV_GRID_ALIGN_CENTER, row, 1);
     row++;
 
     /* What a client may do: tune and key as always, or only hear and follow */
@@ -2868,9 +3062,7 @@ static uint8_t make_tci(uint8_t row) {
     /* Those it was answered Always for: by their address */
     wl_row_label(row, "Allowed");
     wl_button(row, "Forget all", wv_forget_cb);
-    wv.allowed = wl_note(row);
-    lv_label_set_long_mode(wv.allowed, LV_LABEL_LONG_DOT);
-    lv_obj_set_width(wv.allowed, 330);
+    wv.allowed = wl_note_list(row);
     lv_label_set_text(wv.allowed, "");
     return row + 1;
 }
@@ -3044,7 +3236,7 @@ static void wl_timer_cb(lv_timer_t *t) {
 static void bt_forget_objs() {
     bt.pill = bt.state = bt.addr = bt.cat = NULL;
     bt.scan_btn = bt.scan_note = bt.rx = bt.vol = bt.mute = NULL;
-    bt.ctl_pill = bt.ctl = bt.mic_pill = bt.mic = bt.mic_gain = NULL;
+    bt.dongle_note = bt.mic_pill = bt.mic = bt.mic_gain = NULL;
     bt.kept_pill = bt.kept = NULL;
     bt.btn_pill = bt.btn_last = NULL;
 }
@@ -3069,22 +3261,9 @@ static void focus_row_label(lv_obj_t *obj) {
         lv_obj_set_style_text_color(focus_label, TC(text_value), 0);
         focus_label = NULL;
     }
-    while (obj && lv_obj_get_parent(obj) && lv_obj_get_style_layout(lv_obj_get_parent(obj), 0) != LV_LAYOUT_GRID) {
-        obj = lv_obj_get_parent(obj);
-    }
-    if (!obj || !lv_obj_get_parent(obj)) return;
-
-    lv_obj_t *g = lv_obj_get_parent(obj);
-    int       r = lv_obj_get_style_grid_cell_row_pos(obj, 0);
-
-    for (uint32_t i = 0; i < lv_obj_get_child_cnt(g); i++) {
-        lv_obj_t *c = lv_obj_get_child(g, i);
-
-        if (lv_obj_has_flag(c, ROW_LABEL) && lv_obj_get_style_grid_cell_row_pos(c, 0) == r) {
-            focus_label = c;
-            lv_obj_set_style_text_color(c, TC(text), 0);
-            break;
-        }
+    focus_label = settings_row_label(obj);
+    if (focus_label) {
+        lv_obj_set_style_text_color(focus_label, TC(text), 0);
     }
 }
 
@@ -3093,10 +3272,7 @@ static void focus_row_label(lv_obj_t *obj) {
 static lv_obj_t *reachable_end(lv_group_t *g, bool last) {
     for (lv_obj_t **o = (lv_obj_t **)(last ? _lv_ll_get_tail(&g->obj_ll) : _lv_ll_get_head(&g->obj_ll)); o;
          o = (lv_obj_t **)(last ? _lv_ll_get_prev(&g->obj_ll, o) : _lv_ll_get_next(&g->obj_ll, o))) {
-        lv_obj_t *p = *o;
-
-        while (p && !lv_obj_has_flag(p, LV_OBJ_FLAG_HIDDEN)) p = lv_obj_get_parent(p);
-        if (!p && !lv_obj_has_state(*o, LV_STATE_DISABLED)) {
+        if (settings_reachable(*o)) {
             return *o;
         }
     }
@@ -3157,6 +3333,7 @@ static lv_coord_t notes_bottom(lv_obj_t *obj) {
 static void focus_cb(lv_group_t *g) {
     lv_obj_t *obj = lv_group_get_focused(g);
 
+    voice_focus_cb(g);      /* spoken feedback: the row's name and value */
     focus_row_label(obj);
     if (!page || !obj || !lv_obj_has_flag(page, LV_OBJ_FLAG_SCROLLABLE)) {
         return;
@@ -3221,7 +3398,7 @@ static void grid_create() {
     grid_delete();
     card_n = 0;
     page = lv_obj_create(dialog.obj);
-    lv_obj_set_size(page, 796 - RAIL_W - 14, DIALOG_H - 8);
+    lv_obj_set_size(page, DIALOG_W - RAIL_W - 14, DIALOG_H - 8);
     lv_obj_set_flex_flow(page, LV_FLEX_FLOW_COLUMN);
     lv_obj_set_style_text_color(page, TC(text), 0);
     lv_obj_set_style_bg_opa(page, LV_OPA_TRANSP, LV_PART_MAIN);
@@ -3386,7 +3563,8 @@ static uint8_t make_country(uint8_t row) {
 
 /* Where APP > Weather, its notices and the web Weather page ask the weather for (meteo.h): where the radio is (its GPS,
  * the phone's, the QTH locator), the QTH locator whatever the GPS says, or the place typed on the row below. Four cells
- * wide, out to the left as the band plan's */
+ * wide, out to the left as the band plan's. Then Units, metric or US for the whole radio (#442, #397), and Weather
+ * units, the units the three show it in while Units is Per app (#315) */
 static uint8_t make_weather(uint8_t row) {
     char place[METEO_PLACE_MAX];
 
@@ -3401,7 +3579,14 @@ static uint8_t make_weather(uint8_t row) {
     lv_obj_set_size(obj, SMALL_4, ROW_H - 4);
     lv_obj_set_grid_cell(obj, LV_GRID_ALIGN_END, 1, 1, LV_GRID_ALIGN_CENTER, row, 1);
     lv_obj_set_user_data(obj, (void *)(intptr_t)ST_PLACE);
-    return row + 1;
+    row++;
+
+    wl_row_label(row, "Units");
+    row_choice(row++, 1, 1, SMALL_4, " Per app \n Metric \n US ", cfg_sm.p_units.get(), int_choice_cb, &cfg_sm.p_units);
+    wl_row_label(row, "Weather units");
+    row_choice(row++, 1, 1, SMALL_4, " Metric \n US ", cfg_sm.p_meteo_units.get(), int_choice_cb,
+               &cfg_sm.p_meteo_units);
+    return row;
 }
 
 /* The first-start guide again (first_start.c): Settings gives way to it once this press is over, its window going with
@@ -3684,7 +3869,7 @@ static void make_general_page() {
     card_end(row);
 }
 
-/* The Walkie Talkie screen: on (Settings closes, the portrait screen comes up), its knob, its mic */
+/* The Walkie Talkie screen: on (Settings closes, the portrait screen comes up), its knob, its mic, its scope */
 static void make_walkie_page() {
     grid_create();
 
@@ -3692,6 +3877,76 @@ static void make_walkie_page() {
     row = make_param_switch(row, "Walkie Talkie", cfg_sm.p_walkie);
     row = make_param_switch(row, "Main knob steps channels", cfg_sm.p_walkie_mem);
     row = make_mic(row, "Microphone", cfg_sm.p_walkie_mic);
+    /* A small waterfall where the bandscope is (#302): walkie.c looks at it ten times a second */
+    row = make_param_switch(row, "Mini waterfall", cfg_sm.p_walkie_wf);
+    card_end(row);
+}
+
+/* Spoken feedback (voice.cpp). A change here is spoken whatever the voice mode (voice_sure()): turning
+ * the mode to Off says so, the voice chosen says hello */
+static void voice_mode_cb(lv_event_t *e) {
+    int_choice_cb(e);
+    voice_sure();
+}
+
+static void voice_choice_cb(lv_event_t *e) {
+    int_choice_cb(e);
+    voice_sure();
+    voice_say_lang();
+}
+
+static void voice_slider_cb(lv_event_t *e) {
+    voice_sure();
+}
+
+static param_slider_t voice_rate_slider   = {&cfg_sm.p_voice_rate, 50, 150, 5, "%i%%"};
+static param_slider_t voice_pitch_slider  = {&cfg_sm.p_voice_pitch, 50, 150, 5, "%i%%"};
+static param_slider_t voice_volume_slider = {&cfg_sm.p_voice_volume, 50, 150, 5, "%i%%"};
+static param_slider_t voice_repeat_slider = {&cfg_sm.p_voice_repeat_count, 0, 20, 1, "%i"};
+static param_slider_t voice_delay_slider  = {&cfg_sm.p_voice_interrupt_delay_ms, 0, 1000, 50, "%i ms"};
+static param_slider_t voice_fdelay_slider = {&cfg_sm.p_voice_freq_interrupt_delay_ms, 0, 1000, 50, "%i ms"};
+
+static void make_voice_page() {
+    static char voices[VOICES_NUM * 24];
+
+    voices[0] = '\0';
+    for (int i = 0; i < VOICES_NUM; i++) {
+        if (i) strcat(voices, "\n");
+        strcat(voices, voice_item[i].label);
+    }
+
+    grid_create();
+
+    uint8_t row = card_begin("VOICE");
+
+    /* A card image from before speech (a radio updated in place): the settings are there and kept, nothing speaks */
+    if (!voice_available()) {
+        row = info_row(row, "Speech", "Needs a newer card image");
+    }
+    wl_row_label(row, "Voice mode");
+    row_choice(row, 1, 3, SMALL_3, "Off\nScreen off only\nAlways", cfg_sm.p_voice_mode.get(), voice_mode_cb,
+               &cfg_sm.p_voice_mode);
+    row++;
+    wl_row_label(row, "Voice");
+    row_choice(row, 1, 3, SMALL_3, voices, cfg_sm.p_voice_lang.get(), voice_choice_cb, &cfg_sm.p_voice_lang);
+    row++;
+    for (param_slider_t *p : {&voice_rate_slider, &voice_pitch_slider, &voice_volume_slider}) {
+        const char *name = p == &voice_rate_slider ? "Rate" : p == &voice_pitch_slider ? "Pitch" : "Volume";
+        lv_obj_t   *s;
+
+        wl_row_label(row, name);
+        s = param_slider(row_cell(row, 4, 3, SMALL_3), SMALL_3 - 134, p);
+        lv_obj_add_event_cb(s, voice_slider_cb, LV_EVENT_VALUE_CHANGED, NULL);
+        row++;
+    }
+    card_end(row);
+
+    row = card_begin("VOICE BEHAVIOUR");
+    row = make_param_switch(row, "New speech interrupts", cfg_sm.p_voice_interrupt);
+    row = make_param_switch(row, "Read decoded text", cfg_sm.p_voice_read_text);
+    row = make_param_slider(row, "Interrupt delay", &voice_delay_slider);
+    row = make_param_slider(row, "Tuning delay", &voice_fdelay_slider);
+    row = make_param_slider(row, "Name repeats", &voice_repeat_slider);
     card_end(row);
 }
 
@@ -4058,7 +4313,7 @@ static void make_cluster_page() {
         lv_obj_set_width(cf.act[i], SMALL_1 * 2 + SMALL_PAD);
         lv_obj_set_grid_cell(cf.act[i], LV_GRID_ALIGN_START, 3 + i % 2 * 2, 2, LV_GRID_ALIGN_CENTER, row + i / 2, 1);
     }
-    row += 2;
+    row += (CLUSTER_ACT_COUNT + 1) / 2;
 
     obj = wl_label(grid, SF(18), theme_hex(TC_text_dim), 0);
     lv_label_set_text(obj, "For the app, the column and the waterfall. Alerts always show.\n"
@@ -4184,6 +4439,7 @@ static void sm_rfg_cb(lv_event_t *e) {
 
 static void smc_note_set(const char *text) {
     if (smc_note) lv_label_set_text(smc_note, text);
+    voice_say_text_fmt("%s", text);
 }
 
 static void smc_btn_label(const char *text) {
@@ -4619,11 +4875,20 @@ static void make_display_page() {
     row = make_param_switch(row, "Zoom and step per mode", cfg_sm.p_zoom_step_per_mode);
     /* On: each zoom keeps the last step chosen at it, and a zoom change brings it back (#132) */
     row = make_param_switch(row, "Step per zoom", cfg_sm.p_step_per_zoom);
+    /* The steps FST, a keyboard's + and _ and a knob's Step go through: from, to (freq_steps.h) */
+    row = make_freq_steps(row);
     /* The box at the top right: the charge and the time left or to full, the voltages, the two in turn, or
      * the charge and the supply's voltage */
     row = make_param_choice(row, "Power display", " % + time \n Volts \n Alternate \n % + V ", cfg_sm.p_power_display);
     /* The callsign of General > STATION small on the main screen (main_call.h) and on the boot logo (#292) */
     row = make_param_switch(row, "Callsign", cfg_sm.p_callsign_show);
+    /* The frequency on the main screen with a point after the kHz too, or as one decimal number (#344) */
+    row = make_param_choice(row, "Frequency", " 14.074.000 \n 14.074000 ", cfg_sm.p_freq_one_dot);
+    /* In CW the CW Tuner's bars and the decoder's WPM over the spectrum, or in the frequency strip between the band
+     * and the frequency (freq_strip.c, #308). Four columns: "Frequency strip" ran over the arrow at three */
+    wl_row_label(row, "CW tune and WPM");
+    row_choice(row++, 1, 4, SMALL_4, " Spectrum \n Frequency strip ", cfg_sm.p_cw_tune_place.get(), int_choice_cb,
+               &cfg_sm.p_cw_tune_place);
     card_end(row);
 
     row = card_begin("INTERFACE");
@@ -4637,6 +4902,11 @@ static void make_display_page() {
     row = make_param_switch(row, "Keep knob lines", cfg_sm.p_knob_lines_stay);   /* not hidden with the buttons */
     /* A short press of VOL or the MFK: the next control on its list, as the stock firmware does (#282) */
     row = make_param_switch(row, "Knob press: next control", cfg_sm.p_knob_press_next);
+#ifdef BOARD_X6200
+    /* The lower knob's two rings: Stock, the outer one is the MFK and the inner one steps its control; Swapped, the
+     * other way round, at once (mfk_rings.h, #354). The X6100's MFK has one ring */
+    row = make_param_choice(row, "MFK rings", " Stock \n Swapped ", cfg_sm.p_mfk_rings);
+#endif
     row = make_theme(row);
     row = make_font(row);
     row = make_language(row);
@@ -5024,6 +5294,9 @@ static const char *ts_funnel_update(const ts_status_t *st, bool running) {
     return enable ? st->funnel_url : NULL;
 }
 
+static uint32_t ts_tell_until;   /* lv_tick: new statuses spoken until then (a command was given) */
+static char     ts_told[64];
+
 static void ts_update() {
     ts_status_t st;
 
@@ -5042,6 +5315,10 @@ static void ts_update() {
         else lv_obj_clear_state(ts.sw, LV_STATE_CHECKED);
     }
     lv_label_set_text(ts.text, st.text);
+    if (ts_tell_until && (int32_t)(ts_tell_until - lv_tick_get()) > 0 && strcmp(ts_told, st.text)) {
+        snprintf(ts_told, sizeof(ts_told), "%s", st.text);
+        voice_say_text_fmt("Tailscale: %s", st.text);
+    }
     if (running) {
         lv_label_set_text_fmt(ts.addr, "%s  %s", st.name, st.ip);
     } else {
@@ -5082,6 +5359,8 @@ static void ts_update() {
 }
 
 static void ts_done_cb(const char *out, int status, void *user) {
+    ts_tell_until = lv_tick_get() + 60000;
+    ts_told[0] = 0;
     if ((intptr_t)user == wl_gen) {
         ts_busy(false);
     }
@@ -5126,6 +5405,7 @@ static void ts_logout_cb(lv_event_t *e) {
     if (!ts.armed || lv_tick_elaps(ts.armed) > TS_ARM_MS) {
         ts.armed = lv_tick_get() | 1;
         lv_label_set_text(ts.logout_note, "press again to log out");
+        voice_say_text_fmt("Press again to log out");
         return;
     }
     ts.armed = 0;
@@ -5267,18 +5547,14 @@ static void bt_adapter_update() {
     lv_label_set_text(bt.state, text);
     lv_label_set_text(bt.addr, a.present && a.addr[0] ? a.addr : "-");
 
+#if BOARD_BT_DONGLE
     bool dongle = false;
+    bool in_use = bt_adapter_sys(NULL, 0, &dongle) && dongle;
     char src[128];
 
-    if (!bt_adapter_sys(NULL, 0, &dongle)) {
-        wl_pill(bt.ctl_pill, NULL, 0, 0);
-        lv_label_set_text(bt.ctl, "-");
-    } else if (dongle) {
-        wl_pill(bt.ctl_pill, "USB dongle", theme_hex(TC_ok_bg), theme_hex(TC_ok));
-        lv_label_set_text(bt.ctl, "radio's own off");
-    } else {
-        wl_pill(bt.ctl_pill, "radio's own", theme_hex(TC_chip), theme_hex(TC_text_value));
-        lv_label_set_text(bt.ctl, "A2DP only, no mic");
+    if (bt.dongle_note) {
+        lv_label_set_text(bt.dongle_note, !bt_dev_dongle_get() ? "the radio's own in use" :
+                                          in_use ? "in use, the radio's own off" : "not plugged in");
     }
 
     /* The mic: hands-free on a dongle (btaudio-ctl names it), else headphones without one, else nothing */
@@ -5291,7 +5567,8 @@ static void bt_adapter_update() {
         bool hp = access("/tmp/btaudio-hp", F_OK) == 0;
 
         wl_pill(bt.mic_pill, hp ? "none" : NULL, theme_hex(TC_chip), theme_hex(TC_text_value));
-        lv_label_set_text(bt.mic, hp ? "music only (A2DP)" : "no headset");
+        lv_label_set_text(bt.mic, !bt_dev_dongle_get() ? "with a USB dongle only" :
+                                  !in_use ? "no dongle plugged in" : hp ? "none: music only (A2DP)" : "no headset");
         lv_obj_add_state(bt.mic_gain, LV_STATE_DISABLED);
     }
 
@@ -5314,6 +5591,7 @@ static void bt_adapter_update() {
         wl_pill(bt.kept_pill, NULL, 0, 0);
         lv_label_set_text(bt.kept, micgain_others(others, sizeof(others)) ? others : "-");
     }
+#endif
 }
 
 /* btcat writes the number of its clients while it runs */
@@ -5382,7 +5660,9 @@ static void make_bluetooth_page() {
     row = make_bt_power(row);
     bt.state = bt_value_row(row++, "Status", &bt.pill);
     bt.addr = bt_value_row(row++, "Address", NULL);
-    bt.ctl = bt_value_row(row++, "Controller", &bt.ctl_pill);
+#if BOARD_BT_DONGLE
+    row = make_bt_dongle(row);
+#endif
     row = make_bt_pairing(row);
     card_end(row);
 
@@ -5425,6 +5705,11 @@ static uint8_t info_row(uint8_t row, const char *label, const char *val) {
     lv_obj_set_style_text_color(obj, TC(text), 0);
     lv_obj_set_grid_cell(obj, LV_GRID_ALIGN_END, 1, 6, LV_GRID_ALIGN_CENTER, row, 1);
     row_dsc[row] = INFO_ROW_H;
+    /* With speech on, a stop of the knob: the row read as the knob passes ("Version, v0.3.12"); it has nothing
+     * to change, the knob goes on to the next */
+    if (voice_is_on()) {
+        dialog_item(&dialog, obj);
+    }
     return row + 1;
 }
 
@@ -5456,8 +5741,15 @@ static lv_obj_t   *bc_note;
 static lv_timer_t *bc_timer;
 static bool        bc_busy;
 
-static void bc_say(const char *s) {
+/* on the screen only: the row's standing note and the download's progress */
+static void bc_show(const char *s) {
     if (bc_note) lv_label_set_text(bc_note, s);
+}
+
+/* on the screen and spoken: what a press of Update brought */
+static void bc_say(const char *s) {
+    bc_show(s);
+    voice_say_text_fmt("%s", s);
 }
 
 /* 9593 as "9,593" */
@@ -5475,7 +5767,7 @@ static void bc_timer_cb(lv_timer_t *t) {
     if (fscanf(f, "%ld %ld", &got, &total) == 2) {
         if (total > 0) snprintf(s, sizeof(s), "Downloading %.1f of %.1f MB", got / 1e6, total / 1e6);
         else snprintf(s, sizeof(s), "Downloading %.1f MB", got / 1e6);
-        bc_say(s);
+        bc_show(s);
     }
     fclose(f);
 }
@@ -5529,8 +5821,15 @@ static lv_timer_t *upd_timer;
 static bool        upd_busy;
 static char        upd_latest[24];     /* a newer version found by Check, "" none */
 
-static void upd_say(const char *t) {
+/* on the screen only: the row's standing note, read with the row */
+static void upd_show(const char *t) {
     if (upd_note) lv_label_set_text(upd_note, t);
+}
+
+/* on the screen and spoken: what a press of Check or Install brought */
+static void upd_say(const char *t) {
+    upd_show(t);
+    voice_say_text_fmt("%s", t);
 }
 
 static void upd_btn_label(const char *t) {
@@ -5541,6 +5840,8 @@ static void upd_timer_cb(lv_timer_t *t) {
     FILE *f = fopen(UPD_PROGRESS, "r");
     char  step[16], s[64];
     long  got = 0, total = 0;
+    static char last_step[16];   /* spoken: each new step, and the download every quarter */
+    static int  last_quarter;
 
     if (!f) return;
     if (fscanf(f, "%15s %ld %ld", step, &got, &total) >= 1) {
@@ -5554,7 +5855,16 @@ static void upd_timer_cb(lv_timer_t *t) {
         } else {
             snprintf(s, sizeof(s), "Finishing...");
         }
-        upd_say(s);
+        upd_show(s);
+        int quarter = (!strcmp(step, "download") && total > 0) ? (int)(got * 4 / total) : 0;
+        if (strcmp(step, last_step)) {
+            snprintf(last_step, sizeof(last_step), "%s", step);
+            last_quarter = 0;
+            if (strcmp(step, "download")) voice_say_text_fmt("%s", s);
+        } else if (quarter > last_quarter && quarter < 4) {
+            last_quarter = quarter;
+            voice_say_text_fmt("Downloaded %d percent", quarter * 25);
+        }
     }
     fclose(f);
 }
@@ -5657,9 +5967,9 @@ static uint8_t make_update(uint8_t row) {
     lv_obj_add_event_cb(upd_note, upd_del_cb, LV_EVENT_DELETE, NULL);
     if (f) {   /* installed, not yet confirmed by a minute of running */
         fclose(f);
-        upd_say("A new version was just installed: it is confirmed once the radio has run a minute.");
+        upd_show("A new version was just installed: it is confirmed once the radio has run a minute.");
     } else if (upd_busy) {
-        upd_say("Updating...");
+        upd_show("Updating...");
         if (!upd_timer) upd_timer = lv_timer_create(upd_timer_cb, 500, NULL);
     } else if (image_newer_wanted(note, sizeof(note))) {
         /* the running version wants a newer card image than the one on the card; on a multiboot card through Xiegu
@@ -5671,7 +5981,7 @@ static uint8_t make_update(uint8_t row) {
         upd_say(t);
     } else {
         snprintf(s, sizeof(s), "Check looks for a newer release on GitHub; installing takes a minute.");
-        upd_say(s);
+        upd_show(s);
     }
     return row + 1;
 }
@@ -5690,7 +6000,7 @@ static uint8_t make_broadcast_list(uint8_t row) {
     lv_obj_add_event_cb(bc_note, bc_note_del_cb, LV_EVENT_DELETE, NULL);
 
     if (bc_busy) {
-        bc_say("Downloading...");
+        bc_show("Downloading...");
         bc_timer = lv_timer_create(bc_timer_cb, 500, NULL);
         return row + 1;
     }
@@ -5705,7 +6015,7 @@ static uint8_t make_broadcast_list(uint8_t row) {
         strcpy(s, "In use: the list that came with the firmware.");
     }
     if (f) fclose(f);
-    bc_say(s);
+    bc_show(s);
     return row + 1;
 }
 
@@ -5886,10 +6196,56 @@ static uint8_t make_base_update(uint8_t row) {
 }
 #endif
 
+/* Apps (#351): the apps of the APP grid and the APP button pages, a switch each. Off takes the app out of both, the
+ * others close up; a key given to it in Keys, a keyboard's key and whatever else opens it work as before, and an
+ * app that runs goes on. What is hidden is kept (cfg/apps_list.h), so an app a later version brings is shown.
+ * Settings has no switch: this page is in it. Show all brings every app back */
+static lv_obj_t *apps_all_btn;
+
+static void apps_page_again(void *arg) {
+    if (!page) {
+        return;
+    }
+    make_apps_page();
+    if (apps_all_btn) lv_group_focus_obj(apps_all_btn);
+}
+
+static void apps_show_cb(lv_event_t *e) {
+    int  id = (int)(intptr_t)lv_event_get_user_data(e);
+    bool on = lv_obj_has_state(lv_event_get_target(e), LV_STATE_CHECKED);
+    char text[APPS_HIDDEN_LEN];
+
+    apps_hidden_format(apps_hidden_set(apps_menu_hidden(), id, !on), text, sizeof(text));
+    cfg_sm.p_apps_hidden.set(text);
+}
+
+static void apps_all_cb(lv_event_t *e) {
+    cfg_sm.p_apps_hidden.set("");
+    msg_update_text_fmt("All apps shown");
+    lv_async_call(apps_page_again, NULL);   /* the switches again, not from inside the button's own event */
+}
+
+static void make_apps_page() {
+    uint32_t hidden = apps_menu_hidden();
+    uint8_t  row;
+
+    grid_create();
+    row = card_begin("APP MENU");
+    wl_row_label(row, "Hidden apps");
+    apps_all_btn = wl_button(row++, "Show all", apps_all_cb);
+    lv_obj_add_event_cb(apps_all_btn, ptr_clear_cb, LV_EVENT_DELETE, &apps_all_btn);
+    for (int id = 0; id < APPID_COUNT; id++) {
+        if (!apps_list_can_hide(id)) continue;
+        wl_row_label(row, apps_list_name(id));
+        row_switch(row++, 4, 3, SMALL_3, !apps_hidden_has(hidden, id), apps_show_cb, (void *)(intptr_t)id);
+    }
+    row = info_row(row, "Settings", "always shown");
+    card_end(row);
+}
+
 /* Info: cards and rows as the other tabs, in the same font */
 static void make_info_page() {
     grid_create();
-    lv_obj_set_style_pad_bottom(page, 6, 0);   /* short page: it fits, no scrolling */
     uint8_t row;
 
     row = card_begin("FIRMWARE");
@@ -5940,22 +6296,114 @@ static void make_info_page() {
     }
     row = info_row(row, "Time left", s);
     card_end(row);
+
+    /* The room left where the recordings, pictures and logs go, and on the system's own partition (#341) */
+    uint64_t room, size;
+
+    row = card_begin("STORAGE");
+    if (card_space_read(BOARD_DATA, &room, &size)) {
+        card_space_line(room, size, s, sizeof(s));
+    } else {
+        snprintf(s, sizeof(s), "not known");
+    }
+    row = info_row(row, "DATA partition", s);
+    if (card_space_read("/", &room, &size)) {
+        card_space_line(room, size, s, sizeof(s));
+        row = info_row(row, "System", s);
+    }
+    /* A start with less room on DATA says so once. Four columns: "Under 100 MB" ran over the arrow at three */
+    wl_row_label(row, "Low space warning");
+    row_choice(row++, 1, 4, SMALL_4, CARD_WARN_CHOICES, cfg_sm.p_card_space_warn.get(), int_choice_cb,
+               &cfg_sm.p_card_space_warn);
+    card_end(row);
+
+    /* The memory as the kernel counts it, and the Load meter (load_meter.h, #233): bars of the processor's, the GUI
+     * thread's and the memory's load over every screen, to see whether a key that did nothing came at a busy moment */
+    char       text[2048];
+    load_mem_t mem;
+
+    row = card_begin("SYSTEM");
+    if (load_read("/proc/meminfo", text, sizeof(text)) && load_mem_parse(text, &mem)) {
+        snprintf(s, sizeof(s), _("%u of %u MB in use"), (unsigned)((mem.total - mem.avail) / 1024),
+                 (unsigned)(mem.total / 1024));
+        row = info_row(row, "Memory", s);
+        if (mem.swap_total) {
+            snprintf(s, sizeof(s), _("%u of %u MB in use"), (unsigned)((mem.swap_total - mem.swap_free) / 1024),
+                     (unsigned)(mem.swap_total / 1024));
+            row = info_row(row, "Swap", s);
+        } else {
+            row = info_row(row, "Swap", "none");    /* the radios' images have none */
+        }
+    } else {
+        row = info_row(row, "Memory", "not known");
+    }
+    row = make_param_switch(row, "Load meter", cfg_sm.p_load_meter);
+    card_end(row);
 }
 
 /* Update: version, the new-release alert, the app update */
+
+/* Where Settings was closed: its tab, the row the knob was on (settings_place.h, #362). Until the radio is off */
+static button_data_t   *last_tab = &btn_general;
+static settings_place_t last_place;
+
+/* The tab opens on the row kept, scrolled as it was and the knob on it as if turned there; a row not found (gone,
+ * hidden, disabled now) leaves the tab at its top */
+static void place_restore() {
+    lv_obj_t *obj = settings_place_find(&last_place, page, keyboard_group);
+
+    if (obj) {
+        lv_obj_update_layout(page);
+        lv_obj_scroll_to_y(page, last_place.scroll_y, LV_ANIM_OFF);
+        if (obj != lv_group_get_focused(keyboard_group)) {
+            /* focus_cb() brings the row into view as for a knob's step. lv_group_focus_obj() runs it before the
+             * FOCUSED event, whose scroll-on-focus then moved the page on by the page's bottom room (16 px under
+             * Display's Spectrum); a step of the knob runs it after, and it has the last word */
+            bool on_focus = lv_obj_has_flag(obj, LV_OBJ_FLAG_SCROLL_ON_FOCUS);
+
+            lv_obj_clear_flag(obj, LV_OBJ_FLAG_SCROLL_ON_FOCUS);
+            lv_group_focus_obj(obj);
+            if (on_focus) lv_obj_add_flag(obj, LV_OBJ_FLAG_SCROLL_ON_FOCUS);
+            return;
+        }
+    }
+    if (lv_group_get_focused(keyboard_group)) {
+        focus_cb(keyboard_group);
+    }
+}
+
 static void construct_cb(lv_obj_t *parent) {
+    int t = RAIL_N - 1;
+
+    while (t > 0 && tabs[t].btn != last_tab) t--;     /* General when not found */
+
+    buttons_page_t *pg = btn_pages[t / 4];
+
     dialog.obj = dialog_init(parent);
     for (int i = 0; i < 3; i++) {
         btn_pages[i]->items[0]->next = btn_pages[(i + 1) % 3];
     }
     rail_create();
-    tab_press(&btn_general);
+    if (buttons_get_cur_page() != pg) {     /* the tab's own F-keys: open_window() gave the first page's */
+        buttons_unload_page();
+        buttons_load_page(pg);
+    }
+    tabs_hint("Settings. Tabs on the F-keys", pg, t / 4 + 1, tabs[t].btn);
+    /* Built with no focus callback: the first row is not said, or scrolled to, on its way to the row kept */
+    lv_group_set_focus_cb(keyboard_group, NULL);
+    tab_press(tabs[t].btn);
     lv_group_set_focus_cb(keyboard_group, focus_cb);
+    place_restore();
 }
 
+/* The tab and the row kept before the page goes: the knob's row, or the tab's top while something over the page (the
+ * keyboard, a menu) has the knob */
 static void destruct_cb() {
+    last_tab = cur_tab ? cur_tab : &btn_general;
+    settings_place_get(&last_place, page, keyboard_group, lv_group_get_focused(keyboard_group));
     lv_group_set_focus_cb(keyboard_group, NULL);
     grid_delete();
+    lv_group_set_focus_cb(keyboard_group, voice_focus_cb);     /* the group's own again (key_input.c) */
 }
 
 /* FINP on the hand mic: in and out of editing, as a long MFK press. ESC closes. */

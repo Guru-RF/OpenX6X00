@@ -15,6 +15,8 @@
 #include "radio.h"
 #include "styles.h"
 #include "theme.h"
+#include "voice.h"
+#include "voice_focus.h"
 #include "cfg/cfg_api.h"
 #include "dialog_psk.h"
 
@@ -89,13 +91,31 @@ static dialog_t dialog = {
 
 dialog_t *dialog_modes = &dialog;
 
+/* Draw selection after the children; changing a layout border at each detent
+ * shrinks the content box and moves/reflows the icon and labels. */
+static void selection_frame_cb(lv_event_t *e) {
+    if ((int)(intptr_t)lv_event_get_user_data(e) != sel) return;
+
+    lv_obj_t *row = lv_event_get_target(e);
+    lv_draw_rect_dsc_t frame;
+    lv_area_t area;
+
+    lv_draw_rect_dsc_init(&frame);
+    frame.bg_opa = LV_OPA_TRANSP;
+    frame.border_color = TC(sel_border);
+    frame.border_width = 2;
+    frame.border_side = tiles ? LV_BORDER_SIDE_FULL : LV_BORDER_SIDE_TOP | LV_BORDER_SIDE_BOTTOM;
+    frame.radius = lv_obj_get_style_radius(row, 0);
+    lv_obj_get_coords(row, &area);
+    lv_draw_rect(lv_event_get_draw_ctx(e), &frame, &area);
+}
+
 static void show_sel(void) {
     for (int i = 0; i < MODES_N; i++) {
         bool on = i == sel;
         if (tiles) {
             /* child 0 the icon, 1 the name, 2 the note */
             lv_obj_set_style_border_color(rows[i], on ? TC(sel_border) : TC(panel_border), 0);
-            lv_obj_set_style_border_width(rows[i], on ? 2 : 1, 0);
             lv_obj_set_style_bg_color(rows[i], on ? TC(sel_bg) : TC(chip), 0);
             lv_obj_set_style_img_recolor(lv_obj_get_child(rows[i], 0), on ? TC(sel_text) : TC(accent), 0);
             lv_obj_set_style_text_color(lv_obj_get_child(rows[i], 1), on ? TC(sel_text) : TC(text), 0);
@@ -103,9 +123,19 @@ static void show_sel(void) {
             continue;
         }
         lv_obj_set_style_bg_opa(rows[i], on ? LV_OPA_COVER : LV_OPA_TRANSP, 0);
-        lv_obj_set_style_border_width(rows[i], on ? 2 : 0, 0);
         lv_obj_set_style_text_color(lv_obj_get_child(rows[i], 0), on ? TC(sel_text) : TC(text), 0);
         lv_obj_set_style_text_color(lv_obj_get_child(rows[i], 1), on ? TC(sel_text) : TC(text_dim), 0);
+    }
+}
+
+/* Spoken: the mode chosen, its note, and where in the list; first: the menu's name before it */
+static void say_sel(const char *first) {
+    const char *sep = modes[sel].note[0] ? ", " : "";
+
+    if (first) {
+        voice_say_text_fmt("%s, %s%s%s, %i of %i", first, modes[sel].name, sep, modes[sel].note, sel + 1, MODES_N);
+    } else {
+        voice_delay_say_text_fmt("%s%s%s, %i of %i", modes[sel].name, sep, modes[sel].note, sel + 1, MODES_N);
     }
 }
 
@@ -130,18 +160,22 @@ static void key_cb(lv_event_t *e) {
         case LV_KEY_LEFT:
             if (sel > 0) sel--;
             show_sel();
+            say_sel(NULL);
             break;
         case LV_KEY_RIGHT:
             if (sel < MODES_N - 1) sel++;
             show_sel();
+            say_sel(NULL);
             break;
         case LV_KEY_UP:
             if (tiles ? sel >= T_COLS : sel > 0) sel -= tiles ? T_COLS : 1;
             show_sel();
+            say_sel(NULL);
             break;
         case LV_KEY_DOWN:
             if (tiles ? sel + T_COLS < MODES_N : sel < MODES_N - 1) sel += tiles ? T_COLS : 1;
             show_sel();
+            say_sel(NULL);
             break;
         case LV_KEY_ENTER:
             open_sel();
@@ -203,10 +237,12 @@ static void construct_cb(lv_obj_t *parent) {
         lv_obj_set_size(t, T_W, T_H);
         lv_obj_set_pos(t, T_PAD + (i % T_COLS) * (T_W + T_GAP), HEAD_H + (i / T_COLS) * (T_H + T_GAP));
         lv_obj_set_style_radius(t, 8, 0);
+        lv_obj_set_style_border_width(t, 1, 0);  /* fixed content area, selected frame is only paint */
         lv_obj_set_style_bg_opa(t, LV_OPA_COVER, 0);
         lv_obj_clear_flag(t, LV_OBJ_FLAG_SCROLLABLE);
         lv_obj_add_flag(t, LV_OBJ_FLAG_CLICKABLE);
         lv_obj_add_event_cb(t, row_click_cb, LV_EVENT_CLICKED, (void *)(intptr_t)i);
+        lv_obj_add_event_cb(t, selection_frame_cb, LV_EVENT_DRAW_POST_END, (void *)(intptr_t)i);
 
         lv_obj_t *img = theme_icon_img(t, modes[i].icon, T_ICON, TC(accent));
         if (!img) {
@@ -237,6 +273,7 @@ static void construct_cb(lv_obj_t *parent) {
         lv_obj_set_style_border_side(row, LV_BORDER_SIDE_TOP | LV_BORDER_SIDE_BOTTOM, 0);
         lv_obj_add_flag(row, LV_OBJ_FLAG_CLICKABLE);
         lv_obj_add_event_cb(row, row_click_cb, LV_EVENT_CLICKED, (void *)(intptr_t)i);
+        lv_obj_add_event_cb(row, selection_frame_cb, LV_EVENT_DRAW_POST_END, (void *)(intptr_t)i);
 
         lv_obj_t *name = lv_label_create(row);
         lv_obj_set_style_text_font(name, &sony_30, 0);
@@ -262,8 +299,10 @@ static void construct_cb(lv_obj_t *parent) {
     lv_group_add_obj(keyboard_group, box);
     lv_obj_add_event_cb(box, key_cb, LV_EVENT_KEY, NULL);
     lv_obj_add_event_cb(box, click_cb, LV_EVENT_CLICKED, NULL);
+    voice_focus_quiet(box);
     lv_group_focus_obj(box);
     lv_group_set_editing(keyboard_group, true);
+    say_sel("Digital modes");
 }
 
 static void destruct_cb(void) {

@@ -1,0 +1,102 @@
+From: OpenX6X00 <noreply@rf.guru>
+Subject: [PATCH] sunxi: clock: sun6i: change PLL1 gated, with M = 1, and wait for its lock
+
+Some Xiegu X6200s stay dark with an OpenX6X00 card in (OpenX6X00 issue
+47): the SPL prints "DRAM: 1024 MiB" and stops before "Trying to boot
+from MMC1".
+
+clock_set_pll1() writes new factors to the running CPU PLL in one write,
+waits sdelay(200) and puts the CPU back on the PLL without a look at its
+lock bit. Linux needed two fixes for this PLL on the A33 (790d929b5406,
+372fa10172a2), and Allwinner's own A33 boot code keeps M at 1 and waits
+for the lock.
+
+So clock_set_pll1() now writes the factors with the PLL gated, ungates
+it, waits for the lock bit, keeps M at 1 (1008 MHz: N=21, K=2, M=1) and
+waits about 1 to 3 ms after the CPU is back on the PLL.
+
+Tests and limits: OpenX6X00 pull request 450.
+---
+diff --git a/arch/arm/include/asm/arch-sunxi/clock_sun6i.h b/arch/arm/include/asm/arch-sunxi/clock_sun6i.h
+index 7fcf340d..b0857da0 100644
+--- a/arch/arm/include/asm/arch-sunxi/clock_sun6i.h
++++ b/arch/arm/include/asm/arch-sunxi/clock_sun6i.h
+@@ -207,6 +207,7 @@ struct sunxi_ccm_reg {
+ #define CCM_PLL1_CTRL_K(n)		((((n) - 1) & 0x3) << 4)
+ #define CCM_PLL1_CTRL_N(n)		((((n) - 1) & 0x1f) << 8)
+ #define CCM_PLL1_CTRL_P(n)		(((n) & 0x3) << 16)
++#define CCM_PLL1_CTRL_LOCK		(0x1 << 28)
+ #define CCM_PLL1_CTRL_EN		(0x1 << 31)
+ 
+ #define CCM_PLL3_CTRL_M_SHIFT		0
+diff --git a/arch/arm/mach-sunxi/clock_sun6i.c b/arch/arm/mach-sunxi/clock_sun6i.c
+index 6bd75a15..5eecef4a 100644
+--- a/arch/arm/mach-sunxi/clock_sun6i.c
++++ b/arch/arm/mach-sunxi/clock_sun6i.c
+@@ -133,13 +133,16 @@ void clock_set_pll1(unsigned int clk)
+ 	const int p = 0;
+ 	int k = 1;
+ 	int m = 1;
++	u32 val;
++	int i;
+ 
+-	if (clk > 1152000000) {
++	/*
++	 * Keep M at 1. Allwinner's A33 boot code never uses the M divider of
++	 * the CPU PLL (1008 MHz is N=21, K=2, M=1 there), and changing M on
++	 * the running PLL is what Linux had to work around on this SoC.
++	 */
++	if (clk > 768000000)
+ 		k = 2;
+-	} else if (clk > 768000000) {
+-		k = 4;
+-		m = 2;
+-	}
+ 
+ 	/* Switch to 24MHz clock while changing PLL1 */
+ 	if (IS_ENABLED(CONFIG_MACH_SUNIV)) {
+@@ -151,15 +154,31 @@ void clock_set_pll1(unsigned int clk)
+ 		       CPU_CLK_SRC_OSC24M << CPU_CLK_SRC_SHIFT,
+ 		       &ccm->cpu_axi_cfg);
+ 	}
++	/* The mux needs up to 8 cycles of the clock it leaves */
++	sdelay(100);
+ 
+ 	/*
+ 	 * sun6i: PLL1 rate = ((24000000 * n * k) >> 0) / m   (p is ignored)
+ 	 * sun8i: PLL1 rate = ((24000000 * n * k) >> p) / m
+ 	 */
+-	writel(CCM_PLL1_CTRL_EN | CCM_PLL1_CTRL_P(p) |
+-	       CCM_PLL1_CTRL_N(clk / (24000000 * k / m)) |
+-	       CCM_PLL1_CTRL_K(k) | CCM_PLL1_CTRL_M(m), &ccm->pll1_cfg);
+-	sdelay(200);
++	val = CCM_PLL1_CTRL_P(p) |
++	      CCM_PLL1_CTRL_N(clk / (24000000 * k / m)) |
++	      CCM_PLL1_CTRL_K(k) | CCM_PLL1_CTRL_M(m);
++
++	/*
++	 * Gate the PLL, give it the new factors, ungate it, then wait for its
++	 * lock bit before the CPU goes back onto it. The lock bit is a timer
++	 * (255 us by default on A33), so wait about that long again.
++	 * sdelay() is used because the timer is not up yet on the first call.
++	 */
++	writel(val, &ccm->pll1_cfg);
++	sdelay(100);
++	writel(val | CCM_PLL1_CTRL_EN, &ccm->pll1_cfg);
++	for (i = 0; i < 100000; i++) {
++		if (readl(&ccm->pll1_cfg) & CCM_PLL1_CTRL_LOCK)
++			break;
++	}
++	sdelay(4000);
+ 
+ 	/* Switch CPU to PLL1 */
+ 	if (IS_ENABLED(CONFIG_MACH_SUNIV)) {
+@@ -171,6 +190,8 @@ void clock_set_pll1(unsigned int clk)
+ 		       CPU_CLK_SRC_PLL1 << CPU_CLK_SRC_SHIFT,
+ 		       &ccm->cpu_axi_cfg);
+ 	}
++	/* Allwinner's SPL waits 1 ms here before it goes on: about 1 to 3 ms */
++	sdelay(400000);
+ }
+ #endif /* CONFIG_SPL_BUILD */
+ 

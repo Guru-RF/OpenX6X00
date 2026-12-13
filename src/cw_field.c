@@ -175,6 +175,14 @@ void cw_field_log_qso(const char *text) {
     dialog_field_qso_log_ref(line, ref);
 }
 
+static lv_obj_t *log_window;    /* the quick log's own text window; NULL once deleted, however it went */
+
+static void log_deleted_cb(lv_event_t *e) {
+    if (lv_event_get_target(e) == log_window) {
+        log_window = NULL;
+    }
+}
+
 static bool log_ok(void) {
     cw_field_log_qso(textarea_window_get());
     textarea_window_close();
@@ -188,9 +196,31 @@ static bool log_cancel(void) {
     return true;
 }
 
+/* The box closed as with Esc, nothing logged; false: the text window open, if any, is not the log's */
+static bool log_close(void) {
+    if (!textarea_window_is(log_window)) {
+        return false;
+    }
+    textarea_window_cancel();
+    return true;
+}
+
+bool cw_field_log_front_key(keypad_key_t key) {
+    switch (key) {
+        case KEYPAD_F1: case KEYPAD_F2: case KEYPAD_F3: case KEYPAD_F4: case KEYPAD_F5:
+        case KEYPAD_GEN: case KEYPAD_APP: case KEYPAD_KEY: case KEYPAD_MSG: case KEYPAD_DFN: case KEYPAD_DFL:
+        case KEYPAD_VM:
+            return log_close();
+        default:    /* PTT, band, mode and the like work with the box up */
+            return false;
+    }
+}
+
 void cw_field_log_open(void) {
+    log_close();    /* never two: no key closed the first one any more (#381) */
     main_screen_keys_enable(false);
-    textarea_window_open_w_label(log_ok, log_cancel, "Call [sent [rcvd]]: ");
+    log_window = textarea_window_open_w_label(log_ok, log_cancel, "Call [sent [rcvd]]: ");
+    lv_obj_add_event_cb(log_window, log_deleted_cb, LV_EVENT_DELETE, NULL);
 
     char spot[16], ref[16], line[24];
 

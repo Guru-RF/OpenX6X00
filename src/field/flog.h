@@ -93,6 +93,26 @@ bool field_log_add(const char *path, const field_qso_t *q, const field_station_t
  * file's folder the web configurator takes while it rewrites a log (apps.py edit_qso, #284) */
 bool field_log_append(const char *path, const char *title, const field_qso_t *q, const field_station_t *st);
 
+/* As field_log_add, for a QSO that goes to the QRZ logbook too (#64): before the QSO, and under the same lock on the
+ * log's folder, a note for rootfs/usr/sbin/x6100-qrz is appended to outbox, a JSON line with a new id, gen (the token
+ * of qrz_auto.conf, the switch on this QSO was logged under), the log's file name and the record. The note is on
+ * the card before the QSO: a power cut leaves both, or a note with no QSO, which the helper drops, never a QSO
+ * that was to be uploaded and has no note. outbox or gen NULL (or gen ""): field_log_add. A note the card refuses
+ * is told on stderr and the QSO is logged all the same */
+bool field_log_add_upload(const char *path, const field_qso_t *q, const field_station_t *st, const char *outbox,
+                          const char *gen);
+
+/* Log with WRL opted in. Write an independent, generation-bound intent first, and a receipt
+ * only after the QSO reaches disk. A WRL worker may only post a receipted note. Both writes use
+ * the same log-folder lock. The optional QRZ outbox and generation follow field_log_add_upload.
+ * Returns whether the QSO was saved, and sets receipted (if provided) if its WRL receipt reached disk. */
+bool field_log_add_wrl(const char *path, const field_qso_t *q, const field_station_t *st, const char *qrz_outbox,
+                       const char *qrz_gen, const char *wrl_outbox, const char *wrl_gen, bool *receipted);
+
+/* The switch of the QRZ automatic upload, conf (qrz_auto.conf, written by the web page): true with enabled=1 and a
+ * gen of letters and digits, which goes into gen (may be NULL). Anything else is off: no file, enabled=0, no gen */
+bool field_upload_gen(const char *conf, char *gen, size_t size);
+
 /* What went wrong with field_log_add, from its errno, in words for the operator */
 const char *field_log_error(int err);
 

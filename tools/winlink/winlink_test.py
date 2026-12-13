@@ -18,6 +18,7 @@ import io
 import json
 import os
 import shutil
+import signal
 import socket
 import subprocess
 import sys
@@ -85,6 +86,69 @@ class Bandwidth(Root):
             self.assertEqual(self.wl.wanted()["bandwidth"], 500, bw)
 
 
+class StationLocator(Root):
+    def test_only_a_complete_selected_locator_reaches_pat(self):
+        for override, qth, expected in (("", "jo20AB", "JO20ab"), ("fn31WX", "JO20ab", "FN31wx"),
+                                        ("JO20", "FN31wx", ""), ("ZZ99zz", "FN31wx", ""),
+                                        ("", "JO20", ""), ("", "ZZ99zz", ""), ("", "", "")):
+            with self.subTest(override=override, qth=qth):
+                self.conf(locator=override)
+                self.wl.radio_station = lambda: ("N0AAA", qth)
+                self.assertEqual(self.wl.wanted()["locator"], expected)
+
+    def test_incomplete_position_keeps_saved_config_until_corrected(self):
+        self.conf(locator="JO20")
+        self.wl.write_config(self.wl.wanted(), "")
+        cfg = self.pat_config()
+        self.assertEqual(cfg["locator"], "")
+        cfg.update(locator="JO20", field_note=["keep"])
+        with open(self.wl.PAT_CONFIG, "w") as f:
+            json.dump(cfg, f)
+        original = read(self.wl.PAT_CONFIG)
+        self.assertFalse(self.wl.write_config(self.wl.wanted(), ""))
+        self.assertEqual(read(self.wl.PAT_CONFIG), original)
+        self.conf(locator="JO20ab")
+        self.assertTrue(self.wl.write_config(self.wl.wanted(), ""))
+        self.assertEqual(self.pat_config(), dict(cfg, locator="JO20ab"))
+
+    def test_unsupported_pactor_engine_leaves_existing_profile_intact(self):
+        os.makedirs(os.path.dirname(self.wl.PAT_CONFIG), exist_ok=True)
+        profile = '{ "pactor": { "engine": "ptb" }, "locator": "JO20" }\n'
+        with open(self.wl.PAT_CONFIG, "w") as f:
+            f.write(profile)
+        with self.assertRaisesRegex(self.wl.Fail, "Unsupported PACTOR engine"):
+            self.wl.write_config(self.wl.wanted(), "")
+        self.assertEqual(read(self.wl.PAT_CONFIG), profile)
+
+    def test_unsupported_pactor_listener_leaves_existing_profile_intact(self):
+        os.makedirs(os.path.dirname(self.wl.PAT_CONFIG), exist_ok=True)
+        profile = '{ "listen": ["ardop", "pactor+ptb"], "locator": "JO20" }\n'
+        with open(self.wl.PAT_CONFIG, "w") as f:
+            f.write(profile)
+        with self.assertRaisesRegex(self.wl.Fail, "Unsupported PACTOR listen transport"):
+            self.wl.write_config(self.wl.wanted(), "")
+        self.assertEqual(read(self.wl.PAT_CONFIG), profile)
+
+    def test_mixed_case_pactor_fields_leave_existing_profile_intact(self):
+        os.makedirs(os.path.dirname(self.wl.PAT_CONFIG), exist_ok=True)
+        for selection in ({"Pactor": {"Engine": "ptb"}}, {"Listen": ["ardop", "pactor+ptb"]}):
+            with self.subTest(selection=selection):
+                profile = json.dumps(dict(selection, locator="JO20", field_note=["keep"]), indent=1) + "\n"
+                with open(self.wl.PAT_CONFIG, "w") as f:
+                    f.write(profile)
+                with self.assertRaisesRegex(self.wl.Fail, "Unsupported PACTOR"):
+                    self.wl.write_config(self.wl.wanted(), "")
+                self.assertEqual(read(self.wl.PAT_CONFIG), profile)
+
+    def test_unreadable_config_is_left_for_recovery(self):
+        os.makedirs(os.path.dirname(self.wl.PAT_CONFIG))
+        with open(self.wl.PAT_CONFIG, "w") as f:
+            f.write("{")
+        with self.assertRaisesRegex(self.wl.Fail, "existing file"):
+            self.wl.write_config(self.wl.wanted(), "")
+        self.assertEqual(read(self.wl.PAT_CONFIG), "{")
+
+
 WANT = {"mycall": "ON6URE", "locator": "JO20ab", "bandwidth": 500, "modem": "ardop", "mercury_bandwidth": 2300,
         "xara_bandwidth": 2300, "vara_licence": False, "xara_path_ms": ""}
 
@@ -108,7 +172,7 @@ class Modem(Root):
             cfg = self.pat_config()
             self.assertEqual(cfg["varahf"], {"addr": "127.0.0.1:8300", "bandwidth": bw, "rig": "x6x00",
                                              "ptt_ctrl": False})
-            self.assertEqual(cfg["listen"], [])                     # no P2P call answered
+            self.assertEqual(cfg["listen"], [])                     # Pat listens only while APP > Mail does
             self.assertEqual(cfg["ardop"]["addr"], "127.0.0.1:8515")  # ARDOP's kept for a change back
 
     def test_varahf_merged(self):
@@ -132,7 +196,8 @@ class Modem(Root):
         self.assertEqual(dict(ini["main"]), {"ui_enabled": "false", "waterfall_enabled": "false",
                                              "arq_tcp_base_port": "8300", "broadcast_tcp_port": "8100",
                                              "callsign": "ON6URE"})
-        self.assertEqual(dict(ini["audio"]), {"tx_gain_db": "0.0", "tx_delay_ms": "10"})
+        # -4 dB: Mercury 1.9.25 alone is 4 dB louder than 1.9.21 to 1.9.24, the radio's level stays theirs
+        self.assertEqual(dict(ini["audio"]), {"tx_gain_db": "-4.0", "tx_delay_ms": "10"})
         self.assertEqual(ini["channel"]["busy_detect"], "false")
         self.assertEqual(ini["tnc"]["keepalive_s"], "60")
         self.assertEqual(ini["store"]["enabled"], "false")
@@ -181,6 +246,147 @@ class Modem(Root):
         self.wl.set_enabled(True)
         self.assertEqual(read(self.wl.CONF), "enabled=1\nmycall=ON6URE\nlocator=\nbandwidth=500\nmodem=mercury\n"
                                              "mercury_bandwidth=500\nxara_bandwidth=2300\nvara_licence=0\n")
+
+
+# A stand-in for a modem at its stop: argv[1] seconds after the first SIGTERM it leaves with code 0 (a goodbye that
+# long), at once at a second one with code 3; "never" as argv[1]: only the second, or SIGKILL, ends it
+STAND_IN = """
+import signal, sys, time
+got = []
+signal.signal(signal.SIGTERM, lambda *_: got.append(time.time()))
+print("up", flush=True)
+while True:
+    time.sleep(0.02)
+    if len(got) > 1:
+        sys.exit(3)
+    if got and sys.argv[1] != "never" and time.time() - got[0] >= float(sys.argv[1]):
+        sys.exit(0)
+"""
+
+
+class ModemStop(Root):
+    """The stop of a modem: at once as before, or after Mercury's goodbye on the air, said in the status, always
+    ended"""
+
+    def stand_in(self, takes):
+        p = subprocess.Popen([sys.executable, "-I", "-c", STAND_IN, str(takes)], stdout=subprocess.PIPE)
+        self.addCleanup(p.stdout.close)
+        self.addCleanup(lambda: p.poll() is None and p.kill())
+        self.assertEqual(p.stdout.readline(), b"up\n")              # its handler is set
+        return p
+
+    def test_the_waits_fit_mercury_and_the_bridge(self):
+        """Mercury's own cap for its goodbye is 40 s (ENGINE_GOODBYE_CAP_MS), the bridge's GOODBYE_S 42 and its
+        alarm for the rest of the stop 10: the supervisor kills only after all of that"""
+        src = read(os.path.join(HERE, "..", "..", "third-party", "mercury", "x6x00", "x6x00_mercury.c"))
+        engine = read(os.path.join(HERE, "..", "..", "third-party", "mercury", "common", "mercury_engine.c"))
+        self.assertIn("#define ENGINE_GOODBYE_CAP_MS 40000", engine)
+        self.assertRegex(src, rf"#define GOODBYE_S\s+{self.wl.MERCURY_GOODBYE}\b")
+        self.assertIn("alarm(10);", src)
+        self.assertGreater(self.wl.MERCURY_GOODBYE, 40)
+        self.assertGreater(self.wl.MERCURY_TERM_WAIT, self.wl.MERCURY_GOODBYE + 10)
+        self.assertGreater(self.wl.STOP_WAIT, sum(self.wl.PAT_INT_WAIT) + self.wl.MERCURY_TERM_WAIT)
+        self.assertGreater(self.wl.SWITCH_WAIT, self.wl.MERCURY_TERM_WAIT)
+        self.assertEqual(self.wl.Program("Mercury (x6x00-mercury)", self.wl.MERCURY_LOG,
+                                         self.wl.MERCURY_TERM_WAIT).term_wait, self.wl.MERCURY_TERM_WAIT)
+        self.assertEqual(self.wl.Program("ARDOP (ardopcf)", self.wl.ARDOP_LOG).term_wait, self.wl.MODEM_TERM_WAIT)
+
+    def test_at_once_says_nothing(self):
+        p, said = self.stand_in(0), []
+        t0 = time.time()
+        self.wl.stop_modem(p, 55, busy=lambda: said.append(1), hurry=lambda: False)
+        self.assertEqual((p.returncode, said), (0, []))
+        self.assertLess(time.time() - t0, 1)
+
+    def test_a_goodbye_is_waited_for_and_said_once(self):
+        self.wl.TERM_SAY = 0.2
+        p, said = self.stand_in(1.0), []
+        t0 = time.time()
+        self.wl.stop_modem(p, 55, busy=lambda: said.append(time.time() - t0), hurry=lambda: False)
+        self.assertEqual((p.returncode, len(said)), (0, 1))             # its own end, not killed
+        self.assertTrue(0.2 <= said[0] < 0.6, said)
+        self.assertTrue(1.0 <= time.time() - t0 < 2.0)
+
+    def test_a_goodbye_that_never_ends_is_killed_at_the_wait(self):
+        self.wl.TERM_SAY = 0.2
+        p = self.stand_in("never")
+        t0 = time.time()
+        self.wl.stop_modem(p, 1.0, busy=lambda: None, hurry=lambda: False)
+        self.assertEqual(p.returncode, -signal.SIGKILL)
+        self.assertTrue(1.0 <= time.time() - t0 < 2.0)
+
+    def test_a_second_sigterm_is_passed_on_once(self):
+        self.wl.TERM_SAY = 0.2
+        p = self.stand_in("never")
+        t0 = time.time()
+        self.wl.stop_modem(p, 30, hurry=lambda: time.time() - t0 > 0.6)
+        self.assertEqual(p.returncode, 3)                                # its way out at the second one
+        self.assertTrue(0.6 <= time.time() - t0 < 1.5)
+
+    def test_the_status_meanwhile_and_the_supervisors_own_sigterm(self):
+        """Mercury ending its session while Winlink is turned off: the status says so, the modem still running; a
+        SIGTERM to the supervisor meanwhile (x6100-winlink stop) ends it at once"""
+        self.wl.TERM_SAY = 0.2
+        mercury = self.wl.Program("Mercury (x6x00-mercury)", self.wl.MERCURY_LOG, 30)
+        mercury.proc = self.stand_in(0.8)
+        self.wl.say("off", "Stopping Pat and Mercury...", pat="stopped", mercury="running")
+        seen = []
+        watch = threading.Thread(target=lambda: [seen.append(read(self.wl.STATUS)) or time.sleep(0.05)
+                                                 for _ in range(12)])
+        watch.start()
+        self.wl.stop_program(mercury, "mercury", "off", "stopped")
+        watch.join()
+        self.assertEqual(mercury.proc.returncode, 0)
+        st = next(s for s in seen if "ending its session" in s)
+        self.assertIn("state=off\ntext=Mercury is ending its session on the air before it stops (up to 42 s)...\n"
+                      "pat=stopped\nardop=off\nmercury=running\nxara=off\n", st)
+        # for another modem: the chosen one not started yet, Pat running
+        mercury.proc = self.stand_in(0.5)
+        self.wl.stop_program(mercury, "mercury", "starting", "running")
+        self.assertIn("state=starting\ntext=Mercury is ending its session on the air before it stops (up to 42 s)..."
+                      "\npat=running\nardop=off\nmercury=running\nxara=off\n", read(self.wl.STATUS))
+        st = dict(l.split("=", 1) for l in read(self.wl.STATUS).splitlines())
+        self.assertFalse(self.wl.modem_settled(st, "ardop"))             # Pat's own switch waits: a change under way
+        self.assertFalse(self.wl.modem_ready(st, "ardop"))
+        # the supervisor's SIGTERM during it
+        mercury.proc = self.stand_in("never")
+        t0 = time.time()
+        timer = threading.Timer(0.6, lambda: self.wl._stop.append(1))
+        timer.start()
+        self.wl.stop_program(mercury, "mercury", "off", "stopped")
+        timer.join()
+        self.assertEqual(mercury.proc.returncode, 3)
+        self.assertLess(time.time() - t0, 1.5)
+        # one that came before the stop began (the shutdown itself) does not cut the goodbye
+        mercury.proc = self.stand_in(0.6)
+        t0 = time.time()
+        self.wl.stop_program(mercury, "mercury", "off", "stopped")
+        self.assertEqual(mercury.proc.returncode, 0)
+        self.assertGreaterEqual(time.time() - t0, 0.6)
+
+    def test_off_again_hurries_a_supervisor_that_still_stops(self):
+        """x6100-winlink off with the setting off already and a supervisor still there: SIGTERM to it, which it
+        passes on to Mercury; the first off sends none"""
+        p = self.stand_in(0)                                             # the "supervisor": leaves at a SIGTERM
+        self.wl.supervisor_pid = lambda: p.pid
+        self.wl.poke = lambda: True
+        self.wl.wait_gone = lambda s: False
+        self.conf(enabled=1, mycall="ON6URE")
+        self.assertEqual(self.wl.cmd_off(), 0)
+        time.sleep(0.3)
+        self.assertIsNone(p.poll())
+        self.assertFalse(self.wl.enabled())
+        self.assertEqual(self.wl.cmd_off(), 0)
+        self.assertEqual(p.wait(5), 0)
+
+    def test_a_modem_that_is_gone_or_never_ran(self):
+        mercury = self.wl.Program("Mercury (x6x00-mercury)", self.wl.MERCURY_LOG, 30)
+        self.wl.stop_program(mercury, "mercury", "off", "stopped")      # never started
+        mercury.proc = self.stand_in(0)
+        mercury.proc.terminate()
+        mercury.proc.wait(5)
+        self.wl.stop_program(mercury, "mercury", "off", "stopped")
+        self.assertFalse(os.path.exists(self.wl.STATUS))                # nothing said
 
 
 class Xara(Root):
@@ -284,6 +490,55 @@ class Xara(Root):
             self.wl.cmd_logs()
         self.assertIn("==== XARA (xara): /run/winlink/xara.log\nxara: connected to the GUI's socket", out.getvalue())
         self.assertIn("==== XARA's settings: /run/winlink/xara.conf\n", out.getvalue())
+
+
+ALL3 = ["PUBLIC", "XARA", "MERCURY"]
+
+
+class ServiceCodes(Root):
+    """Pat's service_codes (#324): PUBLIC, XARA and MERCURY always, whichever modem is chosen, in a new config.json
+    and in one from before, the user's own codes kept"""
+
+    def codes(self):
+        self.wl.write_config(self.wl.wanted(), "")
+        return self.pat_config()["service_codes"]
+
+    def test_all_three_with_every_modem(self):
+        self.conf(enabled=1, mycall="ON6URE")
+        self.assertEqual(self.codes(), ALL3)                         # nothing chosen yet
+        for modem, last in (("xara", "xara"), ("mercury", "mercury"), ("ardop", "xara"), ("ardop", "mercury")):
+            self.conf(enabled=1, mycall="ON6URE", modem=modem, varahf_modem=last)
+            self.assertEqual(self.codes(), ALL3, (modem, last))
+            self.assertEqual(self.wl.wanted()["varahf_modem"], last, (modem, last))
+
+    def test_config_from_before_brought_up(self):
+        """An existing config.json with PUBLIC alone, as every one up to v0.3.13: the modems' codes added, the rest
+        of the file as it was"""
+        os.makedirs(os.path.dirname(self.wl.PAT_CONFIG))
+        with open(self.wl.PAT_CONFIG, "w") as f:
+            json.dump(dict(self.wl.PAT_DEFAULTS, motd=["mine"]), f)
+        self.conf(enabled=1, mycall="ON6URE", modem="xara")
+        self.assertEqual(self.codes(), ALL3)
+        self.assertEqual(self.pat_config()["motd"], ["mine"])
+        self.assertFalse(self.wl.write_config(self.wl.wanted(), ""))   # and no change the next time
+
+    def test_own_codes_kept(self):
+        """Codes typed on Pat's Settings page stay, in their order, behind ours; ours come back when they were taken
+        out, and no code twice"""
+        self.conf(enabled=1, mycall="ON6URE", modem="xara")
+        self.codes()
+        for had, modem, now in ((["EMCOMM", "PUBLIC", "MARS"], "xara", ALL3 + ["EMCOMM", "MARS"]),
+                                (["EMCOMM"], "mercury", ALL3 + ["EMCOMM"]),
+                                (["PUBLIC", "MERCURY", "XARA", "EMCOMM", "EMCOMM"], "ardop", ALL3 + ["EMCOMM"]),
+                                ("PUBLIC", "xara", ALL3),                        # not a list: ours
+                                ([], "mercury", ALL3),
+                                (["public", " emcomm ", 7, ""], "xara", ALL3 + ["emcomm"])):
+            cfg = self.pat_config()
+            cfg["service_codes"] = had
+            with open(self.wl.PAT_CONFIG, "w") as f:
+                json.dump(cfg, f)
+            self.conf(enabled=1, mycall="ON6URE", modem=modem)
+            self.assertEqual(self.codes(), now, (had, modem))
 
 
 class Password(Root):
@@ -587,9 +842,9 @@ class Outcomes(Logs):
 
     def test_waits_for_the_audio_until_ardopcf_is_on_it(self):
         open(self.wl.ARDOP_SOCK, "w").close()            # the socket there, ardopcf not on it yet
-        self.wl.report(Running(), Running(), {"mycall": "ON6URE"}, {"modem": "waiting"})
+        self.wl.report(Running(), Running(), dict(WANT), {"modem": "waiting"})
         self.assertIn("ARDOP waits for the radio's audio", read(self.wl.STATUS))
-        self.wl.report(Running(), Running(), {"mycall": "ON6URE"}, {"modem": "ready"})
+        self.wl.report(Running(), Running(), dict(WANT), {"modem": "ready"})
         self.assertIn("text=Running as ON6URE\n", read(self.wl.STATUS))
 
 
@@ -597,14 +852,20 @@ class MercuryOutcomes(Logs):
     """With Mercury: Pat's varahf lines, x6x00-mercury's and Mercury's own (the PC test's logs, tools/winlink)"""
 
     def test_pc_p2p_delivered(self):
+        """Mercury 1.9.25's log (its lines begin with the date since 1.9.22), up to x6x00-mercury on the socket, then
+        the rest; Pat's up to its call, then the rest"""
         log = fixture("pc-n0aaa-n0bbb-mercury.mercury.log").splitlines(keepends=True)
-        k = self.poll(mercury="".join(log[:27]), kind="mercury")
+        self.assertIn("[engine] Mercury 1.9.25 (git 33efac4e)", log[1])
+        on = next(i for i, l in enumerate(log) if l.startswith("x6x00-mercury: connected to ")) + 1
+        k = self.poll(mercury="".join(log[:on]), kind="mercury")
         self.assertEqual(k["modem"], "ready")                         # x6x00-mercury on the socket
         pat = fixture("pc-n0aaa-n0bbb-mercury.pat.log").splitlines(keepends=True)
-        k = self.poll(pat="".join(pat[:2]), mercury="".join(log[27:]), kind="mercury")
+        self.assertIn("VARA modem (Mercury 1.9.25) initialized", "".join(pat))    # our VERSION line, as Pat took it
+        call = next(i for i, l in enumerate(pat) if "Connecting to N0BBB (varahf)" in l) + 1
+        k = self.poll(pat="".join(pat[:call]), mercury="".join(log[on:]), kind="mercury")
         self.assertEqual((k["last_result"], k["last_gateway"], k["last_text"]), ("dialing", "N0BBB", "Calling N0BBB"))
         self.assertEqual(k["modem"], "waiting")                       # x6x00-mercury: stopping
-        k = self.poll(pat="".join(pat[2:]), events=fixture("pc-n0aaa-n0bbb-mercury.events.log").splitlines(),
+        k = self.poll(pat="".join(pat[call:]), events=fixture("pc-n0aaa-n0bbb-mercury.events.log").splitlines(),
                       kind="mercury")
         self.assertEqual(k["last_result"], "delivered")
         self.assertEqual(k["last_text"], "Done with N0BBB: 1 sent, 0 received")
@@ -635,7 +896,8 @@ class MercuryOutcomes(Logs):
     def test_decoders_behind(self):
         self.poll(mercury="x6x00-mercury: connected to /run/ardop.sock", kind="mercury")
         open(self.wl.PAT_OWN_LOG, "a").close()
-        ring = "20:01:02.345 [+9.000s] [WRN] [modem-rx] decoder ring full (mode=23): dropped 160 samples so far"
+        ring = ("2026-11-22 20:01:02.345 [+9.000s] [WRN] [modem-rx] decoder ring full (mode=23): dropped 160 samples "
+                "so far")
         self.assertEqual(self.poll(mercury=ring, kind="mercury")["modem"], "behind")
         self.assertEqual(len(self.notes()), 1)
         self.assertIn("OpenX6X00: Mercury could not keep up with the receiver", self.notes()[0])
@@ -662,7 +924,48 @@ class MercuryOutcomes(Logs):
                       ardop=ESTABLISHED.format("KO0OOO", 2000), kind="mercury")    # not ardopcf's, ignored
         self.assertEqual(k["last_result"], "failed")
         self.assertEqual((k["last_text"], k["last_bw"]), ("No answer from KO0OOO on 7.101.500", ""))
-        self.assertIn("Mercury 1.9.20 or later: a VARA gateway from Pat's list does not answer it", k["last_next"])
+        self.assertIn("needs Mercury 1.9.25: 1.9.24 and older do not connect to it, and a VARA gateway from Pat's "
+                      "list does not answer it", k["last_next"])
+
+    OLDER = ("2026-11-22 20:10:{} [+70.000s] [WRN] [arq] ACCEPT for ON6URE from Mercury 1.9.24 or older (protocol "
+             "minor 1): the versions do not connect, ignored")
+
+    def test_answer_from_an_older_mercury(self):
+        """Mercury 1.9.20 to 1.9.24 still answers a 1.9.25 call; 1.9.25 ignores the answer and says so in its log
+        (datalink_arq/arq.c), and Pat's call times out: not "no answer", the other station's version"""
+        k = self.poll(pat="2026/11/22 20:10:00 QSY varahf: 7101.5\n"
+                          "2026/11/22 20:10:03 Connecting to KO0OOO (varahf)...", kind="mercury")
+        self.assertEqual(k["last_result"], "dialing")
+        k = self.poll(mercury=self.OLDER.format("12.500"), kind="mercury")
+        self.assertEqual((k["last_result"], k["last_text"]), ("dialing", "Calling KO0OOO on 7.101.500"))
+        k = self.poll(mercury=self.OLDER.format("40.100"),             # its answer to the next CALL
+                      pat="2026/11/22 20:11:40 Unable to establish connection to remote: connect timeout",
+                      kind="mercury")
+        self.assertEqual(k["last_result"], "failed")
+        self.assertEqual(k["last_text"], "KO0OOO answered on 7.101.500 with Mercury 1.9.24 or older, which does not "
+                                         "connect to this radio's")
+        self.assertIn("1.9.25 connects only to 1.9.25: the other station has to update its Mercury", k["last_next"])
+        self.assertIn("KO0OOO answered on 7.101.500 with Mercury 1.9.24 or older", self.notes()[-1])
+        # the next call, to a station nobody hears: no answer, as before
+        k = self.poll(pat="2026/11/22 20:20:03 Connecting to KO0OOO (varahf)...\n"
+                          "2026/11/22 20:21:40 Unable to establish connection to remote: connect timeout",
+                      kind="mercury")
+        self.assertEqual(k["last_text"], "No answer from KO0OOO")
+
+    def test_answer_from_an_older_mercury_in_one_poll(self):
+        """Pat's timeout read before Mercury's line, in the same poll"""
+        k = self.poll(pat="2026/11/22 20:10:03 Connecting to KO0OOO (varahf)...\n"
+                          "2026/11/22 20:11:40 Unable to establish connection to remote: connect timeout",
+                      mercury=self.OLDER.format("12.500"), kind="mercury")
+        self.assertIn("with Mercury 1.9.24 or older", k["last_text"])
+
+    def test_an_older_mercury_calling_us_is_not_our_call(self):
+        """Its CALL for us, which 1.9.25 does not answer, while we call another station: that call is not judged by it"""
+        k = self.poll(pat="2026/11/22 20:10:03 Connecting to KO0OOO (varahf)...\n"
+                          "2026/11/22 20:11:40 Unable to establish connection to remote: connect timeout",
+                      mercury="2026-11-22 20:10:12.500 [+70.000s] [WRN] [arq] CALL for ON6URE from Mercury 1.9.24 or "
+                              "older (protocol minor 1): the versions do not connect, not answered", kind="mercury")
+        self.assertEqual(k["last_text"], "No answer from KO0OOO")
 
     def test_link_dropped(self):
         k = self.poll(pat="2026/10/29 20:10:03 Connecting to N0BBB (varahf)...\n"
@@ -919,7 +1222,116 @@ class RadioFile(Logs):
         self.assertEqual(self.poll()["modem"], "waiting")
 
 
+class Listening(Logs):
+    """APP > Mail's Listen (#357): the GUI's listen file as our Pat reads it (tools/pat, 0011), Pat's listeners in the
+    status, a call answered as a connection, and the radio's reasons not to answer it"""
+
+    GOT = ("2026/11/24 20:15:01 OpenX6X00: P2P listening on ardop: APP > Mail's Listen is on, and the radio transmits "
+           "when a station calls\n"
+           "2026/11/24 20:15:01 Listening for incoming traffic on ardop...\n"
+           "2026/11/24 20:16:10 Got connect (ardop:N0AAA)\n")
+
+    def listen(self, transport="ardop", hz=7101500, age=0.0, up=None):
+        up_ms = up if up is not None else int((time.clock_gettime(time.CLOCK_BOOTTIME) - age) * 1000)
+        with open(self.wl.LISTEN, "w") as f:
+            f.write(f"transport={transport}\nhz={hz}\ncall=N0BBB\nup_ms={up_ms}\n")
+
+    def test_the_file_as_pat_reads_it(self):
+        self.assertEqual(self.wl.read_listen(), {})                         # none: nothing listens
+        self.listen()
+        self.assertEqual(self.wl.read_listen()["hz"], "7101500")
+        self.listen("varahf", age=2)
+        self.assertEqual(self.wl.read_listen()["transport"], "varahf")
+        for why, kw in (("stamped 5 s ago: the GUI gone or hanging", {"age": 5}),
+                        ("stamped ahead", {"age": -5}), ("not a modem's transport", {"transport": "telnet"}),
+                        ("no stamp", {"up": "x"})):
+            self.listen(**kw)
+            self.assertEqual(self.wl.read_listen(), {}, why)
+
+    def test_listening_in_the_status(self):
+        self.listen()
+        self.pat_status["active_listeners"] = ["ardop"]
+        k = self.poll()
+        self.assertEqual((k["listening"], k["listen_hz"]), ("ardop", 7101500))
+        self.pat_status["active_listeners"] = []                            # Pat no longer listens: neither key
+        k = self.poll()
+        self.assertEqual((k["listening"], k["listen_hz"]), ("", ""))
+
+    def test_the_supervisors_text_says_it(self):
+        self.wl.report(Running(), Running(), dict(WANT), {"modem": "ready", "listening": "ardop",
+                                                           "listen_hz": 7101500})
+        st = self.wl.read_kv(self.wl.STATUS)
+        self.assertEqual(st["text"], "Running as ON6URE; listening for P2P calls on 7.101.500 (APP > Mail)")
+        self.assertEqual(st["call"], "ON6URE")
+        self.wl.report(Running(), Running(), dict(WANT), {"modem": "ready", "listening": "", "listen_hz": ""})
+        self.assertEqual(self.wl.read_kv(self.wl.STATUS)["text"], "Running as ON6URE")
+
+    def test_a_call_answered(self):
+        self.listen()
+        self.pat_status.update(connected=True, active_listeners=["ardop"])
+        k = self.poll(pat=self.GOT)
+        self.assertEqual((k["last_result"], k["last_gateway"], k["last_freq"], k["last_incoming"]),
+                         ("connected", "N0AAA", 7101500, 1))
+        self.assertEqual(k["last_text"], "N0AAA called on 7.101.500, exchanging mail")
+        self.assertEqual(k["last_next"], "")
+        k = self.poll(pat="2026/11/24 20:17:02 Disconnected.\n", ardop=ESTABLISHED.format("N0AAA", 500),
+                      events=[{"what": "exchange", "targetcall": "N0AAA", "success": True, "sent": None,
+                               "received": ["ABCDEF123456"]}])
+        self.assertEqual(k["last_result"], "delivered")
+        self.assertEqual(k["last_text"], "Done with N0AAA at 500 Hz: 0 sent, 1 received")
+        self.assertTrue(self.notes()[-1].endswith("OpenX6X00: Done with N0AAA at 500 Hz: 0 sent, 1 received"))
+
+    def test_a_call_that_dropped(self):
+        self.listen()
+        k = self.poll(pat=self.GOT + "2026/11/24 20:16:40 Exchange failed: unexpected EOF\n")
+        self.assertEqual(k["last_text"], "N0AAA called, then the link dropped (unexpected EOF)")
+        self.assertEqual(k["last_next"], "What was delivered before it counts; the other station may call again")
+
+    def test_a_call_with_no_listening_file_has_no_frequency(self):
+        k = self.poll(pat=self.GOT)
+        self.assertEqual((k["last_freq"], k["last_text"]), ("", "N0AAA called, exchanging mail"))
+
+    def test_the_radios_reasons(self):
+        with open(self.wl.RADIO, "w") as f:
+            f.write(RADIO.format(app="", refused="", seq=0, qsy=0, qsy_why="", qsy_seq=0, swr=0))
+        self.poll()
+        for seq, refused, fix in (
+                (1, "the radio left the listening frequency 7.101.500 MHz",
+                 "Stay on the frequency APP > Mail listens on: turning the dial ends listening"),
+                (2, "P2P listening was just turned off",
+                 "Nothing to do: a call that came in as Listen went off is not answered")):
+            with open(self.wl.RADIO, "w") as f:
+                f.write(RADIO.format(app="", refused=refused, seq=seq, qsy=0, qsy_why="", qsy_seq=0, swr=0))
+            self.poll()
+            self.assertTrue(self.notes()[-1].endswith(f"OpenX6X00: no TX, {refused}. {fix}"), self.notes())
+
+    def test_in_the_logs(self):
+        self.listen()
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            self.wl.cmd_logs()
+        self.assertIn("==== APP > Mail's Listen: /run/winlink/listen\ntransport=ardop\nhz=7101500\n", out.getvalue())
+
+
 class PatStart(Root):
+    def test_pat_listens_only_as_the_gui_says(self):
+        """Our Pat is given the listen file (tools/pat, 0011); the config's listen stays empty, also after Pat's
+        Configure page saved "Listen for inbound P2P traffic" ticked"""
+        os.makedirs(os.path.dirname(self.wl.PAT), exist_ok=True)
+        with open(self.wl.PAT, "w") as f:
+            f.write('#!/bin/sh\necho "$OPENX6X00_LISTEN_GATE" > "$2.gate"\n')
+        os.chmod(self.wl.PAT, 0o755)
+        self.wl.write_config(dict(WANT), "")
+        cfg = self.pat_config()
+        cfg["listen"] = ["ardop", "varahf"]
+        with open(self.wl.PAT_CONFIG, "w") as f:
+            json.dump(cfg, f)
+        pat = self.wl.Program("Pat", self.wl.PAT_LOG)
+        self.wl.start_pat(pat, dict(WANT))
+        pat.proc.wait(10)
+        self.assertEqual(read(self.wl.PAT_OWN_LOG + ".gate").strip(), self.wl.LISTEN)
+        self.assertEqual(self.pat_config()["listen"], [])
+
     def test_pats_log_emptied_before_pat_runs(self):
         """The Watch reads Pat's log from its start once Pat is started: the last run's lines are gone by then"""
         os.makedirs(os.path.dirname(self.wl.PAT), exist_ok=True)
@@ -1043,9 +1455,9 @@ time.sleep(60)
 """
 
 
-class Switch(Root):
-    """switch_modem() with a stand-in for the supervisor: a poke makes it answer, as the real one does, with the
-    status of the modem now chosen"""
+class SwitchBase(Root):
+    """A stand-in for the supervisor: a poke makes it answer, as the real one does, with the status of the modem now
+    chosen"""
 
     def setUp(self):
         super().setUp()
@@ -1087,6 +1499,10 @@ class Switch(Root):
     def notes(self):
         return [ln.split(" OpenX6X00: ", 1)[1] for ln in read(self.wl.PAT_OWN_LOG).splitlines()
                 if " OpenX6X00: " in ln]
+
+
+class Switch(SwitchBase):
+    """switch_modem(), Pat's own switch for a connection, with the stand-in supervisor"""
 
     def test_varahf_while_ardop_runs_switches_to_xara(self):
         """None of Mercury and XARA chosen before: XARA, at its own bandwidth"""
@@ -1335,6 +1751,414 @@ class Switch(Root):
         self.assertTrue(self.listening(port))
 
 
+class ModemChoice(Switch):
+    """`x6100-winlink modem`, APP > Mail's Modem (#322, #323): the choice made as the Winlink page makes it"""
+
+    def run_cmd(self, *args):
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            rc = self.wl.cmd_modem(list(args))
+        return rc, json.loads(out.getvalue())
+
+    def test_says_the_choice_and_the_modems_here(self):
+        self.conf(enabled=1, mycall="N0AAA", modem="mercury")
+        self.assertEqual(self.run_cmd(), (0, {"modem": "mercury", "name": "Mercury",
+                                              "modems": ["ardop", "mercury", "xara"], "changed": False}))
+        os.remove(self.wl.XARA)
+        self.assertEqual(self.run_cmd()[1]["modems"], ["ardop", "mercury"])
+        self.assertEqual(self.pokes, [])
+
+    def test_chosen_as_the_page_does(self):
+        """The setting, the last of Mercury and XARA, Pat's config with that modem's bandwidth and service code, and
+        the supervisor poked with no switch file: it restarts Pat, as for the page's Save"""
+        self.conf(enabled=1, mycall="N0AAA", modem="ardop", bandwidth=1000, xara_bandwidth=2750, own_key="kept")
+        rc, out = self.run_cmd("xara")
+        self.assertEqual((rc, out["modem"], out["name"], out["changed"]), (0, "xara", "XARA", True))
+        conf = self.wl.read_conf()
+        self.assertEqual((conf["modem"], conf["varahf_modem"], conf["bandwidth"], conf["own_key"]),
+                         ("xara", "xara", "1000", "kept"))
+        self.assertEqual(self.pokes, [("xara", None)])
+        self.assertEqual(self.pat_config()["varahf"]["bandwidth"], 2750)
+        self.assertEqual(self.pat_config()["service_codes"], ALL3)
+        self.assertEqual(self.run_cmd("mercury")[1]["modem"], "mercury")
+        self.assertEqual(self.wl.read_conf()["varahf_modem"], "mercury")
+        self.assertEqual(self.pat_config()["service_codes"], ALL3)
+        self.assertEqual(self.run_cmd("ardop")[1]["modem"], "ardop")
+        self.assertEqual(self.wl.read_conf()["varahf_modem"], "mercury")      # the last of the two stays
+        self.assertEqual(len(self.pokes), 3)
+        # a switch file an aborted switch of Pat's left behind does not make this one Pat's: Pat restarts
+        self.wl.write_kv(self.wl.SWITCH, {"modem": "xara", "at": f"{time.time():.3f}"})
+        self.assertEqual(self.run_cmd("xara")[1]["changed"], True)
+        self.assertEqual(self.pokes[-1], ("xara", None))
+
+    def test_the_same_one_changes_nothing(self):
+        self.conf(enabled=1, mycall="N0AAA", modem="xara")
+        before = read(self.wl.CONF)
+        self.assertEqual(self.run_cmd("xara"), (0, {"modem": "xara", "name": "XARA",
+                                                    "modems": ["ardop", "mercury", "xara"], "changed": False}))
+        self.assertEqual((read(self.wl.CONF), self.pokes), (before, []))
+
+    def test_while_winlink_is_off(self):
+        """Kept for when Winlink is turned on: nothing to restart, Pat's config not written"""
+        self.conf(enabled=0, mycall="N0AAA", modem="ardop")
+        self.assertEqual(self.run_cmd("mercury")[1]["changed"], True)
+        self.assertEqual(self.wl.read_conf()["modem"], "mercury")
+        self.assertEqual(self.pokes, [])
+        self.assertFalse(os.path.exists(self.wl.PAT_CONFIG))
+
+    def test_refused(self):
+        self.conf(enabled=1, mycall="N0AAA", modem="ardop")
+        os.remove(self.wl.MERCURY)
+        self.assertEqual(self.run_cmd("mercury"), (1, {"error": "Mercury is not on this radio"}))
+        self.assertEqual(self.run_cmd("pactor")[0], 1)
+        self.assertEqual(self.run_cmd("xara", "ardop")[0], 1)
+        self.conf(enabled=1, mycall="TOOLONGCALL", modem="ardop")
+        rc, out = self.run_cmd("xara")
+        self.assertEqual(rc, 1)
+        self.assertIn("XARA does not take TOOLONGCALL as a callsign", out["error"])
+        self.assertEqual((self.wl.read_conf()["modem"], self.pokes), ("ardop", []))
+
+    def test_not_during_pats_own_switch(self):
+        """Pat's switch for a connection holds the switch lock: the choice waits for it to be over"""
+        self.conf(enabled=1, mycall="N0AAA", modem="ardop")
+        with open(self.wl.SWITCH_LOCK, "a") as lock:
+            fcntl.flock(lock, fcntl.LOCK_EX)
+            rc, out = self.run_cmd("xara")
+        self.assertEqual((rc, out), (1, {"error": "Pat is switching the modem for a connection: after it"}))
+        self.assertEqual(self.wl.read_conf()["modem"], "ardop")
+        self.assertEqual(self.run_cmd("xara")[0], 0)
+
+    def test_as_a_command(self):
+        """As the GUI runs it: one JSON object on stdout, exit status 1 with the reason when it is not chosen"""
+        self.conf(enabled=0, mycall="N0AAA", modem="ardop")
+        env = dict(os.environ, X6100_WINLINK_ROOT=self.root)
+        r = subprocess.run([sys.executable, "-B", SUPERVISOR, "modem", "xara"], env=env, capture_output=True,
+                           text=True, timeout=20)
+        self.assertEqual((r.returncode, json.loads(r.stdout)["modem"], r.stderr), (0, "xara", ""))
+        os.remove(self.wl.MERCURY)
+        r = subprocess.run([sys.executable, "-B", SUPERVISOR, "modem", "mercury"], env=env, capture_output=True,
+                           text=True, timeout=20)
+        self.assertEqual((r.returncode, json.loads(r.stdout)), (1, {"error": "Mercury is not on this radio"}))
+
+
+def lock_taken(path, how=fcntl.LOCK_EX):
+    """Someone holds path's lock as how would collide with: an exclusive one tried, a shared one for LOCK_SH. A probe:
+    never at a lock the code under test may try at that moment without waiting"""
+    with open(path, "a") as f:
+        try:
+            fcntl.flock(f, how | fcntl.LOCK_NB)
+        except BlockingIOError:
+            return True
+    return False
+
+
+BUSY = "a connection is under way: after it"
+
+
+class ModemChoiceDuringAConnection(SwitchBase):
+    """APP > Mail's Modem while a connection is under way, whoever began it: refused before anything is written, the
+    supervisor not poked, so Pat is not restarted under it. Also one that began after the app last read Pat's state,
+    one that began while the command waited for the settings file, and one Pat's status does not show yet (its account
+    check, its own modem switch, the QSY and the 3 s after it): our Pat holds the session lock shared from Connect's
+    start and while a call that came in runs (tools/pat, 0013), and the command takes it exclusively once it has the
+    settings file. A change holds it on until the Pat the supervisor restarts for it is gone, so none begins in
+    between; with Winlink off nothing runs, and the choice is kept as before"""
+
+    run_cmd = ModemChoice.run_cmd
+
+    def setUp(self):
+        super().setUp()
+        import http.server
+        test = self
+        self.pat = {"connected": False, "dialing": False}
+
+        class Pat(http.server.BaseHTTPRequestHandler):
+            def do_GET(self):
+                body = json.dumps(test.pat).encode() if self.path == "/api/status" else b"{}"
+                self.send_response(200)
+                self.send_header("Content-Type", "application/json")
+                self.send_header("Content-Length", str(len(body)))
+                self.end_headers()
+                self.wfile.write(body)
+
+            def log_message(self, *a):
+                pass
+
+        self.srv = http.server.HTTPServer(("127.0.0.1", 0), Pat)
+        threading.Thread(target=self.srv.serve_forever, daemon=True).start()
+        self.addCleanup(self.srv.server_close)
+        self.addCleanup(self.srv.shutdown)
+        self.wl.HTTP_PORT = self.srv.server_address[1]
+        self.session_lock = os.path.join(self.wl.RUN, "session.lock")
+        self.wl.supervised_pat = lambda: 0                   # the stand-in supervisor runs no Pat
+        self.conf(enabled=1, mycall="N0AAA", modem="ardop")
+        self.before = read(self.wl.CONF)
+        self.held_at_poke = []
+        # Told when the command comes to the settings file, which it then waits for as before
+        self.at_conf = threading.Event()
+        conf_lock = self.wl.conf_lock
+
+        def told():
+            self.at_conf.set()
+            return conf_lock()
+        self.wl.conf_lock = told
+
+    def poked(self):
+        self.held_at_poke.append(lock_taken(self.session_lock, fcntl.LOCK_SH))
+        return super().poked()
+
+    def refused(self):
+        self.assertEqual(self.run_cmd("xara"), (1, {"error": BUSY}))
+        self.assertEqual(read(self.wl.CONF), self.before)          # not written, not even the same again
+        self.assertEqual(self.pokes, [])
+        self.assertFalse(os.path.exists(self.wl.PAT_CONFIG))
+        self.assertFalse(lock_taken(self.session_lock, fcntl.LOCK_SH))     # no hold of its own left
+
+    def test_not_while_pat_dials(self):
+        self.pat = {"connected": False, "dialing": True}
+        self.refused()
+
+    def test_not_while_connected(self):
+        self.pat = {"connected": True, "dialing": False}
+        self.refused()
+
+    def test_not_while_a_connection_holds_the_session_lock(self):
+        """Pat's status says neither yet"""
+        with open(self.session_lock, "a") as pat:
+            fcntl.flock(pat, fcntl.LOCK_SH)
+            self.refused()
+
+    def began_while_it_waited(self, begin):
+        """The settings file held by another writer as the command comes to it; begin() starts the connection then"""
+        got = {}
+        with open(self.wl.CONF_LOCK, "a") as conf:
+            fcntl.flock(conf, fcntl.LOCK_EX)
+            t = threading.Thread(target=lambda: got.update(r=self.run_cmd("xara")))
+            t.start()
+            self.assertTrue(self.at_conf.wait(10))
+            undo = begin()
+        t.join(20)
+        self.assertEqual(got.get("r"), (1, {"error": BUSY}))
+        self.assertEqual((read(self.wl.CONF), self.pokes), (self.before, []))
+        undo()
+        self.assertFalse(lock_taken(self.session_lock))
+
+    def test_a_connection_that_began_while_it_waited(self):
+        def connected():
+            self.pat = {"connected": True, "dialing": False}
+            return lambda: None
+        self.began_while_it_waited(connected)
+
+    def test_a_connection_that_began_while_it_waited_not_in_pats_status_yet(self):
+        def connecting():
+            pat = open(self.session_lock, "a")
+            fcntl.flock(pat, fcntl.LOCK_SH)
+            return pat.close
+        self.began_while_it_waited(connecting)
+
+    def test_idle_holds_the_lock_through_the_change(self):
+        """Nothing under way: chosen as before, the supervisor poked once, the lock held meanwhile, free after"""
+        self.assertEqual(self.run_cmd("xara")[1]["changed"], True)
+        self.assertEqual(self.wl.read_conf()["modem"], "xara")
+        self.assertEqual((self.pokes, self.held_at_poke), ([("xara", None)], [True]))
+        self.assertFalse(lock_taken(self.session_lock))
+
+    def test_held_until_the_pat_it_restarts_is_gone(self):
+        """The supervisor's Pat stops some time after the poke: the command ends once it is gone, the lock held till
+        then"""
+        pat = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(30)"])
+        self.addCleanup(lambda: (pat.kill(), pat.wait()))
+        self.wl.supervised_pat = lambda: pat.pid
+        held = []
+        threading.Timer(0.2, lambda: held.append(lock_taken(self.session_lock, fcntl.LOCK_SH))).start()
+        threading.Timer(0.4, lambda: (pat.terminate(), pat.wait())).start()
+        start = time.time()
+        self.assertEqual(self.run_cmd("xara")[1]["changed"], True)
+        self.assertGreaterEqual(time.time() - start, 0.4)
+        self.assertIsNotNone(pat.poll())
+        self.assertEqual(held, [True])
+        self.assertFalse(lock_taken(self.session_lock))
+
+    def test_not_held_past_its_time(self):
+        """A Pat that does not go (a supervisor that does not get to it): the lock goes at the end of the wait, the
+        choice stays made"""
+        pat = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(30)"])
+        self.addCleanup(lambda: (pat.kill(), pat.wait()))
+        self.wl.supervised_pat = lambda: pat.pid
+        self.wl.CHANGE_HOLD = 0.5
+        start = time.time()
+        self.assertEqual(self.run_cmd("xara")[1]["changed"], True)
+        self.assertTrue(0.5 <= time.time() - start < 5)
+        self.assertIsNone(pat.poll())
+        self.assertFalse(lock_taken(self.session_lock))
+        self.assertEqual(self.wl.read_conf()["modem"], "xara")
+
+    def test_pat_not_answering(self):
+        """No Pat answering (starting, or between two runs): nothing holds the lock, the choice is made"""
+        self.srv.shutdown()
+        self.srv.server_close()
+        self.assertEqual(self.run_cmd("xara")[1]["changed"], True)
+        self.assertEqual(self.pokes, [("xara", None)])
+
+    def test_off_keeps_the_choice_whatever_pat_says(self):
+        """Winlink off: kept for when it is turned on, as before, also while a Pat that is stopping still connects"""
+        self.conf(enabled=0, mycall="N0AAA", modem="ardop")
+        self.pat = {"connected": True, "dialing": False}
+        with open(self.session_lock, "a") as pat:
+            fcntl.flock(pat, fcntl.LOCK_SH)
+            self.assertEqual(self.run_cmd("mercury")[1]["changed"], True)
+        self.assertEqual((self.wl.read_conf()["modem"], self.pokes), ("mercury", []))
+
+    def test_busy_then_idle(self):
+        self.pat = {"connected": True, "dialing": False}
+        self.assertEqual(self.run_cmd("xara"), (1, {"error": BUSY}))
+        self.pat = {"connected": False, "dialing": False}
+        self.assertEqual(self.run_cmd("xara")[1]["changed"], True)
+        self.assertEqual(self.pokes, [("xara", None)])
+        self.assertEqual(self.run_cmd("xara")[1]["changed"], False)     # chosen already: nothing again
+        self.assertEqual(len(self.pokes), 1)
+
+
+class MailBusy(Root):
+    """`x6100-winlink-mail busy`, asked before APP > Mail's Connect moves the radio with its first press (#322): a
+    connection under way, whoever began it, as Pat (a stand-in for its /api/status here) and the switch lock say"""
+
+    def setUp(self):
+        super().setUp()
+        import http.server
+        test = self
+        self.pat = {"connected": False, "dialing": False}
+
+        class Pat(http.server.BaseHTTPRequestHandler):
+            def do_GET(self):
+                body = json.dumps(test.pat).encode() if self.path == "/api/status" else b"{}"
+                self.send_response(200)
+                self.send_header("Content-Type", "application/json")
+                self.send_header("Content-Length", str(len(body)))
+                self.end_headers()
+                self.wfile.write(body)
+
+            def log_message(self, *a):
+                pass
+
+        self.srv = http.server.HTTPServer(("127.0.0.1", 0), Pat)
+        threading.Thread(target=self.srv.serve_forever, daemon=True).start()
+        self.addCleanup(self.srv.server_close)
+        self.addCleanup(self.srv.shutdown)
+        os.environ["X6100_WINLINK_MAIL_PORT"] = str(self.srv.server_address[1])
+        self.addCleanup(os.environ.pop, "X6100_WINLINK_MAIL_PORT", None)
+        loader = importlib.machinery.SourceFileLoader("x6100_winlink_mail", SUPERVISOR + "-mail")
+        self.mail = importlib.util.module_from_spec(importlib.util.spec_from_loader("x6100_winlink_mail", loader))
+        loader.exec_module(self.mail)
+
+    def test_idle(self):
+        self.assertEqual(self.mail.cmd_busy(), {"busy": False})
+
+    def test_a_connection_from_anywhere(self):
+        """Pat's own word: one begun in the web mailbox shows as one begun on the radio"""
+        self.pat = {"connected": False, "dialing": True}
+        self.assertEqual(self.mail.cmd_busy(), {"busy": True, "why": "Pat is calling a gateway"})
+        self.pat = {"connected": True, "dialing": False}
+        self.assertEqual(self.mail.cmd_busy(), {"busy": True, "why": "a connection is under way"})
+
+    def test_pats_modem_switch_before_it_dials(self):
+        """Our Pat waits for the other modem before its QSY and says neither connected nor dialing meanwhile:
+        `x6100-winlink switch` holds its lock then"""
+        with open(self.wl.SWITCH_LOCK, "a") as lock:
+            fcntl.flock(lock, fcntl.LOCK_EX)
+            self.assertEqual(self.mail.cmd_busy(),
+                             {"busy": True, "why": "the modem is being switched for a connection"})
+        self.assertEqual(self.mail.cmd_busy(), {"busy": False})
+
+    def test_pat_not_answering(self):
+        """No answer is no "not busy": an error, and the app moves nothing"""
+        self.srv.shutdown()
+        self.srv.server_close()
+        with self.assertRaises(self.mail.Fail):
+            self.mail.cmd_busy()
+
+    def test_as_the_app_runs_it(self):
+        self.pat = {"connected": True, "dialing": False}
+        env = dict(os.environ, X6100_WINLINK_ROOT=self.root)
+        r = subprocess.run([sys.executable, "-I", SUPERVISOR + "-mail", "busy"], env=env, capture_output=True,
+                           text=True, timeout=20)
+        self.assertEqual((r.returncode, json.loads(r.stdout)), (0, {"busy": True, "why": "a connection is under way"}))
+
+    def test_listening_and_the_caller_in_the_status(self):
+        """APP > Mail's Listen (#357): Pat's listeners, the station of the session under way (one that called us),
+        and the callsign Pat runs as, the radio's own when the page has none (the supervisor's call=)"""
+        with open(self.wl.CONF, "w") as f:
+            f.write("enabled=1\nmycall=\n")
+        with open(self.wl.STATUS, "w") as f:
+            f.write("state=running\ncall=ON6URE\nlast_incoming=1\n")
+        self.pat = {"connected": True, "dialing": False, "active_listeners": ["ardop"], "remote_addr": "ardop:N0AAA"}
+        st = self.mail.cmd_status()
+        self.assertEqual((st["listening"], st["remote"], st["call"], st["last_incoming"]),
+                         (["ardop"], "N0AAA", "ON6URE", True))
+        self.pat = {"connected": False, "dialing": False}
+        st = self.mail.cmd_status()
+        self.assertEqual((st["listening"], st["remote"]), ([], ""))
+
+    def test_after_call_in_the_status(self):
+        """The app's After call (#336) reads it here: back for no setting and for any other word"""
+        for line, want in (("", "back"), ("after_call=stay\n", "stay"), ("after_call=back\n", "back"),
+                           ("after_call=Stay\n", "back"), ("after_call=\n", "back")):
+            with open(self.wl.CONF, "w") as f:
+                f.write("enabled=0\n" + line)
+            self.assertEqual(self.mail.cmd_status()["after_call"], want, line)
+
+
+class AfterCall(Root):
+    """`x6100-winlink after`, APP > Mail's After call (#336): after_call= in the settings, the rest kept, nothing
+    restarted"""
+
+    def run_cmd(self, *args):
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            rc = self.wl.cmd_after(list(args))
+        return rc, json.loads(out.getvalue())
+
+    def test_back_until_chosen(self):
+        self.assertEqual(self.run_cmd(), (0, {"after_call": "back"}))           # no settings file at all
+        self.assertFalse(os.path.exists(self.wl.CONF))
+        self.conf(enabled=1, mycall="N0AAA", modem="mercury")
+        before = read(self.wl.CONF)
+        self.assertEqual(self.run_cmd(), (0, {"after_call": "back"}))
+        self.assertEqual(self.run_cmd("back"), (0, {"after_call": "back"}))
+        self.assertEqual(read(self.wl.CONF), before)                            # nothing to write
+
+    def test_chosen_and_the_rest_kept(self):
+        self.conf(enabled=1, mycall="N0AAA", modem="mercury", own_key="kept")
+        self.wl.poke = lambda *a, **k: self.fail("the supervisor has nothing to do for it")
+        self.assertEqual(self.run_cmd("stay"), (0, {"after_call": "stay"}))
+        conf = self.wl.read_conf()
+        self.assertEqual((conf["after_call"], conf["enabled"], conf["mycall"], conf["modem"], conf["own_key"]),
+                         ("stay", "1", "N0AAA", "mercury", "kept"))
+        self.assertEqual(self.run_cmd(), (0, {"after_call": "stay"}))
+        self.assertEqual(self.run_cmd("back"), (0, {"after_call": "back"}))
+        self.assertEqual(self.wl.read_conf()["after_call"], "back")
+        self.assertFalse(os.path.exists(self.wl.PAT_CONFIG))
+
+    def test_a_word_it_does_not_know(self):
+        self.conf(enabled=1, after_call="elsewhere")
+        self.assertEqual(self.run_cmd(), (0, {"after_call": "back"}))           # read as back
+        for args in (("elsewhere",), ("stay", "back"), ("",)):
+            rc, out = self.run_cmd(*args)
+            self.assertEqual((rc, out), (1, {"error": "usage: x6100-winlink after [back|stay]"}), args)
+        self.assertEqual(self.wl.read_conf()["after_call"], "elsewhere")
+
+    def test_as_a_command(self):
+        """As the GUI runs it: one JSON object on stdout"""
+        self.conf(enabled=0, mycall="N0AAA")
+        env = dict(os.environ, X6100_WINLINK_ROOT=self.root)
+        r = subprocess.run([sys.executable, "-B", SUPERVISOR, "after", "stay"], env=env, capture_output=True,
+                           text=True, timeout=20)
+        self.assertEqual((r.returncode, json.loads(r.stdout), r.stderr), (0, {"after_call": "stay"}, ""))
+        r = subprocess.run([sys.executable, "-B", SUPERVISOR, "after", "now"], env=env, capture_output=True,
+                           text=True, timeout=20)
+        self.assertEqual((r.returncode, json.loads(r.stdout)), (1, {"error": "usage: x6100-winlink after [back|stay]"}))
+
+
 class SwitchSupervisor(Root):
     """The supervisor's side: it goes on with Pat through Pat's own switch, and restarts it for the page's"""
 
@@ -1502,9 +2326,10 @@ while True:
 
 @unittest.skipUnless(os.environ.get("WINLINK_NETNS") == "1",
                      "needs a network namespace of its own (ports 8080, 8300, 8515): make -C tools/winlink test")
-class SwitchWithTheSupervisor(Root):
-    """The supervisor itself (x6100-winlink run) with stand-ins for Pat and the three modems, and Pat's switch as
-    Pat runs it: the modem swapped, Pat not restarted for it, the page's own change restarting Pat as before"""
+class SupervisorRuns(Root):
+    """The supervisor itself (x6100-winlink run) with stand-ins for Pat (PAT_SCRIPT) and the three modems"""
+
+    PAT_SCRIPT = FAKE_PAT
 
     def setUp(self):
         super().setUp()
@@ -1517,7 +2342,7 @@ class SwitchWithTheSupervisor(Root):
                 f.write(FAKE_MODEM.format(py=sys.executable, port=port, said=said.format(sock=self.wl.ARDOP_SOCK)))
             os.chmod(path, 0o755)
         with open(self.wl.PAT, "w") as f:
-            f.write(FAKE_PAT.format(py=sys.executable))
+            f.write(self.PAT_SCRIPT.format(py=sys.executable))
         os.chmod(self.wl.PAT, 0o755)
         self.conf(enabled=1, mycall="N0AAA", modem="ardop", mercury_bandwidth=500, xara_bandwidth=2300)
         self.sup = subprocess.Popen([sys.executable, "-I", SUPERVISOR, "run"],
@@ -1539,6 +2364,11 @@ class SwitchWithTheSupervisor(Root):
 
     def starts(self):
         return read(os.path.join(self.wl.RUN, "pat-starts")).split()
+
+
+class SwitchWithTheSupervisor(SupervisorRuns):
+    """Pat's switch as Pat runs it: the modem swapped, Pat not restarted for it, the page's own change restarting Pat
+    as before"""
 
     def test_switched_and_back_pat_running_on(self):
         self.until("ARDOP ready", lambda: self.wl.modem_ready(self.wl.read_kv(self.wl.STATUS), "ardop")
@@ -1564,6 +2394,539 @@ class SwitchWithTheSupervisor(Root):
         r = subprocess.run([sys.executable, "-I", SUPERVISOR, "switch", "varahf"], capture_output=True, text=True,
                            env=dict(os.environ, X6100_WINLINK_ROOT=self.root), timeout=30)
         self.assertEqual((r.returncode, r.stdout), (0, "bw=500\n"), r.stderr)
+
+
+FAKE_SESSION_PAT = """#!{py}
+# A stand-in for our Pat and its session lock (tools/pat, 0013). Each start, connection and SIGINT is a line in
+# pat-events. pat-state says what Pat does: idle; connecting (its status says nothing yet: the account check, its own
+# modem switch, the QSY), dialing, connected; old-dialing is a Pat without the lock that dials. A connection holds the
+# session lock shared, as our Pat does from Connect's start, or is refused when it cannot have it. SIGINT ends a
+# connection and Pat goes on, as Pat's own; with none Pat stops, after it tried the lock as a connection begun then
+# would, pat-slow seconds later (a slow stop)
+import fcntl, http.server, json, os, signal, sys, threading, time
+log = sys.argv[sys.argv.index("--log") + 1]
+run = os.path.dirname(log)
+open(log, "a").close()
+lock_path = os.environ.get("OPENX6X00_SESSION_LOCK") or os.path.join(run, "session.lock")
+now = ["idle", None]                       # the connection's state, the lock it holds
+
+
+def event(*words):
+    with open(os.path.join(run, "pat-events"), "a") as f:
+        f.write(" ".join([str(os.getpid())] + [str(w) for w in words]) + "\\n")
+
+
+def asked():
+    try:
+        with open(os.path.join(run, "pat-state")) as f:
+            return f.read().strip() or "idle"
+    except OSError:
+        return "idle"
+
+
+def shared():
+    f = open(lock_path, "a")
+    try:
+        fcntl.flock(f, fcntl.LOCK_SH | fcntl.LOCK_NB)
+        return f
+    except BlockingIOError:
+        f.close()
+        return None
+
+
+def follow():
+    seen = asked()
+    while True:
+        want = asked()
+        if want != seen:
+            seen = want
+            if now[1]:
+                now[1].close()
+            now[:] = ["idle", None]
+            if want == "old-dialing":
+                now[0] = want
+                event("session", "began", want)
+            elif want != "idle":
+                f = shared()
+                if f:
+                    now[:] = [want, f]
+                    event("session", "began", want)
+                else:
+                    event("session", "refused", want)
+            else:
+                event("session", "ended")
+        time.sleep(0.05)
+
+
+def sigint(*_):
+    if now[0] not in ("idle", "aborted"):
+        event("sigint", "abort", now[0])
+        if now[1]:
+            now[1].close()
+        now[:] = ["aborted", None]
+        return
+    f = shared()
+    event("sigint", "stop", "took" if f else "refused")
+    if f:
+        f.close()
+    try:
+        time.sleep(float(open(os.path.join(run, "pat-slow")).read()))
+    except (OSError, ValueError):
+        pass
+    os._exit(0)
+
+
+class H(http.server.BaseHTTPRequestHandler):
+    def do_GET(self):
+        st = now[0].replace("old-", "")
+        body = json.dumps(dict(connected=st == "connected", dialing=st == "dialing", http_clients=[])).encode()
+        self.send_response(200)
+        self.send_header("Content-Length", str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
+
+    def log_message(self, *a):
+        pass
+
+
+signal.signal(signal.SIGINT, sigint)
+event("start", os.environ.get("OPENX6X00_SESSION_LOCK", "-"))
+threading.Thread(target=follow, daemon=True).start()
+http.server.HTTPServer.allow_reuse_address = True
+http.server.HTTPServer(("127.0.0.1", 8080), H).serve_forever()
+"""
+
+
+def waits_for_lock(pid):
+    """pid waits for a file lock (flock), as /proc/locks lists a waiter: "1: -> FLOCK ADVISORY WRITE <pid> ...\""""
+    with open("/proc/locks") as f:
+        return any(" -> " in ln and ln.split()[-4] == str(pid) for ln in f)
+
+
+def gone(pid):
+    """No such process, or one that has exited and waits for its parent"""
+    try:
+        with open(f"/proc/{pid}/stat") as f:
+            return f.read().rsplit(")", 1)[1].split()[0] in ("Z", "X")
+    except OSError:
+        return True
+
+
+class SessionPatRuns(SupervisorRuns):
+    """The supervisor itself with ARDOP and a stand-in for our Pat that holds the session lock as tools/pat 0013 does:
+    the helpers of the classes below"""
+
+    PAT_SCRIPT = FAKE_SESSION_PAT
+
+    def setUp(self):
+        super().setUp()
+        self.session_lock = os.path.join(self.wl.RUN, "session.lock")
+        self.env = dict(os.environ, X6100_WINLINK_ROOT=self.root)
+        self.addCleanup(time.sleep, 0.2)
+        self.addCleanup(self.doing, "idle")                  # a connection over before the supervisor stops
+        self.until("ARDOP and Pat running", self.up)
+        self.before = read(self.wl.CONF)
+
+    def up(self, kind="ardop"):
+        st = self.wl.read_kv(self.wl.STATUS)
+        return self.wl.modem_ready(st, kind) and st.get("pat") == "running" and bool(self.events("start"))
+
+    def events(self, *what):
+        try:
+            lines = read(os.path.join(self.wl.RUN, "pat-events")).splitlines()
+        except OSError:
+            return []
+        return [ln.split() for ln in lines if ln.split()[1:1 + len(what)] == list(what)]
+
+    def pats(self):
+        return [e[0] for e in self.events("start")]
+
+    def doing(self, what):
+        with open(os.path.join(self.wl.RUN, "pat-state"), "w") as f:
+            f.write(what)
+
+    def begin(self, what):
+        n = len(self.events("session"))
+        self.doing(what)
+        self.until(f"Pat {what}", lambda: len(self.events("session")) > n)
+        return self.events("session")[-1][2]
+
+    def slow(self, seconds):
+        with open(os.path.join(self.wl.RUN, "pat-slow"), "w") as f:
+            f.write(str(seconds))
+
+    def modem(self, *args):
+        return subprocess.Popen([sys.executable, "-I", SUPERVISOR, "modem", *args], env=self.env, text=True,
+                                stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+
+    def done(self, p):
+        out, err = p.communicate(timeout=90)
+        return p.returncode, json.loads(out), err
+
+    def untouched(self, how):
+        """Refused: the setting as it was, the same Pat, no signal to it, also at the supervisor's next look"""
+        self.assertEqual(how, (1, {"error": BUSY}, ""))
+        self.assertEqual(read(self.wl.CONF), self.before)
+        time.sleep(self.wl.POLL + 0.5)
+        self.assertEqual((len(self.pats()), self.events("sigint")), (1, []))
+        self.assertEqual(self.events("session")[-1][2], "began")     # going on
+
+
+class ModemChoiceWithTheSupervisor(SessionPatRuns):
+    """APP > Mail's Modem as the GUI runs it (x6100-winlink modem), with the supervisor itself and a stand-in for our
+    Pat that holds the session lock as tools/pat 0013 does: no Pat restarted under a connection, whenever it began;
+    one restart when there is none, with none begun in between; nothing held after, also when the command is stopped
+    or Winlink turned off meanwhile; a stop of the supervisor not held up by a connection"""
+
+    def test_not_while_pat_dials(self):
+        self.assertEqual(self.begin("dialing"), "began")
+        self.untouched(self.done(self.modem("xara")))
+
+    def test_not_before_pats_status_says_so(self):
+        self.assertEqual(self.begin("connecting"), "began")
+        self.untouched(self.done(self.modem("xara")))
+
+    def test_not_while_a_pat_without_the_lock_dials(self):
+        self.assertEqual(self.begin("old-dialing"), "began")
+        self.untouched(self.done(self.modem("xara")))
+
+    def test_not_a_connection_that_began_while_it_waited(self):
+        """The settings file held by another writer as the command comes to it: the connection begins then"""
+        with open(self.wl.CONF_LOCK, "a") as conf:
+            fcntl.flock(conf, fcntl.LOCK_EX)
+            p = self.modem("xara")
+            self.until("the command waiting for the settings file", lambda: waits_for_lock(p.pid))
+            self.assertEqual(self.begin("connecting"), "began")
+        self.untouched(self.done(p))
+
+    def test_one_restart_none_begun_in_between(self):
+        """Nothing under way: the choice made, Pat restarted once. The old Pat stops slowly here; a connection it
+        would begin as SIGINT comes is refused, and the command ends once that Pat is gone"""
+        self.slow(1)
+        start = time.time()
+        rc, out, err = self.done(self.modem("xara"))
+        self.assertEqual((rc, out["modem"], out["changed"], err), (0, "xara", True, ""))
+        self.assertGreaterEqual(time.time() - start, 1)
+        old = self.pats()[0]
+        self.assertTrue(gone(old))
+        self.assertEqual(self.events("sigint"), [[old, "sigint", "stop", "refused"]])
+        self.assertFalse(lock_taken(self.session_lock))
+        self.until("XARA and the new Pat running", lambda: self.up("xara") and len(self.pats()) == 2)
+        self.assertEqual([e[2] for e in self.events("start")], [self.session_lock] * 2)
+        self.assertEqual(self.begin("connecting"), "began")        # the new Pat connects as before
+
+    def test_busy_then_idle(self):
+        self.assertEqual(self.begin("connected"), "began")
+        self.untouched(self.done(self.modem("xara")))
+        self.doing("idle")
+        self.until("the connection over", lambda: self.events("session")[-1][2] == "ended")
+        rc, out, err = self.done(self.modem("xara"))
+        self.assertEqual((rc, out["changed"]), (0, True))
+        self.until("XARA and the new Pat running", lambda: self.up("xara") and len(self.pats()) == 2)
+        self.assertEqual(len(self.events("sigint")), 1)
+
+    def test_a_command_stopped_while_it_waits_holds_nothing(self):
+        """Stopped while the old Pat stops (slowly here): the lock goes with it, the change goes on"""
+        self.slow(5)
+        p = self.modem("xara")
+        self.until("the old Pat told to stop", lambda: self.events("sigint"))
+        self.assertTrue(lock_taken(self.session_lock))
+        p.terminate()
+        p.communicate(timeout=10)
+        self.assertFalse(lock_taken(self.session_lock))
+        self.until("XARA and the new Pat running", lambda: self.up("xara") and len(self.pats()) == 2, 30)
+
+    def test_winlink_off_while_it_waits(self):
+        """Turned off while the old Pat stops: the command ends with it, nothing held, no Pat started again"""
+        self.slow(1.5)
+        p = self.modem("xara")
+        self.until("the old Pat told to stop", lambda: self.events("sigint"))
+        r = subprocess.run([sys.executable, "-I", SUPERVISOR, "off"], env=self.env, capture_output=True, text=True,
+                           timeout=60)
+        self.assertEqual(r.returncode, 0, r.stderr)
+        rc, out, err = self.done(p)
+        self.assertEqual((rc, out["changed"], err), (0, True, ""))
+        self.assertFalse(lock_taken(self.session_lock))
+        self.assertEqual((self.wl.read_kv(self.wl.STATUS)["state"], len(self.pats())), ("off", 1))
+        self.assertEqual(self.wl.read_conf()["modem"], "xara")
+
+    def test_a_pat_that_died_holds_nothing(self):
+        """Pat killed in a connection (a crash): the kernel let go of its lock, the choice is made"""
+        self.assertEqual(self.begin("connected"), "began")
+        os.kill(int(self.pats()[0]), signal.SIGKILL)
+        rc, out, err = self.done(self.modem("xara"))
+        self.assertEqual((rc, out["changed"], err), (0, True, ""))
+        self.until("XARA and Pat running again", lambda: self.up("xara") and len(self.pats()) == 2, 30)
+        self.assertEqual(self.events("sigint"), [])
+
+    def test_a_stop_is_not_held_up_by_a_connection(self):
+        """x6100-winlink stop (the radio shutting down) during a connection: Pat told as before, SIGINT ending the
+        connection and the next one Pat; nothing waits for the lock"""
+        self.assertEqual(self.begin("connected"), "began")
+        r = subprocess.run([sys.executable, "-I", SUPERVISOR, "stop"], env=self.env, capture_output=True, text=True,
+                           timeout=60)
+        self.assertEqual(r.returncode, 0, r.stderr)
+        old = self.pats()[0]
+        self.assertEqual(self.events("sigint"), [[old, "sigint", "abort", "connected"],
+                                                 [old, "sigint", "stop", "took"]])
+
+
+CURRENT = ("usr", "bin", "x6x00-mercury-current")   # Mercury Current's fixed path (#432), under the test's root
+WRITTEN = {"enabled": "0", "mycall": "", "locator": "", "bandwidth": "500", "modem": "ardop",
+           "mercury_bandwidth": "2300", "xara_bandwidth": "2300", "vara_licence": "0"}   # write_conf's, when not there
+
+
+def kv(text):
+    return dict(ln.split("=", 1) for ln in text.splitlines() if "=" in ln)
+
+
+class MercuryVersion(Root):
+    """mercury_version= (#432): Legacy, Mercury 1.9.25 (x6x00-mercury), unless Current, Mercury 1.9.27
+    (x6x00-mercury-current), was chosen and is on this radio. Named modes only: the programs' paths are fixed.
+    `x6100-winlink mercury [legacy|current]` chooses it, the other settings kept; with Winlink off nothing starts"""
+
+    def setUp(self):
+        super().setUp()
+        self.env = dict(os.environ, X6100_WINLINK_ROOT=self.root)
+        self.current = os.path.join(self.root, *CURRENT)
+        for p in (self.wl.MERCURY, self.current):
+            os.makedirs(os.path.dirname(p), exist_ok=True)
+            with open(p, "w") as f:
+                f.write("#!/bin/sh\nexit 0\n")
+            os.chmod(p, 0o755)
+
+    def cli(self, *args):
+        r = subprocess.run([sys.executable, "-I", SUPERVISOR, "mercury", *args], env=self.env, capture_output=True,
+                           text=True, timeout=60)
+        return r.returncode, (json.loads(r.stdout) if r.stdout.strip() else None), r.stderr
+
+    def test_legacy_unless_current_chosen(self):
+        for given, want in ((None, "legacy"), ("legacy", "legacy"), ("current", "current"), ("CURRENT", "legacy"),
+                            ("1.9.27", "legacy"), ("/tmp/x", "legacy"), ("", "legacy")):
+            self.conf(enabled=0, modem="mercury", **({} if given is None else {"mercury_version": given}))
+            self.assertEqual(self.wl.wanted()["mercury_version"], want, given)
+
+    def test_current_not_on_this_radio(self):
+        os.remove(self.current)
+        self.conf(enabled=0, modem="mercury", mercury_version="current")
+        self.assertEqual(self.wl.wanted()["mercury_version"], "legacy")     # what runs: the one that is here
+        rc, out, err = self.cli()
+        self.assertEqual((rc, out["mercury_version"], out["available"]), (0, "current", ["legacy"]), err)
+        self.conf(enabled=0, modem="mercury")
+        before = read(self.wl.CONF)
+        rc, out, err = self.cli("current")
+        self.assertEqual(rc, 1)
+        self.assertIn("Mercury 1.9.27 is not on this radio", out["error"])
+        self.assertEqual(read(self.wl.CONF), before)
+
+    def test_only_named_modes(self):
+        self.conf(enabled=0, modem="ardop", mercury_bandwidth=500)
+        before = read(self.wl.CONF)
+        for args in (("1.9.27",), ("/usr/bin/x6x00-mercury-current",), ("current", "now"), ("Current",), ("",),
+                     ("../current",)):
+            rc, out, err = self.cli(*args)
+            self.assertEqual(rc, 1, args)
+            self.assertIn("error", out, args)
+            self.assertEqual(read(self.wl.CONF), before, args)
+
+    def test_remembered_while_off_nothing_started(self):
+        self.conf(enabled=0, mycall="N0AAA", locator="JO20", bandwidth=2000, modem="xara", mercury_bandwidth=2750,
+                  xara_bandwidth=500, vara_licence=1, varahf_modem="xara", after_call="stay", own="kept")
+        before = read(self.wl.CONF)
+        rc, out, err = self.cli("legacy")                    # the default already: nothing written
+        self.assertEqual((rc, out["mercury_version"], out["changed"]), (0, "legacy", False), err)
+        self.assertEqual(read(self.wl.CONF), before)
+        rc, out, err = self.cli("current")
+        self.assertEqual((rc, out["mercury_version"], out["changed"], out["running"]), (0, "current", True, "off"), err)
+        self.assertEqual(read(self.wl.CONF), before + "mercury_version=current\n")    # the rest as it was
+        self.assertEqual((self.wl.supervisor_pid(), os.path.exists(self.wl.STATUS)), (0, False))
+        rc, out, err = self.cli("current")
+        self.assertEqual((rc, out["changed"]), (0, False))
+        rc, out, err = self.cli("legacy")
+        self.assertEqual((rc, out["changed"]), (0, True))
+        self.assertEqual(kv(read(self.wl.CONF)), dict(kv(before), mercury_version="legacy"))
+        self.assertEqual(self.wl.supervisor_pid(), 0)
+
+
+FAKE_MERCURY = """#!{py}
+# A stand-in for x6x00-mercury of one version (#432): Mercury's version line, its TNC port, its line that it is on the
+# GUI's socket, until SIGTERM. Each start, stop and exit is a line in mercury-events; with mercury-broken-<version> in
+# RUN that version exits at once, as a program that does not start
+import os, signal, socket, sys, time
+run = os.path.dirname(os.path.abspath(sys.argv[sys.argv.index("-C") + 1]))
+def event(what):
+    with open(os.path.join(run, "mercury-events"), "a") as f:
+        f.write(f"{{time.time():.3f}} {{os.getpid()}} {ver} {{what}}\\n")
+event("start")
+if os.path.exists(os.path.join(run, "mercury-broken-{ver}")):
+    print("mercury: could not start", flush=True)
+    event("exit")
+    sys.exit(1)
+def stop(*_):
+    event("stop")
+    os._exit(0)
+signal.signal(signal.SIGTERM, stop)
+print("2026-12-05 12:00:00.000 [+0.000s] [INF] [engine] Mercury {ver} (git {git})", flush=True)
+s = socket.socket()
+s.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+s.bind(("127.0.0.1", 8300))
+s.listen(1)
+print("x6x00-mercury: connected to {sock}", flush=True)
+while True:
+    time.sleep(1)
+"""
+
+
+class MercuryVersionOnArdop(SessionPatRuns):
+    """Mercury's version chosen while ARDOP runs, a connection under way: kept for Mercury, nothing restarted"""
+
+    def test_chosen_while_another_modem_runs(self):
+        current = os.path.join(self.root, *CURRENT)
+        with open(current, "w") as f:
+            f.write(FAKE_MERCURY.format(py=sys.executable, ver="1.9.27", git="2433fa0d", sock=self.wl.ARDOP_SOCK))
+        os.chmod(current, 0o755)
+        self.assertEqual(self.begin("connected"), "began")
+        p = subprocess.Popen([sys.executable, "-I", SUPERVISOR, "mercury", "current"], env=self.env, text=True,
+                             stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+        rc, out, err = self.done(p)
+        self.assertEqual((rc, out["mercury_version"], out["changed"], out["running"]), (0, "current", True, "off"), err)
+        time.sleep(self.wl.POLL + 0.5)
+        self.assertEqual((len(self.pats()), self.events("sigint")), (1, []))
+        self.assertEqual(self.events("session")[-1][2], "began")          # the connection goes on
+        self.assertEqual(self.wl.read_conf(), {**WRITTEN, **kv(self.before), "mercury_version": "current"})
+        self.assertFalse(os.path.exists(os.path.join(self.wl.RUN, "mercury-events")))   # no Mercury started
+
+
+class MercuryVersionWithTheSupervisor(SessionPatRuns):
+    """Mercury's version (#432) with the supervisor itself and a stand-in for our Pat holding the session lock as
+    tools/pat 0013 does: the change made once each way with nothing under way, refused under a connection whenever it
+    began, held by the supervisor itself for one written into the settings by another way, put back when the new one
+    does not start; one Mercury at a time; Pat's settings and mailbox kept; the status says what runs"""
+
+    def setUp(self):
+        super().setUp()                                     # ARDOP and Pat running
+        self.current = os.path.join(self.root, *CURRENT)
+        for path, ver, git in ((self.wl.MERCURY, "1.9.25", "33efac4e"), (self.current, "1.9.27", "2433fa0d")):
+            with open(path, "w") as f:
+                f.write(FAKE_MERCURY.format(py=sys.executable, ver=ver, git=git, sock=self.wl.ARDOP_SOCK))
+            os.chmod(path, 0o755)
+        rc, out, err = self.done(self.modem("mercury"))
+        self.assertEqual((rc, out["changed"]), (0, True), err)
+        self.until("Mercury and the new Pat running", lambda: self.up("mercury") and len(self.pats()) == 2, 30)
+        self.before = read(self.wl.CONF)
+        self.sigints = len(self.events("sigint"))           # the first Pat's, for the modem's change
+
+    def mercury(self, *args):
+        return subprocess.Popen([sys.executable, "-I", SUPERVISOR, "mercury", *args], env=self.env, text=True,
+                                stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+
+    def mercuries(self, what=None):
+        try:
+            lines = read(os.path.join(self.wl.RUN, "mercury-events")).splitlines()
+        except OSError:
+            return []
+        evs = [ln.split() for ln in lines]
+        return [(float(t), p, v, w) for t, p, v, w in evs if what in (None, w)]
+
+    def one_at_a_time(self):
+        alive = {}
+        for _, p, v, w in self.mercuries():
+            if w == "start":
+                self.assertFalse(alive, f"Mercury {v} started while {alive} ran")
+                alive[p] = v
+            else:
+                alive.pop(p, None)
+
+    def runs(self, ver):
+        return self.up("mercury") and self.wl.read_kv(self.wl.STATUS).get("mercury_running") == ver
+
+    def test_once_each_way_nothing_under_way(self):
+        mbox = os.path.join(self.wl.DATA, "pat", "mailbox", "N0AAA", "out")
+        os.makedirs(mbox, exist_ok=True)
+        with open(os.path.join(mbox, "QUEUED.b2f"), "w") as f:
+            f.write("a message waiting")
+        pat_conf = read(self.wl.PAT_CONFIG)
+        for target, ver, n in (("current", "1.9.27", 3), ("legacy", "1.9.25", 4)):
+            rc, out, err = self.done(self.mercury(target))
+            self.assertEqual((rc, out["mercury_version"], out["running"], out["changed"], err),
+                             (0, target, ver, True, ""))
+            self.assertTrue(self.runs(ver), self.wl.read_kv(self.wl.STATUS))     # running when it says so
+            time.sleep(self.wl.POLL + 0.5)
+            self.assertEqual(len(self.pats()), n)                       # Pat restarted once, not again
+            self.assertEqual([v for _, _, v, _ in self.mercuries("start")][-1], ver)
+        self.assertEqual([v for _, _, v, _ in self.mercuries("start")], ["1.9.25", "1.9.27", "1.9.25"])
+        self.one_at_a_time()
+        self.assertFalse(lock_taken(self.session_lock))
+        st = self.wl.read_kv(self.wl.STATUS)
+        self.assertEqual((st["mercury_version"], st["mercury_running"]), ("legacy", "1.9.25"))
+        self.assertEqual(read(self.wl.PAT_CONFIG), pat_conf)
+        self.assertEqual(read(os.path.join(mbox, "QUEUED.b2f")), "a message waiting")
+        self.assertEqual(kv(read(self.wl.CONF)), dict(kv(self.before), mercury_version="legacy"))
+
+    def test_not_under_a_connection(self):
+        for what in ("connecting", "connected"):
+            self.assertEqual(self.begin(what), "began")
+            self.assertEqual(self.done(self.mercury("current")), (1, {"error": BUSY}, ""))
+            self.assertEqual(read(self.wl.CONF), self.before)
+            time.sleep(self.wl.POLL + 0.5)
+            self.assertEqual((len(self.pats()), len(self.events("sigint"))), (2, self.sigints))
+            self.assertEqual(len(self.mercuries("start")), 1)
+            self.assertEqual(self.events("session")[-1][2], "began")
+            self.doing("idle")
+            self.until("the connection over", lambda: self.events("session")[-1][2] == "ended")
+
+    def test_one_that_does_not_start_is_put_back(self):
+        open(os.path.join(self.wl.RUN, "mercury-broken-1.9.27"), "w").close()
+        rc, out, err = self.done(self.mercury("current"))
+        self.assertEqual(rc, 1, out)
+        self.assertIn("Mercury 1.9.27 did not start", out["error"])
+        self.assertIn("Mercury 1.9.25 runs again", out["error"])
+        self.assertEqual(read(self.wl.CONF), self.before)                # the choice as it was
+        self.until("Mercury 1.9.25 again", lambda: self.runs("1.9.25"), 30)
+        st = self.wl.read_kv(self.wl.STATUS)
+        self.assertEqual((st["mercury_version"], st["mercury_running"]), ("legacy", "1.9.25"))
+        self.assertEqual([v for _, _, v, _ in self.mercuries("start")], ["1.9.25", "1.9.27", "1.9.25"])
+        self.one_at_a_time()
+        self.assertFalse(lock_taken(self.session_lock))
+
+    def test_written_by_another_way_waits_for_the_connection(self):
+        """The settings file changed without the command (a backup put back): the supervisor itself takes the session
+        lock for the change, so it waits for the connection's end, then makes it once"""
+        self.assertEqual(self.begin("connected"), "began")
+        with open(self.wl.CONF, "a") as f:
+            f.write("mercury_version=current\n")
+        self.wl.poke()
+        self.until("the change said to wait",
+                   lambda: self.wl.read_kv(self.wl.STATUS).get("mercury_pending") == "1.9.27")
+        time.sleep(self.wl.POLL + 0.5)
+        self.assertEqual((len(self.pats()), len(self.events("sigint")), len(self.mercuries("start"))),
+                         (2, self.sigints, 1))
+        self.assertEqual(self.wl.read_kv(self.wl.STATUS)["mercury_running"], "1.9.25")
+        self.doing("idle")
+        self.until("Mercury 1.9.27 after the connection", lambda: self.runs("1.9.27") and len(self.pats()) == 3, 30)
+        self.assertNotIn("mercury_pending", {k: v for k, v in self.wl.read_kv(self.wl.STATUS).items() if v})
+        self.one_at_a_time()
+
+    def test_two_at_once(self):
+        a, b = self.mercury("current"), self.mercury("current")
+        ra, rb = self.done(a), self.done(b)
+        self.assertEqual(sorted((ra[0], rb[0])), [0, 1], (ra, rb))
+        ok, other = (ra, rb) if ra[0] == 0 else (rb, ra)
+        self.assertEqual((ok[1]["changed"], ok[1]["running"]), (True, "1.9.27"))
+        self.assertIn("error", other[1])
+        time.sleep(self.wl.POLL + 0.5)
+        self.assertEqual((len(self.pats()), [v for _, _, v, _ in self.mercuries("start")]), (3, ["1.9.25", "1.9.27"]))
+        self.one_at_a_time()
+
+    def test_chosen_but_not_on_this_radio(self):
+        os.remove(self.current)
+        with open(self.wl.CONF, "a") as f:
+            f.write("mercury_version=current\n")
+        self.wl.poke()
+        self.until("said", lambda: "Mercury 1.9.27 is not on this radio" in self.wl.read_kv(self.wl.STATUS)["text"])
+        st = self.wl.read_kv(self.wl.STATUS)
+        self.assertEqual((st["mercury_version"], st["mercury_running"]), ("current", "1.9.25"))
+        self.assertEqual((len(self.pats()), len(self.mercuries("start"))), (2, 1))
 
 
 if __name__ == "__main__":

@@ -8,12 +8,21 @@
  *  the screen lit. The position: the radio's GPS, the phone's, else the QTH locator (station_position), sent rounded
  *  to 0.1 degree by the helper.
  *
- *  From condoruy's CX8ANM edition of OpenX6X00 (its Flights app, Vuelos).
+ *  The air band: while the radio is tuned in 118-137 MHz (the X6200's airband to receive), the aircraft most likely
+ *  to be heard on a tower's or an approach's frequency near the radio, those within NEAR_KM and under LOW_M or on the
+ *  ground, are ringed on the plot and named by their registration, the name a controller often calls them by, and
+ *  the chosen one's lines say why. Nothing is tuned and nothing is listened to here: the receiver is the radio's.
+ *
+ *  From condoruy's CX8ANM edition of OpenX6X00 (its Flights app, Vuelos; the aircraft marked on the air band after
+ *  its 6b640aaf).
  */
 #include "dialog_flights.h"
+#include "voice.h"
+#include "voice_focus.h"
 
 #include "buttons.h"
 #include "cJSON.h"
+#include "cfg/cfg_api.h"
 #include "events.h"
 #include "keyboard.h"
 #include "params/params.h"
@@ -24,6 +33,7 @@
 #include "styles.h"
 #include "theme.h"
 #include "app_frame.h"
+#include "units.h"
 
 #include <math.h>
 #include <pthread.h>
@@ -40,12 +50,17 @@
 #define HELPER    X6100_SBIN "/x6100-flights"
 #define DATA_FILE "/tmp/x6100-flights.json"
 #define RETRY_S   60        /* after an error, as the helper's own */
+#define SETTLE_S  2         /* a wider range is asked for this long after the last press of Range */
 #define ROWS      6
 #define ROW_H     22
 #define PLOT      (APP_FRAME_BODY_H - 2)
 #define LIST_X    (PLOT + 12)
 #define LIST_W    (APP_FRAME_W - LIST_X - 8)
 #define LABELS_N  15        /* more aircraft than that: only the chosen one named on the plot */
+#define AIR_LO_HZ 118000000 /* the VHF air band */
+#define AIR_HI_HZ 137000000
+#define NEAR_KM   30.0      /* on the air band: an aircraft this near and under LOW_M, or on the ground, is marked */
+#define LOW_M     3000.0
 
 static const int ranges_km[] = {25, 50, 100, 200, 400};
 #define RANGES_N (int)(sizeof(ranges_km) / sizeof(ranges_km[0]))
@@ -64,12 +79,16 @@ static char        error[120];
 static char        sel_hex[12];     /* the chosen aircraft, kept across updates */
 static int         sel, top;
 static const char *pos_src = "";
+static bool        air_band;        /* the radio is tuned in the air band, as show() last saw it */
 
 static void construct_cb(lv_obj_t *parent);
 static void destruct_cb(void);
 static void key_cb(lv_event_t *e);
 static void range_cb(button_data_t *b);
 static void update_cb(button_data_t *b);
+/* The units this screen shows: the range on its button and in the title, the rings, each row and the detail alike.
+ * Taken from Units when the app opens; the timer follows a change made with the app open (#442) */
+static bool        shown_mi;
 static const char *range_label(void);
 
 static button_data_t btn_range  = {.type = BTN_TEXT_FN, .label_fn = range_label, .press = range_cb};
@@ -139,9 +158,42 @@ static void fmt_alt(char *b, size_t n, cJSON *a) {
     if (cJSON_IsTrue(item(a, "ground")))
         snprintf(b, n, "%s", _("ground"));
     else if (num(a, "alt_m", &m))
-        snprintf(b, n, "%d m", (int)m);
+        units_alt_fmt(b, n, m, shown_mi);     /* m or ft: Units (#442) */
     else
         snprintf(b, n, "-");
+}
+
+/* ---- the air band ---- */
+
+static bool on_air_band(void) {
+    int32_t f = cparam_i_get(cfg_fg_freq);
+
+    return f >= AIR_LO_HZ && f <= AIR_HI_HZ;
+}
+
+/* While the radio is on the air band: near the radio and low, or on the ground near it, so likely on a frequency of
+ * the airfield here (its tower, its approach) rather than on an area control's far above */
+static bool near_low(cJSON *a) {
+    double d, m;
+
+    if (!air_band || !a || !num(a, "dist_km", &d) || d > NEAR_KM) return false;
+    return cJSON_IsTrue(item(a, "ground")) || (num(a, "alt_m", &m) && m < LOW_M);
+}
+
+/* The registration when there is one, for an aircraft marked: what it is often called by on the frequency */
+static const char *air_name(cJSON *a) {
+    const char *reg = str(a, "reg");
+
+    return reg[0] ? reg : ident(a);
+}
+
+static const char *near_low_text(cJSON *a) {
+    double vs;
+
+    if (cJSON_IsTrue(item(a, "ground"))) return _("near, on the ground");
+    if (num(a, "vs", &vs) && vs <= -120) return _("near and low, descending");
+    if (num(a, "vs", &vs) && vs >= 120) return _("near and low, climbing");
+    return _("near and low");
 }
 
 /* ---- the plot: north up, the radio in the middle, rings at a third, two thirds and the range ---- */
@@ -153,6 +205,7 @@ static void plot_draw_cb(lv_event_t *e) {
     lv_point_t          c   = {o->coords.x1 + w / 2, o->coords.y1 + w / 2};
     lv_coord_t          r   = w / 2 - 16;
     int                 km  = ranges_km[range_i];
+    bool                mi  = shown_mi;             /* the rings in km or mi: Units (#442) */
     lv_draw_arc_dsc_t   arc;
     lv_draw_line_dsc_t  line;
     lv_draw_label_dsc_t lbl;
@@ -168,7 +221,10 @@ static void plot_draw_cb(lv_event_t *e) {
     lbl.color = TC(text_dim);
     for (int k = 1; k <= 3; k++) {
         lv_draw_arc(ctx, &arc, &c, r * k / 3, 0, 360);
-        snprintf(txt, sizeof(txt), "%d", km * k / 3);
+        if (mi)
+            units_dist_num(txt, sizeof(txt), km * k / 3.0, 0, true);
+        else
+            snprintf(txt, sizeof(txt), "%d", km * k / 3);
         a = (lv_area_t){c.x + 3, c.y - r * k / 3 + 1, c.x + 43, c.y - r * k / 3 + 17};
         lv_draw_label(ctx, &lbl, &a, txt, NULL);
     }
@@ -193,7 +249,7 @@ static void plot_draw_cb(lv_event_t *e) {
     lv_draw_rect(ctx, &dot, &a);
 
     /* Each aircraft a dot, a stroke the way it flies and its name while there are not too many; the chosen one larger
-     * (1bit: all ink) */
+     * (1bit: all ink). On the air band the near and low ones in a ring, always named, by their registration */
     cJSON *ac;
     int    i = 0, n = aircraft_n();
 
@@ -202,13 +258,14 @@ static void plot_draw_cb(lv_event_t *e) {
     cJSON_ArrayForEach(ac, aircraft()) {
         double d, b, trk;
         bool   is_sel = i == sel, emerg = cJSON_IsTrue(item(ac, "emerg")), ground = cJSON_IsTrue(item(ac, "ground"));
+        bool   marked = near_low(ac);
 
         i++;
         if (!num(ac, "dist_km", &d) || !num(ac, "brg", &b) || d > km) continue;
 
         lv_coord_t x   = c.x + (lv_coord_t)lround(r * d / km * sin(b * M_PI / 180));
         lv_coord_t y   = c.y - (lv_coord_t)lround(r * d / km * cos(b * M_PI / 180));
-        lv_color_t col = emerg ? TC(err) : is_sel ? TC(text_head) : ground ? TC(text_dim) : TC(ok);
+        lv_color_t col = emerg ? TC(err) : is_sel ? TC(text_head) : marked ? TC(accent) : ground ? TC(text_dim) : TC(ok);
 
         if (num(ac, "trk", &trk) && !ground) {
             line.color = col;
@@ -222,10 +279,17 @@ static void plot_draw_cb(lv_event_t *e) {
         dot.bg_color = col;
         a = (lv_area_t){x - s, y - s, x + s, y + s};
         lv_draw_rect(ctx, &dot, &a);
-        if (is_sel || n <= LABELS_N) {
+        if (marked) {
+            lv_point_t pc = {x, y};
+
+            arc.color = col;
+            arc.width = 2;
+            lv_draw_arc(ctx, &arc, &pc, s + 5, 0, 360);
+        }
+        if (is_sel || marked || n <= LABELS_N) {
             lbl.color = col;
-            a = (lv_area_t){x + 6, y - 8, x + 96, y + 8};
-            lv_draw_label(ctx, &lbl, &a, ident(ac), NULL);
+            a = (lv_area_t){x + (marked ? s + 8 : 6), y - 8, x + (marked ? s + 98 : 96), y + 8};
+            lv_draw_label(ctx, &lbl, &a, marked ? air_name(ac) : ident(ac), NULL);
         }
     }
 }
@@ -248,7 +312,8 @@ static void show_rows(void) {
 
         lv_obj_set_style_bg_opa(rows[r], on ? LV_OPA_COVER : LV_OPA_TRANSP, 0);
         for (int k = 0; k < 5; k++) {
-            lv_obj_set_style_text_color(cells[r][k], on ? TC(sel_text) : cJSON_IsTrue(item(a, "emerg")) ? TC(err) : TC(text), 0);
+            lv_obj_set_style_text_color(cells[r][k], on ? TC(sel_text) : cJSON_IsTrue(item(a, "emerg")) ? TC(err)
+                                                         : near_low(a) ? TC(accent) : TC(text), 0);
         }
         if (!a) {
             for (int k = 0; k < 5; k++) lv_label_set_text(cells[r][k], "");
@@ -259,12 +324,14 @@ static void show_rows(void) {
 
         fmt_alt(alt, sizeof(alt), a);
         if (num(a, "kmh", &kmh))
-            snprintf(sp, sizeof(sp), "%d km/h", (int)kmh);
+            units_speed_fmt(sp, sizeof(sp), kmh, shown_mi);
         else
             snprintf(sp, sizeof(sp), "-");
         num(a, "dist_km", &d);
         num(a, "brg", &b);
-        snprintf(dist, sizeof(dist), d < 10 ? "%.1f km  %s %d" : "%.0f km  %s %d", d, compass(b), (int)b);
+        int l = units_dist_fmt(dist, sizeof(dist), d, 1, shown_mi);
+
+        if (l > 0 && (size_t)l < sizeof(dist)) snprintf(dist + l, sizeof(dist) - l, "  %s %d", compass(b), (int)b);
         lv_label_set_text(cells[r][0], ident(a));
         lv_label_set_text(cells[r][1], str(a, "type"));
         lv_label_set_text(cells[r][2], alt);
@@ -297,23 +364,34 @@ static void show_detail(void) {
     }
     /* The second line: altitude, speed, track, climb or descent, squawk; 3 spaces between */
     fmt_alt(l2, sizeof(l2), a);
-    if (num(a, "kmh", &v)) add(l2, sizeof(l2), "   %d km/h", (int)v);
+    if (num(a, "kmh", &v)) {
+        char sp[24];
+
+        units_speed_fmt(sp, sizeof(sp), v, shown_mi);
+        add(l2, sizeof(l2), "   %s", sp);
+    }
     if (num(a, "trk", &v)) {
         add(l2, sizeof(l2), "   ");
         add(l2, sizeof(l2), _("track %s %d"), compass(v), (int)v);
     }
-    if (num(a, "vs", &v) && fabs(v) >= 60) add(l2, sizeof(l2), "   %+d m/min", (int)v);
+    if (num(a, "vs", &v) && fabs(v) >= 60) {
+        char vs[24];
+
+        units_climb_fmt(vs, sizeof(vs), v, shown_mi);
+        add(l2, sizeof(l2), "   %s", vs);
+    }
     if (str(a, "squawk")[0]) {
         add(l2, sizeof(l2), "   ");
         add(l2, sizeof(l2), _("squawk %s"), str(a, "squawk"));
     }
     if (cJSON_IsTrue(item(a, "emerg"))) add(l2, sizeof(l2), "   #%06x %s#", theme_hex(TC_err), _("EMERGENCY"));
+    if (near_low(a)) add(l2, sizeof(l2), "   #%06x %s#", theme_hex(TC_accent), near_low_text(a));
     lv_label_set_text_fmt(detail, "#%06x %s#   %s   %s   %s\n%s", theme_hex(TC_text_head), ident(a), str(a, "reg"),
                           str(a, "type"), str(a, "desc"), l2);
 }
 
 static void show_status(void) {
-    char head[96], right[64];
+    char head[160], right[64];
 
     if (!frame.status) return;
     /* Where the plot is centred: GPS, Phone, or the locator */
@@ -323,11 +401,16 @@ static void show_status(void) {
         snprintf(head, sizeof(head), "%s   #%06x %s#", _("FLIGHTS"), theme_hex(TC_text_dim), _(pos_src));
     else
         snprintf(head, sizeof(head), "%s", _("FLIGHTS"));
+    if (air_band)       /* the radio is on the air band: what the rings are */
+        add(head, sizeof(head), "   #%06x %s#", theme_hex(TC_accent), _("Air band: near and low ringed"));
     lv_label_set_text(frame.head_left, head);
+    bool mi  = shown_mi;            /* the range asked in km, shown in km or mi: Units (#442) */
+    int  rng = mi ? (int)lround(units_dist(ranges_km[range_i], true)) : ranges_km[range_i];
+
     if (data)
-        snprintf(right, sizeof(right), _("%d aircraft   %d km"), aircraft_n(), ranges_km[range_i]);
+        snprintf(right, sizeof(right), mi ? _("%d aircraft   %d mi") : _("%d aircraft   %d km"), aircraft_n(), rng);
     else
-        snprintf(right, sizeof(right), "%d km", ranges_km[range_i]);
+        snprintf(right, sizeof(right), "%d %s", rng, units_dist_unit(mi));
     lv_label_set_text(frame.head_right, right);
 
     /* The data's source is always named, as its users are asked to */
@@ -349,6 +432,7 @@ static void show_status(void) {
 
 static void show(void) {
     if (!plot) return;
+    air_band = on_air_band();
     show_rows();
     show_detail();
     show_status();
@@ -370,6 +454,24 @@ static void keep_sel(void) {
     sel = 0;
 }
 
+static void say_aircraft(void) {
+    cJSON *a = cJSON_GetArrayItem(aircraft(), sel);
+    double d, b;
+    char   text[360];
+
+    if (!a || !detail) return;
+    snprintf(text, sizeof(text), "%s", lv_label_get_text(detail));
+    if (num(a, "dist_km", &d) && num(a, "brg", &b)) {
+        size_t n = strlen(text);
+
+        snprintf(text + n, sizeof(text) - n, ", %d kilometers %s", (int)lround(d), compass(b));
+    }
+    size_t n = strlen(text);
+
+    snprintf(text + n, sizeof(text) - n, ", %i of %i", sel + 1, aircraft_n());
+    voice_say_clean(text, true);
+}
+
 static void choose(int i) {
     int n = aircraft_n();
 
@@ -377,6 +479,7 @@ static void choose(int i) {
     sel = LV_CLAMP(0, i, n - 1);
     snprintf(sel_hex, sizeof(sel_hex), "%s", str(cJSON_GetArrayItem(aircraft(), sel), "hex"));
     show();
+    say_aircraft();
 }
 
 /* ---- asking: the helper in a thread of its own, its answer back on the LVGL thread ---- */
@@ -478,10 +581,17 @@ static void start_update(void) {
     }
 }
 
-/* Each second: the next request when it is due, not while the screen is dark */
+/* Each second: the next request when it is due, not while the screen is dark; the marks on and off as the radio is
+ * tuned into and out of the air band (the knob turns under this window too) */
 static void timer_cb(lv_timer_t *t) {
     (void)t;
     if (!updating && time(NULL) >= next_at && backlight_seen()) start_update();
+    if (plot && on_air_band() != air_band) show();
+    if (plot && units_us(false) != shown_mi) {      /* Units changed with the app open: all of it together */
+        shown_mi = !shown_mi;
+        show();
+        buttons_refresh(&btn_range);
+    }
 }
 
 /* ---- buttons and keys ---- */
@@ -489,11 +599,18 @@ static void timer_cb(lv_timer_t *t) {
 static const char *range_label(void) {
     static char s[24];
 
-    snprintf(s, sizeof(s), "Range:\n%d km", ranges_km[range_i]);
+    char r[16];
+
+    units_dist_fmt(r, sizeof(r), ranges_km[range_i], 0, shown_mi);
+    snprintf(s, sizeof(s), "Range:\n%s", r);
     return s;
 }
 
+/* A narrower range at once: the helper cuts it from the answer it keeps, no request. A wider one SETTLE_S after the
+ * last press, so stepping through the ranges asks once, for the one stopped at */
 static void range_cb(button_data_t *b) {
+    int before = ranges_km[range_i];
+
     (void)b;
     range_i = (range_i + 1) % RANGES_N;
     buttons_refresh(&btn_range);
@@ -503,7 +620,10 @@ static void range_cb(button_data_t *b) {
     data = NULL;
     sel = top = 0;
     show();
-    start_update();
+    if (ranges_km[range_i] < before)
+        start_update();
+    else
+        next_at = time(NULL) + SETTLE_S;
 }
 
 static void update_cb(button_data_t *b) {
@@ -554,6 +674,7 @@ static lv_obj_t *cell(lv_obj_t *parent, const lv_font_t *font, lv_coord_t x, lv_
 }
 
 static void construct_cb(lv_obj_t *parent) {
+    shown_mi = units_us(false);     /* before the first label and the range's button */
     /* x and width of the columns: flight, type, altitude, speed, distance and bearing (the plot's size, and so where
      * the list starts, follows the buttons' height) */
     const lv_coord_t        col_x[5] = {6, 116, 166, 266, 376}, col_w[5] = {108, 48, 92, 102, LIST_W - 382};
@@ -607,6 +728,7 @@ static void construct_cb(lv_obj_t *parent) {
 
     lv_group_add_obj(keyboard_group, dialog.obj);
     lv_obj_add_event_cb(dialog.obj, key_cb, LV_EVENT_KEY, NULL);
+    voice_focus_quiet(dialog.obj);      /* say_aircraft() speaks the one chosen */
     lv_group_focus_obj(dialog.obj);
     lv_group_set_editing(keyboard_group, true);
 

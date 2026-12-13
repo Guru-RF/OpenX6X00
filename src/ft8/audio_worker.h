@@ -32,6 +32,8 @@
 
 #include <ft8lib/constants.h>
 
+#include "slot_diag.h"
+
 #ifdef __cplusplus
 extern "C" {
 #endif
@@ -91,6 +93,27 @@ void audio_worker_feed(audio_worker_t *w, unsigned int n, float *samples);
 
 /* Waterfall FFT size chosen from filter bandwidth at create time. */
 uint16_t audio_worker_nfft(const audio_worker_t *w);
+
+/* ---- The record of each slot (slot_diag.h, #228), off unless turned on ---- */
+
+/* On, as run (the decoder's start, slot_diag.h's "run"): after create, before audio_worker_start(), not again */
+void audio_worker_diag_start(audio_worker_t *w, uint32_t run);
+
+/* The oldest record not taken yet into out; false: none (or the record is off). One thread takes them: the GUI's */
+bool audio_worker_diag_take(audio_worker_t *w, ft8_slot_diag_t *out);
+
+/* After audio_worker_stop(): the run's number, the records made and those dropped (no room); false: the record is off */
+bool audio_worker_diag_totals(const audio_worker_t *w, uint32_t *run, uint32_t *made, uint32_t *dropped);
+
+/* The app's part of the slot's record, from its callbacks on the decoder thread; elsewhere, or with the record off,
+ * they do nothing. A decode's row offered to the GUI's queue, taken or not; a waterfall row the same; a wait for room
+ * in the GUI's queue of ns, dropped after it or not */
+void audio_worker_diag_row(bool taken);
+void audio_worker_diag_wf(bool taken);
+void audio_worker_diag_wait(int64_t ns, bool dropped);
+
+/* True on a decoder thread whose record is on: a wait is worth a clock read */
+bool audio_worker_diag_on(void);
 
 #ifdef __cplusplus
 }

@@ -11,6 +11,9 @@
 
 #define _GNU_SOURCE     /* pthread_setname_np */
 #include "js8_window.h"
+#include "voice.h"
+#include "voice_focus.h"
+#include "voice_text.h"
 #include "band_plan.h"
 #include "board.h"
 #include "ghostnet.h"
@@ -49,6 +52,7 @@
 #include "textarea_window.h"
 #include "tx_player.h"
 #include "tx_info.h"
+#include "units.h"
 #include "theme.h"
 #include "util.h"
 #include "widgets/lv_finder.h"
@@ -80,6 +84,12 @@
 #define WF_VISIBLE       (LANE_H + 40)             /* the lane and the newest rows of the waterfall; the list under */
 #define LANE_SHOW_MS     (3 * 60 * 1000)           /* a call stays in the lane this long after its last decode */
 #define TX_BAR_H         30                        /* the TX line above the list */
+/* The small texts of the board and the chat, one font size up from v0.3.13's 14, 16 and 18 (#345). Not in VISION,
+ * whose type is a quarter larger already: there they fill their rows as they are */
+#define SMALL_UP(a, b)   (theme_shape.vision ? &(a) : &(b))
+#define SMALL_NOTE       SMALL_UP(sony_14, sony_16) /* a chat row's last words and time, the bubbles' times, the way back */
+#define SMALL_INFO       SMALL_UP(sony_16, sony_18) /* a card's country and distance, the chat's line on its station */
+#define SMALL_STATUS     SMALL_UP(sony_18, sony_20) /* the line over the waterfall, the last HB at the TX line's right */
 
 /* Audio and waterfall */
 #define SAMPLE_RATE      (AUDIO_CAPTURE_RATE / AUDIO_DECIM) /* what audio_cb gets */
@@ -391,9 +401,7 @@ static void      board_move(int step);
 static void      board_press(void);
 static void      unread_seen(const char *call);
 static void      unread_add(const char *call);
-static void      red_mark(const char *call);
-static void      red_seen(const char *call);
-static bool      red_on(const char *call);
+static js8_red_t reds[JS8_RED_N]; /* the cards red for a message to us (js8_logic.h) */
 static void      board_show(bool on);
 static void      table_takes_keys(void);
 static void      keys_leave_main(void);
@@ -720,7 +728,9 @@ static void select_row(uint16_t r)
         static uint32_t down = LV_KEY_DOWN;
         tbl->row_act         = r - 1;
         auto_selecting       = true; /* the VALUE_CHANGED this sends is not the user's */
+        voice_focus_mute(true);       /* nor said: say_message() said the message */
         lv_event_send(table, LV_EVENT_KEY, &down);
+        voice_focus_mute(false);
         auto_selecting       = false;
         return;
     }
@@ -931,9 +941,28 @@ static bool ghostnet_traffic(const js8_rx_msg_t *m) {
     return ghostnet_is_group(m->to) || (params.js8_ghostnet.x && !params.js8_custom_on.x);
 }
 
+/* Spoken: a whole message received. For this station at once, "For you, from K 1 A B C: ..."; the others through
+ * the decoded-text reader, in turn (Settings > Voice > Read decoded text) */
+static void say_message(const js8_rx_msg_t *m)
+{
+    char from[48], body[300], line[400];
+
+    if (m->tx || m->partial || !m->text[0]) return;
+    voice_spell_calls(m->from, from, sizeof(from));
+    voice_clean_text(m->text, body, sizeof(body));
+    if (m->to[0] && params.callsign.x[0] && strcasecmp(m->to, params.callsign.x) == 0) {
+        if (voice_auto_active()) voice_say_text_fmt("For you, from %s: %s", from, body);
+        return;
+    }
+    snprintf(line, sizeof(line), "From %s: %s", m->from, m->text);
+    voice_text_message(m->msg_id, line, true);
+}
+
 static void add_message(const js8_rx_msg_t *in)
 {
     js8_rx_msg_t m = *in;
+
+    say_message(&m);
 
     int growing = -1;
     if (!m.tx) growing = find_partial(m.msg_id);
@@ -942,12 +971,11 @@ static void add_message(const js8_rx_msg_t *in)
     if (!m.partial && ghostnet_traffic(&m))
         ghostnet_log(m.tx ? 'X' : 'R', m.msg_id, m.tx ? params.callsign.x : m.from, m.to, m.snr,
                      cparam_i_get(cfg_fg_freq), m.text);
-    if (!m.partial && !m.tx && m.to_me && m.from[0] &&
-        !(conv_root && !strcasecmp(m.from, conv_call_now())) && !m.snr_report && !m.heartbeat) {
-        /* a message, not a heartbeat answered: that one is "heard you -13", not "1 new" (F4OLI's debug, 22/11) */
+    /* A message, not a heartbeat answered: that one is "heard you -13" on its card, neither "1 new" nor red
+     * (OlivLoze's fork, 55e3bc5c). Read already with its conversation open; on the card selected seen already */
+    if (js8_msg_is_new(&m) && !(conv_root && !strcasecmp(m.from, conv_call_now()))) {
         unread_add(m.from); /* the card says "1 new" */
-        /* on the card selected it is seen already */
-        if (!(board_on && !strcasecmp(m.from, board_sel_call))) red_mark(m.from);
+        if (!(board_on && !strcasecmp(m.from, board_sel_call))) js8_red_mark(reds, m.from, now_wall_ms());
     }
     if (growing >= 0) {
         update_slot(growing, &m);
@@ -1144,6 +1172,15 @@ static void draw_flag(lv_draw_ctx_t *ctx, int flag, lv_coord_t x, const lv_area_
     lv_draw_img(ctx, &id, &a, img);
 }
 
+/* A station's distance as shown: "1200 km", "~746 mi" from its country's middle (Settings > General > STATION >
+ * Units, #442) */
+static void where_dist(char *buf, size_t size, const where_t *w) {
+    char d[12];
+
+    units_dist_fmt(d, sizeof(d), w->km, 0, units_us(false));
+    snprintf(buf, size, "%s%s", w->approx ? "~" : "", d);
+}
+
 /* A message's sender, right-aligned after its text where it fits: flag, country and km; else the prefix; else
  * the flag and km; else nothing */
 static void draw_message_where(lv_obj_draw_part_dsc_t *d, lv_obj_t *tbl, uint32_t row, const js8_rx_msg_t *msg)
@@ -1169,7 +1206,7 @@ static void draw_message_where(lv_obj_draw_part_dsc_t *d, lv_obj_t *tbl, uint32_
     line.y1 += lv_obj_get_style_pad_top(tbl, LV_PART_ITEMS);
     line.y2 = line.y1 + lv_font_get_line_height(d->label_dsc->font) - 1;
 
-    if (w->km >= 0) snprintf(km, sizeof(km), "%s%d km", w->approx ? "~" : "", w->km);
+    if (w->km >= 0) where_dist(km, sizeof(km), w);
 
     const char *names[3] = {w->country, w->prefix, ""};
     for (int i = 0; i < 3; i++) {
@@ -1211,7 +1248,7 @@ static void station_fields(const js8_station_t *stn, int64_t now, station_fields
     out->flag = w ? w->flag : -1;
     if (!w) return;
     snprintf(out->country, sizeof(out->country), "%s", w->country);
-    if (w->km >= 0) snprintf(out->dist, sizeof(out->dist), "%s%d km", w->approx ? "~" : "", w->km);
+    if (w->km >= 0) where_dist(out->dist, sizeof(out->dist), w);
 }
 
 /* Who is on the cursor's row (either view). False on text rows and on rows
@@ -2649,9 +2686,8 @@ static void esc_pressed(void)
 static void key_cb(lv_event_t *ev)
 {
     uint32_t key = *(uint32_t *)lv_event_get_param(ev);
-    /* The list's own Down (select_row: following the new rows) is no key of the operator's: on the board it moved
-     * the card selected one on with each message (and the conversation open with it, which follows the selection),
-     * and it counted as someone at the radio, so AUTO never went idle (F4OLI's chat audit, 22/11) */
+    /* The list's own Down (select_row: following its newest row) is no key of the operator's: it counted as someone
+     * at the radio with each message received, so AUTO never went idle (OlivLoze's fork, 7af04b00) */
     if (auto_selecting) return;
     user_touch(); /* someone is at the radio */
     bool vol_down = key == KEY_VOL_LEFT_EDIT || key == KEY_VOL_LEFT_SELECT;
@@ -2757,7 +2793,7 @@ static void lane_update(void)
         lane_call_t *c = &lane_calls[lane_n++];
         snprintf(c->call, sizeof(c->call), "%s", st[k].call);
         c->hz = st[k].freq_hz;
-        c->me = red_on(st[k].call);
+        c->me = js8_red_on(reds, st[k].call, now); /* a message to us in the last minute, its card not selected */
     }
     qsort(lane_calls, lane_n, sizeof(lane_calls[0]), lane_by_hz);
     if (lane) lv_obj_invalidate(lane);
@@ -2863,10 +2899,11 @@ static void build_waterfall(void) {
 
     /* Speed, decodes and drift, top right over the waterfall */
     lv_obj_t *s = status = lv_label_create(wf);
-    lv_obj_set_style_text_font(s, &sony_18, LV_PART_MAIN);
+    lv_obj_set_style_text_font(s, SMALL_STATUS, LV_PART_MAIN);
     lv_obj_set_style_text_color(s, TC(text), LV_PART_MAIN);
     lv_obj_set_style_bg_color(s, TC(panel), LV_PART_MAIN);
-    lv_obj_set_style_bg_opa(s, LV_OPA_50, LV_PART_MAIN);
+    lv_obj_set_style_bg_opa(s, LV_OPA_70, LV_PART_MAIN);    /* the waterfall's bright traces under it (#345) */
+    lv_obj_set_style_pad_hor(s, 3, LV_PART_MAIN);
     lv_obj_align(s, LV_ALIGN_TOP_RIGHT, -4, 4);
 }
 
@@ -2884,9 +2921,9 @@ static void build_tx_bar(void) {
 
     /* the last HB and who heard it, on the right of the line */
     hb_info = lv_label_create(dialog.obj);
-    lv_obj_set_style_text_font(hb_info, &sony_18, LV_PART_MAIN);
-    lv_obj_set_style_text_color(hb_info, TC(text_mute), LV_PART_MAIN);
-    lv_obj_align(hb_info, LV_ALIGN_TOP_RIGHT, -20, WF_VISIBLE + 13 + 6);
+    lv_obj_set_style_text_font(hb_info, SMALL_STATUS, LV_PART_MAIN);
+    lv_obj_set_style_text_color(hb_info, TC(text_dim), LV_PART_MAIN);
+    lv_obj_align(hb_info, LV_ALIGN_TOP_RIGHT, -20, WF_VISIBLE + 13 + (TX_BAR_H - lv_font_get_line_height(SMALL_STATUS)) / 2);
     lv_label_set_text(hb_info, "");
 }
 
@@ -2895,14 +2932,14 @@ static void build_tx_bar(void) {
  * answered, a call), then the others, newest first. A card: flag, call, signal, country and distance, and a
  * tag: messages for us not read yet, "heard you" with their report, else what they sent last (CQ, HB,
  * X6100). The MFK goes from card to card (the station selected for Reply, Query >...), its press opens the
- * conversations on that one. A card that heard us is red for 3 minutes after their answer (JS8_HEARD_FRESH_MS), then
- * plain with its tag in grey. The list stays under it, hidden, and keeps the keys. */
+ * conversations on that one. A card is red for a minute after its station's message to us, or until the MFK
+ * selects it (js8_logic.h's reds); a heartbeat's answer alone does not light it, its tag is grey. The list stays
+ * under it, hidden, and keeps the keys. */
 
 #define BOARD_COLS  3
 #define BOARD_ROWS  3
 #define BOARD_N     (BOARD_COLS * BOARD_ROWS)
 #define BARS        5
-#define RED_MS      (60 * 1000)       /* a card red this long after a message for us (F4OLI), or until selected */
 
 typedef struct {
     lv_obj_t *box, *flag, *call, *info, *tag, *bar[BARS];
@@ -2926,41 +2963,6 @@ static int unread_of(const char *call)
     for (int i = 0; i < UNREAD_N; i++)
         if (unread[i].call[0] && !strcasecmp(unread[i].call, call)) return unread[i].n;
     return 0;
-}
-
-/* Red cards: a message for us (not a heartbeat's answer, F4OLI) lights its station's card for RED_MS, or until the
- * MFK selects it: seen */
-#define RED_N 32
-static struct {
-    char    call[JS8_RX_CALL_LEN];
-    int64_t at;
-} reds[RED_N];
-
-static void red_mark(const char *call)
-{
-    int k = 0;
-    for (int i = 0; i < RED_N; i++) {
-        if (!strcasecmp(reds[i].call, call)) {
-            k = i;
-            break;
-        }
-        if (reds[i].at < reds[k].at) k = i; /* full: the oldest goes */
-    }
-    snprintf(reds[k].call, sizeof(reds[k].call), "%s", call);
-    reds[k].at = now_wall_ms();
-}
-
-static void red_seen(const char *call)
-{
-    for (int i = 0; i < RED_N; i++)
-        if (reds[i].call[0] && !strcasecmp(reds[i].call, call)) reds[i].call[0] = '\0';
-}
-
-static bool red_on(const char *call)
-{
-    for (int i = 0; i < RED_N; i++)
-        if (reds[i].call[0] && !strcasecmp(reds[i].call, call)) return now_wall_ms() - reds[i].at < RED_MS;
-    return false;
 }
 
 static void unread_add(const char *call)
@@ -3015,7 +3017,7 @@ static void tx_bar_room(void)
 {
     if (!tx_bar || !hb_info) return;
     const char *t = lv_label_get_text(hb_info);
-    lv_obj_set_style_pad_right(tx_bar, t && t[0] ? text_w(t, &sony_18) + 7 + 12 : 6, LV_PART_MAIN);
+    lv_obj_set_style_pad_right(tx_bar, t && t[0] ? text_w(t, SMALL_STATUS) + 7 + 12 : 6, LV_PART_MAIN);
 }
 
 static void hb_info_update(void)
@@ -3048,7 +3050,7 @@ static void card_show(card_t *c, const js8_station_t *st, bool sel)
     const where_t *w   = station_where(st->call);
     int            n     = unread_of(st->call);
     bool           you   = st->heard_me;
-    bool           fresh = red_on(st->call);
+    bool           fresh = js8_red_on(reds, st->call, now_wall_ms());  /* a message to us: a minute, or until seen */
 
     lv_obj_clear_flag(c->box, LV_OBJ_FLAG_HIDDEN);
     lv_obj_set_style_bg_color(c->box, fresh ? TC(row_to_me) : TC(row), LV_PART_MAIN);
@@ -3065,9 +3067,12 @@ static void card_show(card_t *c, const js8_station_t *st, bool sel)
 
     char info[64] = "";
     if (w && w->country[0]) snprintf(info, sizeof(info), "%s", w->country);
-    if (w && w->km >= 0)
-        snprintf(info + strlen(info), sizeof(info) - strlen(info), "%s%s%d km", info[0] ? "  " : "",
-                 w->approx ? "~" : "", w->km);
+    if (w && w->km >= 0) {
+        char d[16];
+
+        where_dist(d, sizeof(d), w);
+        snprintf(info + strlen(info), sizeof(info) - strlen(info), "%s%s", info[0] ? "  " : "", d);
+    }
     lv_label_set_text(c->info, info);
 
     /* their signal as we hear it, -24 dB one bar to -4 dB five */
@@ -3094,6 +3099,13 @@ static void card_show(card_t *c, const js8_station_t *st, bool sel)
     lv_label_set_text(c->tag, tag);
     lv_obj_set_style_text_color(c->tag, col, LV_PART_MAIN);
     lv_obj_set_style_bg_opa(c->tag, tag[0] ? LV_OPA_60 : LV_OPA_TRANSP, LV_PART_MAIN);
+
+    /* The country and the distance (#345): on a red card in the callsign's colour, the dim one is hard to read on
+     * it in every theme; and all the room up to the tag, which a short one ("HB", "1 new") leaves wider than the
+     * 110 px kept for the longest ("heard you -12") */
+    lv_obj_set_style_text_color(c->info, fresh ? TC(text) : TC(text_dim), LV_PART_MAIN);
+    lv_obj_update_layout(c->box);
+    lv_obj_set_width(c->info, (tag[0] ? lv_obj_get_x(c->tag) - 6 : lv_obj_get_width(c->box) - 8) - 8);
 }
 
 static void board_update(void)
@@ -3123,15 +3135,45 @@ static void board_update(void)
 }
 
 /* The MFK on the board: the next card, its station selected as a row of the list would be */
+/* Speech: a card as said, "K 1 A B C, 2 new messages, minus 12 dB, United States, 1200 km, 3 of 9" */
+static void card_say(int k)
+{
+    const js8_station_t *st = &board_st[k];
+    const where_t       *w  = station_where(st->call);
+    int                  n  = unread_of(st->call);
+    const char          *role = last_role(st->call);
+    char                 call[48], tag[48] = "", where[80] = "";
+
+    if (!voice_auto_active()) return;
+    voice_spell_calls(st->call, call, sizeof(call));
+    if (n) snprintf(tag, sizeof(tag), ", %d new message%s", n, n == 1 ? "" : "s");
+    else if (st->heard_me && st->has_reported_snr) snprintf(tag, sizeof(tag), ", heard you, %+d", st->reported_snr);
+    else if (st->heard_me) snprintf(tag, sizeof(tag), ", heard you");
+    else if (role[0]) snprintf(tag, sizeof(tag), ", %s", !strcmp(role, "CQ") ? "C Q" : !strcmp(role, "HB") ? "heartbeat" : role);
+    if (w && w->country[0] && w->km >= 0) {
+        bool mi = units_us(false);
+        char d[12];
+
+        units_dist_num(d, sizeof(d), w->km, 0, mi);
+        snprintf(where, sizeof(where), ", %s, %s%s %s", w->country, w->approx ? "about " : "", d, units_dist_word(mi));
+    }
+    else if (w && w->country[0]) snprintf(where, sizeof(where), ", %s", w->country);
+    voice_delay_say_text_fmt("%s%s, %d d B%s, %d of %d", call, tag, st->snr, where, k + 1, board_n);
+}
+
 static void board_move(int step)
 {
-    if (!board_n) return;
+    if (!board_n) {
+        if (voice_auto_active()) voice_say_text_fmt("No stations yet");
+        return;
+    }
     int k = board_sel >= 0 ? (board_sel + step + board_n) % board_n : 0;
     snprintf(board_sel_call, sizeof(board_sel_call), "%s", board_st[k].call);
     memcpy(sel_call, board_st[k].call, sizeof(sel_call));
-    red_seen(board_st[k].call);  /* selected: seen, the red goes */
+    js8_red_seen(reds, board_st[k].call); /* selected: seen, the red goes */
     selection_move(board_st[k].freq_hz, board_st[k].snr);
     board_update();
+    card_say(board_sel >= 0 ? board_sel : k);   /* board_update() sorted the cards again: the one by its call */
 }
 
 static void conv_open(void);
@@ -3203,9 +3245,9 @@ static void build_board(void) {
         c->info = lv_label_create(box);
         lv_label_set_long_mode(c->info, LV_LABEL_LONG_DOT);
         lv_obj_set_width(c->info, cw - 110);
-        lv_obj_set_style_text_font(c->info, &sony_16, LV_PART_MAIN);
-        lv_obj_set_style_text_color(c->info, TC(text_mute), LV_PART_MAIN);
-        lv_obj_set_pos(c->info, 8, ch - 24);
+        lv_obj_set_style_text_font(c->info, SMALL_INFO, LV_PART_MAIN);
+        lv_obj_set_style_text_color(c->info, TC(text_dim), LV_PART_MAIN);
+        lv_obj_set_pos(c->info, 8, ch - 3 - lv_font_get_line_height(SMALL_INFO));
 
         c->tag = lv_label_create(box);
         lv_obj_set_style_text_font(c->tag, &sony_16, LV_PART_MAIN);
@@ -3217,8 +3259,8 @@ static void build_board(void) {
     }
 
     board_page = lv_label_create(b);
-    lv_obj_set_style_text_font(board_page, &sony_16, LV_PART_MAIN);
-    lv_obj_set_style_text_color(board_page, TC(text_mute), LV_PART_MAIN);
+    lv_obj_set_style_text_font(board_page, SMALL_INFO, LV_PART_MAIN);
+    lv_obj_set_style_text_color(board_page, TC(text_dim), LV_PART_MAIN);
     lv_obj_align(board_page, LV_ALIGN_CENTER, 0, 0);
 
     board_n = 0;
@@ -4106,7 +4148,8 @@ static void settings_cb(button_data_t *b) {
 #define CONV_HEAD_H 40
 #define CONV_MAX    40      /* the last messages shown */
 #define CONV_LEFT_W 248
-#define CONV_ROW_H  42
+#define CONV_ROW_H  42      /* the least a row takes: how many the list shows */
+#define CONV_ROW_MAX 48     /* and the most, where the list has the room */
 #define CONV_LIST_N 16
 
 static lv_obj_t *conv_body, *conv_info, *conv_flag, *conv_title, *conv_left;
@@ -4220,15 +4263,21 @@ static void conv_left_fill(void)
     int sel = 0;
     for (int i = 0; i < conv_n; i++)
         if (!strcasecmp(conv_items[i].call, conv_call)) sel = i;
-    int rows  = (lv_obj_get_height(conv_left)) / CONV_ROW_H;
-    int first = sel >= rows ? sel - rows + 1 : 0;
+    /* As many rows as before (#345), each as tall as the list lets it be, up to CONV_ROW_MAX: the second line and
+     * the time one font size larger */
+    lv_coord_t list_h = lv_obj_get_height(conv_left), small_h = lv_font_get_line_height(SMALL_NOTE);
+    int        rows   = LV_MAX(1, list_h / CONV_ROW_H);
+    lv_coord_t row_h  = LV_MIN(CONV_ROW_MAX, list_h / rows);
+    lv_coord_t call_h = LV_MAX(21, lv_font_get_line_height(&sony_18));     /* 21: as the lines were apart */
+    lv_coord_t top    = LV_MAX(0, (row_h - 1 - call_h - small_h) / 2);    /* the two lines in the row's middle */
+    int        first  = sel >= rows ? sel - rows + 1 : 0;
 
     for (int i = first; i < conv_n && i < first + rows; i++) {
         conv_item_t *it  = &conv_items[i];
         lv_obj_t    *row = lv_obj_create(conv_left);
         lv_obj_remove_style_all(row);
-        lv_obj_set_size(row, CONV_LEFT_W, CONV_ROW_H - 1);
-        lv_obj_set_pos(row, 0, (i - first) * CONV_ROW_H);
+        lv_obj_set_size(row, CONV_LEFT_W, row_h - 1);
+        lv_obj_set_pos(row, 0, (i - first) * row_h);
         lv_obj_set_style_bg_color(row, i == sel ? TC(sel_bg) : TC(row), LV_PART_MAIN);
         lv_obj_set_style_bg_opa(row, LV_OPA_COVER, LV_PART_MAIN);
         lv_obj_clear_flag(row, LV_OBJ_FLAG_CLICKABLE | LV_OBJ_FLAG_SCROLLABLE);
@@ -4238,36 +4287,37 @@ static void conv_left_fill(void)
         if (f) {
             lv_obj_t *img = lv_img_create(row);
             lv_img_set_src(img, f);
-            lv_obj_set_pos(img, 8, 6);
+            lv_obj_set_pos(img, 8, top + 5);
         }
         lv_obj_t *call = lv_label_create(row);
         lv_label_set_text(call, it->call);
         lv_obj_set_style_text_font(call, &sony_18, LV_PART_MAIN);
         lv_obj_set_style_text_color(call, i == sel ? TC(sel_text) : TC(text), LV_PART_MAIN);
-        lv_obj_set_pos(call, 30, 1);
+        lv_obj_set_pos(call, 30, top);
 
         lv_obj_t *last = lv_label_create(row);
         lv_label_set_long_mode(last, LV_LABEL_LONG_DOT);
-        lv_obj_set_size(last, CONV_LEFT_W - 40, 18); /* one line */
+        lv_obj_set_size(last, CONV_LEFT_W - 40, small_h); /* one line */
         js8_station_t st; /* nothing said yet: they heard us, or only chosen (the board, Chat, the map) */
         bool          heard = !it->last[0] && find_station(it->call, &st) && st.heard_me;
         lv_label_set_text(last, it->last[0] ? it->last : heard ? "heard your HB" : "nothing said yet");
-        lv_obj_set_style_text_font(last, &sony_14, LV_PART_MAIN);
-        lv_obj_set_style_text_color(last, TC(text_mute), LV_PART_MAIN);
-        lv_obj_set_pos(last, 8, 22);
+        lv_obj_set_style_text_font(last, SMALL_NOTE, LV_PART_MAIN);
+        /* the selected row's own text colour on its own background: the greyed one was lost on it (#345) */
+        lv_obj_set_style_text_color(last, i == sel ? TC(sel_text) : TC(text_dim), LV_PART_MAIN);
+        lv_obj_set_pos(last, 8, LV_MIN(top + call_h, row_h - 1 - small_h));
 
         if (it->utc >= 0) {
             lv_obj_t *t = lv_label_create(row);
             lv_label_set_text_fmt(t, "%02d:%02d", (int)(it->utc / 10000), (int)(it->utc / 100 % 100));
-            lv_obj_set_style_text_font(t, &sony_14, LV_PART_MAIN);
-            lv_obj_set_style_text_color(t, TC(text_mute), LV_PART_MAIN);
-            lv_obj_align(t, LV_ALIGN_TOP_RIGHT, -6, 2);
+            lv_obj_set_style_text_font(t, SMALL_NOTE, LV_PART_MAIN);
+            lv_obj_set_style_text_color(t, i == sel ? TC(sel_text) : TC(text_dim), LV_PART_MAIN);
+            lv_obj_align(t, LV_ALIGN_TOP_RIGHT, -6, top + 1);
         }
         int n = unread_of(it->call);
         if (n) {
             lv_obj_t *u = lv_label_create(row);
             lv_label_set_text_fmt(u, "%d", n);
-            lv_obj_set_style_text_font(u, &sony_14, LV_PART_MAIN);
+            lv_obj_set_style_text_font(u, SMALL_NOTE, LV_PART_MAIN);
             lv_obj_set_style_text_color(u, TC(text), LV_PART_MAIN);
             lv_obj_set_style_bg_color(u, TC(err), LV_PART_MAIN);
             lv_obj_set_style_bg_opa(u, LV_OPA_COVER, LV_PART_MAIN);
@@ -4295,8 +4345,8 @@ static void conv_bubble(const js8_rx_msg_t *m)
     lv_obj_t *t = lv_label_create(line);
     snprintf(hhmm, sizeof(hhmm), "%02d:%02d", (int)(m->utc / 10000), (int)(m->utc / 100 % 100));
     lv_label_set_text(t, hhmm);
-    lv_obj_set_style_text_font(t, &sony_14, LV_PART_MAIN);
-    lv_obj_set_style_text_color(t, TC(text_mute), LV_PART_MAIN);
+    lv_obj_set_style_text_font(t, SMALL_NOTE, LV_PART_MAIN);
+    lv_obj_set_style_text_color(t, TC(text_dim), LV_PART_MAIN);
 
     /* their words without "CALL: ", ours without our call; GhostNet's translation on a line of its own under them */
     const char *text = m->text, *colon = strstr(text, ": ");
@@ -4342,7 +4392,7 @@ static void conv_fill(void)
         lv_obj_add_flag(conv_flag, LV_OBJ_FLAG_HIDDEN);
     }
     lv_label_set_text(conv_title, conv_call);
-    if (w && w->km >= 0) snprintf(km, sizeof(km), "%s%d km", w->approx ? "~" : "", w->km);
+    if (w && w->km >= 0) where_dist(km, sizeof(km), w);
     snprintf(info, sizeof(info), "%s  %s  %s", w ? w->country : "", known ? st.grid : "", km);
     if (known)
         snprintf(info + strlen(info), sizeof(info) - strlen(info), "   %+d dB%s", st.snr,
@@ -4350,7 +4400,11 @@ static void conv_fill(void)
     if (known && st.has_reported_snr)
         snprintf(info + strlen(info), sizeof(info) - strlen(info), ", they hear you %+d", st.reported_snr);
     lv_label_set_text(conv_info, info);
-    lv_obj_set_x(conv_info, CONV_LEFT_W + 6 + 40 + text_w(conv_call, &sony_24) + 12);
+    lv_coord_t info_x = CONV_LEFT_W + 6 + 40 + text_w(conv_call, &sony_24) + 12;
+
+    lv_obj_set_x(conv_info, info_x);
+    /* to the window's edge: one size larger, nothing cut (#345); one line, the dots where a long one ends */
+    lv_obj_set_size(conv_info, WIDTH - info_x - 6, lv_font_get_line_height(SMALL_INFO));
 
     /* the messages, oldest first */
     lv_obj_clean(conv_body);
@@ -4391,6 +4445,7 @@ static void conv_choose(const char *call)
     if (find_station(conv_call, &st)) selection_move(st.freq_hz, st.snr);
     else show_selection();
     unread_seen(conv_call);
+    js8_red_seen(reds, conv_call); /* its conversation open: seen, as its card selected */
     buttons_refresh(&btn_conv);
 }
 
@@ -4458,13 +4513,17 @@ static void conv_open(void)
     /* the way back, under the stations */
     lv_obj_t *back = lv_label_create(r);
     lv_label_set_text(back, "F1, F5 or ESC: back to the board");
-    lv_obj_set_style_text_font(back, &sony_14, LV_PART_MAIN);
-    lv_obj_set_style_text_color(back, TC(text_mute), LV_PART_MAIN);
-    lv_obj_set_pos(back, 6, h - 18);
+    lv_coord_t back_h = lv_font_get_line_height(SMALL_NOTE);
+
+    lv_obj_set_style_text_font(back, SMALL_NOTE, LV_PART_MAIN);
+    lv_obj_set_style_text_color(back, TC(text_dim), LV_PART_MAIN);
+    lv_label_set_long_mode(back, LV_LABEL_LONG_DOT);
+    lv_obj_set_size(back, CONV_LEFT_W - 6, back_h);
+    lv_obj_set_pos(back, 6, h - back_h - 1);
 
     lv_obj_t *l = conv_left = lv_obj_create(r);
     lv_obj_remove_style_all(l);
-    lv_obj_set_size(l, CONV_LEFT_W, h - 20);
+    lv_obj_set_size(l, CONV_LEFT_W, h - back_h - 3);
     lv_obj_set_pos(l, 0, 0);
     lv_obj_clear_flag(l, LV_OBJ_FLAG_CLICKABLE | LV_OBJ_FLAG_SCROLLABLE);
 
@@ -4479,9 +4538,9 @@ static void conv_open(void)
     conv_info = lv_label_create(r);
     lv_label_set_long_mode(conv_info, LV_LABEL_LONG_DOT);
     lv_obj_set_width(conv_info, cw - 180);
-    lv_obj_set_style_text_font(conv_info, &sony_16, LV_PART_MAIN);
-    lv_obj_set_style_text_color(conv_info, TC(text_mute), LV_PART_MAIN);
-    lv_obj_set_pos(conv_info, x0 + 140, 13);
+    lv_obj_set_style_text_font(conv_info, SMALL_INFO, LV_PART_MAIN);
+    lv_obj_set_style_text_color(conv_info, TC(text_dim), LV_PART_MAIN);
+    lv_obj_set_pos(conv_info, x0 + 140, 6 + lv_font_get_line_height(&sony_24) - lv_font_get_line_height(SMALL_INFO) - 1);
 
     lv_obj_t *b = conv_body = lv_obj_create(r);
     lv_obj_remove_style_all(b);

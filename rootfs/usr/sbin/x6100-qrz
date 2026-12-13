@@ -1,0 +1,616 @@
+#!/usr/bin/env python3
+# SPDX-License-Identifier: LGPL-2.1-or-later
+# QRZ Logbook automatic upload for the GUI (#64): each QSO logged on the radio goes to the QRZ.com logbook of its
+# station callsign, a few seconds after it is logged, and waits on the card while there is no network. Every command
+# prints one line on stdout, exit 0/1:
+#
+#   x6100-qrz sync         the new QSOs into the queue, then the queue to QRZ:
+#                          "off"                     not switched on, or no profile with a key
+#                          "ok"                      nothing to send
+#                          "ok <n> <message>"        n QSOs sent (or already in the logbook)
+#                          "retry <n> <message>"     n QSOs wait: no network, more than one run holds
+#                          "alert <n> <message>"     a QSO was sent and QRZ's answer never came: it is set aside
+#                                                    and NOT sent again; n QSOs still wait. Always shown
+#                          "error <message>"         needs the owner: a key refused, no profile for a callsign, a QSO
+#                                                    QRZ refused
+#   x6100-qrz sync retry   the same, for the GUI's timer: nothing is sent before the wait after a failed run is over
+#                          (5 minutes, doubling up to an hour)
+#
+# What is sent. Only the QSOs the GUI wrote an upload note for when it logged them (src/field/flog.c,
+# field_log_add_upload): FT8, FT4, FT2 and JS8 QSOs, the quick log, the phone's logger, the CW log line and Field
+# Ops, all of which end in the day's log or the activation's log. Nothing else is ever read as "to send": not the
+# logs from before the upload was switched on, not incoming_log.adi (imported into qso_log.db only), not a log copied
+# onto the card. Wavelog's upload and Field Ops' Upload QRZ are other programs with their own files, untouched here.
+#
+# <dir> is /mnt/field (env X6100_FIELD_DIR). Files there:
+#   qrz.conf           the Field Ops page's profiles and keys (call1/key1..call3/key3, active=N), read only
+#   qrz_auto.conf      written by the web page: enabled=0|1, gen=<token>. gen is new at each switch on: a note of
+#                      another gen (a QSO logged under an earlier switch on) is not sent
+#   qrz.outbox         the GUI's upload notes, one JSON object a line, appended before the QSO goes into its log and
+#                      under the same lock: {"v":1,"id","gen","log","adif"}
+#   qrz.queue          JSON: the QSOs waiting, in the order they were logged; it survives a restart
+#   qrz.state          JSON: the QSOs done (key -> time, how, QRZ's logid), the notes taken in, the last result
+#   qrz.failed.adi     QSOs QRZ refused (a bad record): kept for the owner, not sent again
+#   qrz.unconfirmed.adi   QSOs whose request left and whose answer never came: QRZ may or may not hold them. Kept
+#                      for the owner to check in the logbook (the Field Ops page lists them), never sent again
+#
+# Target. A QRZ logbook serves one callsign, every character of it (ON6URE and ON6URE/P are two logbooks), and the
+# API key selects the logbook. So a QSO goes with the key of the profile whose callsign is its STATION_CALLSIGN,
+# exactly; when several profiles have that callsign, the active one, else it waits. A profile with no callsign is
+# never used here. The record goes as it is logged: nothing in it is rewritten, and OPTION=REPLACE (which overwrites
+# confirmed QSOs) is never sent.
+#
+# At most once. The API has no idempotency key, and nothing in its guide says that a second INSERT of a QSO is
+# refused, so a QSO whose request may have reached QRZ is never sent a second time by this helper:
+#   - Before the request leaves, and after the connection is made, the QSO is marked "tried" in qrz.queue, on the
+#     card (fsync). Whatever happens then (no answer, a broken connection, an HTTP error, an answer that is not
+#     QRZ's, this helper killed, a power cut, even QRZ's OK read and the power cut before it is written down), the
+#     mark stands, and a QSO with the mark is set aside in qrz.unconfirmed.adi for the owner, not sent.
+#   - Only three things take the mark off, each one QRZ's own documented word on that request, with HTTP 200:
+#     RESULT=OK with the record's one id, as LOGID or LOGIDS (inserted: done), RESULT=FAIL (not inserted: done as
+#     already there when the reason says duplicate, kept in qrz.failed.adi otherwise, or left waiting when the
+#     reason is the key) and RESULT=AUTH (no rights: it waits for a key). An HTTP status alone, or a text that
+#     merely looks like one of these, settles nothing.
+#   - A try that never got a connection (no route, no DNS, connection or TLS handshake refused) sent no request:
+#     the QSO has no mark and waits for the network, as long as it takes.
+# So QRZ gets each QSO's INSERT once at most. Whether it then holds the QSO is known when it answered, and is the
+# owner's to check when it did not: the price of never sending twice is that a QSO can end up not uploaded.
+#
+# QRZ's words stay at QRZ. The REASON of a FAIL is read for what it means (a duplicate, the key, the date, the
+# station callsign) and dropped: what this helper prints, shows and writes is its own fixed wording, never a text
+# a server sent, which could quote a key or anything else.
+#
+# The key goes only into the body of a POST to https://logbook.qrz.com/api, over verified TLS, never into a URL, a
+# file of this helper or a line it prints. X6100_QRZ_API replaces the address for the host tests, and only with a
+# loopback address.
+
+import fcntl
+import http.client
+import ipaddress
+import json
+import os
+import re
+import signal
+import ssl
+import sys
+import time
+import urllib.parse
+
+FIELD_DIR = os.environ.get("X6100_FIELD_DIR", "/mnt/field")
+LOGS_DIR = os.path.join(FIELD_DIR, "logs")
+KEYS_CONF = os.path.join(FIELD_DIR, "qrz.conf")
+CONF = os.path.join(FIELD_DIR, "qrz_auto.conf")
+OUTBOX = os.path.join(FIELD_DIR, "qrz.outbox")
+QUEUE = os.path.join(FIELD_DIR, "qrz.queue")
+STATE = os.path.join(FIELD_DIR, "qrz.state")
+FAILED = os.path.join(FIELD_DIR, "qrz.failed.adi")
+UNCONFIRMED = os.path.join(FIELD_DIR, "qrz.unconfirmed.adi")
+LOCK = os.path.join(FIELD_DIR, ".qrz.lock")
+API = "https://logbook.qrz.com/api"
+PROFILES = 3
+CONNECT_TIMEOUT = 15
+ANSWER_TIMEOUT = 30
+RUN_LIMIT = 300        # s: the GUI waits for one run at a time
+RUN_SENDS = 100        # QSOs a run; the rest at the next
+REFUSED_MAX = 3        # QSOs of one profile QRZ refuses in a row before that profile is held
+WAIT_FIRST, WAIT_MAX = 300, 3600   # s: the timer's wait after a failed run, doubling
+KEEP_DONE = 30 * 86400
+KEEP_IDS = 2000
+STATE_V = 2            # qrz.state as this helper writes it: none of QRZ's own text in it
+# QRZ asks for an identifiable User-Agent of at most 128 characters: the program and its version
+user_agent = f"OpenX6X00/{os.environ.get('X6100_FW') or 'unknown'}"[:128]
+
+
+class Fail(Exception):
+    """Needs the owner: the run's line is an error"""
+
+
+class NotSent(Exception):
+    """QRZ was not reached: nothing was sent"""
+
+
+class Unknown(Exception):
+    """The request may have left and none of QRZ's documented answers came back"""
+
+
+def one_line(text, n=80):
+    return " ".join(str(text).split())[:n]
+
+
+def read_kv(path):
+    conf = {}
+    try:
+        with open(path, errors="replace") as f:
+            for line in f:
+                k, sep, v = line.strip().partition("=")
+                if sep:
+                    conf[k.strip()] = v.strip()
+    except OSError:
+        pass
+    return conf
+
+
+def read_profiles():
+    """(active, calls, keys) of qrz.conf, as the Field Ops page and x6100-field read it: an old single key= is
+    profile 1, with no callsign"""
+    kv = read_kv(KEYS_CONF)
+    calls = [kv.get(f"call{i}", "").upper() for i in range(1, PROFILES + 1)]
+    keys = [kv.get(f"key{i}", "") for i in range(1, PROFILES + 1)]
+    if not any(keys) and kv.get("key"):
+        keys[0] = kv["key"]
+    active = int(kv["active"]) if kv.get("active", "").isdigit() else 1
+    return active, calls, keys
+
+
+def hidden(text, keys):
+    """text with every stored key as (hidden): a server's answer or an exception's text can quote the request"""
+    for key in sorted(set(keys), key=len, reverse=True):
+        if len(key) >= 3:
+            text = text.replace(key, "(hidden)")
+    return text
+
+
+def profile_for(call, active, calls, keys):
+    """The index of the profile a QSO of this station callsign goes to, None when there is none or no way to tell"""
+    found = [i for i in range(PROFILES) if keys[i] and calls[i] and calls[i] == call]
+    if len(found) > 1:
+        found = [i for i in found if i == active - 1]
+    return found[0] if len(found) == 1 else None
+
+
+def load_json(path, default):
+    try:
+        with open(path, errors="replace") as f:
+            data = json.load(f)
+    except (OSError, ValueError):
+        return default
+    return data if isinstance(data, type(default)) else default
+
+
+def save_json(path, data):
+    tmp = path + ".tmp"
+    with open(tmp, "w") as f:
+        json.dump(data, f)
+        f.flush()
+        os.fsync(f.fileno())
+    os.rename(tmp, path)
+    fd = os.open(os.path.dirname(path) or ".", os.O_RDONLY)   # the new name on the card too: a mark that a power
+    try:                                                      # cut takes back would let a QSO be sent twice
+        os.fsync(fd)
+    finally:
+        os.close(fd)
+
+
+def keep(path, adif, why):
+    """A QSO set aside for the owner, with the reason as an ADIF comment line before it"""
+    try:
+        with open(path, errors="replace") as f:
+            if adif.strip() in f.read():   # set aside before, and the power went before that was written down
+                return
+        new = False
+    except OSError:
+        new = True
+    with open(path, "a") as f:
+        if new:
+            f.write("OpenX6X00 QRZ upload: QSOs not uploaded\n<ADIF_VER:5>3.1.8 <PROGRAMID:9>OpenX6X00 <eoh>\n")
+        f.write(f"# {time.strftime('%Y-%m-%d %H:%M:%SZ', time.gmtime())} {one_line(why, 100)}\n{adif.strip()}\n")
+        f.flush()
+        os.fsync(f.fileno())
+
+
+# ADIF, as x6100-wavelog reads it: a length counts bytes (flog.c), "Jürgen" is 7
+
+FIELD_RE = re.compile(rb"<(\w+):(\d+)(?::\w)?>", re.I)
+# A CB callsign as the GUI's cb_callsign() (src/cb.h) takes it; no amateur call has these forms
+CB_CALL_RE = re.compile(r"[0-9][A-Z]{1,2}[0-9]{1,4}|[0-9]{2,3}[A-Z]{1,2}[0-9]{1,3}|[0-9]{1,3}[A-Z]{1,2}/[A-Z]{2}",
+                        re.I | re.A)
+
+
+def adif_records(data):
+    m = re.search(rb"<eoh>", data, re.I)
+    if m:
+        data = data[m.end():]
+    parts = re.split(rb"<eor>", data, flags=re.I)[:-1]   # what follows the last <eor> is not a record yet
+    return [p.strip() for p in parts if re.search(rb"<call:\d+", p, re.I)]
+
+
+def adif_fields(rec):
+    b = rec.encode() if isinstance(rec, str) else rec
+    out, i = {}, 0
+    for m in FIELD_RE.finditer(b):
+        if m.start() < i:
+            continue
+        n = int(m.group(2))
+        out[m.group(1).decode().lower()] = b[m.end():m.end() + n].decode("utf-8", "replace")
+        i = m.end() + n
+    return out
+
+
+def cb_qso(f):
+    return any(CB_CALL_RE.fullmatch(f.get(k, "").strip()) for k in ("call", "station_callsign", "operator"))
+
+
+def station_of(f):
+    return (f.get("station_callsign") or f.get("operator") or "").strip().upper()
+
+
+def qso_key(f):
+    """One QSO: the other station, the date and the time to the second, the band and the own station callsign. Not
+    the mode: a QSO logged without one (#92) is the same QSO once the Logs page gave it its mode"""
+    return "|".join(x.strip().upper() for x in (f.get("call", ""), f.get("qso_date", ""),
+                                                (f.get("time_on", "") + "00")[:6], f.get("band", ""),
+                                                f.get("station_callsign") or f.get("operator", "")))
+
+
+# The GUI's notes and the logs
+
+def log_name(name):
+    return isinstance(name, str) and name.endswith(".adi") and "/" not in name and not name.startswith(".")
+
+
+def take_in(queue, state):
+    """The GUI's notes into the queue, and the logs they name as they are now: {log: {key: record}}. Under the lock
+    on the logs' folder that the GUI holds from its note to the QSO in the log (flog.c) and the web page while it
+    rewrites a log: a note seen here has its QSO in the log, or never will (the GUI died between the two, or the
+    card refused the QSO)"""
+    logs, torn = {}, 0
+    try:
+        os.makedirs(LOGS_DIR, exist_ok=True)
+        lock = os.open(LOGS_DIR, os.O_RDONLY | os.O_DIRECTORY)
+    except OSError:
+        return logs, torn
+    try:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        try:
+            with open(OUTBOX, "rb") as f:
+                lines = f.read().split(b"\n")
+        except OSError:
+            lines = []
+        known = {q["id"] for q in queue} | set(state["ids"])
+        for line in lines:
+            if not line.strip():
+                continue
+            try:
+                n = json.loads(line.decode("utf-8", "replace"))
+                ok = (isinstance(n, dict) and n.get("v") == 1 and all(isinstance(n.get(k), str) and n[k]
+                                                                       for k in ("id", "gen", "log", "adif"))
+                      and log_name(n["log"]))
+            except ValueError:
+                ok = False
+            if not ok:   # a line cut short by a power cut: its QSO was not logged either
+                torn += 1
+                continue
+            if n["id"] in known:
+                continue
+            known.add(n["id"])
+            f = adif_fields(n["adif"])
+            queue.append({"id": n["id"], "gen": n["gen"], "log": n["log"], "key": qso_key(f),
+                          "call": f.get("call", "").upper(), "adif": n["adif"].strip(), "tried": 0})
+        if lines:
+            save_json(QUEUE, queue)   # in the queue before they leave the outbox
+            fd = os.open(OUTBOX, os.O_WRONLY | os.O_TRUNC)
+            os.fsync(fd)
+            os.close(fd)
+        for name in {q["log"] for q in queue if log_name(q.get("log"))}:
+            try:
+                with open(os.path.join(LOGS_DIR, name), "rb") as f:
+                    recs = adif_records(f.read())
+            except OSError:
+                recs = []
+            logs[name] = {qso_key(adif_fields(r)): r.decode("utf-8", "replace") + "<eor>" for r in recs}
+    finally:
+        os.close(lock)
+    return logs, torn
+
+
+# QRZ
+
+def endpoint():
+    """(https?, host, port, path) of the API. Another address than QRZ's only from X6100_QRZ_API and only on
+    loopback (the host tests): a key never goes anywhere else"""
+    url = os.environ.get("X6100_QRZ_API") or API
+    u = urllib.parse.urlsplit(url)
+    if url != API:
+        try:
+            local = ipaddress.ip_address(u.hostname or "").is_loopback
+        except ValueError:
+            local = False
+        if not local or u.scheme not in ("http", "https") or u.username or u.query:
+            raise Fail("X6100_QRZ_API is for tests on a loopback address only")
+    return u.scheme == "https", u.hostname, u.port or (443 if u.scheme == "https" else 80), u.path or "/"
+
+
+def insert(key, adif, before_send):
+    """One INSERT. ("ok", logid), ("fail", <what the reason means>) or ("auth", "key"): QRZ's documented answers,
+    with HTTP 200 (answer_of).
+    NotSent when no connection was made: no request left. before_send() runs once the connection is made and before
+    the request; from then on, anything that is not one of those three answers is Unknown"""
+    tls, host, port, path = endpoint()
+    if tls:
+        conn = http.client.HTTPSConnection(host, port, timeout=CONNECT_TIMEOUT, context=ssl.create_default_context())
+    else:
+        conn = http.client.HTTPConnection(host, port, timeout=CONNECT_TIMEOUT)
+    try:
+        try:
+            conn.connect()
+        except (OSError, http.client.HTTPException) as e:
+            why = getattr(e, "reason", None) or e
+            if isinstance(e, ssl.SSLCertVerificationError):
+                raise NotSent(f"certificate refused ({one_line(e.verify_message or e, 40)})")
+            raise NotSent(one_line(getattr(why, "strerror", None) or why, 50))
+        before_send()
+        try:
+            conn.sock.settimeout(ANSWER_TIMEOUT)
+            body = urllib.parse.urlencode({"KEY": key, "ACTION": "INSERT", "ADIF": adif})
+            conn.request("POST", path, body, {"User-Agent": user_agent, "Connection": "close",
+                                              "Content-Type": "application/x-www-form-urlencoded"})
+            r = conn.getresponse()
+            code, text = r.status, r.read(65536).decode("utf-8", "replace")
+        except (OSError, http.client.HTTPException) as e:
+            raise Unknown(f"no answer, {one_line(type(e).__name__, 40)}")
+    finally:
+        conn.close()
+    if code != 200:   # a status says what a server or a proxy did, not what the logbook did
+        raise Unknown(f"HTTP {code}")
+    return answer_of(text)
+
+
+KEY_REASON = re.compile(r"key|auth|subscri|privilege|permission|not allowed|access", re.I)
+ONCE = ("RESULT", "LOGID", "LOGIDS", "COUNT", "ACTION")   # an answer has each of these once at most
+ID_RE = re.compile(r"[1-9][0-9]{0,17}", re.A)             # a logid: a positive integer in ASCII digits, bounded
+# What a refusal was about, in this helper's own words: QRZ's REASON is read and never kept, shown or written
+WHY = {"date": "the date is outside the logbook's range", "station": "the station callsign is not this logbook's"}
+
+
+def reason_class(reason):
+    """What a FAIL's REASON means: "dupe", "key", "date", "station" or "other". The texts are not in QRZ's guide:
+    one we do not expect is "other", a refused QSO"""
+    t = reason.lower()
+    if "duplicate" in t:
+        return "dupe"
+    if KEY_REASON.search(t):
+        return "key"
+    if "date" in t and "range" in t:
+        return "date"
+    if "station_callsign" in t or "station callsign" in t or ("callsign" in t and "logbook" in t):
+        return "station"
+    return "other"
+
+
+def answer_of(text):
+    """QRZ's answer to one INSERT, name=value pairs: ("ok", logid), ("fail", reason_class) or ("auth", "key").
+    Unknown for everything else. The id of the inserted record is LOGID in the guide's table of answers and LOGIDS
+    in the guide's example of an INSERT: one id, under either name or the same under both. Not an answer: a list of
+    ids, two different ids, an id that is not a positive number of 1 to 18 ASCII digits as it stands (no sign, no
+    leading zero, no space, no %-code), a field of ONCE twice, a piece that is no name=value pair, a COUNT that is
+    not 1 with OK or not 0 with FAIL or AUTH, an ACTION that is not INSERT, any other RESULT"""
+    not_one = Unknown("not an answer of QRZ's to an INSERT")   # a login page, OK with no id, REPLACE (never asked for)
+    fields, whole = {}, True
+    for piece in text.strip().split("&"):
+        name, sep, value = piece.partition("=")
+        name = name.strip().upper()
+        if not sep or not name:
+            whole = False
+        elif name not in fields:
+            fields[name] = value
+        elif name in ONCE:
+            raise not_one
+        else:
+            fields[name] += " " + value
+    result, count = fields.get("RESULT", "").upper(), fields.get("COUNT")
+    if result == "OK":
+        ids = [fields[n] for n in ("LOGID", "LOGIDS") if n in fields]
+        if (whole and ids and len(set(ids)) == 1 and ID_RE.fullmatch(ids[0]) and count in (None, "1")
+                and fields.get("ACTION", "INSERT").upper() == "INSERT"):
+            return "ok", ids[0]
+        raise not_one
+    if result == "AUTH" and count in (None, "0"):
+        return "auth", "key"
+    if result == "FAIL" and count in (None, "0"):
+        return "fail", reason_class(urllib.parse.unquote_plus(fields.get("REASON", "")))
+    raise not_one
+
+
+def qsos(n):
+    return f"{n} QSO{'' if n == 1 else 's'}"
+
+
+def conf_stamp():
+    """qrz.conf as saved: a profile held after refusals is tried again once the page saved it again"""
+    try:
+        st = os.stat(KEYS_CONF)
+        return [st.st_mtime_ns, st.st_size, st.st_ino]
+    except OSError:
+        return []
+
+
+def cmd_sync(retry):
+    conf = read_kv(CONF)
+    active, calls, keys = read_profiles()
+    # the switch as the GUI reads it (flog.c, field_upload_gen): enabled=1 and a gen of letters and digits
+    if (conf.get("enabled") != "1" or not re.fullmatch(r"[0-9A-Za-z]{1,39}", conf.get("gen", ""), re.A)
+            or not any(k and c for k, c in zip(keys, calls))):
+        return "off"
+    endpoint()   # a wrong address stops here, before a QSO is touched
+    with open(LOCK, "w") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)   # the GUI's run after a QSO and its timer's: one at a time
+        queue = load_json(QUEUE, [])
+        state = load_json(STATE, {})
+        old = state.get("v") != STATE_V   # no file yet, or a helper's that kept QRZ's own words: its last line goes
+        if old:
+            state.pop("last", None)
+        state["v"] = STATE_V
+        done = state.setdefault("done", {})
+        ids = state.setdefault("ids", [])
+        hold = state.setdefault("hold", {})
+        for me in list(hold):   # of a hold: when, and which of this helper's own reasons. Nothing else
+            h = hold[me] if isinstance(hold[me], dict) else {}
+            hold[me] = {"at": h.get("at", 0), "why": h.get("why") if h.get("why") in WHY else "other"}
+        if old and os.path.exists(STATE):
+            save_json(STATE, state)
+        wait = state.setdefault("wait", {"n": 0, "until": 0})
+        now = int(time.time())
+        if state.get("conf") != conf_stamp():   # the profiles were saved again
+            hold.clear()
+            state["conf"] = conf_stamp()
+        if retry and queue and 0 < wait.get("until", 0) - now <= WAIT_MAX:
+            return f"retry {len(queue)} QRZ: {qsos(len(queue))} waiting"
+        logs, torn = take_in(queue, state)
+
+        def finish(q, how=None, logid=""):
+            """q leaves the queue: remembered before, so that a note read twice (a power cut between the queue and
+            the outbox) or logged twice is not sent again"""
+            if how:
+                done[q["key"]] = {"at": int(time.time()), "how": how, "logid": logid}
+            ids.append(q["id"])
+            del ids[:-KEEP_IDS]
+            save_json(STATE, state)
+            queue.remove(q)
+            save_json(QUEUE, queue)
+
+        def set_aside(q, adif, why):
+            """q may be in the logbook or not, and only its owner can tell: kept for them, never sent again"""
+            keep(UNCONFIRMED, adif, f"sent once, not confirmed ({why}): check the QRZ logbook")
+            lost.append(q["call"])
+            finish(q, "unconfirmed")
+
+        ok = dupe = sends = 0
+        last, bad, lost, nobody, held, refused_run = "", [], [], [], [], {}
+        dropped = {"gen": 0, "gone": 0, "cb": 0, "twice": 0}
+        stop = None   # ("retry" | "error", why)
+        for q in list(queue):
+            if q["key"] in done:   # logged twice, a note read twice, or done and the power went before it left the queue
+                dropped["twice"] += 1
+                finish(q)
+                continue
+            adif = logs.get(q["log"], {}).get(q["key"])
+            # A request for it may have left (this helper killed, a power cut, during the upload): never again,
+            # whatever became of the switch or of the QSO in its log since. Before every other reason to drop it
+            if q.get("tried") or q.get("unknown"):
+                set_aside(q, adif or q["adif"], "the radio was switched off or restarted during the upload")
+                continue
+            if q["gen"] != conf["gen"]:   # logged under an earlier switch on
+                dropped["gen"] += 1
+                finish(q)
+                continue
+            if adif is None:   # never written, deleted, or its call, time or band corrected since
+                dropped["gone"] += 1
+                finish(q)
+                continue
+            f = adif_fields(adif)
+            if cb_qso(f):   # not to an amateur logbook (#286)
+                dropped["cb"] += 1
+                finish(q)
+                continue
+            if stop:
+                continue
+            if not (f.get("mode") or f.get("submode") or "").strip():   # it waits for a mode (#92)
+                continue
+            me = station_of(f)
+            i = profile_for(me, active, calls, keys)
+            if i is None:
+                if (me or "no station callsign") not in nobody:
+                    nobody.append(me or "no station callsign")
+                continue
+            if me in hold or me in held:
+                if me not in held:
+                    held.append(me)
+                continue
+            if sends >= RUN_SENDS:
+                stop = ("retry", "more at the next run")
+                continue
+
+            def before_send(q=q):
+                q["tried"] = 1
+                save_json(QUEUE, queue)   # on the card before the request leaves
+
+            sends += 1
+            try:
+                what, reason = insert(keys[i], adif, before_send)
+            except NotSent as e:   # no connection: no request left, and the mark was not set
+                stop = ("retry", "no connection" if "certificate" not in str(e) else str(e))
+                continue
+            except Unknown as e:   # the mark stands
+                set_aside(q, adif, str(e))
+                stop = ("retry", "")   # the others wait for a better moment
+                continue
+            # one of QRZ's three answers to this request: the QSO is in the logbook (ok) or it is not (fail, auth)
+            if what == "ok":
+                ok, last = ok + 1, q["call"]
+                refused_run[me] = 0
+                finish(q, "ok", reason)
+            elif what == "fail" and reason == "dupe":
+                dupe, last = dupe + 1, q["call"]
+                refused_run[me] = 0
+                finish(q, "dupe")
+            elif what == "auth" or reason == "key":   # the key, not the QSO: not inserted, it waits
+                q["tried"] = 0
+                save_json(QUEUE, queue)
+                held.append(me)
+                bad.append(f"key refused for {me}")
+            else:   # this record: a call QRZ does not take, a date outside the logbook's range
+                why = f": {WHY[reason]}" if reason in WHY else ""
+                keep(FAILED, adif, f"QRZ refused it{why}")
+                bad.append(f"refused {q['call']}{why}")
+                refused_run[me] = refused_run.get(me, 0) + 1
+                finish(q, "refused")
+                if refused_run[me] >= REFUSED_MAX:   # more likely the profile (a key of another logbook) than the QSOs
+                    hold[me] = {"at": int(time.time()), "why": reason}
+                    held.append(me)
+
+        n = ok + dupe
+        said = ", ".join(([f"{qsos(ok)} uploaded"] if ok else []) + ([f"{qsos(dupe)} already there"] if dupe else []))
+        if n == 1:
+            said = f"{last} uploaded" if ok else f"{last} was already there"
+        waiting = f"{qsos(len(queue))} waiting"
+        if lost:   # always told: it is said once, and it is the owner's to look into
+            result = (f"alert {len(queue)} QRZ: " + (f"{said}, " if n else "") + f"{lost[0]}" +
+                      (f" (+{len(lost) - 1} more)" if len(lost) > 1 else "") +
+                      " was sent but not confirmed, and is not sent again: check your QRZ logbook (web page, "
+                      "Field Ops)" + (f", {waiting}" if queue else ""))
+        elif stop and stop[0] == "retry":
+            result = f"retry {len(queue)} QRZ: " + (f"{said}, " if n else "") + f"{stop[1]}, {waiting}"
+        elif bad:
+            result = f"error QRZ: {bad[0]}" + (f" (+{len(bad) - 1} more)" if len(bad) > 1 else "") + \
+                (f", {waiting}" if queue else "")
+        elif nobody:
+            result = f"error QRZ: " + (f"{said}, " if n else "") + f"no profile for {nobody[0]}, {waiting}"
+        elif held:
+            result = f"error QRZ: {held[0]} is held after refusals: save its profile again, {waiting}"
+        else:
+            result = f"ok {n} QRZ: {said}" if n else "ok"
+        if stop and stop[0] == "retry" and stop[1] != "more at the next run" and queue:
+            wait["n"] = min(wait.get("n", 0) + 1, 8)
+            wait["until"] = int(time.time()) + min(WAIT_FIRST * 2 ** (wait["n"] - 1), WAIT_MAX)
+        else:
+            wait.update(n=0, until=0)
+        now = time.time()
+        state["done"] = {k: d for k, d in done.items() if d.get("at", 0) > now - KEEP_DONE}
+        result = hidden(result, keys)
+        state["last"] = {"time": int(now), "result": result, "queue": len(queue), "torn": torn, "dropped": dropped}
+        save_json(QUEUE, queue)
+        save_json(STATE, state)
+        return result
+
+
+def main(argv):
+    if argv not in (["sync"], ["sync", "retry"]):
+        print("error usage: x6100-qrz sync [retry]")
+        return 1
+    keys = read_profiles()[2]
+    try:
+        signal.signal(signal.SIGALRM, lambda *_: (print("error QRZ: timed out"), os._exit(1)))
+        signal.alarm(RUN_LIMIT)
+        os.makedirs(FIELD_DIR, exist_ok=True)
+        result = cmd_sync(len(argv) == 2)
+        print(hidden(result, keys))
+        return 0 if result.split()[0] in ("ok", "off") else 1
+    except Fail as e:
+        print(hidden(f"error QRZ: {e}", keys))
+    except Exception as e:
+        print(hidden(f"error QRZ: {one_line(e) or type(e).__name__}", keys))
+    return 1
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

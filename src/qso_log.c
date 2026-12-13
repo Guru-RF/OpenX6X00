@@ -129,8 +129,8 @@ int qso_log_record_save(qso_log_record_t qso) {
     }
     if (sqlite3_prepare_v2(db,
             "INSERT OR IGNORE INTO qso_log (ts, freq, band, mode, local_callsign, remote_callsign, rsts, rstr, "
-            "local_grid, remote_grid, op_name, canonized_remote_callsign) "
-            "VALUES (datetime(?1, 'unixepoch'), ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12)",
+            "local_grid, remote_grid, op_name, canonized_remote_callsign, remote_qth) "
+            "VALUES (datetime(?1, 'unixepoch'), ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13)",
             -1, &st, NULL) != SQLITE_OK)
     {
         LV_LOG_ERROR("QSO insert: %s", sqlite3_errmsg(db));
@@ -138,7 +138,7 @@ int qso_log_record_save(qso_log_record_t qso) {
     }
     canon = util_canonize_callsign(qso.remote_call, true);
 
-    /* The strings are bound as they are, empty ones too: an empty grid is stored as '' */
+    /* The strings are bound as they are, empty grids too. An absent QTH stays NULL as in earlier logs. */
     if (sqlite3_bind_int64(st, 1, qso.time) == SQLITE_OK &&
         sqlite3_bind_double(st, 2, qso.freq_mhz) == SQLITE_OK &&
         sqlite3_bind_int(st, 3, qso.band) == SQLITE_OK &&
@@ -150,7 +150,8 @@ int qso_log_record_save(qso_log_record_t qso) {
         sqlite3_bind_text(st, 9, qso.local_grid, -1, SQLITE_STATIC) == SQLITE_OK &&
         sqlite3_bind_text(st, 10, qso.remote_grid, -1, SQLITE_STATIC) == SQLITE_OK &&
         sqlite3_bind_text(st, 11, qso.name, -1, SQLITE_STATIC) == SQLITE_OK &&
-        (canon ? sqlite3_bind_text(st, 12, canon, -1, SQLITE_STATIC) : sqlite3_bind_null(st, 12)) == SQLITE_OK)
+        (canon ? sqlite3_bind_text(st, 12, canon, -1, SQLITE_STATIC) : sqlite3_bind_null(st, 12)) == SQLITE_OK &&
+        (qso.qth[0] ? sqlite3_bind_text(st, 13, qso.qth, -1, SQLITE_STATIC) : sqlite3_bind_null(st, 13)) == SQLITE_OK)
     {
         if (sqlite3_step(st) == SQLITE_DONE)
             res = sqlite3_changes(db);

@@ -24,7 +24,46 @@
     % end
     <button type="submit" class="fo-btn go">Save</button>
     <span class="status" id="status"></span>
+    <div class="fo-sub">
+      <label class="fo-radio"><input type="checkbox" id="qauto"> <b>Upload every QSO</b></label> <span class="status" id="qauto-status"></span>
+      <p class="fo-hint">Each QSO logged on the radio (FT8, FT4, JS8, the quick log, the phone's logger, Field Ops) goes to QRZ Logbook a few seconds later, or when the network is back, to the profile whose callsign is exactly the QSO's station callsign. Only QSOs logged while this is on are sent, each once at most; one whose answer never came back is listed below. Switching it off drops the QSOs that still wait.</p>
+      <div class="fo-hint" id="qauto-last"></div>
+    </div>
+    <div class="fo-sub" id="qunc" style="display:none">
+      <b>Sent, not confirmed</b>
+      <p class="fo-hint">Sent to QRZ.com once with no answer back: look each one up in your logbook there; if it is missing, import the file or enter it by hand, then clear the list. They stay in the radio's logs.</p>
+      <div class="fo-list" id="qunc-list"></div>
+      <a href="/files/field/qrz.unconfirmed.adi" download>Download qrz.unconfirmed.adi</a>
+      <button type="button" class="fo-btn red sm" id="qunc-clear">Clear the list</button> <span class="status" id="qunc-status"></span>
+    </div>
   </form>
+</details>
+
+<details class="fo-acc" id="wrl">
+  <summary><svg class="i"><use href="#i-key"/></svg><b>World Radio League</b><span class="fo-pill" id="wrl-pill"></span></summary>
+  <div class="fo-accb">
+    <p class="fo-hint">Experimental. Uploads new QSOs from the radio's day and activation logs to one WRL logbook. In your WRL account, Integrations &gt; Developer API gives the key. Load the logbooks, choose one, turn uploads on.</p>
+    <div class="fo-keyrow"><input id="wrl-key" type="password" maxlength="512" autocomplete="off" placeholder="New key (empty = stored key)" class="fo-in">
+      <button type="button" class="fo-btn" id="wrl-discover">Load logbooks</button></div>
+    <small class="fo-hint" id="wrl-key-state"></small>
+    <div id="wrl-target" style="display:none">
+      <small class="fo-hint" id="wrl-account"></small>
+      <select id="wrl-book" class="fo-in"></select>
+      <label id="wrl-id-label" style="display:none">Logbook UUID <input type="text" id="wrl-book-id" maxlength="36" autocomplete="off" class="fo-in"></label>
+      <div class="fo-hint" id="wrl-choice"></div>
+      <button type="button" class="fo-btn go" id="wrl-enable" disabled>Turn on for this logbook</button>
+    </div>
+    <div class="fo-sub"><b>Upload status</b>
+      <div id="wrl-current"></div><div id="wrl-counts"></div><div id="wrl-hold"></div>
+      <button type="button" class="fo-btn sm" id="wrl-refresh">Refresh</button>
+      <button type="button" class="fo-btn red sm" id="wrl-disable" disabled>Turn off</button>
+      <button type="button" class="fo-btn red sm" id="wrl-clear" disabled>Forget key</button>
+      <div class="status" id="wrl-message" role="status"></div>
+      <p class="fo-hint">Changing the key or logbook, or switching off, retires waiting QSOs.</p>
+    </div>
+    <div class="fo-sub" id="wrl-history" style="display:none"><b>Upload history</b>
+      <div class="fo-list" id="wrl-records"></div><button type="button" class="fo-btn sm" id="wrl-older" hidden>Show older records</button></div>
+  </div>
 </details>
 
 <details class="fo-acc">
@@ -83,6 +122,22 @@
       if (data.qrz.active === n) active = p.call;
     });
     $("#qrz-pill").text(active || "Off").toggleClass("ok", !!active);
+    const auto = data.qrz.auto;
+    if (auto) {
+      $("#qauto").prop("checked", auto.enabled).prop("disabled", !auto.enabled && !auto.ready);
+      const said = [];
+      if (!auto.ready) said.push("Needs a profile with its callsign and key.");
+      if (auto.enabled && auto.queue) said.push(auto.queue + (auto.queue === 1 ? " QSO waits." : " QSOs wait."));
+      if (auto.last.result) said.push("Last run (" + auto.last.time + "): " + auto.last.result);
+      if (auto.failed) said.push("QSOs QRZ.com refused are in field/qrz.failed.adi (Files).");
+      $("#qauto-last").text(said.join(" "));
+      $("#qunc").toggle(auto.unconfirmed.length > 0);
+      const list = $("#qunc-list").empty();
+      auto.unconfirmed.forEach(function(q) {
+        const when = q.date.replace(/^(\d{4})(\d\d)(\d\d)$/, "$1-$2-$3") + " " + q.time.replace(/^(\d\d)(\d\d).*$/, "$1:$2") + " UTC";
+        $('<div class="fo-li">').text([q.call, when, q.band, q.mode, q.station ? "as " + q.station : ""].join(" ")).appendTo(list);
+      });
+    }
     $("#hkey-state").text(data.hota_key ? "Set" : "Not set").toggleClass("ok", !!data.hota_key);
     $("#wkey-state").text(data.wwff_key ? "Set" : "Not set").toggleClass("ok", !!data.wwff_key);
     $(".kclear[data-name=hota]").prop("disabled", !data.hota_key);
@@ -140,6 +195,114 @@
     if (!confirm("Clear the " + name.toUpperCase() + " key? Spots then go to the DX cluster only, until a new key is saved.")) return;
     post("/api/field/" + name, {remove: true}, "Cleared", name === "hota" ? "#hstatus" : "#wstatus");
   });
+  $("#qauto").on("change", function() {
+    var on = $(this).prop("checked");
+    post("/api/field/qrz-auto", {enabled: on}, on ? "On: QSOs logged from now on are uploaded" : "Off", "#qauto-status");
+  });
+
+  $("#qunc-clear").on("click", function() {
+    if (!confirm("Clear the list of QSOs sent but not confirmed? Do this once you have looked them up at QRZ.com. Nothing is sent, and the QSOs stay in the radio's logs.")) return;
+    post("/api/field/qrz-unconfirmed", {clear: true}, "Cleared", "#qunc-status");
+  });
+
+  let wrlUid = "", wrlPage = 0, wrlEnabled = false, wrlKeySet = false, wrlBusy = false;
+  function wrlBookId() {
+    const choice = $("#wrl-book").val();
+    return choice === "other" ? $("#wrl-book-id").val().trim() : choice;
+  }
+  function wrlControls() {
+    $("#wrl-key,#wrl-discover,#wrl-refresh,#wrl-older,#wrl-book,#wrl-book-id").prop("disabled", wrlBusy);
+    $("#wrl-disable").prop("disabled", wrlBusy || !wrlEnabled);
+    $("#wrl-clear").prop("disabled", wrlBusy || !wrlKeySet);
+    $("#wrl-enable").prop("disabled", wrlBusy || !wrlUid || !wrlBookId());
+    $("#wrl-id-label").toggle($("#wrl-book").val() === "other");
+  }
+  function wrlForgetChoice() {
+    wrlUid = "";
+    $("#wrl-book").empty();
+    $("#wrl-book-id").val("");
+    $("#wrl-target").hide();
+    wrlControls();
+  }
+  function wrlChoices(data) {
+    wrlUid = data.uid;
+    const books = $("#wrl-book").empty().append($("<option>").val("").text("Choose a logbook"));
+    data.books.forEach(b => books.append($("<option>").val(b.id).text(b.name + " · " + b.id +
+      (b.locked ? " (locked)" : b.id === data.defaultLogbookId ? " (default)" : "")).prop("disabled", b.locked)));
+    if (data.more) books.append($("<option>").val("other").text("Enter another logbook's UUID"));
+    if (data.books.some(b => !b.locked && b.id === data.defaultLogbookId)) books.val(data.defaultLogbookId);
+    $("#wrl-account").text("Account " + wrlUid);
+    const usable = data.more || data.books.some(b => !b.locked);
+    $("#wrl-choice").text(!usable ? "Create or unlock a logbook in WRL, then load the list again." :
+      !data.defaultLogbookId ? "No default logbook. Choose an unlocked logbook to turn uploads on." :
+      "The radio will use the selected logbook even if your WRL default changes.");
+    $("#wrl-target").show();
+  }
+  function wrlStatus(data, older) {
+    wrlEnabled = data.enabled;
+    wrlKeySet = data.keySet;
+    $("#wrl-key-state").text(wrlKeySet ? "Key saved on the radio" : "No key saved");
+    $("#wrl-pill").text(wrlEnabled ? "On" : "Off").toggleClass("ok", wrlEnabled);
+    $("#wrl-current").text(wrlEnabled ? "On · account " + data.uid + " · logbook " + data.logbookId : "Off");
+    $("#wrl-counts").text(Object.entries(data.counts).map(([state, count]) => count + " " + state).join(" · "));
+    let retry = "";
+    if (data.nextAttempt > Date.now() / 1000) {
+      retry = data.nextAttempt < 4102444800 ? "Next attempt after " + new Date(data.nextAttempt * 1000).toUTCString() :
+        "Automatic retry held";
+    }
+    $("#wrl-hold").text([data.hold, retry].filter(Boolean).join(" · "));
+    const records = $("#wrl-records");
+    if (!older) records.empty();
+    data.recent.forEach(q => records.append($("<p>").text([
+      q.call, q.timestamp, q.band, q.mode, q.stationCallsign ? "as " + q.stationCallsign : "", q.sourceLog, q.state,
+      q.reason, q.uid ? "account " + q.uid : "", q.logbookId ? "logbook " + q.logbookId : "",
+      q.contactId ? "WRL contact " + q.contactId : ""].filter(Boolean).join(" · "))));
+    wrlPage = data.nextBefore;
+    $("#wrl-older").prop("hidden", !wrlPage);
+    $("#wrl-history").toggle(records.children().length > 0);
+  }
+  function wrlRequest(action, data, done) {
+    if (wrlBusy) return;
+    wrlBusy = true;
+    wrlControls();
+    showStatus("#wrl-message", "Working…");
+    const write = action !== "status";
+    $.ajax({
+      url: "/api/field/wrl" + (write ? "/" + action : ""), type: write ? "POST" : "GET",
+      data: write ? JSON.stringify(data) : data, contentType: "application/json", dataType: "json"
+    }).done(r => {
+      $("#wrl-message").empty();
+      done(r);
+    }).fail(xhr => {
+      showStatus("#wrl-message", xhr.responseJSON ? xhr.responseJSON.msg : "WRL request failed", true);
+    }).always(() => { wrlBusy = false; wrlControls(); });
+  }
+  function refreshWrl(older) {
+    wrlRequest("status", older ? {before: wrlPage} : {}, r => wrlStatus(r, older));
+  }
+  $("#wrl-refresh").on("click", () => refreshWrl(false));
+  $("#wrl-older").on("click", () => refreshWrl(true));
+  $("#wrl-key").on("input", wrlForgetChoice);
+  $("#wrl-book,#wrl-book-id").on("change input", wrlControls);
+  $("#wrl-discover").on("click", () => {
+    wrlForgetChoice();
+    wrlRequest("discover", {key: $("#wrl-key").val().trim()}, wrlChoices);
+  });
+  function changeWrl(action, data) {
+    wrlRequest(action, data, () => {
+      $("#wrl-key").val("");
+      wrlForgetChoice();
+      setTimeout(() => refreshWrl(false), 0);
+    });
+  }
+  $("#wrl-enable").on("click", () => changeWrl("enable", {key: $("#wrl-key").val().trim(), uid: wrlUid, logbookId: wrlBookId()}));
+  $("#wrl-disable").on("click", () => {
+    if (confirm("Turn off WRL uploads and retire waiting QSOs?")) changeWrl("disable", {});
+  });
+  $("#wrl-clear").on("click", () => {
+    if (confirm("Forget the WRL key, turn off uploads and retire waiting QSOs?")) changeWrl("clear", {});
+  });
+  refreshWrl(false);
   $("#update").on("click", function() { post("/api/field/update", {}, null, "#ustatus"); });
   function deleteLog(name) {
     if (!confirm(`Delete the log "${name}"? Its QSOs go from the worked-before list of FT8, FT4 and JS8 too. Download it first if you still need it: this cannot be undone.`)) return;

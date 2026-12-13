@@ -9,6 +9,7 @@
  *  whatever page is loaded (an app's too), and the knob marks on the buttons.
  */
 #include "button_bar.h"
+#include "voice_focus.h"
 
 #include "board.h"
 #include "radio_controls.h"
@@ -18,6 +19,7 @@
 #include "knob_info.h"
 #include "cfg/settings_manager.h"
 #include "cfg/encoder_defaults.h"
+#include "cfg/apps_list.h"
 
 #include <algorithm>
 #include <cstdarg>
@@ -34,7 +36,10 @@ extern "C" {
 #include "front_keys.h"
 #include "control_owner.h"
 #include "screen_light.h"
+#include "rtty_send.h"
+#include "apps_menu.h"
 }
+#include "voice.h"
 
 #define STATE_ASSIGNED LV_STATE_USER_1  /* bound to a knob in the knob binds */
 #define STATE_ACTIVE   LV_STATE_USER_2  /* the knob is on this control now */
@@ -418,7 +423,7 @@ static button_data_t btn_gps = {.type = BTN_TEXT, .label = "GPS /\nClock", .pres
                                 .hold = [](button_data_t *) { main_screen_start_app(ACTION_APP_SNAKE); },  /* the hidden game */
                                 .ctrl = ACTION_APP_GPS};
 
-/* RTTY: two pages of their own */
+/* RTTY: the decoder's page; its others, the sending (#312), are rtty_send.c's */
 static button_data_t btn_rtty_rate = {.type = BTN_TEXT, .label = "Rate", .press = knob_press,
                                       .ctrl = CTRL_RTTY_RATE, .encoder_allowed = true};
 static button_data_t btn_rtty_shift = {.type = BTN_TEXT, .label = "Shift", .press = knob_press,
@@ -427,11 +432,8 @@ static button_data_t btn_rtty_center = {.type = BTN_TEXT, .label = "Center", .pr
                                         .ctrl = CTRL_RTTY_CENTER, .encoder_allowed = true};
 static button_data_t btn_rtty_reverse = {.type = BTN_TEXT, .label = "Reverse", .press = knob_press,
                                          .ctrl = CTRL_RTTY_REVERSE, .encoder_allowed = true};
-static button_data_t btn_rtty_p2 = {.type = BTN_TEXT, .label = "(RTTY 2:2)", .press = button_next_page_cb,
-                                    .hold = button_prev_page_cb, .next = &buttons_page_rtty, .prev = &buttons_page_rtty};
-static buttons_page_t page_rtty_2 = {{&btn_rtty_p2, &btn_dig_pwr}};
-static button_data_t btn_rtty_p1 = {.type = BTN_TEXT, .label = "(RTTY 1:2)", .press = button_next_page_cb,
-                                    .hold = button_prev_page_cb, .next = &page_rtty_2, .prev = &page_rtty_2};
+static button_data_t btn_rtty_p1 = {.type = BTN_TEXT, .label = "(RTTY 1:5)", .press = button_next_page_cb,
+                                    .hold = button_prev_page_cb, .next = &rtty_page_send, .prev = &rtty_page_power};
 buttons_page_t buttons_page_rtty = {{&btn_rtty_p1, &btn_rtty_rate, &btn_rtty_shift, &btn_rtty_center, &btn_rtty_reverse}};
 
 /* ---- pages and groups; buttons_init() links the page buttons of a group in a ring ---- */
@@ -487,9 +489,31 @@ buttons_group_t buttons_group_dfn = {&page_dfn_1, &page_dfn_2, &page_dfn_3};
 buttons_group_t buttons_group_dfl = {&page_dfl};
 buttons_group_t buttons_group_vm = {&page_mem_1, &page_mem_2};
 
+/* The APP pages as they come, four apps to a page in this order. Settings > Apps hides apps (cfg/apps_list.h, #351):
+ * app_pages_fill() then puts the ones left on the pages in the same order, closed up, on as many pages as they need */
 static const struct {
+    button_data_t *btn;
+    app_id_t       id;
+} app_btns[] = {
+    {&btn_modes, APPID_MODES},       {&btn_cluster, APPID_CLUSTER},       {&btn_swr, APPID_SWRSCAN},
+    {&btn_rec, APPID_RECORDER},      {&btn_settings, APPID_SETTINGS},     {&btn_cwt, APPID_CWTRAINER},
+    {&btn_field, APPID_FIELD},       {&btn_chans, APPID_CHANNELS},        {&btn_bands, APPID_BANDS},
+    {&btn_gps, APPID_GPS},           {&btn_screen_rec, APPID_SCREEN_REC}, {&btn_cwkbd, APPID_CW_KBD},
+    {&btn_prop, APPID_PROPAGATION},  {&btn_scan, APPID_SCAN},             {&btn_iradio, APPID_IRADIO},
+    {&btn_zello, APPID_ZELLO},       {&btn_svx, APPID_SVX},               {&btn_flights, APPID_FLIGHTS},
+    {&btn_aero, APPID_AERO},         {&btn_cb, APPID_CB},                 {&btn_meteo, APPID_METEO},
+    {&btn_mail, APPID_MAIL},         {&btn_dmr, APPID_DMR},
+};
+
+#define APP_BTNS  ARRAY_SIZE(app_btns)
+#define APP_PAGES ARRAY_SIZE(buttons_group_app)
+
+static_assert(APP_PAGES * APPS_PER_PAGE >= APP_BTNS, "an APP page more is needed");
+static_assert(BUTTONS == APPS_PER_PAGE + 1, "an APP page is its page button and APPS_PER_PAGE apps");
+
+static struct {
     buttons_page_t **pages;
-    size_t           n;
+    size_t           n;     /* the APP group's: the pages in use (app_pages_fill()) */
 } groups[] = {
     {buttons_group_gen, ARRAY_SIZE(buttons_group_gen)}, {buttons_group_app, ARRAY_SIZE(buttons_group_app)},
     {buttons_group_key, ARRAY_SIZE(buttons_group_key)}, {buttons_group_dfn, ARRAY_SIZE(buttons_group_dfn)},
@@ -514,7 +538,7 @@ static void set_hidden(lv_obj_t *obj, bool hidden) {
     }
 }
 
-/* The knob mark: green VOL or blue MFK for the knob the control is bound to, else the
+/* The knob mark shows the knob the control is bound to, else the
  * knob a press gives it; "assigned" when it is a bind, "active" when the knob is on it now */
 static void marks_refresh(disp_btn_t *s) {
     button_data_t *d    = s->data;
@@ -590,14 +614,29 @@ static void slot_clear(disp_btn_t *s) {
     }
 }
 
-static lv_obj_t *make_mark(lv_obj_t *btn, lv_coord_t x, lv_coord_t y) {
+static lv_obj_t *make_mark(lv_obj_t *btn, lv_coord_t x, lv_coord_t y, bool mfk) {
     lv_obj_t *m = lv_obj_create(btn);
 
     lv_obj_set_pos(m, x, y);
     lv_obj_clear_flag(m, LV_OBJ_FLAG_SCROLLABLE | LV_OBJ_FLAG_CLICKABLE);
     lv_obj_add_style(m, &btn_mark_style, 0);
+    if (theme_shape.knob_mark_by_encoder) {
+        lv_obj_set_style_bg_color(m, mfk ? TC(btn_mark_active) : TC(warn), 0);
+        lv_obj_set_style_opa(m, LV_OPA_30, 0);
+        lv_obj_set_style_opa(m, LV_OPA_60, STATE_ASSIGNED);
+        lv_obj_set_style_opa(m, LV_OPA_COVER, STATE_ACTIVE);
+        return m;
+    }
+
     lv_obj_add_style(m, &btn_mark_assigned_style, STATE_ASSIGNED);
     lv_obj_add_style(m, &btn_mark_active_style, STATE_ACTIVE);
+    if (mfk && theme_shape.mono) {   /* 1bit: hollow MFK, solid VOL */
+        lv_obj_set_style_bg_color(m, TC(btn), 0);
+        lv_obj_set_style_border_width(m, 1, 0);
+        lv_obj_set_style_border_color(m, TC(text), 0);
+    } else if (mfk && theme_hex(TC_info) != theme_hex(TC_btn_mark_active)) {
+        lv_obj_set_style_bg_color(m, TC(info), 0);
+    }
     return m;
 }
 
@@ -636,18 +675,12 @@ static void make_slot(disp_btn_t *s, lv_obj_t *parent, lv_coord_t x, uint8_t idx
     lv_obj_add_event_cb(f, slot_event_cb, LV_EVENT_RELEASED, (void *)(intptr_t)idx);
     lv_obj_add_event_cb(f, slot_event_cb, LV_EVENT_PRESS_LOST, (void *)(intptr_t)idx);
 
-    /* Knob marks: a bar on the left edge, green VOL, blue MFK, or the theme's LED */
+    /* Knob marks: a bar on the left edge, a line along the top, or the theme's LED */
     lv_coord_t mx = theme_shape.mark[1] ? theme_shape.mark[0] : 0;
     lv_coord_t my = theme_shape.mark[1] ? (BTN_HEIGHT - 2 - theme_shape.mark[2]) / 2 : theme_shape.deck ? 0 : 10;
 
-    s->vol_mark = make_mark(f, mx, my);
-    s->mfk_mark = make_mark(f, mx, my);
-    lv_obj_set_style_bg_color(s->mfk_mark, TC(info), 0);
-    if (theme_shape.mono) {     /* 1bit: the MFK's mark hollow, the VOL's solid */
-        lv_obj_set_style_bg_color(s->mfk_mark, TC(btn), 0);
-        lv_obj_set_style_border_width(s->mfk_mark, 1, 0);
-        lv_obj_set_style_border_color(s->mfk_mark, TC(text), 0);
-    }
+    s->vol_mark = make_mark(f, mx, my, false);
+    s->mfk_mark = make_mark(f, mx, my, true);
 
     s->label = lv_label_create(f);
     lv_obj_center(s->label);
@@ -667,9 +700,61 @@ static void knob_binds_cb(Subject *subj, void *user_data) {
     for (disp_btn_t &s : slots) slot_refresh(&s);
 }
 
+/* The APP pages from the apps that are not hidden (#351): four to a page in the pages' order, the page buttons
+ * named "(APP 2:5)" for as many pages as that takes and linked in a ring of those. A page past the last one in use
+ * is the last one over again, its page button on to the first: a window that opened from such a page and comes
+ * back to it (dialog.prev_page) finds apps there, not an empty bar */
+static char app_page_names[APP_PAGES][16];
+
+static size_t app_pages_fill() {
+    uint8_t  order[APP_BTNS], left[APP_BTNS];
+    uint32_t out = apps_menu_hidden();      /* the apps taken out */
+
+    for (size_t i = 0; i < APP_BTNS; i++) order[i] = (uint8_t)app_btns[i].id;
+
+    size_t pages = (size_t)apps_pages(apps_shown(order, APP_BTNS, out, left), APPS_PER_PAGE);
+
+    for (size_t p = 0; p < APP_PAGES; p++) {
+        buttons_page_t *page  = buttons_group_app[p];
+        button_data_t  *first = page->items[0];
+        size_t          from  = p < pages ? p : pages - 1;
+
+        for (int i = 0; i < APPS_PER_PAGE; i++) {
+            int id = apps_page_app(order, APP_BTNS, out, APPS_PER_PAGE, (int)p, i);
+
+            page->items[i + 1] = NULL;
+            for (size_t b = 0; id >= 0 && b < APP_BTNS; b++) {
+                if (app_btns[b].id == id) page->items[i + 1] = app_btns[b].btn;
+            }
+        }
+        snprintf(app_page_names[p], sizeof(app_page_names[p]), "(APP %d:%d)", (int)from + 1, (int)pages);
+        first->label = app_page_names[p];
+        first->next  = buttons_group_app[(from + 1) % pages];
+        first->prev  = buttons_group_app[(from + pages - 1) % pages];
+    }
+    for (auto &g : groups) {
+        if (g.pages == buttons_group_app) g.n = pages;
+    }
+    return pages;
+}
+
+/* Settings > Apps, or the web page, hid or showed an app: the pages again, and when one of them is on the bar now,
+ * the page at its place, or the last one when there are fewer */
+static void apps_hidden_cb(Subject *subj, void *user_data) {
+    size_t at = APP_PAGES;
+
+    for (size_t p = 0; p < APP_PAGES; p++) {
+        if (cur_page == buttons_group_app[p]) at = p;
+    }
+    size_t n = app_pages_fill();
+
+    if (at < APP_PAGES) buttons_load_page(buttons_group_app[at < n ? at : n - 1]);
+}
+
 void buttons_init(lv_obj_t *parent) {
     /* No auto notch where the base has none (X6100 boards before revision 3) */
     if (!(radio_caps() & HW_CAP_DNF_AUTO)) page_dfn_1.items[4] = NULL;
+    app_pages_fill();   /* the APP pages without the hidden apps, before their ring is linked */
 
     for (const auto &g : groups) {
         for (size_t i = 0; i < g.n; i++) {
@@ -683,6 +768,10 @@ void buttons_init(lv_obj_t *parent) {
     for (int i = 0; i < BUTTONS; i++) make_slot(&slots[i], parent, i * BTN_WIDTH, (uint8_t)i);
     hidden = false;     /* made shown (a theme change), the knob lines too (knobs_init()) */
     cfg_sm.p_encoder_bind.subscribe_delayed_and_notify(knob_binds_cb, NULL);
+    static bool apps_followed;      /* once: this runs again at a theme change */
+
+    if (!apps_followed) cfg_sm.p_apps_hidden.subscribe_delayed(apps_hidden_cb, NULL);
+    apps_followed = true;
 }
 
 void buttons_hide(bool hide) {
@@ -757,6 +846,129 @@ void buttons_screen_rec_update() {
     buttons_refresh(&btn_screen_rec);
 }
 
+/* ---- spoken feedback (voice.cpp) ---- */
+
+/* The button's text as shown now, "Name:\nvalue" as "Name, value" */
+static const char *button_text(button_data_t *d) {
+    static char s[96];
+    const char *t = d->type == BTN_TEXT_FN ? d->label_fn() : d->type == BTN_TEXT ? d->label : "";
+    const char *c = t ? strstr(t, ":\n") : NULL;
+
+    if (!t) {
+        s[0] = '\0';
+    } else if (c) {
+        snprintf(s, sizeof(s), "%.*s, %s", (int)(c - t), t, c + 2);
+    } else {
+        int  page, pages, len = 0;
+        char name[40];
+
+        /* a page key, "(BANDS\n1:1)": said "BANDS, page 1 of 1" */
+        if (sscanf(t, "(%39[^\n]\n%d:%d)%n", name, &page, &pages, &len) == 3 && len && !t[len])
+            snprintf(s, sizeof(s), "%s, page %d of %d", name, page, pages);
+        else
+            snprintf(s, sizeof(s), "%s", t);
+    }
+    /* a word split for the screen, "Propa-\ngation", is said whole; other line breaks are spaces */
+    char *w = s;
+    for (const char *p = s; *p; p++) {
+        if (p[0] == '-' && p[1] == '\n') {
+            p++;
+            continue;
+        }
+        *w++ = *p == '\n' ? ' ' : *p;
+    }
+    *w = '\0';
+    return s;
+}
+
+void buttons_page_text(char *out, size_t size) {
+    size_t n = 0;
+
+    if (!out || !size) return;
+    out[0] = 0;
+    for (int i = 0; cur_page && i < 5 && n + 8 < size; i++) {
+        button_data_t *d = cur_page->items[i];
+
+        if (!d) continue;
+        const char *raw = d->type == BTN_TEXT_FN ? d->label_fn() : d->type == BTN_TEXT ? d->label : NULL;
+
+        if (raw && raw[0] == '(') continue;      /* the page's own name button */
+        const char *t = button_text(d);
+
+        if (!t || !t[0]) continue;
+        n += snprintf(out + n, size - n, "%sF%d %s", n ? ", " : "", i + 1, t);
+    }
+}
+
+/* A page loaded: "(SETTINGS\n1:3)" on its first button is said "SETTINGS page 1" */
+static void say_page(buttons_page_t *page) {
+    button_data_t *first = page->items[0];
+
+    if (page == &page_dfl && voice_auto_active()) {    /* DFL's one page has no page button to name it */
+        char s2[300];
+        size_t n2 = (size_t)snprintf(s2, sizeof(s2), "Filter page");
+
+        for (int i = 0; i < 5 && n2 + 8 < sizeof(s2); i++) {
+            button_data_t *d = page->items[i];
+
+            if (!d) continue;
+            const char *t = button_text(d);
+
+            if (!t || !t[0]) continue;
+            n2 += snprintf(s2 + n2, sizeof(s2) - n2, "%s F%d %s", i == 0 ? "." : ",", i + 1, t);
+        }
+        voice_say_clean(s2, true);
+        return;
+    }
+    if (voice_auto_active() && (!first || first->type != BTN_TEXT || !first->label || first->label[0] != '(')) {
+        char keys[300];
+
+        cur_page = page;    /* buttons_page_text() reads the one loaded */
+        buttons_page_text(keys, sizeof(keys));
+        if (keys[0]) voice_focus_hint_add(keys);
+        return;
+    }
+    if (!first || first->type != BTN_TEXT || !first->label || first->label[0] != '(' || !voice_auto_active()) {
+        return;
+    }
+
+    char        name[48];
+    int         num = 0;
+    const char *p = first->label + 1;
+    size_t      n = 0;
+
+    while (*p && *p != '\n' && *p != ' ' && *p != ')' && n + 1 < sizeof(name)) {
+        name[n++] = *p++;
+    }
+    name[n] = '\0';
+    while (*p == '\n' || *p == ' ') p++;
+    if (sscanf(p, "%d:", &num) == 1 && n) {
+        char s[80];
+
+        char   s2[400];
+        size_t n2;
+
+        snprintf(s2, sizeof(s2), "%s page %d", name, num);
+        n2 = strlen(s2);
+        /* What F2 to F5 hold: "VOL page 1. F2 Volume, 25, F3 Squelch, 0, ..." */
+        for (int i = 1; i < 5 && n2 + 8 < sizeof(s2); i++) {
+            button_data_t *d = page->items[i];
+
+            if (!d) continue;
+            const char *t = button_text(d);
+
+            if (!t || !t[0]) continue;
+            n2 += snprintf(s2 + n2, sizeof(s2) - n2, "%s F%d %s", i == 1 ? "." : ",", i + 1, t);
+        }
+        (void)s;
+        if (voice_focus_hint_waiting()) {
+            voice_focus_hint_add(s2);   /* a window opening: with its name, not cut short by it */
+        } else {
+            voice_say_clean(s2, true);
+        }
+    }
+}
+
 void buttons_load(uint8_t n, button_data_t *data) {
     slot_clear(&slots[n]);
     slots[n].data = data;
@@ -773,6 +985,7 @@ void buttons_load_page(buttons_page_t *page) {
     if (!page) return;
     cur_page = page;
     for (uint8_t i = 0; i < BUTTONS; i++) buttons_load(i, page->items[i]);
+    say_page(page);
 }
 
 void buttons_unload_page() {
@@ -784,16 +997,52 @@ void button_next_page_cb(button_data_t *data) {
     buttons_load_page(data->next);
 }
 
+/* No page found leaves the buttons as they are: loading none would empty them */
 void button_prev_page_cb(button_data_t *data) {
-    buttons_load_page(data->prev);
+    buttons_page_t *page = buttons_page_before(data);
+
+    if (page) buttons_load_page(page);
 }
 
 void buttons_press(uint8_t n, bool hold) {
     button_data_t *d = slots[n].data;
 
-    if (!d || d->disabled) return;
-    action_t fn = hold ? d->hold : d->press;
-    if (fn) fn(d);
+    if (!d) {
+        if (voice_auto_active()) voice_say_text_fmt("F%d, not used", n + 1);   /* an empty place on this page */
+        return;
+    }
+    if (d->disabled) {
+        if (voice_auto_active()) {
+            char s[96];
+
+            snprintf(s, sizeof(s), "%s, unavailable", button_text(d));
+            voice_say_clean(s, false);
+        }
+        return;
+    }
+    /* A page button held goes one page back in every app and on every bar, as the main screen's and JS8's did:
+     * most apps gave theirs only the press (FT8, the cluster, the messages, the CW keyboard, #317). One with a
+     * hold of its own keeps it */
+    action_t fn = hold ? buttons_hold_fn(d) : d->press;
+
+    if (!fn) {
+        if (voice_auto_active()) {
+            char s[120];
+
+            snprintf(s, sizeof(s), "%s, %s", button_text(d), hold ? "no long press" : "not used");
+            voice_say_clean(s, false);
+        }
+        return;
+    }
+
+    /* Spoken feedback: a press that said nothing itself (no message, no page) says its button as it
+     * reads now, a toggle its new state */
+    uint32_t said = voice_say_count();
+
+    fn(d);
+    if (voice_auto_active() && voice_say_count() == said && slots[n].data == d) {
+        voice_say_clean(button_text(d), false);
+    }
 }
 
 /* A group's key: its next page when one of its pages is shown, else its first */

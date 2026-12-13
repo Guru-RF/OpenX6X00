@@ -165,6 +165,82 @@ static void activity_of_spots(void) {
     }
 }
 
+/* Exercise the selection by its on-card name, including spots from both DX cluster line formats. */
+static void wwff_filter(void) {
+    cluster_filter_t f = {0};
+    cluster_spot_t s;
+    static const struct {
+        const char *comment;
+        bool shown;
+    } comments[] = {
+        {"44 de ONFF-0123", true}, {"kff-1234", true}, {"[vkff-0001]", true}, {"(3d2ff-0001)", true},
+        {"#WWFF", true}, {"'onff-0123'.", true}, {"#notwwff", false}, {"''", false},
+        {"dlff-10001.", true}, {"CW,wwff!", true}, {"SOTA and WWFF", true}, {"tnx 44", false},
+        {"wwff.example", false}, {"N0TST/WWFF", false}, {"WWFF-ISH", false},
+        {"XWWFF", false}, {"WWFFTEST", false}, {"WWFF_2", false}, {"N0WWFF/P", false},
+        {"log.example/ONFF-0123", false}, {"ONFF-12", false}, {"ONFF-1234X", false},
+        {"ONFF-123456", false}, {"ONFF-12A4", false}, {"FF-0123", false}, {"TOOLONGFF-0123", false},
+        {"RX cutoff-2400 Hz", false}, {"OFF-1200", false}, {"1234FF-12345", false}, {"3A9FF-0001", false},
+        {"ref=3A9FF-0001", true}, {"ref=CUTOFF-2400", false}, {"REF:ONFF-0123", true},
+        {"POTA/WWFF CW", true}, {"WWFF+SOTA", true}, {"HOTA,WWFF", true}, {"WWBOTA&WWFF", true},
+        {"ONFF-0123/ONFF-0456", true}, {"WWFF:3A9FF-0001", true}, {"REF=ONFF-0123X", false},
+        {"https://log.invalid/?WWFF", false}, {"https://log.invalid/?ref=ONFF-0123", false},
+        {"https://log.invalid/x;WWFF", false}, {"www.test.invalid/#WWFF", false},
+        {"TEST1/P/WWFF", false}, {"KFF-1234/P", false}, {"WWFF/POTA/P", false},
+        {"CW 1234567890123456789012345678901234 ONFF-0123X", false},
+        {"US-1234", false}, {"I/LO-123", false}, {"B/G-0070", false}, {"RO-H0390", false},
+    };
+
+    write_conf("filter_activity= wWfF,unknown\n");
+    cluster_filter_load(&f);
+    check(f.activity != 0, "WWFF selection read from cluster.conf");
+    for (int i = 0; i < LEN(comments); i++) {
+        char line[160];
+        snprintf(line, sizeof(line), i % 2 ? "14285.0 TEST1 10-Dec-2026 1200Z %s <TEST2>" :
+                                            "DX de TEST2: 14285.0 TEST1 %s 1200Z", comments[i].comment);
+        check(cluster_parse_line(line, &s), line);
+        check(cluster_filter_pass(&f, &s, 720) == comments[i].shown, comments[i].comment);
+    }
+    check(cluster_parse_line("DX de TEST1: 14285.0 TEST2 [ONFF-0123] CW 1200Z", &s) &&
+          cluster_filter_pass(&f, &s, 720) && cluster_spot_activity(&s) == f.activity,
+          "live WWFF reference matches only WWFF");
+    check(cluster_alert_match(&f, &s) < 0, "WWFF selection creates no callsign alert");
+    check(cluster_parse_line("14285.0 TEST2 10-Dec-2026 1200Z WWFF and US-1234 <TEST1>", &s) &&
+          cluster_spot_activity(&s) == (f.activity | CLUSTER_ACT_POTA), "history spot matches both activities");
+    check(cluster_parse_line("DX de N0WWFF: 14285.0 K1WWFF ordinary CW 1200Z", &s) &&
+          !cluster_filter_pass(&f, &s, 720), "activity is read only from the comment");
+
+    write_conf("filter_activity=POTA,SOTA,WWBOTA,HOTA,WWFF\n");
+    cluster_filter_load(&f);
+    check(!cluster_filter_pass(&f, &s, 720), "selecting every program still hides an untagged spot");
+
+    write_conf("filter_activity=POTA,SOTA,WWBOTA,HOTA\nalert=TEST3||\n");
+    cluster_filter_load(&f);
+    check(f.activity == (CLUSTER_ACT_POTA | CLUSTER_ACT_SOTA | CLUSTER_ACT_WWBOTA | CLUSTER_ACT_HOTA),
+          "the four old activity names keep their bits");
+    s = spot(14285000, "TEST2", "ONFF-0123 CW");
+    check(!cluster_filter_pass(&f, &s, 720), "all four old programs selected excludes a WWFF-only spot");
+    check(cluster_filter_save(CLUSTER_FM_CW, 1u << band_index("20m"), cluster_spot_activity(&s) | CLUSTER_ACT_SOTA),
+          "radio saves a mixed WWFF selection");
+    check(!strcmp(conf_line("filter_activity="), "filter_activity=SOTA,WWFF"), "activity saved by name");
+    f = *cluster_filter();
+    check(cluster_filter_pass(&f, &s, 720), "WWFF on selected band and mode after reload");
+    s = spot(7005000, "TEST2", "WWFF CW");
+    check(!cluster_filter_pass(&f, &s, 720), "band filter applies to WWFF");
+    s = spot(14285000, "TEST2", "WWFF SSB");
+    check(!cluster_filter_pass(&f, &s, 720), "mode filter applies to WWFF");
+    s = spot(14285000, "TEST2", "SOTA CW");
+    check(cluster_filter_pass(&f, &s, 720), "second selected activity also passes");
+    s = spot(14285000, "TEST2", "ordinary CW");
+    check(!cluster_filter_pass(&f, &s, 720), "mixed selection hides ordinary spot");
+    s = spot(7100000, "TEST3", "ordinary SSB");
+    check(cluster_alert_match(&f, &s) == 0 && cluster_filter_pass(&f, &s, 720), "callsign alert still overrides");
+    check(cluster_filter_save(CLUSTER_FM_ALL, 0, 0) && !conf_line("filter_activity=")[0],
+          "clearing all activities omits the setting");
+    s = spot(14285000, "TEST2", "ordinary CW");
+    check(cluster_filter_pass(cluster_filter(), &s, 720), "ordinary spot returns after clearing the selection");
+}
+
 /* The reference a tuned spot puts into the QSO (#245): the first one of the comment, in capitals, the programme the
  * Field Ops log gives it by its shape the spot's own; none in a comment without one, nor from the shapes the
  * activity filter leaves out (lakes, towers, castles, lighthouses) or a report like -12DB */
@@ -335,6 +411,7 @@ int main(void) {
     bands_of_frequencies();
     modes_of_spots();
     activity_of_spots();
+    wwff_filter();
     reference_of_spots();
     spots_from_the_cluster();
     filter_of_before();

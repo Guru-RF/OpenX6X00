@@ -17,6 +17,10 @@ extern "C" {
 
 lv_obj_t *freq_strip_init(lv_obj_t *parent);
 
+/* The point between the kHz and the Hz where the main screen writes a frequency, "." or "" (Settings > Display >
+ * MAIN SCREEN > Frequency: 14.074.000 or 14.074000, #344): "%i.%03i%s%03i" with it between the two */
+const char *freq_strip_dot(void);
+
 /* Shows text instead of the band while the VFO stays on freq_hz. */
 void      freq_strip_set_label(const char *text, int32_t freq_hz);
 
@@ -30,6 +34,11 @@ void      freq_strip_set_dialog(bool open);
 void      freq_strip_set_lock(bool user_lock);
 /* The X6200's WR12 in use (WR12 on HOST, set up: radio.c): WR12 left of NR NB DNF, in the theme's info colour */
 void      freq_strip_set_wr12(bool in_use);
+/* The CW decoder's speed (WPM), for the strip's CW group (#308); LVGL thread */
+void      freq_strip_set_wpm(int wpm);
+/* The CW Tuner's bars and the decoder's speed are in the strip now (Settings > Display > MAIN SCREEN > CW tune and
+ * WPM, in CW, the strip with the room): the panel over the waterfall leaves them out */
+bool      freq_strip_holds_cw(void);
 
 #ifdef __cplusplus
 }

@@ -14,11 +14,11 @@
 #include "cluster_column.h"
 #include "radio_controls.h"
 #include "knob_info.h"
-#include "theme.h"
 
 extern "C" {
 #include "msg_box.h"
 }
+#include "voice.h"
 
 mfk_state_t mfk_state = MFK_STATE_EDIT;
 cfg_ctrl_t  mfk_ctrl  = CTRL_SPECTRUM_FACTOR;
@@ -29,22 +29,35 @@ static void show_ctrl(void) {
     cluster_column_set_active(mfk_ctrl == CTRL_CLUSTER);
 }
 
+void mfk_say_state() {
+    if (!voice_is_on()) {
+        return;
+    }
+
+    std::string msg(64, '\0');
+
+    controls_encoder_update(mfk_ctrl, 0, msg);
+    voice_say_knob_state("M F K", mfk_state == MFK_STATE_SELECT, msg.c_str());
+}
+
 void mfk_init() {
     mfk_ctrl = controls_encoder_get_next(ENCODER_BIND_MFK, mfk_ctrl, 0);   /* the first one bound */
     show_ctrl();
 }
 
 /* Turn by diff (0: no change) and say the value, on the message line when the knob
- * lines are not shown; dim while the knob chooses */
+ * lines are not shown */
 void mfk_update(int16_t diff) {
     std::string msg(64, '\0');
 
-    controls_encoder_update(mfk_ctrl, diff, msg);
+    bool show_readout = controls_encoder_update(mfk_ctrl, diff, msg);
+    voice_trace("mfk_update diff %i ctrl %i: [%s]", diff, (int)mfk_ctrl, msg.c_str());
+    if (!(mfk_ctrl == CTRL_VOL && diff)) {     /* a turned volume: radio_change_vol() says it */
+        voice_say_ctrl(msg.c_str());
+    }
 
-    uint32_t color = mfk_state == MFK_STATE_EDIT ? theme_hex(TC_text) : theme_hex(TC_text_soft);
-
-    if (!knobs_visible()) {
-        msg_update_text_fmt("#%06x %s", color, msg.c_str());
+    if (show_readout && !knobs_visible()) {
+        msg_update_knob(msg.c_str(), mfk_state == MFK_STATE_EDIT);
     }
 }
 

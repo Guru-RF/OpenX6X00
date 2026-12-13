@@ -7,7 +7,8 @@
  * three bandwidths, the Connections card's Modem row with XARA's speed, and the Station card's rows for the modem
  * chosen (XARA's bandwidth and the VARA HF licence tick box with XARA only). The whole page, its first answer and
  * its refreshes: the Station card's Modem row follows the radio's choice, which Pat's connection through the other
- * transport changes (#296), unless a choice made on the page is not saved yet.
+ * transport changes (#296), unless a choice made on the page is not saved yet. The Session row while APP > Mail
+ * listens for P2P calls (#357).
  * Prints PAGE OK; exits 1 at the first failure. Run from winlink_web_test.py, or `node winlink_page_test.js` */
 'use strict';
 const {page, between} = require('../../docs/audit/repro-2026-10-24/browser-dom.js');
@@ -89,7 +90,11 @@ row = filter({xara_bandwidth: 2750}, {tx_filter_low: 160, tx_filter_high: 3000})
 check('XARA at 2750 Hz: 120-2880 Hz, past a TX filter from 160 Hz (red)', row === "100-2900 Hz, Does not cover " +
       "XARA's 120-2880 Hz at 2750 Hz; TX filter 160-3000 Hz: widen the TX filter (red)", row);
 row = filter({modem_choice: 'mercury'});
-check("Mercury's span as before", row === "100-2900 Hz, Covers Mercury's 450-2550 Hz at 2300 Hz", row);
+check("Mercury 1.9.25 at 2300 Hz: 375-2625 Hz", row === "100-2900 Hz, Covers Mercury's 375-2625 Hz at 2300 Hz", row);
+row = filter({modem_choice: 'mercury', mercury_bandwidth: 2750});
+check("Mercury at 2750 Hz: 125-2875 Hz", row === "100-2900 Hz, Covers Mercury's 125-2875 Hz at 2750 Hz", row);
+row = filter({modem_choice: 'mercury', mercury_bandwidth: 500});
+check("Mercury at 500 Hz: 1200-1800 Hz", row === "100-2900 Hz, Covers Mercury's 1200-1800 Hz at 500 Hz", row);
 
 p.eval(between(p.script, 'const PW_STATE', '// 14105000 as "14.105.000"'));     // the names the rows say
 p.eval(between(p.script, '// The outcomes the supervisor keeps apart', 'const form = EditFlow.form'));
@@ -112,6 +117,22 @@ row = modemRow({modem_choice: 'mercury', speed: 'free'});
 check('Mercury: no speed of its own', row === "Ready, Mercury on the radio's audio", row);
 row = modemRow({state: 'off', modem_choice: 'xara', speed: 'full'});
 check('off: Off', row === "Off, XARA on the radio's audio", row);
+
+function sessionRow(st) {
+  p.ctx.st = Object.assign({state: 'running', service: 'running', session: 'idle', modem: 'ready',
+                            modem_choice: 'ardop'}, st);
+  p.eval('renderConnections(st)');
+  return p.$('#c-session').text();
+}
+row = sessionRow({});
+check('no connection, nothing listens: Idle', row === 'Idle', row);
+row = sessionRow({listening: 'ardop', listen_hz: '7101500'});
+check("APP > Mail's Listen on (#357): listening, and where",
+      row === 'Listening for P2P calls on 7.101.500 (APP > Mail)', row);
+row = sessionRow({session: 'connected', listening: 'ardop', listen_hz: '7101500'});
+check('a call answered: Connected', row === 'Connected', row);
+row = sessionRow({state: 'off', listening: 'ardop'});
+check('off: Off', row === 'Off', row);
 
 p.eval(between(p.script, "// The chosen modem's rows only", '$("#modem").on("change", showModem);'));
 const ROWS = ['#row-bandwidth', '#row-mercury-bandwidth', '#row-xara-bandwidth', '#row-vara-licence'];

@@ -19,6 +19,7 @@
 #include "styles.h"
 #include "theme.h"
 #include "world_map.h"
+#include "units.h"
 
 #include <ctype.h>
 #include <math.h>
@@ -330,7 +331,12 @@ static void label_selected(lv_obj_t *canvas, const spot_t *s, time_t now) {
     int  o = snprintf(line, sizeof(line), "%s", s->s.call);
     if (s->country) o += snprintf(line + o, sizeof(line) - o, "  %s", s->country);
     if (s->s.snr != JS8_MAP_NO_SNR) o += snprintf(line + o, sizeof(line) - o, "  %+d dB", s->s.snr);
-    if (m.have_me) o += snprintf(line + o, sizeof(line) - o, "  %s%.0f km  az %.0f", s->guessed ? "~" : "", s->km, s->az);
+    if (m.have_me) {
+        bool mi = units_us(false);      /* Settings > General > STATION > Units (#442) */
+
+        o += snprintf(line + o, sizeof(line) - o, "  %s%.0f %s  az %.0f", s->guessed ? "~" : "", units_dist(s->km, mi),
+                      units_dist_unit(mi), s->az);
+    }
     if (s->s.t) {
         long age = (long)(now - s->s.t);
         snprintf(line + o, sizeof(line) - o, age < 60 ? "  now" : "  %ld min", age / 60);
@@ -456,7 +462,9 @@ static void overlay(lv_obj_t *canvas, int sel) {
         }
         int o = snprintf(head, sizeof(head), "%d heard  %d hear me", m.heard, hear_me);
         if (!m.have_me) snprintf(head + o, sizeof(head) - o, "  %s", _("No locator: Settings > General > STATION"));
-        else if (dx >= 0) snprintf(head + o, sizeof(head) - o, "  DX %s %.0f km", m.spots[dx].s.call, m.spots[dx].km);
+        else if (dx >= 0)
+            snprintf(head + o, sizeof(head) - o, "  DX %s %.0f %s", m.spots[dx].s.call,
+                     units_dist(m.spots[dx].km, units_us(false)), units_dist_unit(units_us(false)));
     } else {
         int o = snprintf(head, sizeof(head), "QSO map - %d station%s", m.n, m.n == 1 ? "" : "s");
         if (!m.have_me) snprintf(head + o, sizeof(head) - o, "  %s", _("No locator: Settings > General > STATION"));

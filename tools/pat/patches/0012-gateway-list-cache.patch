@@ -1,0 +1,290 @@
+From 90e5a47fec86201d4c23c563ae98ed4b5ffba565 Mon Sep 17 00:00:00 2001
+From: Joeri Van Dooren <ure@on6ure.be>
+Date: Sat, 5 Dec 2026 12:00:00 +0100
+Subject: [PATCH] cmsapi: a gateway list download cut short no longer stays as
+ Pat's list (OpenX6X00)
+
+Pat wrote the gateway list it downloaded straight into its cache file
+(rmslist*.json in its data directory, /mnt/winlink/pat on the radio)
+and gave back the copy's error. A download that did not finish (the
+connection closed early, the client of the request gone, Pat stopped,
+the power gone) left part of the list there, and every later call took
+that file, which it never checks, and failed on it: "unexpected EOF"
+in Pat's log and from /api/rmslist, so "Gateways: Pat: unexpected EOF"
+in the radio's APP > Mail and an empty list in the web mailbox. Pat
+never downloaded the list again (#439); only a forced download (the
+web mailbox's Update) or the file removed by hand ended it.
+
+Now the list is read whole before it is used or kept. A download cut
+short, or one that is not whole JSON, is a download that failed, which
+gives the embedded list as a request that failed does. The cache file
+is written beside its place and renamed over it once all of it is on
+disk, so it is never half written. A cache file that is not whole
+JSON, as such a download left it, is downloaded again as a missing one
+is, with a line in Pat's log. A forced download cut short is an error,
+as before, and now leaves the cache file as it was.
+
+With tests (internal/cmsapi/cache_test.go).
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+---
+ internal/cmsapi/api.go        |  65 ++++++++++++---
+ internal/cmsapi/cache_test.go | 145 ++++++++++++++++++++++++++++++++++
+ 2 files changed, 201 insertions(+), 9 deletions(-)
+ create mode 100644 internal/cmsapi/cache_test.go
+
+diff --git a/internal/cmsapi/api.go b/internal/cmsapi/api.go
+index ec05f31..21049c5 100644
+--- a/internal/cmsapi/api.go
++++ b/internal/cmsapi/api.go
+@@ -16,6 +16,7 @@ import (
+ 	"net/http"
+ 	"net/url"
+ 	"os"
++	"path/filepath"
+ 	"strconv"
+ 	"strings"
+ 	"time"
+@@ -199,33 +200,79 @@ func getGatewayStatusEmbedded() (io.ReadCloser, error) {
+ // GetGatewayStatusCached fetches the gateway status list, either from a cache file or by downloading it.
+ //
+ // If error occurs while downloading, it will fall back to the embedded gateway status information.
++//
++// OpenX6X00: the list is read whole before it is used or kept, and the cache file written in one piece. A download
++// cut short (the connection lost, the client of the request gone, Pat stopped) is a download that failed. Pat wrote
++// the download straight into the cache file, so one cut short left part of the list there, which every later call
++// took and failed on ("unexpected EOF"), never downloading it again. A cache file that is not whole JSON, as such a
++// download left it, is downloaded again as a missing one is.
+ func GetGatewayStatusCached(ctx context.Context, cacheFile string, forceDownload bool, serviceCodes ...string) (io.ReadCloser, error) {
+ 	if !forceDownload {
+-		file, err := os.Open(cacheFile)
+-		if err == nil {
+-			return file, nil
++		switch data, err := os.ReadFile(cacheFile); {
++		case err == nil && json.Valid(data):
++			return io.NopCloser(bytes.NewReader(data)), nil
++		case err == nil:
++			log.Printf("OpenX6X00: the gateway list on the card is not whole (%s, %d bytes, from a download that "+
++				"did not finish): downloading it again", cacheFile, len(data))
+ 		}
+ 	}
+ 
+ 	log.Println("Downloading latest gateway status information...")
+-	fresh, err := GetGatewayStatus(ctx, "", 48, serviceCodes...)
++	data, err := readGatewayStatus(GetGatewayStatus(ctx, "", 48, serviceCodes...))
+ 	if !forceDownload && err != nil {
+ 		// If user didn't explicitly request a forced download, fail gracefully with the embedded dataset.
+ 		log.Printf("Download failed: %v", err)
+ 		log.Println("Loading embedded gateway status information")
+-		fresh, err = getGatewayStatusEmbedded()
++		data, err = readGatewayStatus(getGatewayStatusEmbedded())
+ 	}
+ 	if err != nil {
+ 		return nil, err
+ 	}
+ 
+-	file, err := os.Create(cacheFile)
++	if err := writeFileAtomic(cacheFile, data); err != nil {
++		return nil, err
++	}
++	return io.NopCloser(bytes.NewReader(data)), nil
++}
++
++// readGatewayStatus reads a gateway status list to its end: one cut short, or one that is not whole JSON, is an
++// error.
++func readGatewayStatus(r io.ReadCloser, err error) ([]byte, error) {
+ 	if err != nil {
+ 		return nil, err
+ 	}
+-	_, err = io.Copy(file, fresh)
+-	file.Seek(0, 0)
+-	return file, err
++	defer r.Close()
++	data, err := io.ReadAll(r)
++	switch {
++	case err != nil:
++		return nil, err
++	case !json.Valid(data):
++		return nil, fmt.Errorf("the gateway list is not whole JSON (%d bytes)", len(data))
++	}
++	return data, nil
++}
++
++// writeFileAtomic writes data into a new file beside path, then renames it over path once all of it is on disk: a
++// write that does not finish (Pat stopped, the power gone) leaves path as it was.
++func writeFileAtomic(path string, data []byte) error {
++	f, err := os.CreateTemp(filepath.Dir(path), "."+filepath.Base(path)+".*")
++	if err != nil {
++		return err
++	}
++	_, err = f.Write(data)
++	if err == nil {
++		err = f.Sync()
++	}
++	if cerr := f.Close(); err == nil {
++		err = cerr
++	}
++	if err == nil {
++		err = os.Rename(f.Name(), path)
++	}
++	if err != nil {
++		os.Remove(f.Name())
++	}
++	return err
+ }
+ 
+ func (t *RFC1123Time) UnmarshalJSON(b []byte) (err error) {
+diff --git a/internal/cmsapi/cache_test.go b/internal/cmsapi/cache_test.go
+new file mode 100644
+index 0000000..56743d9
+--- /dev/null
++++ b/internal/cmsapi/cache_test.go
+@@ -0,0 +1,145 @@
++// OpenX6X00: GetGatewayStatusCached with a download cut short and a cache file that is not whole.
++
++package cmsapi
++
++import (
++	"bytes"
++	"context"
++	"io"
++	"net/http"
++	"os"
++	"path/filepath"
++	"strings"
++	"testing"
++)
++
++const testList = `{"ServerName":"test","ErrorCode":0,"Gateways":[{"Callsign":"Q0AA","GatewayChannels":` +
++	`[{"SupportedModes":"ARDOP 500","Frequency":7101500,"Gridsquare":"JO21aa","ServiceCode":"PUBLIC"}]}]}`
++
++type roundTripFunc func(*http.Request) (*http.Response, error)
++
++func (f roundTripFunc) RoundTrip(r *http.Request) (*http.Response, error) { return f(r) }
++
++// cutBody gives its data, then io.ErrUnexpectedEOF: an answer whose connection closed before its end
++type cutBody struct{ r io.Reader }
++
++func (b cutBody) Read(p []byte) (int, error) {
++	n, err := b.r.Read(p)
++	if err == io.EOF {
++		err = io.ErrUnexpectedEOF
++	}
++	return n, err
++}
++
++func (cutBody) Close() error { return nil }
++
++// service answers the gateway list's POST with testList, cut to its first half when cut is true, and counts them
++func service(t *testing.T, cut bool) *int {
++	n := new(int)
++	old := http.DefaultClient.Transport
++	http.DefaultClient.Transport = roundTripFunc(func(r *http.Request) (*http.Response, error) {
++		*n++
++		var body io.ReadCloser = io.NopCloser(strings.NewReader(testList))
++		if cut {
++			body = cutBody{strings.NewReader(testList[:len(testList)/2])}
++		}
++		return &http.Response{StatusCode: http.StatusOK, Status: "200 OK", Body: body, Header: http.Header{},
++			ContentLength: int64(len(testList)), Request: r}, nil
++	})
++	t.Cleanup(func() { http.DefaultClient.Transport = old })
++	return n
++}
++
++func embedded(t *testing.T) []byte {
++	r, err := getGatewayStatusEmbedded()
++	if err != nil {
++		t.Fatal(err)
++	}
++	defer r.Close()
++	data, err := io.ReadAll(r)
++	if err != nil {
++		t.Fatal(err)
++	}
++	return data
++}
++
++func readAll(t *testing.T, r io.ReadCloser, err error) []byte {
++	t.Helper()
++	if err != nil {
++		t.Fatalf("GetGatewayStatusCached: %v", err)
++	}
++	defer r.Close()
++	data, err := io.ReadAll(r)
++	if err != nil {
++		t.Fatal(err)
++	}
++	return data
++}
++
++// onlyFile checks that the cache's directory holds the cache file alone (no temporary file left), with want in it
++func onlyFile(t *testing.T, path string, want []byte) {
++	t.Helper()
++	got, err := os.ReadFile(path)
++	if err != nil || !bytes.Equal(got, want) {
++		t.Errorf("cache file: %d bytes (%v), want %d", len(got), err, len(want))
++	}
++	entries, _ := os.ReadDir(filepath.Dir(path))
++	if len(entries) != 1 {
++		t.Errorf("cache directory holds %d entries, want the cache file alone", len(entries))
++	}
++}
++
++func TestGatewayStatusCachedCutShort(t *testing.T) {
++	n := service(t, true)
++	path := filepath.Join(t.TempDir(), "rmslist-PUBLIC-XARA-MERCURY.json")
++	r, err := GetGatewayStatusCached(context.Background(), path, false, "PUBLIC", "XARA", "MERCURY")
++	got := readAll(t, r, err)
++	if want := embedded(t); *n != 1 || !bytes.Equal(got, want) {
++		t.Errorf("a download cut short: %d bytes after %d requests, want the embedded list (%d bytes) after 1",
++			len(got), *n, len(want))
++	}
++	onlyFile(t, path, got)
++}
++
++func TestGatewayStatusCachedNotWhole(t *testing.T) {
++	n := service(t, false)
++	path := filepath.Join(t.TempDir(), "rmslist.json")
++	if err := os.WriteFile(path, []byte(testList[:len(testList)/2]), 0o644); err != nil {
++		t.Fatal(err)
++	}
++	r, err := GetGatewayStatusCached(context.Background(), path, false, "PUBLIC")
++	got := readAll(t, r, err)
++	if *n != 1 || string(got) != testList {
++		t.Errorf("a cache file cut short: %q after %d requests, want the list downloaded again", got, *n)
++	}
++	onlyFile(t, path, []byte(testList))
++}
++
++func TestGatewayStatusCachedWhole(t *testing.T) {
++	n := service(t, false)
++	path := filepath.Join(t.TempDir(), "rmslist.json")
++	if err := os.WriteFile(path, []byte(testList), 0o644); err != nil {
++		t.Fatal(err)
++	}
++	r, err := GetGatewayStatusCached(context.Background(), path, false, "PUBLIC")
++	got := readAll(t, r, err)
++	if *n != 0 || string(got) != testList {
++		t.Errorf("a whole cache file: %q after %d requests, want it as it is and no download", got, *n)
++	}
++}
++
++func TestGatewayStatusCachedForcedCutShort(t *testing.T) {
++	n := service(t, true)
++	path := filepath.Join(t.TempDir(), "rmslist.json")
++	if err := os.WriteFile(path, []byte(testList), 0o644); err != nil {
++		t.Fatal(err)
++	}
++	r, err := GetGatewayStatusCached(context.Background(), path, true, "PUBLIC")
++	if err == nil {
++		r.Close()
++	}
++	if *n != 1 || err == nil {
++		t.Errorf("a forced download cut short: error %v after %d requests, want an error after 1", err, *n)
++	}
++	onlyFile(t, path, []byte(testList))
++}
+-- 
+2.56.0
+

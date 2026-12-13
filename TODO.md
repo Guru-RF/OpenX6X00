@@ -1,5 +1,115 @@
 # To do
 
+## Winlink: Mercury Legacy (1.9.25) and Current (1.9.27), the version choice on a radio (#432)
+
+Operating > Winlink's Mercury version and `x6100-winlink mercury legacy|current`: Legacy stays the default; Current is
+upstream's v1.9.27 from its pinned tarball (third-party/mercury-current). Host tests (tools/winlink: winlink_test.py's
+MercuryVersion and MercuryVersionWithTheSupervisor, winlink_web_test.py's MercuryVersion) and both programs with the
+real Pat on stub radios on a PC: each version reached its own and not the other. Nothing has run on a radio.
+
+- **On an X6200 and an X6100, Winlink on, Mercury chosen, a dummy load**: Current saved: one restart of Pat and
+  Mercury, Running "Mercury 1.9.27", Pat's VERSION line in its log 1.9.27; Legacy saved again: 1.9.25 back. Save during
+  a connection: "a connection is under way: after it", nothing changed. The radio's processor and heat with 1.9.27
+  listening and during calls, as measured for 1.9.21, and its TX level into the dummy load against 1.9.25's.
+- **Later**: when Legacy may go, by an explicit decision; Current moved to a later release with UPSTREAM.md's steps.
+
+## Winlink: APP > Mail's Modem during a connection, on a radio
+
+APP > Mail's Modem (`x6100-winlink modem`) is refused while a connection is under way, also one Pat's status does not
+show yet: Pat patch 0013 holds `/run/winlink/session.lock` shared from Connect's start and while a call that came in
+runs, and the command takes it exclusively and keeps it until the Pat it restarts is gone or its wait expires. Host tests
+(tools/winlink: winlink_test.py's ModemChoiceDuringAConnection and ModemChoiceWithTheSupervisor; Pat's
+app/radio_session_test.go), and an amd64 build of the patched Pat under the supervisor on a PC with stand-ins for XARA
+and the GUI's rigctld: Modem pressed during the QSY's 3 s before a call was refused, the same Pat dialed on, and so was
+Modem waiting for the settings file while a Connect or a call began. The exact ARMv7 pair also passed an isolated
+X6200 comparison against main with simulated modem and rig endpoints: both races, incoming calls, the idle restart
+and release of the lock. The installed software and radio state were not changed. The live APP > Mail flow and the
+X6100 have not been tested.
+
+- **On an X6200 and an X6100, Winlink on, a dummy load**: Connect from the web mailbox through VARA HF, with a
+  frequency, to a station that does not answer, and APP > Mail's Modem pressed while the radio tunes:
+  "Modem: a connection is under way: after it", the modem and Pat as they were, the call goes out. With nothing under
+  way: one restart of Pat, the new modem ready as before. A Connect from the web mailbox during that restart: no call,
+  Pat's log says the modem is being changed.
+- **Still open**: Operating > Winlink's Save restarts Pat for a changed setting (the modem among them) also during a
+  connection, which it ends. Next: the page's settings written by the supervisor under the same lock, refused while a
+  connection is under way, and the page showing that.
+
+## World Radio League individual uploads (#64)
+
+Release checks for both X6100 and X6200 include the DATA card's log/receipt writes and SQLite recovery after
+power loss, save latency while the card is busy, boot with Wi-Fi down, and TLS with the installed CA bundle and
+radio clock. Verify a day-log and Field Ops activation save on each model. With an authorized WRL account and
+test logbook, verify account entitlement, logbook discovery and selection, a created contact ID, the existing
+ID on a duplicate, and key rotation with a pending QSO. The host tests use synthetic records and loopback.
+
+## QRZ Logbook: Upload every QSO, on a radio and against QRZ.com (#64)
+
+Web configurator, Field Ops, QRZ Logbook, Upload every QSO: each QSO logged on the radio goes to the QRZ.com logbook
+of its station callsign (rootfs/usr/sbin/x6100-qrz; the upload note of each QSO in src/field/flog.c), once at most.
+Checked with tools/qrz_auto only: the GUI's writer and the helper against a stand-in for QRZ's API on 127.0.0.1 with
+made-up keys, and the PC build's GUI logging QSOs through its own save path (qrz_gui_probe.py). **Not on a radio,
+and no request has gone to QRZ.com.** Open:
+
+- With a real Logbook API key (the reporter of #64 offered to test): what QRZ.com really answers. The helper takes
+  as final only what QRZ's Developer Guide has, with HTTP 200: `RESULT=OK` with one record id as `LOGID`
+  or `LOGIDS` (the guide's table has the first name, its example the second; inserted), `RESULT=FAIL`
+  (not inserted: "already there" when its REASON says duplicate, "key refused" when it names the key, access or
+  subscription, a refused QSO otherwise) and `RESULT=AUTH`. The REASON texts are not in the guide: a wrong key's
+  real answer and a duplicate's real REASON have to be seen once. A wording we do not expect costs a QSO kept in
+  `qrz.failed.adi`, never a second upload. QRZ's REASON is only read for what it means: it is not shown, stored
+  or written anywhere. Whether QRZ.com refuses a QSO it already has (sent by Upload QRZ too) is not in the guide
+  either.
+- How often an answer is really lost on the radio's WiFi: each one is a QSO the operator has to look up (Field
+  Ops page, Sent, not confirmed). If that is too often, the next step is a check with QRZ's FETCH (by call, band,
+  mode and date) before a QSO is listed, once FETCH's answers have been seen with a real key.
+- On both radios: a QSO in FT8, one from the quick log and one in an activation, each on the display as "QRZ: <call>
+  uploaded"; WiFi off for a few QSOs, then on; the radio switched off with QSOs waiting, and during an upload; the
+  helper's time and memory on the radio; the TLS connection (the radio's CA bundle, its clock before NTP); the
+  directory fsync of qrz.queue on the card's FAT.
+- Not done: an FT8 QSO that reached `ft_log.adi` and not the day's log (power lost in between) is not uploaded; a
+  QSO whose call, time or band is corrected while it waits is not sent; one edited after its upload is not sent
+  again.
+
+## Winlink: confirm gateway cache recovery with the reporter (#439)
+
+Pat patch 0012 passed the host tests, an isolated ARM comparison on the X6200, and a live X6200 test:
+APP > Mail > Connect detected a seeded partial cache on the SD card's FAT DATA partition, downloaded a
+fresh list from Winlink, and displayed it without error. The embedded-list fallback was tested offline,
+not through the live GUI. The reporter's cache and rollback method are still unconfirmed.
+
+- On v0.3.14, try **Update cache** under the gateway list in the Pat web mailbox's Connect dialog with
+  the radio online. Wait for the list, then try **APP > Mail > Connect** on the radio again. No gateway
+  connection or mail transfer is needed. Ask whether the refresh worked and whether the v0.3.13 return
+  was an in-radio rollback or a card image.
+- After a release containing 0012, ask the reporter to retest the gateway list and report the model,
+  firmware version, and any error. If needed, check cache size and JSON validity read-only; do not ask
+  for the full Pat configuration, which can contain credentials.
+
+## Tailscale 1.106.4 (#416): the change-over after a firmware update, on a radio
+
+rootfs/usr/sbin/x6100-tailscale pins 1.106.4, Tailscale's stable of 2026-12-04: pkgs.tailscale.com's ARM tarball and
+the tailscaled in it checked against Tailscale's own SHA-256 and the tarball's signature (distsign, under the root keys
+of the v1.106.4 tag), the program run offline under qemu-arm (`--version` 1.106.4, commit 88274021a, the v1.106.4 tag).
+A radio of v0.3.7 to v0.3.13 runs 1.104.2, one with a bench build of 2026-12 may run 1.104.7: both are earlier programs
+(EARLIER) it may start. After the update, x6100-update confirm (a minute after the GUI starts) runs
+`x6100-tailscale restart`: the old supervisor stops, the new one starts the earlier program from the card, downloads
+1.106.4 into `tailscaled.next` in a thread of its own once connected, and restarts on it with the earlier one kept as
+`tailscaled.prev` until 1.106.4 is connected (2 minutes, or the earlier one comes back). The tailscaled flags, the
+local API calls and the serve config the helper uses are the same in 1.104.7 and 1.106.4 (their sources compared).
+Host tests only (tools/tailscale, upgrade_test.py, with stand-ins for tailscaled); nothing of the change-over has run on
+a radio or a tailnet, and no radio has run 1.106.4.
+
+- **Before the release, on an X6100 and an X6200 with Tailscale on and logged in, Funnel on**: the bundle installed
+  over v0.3.13; within a few minutes of the GUI's start `x6100-tailscale status` says `version=1.106.4` with no
+  `update=` line, the admin console shows 1.106.4 and the same machine (no new login), Funnel's address answers again,
+  and `/mnt/tailscale` holds `tailscaled` alone. Funnel turned off on the radio while 1.106.4 downloads: off within
+  seconds (the address no longer answers). Then with the WiFi cut during the download: 1.104.2 stays connected,
+  `update=` says why, and 1.106.4 follows once the link is back. Tailscale off during the update: nothing downloaded,
+  still off after it. FT8 decoding and the audio as before while 1.106.4 downloads and unpacks (gunzip and tar run at
+  the supervisor's priority, not tailscaled's lower one). The reporter of #416 to say whether the admin console's
+  notice is gone (it stays if Tailscale has a newer stable by then).
+
 ## Waterfall: the 3D band scope on the radios (PR #161, merged)
 
 Merged on main 5 November (Calin Rigo, timerealm, PR #161, squashed): Settings > Display > WATERFALL > 3D, all
@@ -43,6 +153,15 @@ flush and the dark screen's), so some 4 to 8 % of an A7 core by the usual factor
   from the web page and the walkie mode under it; a radio updated with Screen off 3 goes dark at 3 with the rain
   from 2, on FT8 auto too. If the X6100 finds it heavy: a slower rain or fewer columns (the work follows the cells
   the columns move over a second, hardly the pictures a second).
+
+## X6200: card boot with the PLL timeout change (#47, #450)
+
+Three affected X6200s reportedly started with Dreikor17's `0001`. One start with `0001` and the `0002` timeout
+stop was verified on the owner's normally booting X6200 using a v0.3.14 bench card. There is no matched series
+or affected-unit result for the pair. Keep #47 open. After the official v0.3.15 X6200 SD image is published,
+invite affected owners to compare their old card with a spare under the same power conditions. Record hardware
+and base versions, each card's cold starts and any existing console output. A dark start is still possible.
+Return to the known-good card if needed. References #47.
 
 ## X6200: the short pulse at the start of each transmission, register 32 (#53)
 
@@ -196,11 +315,21 @@ write it: Pat (getpat.io, Go, MIT) as the client, ARDOP as the HF modem.
   ardopcf's maintainer has stepped back (its README asks for forks), so fixes may have to be ours.
 - **Mercury** (github.com/Rhizomatica/mercury, GPL-3.0-or-later): faster OFDM with a VARA-style TCP interface,
   which Pat's varahf transport talks to. Some Winlink RMS gateways do run it, behind RMS Trimode's or BPQ32's
-  VARA driver: KO0OOO (its banner gives 7.101.5) and K7EK-10, seen in Mercury's issues (#162, #384, #442); only
-  Mercury 1.9.20 and later talk to each other. VARA itself is closed and Windows-only: out.
-  - **Built, experimental, chosen on the Winlink page** (v0.3.7): v1.9.21 vendored as its daemon build
+  VARA driver: KO0OOO (its banner gives 7.101.5) and K7EK-10, seen in Mercury's issues (#162, #384, #442).
+  Mercury's versions connect in groups (its docs/RELEASE-1.9.25.md and discussion #637): 1.9.25 to 1.9.25 only,
+  1.9.20-1.9.24 to one another, 1.9.19 and 1.9.18 each to itself, 1.9.17 and older to one another. VARA itself is
+  closed and Windows-only: out.
+  - **v1.9.25 vendored** (#328, 2026-11-22; v1.9.21 from v0.3.7 to v0.3.13): it does not connect to 1.9.24 or
+    older in either direction, so the radio follows the gateways. Mercury's own level kept as before
+    (tx_gain_db = -4: 1.9.25 alone is 4 dB louder), a stop with a session up ends it on the air first (Mercury's
+    DISCONNECT through the bridge, 42 s at most, the status saying so; at once with none), an answer from
+    1.9.24 or older told as that, the Filter row's spans (375-2625 Hz at 2300, 125-2875 Hz at 2750). Tested on
+    the PC only (make modems, two 1.9.25 stations): **not on a radio and not on the air yet**; open there: the
+    processor load (more modes, two MFSK call listeners), the drive and ALC at the kept level, a session with a
+    gateway on 1.9.25, and the goodbye at a stop as the radio keys it.
+  - **Built, experimental, chosen on the Winlink page** (v0.3.7): Mercury vendored as its daemon build
     (third-party/mercury, two local patches: the TNC and broadcast ports on 127.0.0.1, VERSION answered with a
-    VERSION line so Pat cannot hang), linked into x6x00-mercury, which takes the audio and the PTT through the
+    VERSION line that names Mercury and its version), linked into x6x00-mercury, which takes the audio and the PTT through the
     GUI's modem socket in its protocol 2 (8000 Hz, keys of up to 40 s; ardopcf stays on protocol 1). In the image
     and the bundle. Operating > Winlink's Modem (ARDOP or Mercury, one at a time) and Mercury's bandwidth (500,
     2300, 2750); x6100-winlink runs x6x00-mercury in place of ardopcf with /run/winlink/mercury.ini, Pat's varahf

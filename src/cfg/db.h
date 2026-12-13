@@ -233,8 +233,12 @@ class BandsTable {
     inline static std::mutex    read_all_bands_mutex_;
 
     // Cache for last loaded band info, protected by its own mutex (the cache
-    // is read/written outside the statement guard).
+    // is read/written outside the statement guard). A frequency result is
+    // reusable only at that exact frequency: overlapping bands and shared
+    // edges can have a different winner inside the cached band's limits.
     inline static BandInfo   last_band;
+    inline static uint32_t   last_band_freq = 0;
+    inline static bool       last_band_has_freq = false;
     inline static std::mutex last_band_mutex_;
 };
 

@@ -91,10 +91,14 @@ def write_channels(path, channels):
                                               for c in channels]}, f)
 
 
-def get(path, headers=None):
-    """GET through bottle's WSGI app: (status, body, headers)"""
-    env = {"REQUEST_METHOD": "GET", "PATH_INFO": path, "HTTP_HOST": "192.168.1.10"}
+def wsgi_request(path, headers=None, data=None):
+    """GET or JSON POST through Bottle's WSGI app: (status, body, headers)."""
+    env = {"REQUEST_METHOD": "GET", "PATH_INFO": path, "HTTP_HOST": "127.0.0.1"}
     env.update(headers or {})
+    if data is not None:
+        payload = json.dumps(data).encode()
+        env.update(REQUEST_METHOD="POST", CONTENT_TYPE="application/json", CONTENT_LENGTH=str(len(payload)))
+        env["wsgi.input"] = io.BytesIO(payload)
     setup_testing_defaults(env)
     got = {}
 
@@ -141,6 +145,47 @@ class WefaxStations(unittest.TestCase):
 
 
 @unittest.skipIf(apps is None, "no bottle: give BOTTLE=<a folder with bottle.py>")
+class ClusterActivity(unittest.TestCase):
+    def setUp(self):
+        directory = fresh_dir()
+        self.addCleanup(setattr, settings, "CLUSTER_CONF", settings.CLUSTER_CONF)
+        self.addCleanup(setattr, apps, "CLUSTER_ALERTS_SEEN", apps.CLUSTER_ALERTS_SEEN)
+        settings.CLUSTER_CONF = os.path.join(directory, "cluster.conf")
+        apps.CLUSTER_ALERTS_SEEN = os.path.join(directory, "seen")
+        with open(settings.CLUSTER_CONF, "w") as f:
+            f.write("host=127.0.0.1\nserver=Local|127.0.0.1|8000\nfilter_activity=POTA,SOTA,WWBOTA,HOTA\n"
+                    "alert=TEST1||\nalert_beep=1\n")
+
+    def test_controls(self):
+        code, page, _ = wsgi_request("/cluster")
+        self.assertEqual(code, 200)
+        chips = re.search(rb'<div class="chips" id="activity">(.*?)</div>', page, re.S).group(1)
+        names = ["POTA", "SOTA", "WWBOTA", "HOTA", "WWFF"]
+        self.assertEqual(re.findall(r'type="checkbox" value="([A-Z]+)"', chips.decode()), names)
+        code, body, _ = wsgi_request("/api/cluster")
+        self.assertEqual(code, 200)
+        state = json.loads(body)
+        self.assertEqual(state["options"]["activity"], names)
+        self.assertEqual(state["filters"]["activity"], names[:-1])
+
+    def test_save_reload(self):
+        for selected in (["SOTA", "WWFF"], ["WWFF"], []):
+            filters = {"modes": ["CW"], "bands": [20], "activity": selected}
+            code, _, _ = wsgi_request("/api/cluster/filters", data=filters)
+            self.assertEqual(code, 200)
+            code, body, _ = wsgi_request("/api/cluster")
+            state = json.loads(body)
+            self.assertEqual(code, 200)
+            self.assertEqual(state["filters"]["activity"], selected)
+            self.assertEqual(state["filters"]["bands"], [20])
+            self.assertEqual(state["alerts"][0]["pattern"], "TEST1")
+            self.assertTrue(state["beep"])
+            with open(settings.CLUSTER_CONF) as f:
+                saved = [line.strip() for line in f if line.startswith("filter_activity=")]
+            self.assertEqual(saved, ["filter_activity=" + ",".join(selected)] if selected else [])
+
+
+@unittest.skipIf(apps is None, "no bottle: give BOTTLE=<a folder with bottle.py>")
 class Pages(unittest.TestCase):
     def setUp(self):
         d = fresh_dir()
@@ -150,7 +195,7 @@ class Pages(unittest.TestCase):
         settings.DB_PATH = os.path.join(d, "params.db")
 
     def req(self, path, headers=None):
-        return get(path, headers)
+        return wsgi_request(path, headers)
 
     def test_wefax_page(self):
         write_channels(settings.CHANNELS_FILE, [{"name": "WEFAX </script><b>x", "frequency": 9000000}])
@@ -279,15 +324,15 @@ class Countries(unittest.TestCase):
         apps.CTY_PATHS = ("/nonexistent/cty.dat", CTY)
         with open(CTY, encoding="latin-1") as f:
             table = apps.cty_table(f.read())
-        code, body, hdrs = get("/api/dxcc")
+        code, body, hdrs = wsgi_request("/api/dxcc")
         self.assertEqual((code, hdrs.get("Content-Encoding"), json.loads(body)), (200, None, table))
-        code, body, hdrs = get("/api/dxcc", {"HTTP_ACCEPT_ENCODING": "gzip, deflate"})
+        code, body, hdrs = wsgi_request("/api/dxcc", {"HTTP_ACCEPT_ENCODING": "gzip, deflate"})
         if apps.gzip:
             self.assertEqual(hdrs.get("Content-Encoding"), "gzip")
             body = gzip.decompress(body)
         self.assertEqual(json.loads(body), table)
         apps.CTY_PATHS = ("/nonexistent/cty.dat",)
-        self.assertEqual(get("/api/dxcc")[0], 404)
+        self.assertEqual(wsgi_request("/api/dxcc")[0], 404)
 
     @unittest.skipUnless(shutil.which("node") and os.path.exists(os.path.join(BUILD, "dxcc_calls")),
                          "no node, or no build/dxcc_calls (make builds it)")
@@ -319,6 +364,43 @@ class Countries(unittest.TestCase):
         self.assertEqual(diff[:10], [], "%d of %d differ" % (len(diff), len(radio)))
 
 
+class PanelFlags(unittest.TestCase):
+    """The Panel page's FT8 rows (PR #335): the radio sends the number of the sender's flag in flags.h, which is its
+    cell in flags.png; the page turns it into the sprite's offset itself"""
+
+    def setUp(self):
+        with open(os.path.join(TOP, "webserver", "src", "x6100_webserver", "views", "panel.html")) as f:
+            self.page = f.read()
+        with open(os.path.join(STATIC, "img", "flags.json")) as f:
+            self.n = json.load(f)["n"]
+
+    def test_the_radio_sends_the_flags_number(self):
+        src = source("remote_server.c")
+        self.assertIn('",\\"flag\\":%d", cd->country[0] ? cd->flag : -1', src, "none for a row without a country")
+        self.assertIn("row->flag = (int16_t)flag_of[i].flag;", source("ft8_window.c"),
+                      "the flag's number (flag_px, flag_iso), not the prefix's place in flag_of")
+
+    def test_the_sprite_as_the_other_pages(self):
+        self.assertIn("const FLAG_COLS = %d;" % self.n, self.page)
+        css = re.search(r"^\.ft li \.k \.flag \{([^}]*)\}", self.page, re.M).group(1)
+        self.assertIn("background:url(/static/img/flags.png?v=1) no-repeat", css)
+        self.assertIn("background-size:%dpx auto" % (self.n * 20), css)
+        self.assertIn("width:20px; height:15px", css)
+        self.assertNotIn("\U0001F1FA\U0001F1F8", self.page, "no table of the page's own to drift from flags.h")
+
+    @unittest.skipUnless(shutil.which("node"), "no node")
+    def test_the_cell_of_each_flag(self):
+        src = source("flags.h")
+        flags = len(re.findall(r'"([a-z]{2})"', src[src.index("flag_iso"):src.index("flag_of")]))
+        fn = re.search(r"  const FLAG_COLS = \d+;\n  function flagCell\(k\) \{\n(?:.*\n){2}  \}\n", self.page).group(0)
+        js = fn + "process.stdout.write(JSON.stringify([%s].map(flagCell)));" % ", ".join(
+            [str(k) for k in range(flags)] + ["-1", "undefined", "null", "1.5", '"3"'])
+        got = json.loads(subprocess.run(["node", "-e", js], capture_output=True, text=True, check=True).stdout)
+        self.assertEqual(got[:flags], [{"x": -(k % self.n) * 20, "y": -(k // self.n) * 15} for k in range(flags)])
+        self.assertEqual(got[flags:], [None] * 5, "no flag, or a GUI that sends none")
+        self.assertEqual(got[133], {"x": -100, "y": -120}, "K's: column 5, row 8")
+
+
 class AutoOpen(unittest.TestCase):
     @unittest.skipUnless(shutil.which("node"), "no node")
     def test_the_rules(self):
@@ -343,6 +425,42 @@ class AutoOpen(unittest.TestCase):
             self.assertIn("/static/js/radio_session.js?v=9", page, app)
         self.assertIn('PROTOS = ["FT4", "FT8", "FT2"]', open(os.path.join(views, "ft8.html")).read())
         self.assertIn("autoOpen: autoOpen", open(os.path.join(STATIC, "js", "radio_session.js")).read())
+
+
+class DisplayPage(unittest.TestCase):
+    def test_each_row_is_an_option_of_the_radio(self):
+        """Every row of the Display page's cards is an option the GUI's socket knows by that name (cfg_socket.cpp:
+        disp_get reports it, disp_set takes it); a row it does not report is never shown. The walkie screen's mini
+        waterfall (#302) is one of them, with the waterfall's"""
+        page = open(os.path.join(TOP, "webserver", "src", "x6100_webserver", "views", "display.html")).read()
+        cards = page[page.index("const CARDS = ["):page.index("let D = {};")]
+        rows = re.findall(r'^    \["([a-z0-9_]+)", "', cards, re.M)
+        sock = source("cfg_socket.cpp")
+        self.assertGreater(len(rows), 60)
+        self.assertEqual(len(rows), len(set(rows)))
+        for name in rows:
+            self.assertIn('"%s"' % name, sock, name)
+        self.assertIn('{"walkie_wf", &cfg_sm.p_walkie_wf, 0, 1}', sock)
+        wf = cards[cards.index('["wf", "Spectrum and waterfall"'):cards.index('["layers", ')]
+        self.assertIn('["walkie_wf", "Walkie mini waterfall", ', wf)
+
+    def test_apps_card_and_the_radio_agree(self):
+        """The Apps card (#351) is made from the radio's own list (disp_get's "apps": no list of apps in the page),
+        and what its switches and Show all send are options the GUI's socket takes; the web server passes the app's
+        name on"""
+        page = open(os.path.join(TOP, "webserver", "src", "x6100_webserver", "views", "display.html")).read()
+        sock = source("cfg_socket.cpp")
+        server = open(os.path.join(TOP, "webserver", "src", "x6100_webserver", "apps.py")).read()
+        self.assertIn('send({name: "app_hide", app: a[0], val: hide}', page)
+        self.assertIn('send({name: "apps_show_all", val: 1}', page)
+        self.assertIn("D.apps.forEach(", page)
+        self.assertNotIn('"zello"', page)
+        for name in ("app_hide", "apps_show_all"):
+            self.assertIn('!strcmp(d->name, "%s")' % name, sock[sock.index("static void disp_apply("):], name)
+            self.assertIn('!strcmp(d->name, "%s")' % name, sock[sock.index("static const char *disp_set("):], name)
+        self.assertIn('",\\"apps\\":["', sock)
+        self.assertIn('cJSON_GetObjectItemCaseSensitive(req, "app")', sock)
+        self.assertIn('cmd["app"] = data["app"]', server)
 
 
 class RemoteWords(unittest.TestCase):

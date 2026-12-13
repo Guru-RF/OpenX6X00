@@ -38,9 +38,11 @@ test: winlink_host
 	$(if $(BOTTLE),PYTHONPATH=$(abspath $(BOTTLE)) python3 -B winlink_web_test.py)
 
 # In a network namespace of its own with loopback only (unshare -rn): Pat reaches nothing outside it, no
-# Winlink web service, no CMS
+# Winlink web service, no CMS. MERCURY_CURRENT: x6x00-mercury-current (a build with
+# -DMERCURY_CURRENT_SOURCE=), its Mercury test again with it, as 1.9.27 (#432)
 modems: winlink_host clockskip.so
 	unshare -rn sh -c 'ip link set lo up && python3 -I winlink_modems_test.py --ardopcf $(BUILD)/third-party/ardopcf/ardopcf --mercury $(BUILD)/third-party/mercury/x6x00-mercury --xara "$(XARA)" --pat $(PAT)'
+	$(if $(MERCURY_CURRENT),unshare -rn sh -c 'ip link set lo up && python3 -I winlink_modems_test.py --only mercury --ardopcf $(BUILD)/third-party/ardopcf/ardopcf --mercury $(MERCURY_CURRENT) --mercury-version $(or $(MERCURY_CURRENT_VERSION),1.9.27) --pat $(PAT)')
 
 # APP > Mail's helper (rootfs/usr/sbin/x6100-winlink-mail) against a real Pat, with a CMS of the test's own on
 # loopback: no network needed

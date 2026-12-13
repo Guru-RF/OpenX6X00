@@ -58,7 +58,8 @@
  *  A panel thread reads the radio (the settings' getters are safe from any thread, as the TCI
  *  server uses them) and tells the panel clients what changed every 50 ms. The apps: the FT8
  *  list's rows go out as they come ("ft8r {...}", the last 48 to a page that opens later), the
- *  app's state when it changes ("ft8 {...}"), the CW decoder's text ("cw \"...\""); "ft8
+ *  app's state when it changes ("ft8 {...}"), the CW decoder's text ("cw \"...\""), and only while asked for on the
+ *  radio the FT8 decoder's record of each slot ("ft8d {...}", numbers only: src/ft8/slot_diag.h); "ft8
  *  open|close|cq|stop|auto|hold|mode", "ft8 txfreq HZ", "ft8 reply ID" work the app, "wefax
  *  open|close|auto|cont|save|clear|plan|unplan" the WeFax app (the state's "app" names the one open), whose state goes
  *  out as "wefax {...}" and, to a page that sent "wefax rows 1", its picture row by row (binary 0xFFFE,
@@ -131,6 +132,7 @@
 #include "tci_ws.h"
 #include "tx_meters.h"
 #include "wefax_window.h"
+#include "voice.h"
 
 #include <arpa/inet.h>
 #include <ctype.h>
@@ -312,10 +314,14 @@ static atomic_bool state_resend;    /* a "set" dropped on the LVGL thread: the s
 static int         wake_fd[2] = {-1, -1};
 static int         dev_keypad = -1, dev_power = -1, dev_main = -1, dev_vol = -1, dev_mfk = -1;
 
-/* The screen: shadow (LVGL thread), frame (handed over), enc and prev (encoder thread) */
+/* The screen: shadow (LVGL thread), frame (handed over), enc and prev (encoder thread). With the DRM planes the
+ * waterfall plane's picture goes with frame and enc (frame_under, enc_under, has_under: this frame has one): the
+ * encoder thread puts it under the GUI's see-through parts. The LVGL thread did that at every frame */
 static pthread_mutex_t fmut = PTHREAD_MUTEX_INITIALIZER;
 static pthread_cond_t  fcond = PTHREAD_COND_INITIALIZER;
 static uint8_t        *shadow, *frame, *enc, *prev;
+static uint32_t       *frame_under, *enc_under;
+static bool            frame_has_under, enc_has_under;
 static int32_t         sw, sh;          /* the shadow's size: the display's */
 static int32_t         fw, fh, ew, eh, pw, ph;
 static bool            frame_ready, dirty;
@@ -351,6 +357,9 @@ static const struct {
     {"LOCK", BTN_TRIGGER_HAPPY25},   {"MFK", BTN_TRIGGER_HAPPY27},
 #endif
 };
+
+/* The keys[] table's "PTT": the radio's own microphone, which the "key" command leases (ptt_down) */
+#define PTT_CODE    BTN_TRIGGER_HAPPY4
 
 static uint64_t now_ms(void) {
     struct timespec ts;
@@ -721,7 +730,16 @@ static void pair_msg_apply(void *arg) {
     char code[8];
     snprintf(code, sizeof(code), "%s", pair_code);
     pthread_mutex_unlock(&sess_mux);
+    /* spoken digit by digit, twice: read as it is shown, six digits are one big number */
+    char spoken[24] = "";
+    for (const char *d = code; *d; d++) {
+        size_t n = strlen(spoken);
+        snprintf(spoken + n, sizeof(spoken) - n, "%s%c", n ? " " : "", *d);
+    }
+    voice_msg_hold(true);
     msg_schedule_text_ms(PAIR_SHOW_MS, "Pair code: #ffb020 %s#  (2 min)", code);
+    voice_msg_hold(false);
+    voice_say_text_fmt("Pair code: %s. Again: %s. Good for 2 minutes.", spoken, spoken);
 }
 
 /* LVGL thread: pairing paused, for how many minutes */
@@ -880,6 +898,10 @@ static bool knob_emit(const char *name, int n) {
     if (n > 50) n = 50;
     if (n < -50) n = -50;
     ctl_injected();
+    if (fd == dev_mfk && mfk_rings_swapped()) {     /* MFK rings: Swapped (#354): that device steps the control now */
+        mfk_rings_inject(n);
+        return true;
+    }
     for (int i = 0; i < abs(n); i++)
         emit(fd, EV_REL, axis, n > 0 ? dir : -dir);
     return true;
@@ -1004,10 +1026,10 @@ static void panel_apply(void *arg) {
         case P_ATT:    cparam_i_set(cfg_cur_att, p->a != 0); break;
         case P_NB:     param_i_set(cfg_nb, p->a != 0); break;
         case P_NR:     param_i_set(cfg_nr, p->a != 0); break;
-        case P_SQL:    param_i_set(cfg_squelch, LV_CLAMP(0, p->a, 100)); break;
-        case P_RFG:    param_i_set(cfg_rfgain, LV_CLAMP(0, p->a, 100)); break;
+        case P_SQL:    param_i_set(cfg_squelch, LV_CLAMP(0, p->a, BOARD_SQL_MAX)); break;
+        case P_RFG:    param_i_set(cfg_rfgain, LV_CLAMP(0, p->a, BOARD_RFG_MAX)); break;
         case P_VOL:    param_i_set(cfg_volume, LV_CLAMP(0, p->a, BOARD_VOL_MAX)); break;
-        case P_PWR:    cfg_pwr_set(LV_CLAMP(1, p->a, (int)(BOARD_PWR_MAX * 10)) / 10.0f); break;
+        case P_PWR:    cfg_pwr_set(LV_CLAMP((int)(BOARD_PWR_MIN * 10), p->a, (int)(BOARD_PWR_MAX * 10)) / 10.0f); break;
         case P_STEP:   param_i_set(cfg_mode_freq_step, LV_CLAMP(1, p->a, CFG_FREQ_STEP_MAX)); break;
         case P_ZOOM:   param_i_set(cfg_mode_zoom, LV_CLAMP(1, p->a, 8)); break;
         case P_BAND:
@@ -1325,7 +1347,18 @@ static void ft8_row_line(char *buf, size_t n, uint32_t id, const cell_data_t *cd
                   (int)(cd->meta.freq_hz + 0.5f), cd->meta.local_snr, cd->meta.to_me, (int)cd->worked_type, cd->dist,
                   cd->pota, cd->odd);
     k += json_str(buf + k, n - k, cd->country);
+    /* its flag's number in flags.h, the cell of the pages' flags.png; -1 none (a row that is no decode has none) */
+    k += snprintf(buf + k, n - k, ",\"flag\":%d", cd->country[0] ? cd->flag : -1);
     snprintf(buf + k, n - k, ",\"mi\":%d}", decode_list_miles());   /* d in km, shown in miles (#227) */
+}
+
+/* LVGL thread (ft8_window.c): a line of the FT8 decoder's record of a slot, to the panel clients; not kept */
+void remote_server_ft8_diag(const char *line) {
+    if (atomic_load(&npanel)) panel_broadcast(line);
+}
+
+int remote_server_panel_clients(void) {
+    return atomic_load(&npanel);
 }
 
 /* LVGL thread (decode_list.c): kept, and to the panel clients at once */
@@ -2150,7 +2183,7 @@ static void ptt_down(client_t *c, const char *hold_text) {
     char     no[96];
     int32_t  f;
 
-    while (k < c->nheld && c->held[k] != BTN_TRIGGER_HAPPY4) k++;
+    while (k < c->nheld && c->held[k] != PTT_CODE) k++;
     if (!hold) {
         client_text(c, "err this session may not transmit from a page older than the radio: reload the page");
         return;
@@ -2180,8 +2213,8 @@ static void ptt_down(client_t *c, const char *hold_text) {
         return;
     }
     c->ptt_start_ms = c->ptt_ms;
-    c->held[c->nheld++] = BTN_TRIGGER_HAPPY4;
-    key_emit(BTN_TRIGGER_HAPPY4, true);
+    c->held[c->nheld++] = PTT_CODE;
+    key_emit(PTT_CODE, true);
 }
 
 /* A held PTT is a lease (R4): renewed every second by the page, or let go here; three minutes at most. Its hold
@@ -2189,10 +2222,10 @@ static void ptt_down(client_t *c, const char *hold_text) {
 static void ptt_lease(client_t *c, uint64_t now) {
     int k = 0;
 
-    while (k < c->nheld && c->held[k] != BTN_TRIGGER_HAPPY4) k++;
+    while (k < c->nheld && c->held[k] != PTT_CODE) k++;
     if (k < c->nheld && (now - c->ptt_ms > PTT_LEASE_MS || now - c->ptt_start_ms > PTT_LIMIT_MS)) {
         c->held[k] = c->held[--c->nheld];
-        key_emit(BTN_TRIGGER_HAPPY4, false);
+        key_emit(PTT_CODE, false);
         client_text(c, now - c->ptt_start_ms > PTT_LIMIT_MS ? "err ptt released: three minutes on the air"
                                                             : "err ptt released: no renewal from the page");
     }
@@ -2561,7 +2594,7 @@ static void handle_text(client_t *c, char *text) {
             client_textf(c, "err unknown key %s", a[1]);
             return;
         }
-        if (code == BTN_TRIGGER_HAPPY4 && down) {  /* PTT: the radio's own microphone, a lease */
+        if (code == PTT_CODE && down) {  /* PTT: the radio's own microphone, a lease */
             ptt_down(c, n >= 4 ? a[3] : NULL);
             return;
         }
@@ -3063,9 +3096,18 @@ static void tick_cb(lv_timer_t *t) {
         }
         if (frame) {
             memcpy(frame, shadow, bytes);
+            frame_has_under = false;
 #if USE_DRM
-            if (sw == BOARD_DISP_W && sh == BOARD_DISP_H)
-                drm_compose_landscape((uint32_t *)frame);   /* + the waterfall plane */
+            if (sw == BOARD_DISP_W && sh == BOARD_DISP_H) {
+                /* + the waterfall plane: its picture copied here, put under the GUI by the encoder thread. Without
+                 * memory for the copy, here as before */
+                if (!frame_under)
+                    frame_under = malloc(bytes);
+                if (frame_under)
+                    frame_has_under = drm_under_copy(frame_under);
+                else
+                    drm_compose_landscape((uint32_t *)frame);
+            }
 #endif
             frame_ready = true;
             dirty       = false;
@@ -3113,16 +3155,21 @@ static void *encoder_thread(void *arg) {
         while (!frame_ready)
             pthread_cond_wait(&fcond, &fmut);
         /* the buffers change places, each with its size: LVGL fills the old enc next */
-        uint8_t *tmp = enc;
-        int32_t  tw = ew, th = eh;
-        enc = frame, ew = fw, eh = fh;
-        frame = tmp, fw = tw, fh = th;
+        uint8_t  *tmp = enc;
+        uint32_t *tmp_under = enc_under;
+        int32_t   tw = ew, th = eh;
+        enc = frame, ew = fw, eh = fh, enc_under = frame_under, enc_has_under = frame_has_under;
+        frame = tmp, fw = tw, fh = th, frame_under = tmp_under;
         int32_t w = ew, h = eh;
         frame_ready = false;
         pthread_mutex_unlock(&fmut);
 
         if (!atomic_load(&nclients))
             continue;
+#if USE_DRM
+        if (enc_has_under)          /* (only a frame of the display's landscape size has one) */
+            drm_compose_landscape_from((uint32_t *)enc, enc_under);
+#endif
         uint64_t now   = now_ms();
         size_t   bytes = (size_t)w * h * 4;
         bool     same  = prev && pw == w && ph == h && memcmp(prev, enc, bytes) == 0;

@@ -39,7 +39,7 @@ app = bottle.Bottle()   # the configurator pages and their API
 # Reads that hand out what is the owner's own, taken only by its own names as the changes are: the Files page serves
 # /mnt (the Winlink mail, the logs; not the files with the keys and passwords, config_pages.secret_file), the Backup
 # download can hold the WiFi passwords, and the Winlink logs your mail's subjects and gateways
-HOST_ONLY_READS = ("/files/", "/api/backup/download", "/api/winlink/logs")
+HOST_ONLY_READS = ("/files/", "/api/backup/download", "/api/winlink/logs", "/api/field/wrl")
 # Reads sent as a POST (a form with the selection), with no secret in them: by any name, as the GET reads are (the
 # QSOs and the pictures are on the pages by any name). The cross-site check still applies
 POST_READS = ("/logs/export", "/api/gallery/zip")
@@ -142,7 +142,7 @@ bottle.BaseTemplate.defaults.update(callsign=read_callsign, request=bottle.reque
 # the saved ones. The GUI reloads the server when the file changes: it is always replaced whole
 # (replace_file), so a save within the same 2 s of FAT's mtime is seen by its new inode.
 # Filters and alerts are more lines: filter_modes=CW,SSB,DIG,AMFM, filter_bands=40,20,
-# filter_activity=POTA,SOTA,WWBOTA,HOTA, max_age=MIN, skip_spotters=A,B,
+# filter_activity=POTA,SOTA,WWBOTA,HOTA,WWFF, max_age=MIN, skip_spotters=A,B,
 # filter_spotter_dxcc=PA,ON (spots heard in these countries: the GUI drops the others as they come in),
 # alert=PATTERN|bands|mode, alert_popup=0|1, alert_beep=0|1.
 
@@ -171,7 +171,7 @@ CLUSTER_MAX_ALERTS = 50
 CLUSTER_MODES = ["CW", "SSB", "DIG", "AMFM"]
 # The GUI's cluster bands (src/cluster/spots.c), as cluster.conf has them: the number in the name, 70 for 70 cm
 CLUSTER_BANDS = [160, 80, 60, 40, 30, 20, 17, 15, 12, 10, 8, 6, 4, 2, 70]
-CLUSTER_ACTIVITY = ["POTA", "SOTA", "WWBOTA", "HOTA"]   # the GUI's cluster_act_names
+CLUSTER_ACTIVITY = ["POTA", "SOTA", "WWBOTA", "HOTA", "WWFF"]   # the GUI's cluster_act_names
 # Written by the radio GUI: pattern|freq_hz|HH:MM of the last spot that matched
 CLUSTER_ALERTS_SEEN = "/tmp/cluster_alerts_seen"
 # Written by the radio GUI (src/dialog_cluster.c link_write): state|host:port|text, its APP Cluster status line
@@ -1042,14 +1042,23 @@ WINLINK_CONF = "/mnt/winlink.conf"
 WINLINK_PASSWORD = "/var/lib/winlink/password"
 WINLINK_PROGRAMS = ("/usr/bin/pat", "/usr/bin/ardopcf")
 WINLINK_XARA = "/usr/bin/xara"                        # not on a radio updated from before it
+WINLINK_MERCURY_CURRENT = "/usr/bin/x6x00-mercury-current"   # Mercury Current (#432): not on a radio without it
+# mercury_version= (#432, as x6100-winlink's MERCURY_VERSIONS): Legacy, the one the releases had and the default, or
+# Current. Changed through the helper only (x6100-winlink mercury): it restarts Pat and Mercury for it under the
+# session lock and puts it back when the new one does not start, which may take this long (WINLINK_MERCURY_WAIT, s)
+WINLINK_MERCURY_VERSIONS = {"legacy": "1.9.25", "current": "1.9.27"}
+WINLINK_MERCURY_WAIT = 200
 WINLINK_PORT = 8080                                   # Pat's mailbox
 WINLINK_CALL_RE = re.compile(r"[A-Z0-9]{3,12}(-[0-9]{1,2})?")   # as x6100-winlink checks them
-WINLINK_LOCATOR_RE = re.compile(r"[A-R]{2}[0-9]{2}([A-X]{2})?", re.I)
+WINLINK_LOCATOR_RE = re.compile(r"[A-Ra-r]{2}[0-9]{2}[A-Xa-x]{2}")
 WINLINK_BANDWIDTHS = (200, 500, 1000, 2000)           # ARDOP's, the widest Pat may use (as x6100-winlink's)
 WINLINK_MODEMS = ("ardop", "mercury", "xara")         # the modem= choice (as x6100-winlink's), ardop the default
 WINLINK_VARA_MODEMS = ("mercury", "xara")             # the ones Pat reaches as VARA HF (varahf_modem=, the last)
 WINLINK_MERCURY_BANDWIDTHS = (500, 2300, 2750)        # Mercury's, VARA's three (as x6100-winlink's), 2300 the default
 WINLINK_XARA_BANDWIDTHS = (500, 2300, 2750)           # XARA's, VARA HF's own three, 2300 the default
+# after_call= (#336): the radio after a connection from APP > Mail's gateway list, back where it was (the default, also
+# with no such line) or left on the gateway's frequency. The GUI's to act on (x6100-winlink-mail status): no restart
+WINLINK_AFTER_CALL = ("back", "stay")
 winlink_lock = threading.Lock()                       # one change at a time: Off may take 20 s
 
 
@@ -1096,6 +1105,10 @@ def winlink_state():
               xara_bandwidth=int(conf["xara_bandwidth"])
               if conf["xara_bandwidth"] in [str(b) for b in WINLINK_XARA_BANDWIDTHS] else 2300,
               vara_licence=conf["vara_licence"] == "1", xara_installed=os.access(WINLINK_XARA, os.X_OK),
+              after_call=conf.get("after_call") if conf.get("after_call") in WINLINK_AFTER_CALL else "back",
+              mercury_version=winlink_mercury_version(conf), mercury_versions=WINLINK_MERCURY_VERSIONS,
+              mercury_current=os.access(WINLINK_MERCURY_CURRENT, os.X_OK),
+              mercury_running=st.get("mercury_running") or "off",
               password_set=password_set,
               password="page" if password_set else "pat" if st.get("password") == "pat" else "none",
               radio_mycall=max(read_callsign().upper().split("/"), key=len),   # ON6URE of ON6URE/P
@@ -1129,14 +1142,26 @@ def winlink_radio():
     return radio
 
 
+def winlink_mercury_version(conf):
+    """Mercury's version chosen (#432): legacy unless current, as x6100-winlink reads it"""
+    return "current" if conf.get("mercury_version") == "current" else "legacy"
+
+
 def winlink_run(args, stdin=None):
-    """The helper; its error line, None when it went well"""
+    """The helper; its error line, None when it went well. One that answers in JSON (mercury) has its error there"""
     try:
-        r = subprocess.run([WINLINK_CMD, *args], input=stdin, capture_output=True, text=True, timeout=40)
+        r = subprocess.run([WINLINK_CMD, *args], input=stdin, capture_output=True, text=True,
+                           timeout=WINLINK_MERCURY_WAIT if args[:1] == ["mercury"] else 40)
     except (OSError, subprocess.SubprocessError) as e:
         return str(e)
     if r.returncode != 0:
-        msg = (r.stderr.strip().splitlines() or [f"exit code {r.returncode}"])[-1]
+        lines = r.stderr.strip().splitlines()
+        if not lines:
+            try:
+                lines = [str(json.loads(r.stdout)["error"])]
+            except (ValueError, KeyError, TypeError):
+                lines = [f"exit code {r.returncode}"]
+        msg = lines[-1]
         return hide_secrets(msg[6:] if msg.startswith("error ") else msg, stdin)
     return None
 
@@ -1171,7 +1196,8 @@ def winlink_logs():
 @app.post('/api/winlink')
 def set_winlink():
     """Any of enabled, mycall, locator, bandwidth, modem_choice (ardop, mercury or xara), mercury_bandwidth,
-    xara_bandwidth, vara_licence and password; what is not sent stays. An empty callsign or locator is the radio's own,
+    xara_bandwidth, vara_licence, after_call (back or stay: saved, nothing restarts for it), mercury_version (legacy or
+    current: changed by the helper, before the rest is saved) and password; what is not sent stays. An empty callsign or locator is the radio's own,
     an empty password keeps the one set. clear_password: true takes the password away, the page's and the one typed
     in Pat's own Settings"""
     try:
@@ -1193,11 +1219,15 @@ def set_winlink():
                 return api_error(400, "Callsign: your Winlink account, letters and digits (an SSID like -5 may follow); "
                                       "empty for the radio's")
             new["mycall"] = call
+        locator_error = None
         if "locator" in data:
             loc = data["locator"].strip() if isinstance(data["locator"], str) else None
-            if loc is None or loc and not WINLINK_LOCATOR_RE.fullmatch(loc):
-                return api_error(400, "Locator: 4 or 6 characters (JO20 or JO20ab); empty for the radio's QTH")
-            new["locator"] = loc[:4].upper() + loc[4:].lower()
+            # The page submits the whole form. An unchanged legacy value must not prevent
+            # the operator from changing the modem or password while finding their subsquare.
+            if loc is None or (loc and loc != conf["locator"] and not WINLINK_LOCATOR_RE.fullmatch(loc)):
+                locator_error = "Enter a six-character locator (for example JO20ab), or leave it empty for the radio's QTH"
+            elif loc != conf["locator"]:
+                new["locator"] = loc[:4].upper() + loc[4:].lower()
         if "bandwidth" in data:
             if data["bandwidth"] not in WINLINK_BANDWIDTHS or isinstance(data["bandwidth"], bool):
                 return api_error(400, "Bandwidth: 200, 500, 1000 or 2000")
@@ -1225,6 +1255,13 @@ def set_winlink():
             if not isinstance(data["vara_licence"], bool):
                 return api_error(400, "VARA HF licence: true or false")
             new["vara_licence"] = "1" if data["vara_licence"] else "0"
+        if "after_call" in data:
+            if data["after_call"] not in WINLINK_AFTER_CALL or not isinstance(data["after_call"], str):
+                return api_error(400, "After a call from the radio: back or stay")
+            new["after_call"] = data["after_call"]
+        mercury = data.get("mercury_version")
+        if "mercury_version" in data and (not isinstance(mercury, str) or mercury not in WINLINK_MERCURY_VERSIONS):
+            return api_error(400, "Mercury version: legacy (1.9.25) or current (1.9.27)")
         password = data.get("password", "")
         password = password.strip() if isinstance(password, str) else None
         if password is None or len(password) > 64 or any(ord(c) < 32 or ord(c) == 127 for c in password):
@@ -1232,6 +1269,24 @@ def set_winlink():
         clear = data.get("clear_password") is True
         if password and clear:
             return api_error(400, "A new password or Clear, not both")
+        if mercury and mercury != winlink_mercury_version(conf):
+            # By the helper alone (#432): it writes the setting under its locks, restarts Pat and Mercury for it only
+            # while no connection is under way, and puts it back when the new one does not start. On its own: the
+            # rest of the same Save would come after it, with a restart of Pat of its own (apply) that does not wait
+            # for a connection begun meanwhile, and would be saved or fail apart from the version. Refused whole,
+            # nothing saved (varahf_modem follows the modem; after_call without its line is back)
+            same = {**conf, "after_call": conf.get("after_call", "back")}
+            if password or clear or locator_error or any(v != same.get(k) for k, v in new.items()
+                                        if k not in ("mercury_version", "varahf_modem")):
+                return api_error(409, "The Mercury version is saved on its own: put it back and Save the other "
+                                      "changes first, then choose the version and Save again. Nothing was saved")
+            err = winlink_run(["mercury", mercury])
+            if err:
+                return api_error(500, "Winlink: " + err)
+            conf = winlink_conf()                 # as the helper left it: nothing more to write here
+            new = dict(conf)
+        if locator_error:
+            return api_error(400, locator_error)
         if password:
             err = winlink_run(["set-password"], password)
             if err:
@@ -1628,9 +1683,89 @@ def qrz_write(active, calls, keys):
     os.rename(tmp, path)
 
 
+def qrz_auto_read():
+    """qrz_auto.conf, the automatic upload of every QSO logged on the radio (rootfs/usr/sbin/x6100-qrz, #64):
+    enabled=0|1 and gen=<token>, new at each switch on. The GUI writes gen into the upload note of each QSO it
+    logs, and the helper sends only the notes of the gen that stands: nothing logged before a switch on ever goes.
+    No secret in this file: the keys stay in qrz.conf"""
+    enabled, gen = False, ""
+    try:
+        with open(field_path("qrz_auto.conf"), errors="replace") as f:
+            for line in f:
+                k, sep, v = line.strip().partition("=")
+                if k == "enabled":
+                    enabled = v == "1"
+                elif k == "gen" and re.fullmatch(r"[0-9a-f]{1,32}", v):
+                    gen = v
+    except OSError:
+        pass
+    return enabled and bool(gen), gen
+
+
+def qrz_auto_write(enabled):
+    """Off, or on with a new gen: QSOs still waiting from the last time it was on are not sent"""
+    path = field_path("qrz_auto.conf")
+    os.makedirs(settings.FIELD_DIR, exist_ok=True)
+    tmp = path + ".tmp"
+    with open(tmp, "w") as f:
+        f.write(f"enabled=1\ngen={secrets.token_hex(8)}\n" if enabled else "enabled=0\n")
+        f.flush()
+        os.fsync(f.fileno())
+    os.rename(tmp, path)
+
+
+def qrz_auto_ready(calls, keys):
+    """A profile the automatic upload can use: a key with its callsign, which names the logbook"""
+    return any(c and k for c, k in zip(calls, keys))
+
+
+def qrz_unconfirmed():
+    """The QSOs of qrz.unconfirmed.adi: sent once to QRZ.com with no answer back, never sent again by the radio
+    (x6100-qrz). Their owner looks them up in the logbook; the page lists them, newest last, the last 200"""
+    try:
+        with open(field_path("qrz.unconfirmed.adi"), "rb") as f:
+            data = f.read()
+    except OSError:
+        return []
+    out = []
+    for rec in re.split(rb"<eor>", data.partition(b"<eoh>")[2], flags=re.I)[:-1]:
+        f, i = {}, 0
+        for m in re.finditer(rb"<(\w+):(\d+)(?::\w)?>", rec):
+            if m.start() >= i:
+                i = m.end() + int(m.group(2))
+                f[m.group(1).decode().lower()] = rec[m.end():i].decode("utf-8", "replace")
+        if f.get("call"):
+            out.append({"call": f["call"], "date": f.get("qso_date", ""), "time": f.get("time_on", ""),
+                        "band": f.get("band", ""), "mode": f.get("submode") or f.get("mode", ""),
+                        "station": f.get("station_callsign", "")})
+    return out[-200:]
+
+
+def qrz_auto_state(calls, keys):
+    enabled, _ = qrz_auto_read()
+    last = wavelog_json("qrz.state", {})
+    # "v": 2 is the helper that writes only its own wording. The line of one before could hold a server's text
+    last = last.get("last") if isinstance(last, dict) and last.get("v") == 2 else None
+    last = last if isinstance(last, dict) else {}
+    queue = wavelog_json("qrz.queue", [])
+    try:   # logged, not yet read by the helper
+        with open(field_path("qrz.outbox"), "rb") as f:
+            notes = sum(1 for line in f if line.strip())
+    except OSError:
+        notes = 0
+    when = last.get("time")
+    return {"enabled": enabled, "ready": qrz_auto_ready(calls, keys),
+            "queue": (len(queue) if isinstance(queue, list) else 0) + notes,
+            "unconfirmed": qrz_unconfirmed(),
+            "failed": os.path.exists(field_path("qrz.failed.adi")),
+            "last": {"result": hide_secrets(str(last.get("result", ""))),
+                     "time": time.strftime("%Y-%m-%d %H:%M", time.localtime(when)) if isinstance(when, int) else ""}}
+
+
 def qrz_state():
     active, calls, keys = qrz_read()
-    return {"active": active, "profiles": [{"call": calls[i], "key": bool(keys[i])} for i in range(QRZ_PROFILES)]}
+    return {"active": active, "profiles": [{"call": calls[i], "key": bool(keys[i])} for i in range(QRZ_PROFILES)],
+            "auto": qrz_auto_state(calls, keys)}
 
 
 # The secrets the radio keeps for its owner. None of them goes back to a browser, in a page or in an answer: each page
@@ -1701,6 +1836,7 @@ def stored_secrets():
     hotspot password"""
     wl = wavelog_read()
     found = {wl.get("key", ""), wl.get("cat_token", ""), field_key("hota.conf"), field_key("wwff.conf")}
+    found.add(wrl_stored_key())
     found.update(qrz_read()[2])
     found.update(winlink_secrets())
     found.update(wifi_secrets())
@@ -1783,6 +1919,77 @@ def field():
     bottle.redirect('/fieldops#setup')
 
 
+def wrl_stored_key():
+    try:
+        with open(settings.WRL_KEY, encoding="ascii") as f:
+            return f.read(513).strip()
+    except (OSError, UnicodeError):
+        return ""
+
+
+def wrl_command(command, data):
+    """Only these local routes can supply a command. The helper owns the key, WRL connection and queue."""
+    bottle.response.set_header("Cache-Control", "private, no-store")
+    keys = (data.get("key"), wrl_stored_key())
+    try:
+        result = subprocess.run([settings.WRL_CMD, command], input=json.dumps(data).encode("ascii"),
+                                stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, timeout=60,
+                                env=dict(os.environ, X6100_FIELD_DIR=settings.FIELD_DIR))
+        if len(result.stdout) > 256 * 1024:
+            raise ValueError()
+        answer = json.loads(result.stdout)
+        if not isinstance(answer, dict) or type(answer.get("ok")) is not bool:
+            raise ValueError()
+        # Refuse the entire answer if even a logbook name or a diagnostic quotes a credential.
+        encoded = json.dumps(answer)
+        if any(key and json.dumps(key)[1:-1] in encoded for key in keys):
+            raise ValueError()
+        if not answer["ok"]:
+            return api_error(400, answer["error"])
+        if result.returncode:
+            raise ValueError()
+        return answer
+    except (OSError, ValueError, KeyError, subprocess.SubprocessError):
+        return api_error(503, "WRL helper unavailable. Refresh the status on this page.")
+
+
+@app.get('/api/field/wrl')
+def field_wrl_status():
+    before = bottle.request.query.get("before", "")
+    if before and (not re.fullmatch(r"[1-9][0-9]{0,18}", before) or int(before) > 2**63 - 1):
+        return api_error(400, "Invalid page of WRL records")
+    return wrl_command("status", {"before": int(before)} if before else {})
+
+
+@app.post('/api/field/wrl/<command:re:discover|enable|disable|clear>')
+def field_wrl_setup(command):
+    req = bottle.request
+    try:
+        length = req.content_length
+    except ValueError:
+        length = 0
+    if req.chunked or not 1 <= length <= 2048:
+        return api_error(413, "A WRL settings request must fit in 2048 bytes")
+    if req.content_type.split(";", 1)[0].strip().lower() != "application/json":
+        return api_error(400, "Send WRL settings as JSON")
+    try:
+        data = json.loads(req.body.read(length))
+    except (ValueError, RecursionError):
+        data = None
+    fields = {"key"} if command == "discover" else {"key", "uid", "logbookId"} if command == "enable" else set()
+    if not isinstance(data, dict) or data.keys() - fields:
+        return api_error(400, "Invalid WRL settings")
+    key = data.get("key", "")
+    if not isinstance(key, str) or not re.fullmatch(r"[!-~]{0,512}", key):
+        return api_error(400, "Invalid WRL key")
+    if command == "enable":
+        for field in ("uid", "logbookId"):
+            if not isinstance(data.get(field), str) or not re.fullmatch(
+                    r"[0-9a-fA-F]{8}(?:-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}", data[field]):
+                return api_error(400, "Load the account and choose its logbook first")
+    return wrl_command(command, data)
+
+
 @app.get('/api/field')
 def get_field():
     with field_lock:
@@ -1829,8 +2036,47 @@ def set_field_qrz():
         active = next((i + 1 for i in range(QRZ_PROFILES) if keys[i]), 1)
     try:
         qrz_write(active, calls, keys)
+        if qrz_auto_read()[0] and not qrz_auto_ready(calls, keys):   # no logbook left to upload to
+            qrz_auto_write(False)
     except OSError as e:
         return api_error(500, f"Can't save: {e}")
+    return get_field()
+
+
+@app.post('/api/field/qrz-auto')
+def set_field_qrz_auto():
+    """{"enabled": true|false}: the automatic upload of every QSO logged on the radio to QRZ Logbook (#64). Off
+    until switched on here, and only with a profile that has its callsign and key. Switched on while on: nothing
+    changes (the QSOs that wait stay)"""
+    body = bottle.request.json or {}
+    if not isinstance(body.get("enabled"), bool):
+        return api_error(400, "enabled is true or false")
+    _, calls, keys = qrz_read()
+    if body["enabled"] and not qrz_auto_ready(calls, keys):
+        return api_error(400, "Save a profile with its callsign and its key first")
+    try:
+        if body["enabled"] != qrz_auto_read()[0]:
+            qrz_auto_write(body["enabled"])
+    except OSError as e:
+        return api_error(500, f"Can't save: {e}")
+    return get_field()
+
+
+@app.post('/api/field/qrz-unconfirmed')
+def clear_field_qrz_unconfirmed():
+    """{"clear": true}: the list of QSOs sent to QRZ.com with no answer back is taken away, once their owner has
+    looked them up in the logbook. Nothing is sent by this, and the QSOs stay in the radio's logs. Under the
+    helper's lock: not while it adds one"""
+    if (bottle.request.json or {}).get("clear") is not True:
+        return api_error(400, "clear is true")
+    try:
+        os.makedirs(settings.FIELD_DIR, exist_ok=True)
+        with open(field_path(".qrz.lock"), "w") as lock:
+            fcntl.flock(lock, fcntl.LOCK_EX)
+            if os.path.exists(field_path("qrz.unconfirmed.adi")):
+                os.remove(field_path("qrz.unconfirmed.adi"))
+    except OSError as e:
+        return api_error(500, f"Can't clear: {e}")
     return get_field()
 
 
@@ -2814,6 +3060,10 @@ AGCS = ["OFF", "SLOW", "FAST", "AUTO"]
 MEM_SLOTS = range(1, 10)  # MEM_HKEY_MAX_ID in src/main_screen.h; 10 is the GUI's backup slot
 CHANNELS_MAX = 100
 CHANNEL_NAME_RE = re.compile(r"[ -~]{0,31}")
+# The apps a channel may open when it is recalled on the radio (#346), as channels.json's "app" names them
+# (app_ids in src/channel_list.c); no "app" key: the channel only tunes
+CHANNEL_APPS = ("RTTY", "WEFAX", "NAVTEX", "SSTV")
+CHANNEL_APP_MAX = 11   # bytes the GUI holds of one (CHANNEL_APP_MAX - 1): a longer one is no app to it
 # Where the radio tunes a MEM slot or a channel, Hz: both go through cp_fg_freq, which takes any other frequency to
 # the nearest edge (clamp_to_valid_hw_freq, src/cfg/settings_manager.h). HF, and 70-500 MHz through a transverter;
 # the X6200 also FM broadcast and the airband and the WR12's 54 MHz-1 GHz, so all of 0.1-1000 MHz. The model's,
@@ -2838,7 +3088,9 @@ def tune_ranges():
 def parse_entry(data, named, shown=None):
     """Validated slot/channel dict from request JSON; ValueError with a message. shown: the channel as the page
     showed it; a field the request leaves as shown is not checked and not in the dict, so the entry keeps it as the
-    file has it (a name or a frequency the page would not take, a fraction of a hertz)"""
+    file has it (a name or a frequency the page would not take, a fraction of a hertz). A channel's "app" (#346) is
+    in the dict only when the request has one that is not as shown: one of CHANNEL_APPS, or "" for none, which
+    channel_entry() takes out of the entry. A request without it (a page from before it) leaves the entry's"""
     if not isinstance(data, dict):
         raise ValueError("Invalid request")
     shown = shown or {}
@@ -2864,6 +3116,12 @@ def parse_entry(data, named, shown=None):
         if not same("name") and (not isinstance(name, str) or not CHANNEL_NAME_RE.fullmatch(name)):
             raise ValueError("Invalid name: up to 31 printable ASCII characters")
         entry = {"name": name, **entry}
+        if "app" in data:
+            app_id = data["app"]
+            if not isinstance(app_id, str) or app_id != shown.get("app", "") and app_id not in ("",) + CHANNEL_APPS:
+                raise ValueError("Invalid app: " + ", ".join(CHANNEL_APPS) + " or none")
+            if app_id != shown.get("app", ""):
+                entry["app"] = app_id
     return {k: v for k, v in entry.items() if not same(k)}
 
 
@@ -2976,6 +3234,10 @@ def display_set():
             return api_error(400, "Invalid theme")
         cmd["theme"] = data["theme"]
     else:
+        if data["name"] == "app_hide":      # an app out of the radio's APP menus or back (#351), by its name
+            if not isinstance(data.get("app"), str) or not re.fullmatch(r"[a-z0-9]{1,23}", data["app"]):
+                return api_error(400, "Invalid app")
+            cmd["app"] = data["app"]
         val = data.get("val")
         if not isinstance(val, int) or isinstance(val, bool):
             return api_error(400, "Invalid value")
@@ -3338,10 +3600,10 @@ def delete_cw_message(dbcon, id):
     return read_cw_messages(dbcon)
 
 
-# Macros of the PSK31, Olivia and JTTY windows: one "name<TAB>text" line each, as src/psk_macro.c,
-# olivia_macro.c and jtty_macro.c read and write them. The GUI reads the file when the window opens.
-# (count, name, text): PSK_MACRO_MAX, _NAME_LEN - 1, _TEXT_LEN - 1 and the JTTY ones
-MACRO_LIMITS = {"psk": (12, 23, 199), "olivia": (12, 23, 199), "jtty": (8, 23, 80)}
+# Macros of the PSK31, Olivia, JTTY and RTTY apps: one "name<TAB>text" line each, as src/psk_macro.c,
+# olivia_macro.c, jtty_macro.c and rtty_macro.c read and write them. The GUI reads the file when the app opens.
+# (count, name, text): PSK_MACRO_MAX, _NAME_LEN - 1, _TEXT_LEN - 1, the JTTY ones and RTTY_MACRO_*
+MACRO_LIMITS = {"psk": (12, 23, 199), "olivia": (12, 23, 199), "jtty": (8, 23, 80), "rtty": (6, 23, 199)}
 
 
 @app.route('/macros')
@@ -3734,7 +3996,9 @@ def cjson_loads(data, finite=True):
 def gui_channel(x):
     """The channel the GUI makes of an entry of channels.json (parse_entry in src/channel_list.c), None for one it
     leaves out: a name, a frequency of 1 Hz to 4294967295 Hz (a fraction cut off), a mode and an AGC it knows, PRE
-    and ATT true or false, each string as the GUI holds it, up to a NUL; the name at most 31 bytes"""
+    and ATT true or false, each string as the GUI holds it, up to a NUL; the name at most 31 bytes. "app" (#346),
+    the app a recall opens, only for an entry that has one the GUI keeps: a string of 1 to 11 bytes, also one that
+    is none of CHANNEL_APPS (a later version's: the GUI keeps it and opens nothing)"""
     if not isinstance(x, dict):
         return None
     name, freq, mode, agc, pre, att = (x.get(k).partition("\0")[0] if isinstance(x.get(k), str) else x.get(k)
@@ -3745,7 +4009,19 @@ def gui_channel(x):
     if not 0 < freq <= 0xFFFFFFFF or mode not in MODES or agc not in AGCS:
         return None
     name = name.encode("utf-8", "surrogateescape")[:31].decode("utf-8", "surrogateescape")
-    return {"name": name, "frequency": int(freq), "mode": mode, "agc": agc, "pre": pre, "att": att}
+    c = {"name": name, "frequency": int(freq), "mode": mode, "agc": agc, "pre": pre, "att": att}
+    app_id = x.get("app").partition("\0")[0] if isinstance(x.get("app"), str) else ""
+    if 0 < len(app_id.encode("utf-8", "surrogateescape")) <= CHANNEL_APP_MAX:
+        c["app"] = app_id
+    return c
+
+
+def channel_entry(old, new):
+    """An entry of the file with the page's change in it: every other key as it was, and no "app" key for no app"""
+    entry = {**old, **new}
+    if entry.get("app") == "":
+        del entry["app"]
+    return entry
 
 
 def channels_read():
@@ -3889,7 +4165,7 @@ def add_channel():
     def change(entries, kept):
         if len(kept) >= CHANNELS_MAX:
             raise ValueError(f"At most {CHANNELS_MAX} channels")
-        entries.append(parse_entry(bottle.request.json, True))
+        entries.append(channel_entry({}, parse_entry(bottle.request.json, True)))
     return channels_edit(change)
 
 
@@ -3900,7 +4176,7 @@ def set_channel(i):
         data = channel_request()
         place = shown_place(kept, i, data.get("was"))
         # Into the entry: what the page left as it showed it stays as the file has it, the entry's other keys too
-        entries[place] = {**entries[place], **parse_entry(data, True, kept[i][1])}
+        entries[place] = channel_entry(entries[place], parse_entry(data, True, kept[i][1]))
     return channels_edit(change)
 
 
@@ -3953,7 +4229,7 @@ def move_channel(i):
 
 @app.route('/cluster')
 def cluster():
-    return bottle.template('cluster')
+    return bottle.template('cluster', activities=CLUSTER_ACTIVITY)
 
 
 @app.get('/api/cluster')
@@ -5123,20 +5399,34 @@ def flights_get():
 # rounded to 0.1 degree). Asked only while the page is open and seen: its script asks again every 15 minutes, and
 # only the first ask and Update let the helper look up a place's name (Nominatim's policy). The country, the QTH
 # locator and where the weather is for (Weather from, Weather place) are set on the radio, Settings > General >
-# STATION: this page only reads them.
+# STATION: this page only reads them. Weather units (#315) its Units choice sets too (/api/display, meteo_units): the
+# answer stays metric, the page's script shows it in the radio's units.
+
+
+def units_global(v):
+    """Settings > General > STATION > Units (#442) from the GUI's answer or params.db: 1 Metric, 2 US, else 0 (Per app:
+    each app its own, Weather units here)"""
+    try:
+        v = int(v)
+    except (TypeError, ValueError):
+        return 0
+    return v if v in (1, 2) else 0
 
 
 def meteo_position(grid):
-    """{lat, lon, src, where, cc, lang, notices} for the page: the locator typed on it, else what the radio asks for
-    (its GPS, the phone's, the QTH locator, else the country's capital, or the locator alone or a place typed as its
-    Weather from says: pos_get on the GUI's socket, as the Flights page asks), else the QTH locator of params.db
-    while the GUI does not answer. None without any. notices: APP > Weather > Notices is on"""
+    """{lat, lon, src, where, cc, lang, notices, us} for the page: the locator typed on it, else what the radio asks
+    for (its GPS, the phone's, the QTH locator, else the country's capital, or the locator alone or a place typed as
+    its Weather from says: pos_get on the GUI's socket, as the Flights page asks), else the QTH locator of params.db
+    while the GUI does not answer. None without any. notices: APP > Weather > Notices is on; us: Weather units is US"""
     reply = display_call({"cmd": "pos_get"}) or {}
     ok = reply.get("t") == "pos"
     cc = str(reply.get("cc") or "") if ok else read_param("country")
     lang = str(reply.get("lang") or "") if ok else read_param("language")
     pos = {"cc": cc if re.fullmatch(r"[A-Z]{2}", cc or "") else "-", "lang": lang or "en",
-           "notices": bool(reply.get("notices")) if ok else read_param("meteo_alerts") == "1"}
+           "notices": bool(reply.get("notices")) if ok else read_param("meteo_alerts") == "1",
+           "units_global": units_global(reply.get("units_global") if ok else read_param("units"))}
+    pos["us"] = (pos["units_global"] == 2 if pos["units_global"] else
+                 reply.get("units") == 1 if ok else read_param("meteo_units") == "1")
     if grid:
         c = locator_center(grid)
         return dict(pos, lat=c[0], lon=c[1], src="Locator", where=grid.strip().upper()) if c else None
@@ -5189,6 +5479,8 @@ def meteo_get():
         return api_error(502, f"Can't read the answer: {e}")
     doc["where"] = pos["where"]
     doc["notices"] = pos["notices"]
+    doc["us"] = pos["us"]
+    doc["units_global"] = pos["units_global"]
     return doc
 
 
@@ -5878,6 +6170,202 @@ def test_dmr():
         dmr_lock.release()
     ok = rc == 0 and line.startswith("ok ")
     return {"ok": ok, "msg": line[3:] if ok else line[6:] if line.startswith("error ") else line}
+
+
+# The DMR listening log: every call the app heard of half a second or more, which x6100-dmr adds to DMR_DIR/heard.tsv
+# (and heard.tsv.1, the file before it): the start, the DMR ID, the name radioid.net had, the talkgroup, the seconds,
+# the network, group|private. The page lists the newest, searched by callsign or name, talkgroup and day; the same
+# search downloads as ADIF and as CSV. The ADIF's records are listening reports, not QSOs: SWL Y, MODE DIGITALVOICE
+# with SUBMODE DMR, PROP_MODE INTERNET, no band and no frequency (nothing was on the air), in the form of the radio's
+# other logs (adif_header, lengths in bytes). After the CX8ANM edition's listening log (condoruy/OpenX6X00-CX8ANM
+# 7841ea61).
+
+DMR_LOG_SHOWN = 500             # rows the page shows; the downloads have them all
+DMR_DAY = re.compile(r"\d{4}-\d{2}-\d{2}")
+DMR_CALL = re.compile(r"(?=[A-Z0-9/]*[A-Z])(?=[A-Z0-9/]*[0-9])[A-Z0-9/]{3,15}")
+
+
+def dmr_names():
+    """names.json's name for each DMR ID heard ({ID: [name, when asked]}, or the name alone from before)"""
+    try:
+        with open(dmr_path("names.json"), encoding="utf-8") as f:
+            db = json.load(f)
+    except (OSError, ValueError):
+        return {}
+    out = {}
+    for k, v in db.items() if isinstance(db, dict) else ():
+        name = v[0] if isinstance(v, list) and v else v
+        if isinstance(name, str) and name:
+            out[k] = name
+    return out
+
+
+def dmr_log(q="", tg="", day_from="", day_to="", limit=None):
+    """The calls heard, the newest first. q: part of a callsign or a name, or a DMR ID; tg: a talkgroup's number;
+    day_from, day_to: YYYY-MM-DD, the radio's local days. A line that is not a call's is left out"""
+    lines = []
+    for name in ("heard.tsv.1", "heard.tsv"):
+        try:
+            with open(dmr_path(name), encoding="utf-8", errors="replace") as f:
+                lines += f.read().splitlines()
+        except OSError:
+            pass
+    names = None
+    q = q.strip().upper()
+    tg = tg.strip()
+    out = []
+    for line in reversed(lines):
+        p = line.split("\t")
+        if len(p) < 5 or not p[1].isdigit():
+            continue
+        try:
+            start, dst, secs = int(p[0]), int(p[3]), int(p[4])
+        except ValueError:
+            continue
+        who = p[2]
+        if not who:             # heard before radioid.net answered: the name it has by now
+            if names is None:
+                names = dmr_names()
+            who = names.get(p[1], "")
+        call, _, name = who.partition(" ")
+        if not DMR_CALL.fullmatch(call.upper()):    # radioid.net has no callsign for the ID: the name alone
+            call, name = "", who
+        local = time.localtime(start)
+        day = time.strftime("%Y-%m-%d", local)
+        if tg and str(dst) != tg:
+            continue
+        if (day_from and day < day_from) or (day_to and day > day_to):
+            continue
+        if q and q not in who.upper() and q != p[1]:
+            continue
+        out.append({"start": start, "local": time.strftime("%Y-%m-%d %H:%M:%S", local), "id": int(p[1]),
+                    "call": call.upper(), "name": name.strip(), "tg": dst, "secs": secs,
+                    "network": p[5] if len(p) > 5 else "", "private": len(p) > 6 and p[6] == "private"})
+        if limit and len(out) >= limit:
+            break
+    return out
+
+
+def dmr_log_search():
+    """The search of a request: q, tg, from, to. ValueError says which one is not what it should be"""
+    g = bottle.request.query
+    q, tg = g.getunicode("q", "") or "", g.getunicode("tg", "") or ""
+    days = [g.getunicode(k, "") or "" for k in ("from", "to")]
+    if len(q) > 40:
+        raise ValueError("Search: up to 40 characters")
+    if tg.strip() and not re.fullmatch(r"\d{1,8}", tg.strip()):
+        raise ValueError("TG: a talkgroup's number")
+    if any(d and not DMR_DAY.fullmatch(d) for d in days):
+        raise ValueError("From, To: a day as 2026-11-21")
+    return {"q": q, "tg": tg, "day_from": days[0], "day_to": days[1]}
+
+
+@app.get('/api/dmr/log')
+def get_dmr_log():
+    try:
+        rows = dmr_log(limit=DMR_LOG_SHOWN + 1, **dmr_log_search())
+    except ValueError as e:
+        return api_error(400, str(e))
+    return {"rows": rows[:DMR_LOG_SHOWN], "more": len(rows) > DMR_LOG_SHOWN}
+
+
+def dmr_adif_record(r, station):
+    """A call heard as an ADIF listening report"""
+    def field(name, value):
+        v = str(value).encode()
+        return b"<%s:%d>%s " % (name.encode(), len(v), v) if v else b""
+
+    on, off = time.gmtime(r["start"]), time.gmtime(r["start"] + r["secs"])
+    where = "private call" if r["private"] else "TG %d" % r["tg"]
+    comment = "Heard on DMR over the internet: %s%s, %d s, DMR ID %d" % (
+        where, ", " + r["network"] if r["network"] else "", r["secs"], r["id"])
+    return (field("CALL", r["call"]) + field("QSO_DATE", time.strftime("%Y%m%d", on))
+            + field("TIME_ON", time.strftime("%H%M%S", on)) + field("QSO_DATE_OFF", time.strftime("%Y%m%d", off))
+            + field("TIME_OFF", time.strftime("%H%M%S", off)) + field("MODE", "DIGITALVOICE")
+            + field("SUBMODE", "DMR") + field("SWL", "Y") + field("PROP_MODE", "INTERNET")
+            + field("NAME", r["name"]) + field("COMMENT", comment) + field("STATION_CALLSIGN", station)
+            + b"<eor>\n")
+
+
+def dmr_log_file(ext):
+    return f'attachment; filename="x6100-dmr-heard-{time.strftime("%Y%m%d-%H%M")}.{ext}"'
+
+
+@app.get('/api/dmr/log.adi')
+def get_dmr_log_adif():
+    """The search as ADIF, the oldest first. A call of an ID without a callsign is no report: left out"""
+    try:
+        rows = dmr_log(**dmr_log_search())
+    except ValueError as e:
+        return api_error(400, str(e))
+    station = read_callsign().strip().upper()
+    body = adif_header("OpenX6X00 DMR listening log: stations heard over the internet (SWL reports, not QSOs)")
+    body += b"".join(dmr_adif_record(r, station) for r in reversed(rows) if r["call"])
+    bottle.response.content_type = "text/plain; charset=utf-8"
+    bottle.response.set_header("Content-Disposition", dmr_log_file("adi"))
+    return body
+
+
+def dmr_csv_text(text):
+    """A name from elsewhere in a CSV cell: a spreadsheet takes a cell that starts with = + - or @ for a formula"""
+    return "'" + text if text[:1] in ("=", "+", "-", "@") else text
+
+
+@app.get('/api/dmr/log.csv')
+def get_dmr_log_csv():
+    """The search as CSV, the newest first, the calls without a callsign too. Times in UTC, as the ADIF's"""
+    try:
+        rows = dmr_log(**dmr_log_search())
+    except ValueError as e:
+        return api_error(400, str(e))
+    out = io.StringIO()
+    w = csv.writer(out)
+    w.writerow(["UTC", "CALL", "NAME", "DMR_ID", "TALKGROUP", "PRIVATE", "SECONDS", "NETWORK"])
+    for r in rows:
+        w.writerow([time.strftime("%Y-%m-%d %H:%M:%S", time.gmtime(r["start"])), r["call"],
+                    dmr_csv_text(r["name"]), r["id"], r["tg"], "Y" if r["private"] else "", r["secs"],
+                    dmr_csv_text(r["network"])])
+    bottle.response.content_type = "text/csv; charset=utf-8"
+    bottle.response.set_header("Content-Disposition", dmr_log_file("csv"))
+    return out.getvalue()
+
+
+# The DMR page's Map: the stations the radio heard in the last 24 hours, each in the country of its callsign, and the
+# one talking now in the city of its radioid.net record, as APP > DMR > Map shows them (the helper's header). While
+# the page's map is open it touches DMR_MAP_WANT, and a helper that listens writes DMR_MAP every 2 s (and looks up
+# the talker's city); with no helper listening, its "map" gives the stations kept, asked for at most every 20 s.
+
+DMR_MAP_FRESH = 10              # s: DMR_MAP older than this is not written now
+DMR_MAP_KEPT = 20               # s: the stations kept, asked of the helper again after this
+dmr_map_kept = {"at": 0.0, "map": None}
+dmr_map_lock = threading.Lock()
+DMR_MAP_EMPTY = {"t": 0, "hours": 24, "stations": [], "talker": None}
+
+
+@app.get('/api/dmr/map')
+def get_dmr_map():
+    try:
+        with open(settings.DMR_MAP_WANT, "a"):
+            os.utime(settings.DMR_MAP_WANT, None)
+    except OSError:
+        pass
+    try:
+        if time.time() - os.path.getmtime(settings.DMR_MAP) < DMR_MAP_FRESH:
+            with open(settings.DMR_MAP, encoding="utf-8") as f:
+                d = json.load(f)
+            if isinstance(d, dict):
+                return dict(d, live=True)
+    except (OSError, ValueError):
+        pass
+    with dmr_map_lock:
+        if time.monotonic() - dmr_map_kept["at"] >= DMR_MAP_KEPT or dmr_map_kept["map"] is None:
+            rc, line = dmr_run(["map"], timeout=20)
+            try:
+                d = json.loads(line) if rc == 0 else None
+            except ValueError:
+                d = None
+            dmr_map_kept.update(at=time.monotonic(), map=d if isinstance(d, dict) else DMR_MAP_EMPTY)
+        return dict(dmr_map_kept["map"], talker=None, live=False)
 
 
 # The Bands, Digital modes, Time and Files pages, static files: config_pages.py adds their routes to app

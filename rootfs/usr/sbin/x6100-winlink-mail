@@ -6,7 +6,9 @@
 # only asks it. Plain text only: attachments and forms stay in the web mailbox.
 #
 #   x6100-winlink-mail status            the state for the app, one JSON object: Winlink on, Pat answering,
-#                                        a session under way, the password's place, the mailbox counts
+#                                        a session under way and the station at its other end, Pat listening
+#                                        for P2P calls (APP > Mail's Listen, #357), the callsign Pat runs as, the
+#                                        password's place, the mailbox counts
 #   x6100-winlink-mail list in|out|sent|archive
 #                                        the messages, newest first, without their bodies (a JSON array)
 #   x6100-winlink-mail view BOX          status and list in one: {"status": ..., "list": [...]} (one start of
@@ -24,6 +26,8 @@
 #                                        Pat's questions (a busy channel, the password), "abort" ends the
 #                                        connection, "abort!" at once
 #   x6100-winlink-mail abort             ends Pat's connection under way, one the GUI no longer follows
+#   x6100-winlink-mail busy              whether a connection is under way, whoever began it: {"busy": ..., "why":
+#                                        ...}; the app asks before Connect's first press moves the radio (#322)
 #
 # Every other command answers one JSON object or array; a failure is {"error": "..."} and the exit status 1.
 # The text to show is Latin-1, which the GUI's fonts have (src/fonts/font_select.c: latin1_N behind every font):
@@ -37,6 +41,7 @@
 # Copyright (c) 2026 Joeri Van Dooren ON6URE / Guru-RF
 import base64
 import datetime
+import fcntl
 import http.client
 import json
 import os
@@ -61,6 +66,7 @@ LIB = ROOT + "/var/lib/winlink"
 PASSWORD = os.path.join(LIB, "password")
 PAT_CONFIG = os.path.join(LIB, "pat", "config.json")
 STATUS = ROOT + "/run/winlink/status"
+SWITCH_LOCK = ROOT + "/run/winlink/switch.lock"   # x6100-winlink's: held while a modem switch is under way
 PAT_OWN_LOG = ROOT + "/run/winlink/pat-own.log"
 HOST = "127.0.0.1"
 PORT = int(os.environ.get("X6100_WINLINK_MAIL_PORT", "8080"))   # another one in the tests only
@@ -157,6 +163,9 @@ def password_where():
 
 
 MODEM_NAMES = {"ardop": "ARDOP", "mercury": "Mercury", "xara": "XARA"}   # x6100-winlink's modem= choices
+# ... and their programs, as x6100-winlink's: a modem that is not on this radio is not offered (the app's Modem)
+MODEM_PROGRAMS = {"ardop": ROOT + "/usr/bin/ardopcf", "mercury": ROOT + "/usr/bin/x6x00-mercury",
+                  "xara": ROOT + "/usr/bin/xara"}
 
 
 def modem():
@@ -381,8 +390,10 @@ def cmd_gateways(band=""):
         raise Fail(f"not a band: {band}")
     mode = transport()
     q = urllib.parse.urlencode({"mode": mode, **({"band": band} if band else {})})
-    # Pat reads its list from the card; a list older than the cache is downloaded when the internet is there, the
-    # one built into Pat when it is not
+    # Pat reads its list from the card (/mnt/winlink/pat, one for each set of service codes). With none there, or one
+    # a download cut short (tools/pat 0012, #439), it downloads it when the internet is there, and takes the one built
+    # into Pat when it is not or the download does not finish. It never downloads it again by itself: the web
+    # mailbox's Update cache does
     rms = get_json(f"/api/rmslist?{q}", timeout=60)
     if not isinstance(rms, list):
         raise Fail("Pat's answer could not be read")
@@ -532,7 +543,7 @@ def cmd_session(url):
 
     def connect():
         try:
-            status, data = request("GET", "/api/connect?" + urllib.parse.urlencode({"url": url}), timeout=None)
+            status, data = request("POST", "/api/connect?" + urllib.parse.urlencode({"url": url}), timeout=None)
             try:
                 got = json.loads(data.decode("utf-8", "replace").strip().splitlines()[-1])
             except (ValueError, IndexError):
@@ -626,6 +637,29 @@ def cmd_abort():
     return {"ok": True}
 
 
+def cmd_busy():
+    """Whether a connection is under way, whoever began it (the web mailbox too), asked before the app moves the radio
+    for Connect's first press (#322): {"busy": true, "why": ...} or {"busy": false}. Pat's own word, and the modem
+    switch our Pat runs before it dials (x6100-winlink switch holds its lock meanwhile): Pat says neither connected
+    nor dialing during it, nor during its QSY and the 3 s after it, which the GUI covers itself (winlink_preset).
+    Pat not answering is an error: nothing can be called then"""
+    st = pat_status()
+    if st is None:
+        raise Fail("Pat does not answer: Winlink is off or still starting")
+    if st.get("connected"):
+        return {"busy": True, "why": "a connection is under way"}
+    if st.get("dialing"):
+        return {"busy": True, "why": "Pat is calling a gateway"}
+    try:
+        with open(SWITCH_LOCK, "a") as lock:
+            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except BlockingIOError:
+        return {"busy": True, "why": "the modem is being switched for a connection"}
+    except OSError:
+        pass                       # no /run/winlink yet: no switch either
+    return {"busy": False}
+
+
 def cmd_view(box):
     check_box(box)
     boxes = {}
@@ -641,14 +675,30 @@ def cmd_status(boxes=None):
     conf = read_kv(CONF)
     out = {"enabled": conf.get("enabled") == "1", "state": sup.get("state", "off"), "text": sup.get("text", "Off"),
            "password": password_where(), "modem": sup.get("modem", "off"), "mycall": conf.get("mycall", ""),
-           "transport": transport(), "modem_name": MODEM_NAMES[modem()],
+           "transport": transport(), "modem_name": MODEM_NAMES[modem()], "modem_choice": modem(),
+           # the app's Modem (#322, #323): the ones on this radio, in the order it goes through them, and whether
+           # the one chosen runs (the supervisor's ardop=, mercury= or xara=: running, stopped, or off while the
+           # supervisor has not come to it yet)
+           "modems": [{"id": m, "name": MODEM_NAMES[m]} for m in MODEM_NAMES if os.access(MODEM_PROGRAMS[m], os.X_OK)],
+           "modem_state": sup.get(modem(), "off"),
+           # the app's After call (#336): the radio back where it was after a connection from the gateway list
+           # (back, also for no setting), or left on the gateway's frequency (stay)
+           "after_call": "stay" if conf.get("after_call") == "stay" else "back",
            "last_text": sup.get("last_text", ""), "last_next": sup.get("last_next", ""),
            "last_result": sup.get("last_result", ""), "last_gateway": sup.get("last_gateway", ""),
            "last_time": int(sup["last_time"]) if sup.get("last_time", "").isdigit() else 0,
-           "pat": False, "connected": False, "dialing": False}
+           "last_incoming": sup.get("last_incoming") == "1",
+           # the callsign Pat runs as: the page's, or the radio's own when that is empty (the supervisor's word)
+           "call": sup.get("call", "") or conf.get("mycall", ""),
+           "pat": False, "connected": False, "dialing": False, "listening": [], "remote": ""}
     st = pat_status() if out["enabled"] else None
     if st is not None:
         out.update({"pat": True, "connected": bool(st.get("connected")), "dialing": bool(st.get("dialing"))})
+        # APP > Mail's Listen (#357): Pat's listeners (ardop, varahf) while it answers P2P calls, and the station at
+        # the other end of the session under way, one that called too ("ardop:N0AAA")
+        out["listening"] = [str(t) for t in st.get("active_listeners") or [] if isinstance(t, str)]
+        if out["connected"] and isinstance(st.get("remote_addr"), str):
+            out["remote"] = one_line(st["remote_addr"].partition(":")[2] or st["remote_addr"], 24)
         for box in ("in", "out"):
             try:
                 msgs = get_json(f"/api/mailbox/{box}")
@@ -666,7 +716,7 @@ def cmd_status(boxes=None):
 def main(argv):
     cmds = {"status": (cmd_status, 0), "list": (cmd_list, 1), "read": (cmd_read, 2), "send": (cmd_send, 0),
             "delete": (cmd_delete, 2), "gateways": (cmd_gateways, None), "session": (cmd_session, 1),
-            "view": (cmd_view, 1), "abort": (cmd_abort, 0)}
+            "view": (cmd_view, 1), "abort": (cmd_abort, 0), "busy": (cmd_busy, 0)}
     if not argv or argv[0] not in cmds:
         sys.stderr.write("usage: x6100-winlink-mail " + "|".join(cmds) + " ...\n")
         return 2

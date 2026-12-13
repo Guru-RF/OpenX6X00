@@ -1,0 +1,431 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Joeri Van Dooren <ure@on6ure.be>
+Date: Sat, 5 Dec 2026 18:00:00 +0100
+Subject: [PATCH] app: a modem chosen on the radio no longer ends a connection
+ under way (OpenX6X00)
+
+A modem chosen on the radio (APP > Mail's Modem, x6100-winlink modem)
+has the radio's supervisor restart Pat, and Pat ends a connection under
+way as it stops. The app looks at Pat's status first, but it reads that
+status every few seconds, and the status says nothing during the first
+part of a connection: the Winlink account check, the radio's own modem
+switch (0008), the QSY and the 3 s after it. A connection begun there,
+or after the app's last look, a call that came in among them, was ended
+by the restart.
+
+Now, with OPENX6X00_SESSION_LOCK set (the supervisor sets it to
+/run/winlink/session.lock), Pat holds that file's lock shared from
+Connect's start to its end, and while a call that came in runs, from
+its accept to the end of its exchange. The radio's modem choice takes it
+exclusively, without waiting, once it has the settings file, and is
+refused while a connection holds it; it keeps it until the Pat the
+supervisor restarts is gone. A connection Pat would begin meanwhile is
+refused before anything is switched or sent, with a line in Pat's log,
+and a call that came in then is ended at its accept: either would have
+ended with Pat. The lock goes with each connection's end, and with Pat,
+also a Pat that was killed. When the file cannot be opened or locked,
+the connection goes ahead, as upstream, with a line in the log. Unset,
+as anywhere else, Pat is as upstream.
+
+With tests (app/radio_session_test.go).
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+---
+ app/connect.go            |    9 ++
+ app/listener_hub.go       |   10 ++
+ app/radio_session.go      |   60 ++++++++++
+ app/radio_session_test.go |  268 +++++++++++++++++++++++++++++++++++++++++++++
+ 4 files changed, 347 insertions(+)
+ create mode 100644 app/radio_session.go
+ create mode 100644 app/radio_session_test.go
+
+diff --git a/app/connect.go b/app/connect.go
+index a2025b1..fd0e379 100644
+--- a/app/connect.go
++++ b/app/connect.go
+@@ -39,6 +39,15 @@ func (a *App) Connect(connectStr string) (success bool) {
+ 		return a.Connect(aliased)
+ 	}
+ 
++	// OpenX6X00: no connection while the radio's modem is being changed, and none changes it under this
++	// one, from here on (radio_session.go)
++	sessionDone, sessionOK := radioSessionBegin()
++	if !sessionOK {
++		log.Printf("OpenX6X00: no connection: %s; connect again once the modem is ready", radioSessionRefused)
++		return false
++	}
++	defer sessionDone()
++
+ 	// Replace placeholders
+ 	connectStr = strings.ReplaceAll(connectStr, cfg.PlaceholderMycall, a.options.MyCall)
+ 
+diff --git a/app/listener_hub.go b/app/listener_hub.go
+index e101f97..651355d 100644
+--- a/app/listener_hub.go
++++ b/app/listener_hub.go
+@@ -127,12 +127,22 @@ func (l *Listener) acceptLoop() error {
+ 			remoteCall = c.RemoteCall()
+ 		}
+ 
++		// OpenX6X00: none while the radio's modem is being changed, and none changes it under this one
++		// (radio_session.go)
++		sessionDone, sessionOK := radioSessionBegin()
++		if !sessionOK {
++			log.Printf("OpenX6X00: call from %s through %s refused: %s", remoteCall, l.t.Name(), radioSessionRefused)
++			conn.Close()
++			continue
++		}
++
+ 		freq, _ := l.t.CurrentFreq()
+ 
+ 		l.eventLog.LogConn("accept", freq, conn, nil)
+ 		log.Printf("Got connect (%s:%s)", l.t.Name(), remoteCall)
+ 
+ 		err = l.exchange(conn, remoteCall, true)
++		sessionDone()
+ 		if err != nil {
+ 			log.Printf("Exchange failed: %s", err)
+ 		} else {
+diff --git a/app/radio_session.go b/app/radio_session.go
+new file mode 100644
+index 0000000..d25a16d
+--- /dev/null
++++ b/app/radio_session.go
+@@ -0,0 +1,60 @@
++// Copyright (c) 2026 Joeri Van Dooren ON6URE / Guru-RF (OpenX6X00).
++// Use of this source code is governed by the MIT-license that can be
++// found in the LICENSE file.
++
++package app
++
++import (
++	"errors"
++	"log"
++	"os"
++	"sync"
++	"syscall"
++)
++
++// radioSessionEnv names the radio's session lock (OpenX6X00 patch): the supervisor that runs Pat on
++// the radio (x6100-winlink) sets it to /run/winlink/session.lock. Unset, as anywhere else, Pat
++// connects and answers calls as upstream.
++const radioSessionEnv = "OPENX6X00_SESSION_LOCK"
++
++// radioSessionBegin holds the radio's session lock shared for a connection: from Connect's start, so
++// also while Pat's status does not say it dials yet (the Winlink account check, the radio's modem
++// switch, the QSY and the 3 s after it), to its end; and while a call that came in runs, from its
++// accept. A modem chosen on the radio (x6100-winlink modem: APP > Mail's Modem) has the supervisor
++// restart Pat, which would end the connection: it takes the lock exclusively without waiting, and is
++// refused while a connection holds it. It keeps the lock until the Pat it restarts is gone, and a
++// connection Pat would begin meanwhile is refused here (ok false), before anything is sent: the
++// connection would have ended with Pat. done: called once the connection is over; the lock also goes
++// with Pat itself (the kernel's, for a Pat killed). When the file cannot be opened or locked, the
++// connection goes ahead, as upstream, with a line in Pat's log.
++func radioSessionBegin() (done func(), ok bool) {
++	path := os.Getenv(radioSessionEnv)
++	if path == "" {
++		return func() {}, true
++	}
++	f, err := os.OpenFile(path, os.O_RDONLY|os.O_CREATE, 0o644)
++	if err != nil {
++		log.Printf("OpenX6X00: the session lock is not there (%v); the connection goes ahead", err)
++		return func() {}, true
++	}
++	for {
++		err = syscall.Flock(int(f.Fd()), syscall.LOCK_SH|syscall.LOCK_NB)
++		if !errors.Is(err, syscall.EINTR) {
++			break
++		}
++	}
++	switch {
++	case errors.Is(err, syscall.EWOULDBLOCK):
++		f.Close()
++		return nil, false
++	case err != nil:
++		f.Close()
++		log.Printf("OpenX6X00: the session lock could not be taken (%v); the connection goes ahead", err)
++		return func() {}, true
++	}
++	var once sync.Once
++	return func() { once.Do(func() { f.Close() }) }, true
++}
++
++// radioSessionRefused is the line in Pat's log for a connection refused by radioSessionBegin
++const radioSessionRefused = "the radio's modem is being changed (APP > Mail's Modem), and Pat restarts for it"
+diff --git a/app/radio_session_test.go b/app/radio_session_test.go
+new file mode 100644
+index 0000000..7ef5214
+--- /dev/null
++++ b/app/radio_session_test.go
+@@ -0,0 +1,268 @@
++// Copyright (c) 2026 Joeri Van Dooren ON6URE / Guru-RF (OpenX6X00).
++// Use of this source code is governed by the MIT-license that can be
++// found in the LICENSE file.
++
++package app
++
++import (
++	"errors"
++	"io"
++	"net"
++	"os"
++	"path/filepath"
++	"strings"
++	"syscall"
++	"testing"
++	"time"
++)
++
++// sessionLock puts the radio's session lock in place, as the supervisor does: its path
++func sessionLock(t *testing.T) string {
++	t.Helper()
++	path := filepath.Join(t.TempDir(), "session.lock")
++	t.Setenv(radioSessionEnv, path)
++	return path
++}
++
++// modemChange holds the lock as a modem chosen on the radio does (x6100-winlink modem), until undo
++func modemChange(t *testing.T, path string) (undo func()) {
++	t.Helper()
++	f, err := os.OpenFile(path, os.O_RDONLY|os.O_CREATE, 0o644)
++	if err != nil {
++		t.Fatal(err)
++	}
++	if err := syscall.Flock(int(f.Fd()), syscall.LOCK_EX|syscall.LOCK_NB); err != nil {
++		f.Close()
++		t.Fatalf("the lock is held already: %v", err)
++	}
++	return func() { f.Close() }
++}
++
++// sessionHeld is whether a connection holds the lock, as a modem chosen on the radio finds it
++func sessionHeld(t *testing.T, path string) bool {
++	t.Helper()
++	f, err := os.OpenFile(path, os.O_RDONLY|os.O_CREATE, 0o644)
++	if err != nil {
++		t.Fatal(err)
++	}
++	defer f.Close()
++	err = syscall.Flock(int(f.Fd()), syscall.LOCK_EX|syscall.LOCK_NB)
++	if errors.Is(err, syscall.EWOULDBLOCK) {
++		return true
++	} else if err != nil {
++		t.Fatal(err)
++	}
++	return false
++}
++
++func TestRadioSessionNotOnTheRadio(t *testing.T) {
++	t.Setenv(radioSessionEnv, "")
++	done, ok := radioSessionBegin()
++	if !ok {
++		t.Fatal("refused without the lock")
++	}
++	done()
++}
++
++func TestRadioSessionShared(t *testing.T) {
++	// Connections hold it together; a modem chosen on the radio is refused until the last is over
++	path := sessionLock(t)
++	done1, ok1 := radioSessionBegin()
++	done2, ok2 := radioSessionBegin()
++	if !ok1 || !ok2 {
++		t.Fatal("a connection refused")
++	}
++	if !sessionHeld(t, path) {
++		t.Fatal("not held during two connections")
++	}
++	done1()
++	done1() // once
++	if !sessionHeld(t, path) {
++		t.Fatal("not held during the second connection")
++	}
++	done2()
++	if sessionHeld(t, path) {
++		t.Fatal("held after the connections")
++	}
++}
++
++func TestRadioSessionRefusedWhileTheModemChanges(t *testing.T) {
++	path := sessionLock(t)
++	undo := modemChange(t, path)
++	if _, ok := radioSessionBegin(); ok {
++		t.Fatal("a connection began while the modem changes")
++	}
++	undo()
++	done, ok := radioSessionBegin()
++	if !ok {
++		t.Fatal("refused after the change")
++	}
++	done()
++}
++
++func TestRadioSessionGoesAheadWithoutTheFile(t *testing.T) {
++	// A lock that cannot be opened stops no connection: said in the log
++	t.Setenv(radioSessionEnv, filepath.Join(t.TempDir(), "gone", "session.lock"))
++	buf := logged(t)
++	done, ok := radioSessionBegin()
++	if !ok {
++		t.Fatal("refused")
++	}
++	done()
++	if !strings.Contains(buf.String(), "OpenX6X00: the session lock is not there") {
++		t.Errorf("logged %q", buf.String())
++	}
++}
++
++func TestConnectRefusedWhileTheModemChanges(t *testing.T) {
++	// Nothing done: no modem switch, nothing to the modem, no dialing said
++	path := sessionLock(t)
++	modem := newFakeModem(t, fakeVara())
++	a, _ := connectApp(t, modem)
++	calls := fakeSwitch(t, "echo bw=500")
++	buf := logged(t)
++	undo := modemChange(t, path)
++	defer undo()
++	res := make(chan bool, 1)
++	go func() { res <- a.Connect("varahf:///N0BBB?freq=7101.5") }()
++	select {
++	case ok := <-res:
++		if ok {
++			t.Fatal("connected")
++		}
++	case <-time.After(5 * time.Second):
++		t.Fatal("Connect did not return")
++	}
++	if got := callsOf(t, calls); got != nil {
++		t.Errorf("the modem switch ran: %v", got)
++	}
++	if n := modem.sent(""); n != 0 {
++		t.Errorf("%d lines reached the modem", n)
++	}
++	if !strings.Contains(buf.String(), "OpenX6X00: no connection: "+radioSessionRefused) {
++		t.Errorf("logged %q", buf.String())
++	}
++}
++
++func TestConnectHoldsTheLockBeforeItDials(t *testing.T) {
++	// From its start: during the modem switch Pat's status says nothing (not dialing), and a modem
++	// chosen on the radio meanwhile is refused; the lock goes once Connect is over
++	path := sessionLock(t)
++	modem := newFakeModem(t, fakeVara())
++	a, rec := connectApp(t, modem)
++	go func() {
++		for p := range rec {
++			p.Respond("continue", nil) // the busy channel the stand-in says once
++		}
++	}()
++	release := filepath.Join(t.TempDir(), "release")
++	calls := fakeSwitch(t, "while [ ! -e "+release+" ]; do sleep 0.05; done\necho bw=500")
++	logged(t)
++	res := make(chan bool, 1)
++	go func() { res <- a.Connect("varahf:///N0BBB") }()
++	switchRuns(t, calls)
++	if a.dialing != nil {
++		t.Error("dialing during the switch")
++	}
++	if !sessionHeld(t, path) {
++		t.Error("not held during the modem switch")
++	}
++	if err := os.WriteFile(release, nil, 0o644); err != nil {
++		t.Fatal(err)
++	}
++	select {
++	case ok := <-res:
++		if ok {
++			t.Fatal("connected to a stand-in that does not answer")
++		}
++	case <-time.After(10 * time.Second):
++		t.Fatal("Connect did not return")
++	}
++	if modem.sent("CONNECT N0AAA N0BBB") != 1 {
++		t.Error("not dialed")
++	}
++	if sessionHeld(t, path) {
++		t.Error("held after the connection")
++	}
++}
++
++// oneTransport is a listener's transport for acceptLoop, with no frequency
++type oneTransport struct{}
++
++func (oneTransport) Init() (net.Listener, error)    { return nil, errors.New("not used") }
++func (oneTransport) Name() string                   { return "varahf" }
++func (oneTransport) CurrentFreq() (Frequency, bool) { return 0, false }
++
++// callsIn is a net.Listener that gives the connections sent to it, until it is closed
++type callsIn struct {
++	conns  chan net.Conn
++	closed chan struct{}
++}
++
++func (c *callsIn) Accept() (net.Conn, error) {
++	select {
++	case conn := <-c.conns:
++		return conn, nil
++	case <-c.closed:
++		return nil, net.ErrClosed
++	}
++}
++func (c *callsIn) Close() error   { close(c.closed); return nil }
++func (c *callsIn) Addr() net.Addr { return nil }
++
++func TestCallRefusedWhileTheModemChanges(t *testing.T) {
++	// A call that comes in while the modem changes is ended at once, before any exchange; the next
++	// one, after the change, is taken, and holds the lock until its exchange is over
++	path := sessionLock(t)
++	a, _ := busyApp(t)
++	var err error
++	if a.eventLog, err = NewEventLogger(filepath.Join(t.TempDir(), "eventlog.json")); err != nil {
++		t.Fatal(err)
++	}
++	t.Cleanup(func() { a.eventLog.Close() })
++	exchanges := make(chan ex)
++	a.exchangeChan = exchanges
++	ln := &callsIn{conns: make(chan net.Conn), closed: make(chan struct{})}
++	l := &Listener{App: a, t: oneTransport{}, done: make(chan struct{}), ln: ln}
++	buf := logged(t)
++	loop := make(chan error, 1)
++	go func() { loop <- l.acceptLoop() }()
++
++	undo := modemChange(t, path)
++	ours, theirs := net.Pipe()
++	ln.conns <- ours
++	theirs.SetReadDeadline(time.Now().Add(5 * time.Second))
++	if _, err := theirs.Read(make([]byte, 1)); !errors.Is(err, io.EOF) {
++		t.Fatalf("the call refused was not ended: %v", err)
++	}
++	undo()
++
++	ours, theirs = net.Pipe()
++	defer theirs.Close()
++	ln.conns <- ours
++	select {
++	case e := <-exchanges:
++		if !sessionHeld(t, path) {
++			t.Error("not held during the exchange")
++		}
++		e.errors <- nil
++		close(e.errors)
++	case <-time.After(5 * time.Second):
++		t.Fatal("no exchange for the call after the change")
++	}
++	ln.Close()
++	select {
++	case <-loop:
++	case <-time.After(5 * time.Second):
++		t.Fatal("the accept loop did not end")
++	}
++	if sessionHeld(t, path) {
++		t.Error("held after the exchange")
++	}
++	if !strings.Contains(buf.String(), "OpenX6X00: call from pipe through varahf refused: "+radioSessionRefused) {
++		t.Errorf("logged %q", buf.String())
++	}
++	if strings.Count(buf.String(), "Got connect") != 1 {
++		t.Errorf("logged %q, want the second call's connect only", buf.String())
++	}
++}
+-- 
+2.56.0
+

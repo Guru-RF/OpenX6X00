@@ -1,9 +1,11 @@
 #include "settings_manager.h"
 
 #include "smeter_att.h"
+#include "lo_offset.h"
 #include "../wfm_filter.h"
 #include "../boot_cw.h"
 #include "kbd_devices.h"
+#include "apps_list.h"
 
 #include <algorithm>
 #include <chrono>
@@ -196,6 +198,7 @@ void SettingsManager::init_load(void (*on_db_error)(const char *msg)) {
     cp_mode_lo_offset.recompute();
     cp_mode_tx_lo_offset.bind(cp_cur_mode);
     cp_mode_tx_lo_offset.bind(p_key_tone);
+    cp_mode_tx_lo_offset.bind(p_mode_zoom);
     cp_mode_tx_lo_offset.recompute();
 
     // Bind the computed filter params to their sources (filter_low/high +
@@ -288,10 +291,15 @@ void SettingsManager::zoom_step_scope(bool at_init) {
         // Back per mode: the current mode's own values, which the shared ones never wrote over. A change made in its
         // rows just before the option went off may still be queued, and load() reads the database
         pending_writes_.flush_storage(StorageType::MODE, mode_group_id_);
+        // One round of notifications, as a mode change has: the zoom told on its own, before the rest was bound to
+        // the mode, had step_zoom() read that zoom's step from the rows of every mode
+        NotifySuppressGuard guard;
+
         for (Parameter<int32_t> *p : zs) {
             p->set_context_id(mode_group_id_);
             p->load();
         }
+        step_zoom_agree();
         return;
     }
     if (p_mode_zoom.context_id() == MODE_ALL) {
@@ -324,7 +332,8 @@ Parameter<int32_t> *SettingsManager::step_zoom_slot(int32_t zoom) {
 
 // A zoom change brings its step back, when one was chosen there. Anything else (the step chosen with FST, the
 // option turned on, a zoom with no step yet) keeps the step in use for the zoom in use. A mode change loads the
-// zoom, the step and the zoom's steps of that mode (or of every mode) together, so they agree already
+// zoom, the step and the zoom's steps of that mode (or of every mode) together, and step_zoom_agree() has them
+// agree before this hears of the new zoom
 void SettingsManager::step_zoom(Subject *subj) {
     Parameter<int32_t> *slot = step_zoom_slot(p_mode_zoom.get());
 
@@ -338,6 +347,20 @@ void SettingsManager::step_zoom(Subject *subj) {
         return;
     }
     slot->set(p_mode_freq_step.get());
+}
+
+// The zoom, the step and the zoom's steps were just loaded together (a mode change, Zoom and step per mode turned
+// back on): the step loaded is the mode's own, the one it was left with, and its zoom's step takes it. The two differ
+// when the mode's step was chosen while Step per zoom was off, which writes no zoom's step. A mode change to another
+// zoom but the same step (SSB and CW both on 1 kHz) then told step_zoom() of the zoom only, and the zoom's older step
+// became the mode's: CW left on 1 kHz came back with a 100 kHz once chosen there, and the main knob went 14.069.000,
+// 13.900.000 (#348). With two different steps the step is told first and the zoom's step follows it
+void SettingsManager::step_zoom_agree() {
+    Parameter<int32_t> *slot = step_zoom_slot(p_mode_zoom.get());
+
+    if (p_step_per_zoom.get() && slot) {
+        slot->set(p_mode_freq_step.get());
+    }
 }
 
 void SettingsManager::step_zoom_cb(Subject *subj, void *user_data) {
@@ -549,6 +572,7 @@ void SettingsManager::switch_mode(ModeGroup new_group_id) {
     set_mode_context(mode_group_id_);
 
     load_mode_all();
+    step_zoom_agree();
 
     // The mode context can affect computed parameters that depend on mode
     // (e.g. current_mode_id); recompute the fg frequency chain.
@@ -1293,30 +1317,21 @@ std::string SettingsManager::boot_text_validate(const std::string &val) {
     return out;
 }
 
-/* Where the base's spectrum is centred, Hz from the dial: the X6100's in CW and CW-R on the oscillator the tone is
- * heard from, the key tone below the dial in CW and above it in CW-R (its lo_freq); the X6200's on the dial in every
- * mode (HW_CAP_CW_SPECTRUM_ON_DIAL), where this offset drew a station on the dial a pitch off it (#115) */
-int32_t SettingsManager::lo_offset_compute() {
-    int32_t mode = cp_cur_mode.get();
-    int32_t key_tone = p_key_tone.get();
-    if (hw_caps_ & HW_CAP_CW_SPECTRUM_ON_DIAL) {
-        return 0;
-    }
-    if (mode == radio_mode_cw) {
-        return -key_tone;
-    }
-    if (mode == radio_mode_cwr) {
-        return key_tone;
-    }
-    return 0;
+std::string SettingsManager::apps_hidden_validate(const std::string &val) {
+    char out[APPS_HIDDEN_LEN];
+
+    apps_hidden_format(apps_hidden_parse(val.c_str()), out, sizeof(out));
+    return out;
 }
 
-/* The same while the base transmits. Xiegu's X6100 base from 1.1.9 on centres it on the dial then, where the carrier
- * is (HW_CAP_TX_SPECTRUM_ON_DIAL): moved by the key tone as in receive, the carrier was drawn a key tone off the line,
- * below it in CW. Its 1.1.8 keeps it on the oscillator in TX too, and there the carrier is on the line (#191) */
+/* Where the base's frames are centred, Hz from the dial (lo_offset.h): the X6100's in CW and CW-R on the oscillator
+ * the tone is heard from, the X6200's on the dial in every mode (#115) */
+int32_t SettingsManager::lo_offset_compute() {
+    return lo_offset_rx(cp_cur_mode.get(), p_key_tone.get(), hw_caps_);
+}
+
+/* The same while the base transmits, at the zoom the picture is drawn at: on Xiegu's X6100 base from 1.1.9 on the
+ * receive offset over the zoom, where the carrier is drawn on the line (lo_offset.h, #191) */
 int32_t SettingsManager::tx_lo_offset_compute() {
-    if (hw_caps_ & HW_CAP_TX_SPECTRUM_ON_DIAL) {
-        return 0;
-    }
-    return lo_offset_compute();
+    return lo_offset_tx(cp_cur_mode.get(), p_key_tone.get(), hw_caps_, p_mode_zoom.get());
 }

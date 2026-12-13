@@ -731,8 +731,8 @@ msgid "GPS / Clock"
 msgstr "GPS / 时钟"
 
 #: src/apps_menu.c
-msgid "Position, clock"
-msgstr "位置, 时钟"
+msgid "Position, time"
+msgstr "位置、时间"
 
 #: src/apps_menu.c
 msgid "Screen Rec"
@@ -806,7 +806,7 @@ msgstr "远洋航路、VOLMET"
 msgid "27 MHz channels"
 msgstr "27 MHz 频道"
 
-#: src/apps_menu.c src/button_bar.cpp src/screen_main.c
+#: src/apps_menu.c src/button_bar.cpp src/rtty_tx.c src/screen_main.c
 msgid "Weather"
 msgstr "天气"
 
@@ -815,6 +815,7 @@ msgid "Forecast, warnings"
 msgstr "预报、预警"
 
 #: src/apps_menu.c src/button_bar.cpp src/js8_window.c src/screen_main.c
+#: src/settings_window.cpp
 msgid "Settings"
 msgstr "设置"
 
@@ -843,6 +844,10 @@ msgid "X6100 GUI Network voice"
 msgstr ""
 
 #: src/audio.c
+msgid "X6100 GUI Headset mic"
+msgstr ""
+
+#: src/audio.c
 msgid "X6100 GUI Local"
 msgstr ""
 
@@ -856,6 +861,10 @@ msgstr ""
 
 #: src/audio.c
 msgid "X6100 GUI SVXConnect"
+msgstr ""
+
+#: src/audio.c
+msgid "X6100 GUI Speech"
 msgstr ""
 
 #: src/audio.c
@@ -908,7 +917,7 @@ msgstr "正在扫描 %s, %.3f MHz, 已找到 %d 个"
 msgid "%s: %d new"
 msgstr "%s: 新增 %d"
 
-#: src/birdie.c src/dialog_cluster.c src/dialog_iradio.c
+#: src/birdie.c src/dialog_cluster.c src/dialog_iradio.c src/swrscan_window.c
 msgid "Stopped"
 msgstr "已停止"
 
@@ -928,6 +937,11 @@ msgstr ""
 
 #: src/bt_dev.c
 #, c-format
+msgid "%s/dev_%.17s"
+msgstr ""
+
+#: src/bt_dev.c
+#, c-format
 msgid "D-Bus: %s"
 msgstr ""
 
@@ -943,6 +957,11 @@ msgstr "配对已开放"
 #, c-format
 msgid "Keyboard %s"
 msgstr "键盘 %s"
+
+#: src/bt_dev.c
+#, c-format
+msgid "adapter: %s"
+msgstr ""
 
 #: src/bt_dev.c
 msgid "Discoverable"
@@ -1165,14 +1184,15 @@ msgstr "已移至 MFK 旋钮"
 msgid "Removed from MFK encoder"
 msgstr "已从 MFK 旋钮移除"
 
-#: src/button_bar.cpp src/js8_window.c src/knob_info.cpp src/radio_controls.cpp
-#: src/screen_main.c src/settings_window.cpp
+#: src/button_bar.cpp src/charger_step.h src/js8_window.c src/knob_info.cpp
+#: src/radio_controls.cpp src/rtty_send.c src/screen_main.c
+#: src/settings_window.cpp
 msgid "On"
 msgstr "开"
 
-#: src/button_bar.cpp src/js8_window.c src/knob_info.cpp src/radio_controls.cpp
-#: src/screen_light.c src/screen_main.c src/settings_window.cpp
-#: src/wifi_window.c src/wspr/wspr_hop.c
+#: src/button_bar.cpp src/charger_step.h src/js8_window.c src/knob_info.cpp
+#: src/radio_controls.cpp src/rtty_send.c src/screen_light.c src/screen_main.c
+#: src/settings_window.cpp src/wifi_window.c src/wspr/wspr_hop.c
 msgid "Off"
 msgstr "关"
 
@@ -1702,7 +1722,7 @@ msgstr ""
 "GPS /\n"
 "时钟"
 
-#: src/button_bar.cpp
+#: src/button_bar.cpp src/settings_window.cpp
 msgid "Rate"
 msgstr "速率"
 
@@ -1717,6 +1737,63 @@ msgstr "居中"
 #: src/button_bar.cpp
 msgid "Reverse"
 msgstr "反向"
+
+#: src/button_bar.cpp
+#, c-format
+msgid "%s, page %d of %d"
+msgstr "%s, 第 %d 页, 共 %d 页"
+
+#: src/button_bar.cpp
+msgid "Filter page"
+msgstr "滤波页"
+
+#: src/button_bar.cpp
+#, c-format
+msgid "%s page %d"
+msgstr "%s 第 %d 页"
+
+#: src/button_bar.cpp
+#, c-format
+msgid "%s, unavailable"
+msgstr "%s, 不可用"
+
+#: src/button_bar.cpp
+msgid "no long press"
+msgstr "无长按功能"
+
+#: src/button_bar.cpp
+msgid "not used"
+msgstr "未使用"
+
+#: src/card_space.c
+#, c-format
+msgid "%s free of %s"
+msgstr "可用 %s, 共 %s"
+
+#: src/card_space.h
+msgid ""
+" Off \n"
+" Under 100 MB \n"
+" Under 250 MB \n"
+" Under 500 MB \n"
+" Under 1 GB "
+msgstr ""
+" 关 \n"
+" 低于 100 MB \n"
+" 低于 250 MB \n"
+" 低于 500 MB \n"
+" 低于 1 GB "
+
+#: src/card_space_notice.c
+#, c-format
+msgid ""
+"Card almost full: %s free\n"
+"Delete recordings or pictures\n"
+"on the web Gallery page"
+msgstr ""
+"存储卡快满了: 剩余 %s\n"
+"请在网页的\"图库\"页面\n"
+"删除录音或图片"
 
 #: src/cb.c
 msgid "Europe (CEPT)"
@@ -1807,6 +1884,10 @@ msgid "Unknown theme"
 msgstr "未知主题"
 
 #: src/cfg_socket.cpp
+msgid "Unknown app"
+msgstr "未知应用"
+
+#: src/cfg_socket.cpp
 msgid "Unknown option"
 msgstr "未知选项"
 
@@ -1861,6 +1942,10 @@ msgstr "慢"
 #: src/channel_list.c src/info_bar.c
 msgid "FAST"
 msgstr "快"
+
+#: src/charger_step.h
+msgid "Shadow"
+msgstr "关机充"
 
 #: src/clock.c
 msgid "Time is synchronized with NTP"
@@ -1920,6 +2005,22 @@ msgstr ""
 
 #: src/cluster/client.c src/dialog_field.c src/field/flog.c
 msgid "HOTA"
+msgstr ""
+
+#: src/cluster/client.c
+msgid "DLFF"
+msgstr ""
+
+#: src/cluster/client.c
+msgid "ONFF"
+msgstr ""
+
+#: src/cluster/client.c
+msgid "SPFF"
+msgstr ""
+
+#: src/cluster/client.c
+msgid "VKFF"
 msgstr ""
 
 #: src/cluster/client.c
@@ -2056,7 +2157,7 @@ msgstr "呼号 [发 [收]]: "
 msgid "New"
 msgstr "新建"
 
-#: src/cw_messages.c src/dialog_channels.c src/winlink_mail.c
+#: src/cw_messages.c src/winlink_mail.c
 msgid "Edit"
 msgstr "编辑"
 
@@ -2336,6 +2437,16 @@ msgstr ""
 "信标: %s%s%s"
 
 #: src/cw_messages.c
+#, c-format
+msgid "%s%sNo messages yet. F3 adds one"
+msgstr "%s%s还没有消息. F3 添加"
+
+#: src/cw_messages.c src/dialog_iradio.c
+#, c-format
+msgid "%s%s%s, %i of %i"
+msgstr "%s%s%s, 第 %i 项, 共 %i 项"
+
+#: src/cw_messages.c
 msgid "Empty message"
 msgstr "空消息"
 
@@ -2419,6 +2530,15 @@ msgid "MFK: choose - press: tune"
 msgstr "MFK: 选择 - 按下: 调谐"
 
 #: src/dialog_aero.c
+#, c-format
+msgid "%s%s%u kilohertz, %s, %s%s%s, %i of %i"
+msgstr "%s%s%u 千赫, %s, %s%s%s, 第 %i 项, 共 %i 项"
+
+#: src/dialog_aero.c
+msgid ", on the air: "
+msgstr ", 正在播出: "
+
+#: src/dialog_aero.c
 msgid "HF Air Band: not while transmitting"
 msgstr "短波航空: 发射时不可用"
 
@@ -2427,9 +2547,14 @@ msgstr "短波航空: 发射时不可用"
 msgid "Saved channel %s"
 msgstr "已保存频道 %s"
 
-#: src/dialog_aero.c src/dialog_cb.c
+#: src/dialog_aero.c src/dialog_cb.c src/dialog_channels.c
 msgid "Channel not saved"
 msgstr "频道未保存"
+
+#: src/dialog_aero.c
+#, c-format
+msgid "HF Air Band, %s. Small knob: the frequencies, press: tune. F1 area, F3 save, F4 scan"
+msgstr "短波航空, %s. 小旋钮: 选择频率, 按下: 调谐. F1 区域, F3 保存, F4 扫描"
 
 #: src/dialog_bands.c
 msgid "(BANDS 1:1)"
@@ -2764,7 +2889,7 @@ msgstr "(窗口已关闭; 关机前基带一直被借用)"
 
 #: src/dialog_birdie.c src/dialog_cw_kbd.c src/dialog_cw_trainer.c
 #: src/dialog_jtty.c src/dialog_scan.c src/dialog_wspr.c src/js8_window.c
-#: src/navtex_window.c src/wefax_window.c
+#: src/navtex_window.c src/rtty_send.c src/wefax_window.c
 msgid "Clear"
 msgstr "清除"
 
@@ -2863,6 +2988,11 @@ msgid "Channel"
 msgstr "频道"
 
 #: src/dialog_cb.c
+#, c-format
+msgid "%s%s%s, %s, %s%s%s, %i of %i"
+msgstr "%s%s%s, %s, %s%s%s, 第 %i 项, 共 %i 项"
+
+#: src/dialog_cb.c
 msgid "CB: not while transmitting"
 msgstr "CB: 发射时不可用"
 
@@ -2876,12 +3006,29 @@ msgid "Add"
 msgstr "添加"
 
 #: src/dialog_channels.c
+msgid ""
+"Edit\n"
+"hold: App"
+msgstr ""
+"编辑\n"
+"长按: 应用"
+
+#: src/dialog_channels.c
 msgid "Drag"
 msgstr "拖动"
 
 #: src/dialog_channels.c
 msgid "Drop"
 msgstr "放下"
+
+#: src/dialog_channels.c
+msgid "No channels. F2 adds the current frequency"
+msgstr "没有频道. F2 添加当前频率"
+
+#: src/dialog_channels.c
+#, c-format
+msgid "%s%s%s, %s, opens %s"
+msgstr "%s%s%s, %s, 打开 %s"
 
 #: src/dialog_channels.c
 msgid "the app holds the frequency"
@@ -2899,6 +3046,15 @@ msgstr "频道未调谐: %s"
 #: src/dialog_channels.c
 msgid "Channel name"
 msgstr "频道名称"
+
+#: src/dialog_channels.c
+#, c-format
+msgid "Channel opens %s"
+msgstr "频道打开 %s"
+
+#: src/dialog_channels.c
+msgid "Channel opens no app"
+msgstr "频道不打开应用"
 
 #: src/dialog_channels.c
 msgid "CHANNELS"
@@ -3335,6 +3491,11 @@ msgstr ""
 
 #: src/dialog_cw_trainer.c
 #, c-format
+msgid "%sunknown"
+msgstr "%s未知"
+
+#: src/dialog_cw_trainer.c
+#, c-format
 msgid "CW TRAINER - #%06x Calls#"
 msgstr "CW 练习 - #%06x 呼号#"
 
@@ -3376,6 +3537,11 @@ msgid ""
 msgstr ""
 "\n"
 "#%06x 本轮结束 - 最终得分 %s#"
+
+#: src/dialog_cw_trainer.c
+#, c-format
+msgid ". Run complete, score %s"
+msgstr ". 本轮完成, 得分 %s"
 
 #: src/dialog_cw_trainer.c
 msgid "Start: a new run of 50 callsigns"
@@ -3607,6 +3773,10 @@ msgid "the master's talkgroups"
 msgstr "服务器的通话组"
 
 #: src/dialog_dmr.c
+msgid ", listening"
+msgstr ", 正在收听"
+
+#: src/dialog_dmr.c
 msgid "Heard"
 msgstr "听到"
 
@@ -3650,6 +3820,27 @@ msgstr "给你的私人呼叫"
 msgid "Listening only: the radio never transmits for DMR"
 msgstr "仅收听: 电台不会为 DMR 发射"
 
+#: src/dialog_dmr.c src/dialog_iradio.c
+msgid "List"
+msgstr "列表"
+
+#: src/dialog_dmr.c src/js8_window.c
+msgid "Map"
+msgstr "地图"
+
+#: src/dialog_dmr.c
+msgid "its callsign is not known yet"
+msgstr "其呼号尚不知道"
+
+#: src/dialog_dmr.c
+#, c-format
+msgid "%d stations heard in the last 24 hours, each in its callsign's country"
+msgstr "过去 24 小时听到 %d 个电台, 各显示在其呼号所属的国家"
+
+#: src/dialog_dmr.c
+msgid "No station heard in the last 24 hours: the ones the app hears come here"
+msgstr "过去 24 小时未听到电台: 听到的电台会显示在这里"
+
 #: src/dialog_dmr.c
 msgid "set it up on the radio's web page first (DMR)"
 msgstr "请先在电台网页上设置 (DMR)"
@@ -3664,6 +3855,11 @@ msgstr "互联网上的通话组, 仅收听, 不经无线发射"
 
 #: src/dialog_field.c
 msgid "x6100-wavelog sync 2>/dev/null"
+msgstr ""
+
+#: src/dialog_field.c
+#, c-format
+msgid "x6100-qrz sync%s 2>/dev/null"
 msgstr ""
 
 #: src/dialog_field.c
@@ -3871,9 +4067,22 @@ msgid "error Wavelog: no answer"
 msgstr "错误 Wavelog: 无应答"
 
 #: src/dialog_field.c
+msgid "error QRZ: no answer"
+msgstr ""
+
+#: src/dialog_field.c
+msgid "QSO saved. WRL upload note could not be confirmed on the card. Check Field Ops."
+msgstr ""
+
+#: src/dialog_field.c
 #, c-format
 msgid "here (%s)"
 msgstr "此处 (%s)"
+
+#: src/dialog_field.c src/dialog_flights.c
+#, c-format
+msgid ", %i of %i"
+msgstr ", 第 %i 项, 共 %i 项"
 
 #: src/dialog_field.c
 msgid "FIELD OPS"
@@ -4019,6 +4228,11 @@ msgstr ""
 "关"
 
 #: src/dialog_field.c
+#, c-format
+msgid "%s, %s, %i of %i"
+msgstr "%s, %s, 第 %i 项, 共 %i 项"
+
+#: src/dialog_field.c
 msgid "FIELD OPERATIONS"
 msgstr "野外运行"
 
@@ -4028,39 +4242,39 @@ msgstr "MFK: 选择, 按下打开.   GEN: 返回电台"
 
 #: src/dialog_field.c
 msgid "Bunker:"
-msgstr ""
+msgstr "掩体："
 
 #: src/dialog_field.c
 msgid "Ruin:"
-msgstr ""
+msgstr "废墟："
 
 #: src/dialog_field.c
 msgid "Ruine:"
-msgstr ""
+msgstr "废墟："
 
 #: src/dialog_field.c
 msgid "Remains:"
-msgstr ""
+msgstr "遗迹："
 
 #: src/dialog_field.c
 msgid "Vestige:"
-msgstr ""
+msgstr "遗迹："
 
 #: src/dialog_field.c
 msgid "Memorial:"
-msgstr ""
+msgstr "纪念物："
 
 #: src/dialog_field.c
 msgid "Memoire:"
-msgstr ""
+msgstr "纪念物："
 
 #: src/dialog_field.c
 msgid "Abandoned:"
-msgstr ""
+msgstr "已废弃："
 
 #: src/dialog_field.c
 msgid "Abandonne:"
-msgstr ""
+msgstr "已废弃："
 
 #: src/dialog_field.c
 msgid "No reference list"
@@ -4118,6 +4332,10 @@ msgid "4-character locator: Ref... your tile, or GPS"
 msgstr "4 位网格: 用\"编号...\"输入方格, 或用 GPS"
 
 #: src/dialog_field.c
+msgid "MFK: a tile (mi: to its edge).  Ref...: any tile"
+msgstr ""
+
+#: src/dialog_field.c
 msgid "MFK: a tile (km: to its edge).  Ref...: any tile"
 msgstr "MFK: 选方格 (km: 到其边缘).  编号...: 任意方格"
 
@@ -4153,8 +4371,8 @@ msgstr "状态"
 
 #: src/dialog_field.c
 #, c-format
-msgid "%s\tKM\tNAME"
-msgstr "%s\tKM\t名称"
+msgid "%s\t%s\tNAME"
+msgstr ""
 
 #: src/dialog_field.c
 #, c-format
@@ -4175,7 +4393,7 @@ msgstr "呼号"
 
 #: src/dialog_field.c
 msgid "QSOs"
-msgstr ""
+msgstr "通联次数"
 
 #: src/dialog_field.c
 msgid "CQ calls in CW.  Log QSO: call [rst sent [rst rcvd]]"
@@ -4622,6 +4840,22 @@ msgid "ground"
 msgstr "地面"
 
 #: src/dialog_flights.c
+msgid "near, on the ground"
+msgstr "附近, 在地面"
+
+#: src/dialog_flights.c
+msgid "near and low, descending"
+msgstr "近且低, 正在下降"
+
+#: src/dialog_flights.c
+msgid "near and low, climbing"
+msgstr "近且低, 正在爬升"
+
+#: src/dialog_flights.c
+msgid "near and low"
+msgstr "近且低"
+
+#: src/dialog_flights.c
 msgid "No aircraft in range just now: only those a volunteer's receiver nearby picks up are there"
 msgstr "目前范围内没有飞机: 只显示附近志愿者的接收机收到的飞机"
 
@@ -4649,13 +4883,22 @@ msgid "Locator"
 msgstr "网格"
 
 #: src/dialog_flights.c
+msgid "Air band: near and low ringed"
+msgstr "航空波段: 近且低的飞机已圈出"
+
+#: src/dialog_flights.c
+#, c-format
+msgid "%d aircraft   %d mi"
+msgstr ""
+
+#: src/dialog_flights.c
 #, c-format
 msgid "%d aircraft   %d km"
 msgstr "%d 架飞机   %d km"
 
 #: src/dialog_flights.c
 msgid "airplanes.live, adsb.lol (ODbL)"
-msgstr ""
+msgstr "airplanes.live、adsb.lol（ODbL）"
 
 #: src/dialog_flights.c
 msgid "No position: set the QTH locator in Settings > General, or plug in a GPS"
@@ -4673,6 +4916,11 @@ msgstr "数据:"
 msgid "updated"
 msgstr "更新于"
 
+#: src/dialog_flights.c
+#, c-format
+msgid ", %d kilometers %s"
+msgstr ", %d 公里 %s"
+
 #: src/dialog_flights.c src/dialog_meteo.c
 msgid "No answer from the helper"
 msgstr "辅助程序无应答"
@@ -4681,10 +4929,8 @@ msgstr "辅助程序无应答"
 #, c-format
 msgid ""
 "Range:\n"
-"%d km"
+"%s"
 msgstr ""
-"范围:\n"
-"%d km"
 
 #: src/dialog_flights.c
 msgid "Flight"
@@ -4929,10 +5175,6 @@ msgstr "Reporter 消息:"
 msgid "Favourite"
 msgstr "收藏"
 
-#: src/dialog_iradio.c
-msgid "List"
-msgstr "列表"
-
 #: src/dialog_iradio.c src/dialog_meteo.c src/first_start.c src/meteo.c
 #: src/settings_window.cpp
 msgid "Country"
@@ -5056,8 +5298,12 @@ msgid "Not a stream address"
 msgstr "不是流地址"
 
 #: src/dialog_iradio.c
-msgid "Station, genre or a stream address (http://...): "
-msgstr "电台, 类型或流地址 (http://...): "
+msgid "Search: "
+msgstr "搜索: "
+
+#: src/dialog_iradio.c
+msgid "station, genre or http://..."
+msgstr "电台、类型或 http://..."
 
 #: src/dialog_iradio.c
 msgid "Stations from the directory of radio-browser.info"
@@ -5075,7 +5321,7 @@ msgstr ""
 "自由\n"
 "文本"
 
-#: src/dialog_jtty.c src/dialog_olivia.c src/dialog_psk.c
+#: src/dialog_jtty.c src/dialog_olivia.c src/dialog_psk.c src/rtty_send.c
 msgid ""
 "Stop\n"
 "TX"
@@ -5113,7 +5359,7 @@ msgstr ""
 msgid "Knob: dial, 1 kHz steps"
 msgstr "旋钮: 调频率, 1 kHz 步进"
 
-#: src/dialog_jtty.c src/dialog_olivia.c src/dialog_psk.c
+#: src/dialog_jtty.c src/dialog_olivia.c src/dialog_psk.c src/rtty_send.c
 #, c-format
 msgid ""
 "DX call\n"
@@ -5161,11 +5407,11 @@ msgstr "对方呼号"
 msgid "599 Nr"
 msgstr "599 序号"
 
-#: src/dialog_jtty.c src/dialog_olivia.c src/dialog_psk.c
+#: src/dialog_jtty.c src/dialog_olivia.c src/dialog_psk.c src/rtty_send.c
 msgid "Macro deleted"
 msgstr "宏已删除"
 
-#: src/dialog_jtty.c src/dialog_olivia.c src/dialog_psk.c
+#: src/dialog_jtty.c src/dialog_olivia.c src/dialog_psk.c src/rtty_send.c
 msgid "Macro saved"
 msgstr "宏已保存"
 
@@ -5179,7 +5425,7 @@ msgstr "#%06x 无法写入 %s#"
 msgid "Text (%M %H %E):"
 msgstr "文本 (%M %H %E):"
 
-#: src/dialog_jtty.c src/dialog_olivia.c src/dialog_psk.c
+#: src/dialog_jtty.c src/dialog_olivia.c src/dialog_psk.c src/rtty_send.c
 msgid "Macro name:"
 msgstr "宏名称:"
 
@@ -5206,11 +5452,11 @@ msgstr "JTTY 消息:"
 msgid "JTTY RX restart"
 msgstr "JTTY 接收重启"
 
-#: src/dialog_jtty.c src/dialog_olivia.c src/dialog_psk.c
+#: src/dialog_jtty.c src/dialog_olivia.c src/dialog_psk.c src/rtty_send.c
 msgid "DX call:"
 msgstr "DX 呼号:"
 
-#: src/dialog_jtty.c src/dialog_olivia.c src/dialog_psk.c
+#: src/dialog_jtty.c src/dialog_olivia.c src/dialog_psk.c src/rtty_send.c
 msgid "QSO cleared"
 msgstr "QSO 已清除"
 
@@ -5410,10 +5656,6 @@ msgid "Pressure"
 msgstr "气压"
 
 #: src/dialog_meteo.c
-msgid " hPa"
-msgstr ""
-
-#: src/dialog_meteo.c
 msgid "Rain today"
 msgstr "今日降水"
 
@@ -5498,6 +5740,11 @@ msgstr "正在查询天气..."
 #: src/dialog_meteo.c
 msgid "Notices on: the warnings asked every 30 minutes"
 msgstr "通知开: 每 30 分钟查询一次预警"
+
+#: src/dialog_meteo.c
+#, c-format
+msgid "Weather, %s"
+msgstr "天气, %s"
 
 #: src/dialog_meteo.c
 msgid "No position: plug in a GPS, or set the QTH locator or the country in Settings > General > STATION"
@@ -5595,7 +5842,7 @@ msgstr ""
 "模式\n"
 "%s%s"
 
-#: src/dialog_olivia.c src/dialog_psk.c
+#: src/dialog_olivia.c src/dialog_psk.c src/rtty_send.c
 #, c-format
 msgid ""
 "RST snt\n"
@@ -5624,21 +5871,21 @@ msgstr "%s: 本块后停止"
 msgid "%s RX resync"
 msgstr "%s 接收重新同步"
 
-#: src/dialog_olivia.c src/dialog_psk.c
+#: src/dialog_olivia.c src/dialog_psk.c src/rtty_send.c
 msgid "Empty slot - hold to create a macro"
 msgstr "空位 - 长按创建宏"
 
-#: src/dialog_olivia.c src/dialog_psk.c
+#: src/dialog_olivia.c src/dialog_psk.c src/rtty_send.c
 #, c-format
 msgid "#%06x No DX call - set it on page 2#"
 msgstr "#%06x 无 DX 呼号 - 在第 2 页设置#"
 
-#: src/dialog_olivia.c src/dialog_psk.c
+#: src/dialog_olivia.c src/dialog_psk.c src/rtty_send.c
 #, c-format
 msgid "#%06x %s is empty#"
 msgstr "#%06x %s 为空#"
 
-#: src/dialog_olivia.c src/dialog_psk.c
+#: src/dialog_olivia.c src/dialog_psk.c src/rtty_send.c
 #, c-format
 msgid "#%06x All %d macro slots are used#"
 msgstr "#%06x %d 个宏位都已用完#"
@@ -5648,7 +5895,7 @@ msgstr "#%06x %d 个宏位都已用完#"
 msgid "#%06x Could not write /mnt/olivia_macros.txt#"
 msgstr "#%06x 无法写入 /mnt/olivia_macros.txt#"
 
-#: src/dialog_olivia.c src/dialog_psk.c
+#: src/dialog_olivia.c src/dialog_psk.c src/rtty_send.c
 msgid "Macro text:"
 msgstr "宏文本:"
 
@@ -5698,7 +5945,7 @@ msgstr ""
 msgid "%s here. "
 msgstr "此处 %s. "
 
-#: src/dialog_propagation.c
+#: src/dialog_propagation.c src/settings_window.cpp
 msgid "Day"
 msgstr "白天"
 
@@ -5787,6 +6034,11 @@ msgstr ": 此处尚未听到 (或已停播)"
 #: src/dialog_propagation.c
 msgid ": not listened to yet"
 msgstr ": 尚未收听"
+
+#: src/dialog_propagation.c
+#, c-format
+msgid "%s, day %s, night %s"
+msgstr "%s, 白天 %s, 夜间 %s"
 
 #: src/dialog_propagation.c
 msgid "PROPAGATION"
@@ -6171,6 +6423,23 @@ msgstr ""
 "间隔:\n"
 "%d s"
 
+#: src/dialog_svx.c src/dialog_zello.c
+msgid ""
+"Tone:\n"
+"Off"
+msgstr ""
+"亚音:\n"
+"关"
+
+#: src/dialog_svx.c src/dialog_zello.c
+#, c-format
+msgid ""
+"Tone:\n"
+"%d.%d Hz"
+msgstr ""
+"亚音:\n"
+"%d.%d Hz"
+
 #: src/dialog_svx.c
 #, c-format
 msgid "SVXConnect: %s"
@@ -6416,6 +6685,11 @@ msgid "WSPR: %d spot%s"
 msgstr "WSPR: %d 条报告%.0s"
 
 #: src/dialog_wspr.c
+#, c-format
+msgid "WSPR, %d spot%s:"
+msgstr "WSPR, %d 条报告%.0s:"
+
+#: src/dialog_wspr.c
 msgid "Use"
 msgstr "用途"
 
@@ -6431,7 +6705,7 @@ msgstr "ATU 匹配"
 msgid "Off slots"
 msgstr "空闲时隙"
 
-#: src/dialog_wspr.c
+#: src/dialog_wspr.c src/walkie.c
 msgid "Stored"
 msgstr "已存储"
 
@@ -6871,6 +7145,11 @@ msgstr ": ATU 已开"
 
 #: src/ext_tune.c
 #, c-format
+msgid ", %.1f watts, S W R %.1f"
+msgstr ", %.1f 瓦, S W R %.1f"
+
+#: src/ext_tune.c
+#, c-format
 msgid "TUNE over: %d s limit"
 msgstr "TUNE 结束: %d s 上限"
 
@@ -6940,35 +7219,35 @@ msgstr ""
 
 #: src/field/flog.c
 msgid "BAND"
-msgstr ""
+msgstr "波段"
 
 #: src/field/flog.c
 msgid "FREQ"
-msgstr ""
+msgstr "频率"
 
 #: src/field/flog.c src/mic_keys.c
 msgid "MODE"
-msgstr ""
+msgstr "模式"
 
 #: src/field/flog.c
 msgid "SUBMODE"
-msgstr ""
+msgstr "子模式"
 
 #: src/field/flog.c
 msgid "GRIDSQUARE"
-msgstr ""
+msgstr "网格定位"
 
 #: src/field/flog.c
 msgid "COUNTRY"
-msgstr ""
+msgstr "国家/地区"
 
 #: src/field/flog.c
 msgid "COMMENT"
-msgstr ""
+msgstr "备注"
 
 #: src/field/flog.c
 msgid "OPERATOR"
-msgstr ""
+msgstr "操作员"
 
 #: src/field/flog.c
 msgid "the microSD has an error and is read-only. Restart the radio; if it happens again, back up and rewrite the microSD"
@@ -7150,6 +7429,11 @@ msgstr "%s 可用: 输入一些内容试试"
 #: src/first_start.c
 msgid "A keyboard works: type something to try it"
 msgstr "键盘可用: 输入一些内容试试"
+
+#: src/first_start.c
+#, c-format
+msgid ". %i keyboard%s found"
+msgstr ". 找到 %i 个键盘%.0s"
 
 #: src/first_start.c src/meteo.c
 msgid "Typed"
@@ -7404,6 +7688,28 @@ msgid "FIRST START"
 msgstr "首次启动"
 
 #: src/first_start.c
+#, c-format
+msgid "First start, step %i of %i, %s"
+msgstr "首次启动, 第 %i 步, 共 %i 步, %s"
+
+#: src/first_start.c
+#, c-format
+msgid "%s%s%s%s%s%sF4 skip, F5 %s"
+msgstr "%s%s%s%s%s%sF4 跳过, F5 %s"
+
+#: src/first_start.c
+msgid "F1 back, "
+msgstr "F1 返回, "
+
+#: src/first_start.c
+msgid "F3 locator, "
+msgstr "F3 网格, "
+
+#: src/first_start.c
+msgid "F5 done"
+msgstr "F5 完成"
+
+#: src/first_start.c
 msgid ""
 "Skip the guide?\n"
 "Press ESC again to skip it"
@@ -7427,6 +7733,16 @@ msgstr "频率错误"
 msgid "Freq in MHz"
 msgstr "频率 (MHz)"
 
+#: src/freq_list.c
+#, c-format
+msgid "%s%s%s, %s, %s%s%s%s%s, %i of %i"
+msgstr "%s%s%s, %s, %s%s%s%s%s, 第 %i 项, 共 %i 项"
+
+#: src/freq_list.c
+#, c-format
+msgid "%s, frequency list. Small knob: choose, press: tune"
+msgstr "%s, 频率列表. 小旋钮: 选择, 按下: 调谐"
+
 #: src/freq_strip.c src/remote_server.c
 msgid "LOCK"
 msgstr "锁定"
@@ -7434,6 +7750,27 @@ msgstr "锁定"
 #: src/ft8/decode_list.c
 msgid "Wait sync"
 msgstr "等待同步"
+
+#: src/ft8/decode_list.c
+#, c-format
+msgid "Slot %s"
+msgstr "时隙 %s"
+
+#: src/ft8/decode_list.c
+msgid "Sent, "
+msgstr "已发送, "
+
+#: src/ft8/decode_list.c
+msgid ", worked"
+msgstr ", 已通联"
+
+#: src/ft8/decode_list.c
+msgid ", worked on another band or mode"
+msgstr ", 已在其他波段或模式通联"
+
+#: src/ft8/decode_list.c
+msgid ", new"
+msgstr ", 新"
 
 #: src/ft8/decode_list.c src/ft8_window.c
 msgid "worked"
@@ -7459,6 +7796,10 @@ msgstr "呼叫过你"
 #: src/ft8_window.c
 msgid "Listening... the stations heard come here"
 msgstr "正在收听... 听到的电台会显示在这里"
+
+#: src/ft8_window.c
+msgid "Calling you, "
+msgstr "在呼叫你, "
 
 #: src/ft8_window.c
 #, c-format
@@ -7511,6 +7852,22 @@ msgstr "保持频率"
 #: src/ft8_window.c
 msgid "For you"
 msgstr "给你的"
+
+#: src/ft8_window.c
+msgid ""
+"CQ rows:\n"
+"Filled"
+msgstr ""
+"CQ 行:\n"
+"填充"
+
+#: src/ft8_window.c
+msgid ""
+"CQ rows:\n"
+"Edge"
+msgstr ""
+"CQ 行:\n"
+"边框"
 
 #: src/ft8_window.c
 msgid ""
@@ -7817,7 +8174,7 @@ msgstr "未发射: 已进入时隙太久"
 #: src/ft8_window.c
 #, c-format
 msgid "RX %s %s  Hound: %s"
-msgstr ""
+msgstr "接收 %s %s  Hound: %s"
 
 #: src/ft8_window.c
 msgid "Stopped: nothing transmits until TX Call, CQ or a call is pressed"
@@ -7875,7 +8232,7 @@ msgstr "GhostNet %s %d 分钟后开始, %s"
 
 #: src/ghostnet_gui.c
 msgid "GhostNet RTTY: 7.077 MHz, 45.45 baud, 170 Hz"
-msgstr ""
+msgstr "GhostNet RTTY：7.077 MHz，45.45 波特，170 Hz"
 
 #: src/gps_window.c
 msgid "Satellites, fix:"
@@ -8048,7 +8405,7 @@ msgstr ""
 "停止\n"
 "收听"
 
-#: src/gps_window.c src/voice_messages.c
+#: src/gps_window.c src/voice_messages.c src/winlink_mail.c
 msgid "Listen"
 msgstr "试听"
 
@@ -8092,6 +8449,10 @@ msgid ""
 msgstr ""
 "自动同步开\n"
 "FT8 和 FT4 设置时钟"
+
+#: src/gps_window.c
+msgid "MFK press, APP or ESC: close"
+msgstr "按下 MFK、APP 或 ESC:关闭"
 
 #: src/gui_main.c
 msgid ""
@@ -8169,6 +8530,11 @@ msgstr "频谱 ±%d.%dk"
 #, c-format
 msgid "SCOPE ±%dk"
 msgstr "频谱 ±%dk"
+
+#: src/info_bar.c
+#, c-format
+msgid "up=$(hciconfig %s 2>/dev/null | grep -c 'UP RUNNING'); echo $up; [ \"$up\" = 1 ] && { hcitool con 2>/dev/null | grep -c ACL; pactl list sinks short 2>/dev/null | grep -c bluez_sink; }"
+msgstr ""
 
 #: src/input_caps.c
 #, c-format
@@ -8484,8 +8850,8 @@ msgstr ""
 
 #: src/js8_map.c
 #, c-format
-msgid "  %s%.0f km  az %.0f"
-msgstr "  %s%.0f km  方位 %.0f"
+msgid "  %s%.0f %s  az %.0f"
+msgstr ""
 
 #: src/js8_map.c
 msgid "hears me"
@@ -8538,13 +8904,9 @@ msgstr "自动: x%d"
 msgid "Query >"
 msgstr "查询 >"
 
-#: src/js8_window.c
+#: src/js8_window.c src/rtty_send.c
 msgid "Send..."
 msgstr "发送..."
-
-#: src/js8_window.c
-msgid "Map"
-msgstr "地图"
 
 #: src/js8_window.c
 msgid "Settings..."
@@ -8599,6 +8961,11 @@ msgid "Listening for JS8..."
 msgstr "正在收听 JS8..."
 
 #: src/js8_window.c
+#, c-format
+msgid "From %s: %s"
+msgstr "来自 %s: %s"
+
+#: src/js8_window.c
 msgid "In your language already"
 msgstr "已经是你的语言"
 
@@ -8617,13 +8984,13 @@ msgstr "MyMemory 未返回翻译"
 
 #: src/js8_window.c
 #, c-format
-msgid "heard you (%s)"
-msgstr "听到你 (%s)"
+msgid "heard you %s"
+msgstr "听到你 %s"
 
 #: src/js8_window.c
 #, c-format
-msgid "heard you %+03d (%s)"
-msgstr "听到你 %+03d (%s)"
+msgid "heard you %+03d %s"
+msgstr "听到你 %+03d %s"
 
 #: src/js8_window.c
 msgid "No stations heard yet"
@@ -8896,6 +9263,20 @@ msgstr "听到你"
 #: src/js8_window.c
 msgid "Listening... the stations heard come here. HB tells them you are here."
 msgstr "正在收听... 听到的电台会显示在这里. HB 告诉他们你在."
+
+#: src/js8_window.c
+#, c-format
+msgid ", %d new message%s"
+msgstr ", %d 条新消息%.0s"
+
+#: src/js8_window.c
+#, c-format
+msgid ", heard you, %+d"
+msgstr ", 听到你, %+d"
+
+#: src/js8_window.c
+msgid ", heard you"
+msgstr ", 听到你"
 
 #: src/js8_window.c
 msgid ""
@@ -10645,11 +11026,11 @@ msgstr "电键模式"
 
 #: src/knob_info.cpp
 msgid "Auto-L"
-msgstr ""
+msgstr "自动(左)"
 
 #: src/knob_info.cpp
 msgid "Auto-R"
-msgstr ""
+msgstr "自动(右)"
 
 #: src/knob_info.cpp
 msgid "Iambic mode"
@@ -10707,8 +11088,20 @@ msgstr ""
 msgid "AAAAAAACEEEEIIIIDNOOOOOxOUUUUYPSaaaaaaaceeeeiiiidnooooo/ouuuuypy"
 msgstr ""
 
+#: src/load_stat.c
+msgid "Buffers"
+msgstr ""
+
+#: src/load_stat.c
+msgid "Cached"
+msgstr ""
+
 #: src/main.h
-msgid "OpenX6X00 - v0.3.12"
+msgid "OpenX6X00 - v0.3.15"
+msgstr ""
+
+#: src/meteo.c
+msgid "hPa"
 msgstr ""
 
 #: src/meteo.c
@@ -10745,8 +11138,18 @@ msgstr "极端"
 
 #: src/meteo.c
 #, c-format
+msgid "gusts up to %d mph"
+msgstr "阵风最高 %d mph"
+
+#: src/meteo.c
+#, c-format
 msgid "gusts up to %d km/h"
 msgstr "阵风最高 %d km/h"
+
+#: src/meteo.c
+#, c-format
+msgid "%.2f in of rain"
+msgstr "%.2f in 降水"
 
 #: src/meteo.c
 #, c-format
@@ -10763,8 +11166,18 @@ msgstr "雷暴伴冰雹"
 
 #: src/meteo.c
 #, c-format
+msgid "heat, a high of %d °F"
+msgstr "高温, 最高 %d °F"
+
+#: src/meteo.c
+#, c-format
 msgid "heat, a high of %d °C"
 msgstr "高温, 最高 %d °C"
+
+#: src/meteo.c
+#, c-format
+msgid "cold, a low of %d °F"
+msgstr "低温, 最低 %d °F"
 
 #: src/meteo.c
 #, c-format
@@ -10827,10 +11240,14 @@ msgstr ""
 
 #: src/mic_keys.c
 msgid "BAND UP"
-msgstr ""
+msgstr "波段上调"
 
 #: src/mic_keys.c
 msgid "BAND DOWN"
+msgstr "波段下调"
+
+#: src/msg_box.c
+msgid "#rrggbb "
 msgstr ""
 
 #: src/navtex_window.c src/wefax_window.c
@@ -10923,6 +11340,11 @@ msgid "ROUTINE"
 msgstr "常规"
 
 #: src/navtex_window.c
+#, c-format
+msgid "D S C call, %s"
+msgstr "D S C 呼叫, %s"
+
+#: src/navtex_window.c
 msgid "DSC 100 Bd / 170 Hz   MFK: scroll   Freq.: channels"
 msgstr "DSC 100 Bd / 170 Hz   MFK: 滚动   频率: 频道"
 
@@ -10975,11 +11397,11 @@ msgstr ""
 msgid "CQ CQ CQ de <MYCALL> <MYCALL> <MYCALL> pse k"
 msgstr ""
 
-#: src/olivia_macro.c src/psk_macro.c
+#: src/olivia_macro.c src/psk_macro.c src/rtty_macro.c
 msgid "Answer"
 msgstr "应答"
 
-#: src/olivia_macro.c src/psk_macro.c
+#: src/olivia_macro.c src/psk_macro.c src/rtty_macro.c
 msgid "Report"
 msgstr "报告"
 
@@ -11010,6 +11432,10 @@ msgstr "剩余时间"
 #: src/ops_room.c
 msgid "FULL"
 msgstr "已充满"
+
+#: src/ops_room.c src/smeter.c
+msgid "AUDIO"
+msgstr "音频"
 
 #: src/ops_room.c src/smeter.c
 msgid "SIGNAL"
@@ -11636,8 +12062,63 @@ msgid " (admin)"
 msgstr " (管理员)"
 
 #: src/rtty.c
-msgid "RTTY TX busy"
-msgstr "RTTY 发射忙"
+msgid "RTTY: not sent, the radio is transmitting"
+msgstr "RTTY: 未发送, 电台正在发射"
+
+#: src/rtty.c
+#, c-format
+msgid "#%06x RTTY TX: LSB or USB only#"
+msgstr "#%06x RTTY 发射: 仅限 LSB 或 USB#"
+
+#: src/rtty.c
+#, c-format
+msgid "#%06x RTTY: TX busy#"
+msgstr "#%06x RTTY: 发射忙#"
+
+#: src/rtty.c
+#, c-format
+msgid "#%06x RTTY: TX queue full#"
+msgstr "#%06x RTTY: 发送队列已满#"
+
+#: src/rtty.c
+msgid "RTTY TX stopped"
+msgstr "RTTY 发射已停止"
+
+#: src/rtty_macro.c
+msgid "CQ CQ CQ DE <MYCALL> <MYCALL> <MYCALL> K"
+msgstr ""
+
+#: src/rtty_macro.c
+msgid "QRZ? DE <MYCALL> <MYCALL> K"
+msgstr ""
+
+#: src/rtty_send.c
+#, c-format
+msgid ""
+"Preset:\n"
+"%s"
+msgstr ""
+"预设:\n"
+"%s"
+
+#: src/rtty_send.c
+#, c-format
+msgid "%g Bd, %i Hz, Reverse %s"
+msgstr "%g Bd, %i Hz, 反向 %s"
+
+#: src/rtty_send.c
+#, c-format
+msgid "#%06x No callsign: Settings > General > STATION#"
+msgstr "#%06x 无呼号: 设置 > 常规 > 电台#"
+
+#: src/rtty_send.c
+#, c-format
+msgid "#%06x Could not write /mnt/rtty_macros.txt#"
+msgstr "#%06x 无法写入 /mnt/rtty_macros.txt#"
+
+#: src/rtty_tx.c
+msgid "Ham"
+msgstr "业余"
 
 #: src/screen_main.c
 msgid "Dial locked"
@@ -11723,6 +12204,44 @@ msgid "Saved in memory %i"
 msgstr "已存入存储 %i"
 
 #: src/screen_main.c
+#, c-format
+msgid "F-keys: %s"
+msgstr "F 键: %s"
+
+#: src/screen_main.c
+#, c-format
+msgid ", battery %u percent%s"
+msgstr ", 电量百分之 %u%s"
+
+#: src/screen_main.c
+msgid ", charging"
+msgstr ", 正在充电"
+
+#: src/screen_main.c
+#, c-format
+msgid ", %.*s meters"
+msgstr ", %.*s 米"
+
+#: src/screen_main.c
+#, c-format
+msgid ", WiFi address %s"
+msgstr ", WiFi 地址 %s"
+
+#: src/screen_main.c
+#, c-format
+msgid "Split %s"
+msgstr "异频 %s"
+
+#: src/screen_main.c src/settings_window.cpp
+msgid "Charger"
+msgstr "充电器"
+
+#: src/screen_main.c
+#, c-format
+msgid "%.*s meters, "
+msgstr "%.*s 米, "
+
+#: src/screen_main.c
 msgid "Snake"
 msgstr "贪吃蛇"
 
@@ -11749,6 +12268,14 @@ msgstr "3D 瀑布"
 #: src/screen_main.c
 msgid "Not used in this mode"
 msgstr "此模式下不使用"
+
+#: src/screen_main.c
+msgid "PTT off: the headset is gone"
+msgstr "PTT 关: 耳麦已断开"
+
+#: src/screen_main.c
+msgid "Headset mic busy"
+msgstr "耳麦话筒忙"
 
 #: src/screen_main.c
 #, c-format
@@ -11794,6 +12321,10 @@ msgstr "PTT 开: CapsLock+空格 关闭"
 #: src/screen_main.c
 msgid "PTT off: keyboard gone"
 msgstr "PTT 关: 键盘已断开"
+
+#: src/screen_main.c
+msgid "Full screen: not over an app"
+msgstr "全屏: 有应用打开时不可用"
 
 #: src/screen_main.c
 #, c-format
@@ -11864,6 +12395,24 @@ msgid "TEST ONLY, not validated on a radio"
 msgstr "仅供测试, 未在电台上验证"
 
 #: src/settings_window.cpp
+#, c-format
+msgid "%s, page %d of 3:"
+msgstr "%s, 第 %d 页, 共 3 页:"
+
+#: src/settings_window.cpp
+#, c-format
+msgid ". F1 more tabs. %s tab"
+msgstr ". F1 更多标签页. %s 标签页"
+
+#: src/settings_window.cpp
+msgid ". F1 more tabs"
+msgstr ". F1 更多标签页"
+
+#: src/settings_window.cpp
+msgid "Settings tabs"
+msgstr "设置标签页"
+
+#: src/settings_window.cpp
 msgid ""
 "(SETTINGS\n"
 "1:3)"
@@ -11895,7 +12444,7 @@ msgstr "常规"
 msgid "Display"
 msgstr "显示"
 
-#: src/settings_window.cpp
+#: src/settings_window.cpp src/smeter.c
 msgid "Audio"
 msgstr "音频"
 
@@ -11916,8 +12465,40 @@ msgid "Info"
 msgstr "信息"
 
 #: src/settings_window.cpp
+msgid "Voice"
+msgstr "语音"
+
+#: src/settings_window.cpp
+msgid "Apps"
+msgstr "应用"
+
+#: src/settings_window.cpp
 msgid "Font: this theme has its own"
 msgstr "字体: 此主题自带字体"
+
+#: src/settings_window.cpp
+msgid "Tuning steps from, to"
+msgstr "调谐步进 从, 到"
+
+#: src/settings_window.cpp
+msgid "Month"
+msgstr "月份"
+
+#: src/settings_window.cpp
+msgid "Year"
+msgstr "年份"
+
+#: src/settings_window.cpp
+msgid "Hour"
+msgstr "小时"
+
+#: src/settings_window.cpp
+msgid "Minute"
+msgstr "分钟"
+
+#: src/settings_window.cpp
+msgid "Second"
+msgstr "秒"
 
 #: src/settings_window.cpp
 msgid "Timeout (0 off), Brightness"
@@ -12008,8 +12589,16 @@ msgid " Mute "
 msgstr " 静音 "
 
 #: src/settings_window.cpp
+msgid " Charger Off/On/Shadow "
+msgstr " 充电器 关/开/关机充 "
+
+#: src/settings_window.cpp
 msgid " Frequency lock on/off "
 msgstr " 频率锁定 开/关 "
+
+#: src/settings_window.cpp
+msgid " Speech mode "
+msgstr " 语音模式 "
 
 #: src/settings_window.cpp
 msgid " Step up "
@@ -12026,6 +12615,10 @@ msgstr " 瀑布模式 "
 #: src/settings_window.cpp
 msgid " WF 3D on/off "
 msgstr " 3D 瀑布 开/关 "
+
+#: src/settings_window.cpp
+msgid " WF full screen on/off "
+msgstr " 瀑布全屏 开/关 "
 
 #: src/settings_window.cpp
 msgid " CW decoder on/off "
@@ -12061,11 +12654,11 @@ msgstr " TUNE 外部天调 开/关 "
 
 #: src/settings_window.cpp
 msgid " APP WeFax "
-msgstr ""
+msgstr " 应用 传真 "
 
 #: src/settings_window.cpp
 msgid " APP NavTex "
-msgstr ""
+msgstr " 应用 NAVTEX "
 
 #: src/settings_window.cpp
 msgid " APP Cluster "
@@ -12109,11 +12702,11 @@ msgstr " APP 网络广播 "
 
 #: src/settings_window.cpp
 msgid " APP Zello "
-msgstr ""
+msgstr " 应用 Zello "
 
 #: src/settings_window.cpp
 msgid " APP SVXConnect "
-msgstr ""
+msgstr " 应用 SVXConnect "
 
 #: src/settings_window.cpp
 msgid " APP Flights "
@@ -12272,10 +12865,6 @@ msgid "Pairing (3 min)"
 msgstr "配对 (3 分钟)"
 
 #: src/settings_window.cpp
-msgid "Charger"
-msgstr "充电器"
-
-#: src/settings_window.cpp
 msgid ""
 " Off \n"
 " On \n"
@@ -12334,8 +12923,35 @@ msgstr ""
 
 #: src/settings_window.cpp
 #, c-format
+msgid "%s%s%s%s%s, %i of %i"
+msgstr "%s%s%s%s%s, 第 %i 项, 共 %i 项"
+
+#: src/settings_window.cpp
+msgid ", menu, "
+msgstr ", 菜单, "
+
+#: src/settings_window.cpp
+#, c-format
 msgid "MFK: choose - press: confirm - %s: close"
 msgstr "MFK:选择 - 按下:确认 - %s:关闭"
+
+#: src/settings_window.cpp
+#, c-format
+msgid ", address %s"
+msgstr ", 地址 %s"
+
+#: src/settings_window.cpp
+#, c-format
+msgid "%s%s%s%s, %s, signal %u percent, %i of %i"
+msgstr "%s%s%s%s, %s, 信号百分之 %u, 第 %i 项, 共 %i 项"
+
+#: src/settings_window.cpp src/wifi_window.c
+msgid ", connected"
+msgstr ", 已连接"
+
+#: src/settings_window.cpp src/wifi_window.c
+msgid ", saved"
+msgstr ", 已保存"
 
 #: src/settings_window.cpp
 msgid "Ethernet in use"
@@ -12353,6 +12969,11 @@ msgstr "正在开启"
 #: src/settings_window.cpp src/wifi_window.c
 msgid "A WPA password has 8 to 63 characters"
 msgstr "WPA 密码为 8 到 63 个字符"
+
+#: src/settings_window.cpp
+#, c-format
+msgid "Password for %s. Small knob: the keys, press: type, done: finish"
+msgstr "%s 的密码. 小旋钮: 选择按键, 按下: 输入, 完成键: 结束"
 
 #: src/settings_window.cpp src/wifi_window.c
 msgid " Password"
@@ -12387,6 +13008,19 @@ msgid "not connected"
 msgstr "未连接"
 
 #: src/settings_window.cpp
+#, c-format
+msgid "%s, %s%s, %i of %i"
+msgstr "%s, %s%s, 第 %i 项, 共 %i 项"
+
+#: src/settings_window.cpp
+msgid "new, press to pair"
+msgstr "新设备, 按下配对"
+
+#: src/settings_window.cpp
+msgid ", not connected"
+msgstr ", 未连接"
+
+#: src/settings_window.cpp
 msgid "no headphones or keyboards found"
 msgstr "未找到耳机或键盘"
 
@@ -12419,6 +13053,10 @@ msgid "rx off"
 msgstr ""
 
 #: src/settings_window.cpp
+msgid "USB dongle"
+msgstr "USB 适配器"
+
+#: src/settings_window.cpp
 msgid "Headphones, keyboards"
 msgstr "耳机, 键盘"
 
@@ -12439,13 +13077,16 @@ msgid "AF 0 while connected"
 msgstr "连接时音量为 0"
 
 #: src/settings_window.cpp
-msgid "1 viewer"
-msgstr "1 位观看者"
+msgid "Mic"
+msgstr "话筒"
 
 #: src/settings_window.cpp
-#, c-format
-msgid "%s, port %d"
-msgstr "%s, 端口 %d"
+msgid "Mic gain"
+msgstr "话筒增益"
+
+#: src/settings_window.cpp
+msgid "1 viewer"
+msgstr "1 位观看者"
 
 #: src/settings_window.cpp
 #, c-format
@@ -12454,8 +13095,12 @@ msgstr "%s.local/remote, 端口 %d"
 
 #: src/settings_window.cpp
 #, c-format
-msgid "%d paired: %s"
-msgstr "已配对 %d 个: %s"
+msgid ""
+"%d paired:\n"
+"%s"
+msgstr ""
+"%d 个已配对:\n"
+"%s"
 
 #: src/settings_window.cpp
 msgid "no browser paired yet"
@@ -12499,8 +13144,12 @@ msgstr "无客户端"
 
 #: src/settings_window.cpp
 #, c-format
-msgid "%d allowed: %s"
-msgstr "已允许 %d 个: %s"
+msgid ""
+"%d allowed:\n"
+"%s"
+msgstr ""
+"%d 个已允许:\n"
+"%s"
 
 #: src/settings_window.cpp
 msgid "none allowed always"
@@ -12509,6 +13158,10 @@ msgstr "无始终允许的"
 #: src/settings_window.cpp
 msgid "Port / Status"
 msgstr "端口 / 状态"
+
+#: src/settings_window.cpp
+msgid "Connected from"
+msgstr "连接来自"
 
 #: src/settings_window.cpp
 msgid "Clients"
@@ -12627,6 +13280,29 @@ msgstr ""
 #: src/settings_window.cpp
 msgid "Weather place"
 msgstr "天气地点"
+
+#: src/settings_window.cpp
+msgid "Units"
+msgstr ""
+
+#: src/settings_window.cpp
+msgid ""
+" Per app \n"
+" Metric \n"
+" US "
+msgstr ""
+
+#: src/settings_window.cpp
+msgid "Weather units"
+msgstr "天气单位"
+
+#: src/settings_window.cpp
+msgid ""
+" Metric \n"
+" US "
+msgstr ""
+" 公制 \n"
+" 美制 "
 
 #: src/settings_window.cpp
 msgid "First-start guide"
@@ -12799,6 +13475,64 @@ msgid "Microphone"
 msgstr "麦克风"
 
 #: src/settings_window.cpp
+msgid "Mini waterfall"
+msgstr "迷你瀑布"
+
+#: src/settings_window.cpp
+msgid "VOICE"
+msgstr "语音"
+
+#: src/settings_window.cpp src/speech_engine.c
+msgid "Speech"
+msgstr "语音"
+
+#: src/settings_window.cpp
+msgid "Needs a newer card image"
+msgstr "需要更新的存储卡镜像"
+
+#: src/settings_window.cpp
+msgid "Voice mode"
+msgstr "语音模式"
+
+#: src/settings_window.cpp
+msgid ""
+"Off\n"
+"Screen off only\n"
+"Always"
+msgstr ""
+"关\n"
+"仅熄屏时\n"
+"始终"
+
+#: src/settings_window.cpp
+msgid "Pitch"
+msgstr "音高"
+
+#: src/settings_window.cpp
+msgid "VOICE BEHAVIOUR"
+msgstr "语音行为"
+
+#: src/settings_window.cpp
+msgid "New speech interrupts"
+msgstr "新语音可打断"
+
+#: src/settings_window.cpp
+msgid "Read decoded text"
+msgstr "朗读解码文本"
+
+#: src/settings_window.cpp
+msgid "Interrupt delay"
+msgstr "打断延迟"
+
+#: src/settings_window.cpp
+msgid "Tuning delay"
+msgstr "调谐延迟"
+
+#: src/settings_window.cpp
+msgid "Name repeats"
+msgstr "名称重复"
+
+#: src/settings_window.cpp
 msgid "zxcvbnm,./"
 msgstr ""
 
@@ -12836,7 +13570,7 @@ msgstr "鼠标按键"
 
 #: src/settings_window.cpp
 msgid "SmartCW (MIDI)"
-msgstr ""
+msgstr "SmartCW（MIDI）"
 
 #: src/settings_window.cpp
 msgid "Press DAH"
@@ -12907,16 +13641,12 @@ msgid "its [ ] keys"
 msgstr "其 [ ] 键"
 
 #: src/settings_window.cpp
-msgid "[ ] keys"
-msgstr "[ ] 键"
+msgid "[ ] keys by device"
+msgstr "各设备的 [ ] 键"
 
 #: src/settings_window.cpp
-msgid "set for each device above"
-msgstr "在上方为每个设备分别设置"
-
-#: src/settings_window.cpp
-msgid "connect a keyboard or knob, then open this page"
-msgstr "连接键盘或旋钮后再打开此页"
+msgid "none connected"
+msgstr "无连接设备"
 
 #: src/settings_window.cpp
 msgid "FRONT KEYS, LONG PRESS"
@@ -13413,6 +14143,22 @@ msgstr ""
 " % + V "
 
 #: src/settings_window.cpp
+msgid "Frequency"
+msgstr "频率"
+
+#: src/settings_window.cpp
+msgid "CW tune and WPM"
+msgstr "CW 调谐和 WPM"
+
+#: src/settings_window.cpp
+msgid ""
+" Spectrum \n"
+" Frequency strip "
+msgstr ""
+" 频谱 \n"
+" 频率栏 "
+
+#: src/settings_window.cpp
 msgid "INTERFACE"
 msgstr "界面"
 
@@ -13447,6 +14193,18 @@ msgstr "保留旋钮行"
 #: src/settings_window.cpp
 msgid "Knob press: next control"
 msgstr "按旋钮: 下一控制项"
+
+#: src/settings_window.cpp
+msgid "MFK rings"
+msgstr "MFK 内外环"
+
+#: src/settings_window.cpp
+msgid ""
+" Stock \n"
+" Swapped "
+msgstr ""
+" 原厂 \n"
+" 互换 "
 
 #: src/settings_window.cpp
 msgid "Decoder text"
@@ -13641,7 +14399,7 @@ msgstr "需要重新登录"
 #: src/settings_window.cpp
 #, c-format
 msgid "Tailscale: %s"
-msgstr ""
+msgstr "Tailscale：%s"
 
 #: src/settings_window.cpp
 msgid "the helper failed"
@@ -13732,12 +14490,40 @@ msgid "visible and pairable"
 msgstr "可见且可配对"
 
 #: src/settings_window.cpp
-msgid "bridge not running"
-msgstr "桥接未运行"
+msgid "the radio's own in use"
+msgstr "正在使用电台自带的"
 
 #: src/settings_window.cpp
-msgid "none connected"
-msgstr "无连接设备"
+msgid "in use, the radio's own off"
+msgstr "使用中, 电台自带的已关"
+
+#: src/settings_window.cpp
+msgid "not plugged in"
+msgstr "未插入"
+
+#: src/settings_window.cpp
+msgid "the side PTT sends it"
+msgstr "按侧面 PTT 时发送"
+
+#: src/settings_window.cpp
+msgid "with a USB dongle only"
+msgstr "仅限 USB 适配器"
+
+#: src/settings_window.cpp
+msgid "no dongle plugged in"
+msgstr "未插入适配器"
+
+#: src/settings_window.cpp
+msgid "none: music only (A2DP)"
+msgstr "无: 仅音乐 (A2DP)"
+
+#: src/settings_window.cpp
+msgid "no headset"
+msgstr "无耳麦"
+
+#: src/settings_window.cpp
+msgid "bridge not running"
+msgstr "桥接未运行"
 
 #: src/settings_window.cpp
 #, c-format
@@ -13961,6 +14747,22 @@ msgid "Daily base check"
 msgstr "每日检查基带"
 
 #: src/settings_window.cpp
+msgid "All apps shown"
+msgstr "已显示全部应用"
+
+#: src/settings_window.cpp
+msgid "Hidden apps"
+msgstr "隐藏的应用"
+
+#: src/settings_window.cpp
+msgid "Show all"
+msgstr "全部显示"
+
+#: src/settings_window.cpp
+msgid "always shown"
+msgstr "始终显示"
+
+#: src/settings_window.cpp
 msgid "FIRMWARE"
 msgstr "固件"
 
@@ -13974,7 +14776,7 @@ msgstr "项目"
 
 #: src/settings_window.cpp
 msgid "OpenX6X00 by RF.Guru"
-msgstr ""
+msgstr "RF.Guru 出品的 OpenX6X00"
 
 #: src/settings_window.cpp
 msgid "Baseband"
@@ -14013,6 +14815,60 @@ msgstr "初始值, 学习中"
 #: src/settings_window.cpp
 msgid "Time left"
 msgstr "剩余时间"
+
+#: src/settings_window.cpp
+msgid "STORAGE"
+msgstr "存储空间"
+
+#: src/settings_window.cpp
+msgid "not known"
+msgstr "未知"
+
+#: src/settings_window.cpp
+msgid "DATA partition"
+msgstr "DATA 分区"
+
+#: src/settings_window.cpp
+msgid "System"
+msgstr "系统"
+
+#: src/settings_window.cpp
+msgid "Low space warning"
+msgstr "空间不足警告"
+
+#: src/settings_window.cpp
+msgid "SYSTEM"
+msgstr "系统"
+
+#: src/settings_window.cpp
+#, c-format
+msgid "%u of %u MB in use"
+msgstr "已用 %u / %u MB"
+
+#: src/settings_window.cpp
+msgid "Memory"
+msgstr "内存"
+
+#: src/settings_window.cpp
+msgid "Swap"
+msgstr "交换分区"
+
+#: src/settings_window.cpp
+msgid "Load meter"
+msgstr "负载表"
+
+#: src/settings_window.cpp
+msgid "Settings. Tabs on the F-keys"
+msgstr "设置. 标签页在 F 键上"
+
+#: src/smeter.c
+#, c-format
+msgid "Audio %d dB"
+msgstr "音频 %d dB"
+
+#: src/speech_engine.c
+msgid "OpenX6X00 Speech"
+msgstr ""
 
 #: src/sstv/sstv_mode.c
 msgid "Robot 8 BW"
@@ -14298,6 +15154,174 @@ msgstr "发射已停止: %d s 无音频"
 msgid "TX 0 W: level %.0f dB, Line-in %u"
 msgstr "发射 0 W: 电平 %.0f dB, 线路输入 %u"
 
+#: src/units.c
+#, c-format
+msgid "%ld mph"
+msgstr ""
+
+#: src/units.c
+#, c-format
+msgid "%ld ft"
+msgstr ""
+
+#: src/units.c
+#, c-format
+msgid "%+ld ft/min"
+msgstr ""
+
+#: src/units.c
+#, c-format
+msgid "%d ft"
+msgstr ""
+
+#: src/voice.cpp
+msgid "SLT (En, female)"
+msgstr "SLT (英, 女)"
+
+#: src/voice.cpp
+msgid "Hello. This is voice S L T"
+msgstr ""
+
+#: src/voice.cpp
+msgid "Alan (En, male)"
+msgstr "Alan (英, 男)"
+
+#: src/voice.cpp
+msgid "Hello. This is voice Alan"
+msgstr ""
+
+#: src/voice.cpp
+msgid "CLB (En, female)"
+msgstr "CLB (英, 女)"
+
+#: src/voice.cpp
+msgid "Hello. This is voice C L B"
+msgstr ""
+
+#: src/voice.cpp
+msgid "BDL (En, male)"
+msgstr "BDL (英, 男)"
+
+#: src/voice.cpp
+msgid "Hello. This is voice B D L"
+msgstr ""
+
+#: src/voice.cpp
+msgid "Speech is not on this card image"
+msgstr "此存储卡镜像不含语音功能"
+
+#: src/voice.cpp
+msgid "Speech: when the screen is off"
+msgstr "语音: 熄屏时"
+
+#: src/voice.cpp
+msgid "Speech: always"
+msgstr "语音: 始终"
+
+#: src/voice.cpp
+msgid "Speech: off"
+msgstr "语音: 关"
+
+#: src/voice_focus.c
+#, c-format
+msgid "%s%s%d line%s. Small knob: line by line. %s"
+msgstr "%s%s%d 行%.0s. 小旋钮: 逐行. %s"
+
+#: src/voice_focus.c
+#, c-format
+msgid "%d of %d"
+msgstr "第 %d 项, 共 %d 项"
+
+#: src/voice_focus.c
+msgid "hide keyboard"
+msgstr "隐藏键盘"
+
+#: src/voice_focus.c
+msgid "cursor left"
+msgstr "光标左移"
+
+#: src/voice_focus.c
+msgid "cursor right"
+msgstr "光标右移"
+
+#: src/voice_focus.c
+msgid "numbers and symbols"
+msgstr "数字和符号"
+
+#: src/voice_focus.c
+msgid "lower case"
+msgstr "小写"
+
+#: src/voice_focus.c
+msgid "upper case"
+msgstr "大写"
+
+#: src/voice_focus.c
+msgid "left paren"
+msgstr "左括号"
+
+#: src/voice_focus.c
+msgid "right paren"
+msgstr "右括号"
+
+#: src/voice_focus.c
+msgid "question mark"
+msgstr "问号"
+
+#: src/voice_focus.c
+msgid "less than"
+msgstr "小于号"
+
+#: src/voice_focus.c
+msgid "greater than"
+msgstr "大于号"
+
+#: src/voice_focus.c
+msgid "left bracket"
+msgstr "左方括号"
+
+#: src/voice_focus.c
+msgid "right bracket"
+msgstr "右方括号"
+
+#: src/voice_focus.c
+msgid "left brace"
+msgstr "左花括号"
+
+#: src/voice_focus.c
+msgid "right brace"
+msgstr "右花括号"
+
+#: src/voice_focus.c
+msgid "back tick"
+msgstr "反引号"
+
+#: src/voice_focus.c
+msgid "plus minus"
+msgstr "正负号"
+
+#: src/voice_focus.c
+msgid "not checked"
+msgstr "未勾选"
+
+#: src/voice_focus.c
+#, c-format
+msgid ", %u of %u"
+msgstr ", 第 %u 项, 共 %u 项"
+
+#: src/voice_focus.c
+msgid "hidden text"
+msgstr "隐藏文本"
+
+#: src/voice_focus.c
+#, c-format
+msgid "%u of %u"
+msgstr "第 %u 项, 共 %u 项"
+
+#: src/voice_focus.c
+msgid "edit text"
+msgstr "编辑框"
+
 #: src/voice_link.c
 msgid "Net"
 msgstr "网络"
@@ -14339,6 +15363,16 @@ msgstr "链路: 仅限业余波段"
 #, c-format
 msgid "RF>%s: outside the amateur bands, check your licence"
 msgstr "RF>%s: 业余波段外, 请检查你的执照"
+
+#: src/voice_messages.c
+#, c-format
+msgid "%s%sNo messages yet. F2 records one"
+msgstr "%s%s还没有消息. F2 录制一条"
+
+#: src/voice_messages.c
+#, c-format
+msgid "%s%s%s, %.1f seconds, %i of %i"
+msgstr "%s%s%s, %.1f 秒, 第 %i 项, 共 %i 项"
 
 #: src/voice_messages.c
 msgid "No messages yet: press Rec"
@@ -14576,6 +15610,20 @@ msgid "no Bluetooth mic connected"
 msgstr "未连接蓝牙话筒"
 
 #: src/walkie.c
+#, c-format
+msgid "%s%sChannel %d, empty, Store puts the frequency in it"
+msgstr "%s%s频道 %d, 空, 按\"存储\"存入频率"
+
+#: src/walkie.c
+#, c-format
+msgid "%s%sChannel %d, %s, %s"
+msgstr "%s%s频道 %d, %s, %s"
+
+#: src/walkie.c
+msgid "Memory mode, the tuning knob steps the channels"
+msgstr "存储模式, 调谐旋钮切换频道"
+
+#: src/walkie.c
 msgid "Band +"
 msgstr "波段 +"
 
@@ -14632,6 +15680,10 @@ msgstr "SWR %.1f 过高"
 #: src/walkie.c
 msgid "No digital modes in walkie mode"
 msgstr "对讲模式下无数字模式"
+
+#: src/walkie.c
+msgid "Hold APP to leave walkie mode"
+msgstr "长按 APP 退出对讲模式"
 
 #: src/wavelog_cat.c
 msgid "No such mode"
@@ -15220,7 +16272,7 @@ msgstr "隐藏网络: 不支持"
 #: src/wifi.cpp
 #, c-format
 msgid "WiFi: %s"
-msgstr ""
+msgstr "Wi-Fi：%s"
 
 #: src/wifi.cpp
 #, c-format
@@ -15243,22 +16295,22 @@ msgstr "增强开放 (OWE)"
 #: src/wifi.cpp
 #, c-format
 msgid "Error: Failed to modify connection '%s': %s"
-msgstr ""
+msgstr "修改连接“%s”失败：%s"
 
 #: src/wifi.cpp
 #, c-format
 msgid "Connection '%s' (%s) successfully modified.\n"
-msgstr ""
+msgstr "连接“%s”（%s）已成功修改。\n"
 
 #: src/wifi.cpp
 #, c-format
 msgid "Error: Failed to delete connection '%s': %s"
-msgstr ""
+msgstr "删除连接“%s”失败：%s"
 
 #: src/wifi.cpp
 #, c-format
 msgid "Connection '%s' (%s) successfully deleted.\n"
-msgstr ""
+msgstr "连接“%s”（%s）已成功删除。\n"
 
 #: src/wifi.cpp
 msgid "handshake failed: password, signal or router security"
@@ -15292,7 +16344,7 @@ msgstr "正在连接 %s... (尝试 %d/%d)"
 #: src/wifi.cpp
 #, c-format
 msgid "WiFi %s: %s"
-msgstr ""
+msgstr "Wi-Fi %s：%s"
 
 #: src/wifi.cpp
 #, c-format
@@ -15339,6 +16391,24 @@ msgstr "以太网: %s"
 #: src/wifi.cpp
 msgid "NetworkManager is not running"
 msgstr "NetworkManager 未运行"
+
+#: src/wifi_window.c
+msgid "No networks found yet"
+msgstr "尚未找到网络"
+
+#: src/wifi_window.c
+msgid "WiFi is off"
+msgstr "WiFi 已关"
+
+#: src/wifi_window.c
+#, c-format
+msgid "%s%s%s, %s, %u of %u"
+msgstr "%s%s%s, %s, 第 %u 项, 共 %u 项"
+
+#: src/wifi_window.c
+#, c-format
+msgid "%s%s%s, %s, signal %u percent, %u of %u"
+msgstr "%s%s%s, %s, 信号百分之 %u, 第 %u 项, 共 %u 项"
 
 #: src/wifi_window.c
 msgid "Password is required"
@@ -15444,11 +16514,11 @@ msgstr "Winlink: 未 QSY 到 %s MHz, %s"
 #: src/winlink.c
 #, c-format
 msgid "the radio is in %s, not USB-D%s"
-msgstr ""
+msgstr "电台当前处于 %s 模式，而不是 USB-D%s"
 
 #: src/winlink.c
 msgid " (an app holds the mode)"
-msgstr ""
+msgstr " （某个应用程序正在占用该模式）"
 
 #: src/winlink.c
 #, c-format
@@ -15489,6 +16559,14 @@ msgid "the radio was busy, try again"
 msgstr "电台忙, 请重试"
 
 #: src/winlink.c
+msgid "Pat just tuned the radio for a connection, try again in a moment"
+msgstr "Pat 刚为连接调谐了电台, 请稍后重试"
+
+#: src/winlink.c
+msgid "the radio did not tune there"
+msgstr "电台未调谐到那里"
+
+#: src/winlink.c
 #, c-format
 msgid "RPRT %d\n"
 msgstr ""
@@ -15515,6 +16593,46 @@ msgstr "Winlink: 禁止发射 (%s) %d 分钟, 请检查天线"
 msgid "high SWR %s, the hold ends in %d min"
 msgstr "驻波比过高 (%s), %d 分钟后解除"
 
+#: src/winlink.c
+msgid "the screen is dark"
+msgstr "屏幕已熄灭"
+
+#: src/winlink.c
+msgid "no modem Pat listens with"
+msgstr "没有 Pat 可用来守听的调制解调器"
+
+#: src/winlink.c
+#, c-format
+msgid "the radio is in %s and an app holds the mode"
+msgstr "电台处于 %s, 且有应用锁定了模式"
+
+#: src/winlink.c
+#, c-format
+msgid "%s could not be written"
+msgstr "无法写入 %s"
+
+#: src/winlink.c
+msgid "listening is off"
+msgstr "守听已关"
+
+#: src/winlink.c
+msgid "Pat tuned the radio for a connection"
+msgstr "Pat 已为连接调谐电台"
+
+#: src/winlink.c
+#, c-format
+msgid "the radio is in %s, not USB-D"
+msgstr "电台处于 %s, 不是 USB-D"
+
+#: src/winlink.c
+#, c-format
+msgid "the radio left the listening frequency %s MHz"
+msgstr "电台已离开守听频率 %s MHz"
+
+#: src/winlink.c
+msgid "P2P listening was just turned off"
+msgstr "P2P 守听刚被关闭"
+
 #: src/winlink_mail.c
 msgid "Outbox"
 msgstr "发件箱"
@@ -15532,6 +16650,58 @@ msgstr "#%06x %s:# %s 未运行"
 #, c-format
 msgid "#%06x %s:# no answer"
 msgstr "#%06x %s:# 无应答"
+
+#: src/winlink_mail.c
+#, c-format
+msgid "#%06x Modem:# now %s, chosen elsewhere meanwhile"
+msgstr "#%06x 调制解调器:# 现为 %s, 期间已在别处选择"
+
+#: src/winlink_mail.c
+#, c-format
+msgid "Modem: %s, it starts with Winlink On"
+msgstr "调制解调器: %s, 随\"Winlink 开\"启动"
+
+#: src/winlink_mail.c
+#, c-format
+msgid "#%06x Modem: %s is ready#"
+msgstr "#%06x 调制解调器: %s 已就绪#"
+
+#: src/winlink_mail.c
+#, c-format
+msgid "#%06x Modem: %s did not start:# %s"
+msgstr "#%06x 调制解调器: %s 未能启动:# %s"
+
+#: src/winlink_mail.c
+#, c-format
+msgid "#%06x Modem: %s is not ready yet:# %s"
+msgstr "#%06x 调制解调器: %s 尚未就绪:# %s"
+
+#: src/winlink_mail.c
+msgid "Winlink: P2P listening stopped"
+msgstr "Winlink: P2P 守听已停止"
+
+#: src/winlink_mail.c
+#, c-format
+msgid "#%06x Listening stopped:# %s"
+msgstr "#%06x 守听已停止:# %s"
+
+#: src/winlink_mail.c
+#, c-format
+msgid "Winlink: call from %s ended"
+msgstr "Winlink: 来自 %s 的呼叫已结束"
+
+#: src/winlink_mail.c
+#, c-format
+msgid "Winlink: a call from %s"
+msgstr "Winlink: 来自 %s 的呼叫"
+
+#: src/winlink_mail.c
+msgid "Winlink went off, or Pat restarted"
+msgstr "Winlink 已关, 或 Pat 已重启"
+
+#: src/winlink_mail.c
+msgid "the modem changed"
+msgstr "调制解调器已更换"
 
 #: src/winlink_mail.c
 msgid "Reading the mailbox..."
@@ -15678,6 +16848,15 @@ msgstr "Pat 呼叫时电台会发射."
 
 #: src/winlink_mail.c
 #, c-format
+msgid "#%06x Connected:# #%06x %s# called"
+msgstr "#%06x 已连接:# #%06x %s# 呼入"
+
+#: src/winlink_mail.c
+msgid "A P2P call answered while listening: Pat exchanges mail with it. Abort ends it."
+msgstr "守听时应答了一个 P2P 呼叫: Pat 正与其交换邮件. 按\"中止\"结束."
+
+#: src/winlink_mail.c
+#, c-format
 msgid "#%06x A connection is under way#"
 msgstr "#%06x 连接正在进行#"
 
@@ -15688,6 +16867,99 @@ msgstr "由网页邮箱发起, 或在应用关闭前发起: 按\"中止\"结束.
 #: src/winlink_mail.c
 msgid "No connection"
 msgstr "无连接"
+
+#: src/winlink_mail.c
+#, c-format
+msgid "#%06x Connected:# #%06x %s# called on %s"
+msgstr "#%06x 已连接:# #%06x %s# 在 %s 呼入"
+
+#: src/winlink_mail.c
+msgid "Pat exchanges mail with it. Abort ends the connection."
+msgstr "Pat 正与其交换邮件. 按\"中止\"结束连接."
+
+#: src/winlink_mail.c
+#, c-format
+msgid "#%06x Listening# for calls to #%06x %s# on %s, %s"
+msgstr "#%06x 正在守听# 对 #%06x %s# 的呼叫, %s, %s"
+
+#: src/winlink_mail.c
+msgid "The radio transmits when a station calls. Stay with it: Listen off, closing this app, another app, the dial or the mode changed, or the screen dark ends listening."
+msgstr "有电台呼叫时本机会发射. 请守在电台旁: 关闭守听, 关闭本应用, 打开其他应用, 改变频率或模式, 或屏幕熄灭, 都会结束守听."
+
+#: src/winlink_mail.c
+#, c-format
+msgid "#%06x Starting to listen# on %s, %s..."
+msgstr "#%06x 开始守听# %s, %s..."
+
+#: src/winlink_mail.c
+msgid "Pat sets the modem up to answer calls."
+msgstr "Pat 正在设置调制解调器以应答呼叫."
+
+#: src/winlink_mail.c
+msgid "Pat has not said it listens yet: see its log in the web mailbox. The radio may still answer a call."
+msgstr "Pat 尚未确认在守听: 请在网页邮箱中查看其日志. 电台仍可能应答呼叫."
+
+#: src/winlink_mail.c
+#, c-format
+msgid "#%06x Not listening#"
+msgstr "#%06x 未守听#"
+
+#: src/winlink_mail.c
+#, c-format
+msgid "Listen: Pat answers a station that calls %s peer to peer (P2P) on %s, %s, and the radio transmits for it."
+msgstr "守听: 有电台点对点 (P2P) 呼叫 %s 时 Pat 应答, 频率 %s, %s, 电台会为此发射."
+
+#: src/winlink_mail.c
+#, c-format
+msgid "Last call: %s"
+msgstr "上次呼叫: %s"
+
+#: src/winlink_mail.c
+msgid "Only with you at the radio: listening ends as this app closes or another opens, the dial or the mode changes, the screen goes dark, Winlink goes off or the radio restarts. Tune and set the power first: every check of a connection applies."
+msgstr "仅限你守在电台旁时使用: 关闭本应用或打开其他应用, 改变频率或模式, 屏幕熄灭, Winlink 关闭或电台重启时, 守听都会结束. 请先调谐并设置功率: 连接时的各项检查同样适用."
+
+#: src/winlink_mail.c
+#, c-format
+msgid "%s%s %s, %s%s, %s, %d of %d"
+msgstr "%s%s %s, %s%s, %s, 第 %d 项, 共 %d 项"
+
+#: src/winlink_mail.c
+msgid "Unread, "
+msgstr "未读, "
+
+#: src/winlink_mail.c
+msgid "no subject"
+msgstr "无主题"
+
+#: src/winlink_mail.c
+msgid ", with attachments"
+msgstr ", 有附件"
+
+#: src/winlink_mail.c
+#, c-format
+msgid "%s, %.1f kilohertz, %d kilometres, %s%s, %d of %d"
+msgstr "%s, %.1f 千赫, %d 公里, %s%s, 第 %d 项, 共 %d 项"
+
+#: src/winlink_mail.c
+msgid ", called lately"
+msgstr ", 最近呼叫过"
+
+#: src/winlink_mail.c
+#, c-format
+msgid "%s, %.1f kilohertz, %s%s, %d of %d"
+msgstr "%s, %.1f 千赫, %s%s, 第 %d 项, 共 %d 项"
+
+#: src/winlink_mail.c
+msgid "Message"
+msgstr "正文"
+
+#: src/winlink_mail.c
+msgid "Receiving"
+msgstr "正在接收"
+
+#: src/winlink_mail.c
+msgid "Sending"
+msgstr "正在发送"
 
 #: src/winlink_mail.c
 msgid "WINLINK MAIL"
@@ -15706,8 +16978,17 @@ msgid "CONNECTION"
 msgstr "连接状态"
 
 #: src/winlink_mail.c
+msgid "LISTEN - P2P"
+msgstr "守听 - P2P"
+
+#: src/winlink_mail.c
 msgid "Calling"
 msgstr "正在呼叫"
+
+#: src/winlink_mail.c
+#, c-format
+msgid "#%06x Listening %s#"
+msgstr "#%06x 守听 %s#"
 
 #: src/winlink_mail.c
 #, c-format
@@ -15733,6 +17014,11 @@ msgstr "Winlink 关"
 
 #: src/winlink_mail.c
 #, c-format
+msgid "#%06x Modem: switching to %s...# %s"
+msgstr "#%06x 调制解调器: 正在切换到 %s...# %s"
+
+#: src/winlink_mail.c
+#, c-format
 msgid "#%06x No Winlink password set:# Password (page 2) sets it"
 msgstr "#%06x 未设置 Winlink 密码:# 在\"密码\" (第 2 页) 设置"
 
@@ -15754,8 +17040,13 @@ msgid "Up / Down or MFK: scroll - R: reply - Esc: back"
 msgstr "上 / 下键或 MFK: 滚动 - R: 回复 - Esc: 返回"
 
 #: src/winlink_mail.c
-msgid "+ called lately - Connect twice: the radio transmits"
-msgstr "+ 最近呼叫过 - 按两次\"连接\": 电台发射"
+#, c-format
+msgid "#%06x On %.1f kHz for %s, nothing sent: tune the antenna now if needed - Connect calls, the radio transmits#"
+msgstr "#%06x 已在 %.1f kHz (%s), 未发射: 如需要请现在调谐天线 - 按\"连接\"呼叫, 电台会发射#"
+
+#: src/winlink_mail.c
+msgid "+ called lately - Set freq: the radio goes there, nothing sent - then Connect calls"
+msgstr "+ 最近呼叫过 - 设置频率: 电台转到该频率, 不发射 - 然后按\"连接\"呼叫"
 
 #: src/winlink_mail.c
 msgid "Pat waits for the answer: a button here, or the web mailbox"
@@ -15766,8 +17057,17 @@ msgid "Abort ends the connection; Back leaves it running"
 msgstr "\"中止\"结束连接; \"返回\"让它继续运行"
 
 #: src/winlink_mail.c
-msgid "Enter: read - N: new - C: connect - B: next box"
-msgstr "Enter: 阅读 - N: 新建 - C: 连接 - B: 下一个邮箱"
+#, c-format
+msgid "#%06x The radio transmits when a station calls: stay with it#"
+msgstr "#%06x 有电台呼叫时本机会发射: 请守在电台旁#"
+
+#: src/winlink_mail.c
+msgid "Listen: P2P calls answered while this app is open, with you at the radio"
+msgstr "守听: 本应用打开且你在电台旁时, 应答 P2P 呼叫"
+
+#: src/winlink_mail.c
+msgid "Enter: read - N: new - C: connect - B: next box - L: listen"
+msgstr "Enter: 阅读 - N: 新建 - C: 连接 - B: 下一邮箱 - L: 守听"
 
 #: src/winlink_mail.c
 msgid "MFK: choose - MFK press: read"
@@ -15794,20 +17094,90 @@ msgstr ""
 "关"
 
 #: src/winlink_mail.c
+msgid "Modem"
+msgstr "调制解调器"
+
+#: src/winlink_mail.c
+#, c-format
+msgid ""
+"%s\n"
+"next"
+msgstr ""
+
+#: src/winlink_mail.c
+#, c-format
+msgid ""
+"%s\n"
+"now"
+msgstr ""
+
+#: src/winlink_mail.c
+msgid "Mercury"
+msgstr ""
+
+#: src/winlink_mail.c
+msgid ""
+"Set\n"
+"freq"
+msgstr ""
+"设置\n"
+"频率"
+
+#: src/winlink_mail.c
+msgid "After call"
+msgstr "呼叫后"
+
+#: src/winlink_mail.c
+msgid "Stay"
+msgstr "停留"
+
+#: src/winlink_mail.c
+msgid "Go back"
+msgstr "返回"
+
+#: src/winlink_mail.c
 msgid "Connection"
 msgstr "连接状态"
 
 #: src/winlink_mail.c
-msgid "(MAIL 1:2)"
-msgstr "(邮件 1:2)"
+msgid "Listening"
+msgstr "守听中"
 
 #: src/winlink_mail.c
-msgid "(MAIL 2:2)"
-msgstr "(邮件 2:2)"
+msgid ""
+"Listen:\n"
+"On"
+msgstr ""
+"守听:\n"
+"开"
+
+#: src/winlink_mail.c
+msgid ""
+"Listen:\n"
+"Off"
+msgstr ""
+"守听:\n"
+"关"
+
+#: src/winlink_mail.c
+msgid "(MAIL 1:4)"
+msgstr ""
+
+#: src/winlink_mail.c
+msgid "(MAIL 2:4)"
+msgstr ""
 
 #: src/winlink_mail.c
 msgid "Password"
 msgstr "密码"
+
+#: src/winlink_mail.c
+msgid "(MAIL 3:4)"
+msgstr ""
+
+#: src/winlink_mail.c
+msgid "(MAIL 4:4)"
+msgstr ""
 
 #: src/winlink_mail.c
 msgid "(READ 1:1)"
@@ -15822,8 +17192,12 @@ msgstr ""
 "栏位"
 
 #: src/winlink_mail.c
-msgid "(CONNECT 1:1)"
-msgstr "(连接 1:1)"
+msgid "(CONNECT 1:2)"
+msgstr "(连接 1:2)"
+
+#: src/winlink_mail.c
+msgid "(CONNECT 2:2)"
+msgstr "(连接 2:2)"
 
 #: src/winlink_mail.c
 msgid "(LINK 1:1)"
@@ -15834,16 +17208,38 @@ msgid "Abort"
 msgstr "中止"
 
 #: src/winlink_mail.c
+msgid "(LISTEN 1:1)"
+msgstr "(守听 1:1)"
+
+#: src/winlink_mail.c
 msgid "(PAT ASKS)"
 msgstr "(PAT 询问)"
 
 #: src/winlink_mail.c
-msgid "Read"
-msgstr "读取"
+msgid "Wait: reading Winlink's state"
+msgstr "请稍候: 正在读取 Winlink 状态"
+
+#: src/winlink_mail.c
+msgid "A connection is under way: the modem after it"
+msgstr "连接正在进行: 结束后再换调制解调器"
+
+#: src/winlink_mail.c
+#, c-format
+msgid "Wait: switching to %s"
+msgstr "请稍候: 正在切换到 %s"
+
+#: src/winlink_mail.c
+#, c-format
+msgid "%s is the modem already"
+msgstr ""
 
 #: src/winlink_mail.c
 msgid "Wait, still busy"
 msgstr "请稍候, 仍在处理"
+
+#: src/winlink_mail.c
+msgid "Read"
+msgstr "读取"
 
 #: src/winlink_mail.c
 msgid "Deleted"
@@ -15912,12 +17308,12 @@ msgid "#%06x Winlink:# %s failed"
 msgstr "#%06x Winlink:# %s 失败"
 
 #: src/winlink_mail.c
-msgid "Wait: reading Winlink's state"
-msgstr "请稍候: 正在读取 Winlink 状态"
-
-#: src/winlink_mail.c
 msgid "A connection is under way: Abort it first"
 msgstr "连接正在进行: 请先中止"
+
+#: src/winlink_mail.c
+msgid "Winlink went off"
+msgstr "Winlink 已关"
 
 #: src/winlink_mail.c
 msgid "Stopping Pat and the modem..."
@@ -15926,6 +17322,32 @@ msgstr "正在停止 Pat 和调制解调器..."
 #: src/winlink_mail.c
 msgid "Starting Pat and the modem..."
 msgstr "正在启动 Pat 和调制解调器..."
+
+#: src/winlink_mail.c
+#, c-format
+msgid "#%06x Modem:# %s"
+msgstr "#%06x 调制解调器:# %s"
+
+#: src/winlink_mail.c
+msgid "not changed"
+msgstr "未更改"
+
+#: src/winlink_mail.c
+msgid "No other modem on this radio"
+msgstr "本机没有其他调制解调器"
+
+#: src/winlink_mail.c
+#, c-format
+msgid "#%06x After call:# %s"
+msgstr "#%06x 呼叫后:# %s"
+
+#: src/winlink_mail.c
+msgid "After call: the radio stays on the gateway's frequency, in USB-D"
+msgstr "呼叫后: 电台停留在网关的频率, USB-D 模式"
+
+#: src/winlink_mail.c
+msgid "After call: the radio goes back to where it was before Set freq"
+msgstr "呼叫后: 电台回到\"设置频率\"之前的位置"
 
 #: src/winlink_mail.c
 msgid "Password set: Pat starts again with it"
@@ -16022,16 +17444,33 @@ msgstr "已结束"
 #: src/winlink_mail.c
 #, c-format
 msgid "Winlink: %s"
-msgstr ""
+msgstr "Winlink：%s"
+
+#: src/winlink_mail.c
+#, c-format
+msgid "#%06x Not on %.1f kHz:# %s"
+msgstr "#%06x 未转到 %.1f kHz:# %s"
+
+#: src/winlink_mail.c
+msgid "a connection is under way"
+msgstr "连接正在进行"
 
 #: src/winlink_mail.c
 msgid "A connection is under way"
 msgstr "连接正在进行"
 
 #: src/winlink_mail.c
+msgid "Listening for P2P calls: Listen off first (MAIL 3:3)"
+msgstr "正在守听 P2P 呼叫: 请先关闭守听 (邮件 3:3)"
+
+#: src/winlink_mail.c
+msgid "Asking Pat that no connection is under way..."
+msgstr "正在向 Pat 确认没有连接在进行..."
+
+#: src/winlink_mail.c
 #, c-format
-msgid "#%06x Connect to %s on %.1f kHz: press again, the radio transmits#"
-msgstr "#%06x 连接 %s, %.1f kHz: 再按一次, 电台将发射#"
+msgid "#%06x Connect to %s: press again, the radio transmits where it is#"
+msgstr "#%06x 连接 %s: 再按一次, 电台在当前频率发射#"
 
 #: src/winlink_mail.c
 #, c-format
@@ -16053,6 +17492,45 @@ msgstr "正在结束连接 (再按\"中止\": 立即结束)"
 #: src/winlink_mail.c
 msgid "Wait, still busy: Abort again"
 msgstr "请稍候, 仍在处理: 再按\"中止\""
+
+#: src/winlink_mail.c
+msgid "Listen off: Pat answers no call"
+msgstr "守听关: Pat 不应答任何呼叫"
+
+#: src/winlink_mail.c
+#, c-format
+msgid "#%06x Not listening:# Winlink is off, On (page 2) starts it"
+msgstr "#%06x 未守听:# Winlink 已关, 按\"开\" (第 2 页) 启动"
+
+#: src/winlink_mail.c
+#, c-format
+msgid "#%06x Not listening:# Pat and the modem are starting, try again in a moment"
+msgstr "#%06x 未守听:# Pat 和调制解调器正在启动, 请稍后重试"
+
+#: src/winlink_mail.c
+#, c-format
+msgid "#%06x Not listening:# a connection is under way"
+msgstr "#%06x 未守听:# 连接正在进行"
+
+#: src/winlink_mail.c
+#, c-format
+msgid "#%06x Not listening:# %s cannot answer calls on this radio"
+msgstr "#%06x 未守听:# %s 在本机上无法应答呼叫"
+
+#: src/winlink_mail.c
+#, c-format
+msgid "#%06x Not listening:# %s does not run, the Winlink page says why"
+msgstr "#%06x 未守听:# %s 未运行, 原因见 Winlink 页面"
+
+#: src/winlink_mail.c
+#, c-format
+msgid "#%06x Not listening:# no callsign, set it on the Winlink page"
+msgstr "#%06x 未守听:# 无呼号, 请在 Winlink 页面设置"
+
+#: src/winlink_mail.c
+#, c-format
+msgid "#%06x Not listening:# %s"
+msgstr "#%06x 未守听:# %s"
 
 #: src/wr12.c
 msgid "ERROR"
@@ -16113,6 +17591,362 @@ msgid "not on a channel yet"
 msgstr "尚未进入频道"
 
 #. not in the list: a line or a word of a longer text
+msgid "Receiving picture, %s"
+msgstr "正在接收图片, %s"
+
+#. not in the list: a line or a word of a longer text
+msgid "Closed"
+msgstr "已关闭"
+
+#. not in the list: a line or a word of a longer text
+msgid "%s, %s, %s, %i of %i"
+msgstr "%s, %s, %s, 第 %i 项, 共 %i 项"
+
+#. not in the list: a line or a word of a longer text
+msgid "F%d, not used"
+msgstr "F%d, 未使用"
+
+#. not in the list: a line or a word of a longer text
+msgid "CW messages. Small knob: the messages. F2 send, F3 new, F4 edit"
+msgstr "CW 消息. 小旋钮: 选择消息. F2 发送, F3 新建, F4 编辑"
+
+#. not in the list: a line or a word of a longer text
+msgid "Opens %s"
+msgstr "打开 %s"
+
+#. not in the list: a line or a word of a longer text
+msgid "Opens no app"
+msgstr "不打开应用"
+
+#. not in the list: a line or a word of a longer text
+msgid "Moving %s. Turn the small knob to move it, F5 to drop it there"
+msgstr "正在移动 %s. 转动小旋钮移动, F5 放到此处"
+
+#. not in the list: a line or a word of a longer text
+msgid "the channel"
+msgstr "频道"
+
+#. not in the list: a line or a word of a longer text
+msgid "Dropped at %d of %d, saved"
+msgstr "已放到第 %d 个 (共 %d 个), 已保存"
+
+#. not in the list: a line or a word of a longer text
+msgid "Not saved: the order is as before"
+msgstr "未保存: 顺序保持原样"
+
+#. not in the list: a line or a word of a longer text
+msgid "%s, %s%s%s, spotted by %s, %i of %i"
+msgstr "%s, %s%s%s, 报告者 %s, 第 %i 项, 共 %i 项"
+
+#. not in the list: a line or a word of a longer text
+msgid "DX cluster. Small knob: the spots, press: tune. F3 tune"
+msgstr "DX 集群. 小旋钮: 选择报告, 按下: 调谐. F3 调谐"
+
+#. not in the list: a line or a word of a longer text
+msgid "Right, %i W P M%s"
+msgstr "正确, %i W P M%s"
+
+#. not in the list: a line or a word of a longer text
+msgid "Wrong, it was %s, %i W P M%s"
+msgstr "错误, 应为 %s, %i W P M%s"
+
+#. not in the list: a line or a word of a longer text
+msgid "OK, done"
+msgstr "好, 完成"
+
+#. not in the list: a line or a word of a longer text
+msgid "Right, %s. Score %i of %i"
+msgstr "正确, %s. 得分 %i/%i"
+
+#. not in the list: a line or a word of a longer text
+msgid "Wrong, sent %s, typed %s. Score %i of %i"
+msgstr "错误, 发送的是 %s, 输入的是 %s. 得分 %i/%i"
+
+#. not in the list: a line or a word of a longer text
+msgid "Wrong, sent %s, heard %s"
+msgstr "错误, 发送的是 %s, 听成了 %s"
+
+#. not in the list: a line or a word of a longer text
+msgid "Talking: %s, a private call to you"
+msgstr "正在讲话: %s, 给你的私人呼叫"
+
+#. not in the list: a line or a word of a longer text
+msgid "Talking: %s, T G %u"
+msgstr "正在讲话: %s, 通话组 %u"
+
+#. not in the list: a line or a word of a longer text
+msgid "DMR, talkgroups on the internet, listening only. MFK: choose a talkgroup"
+msgstr "DMR, 互联网上的通话组, 仅收听. MFK: 选择通话组"
+
+#. not in the list: a line or a word of a longer text
+msgid "R A D E sync"
+msgstr "R A D E 已同步"
+
+#. not in the list: a line or a word of a longer text
+msgid "R A D E searching"
+msgstr "R A D E 搜索中"
+
+#. not in the list: a line or a word of a longer text
+msgid "Heard %s"
+msgstr "听到 %s"
+
+#. not in the list: a line or a word of a longer text
+msgid "%s, %s%s%s, %i of %i"
+msgstr "%s, %s%s%s, 第 %i 项, 共 %i 项"
+
+#. not in the list: a line or a word of a longer text
+msgid "Digital modes"
+msgstr "数字模式"
+
+#. not in the list: a line or a word of a longer text
+msgid "Propagation, conditions"
+msgstr "传播, 条件"
+
+#. not in the list: a line or a word of a longer text
+msgid "Busy, %s"
+msgstr "有信号, %s"
+
+#. not in the list: a line or a word of a longer text
+msgid "Scanning"
+msgstr "正在扫描"
+
+#. not in the list: a line or a word of a longer text
+msgid "Paused, %s"
+msgstr "已暂停, %s"
+
+#. not in the list: a line or a word of a longer text
+msgid "Scanner stopped"
+msgstr "扫描已停止"
+
+#. not in the list: a line or a word of a longer text
+msgid "Tune over, %d second limit%s"
+msgstr "调谐结束, %d 秒上限%s"
+
+#. not in the list: a line or a word of a longer text
+msgid "Tune stopped%s%s"
+msgstr "调谐已停止%s%s"
+
+#. not in the list: a line or a word of a longer text
+msgid "For you: %s"
+msgstr "给你的: %s"
+
+#. not in the list: a line or a word of a longer text
+msgid "%i C Q, %i other"
+msgstr "%i 个 C Q, %i 个其他"
+
+#. not in the list: a line or a word of a longer text
+msgid "%i decoded"
+msgstr "已解码 %i 个"
+
+#. not in the list: a line or a word of a longer text
+msgid "%s, %u of %u"
+msgstr "%s, 第 %u 项, 共 %u 项"
+
+#. not in the list: a line or a word of a longer text
+msgid "%s%s%s, %i d B%s%s%s, %i of %i"
+msgstr "%s%s%s, %i d B%s%s%s, 第 %i 项, 共 %i 项"
+
+#. not in the list: a line or a word of a longer text
+msgid ", new country"
+msgstr ", 新国家"
+
+#. not in the list: a line or a word of a longer text
+msgid "No stations yet"
+msgstr "还没有电台"
+
+#. not in the list: a line or a word of a longer text
+msgid "Tiles, %i station%s. M F K: station by station, press: call it"
+msgstr "磁贴, %i 个电台%.0s. M F K: 逐个电台, 按下: 呼叫它"
+
+#. not in the list: a line or a word of a longer text
+msgid "Traffic, the decode list"
+msgstr "通联, 解码列表"
+
+#. not in the list: a line or a word of a longer text
+msgid "GPS fix, %s, grid %s"
+msgstr "GPS 定位, %s, 网格 %s"
+
+#. not in the list: a line or a word of a longer text
+msgid "GPS fix lost"
+msgstr "GPS 定位丢失"
+
+#. not in the list: a line or a word of a longer text
+msgid "Open X 6 X hundred, ready"
+msgstr "Open X 6 X hundred, 就绪"
+
+#. not in the list: a line or a word of a longer text
+msgid "For you, from %s: %s"
+msgstr "给你的, 来自 %s: %s"
+
+#. not in the list: a line or a word of a longer text
+msgid "%s%s, %d d B%s, %d of %d"
+msgstr "%s%s, %d d B%s, 第 %d 项, 共 %d 项"
+
+#. not in the list: a line or a word of a longer text
+msgid "Tuner done, S W R %.1f"
+msgstr "天调完成, S W R %.1f"
+
+#. not in the list: a line or a word of a longer text
+msgid "Tuner done"
+msgstr "天调完成"
+
+#. not in the list: a line or a word of a longer text
+msgid "Volume,"
+msgstr "音量,"
+
+#. not in the list: a line or a word of a longer text
+msgid "Pair code: %s. Again: %s. Good for 2 minutes."
+msgstr "配对码: %s. 再说一遍: %s. 2 分钟内有效."
+
+#. not in the list: a line or a word of a longer text
+msgid "Split "
+msgstr "异频 "
+
+#. not in the list: a line or a word of a longer text
+msgid ", dial locked"
+msgstr ", 调谐已锁定"
+
+#. not in the list: a line or a word of a longer text
+msgid "Band locked by the app"
+msgstr "波段被应用锁定"
+
+#. not in the list: a line or a word of a longer text
+msgid "No long press action set"
+msgstr "未设置长按功能"
+
+#. not in the list: a line or a word of a longer text
+msgid "VFO locked by the app"
+msgstr "VFO 被应用锁定"
+
+#. not in the list: a line or a word of a longer text
+msgid "VFO %s copied to %s"
+msgstr "VFO %s 已复制到 %s"
+
+#. not in the list: a line or a word of a longer text
+msgid "Mode locked by the app"
+msgstr "模式被应用锁定"
+
+#. not in the list: a line or a word of a longer text
+msgid "V M, not used here"
+msgstr "V M, 此处不可用"
+
+#. not in the list: a line or a word of a longer text
+msgid "Not used"
+msgstr "未使用"
+
+#. not in the list: a line or a word of a longer text
+msgid "Channel %s, %s"
+msgstr "频道 %s, %s"
+
+#. not in the list: a line or a word of a longer text
+msgid "No channels"
+msgstr "没有频道"
+
+#. not in the list: a line or a word of a longer text
+msgid "Screen dims after, seconds, 0 never"
+msgstr "屏幕变暗时间, 秒, 0 为从不"
+
+#. not in the list: a line or a word of a longer text
+msgid "Brightness, dimmed and normal"
+msgstr "亮度, 变暗时和正常时"
+
+#. not in the list: a line or a word of a longer text
+msgid "Press again to log out"
+msgstr "再按一次退出登录"
+
+#. not in the list: a line or a word of a longer text
+msgid "Downloaded %d percent"
+msgstr "已下载百分之 %d"
+
+#. not in the list: a line or a word of a longer text
+msgid "%s, nothing measured"
+msgstr "%s, 无测量数据"
+
+#. not in the list: a line or a word of a longer text
+msgid "%s, lowest S W R %.1f at %s, highest %.1f at %s"
+msgstr "%s, 最低 S W R %.1f 在 %s, 最高 %.1f 在 %s"
+
+#. not in the list: a line or a word of a longer text
+msgid "Speech when the screen is off"
+msgstr "熄屏时语音"
+
+#. not in the list: a line or a word of a longer text
+msgid "Speech always"
+msgstr "语音始终开"
+
+#. not in the list: a line or a word of a longer text
+msgid "Speech off. Hold D F N for speech again"
+msgstr "语音已关. 长按 D F N 重新开启语音"
+
+#. not in the list: a line or a word of a longer text
+msgid "%s is %s"
+msgstr "%s 为 %s"
+
+#. not in the list: a line or a word of a longer text
+msgid "Nothing to read"
+msgstr "没有可朗读的内容"
+
+#. not in the list: a line or a word of a longer text
+msgid "%s, nothing to read"
+msgstr "%s, 没有可朗读的内容"
+
+#. not in the list: a line or a word of a longer text
+msgid "%s, %d of %d"
+msgstr "%s, 第 %d 项, 共 %d 项"
+
+#. not in the list: a line or a word of a longer text
+msgid "%i seconds"
+msgstr "%i 秒"
+
+#. not in the list: a line or a word of a longer text
+msgid "Interval, %i seconds. Turn the small knob to change, F2 to keep"
+msgstr "间隔, %i 秒. 转动小旋钮修改, F2 保留"
+
+#. not in the list: a line or a word of a longer text
+msgid "Interval kept, %i seconds"
+msgstr "间隔已保留, %i 秒"
+
+#. not in the list: a line or a word of a longer text
+msgid "Voice keyer. Small knob: the messages, press: listen. F2 record, F3 listen, F4 send, F5 auto call"
+msgstr "语音键控器. 小旋钮: 选择消息, 按下: 试听. F2 录制, F3 试听, F4 发送, F5 自动呼叫"
+
+#. not in the list: a line or a word of a longer text
+msgid "V F O mode, the tuning knob tunes"
+msgstr "V F O 模式, 调谐旋钮调频率"
+
+#. not in the list: a line or a word of a longer text
+msgid "Channel %d cleared"
+msgstr "频道 %d 已清除"
+
+#. not in the list: a line or a word of a longer text
+msgid "Walkie screen, the F-keys down the left, F1 at the top"
+msgstr "对讲屏幕, F 键在左侧, F1 在最上面"
+
+#. not in the list: a line or a word of a longer text
+msgid "Walkie off"
+msgstr "对讲已关"
+
+#. not in the list: a line or a word of a longer text
+msgid "WiFi connected"
+msgstr "WiFi 已连接"
+
+#. not in the list: a line or a word of a longer text
+msgid "WiFi connected, address %s"
+msgstr "WiFi 已连接, 地址 %s"
+
+#. not in the list: a line or a word of a longer text
+msgid "WiFi. %s. Small knob: the networks. F-keys: connect, scan, password, delete"
+msgstr "WiFi. %s. 小旋钮: 选择网络. F 键: 连接, 扫描, 密码, 删除"
+
+#. not in the list: a line or a word of a longer text
+msgid "Password for the network. Turn the small knob for the keys, press it to type, done to finish"
+msgstr "网络密码. 转动小旋钮选择按键, 按下输入, 按完成键结束"
+
+#. not in the list: a line or a word of a longer text
+msgid "Message. Up, Down or M F K: line by line. R: reply. Escape: back"
+msgstr "邮件. 上键, 下键或 M F K: 逐行阅读. R: 回复. Escape: 返回"
+
+#. not in the list: a line or a word of a longer text
 msgid "next %02d:%02d"
 msgstr "下一份 %02d:%02d"
 
@@ -16127,6 +17961,91 @@ msgstr "自动同步"
 #. not in the list: a line or a word of a longer text
 msgid "SETTINGS"
 msgstr "设置"
+
+#~ msgid "%s\tKM\tNAME"
+#~ msgstr "%s\tKM\t名称"
+
+#~ msgid ""
+#~ "Range:\n"
+#~ "%d km"
+#~ msgstr ""
+#~ "范围:\n"
+#~ "%d km"
+
+#~ msgid "  %s%.0f km  az %.0f"
+#~ msgstr "  %s%.0f km  方位 %.0f"
+
+#~ msgid "(MAIL 1:3)"
+#~ msgstr "(邮件 1:3)"
+
+#~ msgid "(MAIL 2:3)"
+#~ msgstr "(邮件 2:3)"
+
+#~ msgid "(MAIL 3:3)"
+#~ msgstr "(邮件 3:3)"
+
+#~ msgid "#%06x Connected:# #%06x %s# called on %.1f kHz"
+#~ msgstr "#%06x 已连接:# #%06x %s# 在 %.1f kHz 呼入"
+
+#~ msgid "#%06x Listening# for calls to #%06x %s# on %.1f kHz, %s"
+#~ msgstr "#%06x 正在守听# 对 #%06x %s# 的呼叫, %.1f kHz, %s"
+
+#~ msgid "#%06x Starting to listen# on %.1f kHz, %s..."
+#~ msgstr "#%06x 开始守听# %.1f kHz, %s..."
+
+#~ msgid "Listen: Pat answers a station that calls %s peer to peer (P2P) on %.1f kHz, %s, and the radio transmits for it."
+#~ msgstr "守听: 有电台点对点 (P2P) 呼叫 %s 时 Pat 应答, 频率 %.1f kHz, %s, 电台会为此发射."
+
+#~ msgid "#%06x Listening %.1f#"
+#~ msgstr "#%06x 守听 %.1f#"
+
+#~ msgid "Enter: read - N: new - C: connect - B: next box"
+#~ msgstr "Enter: 阅读 - N: 新建 - C: 连接 - B: 下一个邮箱"
+
+#~ msgid "(MAIL 1:2)"
+#~ msgstr "(邮件 1:2)"
+
+#~ msgid "(MAIL 2:2)"
+#~ msgstr "(邮件 2:2)"
+
+#~ msgid "heard you (%s)"
+#~ msgstr "听到你 (%s)"
+
+#~ msgid "heard you %+03d (%s)"
+#~ msgstr "听到你 %+03d (%s)"
+
+#~ msgid "(CONNECT 1:1)"
+#~ msgstr "(连接 1:1)"
+
+#~ msgid "+ called lately - Connect twice: the radio transmits"
+#~ msgstr "+ 最近呼叫过 - 按两次\"连接\": 电台发射"
+
+#~ msgid "#%06x Connect to %s on %.1f kHz: press again, the radio transmits#"
+#~ msgstr "#%06x 连接 %s, %.1f kHz: 再按一次, 电台将发射#"
+
+#~ msgid "Station, genre or a stream address (http://...): "
+#~ msgstr "电台, 类型或流地址 (http://...): "
+
+#~ msgid "RTTY TX busy"
+#~ msgstr "RTTY 发射忙"
+
+#~ msgid "%s, port %d"
+#~ msgstr "%s, 端口 %d"
+
+#~ msgid "%d paired: %s"
+#~ msgstr "已配对 %d 个: %s"
+
+#~ msgid "%d allowed: %s"
+#~ msgstr "已允许 %d 个: %s"
+
+#~ msgid "[ ] keys"
+#~ msgstr "[ ] 键"
+
+#~ msgid "set for each device above"
+#~ msgstr "在上方为每个设备分别设置"
+
+#~ msgid "connect a keyboard or knob, then open this page"
+#~ msgstr "连接键盘或旋钮后再打开此页"
 
 #~ msgid "TX %4.0f Hz %s  sending %d/%d   %s"
 #~ msgstr "TX %4.0f Hz %s  发送中 %d/%d   %s"
@@ -16302,9 +18221,6 @@ msgstr "设置"
 
 #~ msgid "Auto Tilt..."
 #~ msgstr "自动倾斜..."
-
-#~ msgid "Position, time"
-#~ msgstr "位置、时间"
 
 #~ msgid "Auto Sync off: the clock moves only with Time Sync"
 #~ msgstr "自动同步关: 只有按时间同步才调整时钟"

@@ -7,8 +7,10 @@ BTCAT_ALIAS="X6100"
 [ -r /mnt/btcat.conf ] && . /mnt/btcat.conf
 
 for i in $(seq 1 30); do [ -n "$(/usr/sbin/bt-dongle)" ] && break; sleep 1; done
-# A Bluetooth USB dongle replaces the radio's own Bluetooth (bt-dongle): the chip's comes up late (its USB host
-# starts after the dongle's), it is let go once it is there, before bluetoothd hands it out as an adapter
+# Settings > Bluetooth > USB dongle on and a dongle plugged in: it replaces the radio's own Bluetooth (bt-dongle;
+# OlivLoze's fork, F4OLI). The chip's comes up late (its USB host starts after the dongle's): it is let go once it is
+# there, before bluetoothd hands it out as an adapter. With the chip powered off (WiFi off) that is 30 s waited for
+# nothing; it is let go when it comes, its add runs this again
 if /usr/sbin/bt-dongle dongle; then
 	for i in $(seq 1 30); do
 		for h in /sys/class/bluetooth/hci*; do case "$(readlink "$h")" in *musb-hdrc*) break 2;; esac; done
@@ -29,7 +31,7 @@ bluetoothctl system-alias "$BTCAT_ALIAS"
 sdptool browse local 2>/dev/null | grep -q "Serial Port" || sdptool add --channel=1 SP
 
 /usr/sbin/btcat-ctl apply
-# headphones: keep A2DP + RX loopback, connect the "Connect at startup" ones
+# headphones: their profile (A2DP, hands-free on a dongle) + RX loopback, connect the "Connect at startup" ones
 /usr/sbin/btaudio-ctl boot &
 touch /tmp/btcat-setup.done
 echo "btcat-setup done"

@@ -380,8 +380,11 @@ void FTxQsoProcessor::process_73(ftx_msg_meta_t *meta, std::vector<std::string> 
     if (call_to == _local_callsign) {
         meta->to_me = true;
         if ((_cur_candidate != NULL) && (_cur_candidate->match_callsign(call_de))) {
-            /* Their 73 ends the QSO as well as an RR73 we missed: logged if both reports went */
+            /* Their 73 ends the QSO as well as an RR73 we missed: logged if both reports went. Logged, our message
+             * to its station (an R+report its 73 answered) goes no more: it went on until its retries ran out, and
+             * the station's RRR to it found the QSO aside, which changes no message (#400) */
             save_current();
+            if (_auto && _cur_candidate->is_saved()) tx_msg.msg[0] = '\0';
             put_aside(_cur_candidate);
             if (_next_candidate != NULL) {
                 _cur_candidate = _next_candidate;

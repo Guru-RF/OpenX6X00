@@ -69,9 +69,15 @@ void bt_dev_activity(char *out, int size);
 /* The adapter as the last refresh saw it. */
 void bt_dev_adapter(bt_adapter_t *out);
 
-/* The adapter in use: a USB dongle when one is plugged, else the radio's own; its name ("hci1") and whether it is a
- * dongle (either may be NULL), false while there is none. Any thread (sysfs only) */
+/* The adapter in use: hci0, or with the USB dongle setting on a dongle when one is plugged in, else the radio's own
+ * (bt_pick.h). Its name ("hci1") and whether it is a dongle, either may be NULL; false while there is none. Any
+ * thread: sysfs only */
 bool bt_adapter_sys(char *out, size_t size, bool *dongle);
+
+/* Settings > Bluetooth > USB dongle (BTCAT_DONGLE in btcat.conf, btcat-ctl dongle on|off): read at bt_dev_init, set
+ * here by the switch. Always off where the board has no dongle (BOARD_BT_DONGLE) */
+void bt_dev_dongle_set(bool on);
+bool bt_dev_dongle_get(void);
 
 /* Seconds left in the pairing window (btcat-ctl's), 0 when closed. */
 int bt_dev_visible_s(void);

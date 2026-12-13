@@ -423,6 +423,8 @@ void audio_play_lowlat_end(void) {
 /* The headset's mic on the air (the PTT key with a hands-free headset on a dongle, screen_main.c): recorded from its
  * source and written into the codec as it comes, both streams driven by the mainloop (mic_read_cb), as little queued
  * as the TCI's voice (audio_play_lowlat_begin). The base takes it while the modem is keyed. One at a time */
+#define MIC_PIECE   32768   /* bytes a write at most (v0.3.15's bound on a write) */
+
 static pa_stream    *mic_rec;
 static pa_stream    *mic_play;
 static atomic_bool   mic_lost;     /* the headset went away under it: the PTT key lets go (screen_main.c) */
@@ -494,7 +496,7 @@ static void mic_read_cb(pa_stream *s, size_t nbytes, void *udata) {
         veq_meter_run(&mic_meter, buf, nbytes / 2);
         atomic_store(&mic_voice, mic_meter.hold && mic_meter.activity > 0.3f);
     }
-    n = LV_MIN(mic_play ? pa_stream_writable_size(mic_play) : 0, nbytes) & ~(size_t)1;
+    n = LV_MIN(LV_MIN(mic_play ? pa_stream_writable_size(mic_play) : 0, nbytes), MIC_PIECE) & ~(size_t)1;
     /* a hole (buf NULL) or no room: dropped, the voice stays on time */
     if (buf && n && pa_stream_begin_write(mic_play, &out, &n) == 0 && out) {
         n &= ~(size_t)1;
@@ -537,55 +539,69 @@ static void mic_close(void) {
     }
 }
 
-bool audio_mic_bt_begin(const char *source) {
+/* The record stream on the headset's source, ready, as stream_open readies a playback: its wait has an end too.
+ * With the mainloop locked */
+static bool mic_rec_open(const char *source) {
     pa_sample_spec    spec = { .format = PA_SAMPLE_S16NE, .rate = AUDIO_PLAY_RATE, .channels = 1 };
-    pa_buffer_attr    pattr, rattr;
-    pa_stream_state_t st   = PA_STREAM_FAILED;
+    pa_buffer_attr    attr;
+    pa_stream_state_t st = PA_STREAM_FAILED;
+    bool              late = false;
+    pa_time_event     *limit;
 
-    memset(&pattr, 0xff, sizeof(pattr));
-    pattr.tlength = pa_usec_to_bytes(100 * PA_USEC_PER_MSEC, &spec);
-    pattr.prebuf  = pa_usec_to_bytes(60 * PA_USEC_PER_MSEC, &spec);
-    pattr.minreq  = pa_usec_to_bytes(10 * PA_USEC_PER_MSEC, &spec);
-    memset(&rattr, 0xff, sizeof(rattr));
-    rattr.fragsize = pa_usec_to_bytes(10 * PA_USEC_PER_MSEC, &spec);
-
-    pa_threaded_mainloop_lock(mloop);
-    if (mic_rec || mic_play) {
-        pa_threaded_mainloop_unlock(mloop);
-        return false;
+    memset(&attr, 0xff, sizeof(attr));
+    attr.fragsize = pa_usec_to_bytes(10 * PA_USEC_PER_MSEC, &spec);
+    mic_rec = pa_stream_new(ctx, "X6100 GUI Headset mic", &spec, NULL);
+    pa_stream_set_state_callback(mic_rec, mic_state_cb, NULL);
+    pa_stream_set_read_callback(mic_rec, mic_read_cb, NULL);
+    limit = pa_context_rttime_new(ctx, pa_rtclock_now() + STREAM_OPEN_LIMIT_US, stream_open_late, &late);
+    /* DONT_MOVE: the headset gone, the stream ends, never another source on the air */
+    if (pa_stream_connect_record(mic_rec, source, &attr, PA_STREAM_ADJUST_LATENCY | PA_STREAM_DONT_MOVE) == 0) {
+        while ((st = pa_stream_get_state(mic_rec)) == PA_STREAM_CREATING && !late) {
+            pa_threaded_mainloop_wait(mloop);
+        }
     }
-    atomic_store(&mic_lost, false);
-    atomic_store(&mic_voice, false);
-    veq_init(&mic_eq, AUDIO_PLAY_RATE);
-    veq_fade_in(&mic_eq, 100);      /* the first syllable into the ALC: 17.9 W where 7 W was set (24/11) */
-    veq_meter_init(&mic_meter, AUDIO_PLAY_RATE);
-    atomic_store(&mic_gain_db, (float)param_i_get(cfg_bt_mic_gain));
-    atomic_store(&mic_lvl_db, MIC_METER_MIN_DB);
-    atomic_store(&mic_peak_db, MIC_METER_MIN_DB);
-    mic_peak_age  = 0.0f;
-    mic_agc       = param_i_get(cfg_bt_mic_agc);
-    mic_agc_tau   = param_i_get(cfg_bt_mic_agc_t) / 10.0f;
-    mic_voice_sum = 0.0;
-    mic_voice_n   = 0;
-    mic_play = stream_open("X6100 GUI Headset mic", play_device, &pattr);
-    if (mic_play) {
-        mic_rec = pa_stream_new(ctx, "X6100 GUI Headset mic", &spec, NULL);
-        pa_stream_set_state_callback(mic_rec, mic_state_cb, NULL);
-        pa_stream_set_read_callback(mic_rec, mic_read_cb, NULL);
-        if (pa_stream_connect_record(mic_rec, source, &rattr, PA_STREAM_ADJUST_LATENCY | PA_STREAM_DONT_MOVE) == 0) {
-            while ((st = pa_stream_get_state(mic_rec)) == PA_STREAM_CREATING) {
-                pa_threaded_mainloop_wait(mloop);
-            }
-        }
-        if (st != PA_STREAM_READY) {
-            LV_LOG_ERROR("Headset mic %s failed", source);
-        }
+    if (limit) {
+        mlapi->time_free(limit);
     }
     if (st != PA_STREAM_READY) {
-        mic_close();
+        LV_LOG_ERROR("Headset mic %s: %s", source, late ? "not ready in time" : "failed");
+    }
+    return st == PA_STREAM_READY;
+}
+
+bool audio_mic_bt_begin(const char *source) {
+    pa_sample_spec spec = { .format = PA_SAMPLE_S16NE, .rate = AUDIO_PLAY_RATE, .channels = 1 };
+    pa_buffer_attr attr;
+    bool           ok = false;
+
+    memset(&attr, 0xff, sizeof(attr));
+    attr.tlength = pa_usec_to_bytes(100 * PA_USEC_PER_MSEC, &spec);
+    attr.prebuf  = pa_usec_to_bytes(60 * PA_USEC_PER_MSEC, &spec);
+    attr.minreq  = pa_usec_to_bytes(10 * PA_USEC_PER_MSEC, &spec);
+
+    pa_threaded_mainloop_lock(mloop);
+    if (!mic_rec && !mic_play) {
+        atomic_store(&mic_lost, false);
+        atomic_store(&mic_voice, false);
+        veq_init(&mic_eq, AUDIO_PLAY_RATE);
+        veq_fade_in(&mic_eq, 100);      /* the first syllable into the ALC: 17.9 W where 7 W was set (24/11) */
+        veq_meter_init(&mic_meter, AUDIO_PLAY_RATE);
+        atomic_store(&mic_gain_db, (float)param_i_get(cfg_bt_mic_gain));
+        atomic_store(&mic_lvl_db, MIC_METER_MIN_DB);
+        atomic_store(&mic_peak_db, MIC_METER_MIN_DB);
+        mic_peak_age  = 0.0f;
+        mic_agc       = param_i_get(cfg_bt_mic_agc);
+        mic_agc_tau   = param_i_get(cfg_bt_mic_agc_t) / 10.0f;
+        mic_voice_sum = 0.0;
+        mic_voice_n   = 0;
+        mic_play = stream_open("X6100 GUI Headset mic", play_device, &attr);
+        ok = mic_play && mic_rec_open(source);
+        if (!ok) {
+            mic_close();
+        }
     }
     pa_threaded_mainloop_unlock(mloop);
-    return st == PA_STREAM_READY;
+    return ok;
 }
 
 void audio_mic_bt_end(void) {
@@ -730,7 +746,7 @@ static void owner_apply(void) {
 
 int audio_user_open(audio_user_t u) {
     static const char *const names[AUDIO_USERS] = {"X6100 GUI Station", "X6100 GUI Zello", "X6100 GUI SVXConnect",
-                                                    "X6100 GUI DMR"};
+                                                    "X6100 GUI DMR", "X6100 GUI Speech"};
     pa_sample_spec spec = { .format = PA_SAMPLE_S16NE, .rate = AUDIO_PLAY_RATE, .channels = 1 };
     pa_buffer_attr attr;
     char           sink[128];
@@ -919,7 +935,12 @@ int audio_listen_play(audio_user_t u, const int16_t *buf, size_t samples, bool (
             pa_threaded_mainloop_lock(mloop);
             size_t room = pa_stream_writable_size(s);
 
-            if (room != (size_t)-1 && room >= n * 2) {
+            /* what fits of the piece: a stream whose room never reaches a whole piece (a small buffer PulseAudio fits
+             * to the headphones' latency) took nothing, never started, and the station stopped with "the speaker
+             * took no audio" (#353) */
+            if (room != (size_t)-1 && room >= 2) {
+                n = LV_MIN(n, room / 2);
+
                 int res = pa_stream_write(s, buf, n * 2, NULL, 0, PA_SEEK_RELATIVE);
 
                 pa_threaded_mainloop_unlock(mloop);
@@ -941,6 +962,30 @@ int audio_listen_play(audio_user_t u, const int16_t *buf, size_t samples, bool (
         samples -= n;
     }
     return 0;
+}
+
+/* The stream asked for 800 ms in all (audio_user_open), of which PulseAudio keeps part in the sink and the rest in the
+ * stream's queue, whose room is what is left of it: so what was written last is heard about 800 ms less that room
+ * from now. An estimate, near enough for a meter that follows the music (#360) */
+int audio_listen_delay_ms(audio_user_t u) {
+    int ms = -1;
+
+    if (u >= AUDIO_USERS) {
+        return -1;
+    }
+    pthread_mutex_lock(&owner_lock);
+    pa_stream *s = user_stm[u];
+
+    if (s && !listen_cut[u] && !audio_owner_held(&owner, u)) {
+        pa_threaded_mainloop_lock(mloop);
+        size_t room = pa_stream_writable_size(s);
+
+        pa_threaded_mainloop_unlock(mloop);
+        ms = AUDIO_RATE_MS * 8 - (room == (size_t)-1 ? 0 : (int)(room / 2 * 1000 / AUDIO_PLAY_RATE));
+        ms = LV_CLAMP(0, ms, AUDIO_RATE_MS * 8);
+    }
+    pthread_mutex_unlock(&owner_lock);
+    return ms;
 }
 
 /* Its stream closes: what is still queued goes with it, so a stop is heard at once */

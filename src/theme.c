@@ -553,6 +553,8 @@ void theme_init(const char *name) {
         if (name && *name) fprintf(stderr, "Theme %s not found, using RF.Guru\n", name);
         use_builtin(B_RFGURU);
     }
+    /* File themes, including those with a black base, keep their own mark colours and images. */
+    theme_shape.knob_mark_by_encoder = b == B_BLACK_METAL || b == B_TOTAL_BLACK;
     if (theme_shape.waterfall_n >= 2) make_palette();
 }
 

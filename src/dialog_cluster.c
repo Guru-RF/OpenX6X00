@@ -7,6 +7,7 @@
  */
 
 #include "dialog_cluster.h"
+#include "freq_strip.h"
 
 #include "cluster/client.h"
 #include "cluster/spots.h"
@@ -30,6 +31,8 @@
 #include <strings.h>
 #include <time.h>
 #include "fonts/font_select.h"
+#include "voice.h"
+#include "voice_focus.h"
 
 /* VISION: one size over the other themes here, not VISION_FONT_STEPS (too big for these tables) */
 #define VF(n) (theme_shape.vision ? font_down(&sony_##n, VISION_FONT_STEPS - 1) : &sony_##n)
@@ -466,9 +469,9 @@ static void update_header(void) {
     int32_t vfo = cparam_i_get(cfg_fg_freq);
     lv_label_set_text_fmt(head_left, "CLUSTER #%06x %s# - %s", theme_hex(TC_text), server,
                           params.callsign.x[0] ? params.callsign.x : "no callsign");
-    lv_label_set_text_fmt(head_mid, "#%06x %s# - VFO #%06x %d.%03d.%02d#", theme_hex(TC_text),
+    lv_label_set_text_fmt(head_mid, "#%06x %s# - VFO #%06x %d.%03d%s%02d#", theme_hex(TC_text),
                           showing_all() ? "All" : cluster_band_name(vfo_band()), theme_hex(TC_text), vfo / 1000000,
-                          (vfo / 1000) % 1000, (vfo % 1000) / 10);
+                          (vfo / 1000) % 1000, freq_strip_dot(), (vfo % 1000) / 10);
     bool conf_filtered = flt && (flt->modes != CLUSTER_FM_ALL || flt->max_age || flt->skip[0] || flt->spotter_dxcc[0]);
     if (view_mode || conf_filtered) {
         static const char *const names[] = {"Filtered", "CW only", "SSB only", "", "DIG only"};
@@ -674,7 +677,8 @@ static void table_draw_end_cb(lv_event_t *e) {
         lv_area_t area = *dsc->draw_area;
         area.y2        = area.y1 + 1;
         lv_draw_rect(dsc->draw_ctx, &line, &area);
-        snprintf(text, sizeof(text), "> %d.%03d.%02d  VFO", vfo / 1000000, (vfo / 1000) % 1000, (vfo % 1000) / 10);
+        snprintf(text, sizeof(text), "> %d.%03d%s%02d  VFO", vfo / 1000000, (vfo / 1000) % 1000, freq_strip_dot(),
+                 (vfo % 1000) / 10);
         draw_text(dsc, FONT_MAIN, 8, WIDTH - 8, lv_color_hex(COLOR_VFO), LV_TEXT_ALIGN_LEFT, text);
         return;
     }
@@ -800,6 +804,21 @@ static void tune_to(int idx) {
     follow_vfo = dialog_cluster_tune_spot(&view[idx]);
 }
 
+/* Spoken: "K 1 A B C, 14.025, up 2, spotted by W 1 A W, 3 of 40" */
+static void say_spot(void) {
+    char dx[64], by[64], f[32], cm[96];
+
+    if (sel < 0 || sel >= view_count || !voice_auto_active()) return;
+    const cluster_spot_t *s = &view[sel];
+
+    voice_spell_calls(s->dx, dx, sizeof(dx));
+    voice_spell_calls(s->spotter, by, sizeof(by));
+    voice_freq_text(s->freq_hz, f, sizeof(f));
+    voice_clean_text(s->comment, cm, sizeof(cm));
+    voice_delay_say_text_fmt("%s, %s%s%s, spotted by %s, %i of %i", dx, f, cm[0] ? ", " : "", cm, by, sel + 1,
+                             view_count);
+}
+
 static void move_selection(int step) {
     if (view_count == 0) return;
     follow_vfo = false;
@@ -809,6 +828,7 @@ static void move_selection(int step) {
     if (sel >= view_count) sel = view_count - 1;
     scroll_to_show_row(row_of_spot(sel));
     lv_obj_invalidate(table);
+    say_spot();
 }
 
 static void key_cb(lv_event_t *e) {
@@ -897,13 +917,13 @@ static void construct_cb(lv_obj_t *parent) {
     head_right = make_label(dialog.obj, VF(22), head_color);
     lv_obj_set_width(head_right, 260);
     lv_obj_set_style_text_align(head_right, LV_TEXT_ALIGN_RIGHT, 0);
-    lv_obj_set_pos(head_right, 796 - 18 - 260, 12);
+    lv_obj_set_pos(head_right, DIALOG_W - 18 - 260, 12);
     if (theme_shape.vision) {   /* bigger type: the band and VFO are big in the strip already */
         lv_obj_add_flag(head_mid, LV_OBJ_FLAG_HIDDEN);
         lv_obj_set_width(head_left, 400);
         lv_label_set_long_mode(head_left, LV_LABEL_LONG_DOT);
         lv_obj_set_width(head_right, 360);
-        lv_obj_set_x(head_right, 796 - 18 - 360);
+        lv_obj_set_x(head_right, DIALOG_W - 18 - 360);
     }
 
     table = lv_table_create(dialog.obj);
@@ -936,14 +956,16 @@ static void construct_cb(lv_obj_t *parent) {
     status_right = make_label(dialog.obj, VF(22), lv_color_hex(COLOR_DIM));
     lv_obj_set_width(status_right, 320);
     lv_obj_set_style_text_align(status_right, LV_TEXT_ALIGN_RIGHT, 0);
-    lv_obj_set_pos(status_right, 796 - 18 - 320, DIALOG_H - STATUS_H - 4);
+    lv_obj_set_pos(status_right, DIALOG_W - 18 - 320, DIALOG_H - STATUS_H - 4);
 
     /* The MFK drives the list: the dialog itself takes the keys. */
     lv_group_add_obj(keyboard_group, dialog.obj);
     lv_obj_add_event_cb(dialog.obj, key_cb, LV_EVENT_KEY, NULL);
     lv_obj_add_event_cb(dialog.obj, dialog_click_cb, LV_EVENT_CLICKED, NULL);
+    voice_focus_quiet(dialog.obj);  /* say_spot() speaks the spots */
     lv_group_focus_obj(dialog.obj);
     lv_group_set_editing(keyboard_group, true);
+    voice_say_text_fmt("DX cluster. Small knob: the spots, press: tune. F3 tune");
 
     load_server();
 
