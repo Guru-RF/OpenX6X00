@@ -935,8 +935,10 @@ static void btn_banner_update(uint32_t left_ms, uint32_t max_ms) {
 
         btn_box = lv_obj_create(lv_layer_top());
         lv_obj_remove_style_all(btn_box);
-        lv_obj_set_size(btn_box, 500, 92);
-        lv_obj_align(btn_box, LV_ALIGN_TOP_MID, 0, 250);
+        /* Under the TX panel (tx_meters.c), never over it: its PWR, SWR and ALC stay in sight (F4OLI's photo of
+         * 13/12/2026, the ALC row was hidden). Between it and the buttons */
+        lv_obj_set_size(btn_box, 500, 88);
+        lv_obj_set_pos(btn_box, (BOARD_DISP_W - 500) / 2, tx_info_bottom() + 4);
         lv_obj_set_style_bg_color(btn_box, TC(tx_box), 0);
         lv_obj_set_style_bg_opa(btn_box, 240, 0);
         lv_obj_set_style_border_color(btn_box, TC(tx), 0);
@@ -945,15 +947,15 @@ static void btn_banner_update(uint32_t left_ms, uint32_t max_ms) {
         lv_obj_clear_flag(btn_box, LV_OBJ_FLAG_CLICKABLE | LV_OBJ_FLAG_SCROLLABLE);
 
         title = lv_label_create(btn_box);
-        lv_obj_set_style_text_font(title, &sony_30, 0);
+        lv_obj_set_style_text_font(title, &sony_26, 0);
         lv_obj_set_style_text_color(title, TC(tx), 0);
         lv_label_set_text(title, "TX - headset button");
-        lv_obj_align(title, LV_ALIGN_TOP_MID, 0, 6);
+        lv_obj_align(title, LV_ALIGN_TOP_MID, 0, 4);
 
         btn_hint = lv_label_create(btn_box);
         lv_obj_set_style_text_font(btn_hint, &sony_20, 0);
         lv_obj_set_style_text_color(btn_hint, TC(text), 0);
-        lv_obj_align(btn_hint, LV_ALIGN_TOP_MID, 0, 44);
+        lv_obj_align(btn_hint, LV_ALIGN_TOP_MID, 0, 38);
 
         btn_bar = lv_bar_create(btn_box);
         lv_obj_set_size(btn_bar, 460, 6);
