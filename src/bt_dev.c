@@ -1256,7 +1256,14 @@ static void player_register(void) {
     GVariantBuilder o;
     GVariant       *r;
 
-    snprintf(path, sizeof(path), "%s", ADAPTER_PATH);
+    char name[16];
+
+    /* From sysfs, not adapter_path: that one follows the worker's refreshes, which come only with Settings >
+     * Bluetooth open; at the start it still says hci0 with the dongle in use (hci1), whose BlueZ has the player */
+    if (!bt_adapter_sys(name, sizeof(name), NULL)) {
+        return;
+    }
+    snprintf(path, sizeof(path), "/org/bluez/%s", name);
     if (strcmp(path, A.player_on) == 0) {
         return;
     }
