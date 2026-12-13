@@ -34,7 +34,10 @@ WEB_DIRS = ["/usr/lib/python3.11/site-packages/x6100_webserver"]
 # trees are at 73b0db8 now, the X6100's since before its first image. The two have the same headers and exported
 # symbols (only message.c's packing differs), so the GUI runs on either: v0.3.8's on this one when its bundle is
 # installed over a newer one (which leaves the library), this one's on 117022b when a rollback puts that back
-LIB_FILES = ["/usr/lib/libft8.so"]
+# PulseAudio's Bluetooth module, built with buildroot/pulseaudio's hands-free fix (each AT command of a read in turn):
+# without it in the bundle a radio updated in place keeps its card image's, and a headset that sends two commands at
+# once never gets HFP (F4OLI's Monster Blaster Micro, 13/12/2026)
+LIB_FILES = ["/usr/lib/libft8.so", "/usr/lib/pulseaudio/modules/libbluez5-util.so"]
 SKIP_PREFIXES = ("/usr/include/",)       # the GUI package installs headers too
 
 
