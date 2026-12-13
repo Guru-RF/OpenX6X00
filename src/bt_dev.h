@@ -9,6 +9,7 @@
 #pragma once
 
 #include <stdbool.h>
+#include <time.h>
 #include <stddef.h>
 
 #ifdef __cplusplus
@@ -74,6 +75,11 @@ bool bt_adapter_sys(char *out, size_t size, bool *dongle);
 
 /* Seconds left in the pairing window (btcat-ctl's), 0 when closed. */
 int bt_dev_visible_s(void);
+
+/* The headset's play/pause button (AVRCP, through the media player the agent's thread registers): the presses since
+ * the last call, and the time() of the last one, 0 before any. Any thread */
+int    bt_dev_button_take(void);
+time_t bt_dev_button_last(void);
 
 #ifdef __cplusplus
 }

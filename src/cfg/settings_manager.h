@@ -522,6 +522,12 @@ class SettingsManager {
         &global_params_};
     Parameter<int32_t> p_bt_mic_eq_overs{"bt_mic_eq_overs", 0, 0, 9999, StorageType::GLOBAL, pending_writes_,
         &global_params_};
+    // The headset's own play/pause button as a PTT (Settings > Bluetooth > BUTTON PTT, F4OLI 13/12/2026): a press keys
+    // the headset's mic, the next one lets it go, and TX stops by itself after bt_btn_ptt_s. Off until set: on a
+    // headset that button is play/pause
+    Parameter<int32_t> p_bt_btn_ptt{"bt_btn_ptt", 0, 0, 1, StorageType::GLOBAL, pending_writes_, &global_params_};
+    Parameter<int32_t> p_bt_btn_ptt_s{"bt_btn_ptt_s", 120, 30, 300, StorageType::GLOBAL, pending_writes_,
+        &global_params_};
     // The headset's RX equalizer, as the mic's; Auto's bands are not kept (they follow what is heard)
     Parameter<int32_t> p_bt_rx_eq{"bt_rx_eq", 0, 0, 2, StorageType::GLOBAL, pending_writes_, &global_params_};
     Parameter<int32_t> p_bt_rx_eq_bass{"bt_rx_eq_bass", 0, -12, 12, StorageType::GLOBAL, pending_writes_,

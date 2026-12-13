@@ -143,6 +143,8 @@ ParamInt         *cfg_bt_mic_eq_bass      = nullptr;
 ParamInt         *cfg_bt_mic_eq_mid       = nullptr;
 ParamInt         *cfg_bt_mic_eq_treble    = nullptr;
 ParamInt         *cfg_bt_mic_eq_overs     = nullptr;
+ParamInt         *cfg_bt_btn_ptt          = nullptr;
+ParamInt         *cfg_bt_btn_ptt_s        = nullptr;
 ParamInt         *cfg_bt_rx_eq            = nullptr;
 ParamInt         *cfg_bt_rx_eq_bass       = nullptr;
 ParamInt         *cfg_bt_rx_eq_mid        = nullptr;
@@ -395,6 +397,8 @@ void cfg_api_init(void (*on_db_error)(const char *)) {
     cfg_bt_mic_eq_mid    = &cfg_sm.p_bt_mic_eq_mid;
     cfg_bt_mic_eq_treble = &cfg_sm.p_bt_mic_eq_treble;
     cfg_bt_mic_eq_overs  = &cfg_sm.p_bt_mic_eq_overs;
+    cfg_bt_btn_ptt       = &cfg_sm.p_bt_btn_ptt;
+    cfg_bt_btn_ptt_s     = &cfg_sm.p_bt_btn_ptt_s;
     cfg_bt_rx_eq         = &cfg_sm.p_bt_rx_eq;
     cfg_bt_rx_eq_bass    = &cfg_sm.p_bt_rx_eq_bass;
     cfg_bt_rx_eq_mid     = &cfg_sm.p_bt_rx_eq_mid;

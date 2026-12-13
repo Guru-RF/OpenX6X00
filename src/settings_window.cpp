@@ -1496,6 +1496,8 @@ static struct {
     lv_obj_t             *mic_pill;     /* a hands-free headset's mic for the side PTT key (btaudio-ctl) */
     lv_obj_t             *mic;
     lv_obj_t             *mic_gain;
+    lv_obj_t             *btn_pill;     /* BUTTON PTT: the headset button's last press (bt_dev_button_last) */
+    lv_obj_t             *btn_last;
     wl_row_t              rows[BT_ROWS];
     std::vector<bt_dev_t> devs;
     std::vector<bt_dev_t> found;    /* not paired, seen since the last Scan */
@@ -2571,6 +2573,62 @@ static uint8_t make_headphones(uint8_t row) {
     return row;
 }
 
+/* BUTTON PTT: the headset's own play/pause button keys its mic (screen_main.c, btn_poll_cb). The safety stop in steps
+ * of 30 s; the last press, also with the switch off: what the button sends is seen without going on the air */
+static void bt_btn_ptt_s_cb(lv_event_t *e) {
+    lv_obj_t *obj = lv_event_get_target(e);
+    int       s   = lv_slider_get_value(obj) * 30;
+
+    if (s % 60) {
+        slider_text(obj, "%i:%02i min", s / 60, s % 60);
+    } else {
+        slider_text(obj, "%i min", s / 60);
+    }
+    param_i_set(cfg_bt_btn_ptt_s, s);
+}
+
+static uint8_t make_bt_button(uint8_t row) {
+    lv_obj_t *obj;
+    int       secs = param_i_get(cfg_bt_btn_ptt_s);
+
+    row = make_param_switch(row, "PTT on the headset button", *cfg_bt_btn_ptt);
+
+    wl_row_label(row, "Safety stop");
+    obj = lv_obj_create(grid);
+    lv_obj_set_size(obj, SMALL_6, ROW_H);
+    lv_obj_set_grid_cell(obj, LV_GRID_ALIGN_START, 1, 6, LV_GRID_ALIGN_CENTER, row, 1);
+    lv_obj_set_style_bg_opa(obj, LV_OPA_TRANSP, LV_PART_MAIN);
+    lv_obj_clear_flag(obj, LV_OBJ_FLAG_SCROLLABLE);
+    obj = row_slider(obj, secs / 30, 1, 10, SMALL_4, bt_btn_ptt_s_cb, NULL, "%i min", secs / 60);
+    if (secs % 60) {
+        slider_text(obj, "%i:%02i min", secs / 60, secs % 60);
+    }
+    lv_obj_align(obj, LV_ALIGN_LEFT_MID, 10, 0);
+    row++;
+
+    bt.btn_last = bt_value_row(row++, "Last press", &bt.btn_pill);
+    return row;
+}
+
+static void bt_button_update() {
+    time_t    t = bt_dev_button_last();
+    struct tm tm;
+    char      when[16];
+
+    if (!bt.btn_last) {
+        return;
+    }
+    if (t == 0) {
+        wl_pill(bt.btn_pill, NULL, 0, 0);
+        lv_label_set_text(bt.btn_last, "none yet");
+        return;
+    }
+    localtime_r(&t, &tm);
+    strftime(when, sizeof(when), "%H:%M:%S", &tm);
+    wl_pill(bt.btn_pill, when, theme_hex(TC_chip), theme_hex(TC_text_value));
+    lv_label_set_text(bt.btn_last, "headset button");
+}
+
 /* TCI server (tci_server.c): on/off, the port and the connected client */
 
 static struct {
@@ -2957,6 +3015,7 @@ static void bt_forget_objs() {
     bt.pill = bt.state = bt.addr = bt.cat = NULL;
     bt.scan_btn = bt.scan_note = bt.rx = bt.vol = bt.mute = NULL;
     bt.ctl_pill = bt.ctl = bt.mic_pill = bt.mic = bt.mic_gain = NULL;
+    bt.btn_pill = bt.btn_last = NULL;
 }
 
 static void wl_delete_cb(lv_event_t *e) {
@@ -5226,6 +5285,7 @@ static void bt_cat_update() {
 static void bt_timer_cb(lv_timer_t *t) {
     bt_update();
     bt_adapter_update();
+    bt_button_update();
     bt_cat_update();
     if (++bt_ticks % 2 == 0) {
         bt_dev_refresh();
@@ -5282,6 +5342,10 @@ static void make_bluetooth_page() {
     row = make_headphones(row);
     card_end(row);
 
+    row = card_begin("BUTTON PTT");
+    row = make_bt_button(row);
+    card_end(row);
+
     row = card_begin("BLUETOOTH CAT");
     bt.cat = bt_value_row(row++, "Clients", NULL);
     lv_label_set_text(bt_value_row(row++, "Port", NULL), "SPP, channel 1");
@@ -5293,6 +5357,7 @@ static void make_bluetooth_page() {
     bt_dev_refresh();
     bt_update();
     bt_adapter_update();
+    bt_button_update();
     bt_cat_update();
     /* Headphone volume and RX switch once; wl_gen drops the answer if the page is left */
     btaudio_run("status", bt_status_done, (void *)(intptr_t)wl_gen);
