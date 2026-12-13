@@ -138,6 +138,7 @@ ParamInt         *cfg_field_respot        = nullptr;
 ParamInt         *cfg_voice_msg_gain      = nullptr;
 ParamInt         *cfg_bt_mic_gain         = nullptr;
 ParamInt         *cfg_bt_mic_agc          = nullptr;
+ParamInt         *cfg_bt_mic_agc_t        = nullptr;
 ParamInt         *cfg_bt_mic_eq           = nullptr;
 ParamInt         *cfg_bt_mic_eq_bass      = nullptr;
 ParamInt         *cfg_bt_mic_eq_mid       = nullptr;
@@ -392,6 +393,7 @@ void cfg_api_init(void (*on_db_error)(const char *)) {
     cfg_voice_msg_gain   = &cfg_sm.p_voice_msg_gain;
     cfg_bt_mic_gain      = &cfg_sm.p_bt_mic_gain;
     cfg_bt_mic_agc       = &cfg_sm.p_bt_mic_agc;
+    cfg_bt_mic_agc_t     = &cfg_sm.p_bt_mic_agc_t;
     cfg_bt_mic_eq        = &cfg_sm.p_bt_mic_eq;
     cfg_bt_mic_eq_bass   = &cfg_sm.p_bt_mic_eq_bass;
     cfg_bt_mic_eq_mid    = &cfg_sm.p_bt_mic_eq_mid;

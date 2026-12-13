@@ -100,6 +100,18 @@ bool audio_mic_bt_voice(void);
 /* After an over, its voice taught to the auto EQ (voice_eq.h veq_learn): true when db[] moved */
 bool audio_mic_bt_learn(int db[3], int *overs);
 
+/* The meter on the air (screen_main.c): dBFS of what goes to the radio, MIC_METER_MIN_DB to 0. Under MIC_GOOD_LOW_DB
+ * too weak, over MIC_GOOD_HIGH_DB too strong; the auto gain aims at MIC_TARGET_DB while the voice is on. To be set
+ * against the ALC on the air (the log /tmp/mic_over.log gives both for each over) */
+#define MIC_METER_MIN_DB    -48.0f
+#define MIC_GOOD_LOW_DB     -30.0f
+#define MIC_GOOD_HIGH_DB    -14.0f
+#define MIC_TARGET_DB       -22.0f
+/* level: now; peak: its top over the last 2 s; gain: the one in use, the auto gain's while it is on */
+void audio_mic_bt_meter(float *level_db, float *peak_db, float *gain_db);
+/* The voice's mean level of the last over, after the gain */
+float audio_mic_bt_voice_db(void);
+
 void audio_gain_db(int16_t *buf, size_t samples, float gain, int16_t *out);
 void audio_gain_db_transition(int16_t *buf, size_t samples, float gain1, float gain2, int16_t *out);
 

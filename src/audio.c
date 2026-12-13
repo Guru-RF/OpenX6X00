@@ -430,6 +430,57 @@ static veq_t         mic_eq;       /* Settings > Bluetooth > MIC (TX): the EQ, a
 static veq_meter_t   mic_meter;
 static atomic_bool   mic_voice;    /* the meter hears the voice now: the ALC readings count (screen_main.c) */
 
+/* The level going to the radio, after the gain and the EQ, for the meter on the air (screen_main.c): fast up, slower
+ * down; its top over the last MIC_PEAK_HOLD_S; and the gain, which the auto gain moves while the voice is on (F4OLI,
+ * 13/12/2026: "s'adapte avec un très léger délai"), held in the pauses where it would only raise the noise */
+#define MIC_PEAK_HOLD_S     2.0f
+#define MIC_FALL_DB_S       20.0f
+#define MIC_AGC_DOWN_X      3.0f      /* down this much faster than up: a shout is cut before it is heard twice */
+static _Atomic float mic_lvl_db  = MIC_METER_MIN_DB;
+static _Atomic float mic_peak_db = MIC_METER_MIN_DB;
+static _Atomic float mic_gain_db;
+static float         mic_peak_age;    /* s */
+static bool          mic_agc;
+static float         mic_agc_tau;     /* s */
+static double        mic_voice_sum;   /* the voice blocks' level after the gain, for the log (screen_main.c) */
+static int           mic_voice_n;
+
+static float block_db(const int16_t *x, size_t n) {
+    double e = 0.0;
+
+    for (size_t i = 0; i < n; i++) e += (double)x[i] * x[i];
+    return n ? 10.0f * log10f((float)(e / n) / (32768.0f * 32768.0f) + 1e-12f) : MIC_METER_MIN_DB;
+}
+
+/* One block in (the headset's) and out (to the radio): the meter, and the auto gain for the next block */
+static void mic_level_run(const int16_t *in, const int16_t *out, size_t n) {
+    float dt   = (float)n / AUDIO_PLAY_RATE;
+    float lvl  = block_db(out, n), shown = atomic_load(&mic_lvl_db), peak = atomic_load(&mic_peak_db);
+    float in_db = block_db(in, n);
+    bool  voice = in_db > mic_meter.floor_db + VEQ_VOICE_DB && in_db > VEQ_FLOOR_DBFS;
+
+    shown = lvl > shown ? lvl : LV_MAX(lvl, shown - MIC_FALL_DB_S * dt);
+    atomic_store(&mic_lvl_db, shown);
+    mic_peak_age += dt;
+    if (shown >= peak || mic_peak_age > MIC_PEAK_HOLD_S) {
+        atomic_store(&mic_peak_db, shown);
+        mic_peak_age = shown >= peak ? 0.0f : mic_peak_age;
+    }
+    if (voice) {
+        mic_voice_sum += lvl;
+        mic_voice_n++;
+    }
+    if (mic_agc && voice) {
+        float g    = atomic_load(&mic_gain_db);
+        float want = LV_CLAMP(-20.0f, MIC_TARGET_DB - in_db, 10.0f);
+        float a    = dt / mic_agc_tau * (want < g ? MIC_AGC_DOWN_X : 1.0f);
+
+        atomic_store(&mic_gain_db, g + LV_MIN(a, 1.0f) * (want - g));
+    } else if (!mic_agc) {
+        atomic_store(&mic_gain_db, (float)param_i_get(cfg_bt_mic_gain));
+    }
+}
+
 static void mic_read_cb(pa_stream *s, size_t nbytes, void *udata) {
     const void *buf = NULL;
     void       *out = NULL;
@@ -454,7 +505,8 @@ static void mic_read_cb(pa_stream *s, size_t nbytes, void *udata) {
             veq_set(&mic_eq, param_i_get(cfg_bt_mic_eq_bass), param_i_get(cfg_bt_mic_eq_mid),
                     param_i_get(cfg_bt_mic_eq_treble));
         }
-        veq_run(&mic_eq, buf, out, n / 2, param_i_get(cfg_bt_mic_gain));
+        veq_run(&mic_eq, buf, out, n / 2, atomic_load(&mic_gain_db));
+        mic_level_run(buf, out, n / 2);
         pa_stream_write(mic_play, out, n, NULL, 0, PA_SEEK_RELATIVE);
     }
     pa_stream_drop(s);
@@ -507,6 +559,14 @@ bool audio_mic_bt_begin(const char *source) {
     veq_init(&mic_eq, AUDIO_PLAY_RATE);
     veq_fade_in(&mic_eq, 100);      /* the first syllable into the ALC: 17.9 W where 7 W was set (24/11) */
     veq_meter_init(&mic_meter, AUDIO_PLAY_RATE);
+    atomic_store(&mic_gain_db, (float)param_i_get(cfg_bt_mic_gain));
+    atomic_store(&mic_lvl_db, MIC_METER_MIN_DB);
+    atomic_store(&mic_peak_db, MIC_METER_MIN_DB);
+    mic_peak_age  = 0.0f;
+    mic_agc       = param_i_get(cfg_bt_mic_agc);
+    mic_agc_tau   = param_i_get(cfg_bt_mic_agc_t) / 10.0f;
+    mic_voice_sum = 0.0;
+    mic_voice_n   = 0;
     mic_play = stream_open("X6100 GUI Headset mic", play_device, &pattr);
     if (mic_play) {
         mic_rec = pa_stream_new(ctx, "X6100 GUI Headset mic", &spec, NULL);
@@ -540,6 +600,21 @@ bool audio_mic_bt_lost(void) {
 
 bool audio_mic_bt_voice(void) {
     return atomic_load(&mic_voice);
+}
+
+void audio_mic_bt_meter(float *level_db, float *peak_db, float *gain_db) {
+    if (level_db) *level_db = atomic_load(&mic_lvl_db);
+    if (peak_db) *peak_db = atomic_load(&mic_peak_db);
+    if (gain_db) *gain_db = atomic_load(&mic_gain_db);
+}
+
+float audio_mic_bt_voice_db(void) {
+    float db;
+
+    pa_threaded_mainloop_lock(mloop);
+    db = mic_voice_n ? (float)(mic_voice_sum / mic_voice_n) : MIC_METER_MIN_DB;
+    pa_threaded_mainloop_unlock(mloop);
+    return db;
 }
 
 bool audio_mic_bt_learn(int db[3], int *overs) {

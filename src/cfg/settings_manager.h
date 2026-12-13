@@ -513,6 +513,8 @@ class SettingsManager {
     // Its equalizers (voice_eq.h): Off, Manual, Auto (VEQ_*), the bands in dB. Auto gain: the mic gain moved an over
     // at a time towards an ALC of 2-3. TX auto writes the bands it learned here, from that many overs
     Parameter<int32_t> p_bt_mic_agc{"bt_mic_agc", 0, 0, 1, StorageType::GLOBAL, pending_writes_, &global_params_};
+    /* the auto gain's time to follow the voice, in tenths of a second */
+    Parameter<int32_t> p_bt_mic_agc_t{"bt_mic_agc_t", 10, 3, 30, StorageType::GLOBAL, pending_writes_, &global_params_};
     Parameter<int32_t> p_bt_mic_eq{"bt_mic_eq", 0, 0, 2, StorageType::GLOBAL, pending_writes_, &global_params_};
     Parameter<int32_t> p_bt_mic_eq_bass{"bt_mic_eq_bass", 0, -12, 12, StorageType::GLOBAL, pending_writes_,
         &global_params_};

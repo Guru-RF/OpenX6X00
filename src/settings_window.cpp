@@ -14,6 +14,7 @@
 #include "wifi.h"
 #include "btaudio.h"
 #include "bt_dev.h"
+#include "bt_micgain.h"
 #include "cfg/settings_manager.h"
 #include "cfg/settings_manager_api.h"
 #include "factory_reset.h"
@@ -1496,6 +1497,8 @@ static struct {
     lv_obj_t             *mic_pill;     /* a hands-free headset's mic for the side PTT key (btaudio-ctl) */
     lv_obj_t             *mic;
     lv_obj_t             *mic_gain;
+    lv_obj_t             *kept_pill;    /* the mic gain kept for each headset (bt_micgain.h): the others' gains */
+    lv_obj_t             *kept;
     lv_obj_t             *btn_pill;     /* BUTTON PTT: the headset button's last press (bt_dev_button_last) */
     lv_obj_t             *btn_last;
     wl_row_t              rows[BT_ROWS];
@@ -2495,6 +2498,16 @@ static void bt_mic_gain_cb(lv_event_t *e) {
 
     lv_label_set_text_fmt((lv_obj_t *)lv_obj_get_user_data(obj), "%i dB", gain);
     param_i_set(cfg_bt_mic_gain, gain);
+    micgain_keep();
+}
+
+/* The auto gain's time to follow the voice (audio.c), in tenths of a second */
+static void bt_mic_agc_t_cb(lv_event_t *e) {
+    lv_obj_t *obj = lv_event_get_target(e);
+    int       t   = lv_slider_get_value(obj);
+
+    slider_text(obj, "%i.%i s", t / 10, t % 10);
+    param_i_set(cfg_bt_mic_agc_t, t);
 }
 
 static void bt_mute_cb(lv_event_t *e) {
@@ -2569,6 +2582,23 @@ static uint8_t make_headphones(uint8_t row) {
     lv_obj_clear_flag(obj, LV_OBJ_FLAG_SCROLLABLE);
     bt.mic_gain = row_slider(obj, gain, -20, 10, SMALL_4, bt_mic_gain_cb, NULL, "%i dB", gain);
     lv_obj_align(bt.mic_gain, LV_ALIGN_LEFT_MID, 10, 0);
+    row++;
+
+    bt.kept = bt_value_row(row++, "Kept for", &bt.kept_pill);
+
+    /* The auto gain follows the voice on the air, held in the pauses (audio.c); off until set */
+    row = make_param_switch(row, "Auto gain", *cfg_bt_mic_agc);
+
+    int32_t t = param_i_get(cfg_bt_mic_agc_t);
+
+    wl_row_label(row, "Auto speed");
+    obj = lv_obj_create(grid);
+    lv_obj_set_size(obj, SMALL_6, ROW_H);
+    lv_obj_set_grid_cell(obj, LV_GRID_ALIGN_START, 1, 6, LV_GRID_ALIGN_CENTER, row, 1);
+    lv_obj_set_style_bg_opa(obj, LV_OPA_TRANSP, LV_PART_MAIN);
+    lv_obj_clear_flag(obj, LV_OBJ_FLAG_SCROLLABLE);
+    obj = row_slider(obj, t, 3, 30, SMALL_4, bt_mic_agc_t_cb, NULL, "%i.%i s", t / 10, t % 10);
+    lv_obj_align(obj, LV_ALIGN_LEFT_MID, 10, 0);
     row++;
     return row;
 }
@@ -3015,6 +3045,7 @@ static void bt_forget_objs() {
     bt.pill = bt.state = bt.addr = bt.cat = NULL;
     bt.scan_btn = bt.scan_note = bt.rx = bt.vol = bt.mute = NULL;
     bt.ctl_pill = bt.ctl = bt.mic_pill = bt.mic = bt.mic_gain = NULL;
+    bt.kept_pill = bt.kept = NULL;
     bt.btn_pill = bt.btn_last = NULL;
 }
 
@@ -5255,12 +5286,33 @@ static void bt_adapter_update() {
         wl_pill(bt.mic_pill, "hands-free", theme_hex(TC_ok_bg), theme_hex(TC_ok));
         lv_label_set_text(bt.mic, "side PTT sends it");
         lv_obj_clear_state(bt.mic_gain, LV_STATE_DISABLED);
+        micgain_follow(src);
     } else {
         bool hp = access("/tmp/btaudio-hp", F_OK) == 0;
 
         wl_pill(bt.mic_pill, hp ? "none" : NULL, theme_hex(TC_chip), theme_hex(TC_text_value));
         lv_label_set_text(bt.mic, hp ? "music only (A2DP)" : "no headset");
         lv_obj_add_state(bt.mic_gain, LV_STATE_DISABLED);
+    }
+
+    /* The gain shown is this headset's (micgain_follow) or the auto gain's after an over: the slider follows, but not
+     * under a finger */
+    int32_t gain = param_i_get(cfg_bt_mic_gain);
+
+    if (lv_slider_get_value(bt.mic_gain) != gain && !lv_obj_has_state(bt.mic_gain, LV_STATE_PRESSED)
+        && !lv_slider_is_dragged(bt.mic_gain)) {
+        lv_slider_set_value(bt.mic_gain, gain, LV_ANIM_OFF);
+        slider_text(bt.mic_gain, "%i dB", (int)gain);
+    }
+
+    char others[44];
+
+    if (btaudio_mic_source(src, sizeof(src))) {
+        wl_pill(bt.kept_pill, "this headset", theme_hex(TC_chip), theme_hex(TC_text_value));
+        lv_label_set_text(bt.kept, micgain_others(others, sizeof(others)) ? others : "one per headset");
+    } else {
+        wl_pill(bt.kept_pill, NULL, 0, 0);
+        lv_label_set_text(bt.kept, micgain_others(others, sizeof(others)) ? others : "-");
     }
 }
 
