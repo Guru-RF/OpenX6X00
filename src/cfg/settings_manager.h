@@ -541,7 +541,7 @@ class SettingsManager {
         StorageType::GLOBAL, pending_writes_, &global_params_};
     // A hands-free Bluetooth headset's mic on the air (Settings > Bluetooth > Mic gain), dB: -6 so that F4OLI's
     // AirPods Pro did not drive the ALC to 7.6 (24/11/2026)
-    Parameter<int32_t> p_bt_mic_gain{"bt_mic_gain", -6, -20, 10,
+    Parameter<int32_t> p_bt_mic_gain{"bt_mic_gain", -6, -20, 20,
         StorageType::GLOBAL, pending_writes_, &global_params_};
     // Its equalizers (voice_eq.h): Off, Manual, Auto (VEQ_*), the bands in dB. Auto gain: the mic gain moved an over
     // at a time towards an ALC of 2-3. TX auto writes the bands it learned here, from that many overs

@@ -1099,7 +1099,7 @@ static void mic_auto_after_over(void) {
         int32_t g;
 
         audio_mic_bt_meter(NULL, NULL, &now);
-        g = LV_CLAMP(-20, (int32_t)lrintf(now), 10);
+        g = LV_CLAMP(-20, (int32_t)lrintf(now), 20);
         if (g != gain) {
             param_i_set(cfg_bt_mic_gain, g);
             snprintf(what, sizeof(what), "gain %+d dB", (int)g);

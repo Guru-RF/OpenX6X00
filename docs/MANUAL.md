@@ -7682,7 +7682,7 @@ the PTT key on the radio's side sends its mic. From OlivLoze's fork (F4OLI).
 - Mic: *hands-free* (the side PTT sends it), or why there is none: *with a
   USB dongle only*, *no dongle plugged in*, *none: music only (A2DP)* (a
   headset without a mic), *no headset*.
-- Mic gain, -20 to +10 dB, -6 by default: the headset mic's level on the
+- Mic gain, -20 to +20 dB, -6 by default: the headset mic's level on the
   air, taken as it plays, so it can be changed while on the air. Turn it
   down if the ALC climbs: on F4OLI's radio a headset at 0 dB drove it to
   7.6 on a dummy load.

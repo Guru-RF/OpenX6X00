@@ -438,6 +438,7 @@ static atomic_bool   mic_voice;    /* the meter hears the voice now: the ALC rea
 #define MIC_PEAK_HOLD_S     2.0f
 #define MIC_FALL_DB_S       20.0f
 #define MIC_AGC_DOWN_X      3.0f      /* down this much faster than up: a shout is cut before it is heard twice */
+#define MIC_AGC_SHOUT_DB    20.0f     /* ...a shout: a block this far over the target; a voice's loud syllables reach +15 */
 static _Atomic float mic_lvl_db  = MIC_METER_MIN_DB;
 static _Atomic float mic_peak_db = MIC_METER_MIN_DB;
 static _Atomic float mic_gain_db;
@@ -472,12 +473,14 @@ static void mic_level_run(const int16_t *in, const int16_t *out, size_t n) {
         mic_voice_sum += lvl;
         mic_voice_n++;
     }
+    /* The auto gain adds up what goes to the radio against the target, the voice blocks' mean in dB as the log measures
+     * it (screen_main.c), set against the ALC: that mean lands on the target. Aiming each block of 10 ms at it, with the
+     * faster down on each loud syllable, held the voice 3-5 dB under (simulator, 14/12/2026) */
     if (mic_agc && voice) {
-        float g    = atomic_load(&mic_gain_db);
-        float want = LV_CLAMP(-20.0f, MIC_TARGET_DB - in_db, 10.0f);
-        float a    = dt / mic_agc_tau * (want < g ? MIC_AGC_DOWN_X : 1.0f);
+        float g = atomic_load(&mic_gain_db);
+        float a = dt / mic_agc_tau * (lvl > MIC_TARGET_DB + MIC_AGC_SHOUT_DB ? MIC_AGC_DOWN_X : 1.0f);
 
-        atomic_store(&mic_gain_db, g + LV_MIN(a, 1.0f) * (want - g));
+        atomic_store(&mic_gain_db, LV_CLAMP(-20.0f, g + LV_MIN(a, 1.0f) * (MIC_TARGET_DB - lvl), 20.0f));
     } else if (!mic_agc) {
         atomic_store(&mic_gain_db, (float)param_i_get(cfg_bt_mic_gain));
     }

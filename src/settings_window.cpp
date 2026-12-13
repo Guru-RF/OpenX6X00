@@ -2747,7 +2747,7 @@ static uint8_t make_headphones(uint8_t row) {
     lv_obj_set_grid_cell(obj, LV_GRID_ALIGN_START, 1, 6, LV_GRID_ALIGN_CENTER, row, 1);
     lv_obj_set_style_bg_opa(obj, LV_OPA_TRANSP, LV_PART_MAIN);
     lv_obj_clear_flag(obj, LV_OBJ_FLAG_SCROLLABLE);
-    bt.mic_gain = row_slider(obj, gain, -20, 10, SMALL_4, bt_mic_gain_cb, NULL, "%i dB", gain);
+    bt.mic_gain = row_slider(obj, gain, -20, 20, SMALL_4, bt_mic_gain_cb, NULL, "%i dB", gain);
     lv_obj_align(bt.mic_gain, LV_ALIGN_LEFT_MID, 10, 0);
     row++;
 

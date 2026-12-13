@@ -41,7 +41,7 @@ static void load(void) {
 
         if (sscanf(line, "%17s %d", k->addr, &k->gain) == 2 && strlen(k->addr) == 17) {
             if (k->gain < -20) k->gain = -20;
-            if (k->gain > 10) k->gain = 10;
+            if (k->gain > 20) k->gain = 20;
             kept_n++;
         }
     }
