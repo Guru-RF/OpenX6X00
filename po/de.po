@@ -253,6 +253,8 @@ msgid ""
 "%s Mode\n"
 "%s"
 msgstr ""
+"%s Mode\n"
+"%s"
 
 #: src/app_sstv.c
 msgid ""
@@ -302,7 +304,7 @@ msgstr ""
 #: src/app_sstv.c
 #, c-format
 msgid "sstv-%Y%m%d-%H%M%S"
-msgstr ""
+msgstr "sstv-%Y%m%d-%H%M%S"
 
 #: src/app_sstv.c
 msgid "No SSTV picture found"
@@ -503,7 +505,7 @@ msgstr "Es kommt in den Text von Antworten und Erneut senden"
 
 #: src/app_sstv_tx.c
 msgid "Reply and Replay: in the last received picture's mode, or in TX Mode's"
-msgstr ""
+msgstr "Antworten und Wiedergeben: im Modus des zuletzt empfangenen Bildes oder im TX-Modus"
 
 #: src/app_sstv_tx.c
 msgid "Set the target callsign first"
@@ -515,7 +517,7 @@ msgstr "Noch keine Sendung zum Wiederholen"
 
 #: src/app_sstv_tx.c
 msgid "0123456789/ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz"
-msgstr ""
+msgstr "0123456789/ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz"
 
 #: src/app_sstv_tx.c
 msgid "Target callsign"
@@ -523,20 +525,20 @@ msgstr "Ziel-Rufzeichen"
 
 #: src/app_sstv_tx.c
 msgid "REPLY MODE: AS RECEIVED"
-msgstr ""
+msgstr "ANTWORTMODUS: WIE ERHALTEN"
 
 #: src/app_sstv_tx.c
 msgid "REPLY MODE: TX MODE"
-msgstr ""
+msgstr "ANTWORTMODUS: TX MODUS"
 
 #: src/app_sstv_tx.c
 #, c-format
 msgid "REPLY TO %s"
-msgstr ""
+msgstr "ANTWORT AN %s"
 
 #: src/app_sstv_tx.c
 msgid "REPLY TO..."
-msgstr ""
+msgstr "REPLY AN..."
 
 #: src/app_sstv_tx.c
 #, c-format
@@ -549,11 +551,11 @@ msgstr "ERNEUT SENDEN AN..."
 
 #: src/app_sstv_tx.c
 msgid "CALL CQ"
-msgstr ""
+msgstr "ANRUF CQ"
 
 #: src/app_sstv_tx.c
 msgid "TX IMAGE ONLY"
-msgstr ""
+msgstr "NUR TX Bild"
 
 #: src/app_sstv_tx.c
 msgid "REPEAT LAST TX"
@@ -581,7 +583,7 @@ msgstr "PNG-Bilder ablegen in "
 
 #: src/app_sstv_tx.c
 msgid "TX TEXT"
-msgstr ""
+msgstr "TX TEXT"
 
 #: src/app_sstv_tx.c
 msgid "No TX templates found"
@@ -639,7 +641,7 @@ msgstr "Betriebsarten"
 #: src/apps_menu.c src/button_bar.cpp src/knob_info.cpp src/screen_main.c
 #: src/settings_window.cpp
 msgid "Cluster"
-msgstr ""
+msgstr "Cluster"
 
 #: src/apps_menu.c
 msgid "DX spots"
@@ -659,11 +661,11 @@ msgstr "Bandaktivität"
 
 #: src/apps_menu.c src/screen_main.c
 msgid "Propagation"
-msgstr ""
+msgstr "Ausbreitung"
 
 #: src/apps_menu.c
 msgid "Conditions, beacons"
-msgstr ""
+msgstr "Bedingungen, Beacons"
 
 #: src/apps_menu.c src/button_bar.cpp src/dialog_cb.c src/dialog_scan.c
 #: src/screen_main.c src/wefax_window.c
@@ -676,11 +678,11 @@ msgstr "Speicherkanäle"
 
 #: src/apps_menu.c src/button_bar.cpp src/screen_main.c
 msgid "Scanner"
-msgstr ""
+msgstr "Scanner"
 
 #: src/apps_menu.c
 msgid "Stops on activity"
-msgstr ""
+msgstr "Unterbrechungen der Aktivität"
 
 #: src/apps_menu.c src/screen_main.c
 msgid "SWR Scan"
@@ -716,15 +718,15 @@ msgstr "CW beim Tippen"
 
 #: src/apps_menu.c src/button_bar.cpp src/screen_main.c src/winlink_mail.c
 msgid "Mail"
-msgstr ""
+msgstr "Mail"
 
 #: src/apps_menu.c
 msgid "Winlink, no phone"
-msgstr ""
+msgstr "Winlink, kein Fonie "
 
 #: src/apps_menu.c
 msgid "GPS / Clock"
-msgstr ""
+msgstr "GPS / Uhr"
 
 #: src/apps_menu.c
 msgid "Position, time"
@@ -740,7 +742,7 @@ msgstr "Bildschirm und Audio"
 
 #: src/apps_menu.c src/settings_window.cpp
 msgid "Walkie"
-msgstr ""
+msgstr "Walkie"
 
 #: src/apps_menu.c
 msgid "Portrait screen"
@@ -756,31 +758,31 @@ msgstr "Birdies finden, Antenne ab"
 
 #: src/apps_menu.c
 msgid "Web radio"
-msgstr ""
+msgstr "Web Radio"
 
 #: src/apps_menu.c
 msgid "Internet stations"
-msgstr ""
+msgstr "Internet Station"
 
 #: src/apps_menu.c src/button_bar.cpp src/screen_main.c src/zello.c
 msgid "Zello"
-msgstr ""
+msgstr "Zello"
 
 #: src/apps_menu.c
 msgid "Internet voice"
-msgstr ""
+msgstr "Internet Sprache"
 
 #: src/apps_menu.c src/button_bar.cpp src/screen_main.c
 msgid "SVXConnect"
-msgstr ""
+msgstr "SVXConnect"
 
 #: src/apps_menu.c
 msgid "Reflector talkgroups"
-msgstr ""
+msgstr "Reflektor Sprechgruppen"
 
 #: src/apps_menu.c
 msgid "Talkgroups, listen only"
-msgstr ""
+msgstr "Sprechgruppen, nur zuhören"
 
 #: src/apps_menu.c src/button_bar.cpp src/screen_main.c
 msgid "Flights"
@@ -788,7 +790,7 @@ msgstr "Flüge"
 
 #: src/apps_menu.c
 msgid "Aircraft around"
-msgstr ""
+msgstr "Flugzeuge in der Umgebung"
 
 #: src/apps_menu.c src/screen_main.c
 msgid "HF Air Band"
@@ -796,11 +798,11 @@ msgstr "KW-Flugfunk"
 
 #: src/apps_menu.c
 msgid "Oceanic routes, VOLMET"
-msgstr ""
+msgstr "Seerouten, VOLMET"
 
 #: src/apps_menu.c
 msgid "27 MHz channels"
-msgstr ""
+msgstr "27 MHz Kanäle"
 
 #: src/apps_menu.c src/button_bar.cpp src/rtty_tx.c src/screen_main.c
 msgid "Weather"
@@ -808,7 +810,7 @@ msgstr "Wetter"
 
 #: src/apps_menu.c
 msgid "Forecast, warnings"
-msgstr ""
+msgstr "Vorhersagen, Warnungen"
 
 #: src/apps_menu.c src/button_bar.cpp src/js8_window.c src/screen_main.c
 #: src/settings_window.cpp
@@ -821,7 +823,7 @@ msgstr "Alle Einstellungen"
 
 #: src/apps_menu.c
 msgid "APPS"
-msgstr ""
+msgstr "APPS"
 
 #: src/apps_menu.c
 msgid "MFK: choose - press: open - APP or ESC: close"
@@ -829,51 +831,51 @@ msgstr "MFK: wählen - drücken: öffnen - APP oder ESC: schließen"
 
 #: src/audio.c
 msgid "X6100 GUI Play"
-msgstr ""
+msgstr "X6100 GUI Wiedergabe"
 
 #: src/audio.c
 msgid "X6100 GUI Capture"
-msgstr ""
+msgstr "X6100 GUI Aufnahme"
 
 #: src/audio.c
 msgid "X6100 GUI Network voice"
-msgstr ""
+msgstr "X6100 GUI Netzwerk Sprachübertragung"
 
 #: src/audio.c
 msgid "X6100 GUI Headset mic"
-msgstr ""
+msgstr "X6100 GUI Headset-Mikrofon "
 
 #: src/audio.c
 msgid "X6100 GUI Local"
-msgstr ""
+msgstr "X6100 GUI lokal"
 
 #: src/audio.c
 msgid "X6100 GUI Station"
-msgstr ""
+msgstr "X6100 GUI Station"
 
 #: src/audio.c
 msgid "X6100 GUI Zello"
-msgstr ""
+msgstr "X6100 GUI Zello"
 
 #: src/audio.c
 msgid "X6100 GUI SVXConnect"
-msgstr ""
+msgstr "X6100 GUI SVXConnect"
 
 #: src/audio.c
 msgid "X6100 GUI Speech"
-msgstr ""
+msgstr "X6100 GUI Sprachausgabe"
 
 #: src/audio.c
 msgid "X6100 GUI Monitor"
-msgstr ""
+msgstr "X6100 GUI Monitor"
 
 #: src/band_plan.c
 msgid "ALL MODES / SSB"
-msgstr ""
+msgstr "ALL MODES / SSB"
 
 #: src/band_plan.c
 msgid "NOT YOUR CLASS"
-msgstr ""
+msgstr "NICHT DEINE KLASSE"
 
 #: src/band_plan.c
 msgid "Region 1"
@@ -889,19 +891,19 @@ msgstr "Region 3"
 
 #: src/band_plan.c
 msgid "US Extra"
-msgstr ""
+msgstr "US Extra"
 
 #: src/band_plan.c
 msgid "US Advanced"
-msgstr ""
+msgstr "US Advanced"
 
 #: src/band_plan.c
 msgid "US General"
-msgstr ""
+msgstr "US General"
 
 #: src/band_plan.c
 msgid "US Technician"
-msgstr ""
+msgstr "US Technician"
 
 #: src/birdie.c
 #, c-format
@@ -929,21 +931,21 @@ msgstr "%s: %d gefunden, %d insgesamt bekannt, gespeichert."
 
 #: src/broadcast_db.c
 msgid "AAAAAAACeEEEieIIDNnOOOO?OoUoUYTsaaaaaaaceeeeiiiidnooooo?ouuuuy?y"
-msgstr ""
+msgstr "AAAAAAACeEEEieIIDNnOOOO?OoUoUYTsaaaaaaaceeeeiiiidnooooo?ouuuuy?y"
 
 #: src/bt_dev.c
 #, c-format
 msgid "%s/dev_%.17s"
-msgstr ""
+msgstr "%s/dev_%.17s"
 
 #: src/bt_dev.c
 #, c-format
 msgid "D-Bus: %s"
-msgstr ""
+msgstr "D-Bus: %"
 
 #: src/bt_dev.c
 msgid "btcat-ctl discoverable on failed"
-msgstr ""
+msgstr "btcat-ctl bei Fehler auffindbar"
 
 #: src/bt_dev.c
 msgid "pairing open"
@@ -957,7 +959,7 @@ msgstr "Tastatur %s"
 #: src/bt_dev.c
 #, c-format
 msgid "adapter: %s"
-msgstr ""
+msgstr "Adapter: %s"
 
 #: src/bt_dev.c
 msgid "Discoverable"
@@ -973,7 +975,7 @@ msgstr "Kopplung geschlossen: versteckt, nicht koppelbar"
 
 #: src/bt_dev.c
 msgid "Connect: ok"
-msgstr ""
+msgstr "Verbunden: ok"
 
 #: src/bt_dev.c
 msgid "FAILED"
@@ -982,17 +984,17 @@ msgstr "FEHLGESCHLAGEN"
 #: src/bt_dev.c
 #, c-format
 msgid "found after %d s"
-msgstr ""
+msgstr "gefunden nach %d s"
 
 #: src/bt_dev.c
 #, c-format
 msgid "discovery (LE) %s, waiting up to %d s"
-msgstr ""
+msgstr "Erkennung (LE) %s, Wartezeit bis zu %d s"
 
 #: src/bt_dev.c
 #, c-format
 msgid "keyboard: old pairing %s forgotten: %s"
-msgstr ""
+msgstr "Tastatur: alte Kopplung %s vergessen: %s"
 
 #: src/bt_dev.c
 msgid "keyboard: classic, paired where Scan found it"
