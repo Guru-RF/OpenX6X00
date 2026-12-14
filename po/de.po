@@ -1007,7 +1007,7 @@ msgstr "Kopplungstaste der Tastatur drücken"
 #: src/bt_dev.c
 #, c-format
 msgid "keyboard: waiting for \"%s\" to advertise again"
-msgstr ""
+msgstr "Tastatur: Warten, dass \"%s\" erneut eine Anzeige sendet"
 
 #: src/bt_dev.c
 msgid "result: keyboard not found"
@@ -1057,7 +1057,7 @@ msgstr "Vertrauenswürdig"
 
 #: src/bt_dev.c
 msgid "btaudio-ctl save failed"
-msgstr ""
+msgstr "btaudio-ctl speichern fehlgeschlagen"
 
 #: src/bt_dev.c
 msgid "result: connect failed"
@@ -1083,12 +1083,12 @@ msgstr "Verbindung fehlgeschlagen"
 #: src/bt_dev.c
 #, c-format
 msgid "RemoveDevice: %s"
-msgstr ""
+msgstr "Entfernung Gerät: %s"
 
 #: src/bt_dev.c
 #, c-format
 msgid "%s failed"
-msgstr ""
+msgstr "%s fehlgeschlagen"
 
 #: src/bt_dev.c
 msgid "scanning 16 s..."
@@ -1097,70 +1097,70 @@ msgstr "suche 16 s..."
 #: src/bt_dev.c
 #, c-format
 msgid "agent: %s %s"
-msgstr ""
+msgstr "Agent: %s %s"
 
 #: src/bt_dev.c
 #, c-format
 msgid "agent: refused %s, pairing is closed"
-msgstr ""
+msgstr "Agent: %s abgelehnt, Kopplung ist geschlossen"
 
 #: src/bt_dev.c
 #, c-format
 msgid "agent: PIN %s for the keyboard"
-msgstr ""
+msgstr "Agent: PIN %s für die Tastatur"
 
 #: src/bt_dev.c
 #, c-format
 msgid "agent: passkey %06u (%u typed)"
-msgstr ""
+msgstr "Agent: Passwort %06u (%u eingegeben)"
 
 #: src/bt_dev.c
 #, c-format
 msgid "agent: registered (%s)"
-msgstr ""
+msgstr "Agent: registriert (%s)"
 
 #: src/bt_dev.c
 #, c-format
 msgid "tci: connection from %s not taken: %s"
-msgstr ""
+msgstr "tci: Verbindung von %s nicht angenommen: %s"
 
 #: src/bt_dev.c
 msgid "no socket"
-msgstr ""
+msgstr "kein Socket"
 
 #: src/bt_dev.c
 #, c-format
 msgid "tci: connection from %s"
-msgstr ""
+msgstr "tci: Verbindung von %s"
 
 #: src/bt_dev.c
 #, c-format
 msgid "tci: %s to be let go"
-msgstr ""
+msgstr "tci: %s soll entlassen werden"
 
 #: src/bt_dev.c
 #, c-format
 msgid "tci: service registered, RFCOMM channel %d"
-msgstr ""
+msgstr "tci: Dienst registriert, RFCOMM-Kanal %d"
 
 #: src/bt_dev.c
 #, c-format
 msgid "tci: service not registered (%s)"
-msgstr ""
+msgstr "tci: Service nicht registriert (%s)"
 
 #: src/bt_dev.c
 #, c-format
 msgid "agent: not started: %s"
-msgstr ""
+msgstr "Agent: nicht gestartet: %s"
 
 #: src/bt_dev.c
 msgid "no D-Bus"
-msgstr ""
+msgstr "kein D-Bus"
 
 #: src/bt_dev.c
 #, c-format
 msgid "tci: no Bluetooth service: %s"
-msgstr ""
+msgstr "tci: kein Bluetooth Service: %s"
 
 #: src/btaudio.cpp
 msgid "mute on"
@@ -5599,7 +5599,7 @@ msgstr ""
 #: src/dialog_olivia.c
 #, c-format
 msgid "#%06x %s: stop TX first#"
-msgstr ""
+msgstr "#%06x %s: stoppe TX zuerst#"
 
 #: src/dialog_olivia.c
 msgid "RX off"
@@ -5611,6 +5611,8 @@ msgid ""
 "LOCK %u%%\n"
 "%+.0f Hz"
 msgstr ""
+"LOCK %u%%\n"
+"%+.0f Hz"
 
 #: src/dialog_olivia.c
 #, c-format
@@ -5618,6 +5620,8 @@ msgid ""
 "Search\n"
 "best %.1f"
 msgstr ""
+"Suche\n"
+"beste %.1f"
 
 #: src/dialog_olivia.c
 #, c-format
@@ -5625,6 +5629,8 @@ msgid ""
 "Mode\n"
 "%s%s"
 msgstr ""
+"Mode\n"
+"%s%s"
 
 #: src/dialog_olivia.c src/dialog_psk.c src/rtty_send.c
 #, c-format
@@ -5632,16 +5638,18 @@ msgid ""
 "RST snt\n"
 "%s"
 msgstr ""
+"RST snt\n"
+"%s"
 
 #: src/dialog_olivia.c
 #, c-format
 msgid "#%06x %s TX busy#"
-msgstr ""
+msgstr "#%06x %s TX belegt#"
 
 #: src/dialog_olivia.c
 #, c-format
 msgid "%s msg:"
-msgstr ""
+msgstr "%s Msg:"
 
 #: src/dialog_olivia.c
 #, c-format
@@ -5660,22 +5668,22 @@ msgstr "Leerer Platz - halten, um ein Makro zu erstellen"
 #: src/dialog_olivia.c src/dialog_psk.c src/rtty_send.c
 #, c-format
 msgid "#%06x No DX call - set it on page 2#"
-msgstr ""
+msgstr "#%06x Kein DX-Anruf – auf Seite 2 einstellen#"
 
 #: src/dialog_olivia.c src/dialog_psk.c src/rtty_send.c
 #, c-format
 msgid "#%06x %s is empty#"
-msgstr ""
+msgstr "#%06x %s ist leer#"
 
 #: src/dialog_olivia.c src/dialog_psk.c src/rtty_send.c
 #, c-format
 msgid "#%06x All %d macro slots are used#"
-msgstr ""
+msgstr "#%06x Alle %d Makro-Slots sind belegt#"
 
 #: src/dialog_olivia.c
 #, c-format
 msgid "#%06x Could not write /mnt/olivia_macros.txt#"
-msgstr ""
+msgstr "#%06x Kann nicht schreiben /mnt/olivia_macros.txt#"
 
 #: src/dialog_olivia.c src/dialog_psk.c src/rtty_send.c
 msgid "Macro text:"
@@ -5719,6 +5727,8 @@ msgid ""
 "Band\n"
 "20m"
 msgstr ""
+"Band\n"
+"20m"
 
 #: src/dialog_propagation.c
 #, c-format
@@ -5790,17 +5800,17 @@ msgstr "N0NBH/hamqsl.com  %d h alt"
 #: src/dialog_propagation.c
 #, c-format
 msgid "BEACONS  %.3f   #%06x %s# %s"
-msgstr ""
+msgstr "BEACONS  %.3f   #%06x %s# %s"
 
 #: src/dialog_propagation.c
 #, c-format
 msgid "#%06x clock?#  "
-msgstr ""
+msgstr "#%06x Uhr?#  "
 
 #: src/dialog_propagation.c
 #, c-format
 msgid "%sSweep %s  %d:%02d"
-msgstr ""
+msgstr "%sSweep %s  %d:%02d"
 
 #: src/dialog_propagation.c
 #, c-format
@@ -5834,6 +5844,8 @@ msgid ""
 "Band\n"
 "%s"
 msgstr ""
+"Band\n"
+"%s"
 
 #: src/dialog_psk.c
 #, c-format
@@ -5841,6 +5853,8 @@ msgid ""
 "SQL off\n"
 "Q %u"
 msgstr ""
+"SQL aus\n"
+"Q %u"
 
 #: src/dialog_psk.c
 msgid "Knob: squelch on the quality - noise reads about 50, default 68"
@@ -5854,7 +5868,7 @@ msgstr "%s Squelch %s"
 #: src/dialog_psk.c
 #, c-format
 msgid "#%06x PSK: stop TX first#"
-msgstr ""
+msgstr ""#%06x PSK: stoppe TX zuerst"
 
 #: src/dialog_psk.c
 #, c-format
@@ -5862,11 +5876,13 @@ msgid ""
 "Mode\n"
 "%s"
 msgstr ""
+"Mode\n"
+"%s"
 
 #: src/dialog_psk.c
 #, c-format
 msgid "#%06x PSK: TX busy#"
-msgstr ""
+msgstr "#%06x PSK: TX belegt"
 
 #: src/dialog_psk.c
 msgid "PSK msg:"
@@ -5875,19 +5891,19 @@ msgstr "PSK-Nachricht:"
 #: src/dialog_psk.c
 #, c-format
 msgid "#%06x Could not write /mnt/psk_macros.txt#"
-msgstr ""
+msgstr "#%06x Kann nicht schreiben /mnt/psk_macros.txt#"
 
 #: src/dialog_scan.c
 msgid "Airband"
-msgstr ""
+msgstr "Flugband"
 
 #: src/dialog_scan.c
 msgid "HF Air"
-msgstr ""
+msgstr "HF Flugzeug"
 
 #: src/dialog_scan.c
 msgid "Segment"
-msgstr ""
+msgstr "Segment"
 
 #: src/dialog_scan.c
 msgid "Normal"
@@ -5895,7 +5911,7 @@ msgstr "Normal"
 
 #: src/dialog_scan.c
 msgid "(SCAN 1:2)"
-msgstr ""
+msgstr "(SCAN 1:2)"
 
 #: src/dialog_scan.c src/settings_window.cpp
 msgid "Source"
@@ -5906,53 +5922,61 @@ msgid ""
 "Lock\n"
 "out"
 msgstr ""
+"Lock\n"
+"aus"
 
 #: src/dialog_scan.c
 msgid "(SCAN 2:2)"
-msgstr ""
+msgstr "(SCAN 2:2)"
 
 #: src/dialog_scan.c
 msgid ""
 "Stop at\n"
 "Auto"
 msgstr ""
+"Stopa an\n"
+"Auto"
 
 #: src/dialog_scan.c
 msgid ""
 "Speed\n"
 "Normal"
 msgstr ""
+"Geschwindigkeit\n"
+"Normal"
 
 #: src/dialog_scan.c
 msgid ""
 "Hang\n"
 "2 s"
 msgstr ""
+"Warten\n"
+"2 s"
 
 #: src/dialog_scan.c
 msgid "STOPPED"
-msgstr ""
+msgstr "GESTOPPT"
 
 #: src/dialog_scan.c
 msgid "SCANNING"
-msgstr ""
+msgstr "SCANNING"
 
 #: src/dialog_scan.c
 msgid "BUSY"
-msgstr ""
+msgstr "BELEGT"
 
 #: src/dialog_scan.c
 msgid "PAUSED"
-msgstr ""
+msgstr "PAUSIERT"
 
 #: src/dialog_scan.c
 msgid "NOTHING TO SCAN"
-msgstr ""
+msgstr "NICHTS ZU SCANNEN"
 
 #: src/dialog_scan.c
 #, c-format
 msgid "%d to scan, pass %d.  Stops at %s%s"
-msgstr ""
+msgstr "%d zu scannen, %d erledigt. Hält bei %s%s"
 
 #: src/dialog_scan.c src/js8_window.c
 msgid "Auto: "
@@ -5961,29 +5985,29 @@ msgstr "Auto: "
 #: src/dialog_scan.c
 #, c-format
 msgid ".  %d locked out"
-msgstr ""
+msgstr ".  %d gesperrt"
 
 #: src/dialog_scan.c
 msgid "Heard  (latest first)"
-msgstr ""
+msgstr "Gehört  (neueste zuerst)"
 
 #: src/dialog_scan.c
 msgid "Heard: nothing yet"
-msgstr ""
+msgstr "Gehört: noch nichts"
 
 #: src/dialog_scan.c
 #, c-format
 msgid "SCANNER   %s"
-msgstr ""
+msgstr "SCANNER   %"
 
 #: src/dialog_scan.c
 #, c-format
 msgid "%s  %s  hang %d s"
-msgstr ""
+msgstr "%s  %s  hängt %d s"
 
 #: src/dialog_scan.c
 msgid "Resume"
-msgstr ""
+msgstr "Resume"
 
 #: src/dialog_scan.c
 #, c-format
@@ -5991,6 +6015,8 @@ msgid ""
 "Stop at\n"
 "%s"
 msgstr ""
+"Stopa bei\n"
+"%s"
 
 #: src/dialog_scan.c
 #, c-format
@@ -5998,6 +6024,8 @@ msgid ""
 "Speed\n"
 "%s"
 msgstr ""
+"Geschwindigkeit\n"
+"%s"
 
 #: src/dialog_scan.c
 #, c-format
@@ -6005,10 +6033,12 @@ msgid ""
 "Hang\n"
 "%d s"
 msgstr ""
+"Warte\n"
+"%d s"
 
 #: src/dialog_scan.c
 msgid "Scanner: not while transmitting"
-msgstr ""
+msgstr "Scanner: nicht während Sendung"
 
 #: src/dialog_snake.c
 msgid "Restart"
@@ -6021,7 +6051,7 @@ msgstr "Beenden"
 #: src/dialog_snake.c
 #, c-format
 msgid "SCORE %04d   BEST %04d"
-msgstr ""
+msgstr "PUNKTZAHL %04d   BESTE %04d"
 
 #: src/dialog_snake.c
 #, c-format
