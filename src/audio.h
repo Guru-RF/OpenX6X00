@@ -114,6 +114,8 @@ bool audio_mic_bt_learn(int db[3], int *overs);
 #define MIC_TARGET_DB       -36.0f
 /* level: now; peak: its top over the last 2 s; gain: the one in use, the auto gain's while it is on */
 void audio_mic_bt_meter(float *level_db, float *peak_db, float *gain_db);
+/* The voice's mean over the last second, held in the pauses: what the green is set on, the meter's colour */
+float audio_mic_bt_mean_db(void);
 /* The voice's mean level of the last over, after the gain */
 float audio_mic_bt_voice_db(void);
 

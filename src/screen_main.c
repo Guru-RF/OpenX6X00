@@ -1190,7 +1190,8 @@ static void mv_update(void) {
     if (!mv.bar) return;
     audio_mic_bt_meter(&lvl, &peak, &gain);
     lv_obj_set_width(mv.lvl, mv_x(lvl));
-    lv_obj_set_style_bg_color(mv.lvl, lvl > MIC_GOOD_HIGH_DB ? TC(err) : TC(ok), 0);
+    /* Red on the voice's mean, as the green was set against the ALC: a loud syllable 10-15 dB over it is no fault */
+    lv_obj_set_style_bg_color(mv.lvl, audio_mic_bt_mean_db() > MIC_GOOD_HIGH_DB ? TC(err) : TC(ok), 0);
     lv_obj_set_x(mv.peak, LV_MAX(0, mv_x(peak) - 2));
     lv_label_set_text_fmt(mv.gain, param_i_get(cfg_bt_mic_agc) ? "%+d dB auto" : "%+d dB", (int)lrintf(gain));
 }

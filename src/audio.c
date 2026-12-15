@@ -437,10 +437,12 @@ static atomic_bool   mic_voice;    /* the meter hears the voice now: the ALC rea
  * 13/12/2026: "s'adapte avec un très léger délai"), held in the pauses where it would only raise the noise */
 #define MIC_PEAK_HOLD_S     2.0f
 #define MIC_FALL_DB_S       20.0f
+#define MIC_MEAN_S          1.0f      /* the meter's colour: the voice's mean, the ALC's measure, not each syllable */
 #define MIC_AGC_DOWN_X      3.0f      /* down this much faster than up: a shout is cut before it is heard twice */
 #define MIC_AGC_SHOUT_DB    20.0f     /* ...a shout: a block this far over the target; a voice's loud syllables reach +15 */
 static _Atomic float mic_lvl_db  = MIC_METER_MIN_DB;
 static _Atomic float mic_peak_db = MIC_METER_MIN_DB;
+static _Atomic float mic_mean_db = MIC_METER_MIN_DB;   /* the voice's mean over the last MIC_MEAN_S, held in the pauses */
 static _Atomic float mic_gain_db;
 static float         mic_peak_age;    /* s */
 static bool          mic_agc;
@@ -470,6 +472,9 @@ static void mic_level_run(const int16_t *in, const int16_t *out, size_t n) {
         mic_peak_age = shown >= peak ? 0.0f : mic_peak_age;
     }
     if (voice) {
+        float m = atomic_load(&mic_mean_db);
+
+        atomic_store(&mic_mean_db, m + LV_MIN(dt / MIC_MEAN_S, 1.0f) * (lvl - m));
         mic_voice_sum += lvl;
         mic_voice_n++;
     }
@@ -592,6 +597,7 @@ bool audio_mic_bt_begin(const char *source) {
         atomic_store(&mic_gain_db, (float)param_i_get(cfg_bt_mic_gain));
         atomic_store(&mic_lvl_db, MIC_METER_MIN_DB);
         atomic_store(&mic_peak_db, MIC_METER_MIN_DB);
+        atomic_store(&mic_mean_db, MIC_TARGET_DB);
         mic_peak_age  = 0.0f;
         mic_agc       = param_i_get(cfg_bt_mic_agc);
         mic_agc_tau   = param_i_get(cfg_bt_mic_agc_t) / 10.0f;
@@ -619,6 +625,10 @@ bool audio_mic_bt_lost(void) {
 
 bool audio_mic_bt_voice(void) {
     return atomic_load(&mic_voice);
+}
+
+float audio_mic_bt_mean_db(void) {
+    return atomic_load(&mic_mean_db);
 }
 
 void audio_mic_bt_meter(float *level_db, float *peak_db, float *gain_db) {
