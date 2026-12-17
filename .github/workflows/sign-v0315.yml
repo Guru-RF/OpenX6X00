@@ -1,0 +1,467 @@
+# Signs v0.3.15's two update manifests and nothing else. The SHA-256 of the x6100 and the x6200 manifest.json, built
+# from protected main 89ccca278cab216022c15a3500a5e6efdca02eff (tree 32f7de5395abeb0ccfa0b9ced6852c755ebf0002) and
+# checked by hand, are fixed below. The jobs check nothing out, build, install and download nothing, use no action and
+# get no write access: the update signing key meets no build and no code but this file's. The only output is two
+# detached signatures (P-256 ECDSA over SHA-256, DER: what x6100-update checks with openssl dgst -sha256 -verify), as
+# base64 lines in the job's log. The maintainer checks them against the manifests before adding each to its bundle as
+# manifest.sig.
+#
+# By hand only (Actions > Sign v0.3.15 manifests > Run workflow, or gh workflow run sign-v0315.yml -f mode=...):
+#   control, the default: a throwaway P-256 key made on the runner signs and checks the same two digests, and the
+#     refusals are tried. That job never names the repository secret. It prints whether the production gate would
+#     open on that run, then OPENX_V0315_CONTROL_PASS, and no signature.
+#   production: this repository's main only. The key in the repository secret UPDATE_SIGNING_KEY signs the two digests
+#     once its public half is shown to be update.pub's; both signatures are checked against update.pub, then a later
+#     step without the secret checks them again and prints them.
+# One release only: remove this file once v0.3.15 is out.
+name: Sign v0.3.15 manifests
+run-name: Sign v0.3.15 manifests (${{ inputs.mode }})
+
+on:
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: control (a throwaway key, no secret) or production (the update signing key, main only)
+        type: choice
+        options:
+          - control
+          - production
+        default: control
+        required: true
+
+# No scope for the token, here and in each job
+permissions: {}
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  control:
+    if: github.event_name == 'workflow_dispatch' && inputs.mode == 'control'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions: {}
+    steps:
+      - name: A throwaway key through the same steps, without the secret
+        run: |
+          # ---- the same lines start the control, sign and print steps ----
+          set +o xtrace +o allexport
+          set -euo pipefail
+          shopt -s inherit_errexit
+          export LC_ALL=C
+          ulimit -c 0
+
+          fail() {
+            printf '::error::%s\n' "$1"
+            exit 1
+          }
+
+          # This run's own values from GitHub, compared by bash alone: no program runs for it
+          release_gate() {
+            [[ ${GITHUB_REPOSITORY-} == 'Guru-RF/OpenX6X00' &&
+              ${GITHUB_REF-} == 'refs/heads/main' &&
+              ${GITHUB_EVENT_NAME-} == 'workflow_dispatch' &&
+              ${GITHUB_WORKFLOW_REF-} == 'Guru-RF/OpenX6X00/.github/workflows/sign-v0315.yml@refs/heads/main' &&
+              ${RUNNER_ENVIRONMENT-} == 'github-hosted' ]]
+          }
+
+          # A pinned SHA-256 written as its 32 bytes, and read back
+          digest_bytes() {
+            local hex=$1 esc=
+            [[ $hex =~ ^[0-9a-f]{64}$ ]] || return 1
+            while [[ -n $hex ]]; do
+              esc+="\\x${hex:0:2}"
+              hex=${hex:2}
+            done
+            printf '%b' "$esc" > "$2" || return 1
+            [[ $(od -An -v -tx1 -- "$2" | tr -d ' \n') == "$1" ]]
+          }
+
+          # A private key that OpenSSL reads and finds consistent (an encrypted one is refused, never asked about),
+          # whose public half has the given SHA-256 (of its DER)
+          key_matches() {
+            local fp
+            openssl pkey -in "$1" -passin pass: -check -noout > /dev/null || return 1
+            openssl pkey -in "$1" -passin pass: -pubout -outform DER -out "$1.pub.der" || return 1
+            fp=$(sha256sum < "$1.pub.der") || return 1
+            [[ ${fp%% *} == "$2" ]]
+          }
+
+          # ECDSA over the 32 bytes as they are: the signature openssl dgst -sha256 -sign makes of the whole manifest
+          sign_digest() {
+            openssl pkeyutl -sign -inkey "$1" -passin pass: -pkeyopt digest:sha256 -in "$2" -out "$3"
+          }
+
+          # A signature of a size a P-256 DER signature can have, that the public key verifies for the digest
+          sig_ok() {
+            local n
+            n=$(stat -c %s -- "$3") || return 1
+            if [[ ! $n =~ ^[0-9]+$ ]] || ((n < 8 || n > 72)); then
+              return 1
+            fi
+            openssl pkeyutl -verify -pubin -inkey "$1" -pkeyopt digest:sha256 -in "$2" -sigfile "$3" > /dev/null
+          }
+
+          # update.pub as the radios carry it (rootfs/usr/share/x6100/update.pub), pinned by the SHA-256 of its DER
+          readonly pub_sha256=2aa743dde17c08ac2d4d940bbd6de4dbba04dffdd592548c5f384c860b0e44b3
+          write_update_pub() {
+            local fp
+            printf '%s\n' '-----BEGIN PUBLIC KEY-----' \
+              'MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEKxfMCWsCeHlv95hEdLo0sa86iPBT' \
+              '9OTJf9l6NHtdlqAqcIckdOgx4i7BBIm93j05lm+8L9WmrF+jTgDDdiwlXw==' \
+              '-----END PUBLIC KEY-----' > "$1" || return 1
+            fp=$(openssl pkey -pubin -in "$1" -outform DER | sha256sum) || return 1
+            [[ ${fp%% *} == "$pub_sha256" ]]
+          }
+
+          # The SHA-256 of each manifest.json built from 89ccca278cab216022c15a3500a5e6efdca02eff, checked by hand
+          declare -rA manifest_sha256=(
+            [x6100]=b525d7534134bc404352bb0e7798968b4f6b068ef95a94e8358ac07e538420b7
+            [x6200]=d23ed35e05fb3dab5939b860d4daf70bd661c0c71bb1a857b8014303099c90f5
+          )
+          # ---- end of the same lines ----
+
+          # What the production gate would decide on this run (this job has no secret either way)
+          if release_gate; then
+            gate=open
+          else
+            gate=closed
+          fi
+          printf 'production gate on this run: %s\n' "$gate"
+          for v in GITHUB_REPOSITORY GITHUB_REF GITHUB_REF_PROTECTED GITHUB_EVENT_NAME GITHUB_WORKFLOW_REF RUNNER_ENVIRONMENT; do
+            printf '  %s=%q\n' "$v" "${!v-}"
+          done
+          openssl version
+
+          umask 077
+          work=
+          cleanup() {
+            if [[ -n $work ]]; then
+              rm -rf -- "$work"
+            fi
+          }
+          trap cleanup EXIT
+          trap 'exit 129' HUP
+          trap 'exit 130' INT
+          trap 'exit 143' TERM
+          if [[ $(stat -f -c %T /dev/shm) != tmpfs ]]; then
+            fail '/dev/shm is not a tmpfs here'
+          fi
+          work=$(mktemp -d /dev/shm/openx-v0315-control.XXXXXXXXXX)
+          write_update_pub "$work/update.pub" || fail 'update.pub as written here is not the pinned key'
+
+          # A throwaway P-256 key made as update.pub's was (openssl ecparam -genkey), written from a shell variable as
+          # the sign job writes the secret's, and pinned here by its own fingerprint
+          openssl ecparam -name prime256v1 -genkey -noout -out "$work/made.pem"
+          key_pem=$(< "$work/made.pem")
+          printf '%s\n' "$key_pem" > "$work/key.pem"
+          unset key_pem
+          openssl pkey -in "$work/key.pem" -pubout -out "$work/control.pub"
+          fp=$(openssl pkey -pubin -in "$work/control.pub" -outform DER | sha256sum)
+          control_sha256=${fp%% *}
+          key_matches "$work/key.pem" "$control_sha256" || fail 'control: the throwaway key was refused'
+          if key_matches "$work/key.pem" "$pub_sha256"; then
+            fail 'control: the production pin took the throwaway key'
+          fi
+          for m in x6100 x6200; do
+            digest_bytes "${manifest_sha256[$m]}" "$work/$m.sha256" || fail "control: $m: the digest did not come out right"
+            sign_digest "$work/key.pem" "$work/$m.sha256" "$work/$m.sig" || fail "control: $m: signing failed"
+            sig_ok "$work/control.pub" "$work/$m.sha256" "$work/$m.sig" || fail "control: $m: its signature does not verify"
+            if sig_ok "$work/update.pub" "$work/$m.sha256" "$work/$m.sig"; then
+              fail "control: $m: a throwaway signature verified against update.pub"
+            fi
+          done
+
+          # Refused: a signature for the other digest, a signature with one bit changed, a short digest, and keys that
+          # are not the pinned one (another P-256 key, an empty file, a cut PEM, the public key alone)
+          if sig_ok "$work/control.pub" "$work/x6200.sha256" "$work/x6100.sig"; then
+            fail "control: x6100's signature verified for x6200's digest"
+          fi
+          n=$(stat -c %s -- "$work/x6100.sig")
+          last=$(od -An -v -tu1 -j $((n - 1)) -N 1 -- "$work/x6100.sig" | tr -d ' \n')
+          {
+            head -c $((n - 1)) -- "$work/x6100.sig"
+            printf '%b' "\\x$(printf '%02x' $((last ^ 1)))"
+          } > "$work/changed.sig"
+          if sig_ok "$work/control.pub" "$work/x6100.sha256" "$work/changed.sig"; then
+            fail 'control: a changed signature verified'
+          fi
+          head -c 31 -- "$work/x6100.sha256" > "$work/short.sha256"
+          if sign_digest "$work/key.pem" "$work/short.sha256" "$work/short.sig" 2> /dev/null; then
+            fail 'control: a 31-byte digest was signed'
+          fi
+          openssl ecparam -name prime256v1 -genkey -noout -out "$work/other.pem"
+          : > "$work/empty.pem"
+          head -c 100 -- "$work/key.pem" > "$work/cut.pem"
+          for k in other.pem empty.pem cut.pem control.pub; do
+            if key_matches "$work/$k" "$control_sha256" 2> /dev/null; then
+              fail "control: $k was taken for the throwaway key"
+            fi
+          done
+
+          rm -rf -- "$work"
+          work=
+          shopt -s nullglob
+          left=(/dev/shm/openx-v0315-control.*)
+          if ((${#left[@]})); then
+            fail 'control: its folder is still in /dev/shm'
+          fi
+          echo "OPENX_V0315_CONTROL_PASS (a throwaway key, nothing signed for radios; production gate on this run: $gate)"
+
+  sign:
+    if: >-
+      github.event_name == 'workflow_dispatch' && inputs.mode == 'production' &&
+      github.repository == 'Guru-RF/OpenX6X00' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions: {}
+    env:
+      OPENX_V0315_MODE: ${{ inputs.mode }}
+    steps:
+      - name: Sign the two pinned digests
+        env:
+          OPENX_V0315_SIGNING_KEY: ${{ secrets.UPDATE_SIGNING_KEY }}
+        run: |
+          # ---- the same lines start the control, sign and print steps ----
+          set +o xtrace +o allexport
+          set -euo pipefail
+          shopt -s inherit_errexit
+          export LC_ALL=C
+          ulimit -c 0
+
+          fail() {
+            printf '::error::%s\n' "$1"
+            exit 1
+          }
+
+          # This run's own values from GitHub, compared by bash alone: no program runs for it
+          release_gate() {
+            [[ ${GITHUB_REPOSITORY-} == 'Guru-RF/OpenX6X00' &&
+              ${GITHUB_REF-} == 'refs/heads/main' &&
+              ${GITHUB_EVENT_NAME-} == 'workflow_dispatch' &&
+              ${GITHUB_WORKFLOW_REF-} == 'Guru-RF/OpenX6X00/.github/workflows/sign-v0315.yml@refs/heads/main' &&
+              ${RUNNER_ENVIRONMENT-} == 'github-hosted' ]]
+          }
+
+          # A pinned SHA-256 written as its 32 bytes, and read back
+          digest_bytes() {
+            local hex=$1 esc=
+            [[ $hex =~ ^[0-9a-f]{64}$ ]] || return 1
+            while [[ -n $hex ]]; do
+              esc+="\\x${hex:0:2}"
+              hex=${hex:2}
+            done
+            printf '%b' "$esc" > "$2" || return 1
+            [[ $(od -An -v -tx1 -- "$2" | tr -d ' \n') == "$1" ]]
+          }
+
+          # A private key that OpenSSL reads and finds consistent (an encrypted one is refused, never asked about),
+          # whose public half has the given SHA-256 (of its DER)
+          key_matches() {
+            local fp
+            openssl pkey -in "$1" -passin pass: -check -noout > /dev/null || return 1
+            openssl pkey -in "$1" -passin pass: -pubout -outform DER -out "$1.pub.der" || return 1
+            fp=$(sha256sum < "$1.pub.der") || return 1
+            [[ ${fp%% *} == "$2" ]]
+          }
+
+          # ECDSA over the 32 bytes as they are: the signature openssl dgst -sha256 -sign makes of the whole manifest
+          sign_digest() {
+            openssl pkeyutl -sign -inkey "$1" -passin pass: -pkeyopt digest:sha256 -in "$2" -out "$3"
+          }
+
+          # A signature of a size a P-256 DER signature can have, that the public key verifies for the digest
+          sig_ok() {
+            local n
+            n=$(stat -c %s -- "$3") || return 1
+            if [[ ! $n =~ ^[0-9]+$ ]] || ((n < 8 || n > 72)); then
+              return 1
+            fi
+            openssl pkeyutl -verify -pubin -inkey "$1" -pkeyopt digest:sha256 -in "$2" -sigfile "$3" > /dev/null
+          }
+
+          # update.pub as the radios carry it (rootfs/usr/share/x6100/update.pub), pinned by the SHA-256 of its DER
+          readonly pub_sha256=2aa743dde17c08ac2d4d940bbd6de4dbba04dffdd592548c5f384c860b0e44b3
+          write_update_pub() {
+            local fp
+            printf '%s\n' '-----BEGIN PUBLIC KEY-----' \
+              'MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEKxfMCWsCeHlv95hEdLo0sa86iPBT' \
+              '9OTJf9l6NHtdlqAqcIckdOgx4i7BBIm93j05lm+8L9WmrF+jTgDDdiwlXw==' \
+              '-----END PUBLIC KEY-----' > "$1" || return 1
+            fp=$(openssl pkey -pubin -in "$1" -outform DER | sha256sum) || return 1
+            [[ ${fp%% *} == "$pub_sha256" ]]
+          }
+
+          # The SHA-256 of each manifest.json built from 89ccca278cab216022c15a3500a5e6efdca02eff, checked by hand
+          declare -rA manifest_sha256=(
+            [x6100]=b525d7534134bc404352bb0e7798968b4f6b068ef95a94e8358ac07e538420b7
+            [x6200]=d23ed35e05fb3dab5939b860d4daf70bd661c0c71bb1a857b8014303099c90f5
+          )
+          # ---- end of the same lines ----
+
+          # The gate, before the key is touched: any other repository (a fork), branch, tag, event or mode, or a
+          # runner that is not GitHub's, and nothing is signed
+          if ! release_gate || [[ ${OPENX_V0315_MODE-} != 'production' ]]; then
+            unset OPENX_V0315_SIGNING_KEY
+            fail 'not signing: only Guru-RF/OpenX6X00 refs/heads/main, by hand in mode production, on a GitHub-hosted runner'
+          fi
+
+          # The secret leaves the environment before any program starts. From here it is a shell variable that no
+          # program inherits, then a file only this user can read, in memory (/dev/shm), removed however the step ends
+          key_pem=${OPENX_V0315_SIGNING_KEY-}
+          unset OPENX_V0315_SIGNING_KEY
+          if [[ -z $key_pem ]]; then
+            fail 'UPDATE_SIGNING_KEY is missing or empty: nothing signed'
+          fi
+          umask 077
+          work=
+          cleanup() {
+            if [[ -n $work ]]; then
+              rm -rf -- "$work"
+            fi
+          }
+          trap cleanup EXIT
+          trap 'exit 129' HUP
+          trap 'exit 130' INT
+          trap 'exit 143' TERM
+          if [[ $(stat -f -c %T /dev/shm) != tmpfs ]]; then
+            fail '/dev/shm is not a tmpfs here: the key is not written'
+          fi
+          work=$(mktemp -d /dev/shm/openx-v0315-key.XXXXXXXXXX)
+          printf '%s\n' "$key_pem" > "$work/key.pem"
+          unset key_pem
+
+          openssl version
+          echo "main protected: ${GITHUB_REF_PROTECTED-unknown}"
+          write_update_pub "$work/update.pub" || fail 'update.pub as written here is not the pinned key'
+          if ! key_matches "$work/key.pem" "$pub_sha256"; then
+            fail 'UPDATE_SIGNING_KEY is not the private key of update.pub (or is malformed, encrypted or no private key): nothing signed'
+          fi
+          for m in x6100 x6200; do
+            digest_bytes "${manifest_sha256[$m]}" "$work/$m.sha256" || fail "$m: the digest did not come out right"
+            sign_digest "$work/key.pem" "$work/$m.sha256" "$work/$m.sig" || fail "$m: signing failed"
+          done
+          rm -f -- "$work/key.pem" "$work/key.pem.pub.der"
+          for m in x6100 x6200; do
+            sig_ok "$work/update.pub" "$work/$m.sha256" "$work/$m.sig" || fail "$m: the signature does not verify against update.pub"
+          done
+          out=$RUNNER_TEMP/openx-v0315-signatures
+          mkdir -- "$out"
+          cp -- "$work/x6100.sig" "$work/x6200.sig" "$out/"
+          echo 'signed x6100 and x6200, each signature verified against update.pub'
+
+      # Whatever became of the signing step (failed, cancelled, killed before its trap): no key folder left, checked
+      - name: No key left
+        if: always()
+        run: |
+          set -euo pipefail
+          shopt -s nullglob
+          left=(/dev/shm/openx-v0315-key.*)
+          if ((${#left[@]})); then
+            rm -rf -- "${left[@]}"
+            echo '::warning::removed a key folder the signing step had left'
+          fi
+          left=(/dev/shm/openx-v0315-key.*)
+          if ((${#left[@]})); then
+            echo '::error::a key folder is still in /dev/shm'
+            exit 1
+          fi
+          echo 'no key folder in /dev/shm'
+
+      # Without the secret: each signature verified once more against update.pub and its pinned digest, then printed
+      # as one bounded line, OPENX_V0315_SIG <model> <manifest SHA-256> <base64 of the DER signature>
+      - name: Print the signatures
+        run: |
+          # ---- the same lines start the control, sign and print steps ----
+          set +o xtrace +o allexport
+          set -euo pipefail
+          shopt -s inherit_errexit
+          export LC_ALL=C
+          ulimit -c 0
+
+          fail() {
+            printf '::error::%s\n' "$1"
+            exit 1
+          }
+
+          # This run's own values from GitHub, compared by bash alone: no program runs for it
+          release_gate() {
+            [[ ${GITHUB_REPOSITORY-} == 'Guru-RF/OpenX6X00' &&
+              ${GITHUB_REF-} == 'refs/heads/main' &&
+              ${GITHUB_EVENT_NAME-} == 'workflow_dispatch' &&
+              ${GITHUB_WORKFLOW_REF-} == 'Guru-RF/OpenX6X00/.github/workflows/sign-v0315.yml@refs/heads/main' &&
+              ${RUNNER_ENVIRONMENT-} == 'github-hosted' ]]
+          }
+
+          # A pinned SHA-256 written as its 32 bytes, and read back
+          digest_bytes() {
+            local hex=$1 esc=
+            [[ $hex =~ ^[0-9a-f]{64}$ ]] || return 1
+            while [[ -n $hex ]]; do
+              esc+="\\x${hex:0:2}"
+              hex=${hex:2}
+            done
+            printf '%b' "$esc" > "$2" || return 1
+            [[ $(od -An -v -tx1 -- "$2" | tr -d ' \n') == "$1" ]]
+          }
+
+          # A private key that OpenSSL reads and finds consistent (an encrypted one is refused, never asked about),
+          # whose public half has the given SHA-256 (of its DER)
+          key_matches() {
+            local fp
+            openssl pkey -in "$1" -passin pass: -check -noout > /dev/null || return 1
+            openssl pkey -in "$1" -passin pass: -pubout -outform DER -out "$1.pub.der" || return 1
+            fp=$(sha256sum < "$1.pub.der") || return 1
+            [[ ${fp%% *} == "$2" ]]
+          }
+
+          # ECDSA over the 32 bytes as they are: the signature openssl dgst -sha256 -sign makes of the whole manifest
+          sign_digest() {
+            openssl pkeyutl -sign -inkey "$1" -passin pass: -pkeyopt digest:sha256 -in "$2" -out "$3"
+          }
+
+          # A signature of a size a P-256 DER signature can have, that the public key verifies for the digest
+          sig_ok() {
+            local n
+            n=$(stat -c %s -- "$3") || return 1
+            if [[ ! $n =~ ^[0-9]+$ ]] || ((n < 8 || n > 72)); then
+              return 1
+            fi
+            openssl pkeyutl -verify -pubin -inkey "$1" -pkeyopt digest:sha256 -in "$2" -sigfile "$3" > /dev/null
+          }
+
+          # update.pub as the radios carry it (rootfs/usr/share/x6100/update.pub), pinned by the SHA-256 of its DER
+          readonly pub_sha256=2aa743dde17c08ac2d4d940bbd6de4dbba04dffdd592548c5f384c860b0e44b3
+          write_update_pub() {
+            local fp
+            printf '%s\n' '-----BEGIN PUBLIC KEY-----' \
+              'MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEKxfMCWsCeHlv95hEdLo0sa86iPBT' \
+              '9OTJf9l6NHtdlqAqcIckdOgx4i7BBIm93j05lm+8L9WmrF+jTgDDdiwlXw==' \
+              '-----END PUBLIC KEY-----' > "$1" || return 1
+            fp=$(openssl pkey -pubin -in "$1" -outform DER | sha256sum) || return 1
+            [[ ${fp%% *} == "$pub_sha256" ]]
+          }
+
+          # The SHA-256 of each manifest.json built from 89ccca278cab216022c15a3500a5e6efdca02eff, checked by hand
+          declare -rA manifest_sha256=(
+            [x6100]=b525d7534134bc404352bb0e7798968b4f6b068ef95a94e8358ac07e538420b7
+            [x6200]=d23ed35e05fb3dab5939b860d4daf70bd661c0c71bb1a857b8014303099c90f5
+          )
+          # ---- end of the same lines ----
+
+          umask 077
+          tmp=$(mktemp -d "$RUNNER_TEMP/openx-v0315-print.XXXXXXXXXX")
+          trap 'rm -rf -- "$tmp"' EXIT
+          write_update_pub "$tmp/update.pub" || fail 'update.pub as written here is not the pinned key'
+          sigs=$RUNNER_TEMP/openx-v0315-signatures
+          lines=()
+          for m in x6100 x6200; do
+            digest_bytes "${manifest_sha256[$m]}" "$tmp/$m.sha256" || fail "$m: the digest did not come out right"
+            sig_ok "$tmp/update.pub" "$tmp/$m.sha256" "$sigs/$m.sig" || fail "$m: no signature that verifies against update.pub"
+            b64=$(base64 -w0 -- "$sigs/$m.sig")
+            [[ $b64 =~ ^[A-Za-z0-9+/]{12,96}={0,2}$ ]] || fail "$m: the signature is not one bounded base64 line"
+            lines+=("OPENX_V0315_SIG $m ${manifest_sha256[$m]} $b64")
+          done
+          echo "v0.3.15 manifest signatures, each verified against update.pub (SHA-256 of its DER: $pub_sha256):"
+          printf '%s\n' "${lines[@]}"
