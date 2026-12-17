@@ -1,6 +1,9 @@
 % rebase('base.html', title='Field Ops', app=True)
 <link rel="stylesheet" href="/static/leaflet/leaflet.css?v=1.9.4">
 <style>
+  /* Shades and type of its own, over base.css's palette */
+  :root{--bg2:#101a28;--bg3:#16233a;--bg4:#1d2c44;--solar:#ffd860;
+    --f-lbl:ui-monospace,monospace;--f-num:ui-monospace,monospace;--f-body:system-ui,sans-serif}
   /* Field Ops, from OlivLoze's fork: the map of the radio's card always in view, the tools beside it (a panel on a
    * computer, a sheet from the bottom on a phone). Made for the field without internet: nothing here leaves the radio */
   body.app{display:flex;flex-direction:column;height:100vh;height:100dvh;overflow:hidden}
