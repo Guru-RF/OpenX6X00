@@ -879,13 +879,23 @@ static void show_gateways(void) {
         }
         khz = jnum(g, "dial");
         snprintf(freq, sizeof(freq), "%.1f kHz", khz);
-        if (jint(g, "dist", -1) >= 0) {
-            char d[16];
+        {
+            /* the VOACAP link quality of the row (#153): what the radio's power predicts, -1 for none */
+            int lqi = jint(g, "lqi", -1), d = jint(g, "dist", -1);
+            char dstr[16];
 
-            units_dist_fmt(d, sizeof(d), jint(g, "dist", -1), 0, units_us(false));     /* km or mi: Units (#442) */
-            snprintf(dist, sizeof(dist), "%s  %s", d, jstr(g, "modes"));
-        } else {
-            snprintf(dist, sizeof(dist), "%s", jstr(g, "modes"));
+            if (d >= 0) {
+                units_dist_fmt(dstr, sizeof(dstr), d, 0, units_us(false));     /* km or mi: Units (#442) */
+            }
+            if (d >= 0 && lqi >= 0) {
+                snprintf(dist, sizeof(dist), "%s  %d%%  %s", dstr, lqi, jstr(g, "modes"));
+            } else if (d >= 0) {
+                snprintf(dist, sizeof(dist), "%s  %s", dstr, jstr(g, "modes"));
+            } else if (lqi >= 0) {
+                snprintf(dist, sizeof(dist), "%d%%  %s", lqi, jstr(g, "modes"));
+            } else {
+                snprintf(dist, sizeof(dist), "%s", jstr(g, "modes"));
+            }
         }
         snprintf(call, sizeof(call), "%s", jstr(g, "call"));
         row_set(i, k == sel, jbool(g, "recent"), jbool(g, "recent") ? "+" : "", call, freq, dist);

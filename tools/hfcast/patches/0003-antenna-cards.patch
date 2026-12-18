@@ -1,0 +1,650 @@
+Subject: [PATCH] hfcast-predict: read Pat's ANTENNA cards as voacapl does
+
+The server answered every deck with isotropes at 0 dBi at both ends. voacapl
+reads Pat's cards (no antenna file named) as its isotrope with the design-
+frequency field as the gain, which is where Pat writes the frequency, and a
+receiver card's non-zero last field (Pat's power) as the receiver's gain. So
+the gateway list's link quality fell short of voacapl's for the same deck by
+about the frequency in dB (4 dB on 80 m to 14 dB on 20 m), against Pat's own
+voacapl fixtures 0 of 9 agreeing, while the tests called this engine's rows
+the reference's.
+
+Each card is now read in voacapl's columns and handed to the engine as
+written; the engine's ANTCALC and GAIN, ports of voacapl's, resolve gain,
+beam and azimuth, frequency and elevation. A named antenna file has to be
+one the radio carries (antennas/default, compiled in); the engine refuses
+any other by name instead of predicting with an isotrope. The power stays
+the transmitter card's kilowatts, echoed as given.
+
+The tests now hold the requested hour's S DBW, SNR, REL, TGAIN and RGAIN and
+the header's XMTR and RCVR lines to the nine voacapl listings in Pat's
+testdata (values cut out of those listings by script), with LA3F 60 m, which
+names samples/sample.23, refused; the power, date, SSN and refusal paths
+are guarded. Pat's own deck in the tests is now byte for byte its encoder's
+(one column was off).
+---
+ src/bin/hfcast-predict.rs | 542 +++++++++++++++++++++++++++++++++----
+ 1 file changed, 494 insertions(+), 48 deletions(-)
+
+diff --git a/src/bin/hfcast-predict.rs b/src/bin/hfcast-predict.rs
+index d3e83a7..1a2b375 100644
+--- a/src/bin/hfcast-predict.rs
++++ b/src/bin/hfcast-predict.rs
+@@ -13,7 +13,12 @@
+ //! canonical deck always runs all 24 hours (this engine has no partial-hour
+ //! run), and Pat takes the hour it asked for out of the echoed card; echoing
+ //! the request's own card back is what lets it pick the right hour's row out
+-//! of the full set. The numbers in the body are the reference's either way.
++//! of the full set.
++//!
++//! The deck's ANTENNA cards are bound as voacapl reads them (see
++//! `antenna_card`), so the gateway row's numbers are voacapl's for the same
++//! deck. The tests hold the requested hour's S DBW, SNR, REL, TGAIN and RGAIN,
++//! and the header's XMTR and RCVR lines, to Pat's own voacapl fixtures.
+ //!
+ //! One worker thread answers, and the listener queues: Pat calls with as many
+ //! workers as its Go process has cores, and on the radio that is every core
+@@ -32,7 +37,7 @@ use std::sync::mpsc;
+ use std::thread;
+ use std::time::Duration;
+ 
+-use hfcast::api::{FoF2Model, Model, Numerics, Request, Site, Task};
++use hfcast::api::{AntennaChoice, FoF2Model, Model, Numerics, Request, Site, Task};
+ use hfcast::voacap::data::EMBEDDED;
+ 
+ const VERSION: &str = concat!("hfcast ", env!("CARGO_PKG_VERSION"));
+@@ -241,11 +246,10 @@ fn run_deck(deck: &str) -> Result<String, String> {
+         noise_dbw: params.noise_dbw,
+         fof2: FoF2Model::Ccir,
+         layer_multipliers: params.fprob,
+-        // Pat's cards are empty-file antennas: the isotrope over 2 to 30 MHz
+-        // that an empty list stands for is exactly what VOACAP prints for
+-        // them (the header's "+10.1 dBi" ISO reference).
+-        tx_antennas: Vec::new(),
+-        rx_antennas: Vec::new(),
++        // The cards as voacapl reads them (antenna_card). Pat's name no file,
++        // so each end is voacapl's isotrope at the gain the card's fields give.
++        tx_antennas: params.tx_antennas,
++        rx_antennas: params.rx_antennas,
+         ionosphere: Default::default(),
+         model: Model::Compatible,
+         numerics: Numerics::reference(),
+@@ -272,6 +276,8 @@ struct DeckParams {
+     noise_dbw: f64,
+     fprob: [f64; 4],
+     time_echo: String,
++    tx_antennas: Vec<AntennaChoice>,
++    rx_antennas: Vec<AntennaChoice>,
+ }
+ 
+ fn parse_deck(deck: &str) -> Result<DeckParams, String> {
+@@ -289,8 +295,9 @@ fn parse_deck(deck: &str) -> Result<DeckParams, String> {
+         noise_dbw: 0.0,
+         fprob: [1.0, 1.0, 1.0, 0.0],
+         time_echo: String::new(),
++        tx_antennas: Vec::new(),
++        rx_antennas: Vec::new(),
+     };
+-    let mut antennas_seen = 0usize;
+     let mut method = None;
+     let mut coeffs = "CCIR".to_string();
+     for line in deck.lines() {
+@@ -378,15 +385,24 @@ fn parse_deck(deck: &str) -> Result<DeckParams, String> {
+                 d.fprob = [n[0], n[1], n[2], n[3]];
+             }
+             "ANTENNA" => {
+-                // The power is the card's last field, in kilowatts; the
+-                // transmitter's card comes first (Pat writes type 1 then
+-                // type 2). Take the first card's power.
+-                antennas_seen += 1;
+-                if antennas_seen == 1 {
+-                    let f: Vec<&str> = body.split_whitespace().collect();
+-                    let last = *f.last().unwrap_or(&"");
+-                    let kw: f64 = last.parse().map_err(|_| format!("ANTENNA: power {last}"))?;
+-                    d.power_watts = kw * 1000.0;
++                // Read in voacapl's columns (antenna_card). The transmitter
++                // card's last field is the power, in kilowatts, that the
++                // prediction is made at: Pat writes the radio's own there
++                // (tools/pat 0017). The request carries one power, so several
++                // transmitter cards must agree on it.
++                let (end, choice, last) = antenna_card(card)?;
++                if end == 2 {
++                    d.rx_antennas.push(choice);
++                } else {
++                    if d.tx_antennas.is_empty() {
++                        d.power_watts = last * 1000.0;
++                    } else if last * 1000.0 != d.power_watts {
++                        return Err(format!(
++                            "ANTENNA: transmitter cards at {} and {last} kW; this server predicts at one power",
++                            d.power_watts / 1000.0
++                        ));
++                    }
++                    d.tx_antennas.push(choice);
+                 }
+             }
+             "METHOD" => {
+@@ -431,6 +447,70 @@ fn parse_deck(deck: &str) -> Result<DeckParams, String> {
+     Ok(d)
+ }
+ 
++/// One ANTENNA card, in the columns voacapl reads it in
++/// (`10x,4i5,f10.3,1x,a21,1x,f5.1,f10.4`), which are the ones Pat's encoder
++/// writes (`ANTENNA   %5d%5d%5d%5d%10.3f[%-21s]%5.1f%10.4f`): the end it serves
++/// (1 the transmitter, 2 the receiver), the card's number, its band in whole
++/// MHz, the design frequency, the antenna file under `antennas/` between `[`
++/// and `]`, the main beam's bearing and the last field. They go to the engine
++/// as written, and the engine resolves them as voacapl's `ANTCALC` and `GAIN`
++/// do: the beam against the path's azimuth, the pattern over frequency and
++/// elevation. What the fields mean is voacapl's reading, which Pat's decks
++/// depend on:
++/// - No file named: voacapl's isotrope, whose gain in dBi is the
++///   design-frequency field. Pat writes the frequency there, so voacapl
++///   predicts Pat's decks with a transmitter gain of the frequency in MHz.
++/// - A receiver card's last field, when it is not zero, takes the design
++///   frequency's place. Pat writes the power there too, so the receiving
++///   isotrope gets a gain of that many kilowatts in dB (0.05 dB at 50 W).
++/// - A named file must be one the radio carries (`antennas/default/`,
++///   compiled in with the coefficients). The engine refuses any other by
++///   name; nothing takes its place.
++/// A card out of those columns, or for another end, is refused.
++fn antenna_card(card: &str) -> Result<(u32, AntennaChoice, f64), String> {
++    let c: Vec<char> = card.chars().collect();
++    if c.get(40) != Some(&'[') || c.get(62) != Some(&']') {
++        return Err(format!(
++            "ANTENNA: not in VOACAP's columns (the file name in columns 42-62, between [ and ]): {}",
++            card.trim()
++        ));
++    }
++    let col = |from: usize, to: usize| -> String { c[from.min(c.len())..to.min(c.len())].iter().collect() };
++    // A blank numeric field reads as zero, as Fortran reads it.
++    let whole = |from: usize, what: &str| -> Result<i32, String> {
++        let t = col(from, from + 5);
++        match t.trim() {
++            "" => Ok(0),
++            v => v.parse().map_err(|_| format!("ANTENNA: {what} {v:?} is not a whole number")),
++        }
++    };
++    let real = |from: usize, to: usize, what: &str| -> Result<f64, String> {
++        let t = col(from, to);
++        match t.trim() {
++            "" => Ok(0.0),
++            v => v.parse().map_err(|_| format!("ANTENNA: {what} {v:?} is not a number")),
++        }
++    };
++    let end = whole(10, "end")?;
++    if end != 1 && end != 2 {
++        return Err(format!("ANTENNA: end {end}; 1 (the transmitter) or 2 (the receiver) expected"));
++    }
++    whole(15, "card number")?; // the engine numbers the cards itself
++    let last = real(68, 78, "last field")?;
++    let choice = AntennaChoice {
++        file: col(41, 62).trim().to_string(),
++        design_freq: real(30, 40, "design frequency")?,
++        beam_deg: real(63, 68, "beam bearing")?,
++        min_freq: whole(20, "lowest frequency")?,
++        max_freq: whole(25, "highest frequency")?,
++        // A transmitter's last field is its power, which the request
++        // carries; a receiver's is voacapl's gain in the design frequency's
++        // place.
++        last_field: if end == 2 { Some(last) } else { None },
++    };
++    Ok((end as u32, choice, last))
++}
++
+ /// Every number in a card body, in order. A `-` starts a number wherever it
+ /// meets the end of one, which is how the packed "-20.00" decks read.
+ fn numbers(body: &str) -> Vec<f64> {
+@@ -542,27 +622,305 @@ fn rewrite_time_echo(listing: &str, time_echo: &str) -> String {
+ mod tests {
+     use super::*;
+ 
++    /// One of Pat's real voacapl listings: the deck voacapl echoed, the hour
++    /// and frequency Pat reads back (its TIME and FREQUENCY cards), and what
++    /// voacapl printed there.
++    struct Fixture {
++        name: &'static str,
++        deck: &'static str,
++        hour: u32,
++        freq: f64,
++        /// The antenna file both cards name; empty for Pat's own cards.
++        file: &'static str,
++        s_dbw: &'static str,
++        snr: &'static str,
++        rel: &'static str,
++        tgain: &'static str,
++        rgain: &'static str,
++        xmtr: &'static str,
++        rcvr: &'static str,
++    }
++
++    /// Pat's nine voacapl fixtures, `internal/propagation/voacap/testdata/
++    /// LA5NTA_to_*.out` (the same blobs in Pat v1.0.1 and v1.1.0): listings
++    /// "VOACAP L 16.1207W" printed, which Pat's own parser tests read. Every
++    /// value here was cut out of those listings by a script (the hour's
++    /// block, the frequency's column, the header's XMTR and RCVR lines), not
++    /// taken from this engine.
++    const FIXTURES: &[Fixture] = &[
++        Fixture {
++            name: "AH7L_20m",
++            deck: r#"COMMENT    Any VOACAP default cards may be placed in the file: VOACAP.DEF
++LINEMAX      55
++COEFFS    CCIR
++TIME             8    8    1    1
++MONTH      2025 8.00
++SUNSPOT   121.00
++LABEL     JP20qh              BL02HB
++CIRCUIT   60.29N     5.33E    22.04N   159.42W  S     0
++SYSTEM     1.00  145 0.10    320.00 0.50 0.10
++FPROB      1.00 1.00 1.00 0.00
++ANTENNA       1    1    2   30    14.102[                     ] 90.0    0.0500
++ANTENNA       2    2    2   30    14.102[                     ]270.0    0.0500
++FREQUENCY 14.102
++METHOD       30    0
++EXECUTE
++QUIT
++"#,
++            hour: 8,
++            freq: 14.102,
++            file: "",
++            s_dbw: "-134", snr: "29", rel: "0.66", tgain: "14.1", rgain: "0.1",
++            xmtr: "XMTR  2-30 + 14.1 dBi[                     ] Az= 90.0 OFFaz=255.8   0.050kW",
++            rcvr: "RCVR  2-30 +  0.1 dBi[                     ] Az=270.0 OFFaz= 97.5",
++        },
++        Fixture {
++            name: "DM6TS_30m",
++            deck: r#"COMMENT    Any VOACAP default cards may be placed in the file: VOACAP.DEF
++LINEMAX      55
++COEFFS    CCIR
++TIME             8    8    1    1
++MONTH      2025 8.00
++SUNSPOT   121.00
++LABEL     JP20qh              JN49HD
++CIRCUIT   60.29N     5.33E    49.12N     8.58E  S     0
++SYSTEM     1.00  145 0.10    320.00 0.50 0.10
++FPROB      1.00 1.00 1.00 0.00
++ANTENNA       1    1    2   30    10.146[                     ] 90.0    0.0500
++ANTENNA       2    2    2   30    10.146[                     ]270.0    0.0500
++FREQUENCY 10.146
++METHOD       30    0
++EXECUTE
++QUIT
++"#,
++            hour: 8,
++            freq: 10.146,
++            file: "",
++            s_dbw: "-106", snr: "53", rel: "0.99", tgain: "10.1", rgain: "0.1",
++            xmtr: "XMTR  2-30 + 10.1 dBi[                     ] Az= 90.0 OFFaz= 79.1   0.050kW",
++            rcvr: "RCVR  2-30 +  0.1 dBi[                     ] Az=270.0 OFFaz= 81.8",
++        },
++        Fixture {
++            name: "HB9AK_30m",
++            deck: r#"COMMENT    Any VOACAP default cards may be placed in the file: VOACAP.DEF
++LINEMAX      55
++COEFFS    CCIR
++TIME             8    8    1    1
++MONTH      2025 8.00
++SUNSPOT   121.00
++LABEL     JP20qh              JN36PV
++CIRCUIT   60.29N     5.33E    46.88N     7.25E  S     0
++SYSTEM     1.00  145 0.10    320.00 0.50 0.10
++FPROB      1.00 1.00 1.00 0.00
++ANTENNA       1    1    2   30    10.146[                     ] 90.0    0.0500
++ANTENNA       2    2    2   30    10.146[                     ]270.0    0.0500
++FREQUENCY 10.146
++METHOD       30    0
++EXECUTE
++QUIT
++"#,
++            hour: 8,
++            freq: 10.146,
++            file: "",
++            s_dbw: "-109", snr: "50", rel: "0.98", tgain: "10.1", rgain: "0.1",
++            xmtr: "XMTR  2-30 + 10.1 dBi[                     ] Az= 90.0 OFFaz= 84.3   0.050kW",
++            rcvr: "RCVR  2-30 +  0.1 dBi[                     ] Az=270.0 OFFaz= 85.9",
++        },
++        Fixture {
++            name: "HB9AK_80m",
++            deck: r#"COMMENT    Any VOACAP default cards may be placed in the file: VOACAP.DEF
++LINEMAX      55
++COEFFS    CCIR
++TIME             8    8    1    1
++MONTH      2025 8.00
++SUNSPOT   121.00
++LABEL     JP20qh              JN36PV
++CIRCUIT   60.29N     5.33E    46.88N     7.25E  S     0
++SYSTEM     1.00  145 0.10    320.00 0.50 0.10
++FPROB      1.00 1.00 1.00 0.00
++ANTENNA       1    1    2   30     3.593[                     ] 90.0    0.0500
++ANTENNA       2    2    2   30     3.593[                     ]270.0    0.0500
++FREQUENCY 3.593
++METHOD       30    0
++EXECUTE
++QUIT
++"#,
++            hour: 8,
++            freq: 3.593,
++            file: "",
++            s_dbw: "-172", snr: "-25", rel: "0.00", tgain: "3.6", rgain: "0.1",
++            xmtr: "XMTR  2-30 +  3.6 dBi[                     ] Az= 90.0 OFFaz= 84.3   0.050kW",
++            rcvr: "RCVR  2-30 +  0.1 dBi[                     ] Az=270.0 OFFaz= 85.9",
++        },
++        Fixture {
++            name: "JW5E_20m",
++            deck: r#"COMMENT    Any VOACAP default cards may be placed in the file: VOACAP.DEF
++LINEMAX      55
++COEFFS    CCIR
++TIME             8    8    1    1
++MONTH      2025 8.00
++SUNSPOT   121.00
++LABEL     JP20qh              JQ78TF
++CIRCUIT   60.29N     5.33E    78.21N    15.58E  S     0
++SYSTEM     1.00  145 0.10    320.00 0.50 0.10
++FPROB      1.00 1.00 1.00 0.00
++ANTENNA       1    1    2   30    14.110[                     ] 90.0    0.0500
++ANTENNA       2    2    2   30    14.110[                     ]270.0    0.0500
++FREQUENCY 14.110
++METHOD       30    0
++EXECUTE
++QUIT
++"#,
++            hour: 8,
++            freq: 14.11,
++            file: "",
++            s_dbw: "-112", snr: "51", rel: "0.93", tgain: "14.1", rgain: "0.1",
++            xmtr: "XMTR  2-30 + 14.1 dBi[                     ] Az= 90.0 OFFaz=276.7   0.050kW",
++            rcvr: "RCVR  2-30 +  0.1 dBi[                     ] Az=270.0 OFFaz=286.4",
++        },
++        Fixture {
++            name: "JW5E_80m",
++            deck: r#"COMMENT    Any VOACAP default cards may be placed in the file: VOACAP.DEF
++LINEMAX      55
++COEFFS    CCIR
++TIME             8    8    1    1
++MONTH      2025 8.00
++SUNSPOT   121.00
++LABEL     JP20qh              JQ78TF
++CIRCUIT   60.29N     5.33E    78.21N    15.58E  S     0
++SYSTEM     1.00  145 0.10    320.00 0.50 0.10
++FPROB      1.00 1.00 1.00 0.00
++ANTENNA       1    1    2   30     3.599[                     ] 90.0    0.0500
++ANTENNA       2    2    2   30     3.599[                     ]270.0    0.0500
++FREQUENCY 3.599
++METHOD       30    0
++EXECUTE
++QUIT
++"#,
++            hour: 8,
++            freq: 3.599,
++            file: "",
++            s_dbw: "-200", snr: "-53", rel: "0.00", tgain: "3.6", rgain: "0.1",
++            xmtr: "XMTR  2-30 +  3.6 dBi[                     ] Az= 90.0 OFFaz=276.7   0.050kW",
++            rcvr: "RCVR  2-30 +  0.1 dBi[                     ] Az=270.0 OFFaz=286.4",
++        },
++        Fixture {
++            name: "LA1J_40m_midnight",
++            deck: r#"COMMENT    7.1 MHz, JP20qe -> JO28UP @ 2025-09-26T00:00:00Z
++LINEMAX      55
++COEFFS    CCIR
++TIME            24   24    1    1
++MONTH      2025 9.00
++SUNSPOT   120.00
++LABEL     JP20qe              JO28UP
++CIRCUIT   60.17N     5.33E    58.62N     5.67E  S     0
++SYSTEM     1.00  145 0.10    320.00 0.50 0.10
++FPROB      1.00 1.00 1.00 0.00
++ANTENNA       1    1    2   30     7.053[                     ] 90.0    0.0500
++ANTENNA       2    2    2   30     7.053[                     ]270.0    0.0500
++FREQUENCY 7.053
++METHOD       30    0
++EXECUTE
++QUIT
++"#,
++            hour: 24,
++            freq: 7.053,
++            file: "",
++            s_dbw: "-105", snr: "49", rel: "0.92", tgain: "7.1", rgain: "0.1",
++            xmtr: "XMTR  2-30 +  7.1 dBi[                     ] Az= 90.0 OFFaz= 83.5   0.050kW",
++            rcvr: "RCVR  2-30 +  0.1 dBi[                     ] Az=270.0 OFFaz= 83.8",
++        },
++        Fixture {
++            name: "LA3F_60m",
++            deck: r#"COMMENT    Any VOACAP default cards may be placed in the file: VOACAP.DEF
++LINEMAX      55
++COEFFS    CCIR
++TIME            20   20    1    1
++MONTH      2025 7.00
++SUNSPOT   139.00
++LABEL     LA5NTA              LA3F
++CIRCUIT   60.31N     5.37E    59.77N    10.78E  S     0
++SYSTEM     1.00  145 0.10   90-20.00 3.00 0.10
++FPROB      1.00 1.00 1.00 0.00
++ANTENNA       1    1    2   30     5.350[samples/sample.23    ] 90.0    0.1000
++ANTENNA       2    2    2   30     5.350[samples/sample.23    ]270.0    0.1000
++FREQUENCY 5.350
++METHOD       30    0
++EXECUTE
++QUIT
++"#,
++            hour: 20,
++            freq: 5.35,
++            file: "samples/sample.23",
++            s_dbw: "-81", snr: "69", rel: "1.00", tgain: "5.2", rgain: "5.2",
++            xmtr: "XMTR  2-30 IONCAP #23[samples/sample.23    ] Az= 90.0 OFFaz=  8.9   0.100kW",
++            rcvr: "RCVR  2-30 IONCAP #23[samples/sample.23    ] Az=270.0 OFFaz= 13.6",
++        },
++        Fixture {
++            name: "LA3F_80m",
++            deck: r#"COMMENT    Any VOACAP default cards may be placed in the file: VOACAP.DEF
++LINEMAX      55
++COEFFS    CCIR
++TIME            16   16    1    1
++MONTH      2025 8.00
++SUNSPOT   121.00
++LABEL     JP20qh              JO59JS
++CIRCUIT   60.29N     5.33E    59.75N    10.75E  S     0
++SYSTEM     1.00  145 0.10    320.00 0.50 0.10
++FPROB      1.00 1.00 1.00 0.00
++ANTENNA       1    1    2   30     3.595[                     ] 90.0    0.0500
++ANTENNA       2    2    2   30     3.595[                     ]270.0    0.0500
++FREQUENCY 3.595
++METHOD       30    0
++EXECUTE
++QUIT
++"#,
++            hour: 16,
++            freq: 3.595,
++            file: "",
++            s_dbw: "-94", snr: "53", rel: "0.99", tgain: "3.6", rgain: "0.1",
++            xmtr: "XMTR  2-30 +  3.6 dBi[                     ] Az= 90.0 OFFaz=  8.9   0.050kW",
++            rcvr: "RCVR  2-30 +  0.1 dBi[                     ] Az=270.0 OFFaz= 13.6",
++        },
++    ];
++
++    fn fixture(name: &str) -> &'static Fixture {
++        FIXTURES.iter().find(|f| f.name == name).expect("a fixture of that name")
++    }
++
++    /// The deck Pat's rmslist writes, byte for byte as its encoder lays out
++    /// the columns: the DM6TS fixture's (JP20qh -> JN49HD, 10.146 MHz, hour
++    /// 8, August 2025, SSN 121, 50 W).
+     fn pat_deck() -> String {
+-        // The deck Pat's rmslist writes (v1.0.1): the circuit of Pat's own
+-        // VOACAP test fixture, at Pat's SYSTEM and antenna cards, 50 W,
+-        // hour 8, August 2025, SSN 121.
+-        "COMMENT    10.146 MHz, JP20qh -> JN49HD @ 2025-08-15T08:00:00Z\n\
+-         LINEMAX      55\n\
+-         COEFFS    CCIR\n\
+-         TIME             8    8    1    1\n\
+-         MONTH     2025 8.00\n\
+-         SUNSPOT   121.00\n\
+-         LABEL     JP20qh              JN49HD\n\
+-         CIRCUIT   60.29N     5.33E    49.12N     8.58E  S     0\n\
+-         SYSTEM     1.00  145 0.10    320.00 0.50 0.10\n\
+-         FPROB      1.00 1.00 1.00 0.00\n\
+-         ANTENNA      1    1    2   30    10.146[                     ] 90.0    0.0500\n\
+-         ANTENNA      2    2    2   30    10.146[                     ]270.0    0.0500\n\
+-         FREQUENCY 10.146\n\
+-         METHOD      30    0\n\
+-         EXECUTE\n\
+-         QUIT\n"
+-            .to_string()
++        fixture("DM6TS_30m").deck.to_string()
++    }
++
++    /// The values Pat's parser reads (voacap/parse.go): the block of the
++    /// deck's hour, the column of its frequency, each row by its label.
++    fn hour_rows(listing: &str, hour: u32, freq: f64) -> Vec<(String, String)> {
++        let lines: Vec<&str> = listing.lines().collect();
++        let field = |l: &str, j: usize| l.get(6 + 5 * j..(11 + 5 * j).min(l.len())).unwrap_or("").trim().to_string();
++        for (k, l) in lines.iter().enumerate() {
++            if !(l.trim_end().ends_with("FREQ") && l.get(..6).map(str::trim) == Some(format!("{hour}.0").as_str())) {
++                continue;
++            }
++            let col = (1..13).find(|&j| field(l, j).parse::<f64>().map_or(false, |v| (v - freq).abs() < 0.06));
++            let Some(col) = col else { return Vec::new() };
++            return lines[k + 1..]
++                .iter()
++                .take_while(|r| !r.trim().is_empty())
++                .map(|r| (r.get(66..).unwrap_or("").trim().to_string(), field(r, col)))
++                .collect();
++        }
++        Vec::new()
++    }
++
++    fn row<'a>(rows: &'a [(String, String)], label: &str) -> &'a str {
++        rows.iter().find(|(l, _)| l == label).map(|(_, v)| v.as_str()).unwrap_or("<none>")
++    }
++
++    fn header_line<'a>(listing: &'a str, key: &str) -> &'a str {
++        listing.lines().map(str::trim).find(|l| l.starts_with(key)).unwrap_or("<none>")
+     }
+ 
+     #[test]
+@@ -594,7 +952,7 @@ mod tests {
+         // the year ("202511.00"), where a single-digit month looks separated.
+         // Columns 11-15 and 16-20 carry both. Before this, October through
+         // December answered 400 and the gateway list lost its quality column.
+-        let deck = pat_deck().replace("MONTH     2025 8.00", "MONTH      202511.00");
++        let deck = pat_deck().replace("MONTH      2025 8.00", "MONTH      202511.00");
+         let d = parse_deck(&deck).unwrap();
+         assert_eq!((d.year, d.month), (2025, 11));
+         let (status, body) = answer_predict(&deck);
+@@ -608,20 +966,108 @@ mod tests {
+         assert_eq!(status, 200);
+         assert!(body.contains("*****END OF RUN*****"));
+         assert!(body.contains("TIME             8    8    1    1"));
+-        // The hour 8 rows of this exact circuit and deck: SNR "39 43" and
+-        // REL "0.82 0.94" at the 24.0 (MUF) and 10.1 slots. These are the
+-        // reference's: hfcast is verified cell by cell against the Fortran
+-        // program (portcheck), and Pat's own voacap-api client reads these
+-        // same rows into its gateway list (its LQI for this deck: 38 at
+-        // 50 W, 8 at 5 W, checked against Pat v1.0.1 with patch 0012).
+-        // (each appears exactly once in the twenty-four hours)
+-        assert_eq!(body.matches("         39   43 ").count(), 1, "the SNR row of the hour 8 block");
+-        assert_eq!(body.matches("       0.82 0.94 ").count(), 1, "the REL row of the hour 8 block");
++    }
++
++    #[test]
++    fn pat_cards_give_voacapls_numbers() {
++        // Pat's cards name no antenna file: voacapl reads each as its
++        // isotrope, the transmitter's gain being the design-frequency field
++        // (Pat writes the frequency there) and the receiver's the card's
++        // last field. The gateway row is cut from these rows; the header
++        // lines carry the gains, the beams and the power the engine took.
++        let mut wrong = Vec::new();
++        for f in FIXTURES.iter().filter(|f| f.file.is_empty()) {
++            let (status, body) = answer_predict(f.deck);
++            if status != 200 {
++                wrong.push(format!("{}: status {status}: {}", f.name, body.trim()));
++                continue;
++            }
++            let rows = hour_rows(&body, f.hour, f.freq);
++            for (label, want) in [("S DBW", f.s_dbw), ("SNR", f.snr), ("REL", f.rel), ("TGAIN", f.tgain), ("RGAIN", f.rgain)] {
++                let got = row(&rows, label);
++                if got != want {
++                    wrong.push(format!("{}: {label} {got}, voacapl {want}", f.name));
++                }
++            }
++            for (key, want) in [("XMTR", f.xmtr), ("RCVR", f.rcvr)] {
++                let got = header_line(&body, key);
++                if got != want {
++                    wrong.push(format!("{}: [{got}], voacapl [{want}]", f.name));
++                }
++            }
++        }
++        assert!(wrong.is_empty(), "differs from voacapl:\n{}", wrong.join("\n"));
++    }
++
++    #[test]
++    fn a_named_antenna_file_the_radio_does_not_carry_is_refused() {
++        // LA3F 60 m names VOACAP's samples/sample.23 (IONCAP #23) at both
++        // ends. Only antennas/default is compiled in, so the answer is a
++        // refusal that names the file, never an isotrope in its place.
++        let f = fixture("LA3F_60m");
++        let (status, body) = answer_predict(f.deck);
++        assert_eq!(status, 400, "{}", body.trim());
++        assert!(body.contains("samples/sample.23"), "{}", body.trim());
++    }
++
++    #[test]
++    fn an_antenna_file_the_radio_carries_is_used() {
++        // default/const17.voa: VOACAP's 17 dBi elevation table (type 11),
++        // compiled in with the coefficients. Bound as named, at both ends.
++        let deck = pat_deck().replace("[                     ]", "[default/const17.voa  ]");
++        let (status, body) = answer_predict(&deck);
++        assert_eq!(status, 200, "{}", body.trim());
++        assert!(header_line(&body, "XMTR").contains("2-D Table [default/const17.voa  ]"), "{}", header_line(&body, "XMTR"));
++        assert!(header_line(&body, "RCVR").contains("2-D Table [default/const17.voa  ]"), "{}", header_line(&body, "RCVR"));
++        let rows = hour_rows(&body, 8, 10.146);
++        assert_eq!((row(&rows, "TGAIN"), row(&rows, "RGAIN")), ("17.0", "17.0"));
++    }
++
++    #[test]
++    fn the_power_is_the_transmit_cards_and_stays_power() {
++        // Pat writes the radio's power into both cards (0017). The
++        // transmitter's card is the power, echoed as given; it never moves
++        // the gains, and voacapl's receive-card reading of the same field
++        // (a gain of a few hundredths of a dB) is all the receiver takes.
++        let base = answer_predict(&pat_deck()).1;
++        let s_base: i32 = row(&hour_rows(&base, 8, 10.146), "S DBW").parse().unwrap();
++        for (kw, watts, shown, drop) in [("0.0050", 5.0, "0.005kW", 10), ("0.0100", 10.0, "0.010kW", 7)] {
++            let deck = pat_deck().replace("    0.0500", &format!("    {kw}"));
++            assert_eq!(parse_deck(&deck).unwrap().power_watts, watts);
++            let (status, body) = answer_predict(&deck);
++            assert_eq!(status, 200);
++            assert!(header_line(&body, "XMTR").ends_with(shown), "{}", header_line(&body, "XMTR"));
++            let rows = hour_rows(&body, 8, 10.146);
++            assert_eq!(row(&rows, "TGAIN"), "10.1");
++            let s: i32 = row(&rows, "S DBW").parse().unwrap();
++            assert!((s_base - s - drop).abs() <= 1, "{watts} W: S DBW {s} against {s_base} at 50 W");
++        }
++    }
++
++    #[test]
++    fn the_date_and_sunspots_reach_the_engine() {
++        let deck = pat_deck()
++            .replace("MONTH      2025 8.00", "MONTH      202612.00")
++            .replace("SUNSPOT   121.00", "SUNSPOT    50.00");
++        let (status, body) = answer_predict(&deck);
++        assert_eq!(status, 200);
++        assert!(body.contains("Dec    2026"));
++        assert!(body.contains("SSN =  50."));
++    }
++
++    #[test]
++    fn antenna_cards_it_cannot_read_are_refused() {
++        // An end that is neither 1 (transmitter) nor 2 (receiver), and a card
++        // out of VOACAP's columns, are refused rather than guessed at.
++        let deck = pat_deck().replace("ANTENNA       1    1", "ANTENNA       3    1");
++        assert_eq!(answer_predict(&deck).0, 400);
++        let deck = pat_deck().replace("ANTENNA       2    2", "ANTENNA        2    2");
++        assert_eq!(answer_predict(&deck).0, 400);
+     }
+ 
+     #[test]
+     fn any_other_method_is_refused() {
+-        let deck = pat_deck().replace("METHOD      30", "METHOD      25");
++        let deck = pat_deck().replace("METHOD       30", "METHOD       25");
+         let (status, body) = answer_predict(&deck);
+         assert_eq!(status, 400);
+         assert!(body.contains("method 30"));
