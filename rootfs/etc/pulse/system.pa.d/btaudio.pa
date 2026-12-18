@@ -19,4 +19,4 @@ unload-module module-switch-on-connect
 # radio as the hands-free gateway for a headset's mic, HSP's headsets left out
 # (OlivLoze's fork, F4OLI); here, at PulseAudio's start, always the default.
 unload-module module-bluetooth-discover
-load-module module-bluetooth-discover headset=native enable_native_hsp_hs=false
+load-module module-bluetooth-discover headset=ofono

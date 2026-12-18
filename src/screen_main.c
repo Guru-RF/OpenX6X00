@@ -59,6 +59,7 @@
 #include "audio.h"
 #include "btaudio.h"
 #include "bt_dev.h"
+#include "bt_button.h"
 #include "bt_micgain.h"
 #include "swrscan_window.h"
 #include "ft8_window.h"
@@ -1382,18 +1383,25 @@ static bool side_ptt_key(keypad_state_t state) {
 /* The headset's own play/pause button (bt_dev_button_take), when Settings > Bluetooth > BUTTON PTT is on: a press
  * keys the headset's mic, the next one lets it go, and the safety stop (mic_tick_cb) lets it go by itself. Only with
  * a hands-free mic: a headset on A2DP has none, and its button is play/pause. Off, the presses are dropped (the
- * Settings row still shows the last one: bt_dev_button_last) */
+ * Settings row still shows the last one: bt_dev_button_last), but one still lets go of a TX the button keyed. Several
+ * presses seen at once key nothing (bt_button.h, #506) */
 #define BTN_POLL_MS 100
 
 static void btn_poll_cb(lv_timer_t *t) {
     char src[128];
+    int  presses = bt_dev_button_take();
 
-    if (bt_dev_button_take() == 0 || !param_i_get(cfg_bt_btn_ptt)) {
-        return;
-    }
-    if (mic_tx) {
-        mic_ptt_end();      /* also a TX the side key started: the button lets go whatever keyed it */
-        return;
+    switch (bt_button_act(presses, mic_tx, mic_by_button, param_i_get(cfg_bt_btn_ptt))) {
+        case BT_BUTTON_STOP:
+            mic_ptt_end();  /* also a TX the side key started: the button lets go whatever keyed it */
+            return;
+        case BT_BUTTON_UNSURE:
+            msg_update_text_fmt("Button PTT: %d presses at once, not keyed", presses);
+            return;
+        case BT_BUTTON_KEY:
+            break;
+        default:
+            return;
     }
     if (cw_mode()) {
         msg_update_text_fmt("Button PTT: not in CW");

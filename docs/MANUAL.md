@@ -7693,6 +7693,13 @@ the PTT key on the radio's side sends its mic. From OlivLoze's fork (F4OLI).
   gone`), and so does the radio let go another way (the SWR protection, the
   end of the band). A press where the radio may not transmit keys nothing,
   as for any TX.
+- BUTTON PTT (Settings > Bluetooth, off by default): the headset's own
+  play/pause button keys its mic, the next press lets go, and a safety stop
+  (30 s to 5 min, 2 min by default) lets go by itself, counted down in a
+  banner under the TX panel. Several presses seen at once (the screen held
+  up for a moment) key nothing: press again. A press always lets go of a TX
+  the button keyed, also with BUTTON PTT switched off since. In CW, without
+  a hands-free mic or while an app is on the air, a press keys nothing.
 - The hand mic's PTT keys with the hand mic, as before; so does
   CapsLock+Space on a keyboard. In CW the side key keys the carrier, as
   before. A press while a voice message plays stops it, as the PTT key does;

@@ -921,8 +921,9 @@ void dialog_swrscan_stop(int32_t freq) {
     }
 }
 
-void dialog_swrscan_update(float vswr) {
+void dialog_swrscan_update(float vswr, float power) {
     (void)vswr;
+    (void)power;
 }
 
 void dsp_psd(const float *db, uint16_t n, uint32_t span_hz, bool tx, int16_t smeter_dbm) {

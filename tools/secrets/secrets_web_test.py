@@ -43,9 +43,11 @@ import sys
 import tarfile
 import tempfile
 import threading
+import time
 import types
 import unittest
 import urllib.parse
+import zipfile
 from unittest import mock
 from wsgiref.util import setup_testing_defaults
 
@@ -91,6 +93,20 @@ DMR_PW = "dmr-Hotspot-pw-42"
 SECRETS = (WAVELOG_KEY, *QRZ_KEYS, HOTA_KEY, WWFF_KEY, WINLINK_PW, PAT_PW, *WIFI_PSKS, BT_KEY, TYPED_KEY, CAT_TOKEN,
            ZELLO_USER, ZELLO_PW, ZELLO_ISSUER, *ZELLO_KEY_LINES, *SVX_KEY_LINES, DMR_PW)
 HOST = "192.168.1.10"     # an address: one of the radio's own names, by which every page and answer is given
+# Field Ops (fieldops.py, #506): a place of our own with its photo, and a map tile, synthetic
+FIELD_PLACE = "XOTA-PZZ00001"
+FIELD_TILE = "/fieldops/tiles/13/4189/2776.jpg"
+JPEG = b"\xff\xd8\xff\xe0\x00\x10JFIF\x00\x01\x01\x00\x00\x01\x00\x01\x00\x00" + bytes(32) + b"\xff\xd9"
+# x6100-maps stood in for: each call with its X6100_FIELD_DIR in maps.calls beside it, a radio's answers with one zone
+MAPS_ZONE = {"id": "zz-test", "name": "Test zone", "lat": 50.1, "lon": 4.1, "km": 10, "detail": "light",
+             "date": "2026-12-01", "tiles": 1, "mb": 0, "state": "partial", "source": "EOX"}
+MAPS_SRC = {"source": {"id": "EOX", "name": "EOX Sentinel-2", "credit": "test credit"}, "light_only": True,
+            "detail": "light", "free_mb": 1000}
+MAPS_ROW = {"km": 10, "tiles": 40, "missing": 39, "dl_mb": 1, "sd_mb": 1, "min": 1, "places": 3}
+MAPS_STUB = ('echo "$* $X6100_FIELD_DIR" >> "$(dirname "$0")/maps.calls"\ncase "$1" in\n'
+             f"zones) echo 'ok {json.dumps([MAPS_ZONE])}';;\n"
+             f"plan) echo 'src {json.dumps(MAPS_SRC)}'; echo 'row {json.dumps(MAPS_ROW)}';;\n"
+             '*) echo "error not stood in for: $1";;\nesac\n')
 
 # The GET routes with parameters, filled in; None: asked for elsewhere (the Files page, the Backup download)
 ROUTES = {
@@ -104,6 +120,8 @@ ROUTES = {
     "/gallery/thumb/<kind>/<name>": ["/gallery/thumb/shots/shot.png"],
     "/api/backup/download": None,
     "/cat/<token>/<freq>/<mode>": [f"/cat/{CAT_TOKEN}/7074000/usb", "/cat/x/7074000/usb"],
+    "/fieldops/tiles/<z:int>/<x:int>/<y:int>.jpg": [FIELD_TILE, "/fieldops/tiles/13/4189/2777.jpg"],
+    "/fieldops/photo/<ref>.jpg": [f"/fieldops/photo/{FIELD_PLACE}.jpg", "/fieldops/photo/XOTA-PZZ00009.jpg"],
 }
 KEEP = {"PACKAGE_DIR", "STATIC_PATH", "TOP"}     # paths of the web server's own files, not the radio's
 
@@ -168,7 +186,7 @@ def stub(path, body):
 
 
 def unpacked(data):
-    """The bytes of an answer, and those of a gzip or tar(.gz) in it: a secret could be inside"""
+    """The bytes of an answer, and those of a gzip, tar(.gz) or zip in it: a secret could be inside"""
     out = [data]
     if data[:2] == b"\x1f\x8b":
         try:
@@ -180,6 +198,12 @@ def unpacked(data):
             with tarfile.open(fileobj=io.BytesIO(d)) as tf:
                 out += [tf.extractfile(m).read() for m in tf.getmembers() if m.isfile()]
         except (tarfile.TarError, EOFError, OSError):
+            pass
+    for d in list(out):
+        try:
+            with zipfile.ZipFile(io.BytesIO(d)) as zf:
+                out += [zf.read(i) for i in zf.infolist() if not i.is_dir()]
+        except (zipfile.BadZipFile, EOFError, OSError, RuntimeError, NotImplementedError):
             pass
     return b"\n".join(out)
 
@@ -208,6 +232,10 @@ class Secrets(unittest.TestCase):
             settings.SVX_CMD = r + "/bin/svxconnect"
         if hasattr(settings, "DMR_CMD"):
             settings.DMR_CMD = r + "/bin/x6100-dmr"
+        if hasattr(settings, "MAPS_CMD"):
+            cls.saved.append((settings, "MAPS_CMD", settings.MAPS_CMD))
+            settings.MAPS_CMD = r + "/bin/x6100-maps"
+            stub(settings.MAPS_CMD, MAPS_STUB)
         os.makedirs(r + "/mnt")
         con = sqlite3.connect(DB.path)
         with open(os.path.join(TOP, "sql", "params.sql")) as f:
@@ -225,6 +253,18 @@ class Secrets(unittest.TestCase):
         write(f + "/hota.conf", f"key={HOTA_KEY}\n", 0o600)
         write(f + "/wwff.conf", f"key={WWFF_KEY}\n", 0o600)
         write(f + "/logs/2026-11-13-ONFF-0001.adi", "<call:6>ON4ABC <eor>\n")
+        # Field Ops (fieldops.py): a programme's list and ours, a place of our own with its photo, an activation log,
+        # a map tile and a download's last progress, all synthetic
+        write(f + "/refs.tsv", "P\tZZ-0001\tTest Park\t50.10000\t4.10000\t120\n"
+                               "W\tZZFF-0002\tTest Reserve\t50.20000\t4.20000\t\n")
+        write(f + "/xota.tsv", "X\tXOTA-01234\tBunker: Test bunker\t50.15000\t4.15000\t\t\n")
+        write(f + "/xota_perso.json", json.dumps({"format": "xota-perso", "v": 1, "spots": {FIELD_PLACE: {
+            "ref": FIELD_PLACE, "name": "Test place", "type": "Bunker", "lat": 50.12, "lon": 4.12, "note": "synthetic",
+            "updated": "2026-12-01T10:00:00.000Z"}}}))
+        write(f + "/xota_photos/" + FIELD_PLACE + ".jpg", JPEG)
+        write(f + "/logs/20261201-1000_XOTA-01234.adi", "<call:6>ON4ABC <eor>\n")
+        write(f + FIELD_TILE[len("/fieldops"):], JPEG)
+        write(f + "/.maps.progress", json.dumps({"state": "run", "zone": "zz-test", "done": 10, "total": 40}) + "\n")
         os.link(f + "/wavelog.conf", f + "/copy-of-wavelog.conf")      # another name for the key's file
         write(apps.WINLINK_PASSWORD, WINLINK_PW + "\n", 0o600)
         pat_config = getattr(apps, "WINLINK_PAT_CONFIG", r + "/var/lib/winlink/pat/config.json")   # (v0.3.10: none)
@@ -318,6 +358,7 @@ class Secrets(unittest.TestCase):
 
         def start(status, hdrs, exc=None):
             got["status"] = int(status.split()[0])
+            self.headers = dict(hdrs)
 
         out = apps.app(env, start)
         try:
@@ -353,13 +394,80 @@ class Secrets(unittest.TestCase):
                     self.get(path)
                     seen += 1
         self.assertGreater(seen, 50)
-        for path in ("/wavelog", "/field", "/winlink", "/backup", "/cluster", "/tailscale", "/ssh", "/zello",
+        for path in ("/wavelog", "/fieldops", "/winlink", "/backup", "/cluster", "/tailscale", "/ssh", "/zello",
                      "/api/wavelog", "/api/field", "/api/winlink", "/api/backup", "/api/cluster", "/api/tailscale",
                      "/api/zello", "/svxconnect", "/api/svxconnect"):
             self.get(path, 200)
+        # Field Ops' settings are the Field Ops page's Setup tab now: the old page sends there (#506)
+        st, _ = self.get("/field")
+        self.assertIn(st, (302, 303), "GET /field: sent to the Field Ops page's Setup tab")
+        self.assertTrue(self.headers.get("Location", "").endswith("/fieldops#setup"), self.headers.get("Location"))
         if hasattr(settings, "DMR_DIR"):
             for path in ("/dmr", "/api/dmr"):
                 self.get(path, 200)
+
+    def json_get(self, path):
+        return json.loads(self.get(path, 200)[1])
+
+    def test_field_ops(self):
+        """The Field Operations app's GET answers (fieldops.py, #506) on the card of setUpClass: each as it should be,
+        x6100-maps called as it should be, and none with a secret (the pack's zip opened too, unpacked)"""
+        field = settings.FIELD_DIR
+        calls = os.path.join(self.root, "bin", "maps.calls")
+        if os.path.exists(calls):
+            os.unlink(calls)
+        self.assertIn(b"Field Ops", self.get("/fieldops", 200)[1])
+        self.assertEqual(self.get("/api/fieldops/box")[0], 400)
+        for _ in range(200):        # the grid of refs.tsv is made on a thread: "building" until it is there
+            box = self.json_get("/api/fieldops/box?s=50&w=4&n=50.5&e=4.5")
+            if box["state"] == "ready":
+                break
+            time.sleep(0.05)
+        self.assertEqual((box["state"], box["more"]), ("ready", False))
+        self.assertEqual({r[1]: r[6] for r in box["refs"]}, {"ZZ-0001": 0, "ZZFF-0002": 0, "XOTA-01234": 1,
+                                                            FIELD_PLACE: 0})
+        near = self.json_get("/api/fieldops/near?lat=50.1&lon=4.1&km=20")
+        self.assertEqual((near["state"], [r[1] for r in near["refs"]]),
+                         ("ready", ["ZZ-0001", FIELD_PLACE, "XOTA-01234", "ZZFF-0002"]))
+        self.assertEqual(near["refs"][0][-1], 0.0)
+        self.assertEqual(self.json_get("/api/fieldops/tiles")["levels"], [13])
+        self.assertEqual((self.get(FIELD_TILE, 200)[1], self.headers.get("Content-Type")), (JPEG, "image/jpeg"))
+        self.assertEqual(self.get("/fieldops/tiles/13/4189/2777.jpg")[0], 404)
+        self.assertEqual(self.get("/fieldops/tiles/14/8378/5552.jpg")[0], 404)
+        perso = self.json_get("/api/fieldops/perso")
+        self.assertEqual((perso["call"], [(s["ref"], s["photo"]) for s in perso["spots"]]),
+                         ("ON6URE", [(FIELD_PLACE, True)]))
+        self.assertEqual(self.get(f"/fieldops/photo/{FIELD_PLACE}.jpg", 200)[1], JPEG)
+        self.assertEqual(self.get("/fieldops/photo/XOTA-PZZ00009.jpg")[0], 404)
+        xota = self.json_get("/api/fieldops/perso/export")
+        self.assertEqual((xota["format"], xota["from"], [s["ref"] for s in xota["spots"]]),
+                         ("xota-perso", "ON6URE", [FIELD_PLACE]))
+        self.assertTrue(xota["spots"][0]["photo"].startswith("data:image/jpeg;base64,"))
+        self.assertIn('filename="xota_ON6URE_', self.headers.get("Content-Disposition", ""))
+        self.assertIn(b"<name>Test place</name>", self.get("/api/fieldops/perso/export?fmt=gpx", 200)[1])
+        sizes = self.json_get("/api/fieldops/pack/sizes")
+        self.assertEqual([sizes[k][0] for k in ("list", "perso", "photos", "logs")], [1, 1, 1, 1])
+        self.assertEqual((sizes["perso_places"], sizes["list_places"]), (1, 1))
+        pack = self.get("/api/fieldops/pack?parts=list,perso,photos,logs,tiles", 200)[1]
+        self.assertEqual(self.headers.get("Content-Type"), "application/zip")
+        with zipfile.ZipFile(io.BytesIO(pack)) as z:
+            names, manifest = set(z.namelist()), json.loads(z.read("manifest.json"))
+        self.assertEqual(names, {"manifest.json", "xota.tsv", "xota_perso.json", f"xota_photos/{FIELD_PLACE}.jpg",
+                                 "logs/20261201-1000_XOTA-01234.adi", "tiles/13/4189/2776.jpg"})
+        self.assertEqual((manifest["format"], manifest["from"], set(manifest["files"])),
+                         ("xota-pack", "ON6URE", names - {"manifest.json"}))
+        self.assertFalse(os.path.exists(os.path.join(field, ".xota_pack.zip")), "no copy of the pack left on the card")
+        self.assertEqual(self.get("/api/fieldops/maps/plan")[0], 400)
+        self.assertEqual(self.get("/api/fieldops/maps/plan?lat=50.1&lon=4.1&km=11&detail=light")[0], 400)
+        plan = self.json_get("/api/fieldops/maps/plan?lat=50.1&lon=4.1&km=10&detail=light")
+        self.assertEqual((plan["source"], plan["row"]), (MAPS_SRC["source"], MAPS_ROW))
+        prog = self.json_get("/api/fieldops/maps/progress")
+        self.assertEqual((prog["state"], prog["running"], prog["paused"], prog["done"], prog["total"]),
+                         ("stopped", False, False, 10, 40))
+        self.assertEqual(self.json_get("/api/fieldops/maps/zones")["zones"], [MAPS_ZONE])
+        with open(calls) as f:
+            self.assertEqual(f.read().splitlines(),
+                             [f"plan 50.10000 4.10000 --km 10 --detail light {field}", f"zones {field}"])
 
     def test_says_only_whether_one_is_set(self):
         st, data = self.get("/api/wavelog", 200)
