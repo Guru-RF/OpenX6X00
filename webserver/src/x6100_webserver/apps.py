@@ -596,7 +596,7 @@ def dxcc_table():
 # (settings.FUNNEL_DIR) with the files they load. tailscaled serves them itself, path by path
 # (rootfs/usr/sbin/x6100-tailscale, which lists the same files): no request from the internet reaches this server
 FUNNEL_FILES = ("favicon.ico", "css/base.css", "css/siimple-icons.css", "js/jquery-3.7.1.min.js",
-                "js/radio_link.js", "js/radio_session.js")
+                "js/radio_link.js", "js/radio_session.js", "img/flags.png")
 
 
 FUNNEL_NAME = re.compile(r"[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)+")
@@ -622,7 +622,7 @@ def funnel_render(out_dir, name=""):
     heuristic freshness), past an update too"""
     tmp = out_dir + ".new"
     shutil.rmtree(tmp, ignore_errors=True)
-    for sub in ("css", "js"):
+    for sub in ("css", "js", "img"):
         os.makedirs(os.path.join(tmp, "static", sub), mode=0o755)
     for view in ("panel", "remote"):
         html = bottle.template(view, funnel=True, funnel_host=name if FUNNEL_NAME.fullmatch(name) else "")

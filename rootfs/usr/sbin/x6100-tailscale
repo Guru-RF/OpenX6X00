@@ -111,7 +111,7 @@ DROP_KB = 1024
 # Funnel (#58): the pages the web server writes (x6100_webserver funnel_render), served by tailscaled
 FUNNEL_DIR = "/run/x6100-funnel"
 FUNNEL_FILES = ("favicon.ico", "css/base.css", "css/siimple-icons.css", "js/jquery-3.7.1.min.js",
-                "js/radio_link.js", "js/radio_session.js")
+                "js/radio_link.js", "js/radio_session.js", "img/flags.png")
 FUNNEL_PORT = 443                     # one origin for the tailnet and the internet; 443 gets through most networks
 REMOTE_CONF = "/mnt/remote.conf"      # the browser remote's port= (src/remote_server.c), 50002
 TCI_CONF = "/mnt/tci.conf"            # TCI's port= (src/tci_server.c), 50001
