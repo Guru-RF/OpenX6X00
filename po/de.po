@@ -941,7 +941,7 @@ msgstr "%s/dev_%.17s"
 #: src/bt_dev.c
 #, c-format
 msgid "D-Bus: %s"
-msgstr "D-Bus: %"
+msgstr "D-Bus: %s"
 
 #: src/bt_dev.c
 msgid "btcat-ctl discoverable on failed"
@@ -5998,7 +5998,7 @@ msgstr "Gehört: noch nichts"
 #: src/dialog_scan.c
 #, c-format
 msgid "SCANNER   %s"
-msgstr "SCANNER   %"
+msgstr "SCANNER   %s"
 
 #: src/dialog_scan.c
 #, c-format
