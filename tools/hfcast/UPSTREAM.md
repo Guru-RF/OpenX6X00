@@ -25,12 +25,12 @@ coefficient files (see the licence note below), and the radio needs them. Buildi
 repository enables hfcast's own `embedded-coefficients` feature instead, and the compiled binary needs
 no data tree at all.
 
-## The local patch (`patches/`)
+## The local patches (`patches/`)
 
 - `0001-hfcast-predict-server.patch` adds one file, `src/bin/hfcast-predict.rs` (our code, Apache-2.0
   like the crate it sits on): a std-only HTTP server on 127.0.0.1 answering exactly the two calls Pat
-  makes — `GET /version` and `POST /predict`, the method-30 card deck in and the reference's printed
-  listing back out. Pat generates the deck itself (`internal/propagation/voacap/encode.go`); the
+  makes — `GET /version` and `POST /predict`, the method-30 card deck in and the engine's listing
+  back out. Pat generates the deck itself (`internal/propagation/voacap/encode.go`); the
   server reads its CIRCUIT, MONTH, SUNSPOT, FREQUENCY, SYSTEM, FPROB, ANTENNA, LABEL and TIME cards
   into an `hfcast::api::Request` and prints `hfcast::api::listing(..., Task::Systems)` with the
   CCIR coefficients (`<embedded>`). It refuses anything it cannot answer as the reference would: any
@@ -45,11 +45,10 @@ no data tree at all.
     prediction must never disturb the radio.
   - Tests in the file: Pat's deck parsing (including the packed `%5.0f%5.2f` SYSTEM fields and the
     "-20.00" decks real VOACAP test files carry), refusal of other methods and coefficient sets, and
-    an end to end run of the circuit of Pat's own VOACAP fixture: hour 8's SNR row "39 43" and REL row
-    "0.82 0.94" appear exactly once in the listing (each pinned against the reference-verified
-    engine). Pat's own client end to end was checked against this server with Pat v1.0.1 patched
-    (its voacap-api predictor over the same deck: LQI 38 at 50 W, LQI 8 at 5 W, midnight edge cases
-    apart): the gateway row's numbers come out of the listing exactly as they do from `voacapl`.
+    an end to end run of Pat's own deck. As first written, 0001 read Pat's ANTENNA cards as 0 dBi
+    isotropes and pinned that run's hour-8 rows ("39 43", "0.82 0.94") as the reference's. They were
+    this engine's, not voacapl's: voacapl's listing of the same circuit (Pat's DM6TS fixture) reads
+    "49 53" and "0.92 0.99", Pat's LQI 66 where these gave 38. 0003 corrects both.
   - The patch is not offered upstream: the server is ours and speaks one host's protocol; the pin
     note stays true without it ever being upstreamed.
 - `0002-month-card-columns.patch` reads the MONTH card by its columns (11-15 year, 16-20 month),
@@ -59,6 +58,29 @@ no data tree at all.
   and answered 400 — the gateway list's quality column was dead for most of the year (found live on
   a radio in November). The number scan stays as the fallback for non-columnar cards, and the fix
   carries a regression test with the packed November card end to end.
+- `0003-antenna-cards.patch` reads Pat's ANTENNA cards in voacapl's columns and hands them to the
+  engine (`Request::tx_antennas`, `rx_antennas`); 0001 dropped them, and every prediction ran between
+  two 0 dBi isotropes. Pat writes `ANTENNA   %5d%5d%5d%5d%10.3f[%-21s]%5.1f%10.4f` with no file name,
+  which voacapl reads as its isotrope with the card's design-frequency field as the gain in dBi. Pat
+  writes the frequency there, so on 20 m the transmitter has 14.1 dBi; a receiver card's last field,
+  when not zero, takes that field's place, and Pat writes the power there (0.05 dBi at 50 W, printed
+  0.1). That is the model Pat's own fixtures were computed with, and hfcast's antenna reader already
+  implements it: the server only stopped throwing the cards away. The power stays the transmitter
+  card's last field (kW), so 5 W predicts at 5 W and the listing says so. A named file is read from
+  the antennas the binary carries (hfcast embeds `default/ccir.000` to `ccir.026`, `isotrope`,
+  `const17.voa`, `swwhip.voa`). A file it does not carry, a card out of VOACAP's columns, an end other
+  than 1 or 2, or transmitter cards at two powers answer 400, never another antenna.
+  - Tests: Pat's nine voacapl fixtures (`internal/propagation/voacap/testdata`), each fixture's deck
+    and the requested hour's S DBW, SNR, REL, TGAIN and RGAIN rows and XMTR/RCVR lines as voacapl
+    printed them: eight identical. The ninth, LA3F 60 m, names `samples/sample.23`, an antenna of
+    VOACAP's distribution the binary does not carry, and is refused with that name. Pat's own client
+    (its voacap-api parser, Pat v1.1.0 with tools/pat's patches) reads the eight listings to the LQI,
+    SNR, REL and S DBW it reads from voacapl's. Also tested: 5 and 10 W stay 5 and 10 W, the date and
+    sunspot number reach the engine, an embedded named antenna (`default/const17.voa`) is used.
+  - Not identical: the request has no place for the SYSTEM card's minimum angle, required
+    reliability and multipath fields, so the listing prints the engine's own (REQ. REL 90%, multipath
+    3.0 dB, where Pat asks 3% and 0.5 dB) and the rows built on them (SNRxx, RPWRG, MPROB, S PRB)
+    are not voacapl's. Pat's numbers do not come from those rows. TANGLE is 0.1° off in two fixtures.
 
 ## The build (`build.sh`)
 
@@ -70,10 +92,12 @@ no data tree at all.
   `buildroot/local-build.sh`, as for XARA). `Cargo.lock` has no dependencies, so nothing is fetched.
   Stripped, `--remap-path-prefix`, no cargo config read (the same checks tools/xara makes).
 - Checked: a 32-bit ARM ELF needing only `libc.so.6`, `libm.so.6`, `libgcc_s.so.1` and
-  `ld-linux-armhf.so.3`, at most glibc 2.36. Measured (Debian 14.2's arm-linux-gnueabihf-gcc, the
-  closest PC cross-gcc to the radios'): 1510740 bytes, needs glibc 2.35, SHA-256
+  `ld-linux-armhf.so.3`, at most glibc 2.36. Measured before 0003 (Debian 14.2's arm-linux-gnueabihf-gcc,
+  the closest PC cross-gcc to the radios'): 1510740 bytes, needs glibc 2.35, SHA-256
   `fe8d63e0c8d71ff27e3c038d42fcb836a6d9e0f23593d1ad7d97376a25a01570`; it answers `/version` and a
-  full listing under qemu-arm. The buildroot gcc build (the image's) not measured yet.
+  full listing under qemu-arm. With 0001 to 0003 and the X6200 buildroot's gcc (the image's): 1510676
+  bytes, needs glibc 2.35, SHA-256 `902c78f04e248cc7ef8aff7c13a68f0f52fd796a8f4cd732b0a6514b024ebb2e`;
+  not run on a radio or under qemu-arm yet.
 - Kept as `$HOME/.cache/openx6x00/hfcast/hfcast-<ver>-<commit>-rust<ver>-<target>-<hash>/hfcast-predict`,
   the hash over the patch, this script and the linker; beside it `doc/`: hfcast's `LICENSE` (Apache-2.0),
   its `NOTICE` (what the coefficient data is, array by array), its `docs/licence.md` (how that was
@@ -113,7 +137,7 @@ is the owner's decision (#153); the build and the branch keep it ready either wa
 ## A newer version
 
 A new pin is a newer tag: change `HFCAST_VER`, `HFCAST_COMMIT` and `HFCAST_TAR_SHA256` (recompute the
-tar's hash with the `git archive` line above), rebase the patch onto the new source, and rerun
-`build.sh --test` plus the Pat-client end-to-end check. The golden rows in the tests ("39 43",
-"0.82 0.94") are the reference's numbers: if a new release moves them, that is a parity story worth
+tar's hash with the `git archive` line above), rebase the patches onto the new source, and rerun
+`build.sh --test` plus the Pat-client end-to-end check. The fixture rows in the tests are voacapl's
+own, copied from Pat's testdata listings: if a new release moves them, that is a parity story worth
 reading before accepting it.

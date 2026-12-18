@@ -1,6 +1,7 @@
 # The gateway list's VOACAP predictions (issue #153): hfcast-engine patched into the prediction server the radios run:
-#   - the server's own tests (tools/hfcast/build.sh --test): Pat's deck parsing, the refusals, and the reference
-#     rows of the circuit of Pat's own VOACAP fixture (SNR "39 43", REL "0.82 0.94" at hour 8, each once);
+#   - the server's own tests (tools/hfcast/build.sh --test): Pat's deck parsing, the refusals, and Pat's own
+#     voacapl fixtures: the requested hour's S DBW, SNR, REL, TGAIN and RGAIN and the XMTR/RCVR header lines,
+#     as voacapl printed them for the same decks (one fixture names an antenna file the radio lacks: refused);
 #   - the ARMv7 binary for the radios, cross-built and checked here the way buildroot/local-build.sh does it
 #     (32-bit ARM ELF, the C library only, glibc at most the radios' 2.36).
 # The pinned Rust (1.99.1, shared with tools/xara's cache) downloads about 150 MB the first time. A few minutes.

@@ -325,7 +325,6 @@ new, for a modem chosen on the radio during a connection.
   kept to it) and, with a real Mercury, `make modems` (`tools/winlink`: Pat B listens only once
   the file is there, though given `--listen`, and stops 3 s after its last stamp). The radio's
   own: not for upstream.
-<<<<<<< HEAD
 - `0012-gateway-list-cache.patch`: a gateway list download cut short no longer stays as Pat's
   list (#439). Pat wrote the list it downloads straight into its cache file (`rmslist*.json` in
   its data directory, `/mnt/winlink/pat` on the radio, one for each set of service codes) and
