@@ -82,6 +82,18 @@ static void settled(uint8_t vbat, uint8_t vext) {
     check(w.counts && !w.low, "the readings count after the settle", vbat);
 }
 
+#ifdef BOARD_X6200
+/* Real readings continue between the minute samples. */
+static bool dc_minute(bat_dc_t *d, uint64_t ms, uint8_t cap) {
+    if (d->count) {
+        for (uint64_t t = d->last_ms + READ_MS; t < ms; t += READ_MS) {
+            bat_dc_falling(d, t, cap, true);
+        }
+    }
+    return bat_dc_falling(d, ms, cap, true);
+}
+#endif
+
 int main(void) {
     long t;
 
@@ -404,6 +416,70 @@ int main(void) {
     start();
     pct_for(0, 138, 0, BAT_SETTLE_MS + READ_MS, &lo, &hi);
     check(pct(0, 138, 0) == 0, "no battery on a supply: the base's", 0);
+
+    /* A healthy gauge on DC, then the same voltage for a minute on battery.
+     * On the X6200 a power change alone must not select the X6100 curve. */
+    settled(76, 117);
+    check(pct(76, 117, 20) == 20, "on DC at 7.6 V, base at 20%", 0);
+    pct_for(76, 0, 20, 60000, &lo, &hi);
+#ifdef BOARD_X6200
+    check(lo == 20 && hi == 20, "unplug at 7.6 V: keep 20%", hi);
+    check(pct(77, 0, 19) == 19 && pct(76, 117, 19) == 19, "gauge changes and DC returns", 0);
+    check(pct(76, 0, 19) == 19 && pct(72, 0, 18) == 10, "keep the low-voltage caps", 0);
+    check(pct(71, 0, 17) == 3, "keep the last cap", 0);
+    check(pct(76, 0, 0) == 65, "a gauge at zero still gets the fallback", 0);
+
+    settled(76, 117);
+    check(pct(76, 117, 2) == 2 && pct(76, 0, 2) == 65, "a stuck gauge on DC still gets the fallback", 0);
+    settled(81, 117);
+    check(pct(81, 117, 68) == 68 && pct(83, 117, 69) == 69, "charging voltage alone cannot fill the pack", 0);
+    pct(0, 117, 0);
+    check(pct(78, 0, 40) == 80, "removing the pack clears the previous source", 0);
+
+    settled(76, 117);
+    pct(76, 117, 20);
+    check(pct(0, 0, 0) == NONE && pct(76, 0, 20) == 20, "one blank reading while unplugging", 0);
+    now += BAT_SAMPLE_GAP_MS + 1;
+    check(pct(76, 0, 20) == 65, "do not trust a prior pack after a long gap", 0);
+    settled(76, 117);
+    pct(76, 117, 20);
+    no_bat = true;
+    feed(76, 117, true, true, READ_MS);
+    no_bat = false;
+    check(pct(76, 0, 20) == 65, "an explicit removal clears the previous source", 0);
+
+    /* A minute's worth of identical packets gives one sample. A gap or a
+     * source change starts a new window. A single gauge glitch cannot trip it. */
+    bat_dc_t dc = {0};
+    for (int i = 0; i <= BAT_DC_MINUTES; i++) {
+        uint64_t ms = T0 + i * 60000;
+        uint8_t level = 60 - i / 3;
+        bool falling = dc_minute(&dc, ms, level);
+        check(falling == (i == BAT_DC_MINUTES), "sustained loss on DC", i);
+        check(bat_dc_falling(&dc, ms + READ_MS, level, true) == falling, "between samples", i);
+    }
+    check(bat_dc_held_cap(&dc, 60) == 57, "a long TX hold follows a sustained loss", 0);
+    check(bat_dc_held_cap(&dc, 56) == 56, "never raise a held gauge", 0);
+    check(dc_minute(&dc, T0 + 11 * 60000, 58), "one point back, still down overall", 0);
+    check(bat_dc_held_cap(&dc, 60) == 58, "use the higher of two samples", 0);
+    check(dc_minute(&dc, T0 + 12 * 60000, 60), "a flat window does not imply charging", 0);
+    check(!dc_minute(&dc, T0 + 13 * 60000, 60), "recovery clears the decline", 0);
+    check(bat_dc_held_cap(&dc, 63) == 63, "leave a normal TX hold alone", 0);
+    check(!dc_minute(&dc, T0 + 14 * 60000, 25), "reject a sudden gauge jump", 0);
+    check(dc.count == 1, "start afresh after a jump", dc.count);
+    check(!bat_dc_falling(&dc, T0 + 16 * 60000, 24, true) && dc.count == 1, "gap breaks the window", dc.count);
+    check(!bat_dc_falling(&dc, T0 + 16 * 60000 + READ_MS, 24, false) && !dc.count, "DC lost", dc.count);
+    check(!bat_dc_falling(&dc, T0, 255, true) && !dc.count, "invalid percentage", dc.count);
+    check(!bat_dc_falling(&dc, T0, 2, true) && !dc.count, "a stuck gauge cannot establish a decline", 0);
+    for (int i = 0; i <= BAT_DC_MINUTES; i++) {
+        dc_minute(&dc, T0 + i * 60000, i == 9 ? 58 : 60);
+    }
+    check(!dc.falling, "one dip and recovery do not indicate a sustained decline", 0);
+    bat_dc_falling(&dc, T0, 55, true);
+    check(dc.count == 1 && !dc.falling, "time going backwards resets the window", dc.count);
+#else
+    check(lo == 65 && hi == 65, "X6100 keeps its voltage correction", hi);
+#endif
 
     /* The log's row a minute (bench X6100, 19 Nov: 7.7 V 73 %, then one row 7.7 V 0 %, then 73 % again) */
     bat_row_t r = {0, -1, false};
