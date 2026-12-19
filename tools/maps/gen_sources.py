@@ -14,14 +14,19 @@ In order of their areas, the smallest first (a region before its country, Luxemb
 that covers a tile and sends a picture wins. "kb": what a tile weighs downloaded, for the radio's estimate (the
 services that send PNG, some 170 kB).
 
+Which the radio may download from (x6100-maps bulk_ok): a source in BULK, with the https URL of its provider's own
+document that allows its tiles to be downloaded in bulk, and none for non-commercial use only ("nc"). A licence on the
+pictures (CC BY, dl-de, Etalab) says nothing of their server's use. The terms read on 2026-12-19 (#506) gave no such
+document: EOX's picture is for non-commercial use, swisstopo sends offline use to its download service, basemap.at
+offers its offline products as files, IGN (France, Spain) say nothing of bulk downloads from their tile services; the
+others are not checked. So BULK is empty and the radio downloads nothing: the sources stay listed for their names,
+areas and credits. A source goes into BULK only with that document read and its URL here.
+
 SPDX-License-Identifier: LGPL-2.1-or-later
 """
 import json
 import os
 import sys
-
-from shapely.geometry import shape
-from shapely.ops import unary_union
 
 WMS = "{minx},{miny},{maxx},{maxy}"     # EPSG:3857 metres, 256 x 256 px
 IGN = ("https://data.geopf.fr/wmts?SERVICE=WMTS&REQUEST=GetTile&VERSION=1.0.0&LAYER={layer}&STYLE=normal"
@@ -98,12 +103,18 @@ SOURCES = [
 ]
 # Levels a service is left out of: Italy's photos of 2012 are washed out at z13 and patchy beside EOX's
 LEVELS = {"IT": [15, 17]}
-# The world: Sentinel-2 cloudless, 10 m a pixel, nothing finer than z13 is worth it
+# id: the https URL of the provider's document that allows the bulk download of its tiles (see above). None yet
+BULK = {}
+# The world: Sentinel-2 cloudless, 10 m a pixel, nothing finer than z13 is worth it. For non-commercial use only
 WORLD = {"id": "EOX", "name": "EOX Sentinel-2", "credit": "Sentinel-2 cloudless by EOX (Copernicus data), CC BY-NC-SA 4.0",
-         "url": "https://tiles.maps.eox.at/wmts/1.0.0/s2cloudless-2024_3857/default/g/{z}/{y}/{x}.jpg", "levels": [13]}
+         "url": "https://tiles.maps.eox.at/wmts/1.0.0/s2cloudless-2024_3857/default/g/{z}/{y}/{x}.jpg", "levels": [13],
+         "nc": True}
 
 
 def main():
+    from shapely.geometry import shape
+    from shapely.ops import unary_union
+
     a0 = json.load(open(sys.argv[1]))["features"]
     a1 = json.load(open(sys.argv[2]))["features"]
     out = []
@@ -122,6 +133,8 @@ def main():
              "kb": 170 if png else 27 if sid == "FR" else 25, "areas": rings, "size": g.area}
         if len(s) > 5:
             e["roads"] = s[5]
+        if sid in BULK:
+            e["bulk"] = BULK[sid]
         out.append(e)
     out.sort(key=lambda e: e.pop("size"))
     path = os.path.join(os.path.dirname(os.path.abspath(__file__)), "../../rootfs/usr/share/x6100/field/maps_sources.json")

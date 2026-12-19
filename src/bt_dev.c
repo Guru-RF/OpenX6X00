@@ -54,7 +54,10 @@
  *  BlueZ would make otherwise. Counted for the GUI (bt_dev_button_take),
  *  which keys the headset's mic with it when Settings > Bluetooth says so.
  *  Registered again when bluetoothd (re)appears or the adapter in use
- *  changes (a dongle plugged or pulled).
+ *  changes (a dongle plugged or pulled). The headset whose mic is on the
+ *  air: the agent's thread also follows BlueZ's news of its link (no longer
+ *  connected, forgotten, bluetoothd gone) for the GUI, which lets go of the
+ *  TX then (bt_dev_link_watch, bt_dev_link_lost).
  *  The adapter: hci0, or with Settings > Bluetooth > USB dongle on a USB
  *  dongle when one is plugged in (bt_pick.h, bt_adapter_sys), whatever
  *  number the kernel gave it; /usr/sbin/bt-dongle lets the radio's own go
@@ -164,6 +167,16 @@ static struct {
     time_t          last;
     gint64          last_us;    /* monotonic, agent thread only */
 } B = {
+    .lock = PTHREAD_MUTEX_INITIALIZER,
+};
+
+/* The headset whose mic is on the air (bt_dev_link_watch): its address, "" for none, and its link gone down since,
+ * latched. GUI thread sets the address, agent thread the loss */
+static struct {
+    pthread_mutex_t lock;
+    char            addr[18];
+    bool            lost;
+} L = {
     .lock = PTHREAD_MUTEX_INITIALIZER,
 };
 
@@ -1370,6 +1383,91 @@ time_t bt_dev_button_last(void) {
     return t;
 }
 
+/* PulseAudio's name for a headset's mic (btaudio_mic_source), "bluez_source.AA_BB_CC_DD_EE_FF.handsfree_head_unit"
+ * -> "AA:BB:CC:DD:EE:FF"; false for anything else */
+static bool source_addr(const char *src, char *out, size_t out_sz) {
+    static const char pre[] = "bluez_source.";
+    const size_t      n = sizeof(pre) - 1;
+
+    if (!src || out_sz < 18 || strncmp(src, pre, n) != 0) return false;
+    snprintf(out, out_sz, "%.17s", src + n);
+    for (char *p = out; *p; p++) {
+        if (*p == '_') *p = ':';
+    }
+    return addr_ok(out) && (src[n + 17] == '.' || src[n + 17] == '\0');
+}
+
+/* Runs on the agent thread. A device's link down (addr; NULL: all of them, bluetoothd gone): the watched headset's is
+ * latched for the GUI, which lets go of its TX (screen_main.c, mic_tick_cb) */
+static void link_down(const char *addr, const char *why) {
+    bool hit;
+
+    pthread_mutex_lock(&L.lock);
+    hit = L.addr[0] && (!addr || g_ascii_strcasecmp(addr, L.addr) == 0);
+    if (hit) L.lost = true;
+    pthread_mutex_unlock(&L.lock);
+    if (hit) plog("headset %s: link down (%s)", addr ? addr : "-", why);
+}
+
+/* Runs on the agent thread. BlueZ's news of a device: its Connected gone false (device.c, device_remove_connection:
+ * whichever side disconnected, or the link lost), or the device gone from its objects (forgotten, its adapter pulled) */
+static void link_signal(GDBusConnection *c, const gchar *sender, const gchar *path, const gchar *iface,
+                        const gchar *signal, GVariant *params, gpointer user) {
+    char        addr[18];
+    const char *obj = path;
+    bool        down = false;
+
+    if (g_variant_is_of_type(params, G_VARIANT_TYPE("(sa{sv}as)"))) {
+        const char *on;
+        GVariant   *props;
+        gboolean    connected;
+
+        g_variant_get(params, "(&s@a{sv}@as)", &on, &props, NULL);
+        down = strcmp(on, "org.bluez.Device1") == 0 && g_variant_lookup(props, "Connected", "b", &connected) &&
+               !connected;
+        g_variant_unref(props);
+    } else if (g_variant_is_of_type(params, G_VARIANT_TYPE("(oas)"))) {
+        GVariant     *ifaces;
+        const gchar **v;
+
+        g_variant_get(params, "(&o@as)", &obj, &ifaces);
+        v = g_variant_get_strv(ifaces, NULL);
+        down = g_strv_contains(v, "org.bluez.Device1");
+        g_free(v);
+        g_variant_unref(ifaces);
+    }
+    if (down && path_addr(obj, addr, sizeof(addr))) {
+        link_down(addr, signal);
+    }
+}
+
+/* Runs on the agent thread. bluetoothd gone: the headset's link with it */
+static void bluez_vanished(GDBusConnection *c, const gchar *name, gpointer user) {
+    link_down(NULL, "bluetoothd gone");
+}
+
+void bt_dev_link_watch(const char *src) {
+    char addr[18] = "";
+
+    if (src && !source_addr(src, addr, sizeof(addr))) {
+        addr[0] = '\0';
+        plog("headset %s: no address, its link not followed", src);
+    }
+    pthread_mutex_lock(&L.lock);
+    snprintf(L.addr, sizeof(L.addr), "%s", addr);
+    L.lost = false;
+    pthread_mutex_unlock(&L.lock);
+}
+
+bool bt_dev_link_lost(void) {
+    bool lost;
+
+    pthread_mutex_lock(&L.lock);
+    lost = L.lost;
+    pthread_mutex_unlock(&L.lock);
+    return lost;
+}
+
 static void bluez_appeared(GDBusConnection *c, const gchar *name, const gchar *owner, gpointer user) {
     agent_register();
     profile_register();
@@ -1409,8 +1507,14 @@ static void *agent_thread(void *arg) {
         plog("button: no player: %s", err ? err->message : "?");
         g_clear_error(&err);
     }
-    /* (re)register with bluez every time bluetoothd appears */
-    g_bus_watch_name_on_connection(A.conn, BLUEZ, G_BUS_NAME_WATCHER_FLAGS_NONE, bluez_appeared, NULL, NULL, NULL);
+    /* The headset whose mic is on the air (bt_dev_link_watch): BlueZ's news of a device's link down */
+    g_dbus_connection_signal_subscribe(A.conn, BLUEZ, "org.freedesktop.DBus.Properties", "PropertiesChanged", NULL,
+                                       "org.bluez.Device1", G_DBUS_SIGNAL_FLAGS_NONE, link_signal, NULL, NULL);
+    g_dbus_connection_signal_subscribe(A.conn, BLUEZ, "org.freedesktop.DBus.ObjectManager", "InterfacesRemoved", "/",
+                                       NULL, G_DBUS_SIGNAL_FLAGS_NONE, link_signal, NULL, NULL);
+    /* (re)register with bluez every time bluetoothd appears; its going takes the headset's link with it */
+    g_bus_watch_name_on_connection(A.conn, BLUEZ, G_BUS_NAME_WATCHER_FLAGS_NONE, bluez_appeared, bluez_vanished, NULL,
+                                   NULL);
     tick = g_timeout_source_new_seconds(AGENT_TICK_S);
     g_source_set_callback(tick, agent_tick, NULL, NULL);
     g_source_attach(tick, A.ctx);

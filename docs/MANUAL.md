@@ -6047,6 +6047,13 @@ reference screen is as above, on two pages of buttons.
   keep a copy. Zoom 13 for the whole area, 15 and 17 around the references
   you go to are enough. `tiles/credit.txt`, one line, is the credit the
   source asks for, shown in the map's corner.
+- The MAPS tile, and the Maps tab of the web page's Field Operations, count
+  the tiles of a zone round you and list the zones on the card. Their
+  download is off: it would take a source only when its provider's own terms
+  are on record as allowing its tiles to be downloaded in bulk, and none is
+  yet (EOX's satellite picture is for non-commercial use only). The plan
+  says "Downloads off" and why. Tiles copied to the card or brought by a
+  Field Ops pack show as before, and their zones can still be deleted.
 - The map shows the reference the MFK is on (a crosshair and its name), the
   references nearby by their kind (WWBOTA's bunkers square, the other
   programmes' places a dot), the activated ones grey and ticked (those with
@@ -7690,9 +7697,13 @@ the PTT key on the radio's side sends its mic. From OlivLoze's fork (F4OLI).
   sent as an app's audio is (the modem): the screen says `TX: MIC BT`. Let
   go of the key and the radio is back on receive, after a long hold too. The
   headset gone while you talk lets go as well (`PTT off: the headset is
-  gone`), and so does the radio let go another way (the SWR protection, the
-  end of the band). A press where the radio may not transmit keys nothing,
-  as for any TX.
+  gone`): its Bluetooth link down (switched off, out of reach once Bluetooth
+  gives the link up, disconnected or forgotten in Settings > Bluetooth, the
+  Bluetooth service stopped), or its audio closed while it stays connected.
+  The TX stays off when the headset comes back: a button press made before
+  keys nothing, a new one does. The radio letting go another way (the SWR
+  protection, the end of the band) lets go too. A press where the radio may
+  not transmit keys nothing, as for any TX.
 - BUTTON PTT (Settings > Bluetooth, off by default): the headset's own
   play/pause button keys its mic, the next press lets go, and a safety stop
   (30 s to 5 min, 2 min by default) lets go by itself, counted down in a

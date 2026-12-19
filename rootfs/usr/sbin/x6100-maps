@@ -19,6 +19,13 @@
 # (/usr/share/x6100/field/maps_sources.json, tools/maps/gen_sources.py), else EOX's satellite picture, at z13 only.
 # France: IGN's photo with its roads over it, as the tiles made on the Pi before (x6100-tilemix mixes them).
 #
+# Downloads only from a source whose provider's own terms allow its tiles to be downloaded in bulk, the document that
+# says so recorded with it ("bulk": its https URL, tools/maps/gen_sources.py BULK), and never from one for
+# non-commercial use only ("nc": EOX). A licence on the pictures says nothing of their server's use. Elsewhere the
+# downloads are off: plan says so ("download": false and why), get and update refuse before any request, and no
+# request ever goes to such a source. The tiles on the card (a pack, copied by hand, earlier zones) stay as they are:
+# zones, delete and overview work on them as before. None is allowed so far (2026-12-19, #506).
+#
 # A download (get, update) runs alone (<dir>/.maps.lock) and writes one line of JSON in <dir>/.maps.progress for
 # the GUI and the web page: {state: prep|run|pause|wait|done|stopped|error, (prep: listing the card first) zone, name, done, total, have, none, bytes,
 # rate, left_s, source, why, pid}. "wait": no internet, tried again every 30 s. While <dir>/.maps.pause (Pause) or
@@ -146,6 +153,13 @@ def inside(ring, lon, lat):
     return c
 
 
+def bulk_ok(s):
+    """May the radio download this source's tiles in bulk: "bulk", the https URL of its provider's document that allows
+    it, and not "nc" (non-commercial use only). Fail closed: anything else is no"""
+    b = s.get("bulk") if isinstance(s, dict) else None
+    return isinstance(b, str) and b.startswith("https://") and not s.get("nc")
+
+
 class Sources:
     def __init__(self, path=SOURCES):
         with open(path) as f:
@@ -183,11 +197,28 @@ class Sources:
                     if s not in got:
                         got.append(s)
             c = self.cells[key] = [s for s in self.list if s in got]
-        return [s for s in c if z in s["levels"]] + ([self.world] if z in self.world["levels"] else [])
+        # only those the radio may download from (bulk_ok): no request ever goes to another
+        return ([s for s in c if z in s["levels"] and bulk_ok(s)]
+                + ([self.world] if z in self.world["levels"] and bulk_ok(self.world) else []))
 
     def main(self, lat, lon):
+        """The source shown for a point, its name and credit: the first covering it, else the world's"""
         s = self.at(lat, lon)
         return s[0] if s else self.world
+
+    def fetch(self, lat, lon):
+        """The source a download takes at a point: the first covering it that may be downloaded from (bulk_ok), the
+        world's when it may, None when none may: the downloads are off there"""
+        for s in self.at(lat, lon):
+            if bulk_ok(s):
+                return s
+        return self.world if bulk_ok(self.world) else None
+
+    def why_off(self, lat, lon):
+        s = self.main(lat, lon)
+        if s.get("nc"):
+            return "Downloads off: %s is for non-commercial use only" % s["name"]
+        return "Downloads off: no permission on record for bulk downloads from %s" % s["name"]
 
 
 def tile_url(url, z, x, y):
@@ -295,12 +326,14 @@ def has(have, z, x, y):
 
 def plan(lat, lon, detail, radii, out=print):
     srcs = Sources()
-    main = srcs.main(lat, lon)
+    fetch = srcs.fetch(lat, lon)
+    main = fetch or srcs.main(lat, lon)
     light_only = main is srcs.world
     if light_only:
         detail = "light"
     out("src " + json.dumps({"source": {"id": main["id"], "name": main["name"], "credit": main["credit"]},
-                             "light_only": light_only, "detail": detail, "free_mb": free_mb()}), flush=True)
+                             "light_only": light_only, "detail": detail, "free_mb": free_mb(),
+                             "download": fetch is not None, "why": "" if fetch else srcs.why_off(lat, lon)}), flush=True)
     pl = every = places(lat, lon, max(radii))
     # the places for the screen's map: all of them up to 400, else a sample over the whole area
     near, far = pl[:250], pl[250:]
@@ -308,6 +341,11 @@ def plan(lat, lon, detail, radii, out=print):
     out("pts " + json.dumps([[round(p[1], 4), round(p[2], 4), p[4]] for p in shown]), flush=True)
     if detail == "light":
         pl = []
+    if fetch is None:       # nothing to download: no tile counted, the places still are
+        for km in radii:
+            out("row " + json.dumps({"km": km, "tiles": 0, "missing": 0, "dl_mb": 0, "sd_mb": 0, "min": 0,
+                                     "places": sum(1 for p in every if p[0] <= km)}), flush=True)
+        return
     have = have_set()
     for km in radii:
         tiles = missing = kb = 0
@@ -679,6 +717,8 @@ def download(zone, refresh_old=False):
 
 def download_locked(zone, refresh_old):
     srcs = Sources()
+    if srcs.fetch(zone["lat"], zone["lon"]) is None:     # before the zone or the card is touched
+        raise Fail(srcs.why_off(zone["lat"], zone["lon"]))
     # listing the card (minutes, the first time) and counting the tiles: say so at once
     with open(PROGRESS + ".tmp", "w") as f:
         f.write(json.dumps({"state": "prep", "zone": zone["id"], "name": zone["name"], "done": 0, "total": 0,
@@ -824,7 +864,7 @@ def main(argv):
         elif a.cmd == "get":
             position(a)
             srcs = Sources()
-            main_src = srcs.main(a.lat, a.lon)
+            main_src = srcs.fetch(a.lat, a.lon) or srcs.main(a.lat, a.lon)     # download_locked refuses without one
             detail = "light" if main_src is srcs.world else a.detail
             zid = zone_id(a.lat, a.lon, a.km, detail)
             z = zone_load(zid) or {"id": zid, "name": (a.name or zone_name(a.lat, a.lon))[:40], "lat": round(a.lat, 4),

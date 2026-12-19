@@ -87,6 +87,14 @@ int bt_dev_visible_s(void);
 int    bt_dev_button_take(void);
 time_t bt_dev_button_last(void);
 
+/* The headset whose mic goes on the air, by its PulseAudio source (btaudio_mic_source; NULL: none), until the next
+ * call: from now on its link going down is latched for bt_dev_link_lost. Down: BlueZ says it is no longer connected,
+ * or forgets it (its adapter pulled too), or bluetoothd goes away. GUI thread */
+void bt_dev_link_watch(const char *src);
+/* True once the watched headset's link went down since bt_dev_link_watch, a reconnection since notwithstanding. Any
+ * thread */
+bool bt_dev_link_lost(void);
+
 #ifdef __cplusplus
 }
 #endif

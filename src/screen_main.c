@@ -1052,7 +1052,8 @@ static bool ptt_key(keypad_state_t state) {
 /* The PTT key on the radio's side with a hands-free headset on a Bluetooth dongle (btaudio-ctl, F4OLI 24/11/2026):
  * the headset's mic on the air, through the modem as an app's audio; the screen says "TX: MIC BT". The hand mic's PTT
  * keys the base with the hand mic as before, and CW keys as before. Let go at the release, or when the headset goes
- * away or the modem is let go another way (the SWR protection, the band's end): mic_timer */
+ * away (its link down, BlueZ: bt_dev_link_lost; its mic's stream ended or its source suspended, PulseAudio:
+ * audio_mic_bt_lost) or the modem is let go another way (the SWR protection, the band's end): mic_timer */
 #define MIC_TICK_MS 100
 
 #define MIC_ALC_FROM_MS 1000     /* the ALC readings of the over's first second left out: the PA and the ALC settle */
@@ -1315,8 +1316,9 @@ static void mic_tick_cb(lv_timer_t *t) {
         mic_alc_sum += alc;
         mic_alc_n++;
     }
-    if (audio_mic_bt_lost()) {
+    if (audio_mic_bt_lost() || bt_dev_link_lost()) {
         mic_ptt_end();
+        bt_dev_button_take();   /* a press from before the loss keys nothing after it; the next one does (btn_poll_cb) */
         msg_update_text_fmt("PTT off: the headset is gone");
     } else if (!radio_get_modem()) {
         mic_ptt_end();
@@ -1349,6 +1351,7 @@ static bool mic_ptt_begin(const char *src, bool by_button) {
         return false;
     }
     micgain_follow(src);        /* this headset's gain, before its mic is opened with it */
+    bt_dev_link_watch(src);     /* its link from now on: down, the TX lets go (mic_tick_cb) */
     if (!audio_mic_bt_begin(src)) {
         msg_update_text_fmt("Headset mic busy");
         return false;

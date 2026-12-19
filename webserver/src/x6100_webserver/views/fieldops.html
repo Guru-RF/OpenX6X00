@@ -1020,6 +1020,13 @@
       if ([now[0].toFixed(3), now[1].toFixed(3), mKm, mDet].join() !== want) return;     /* moved meanwhile: another is on its way */
       mPlan = d;
       const r = d.row;
+      if (d.download === false) {     /* x6100-maps downloads from no source here (#506): the maps on the card still show */
+        $("#m-src").text(d.source.name); $("#m-dl").text("downloads off"); $("#m-sd").text("");
+        $("#m-note").text((d.why || "Downloads off") + ". The maps already on the radio still show.");
+        $("#m-go").prop("disabled", true);
+        mDraw(false);
+        return;
+      }
       $("#m-src").text(d.source.name + (d.light_only ? " (satellite, Light only)" : ""));
       $("#m-dl").text(r.missing ? r.missing.toLocaleString() + " tiles · " + (r.dl_mb < 1000 ? r.dl_mb + " MB" : (r.dl_mb / 1024).toFixed(1) + " GB") + " · ~" + (r.min < 120 ? r.min + " min" : Math.round(r.min / 60) + " h") : "all on the card already");
       $("#m-sd").text("+" + r.sd_mb + " MB, " + (d.free_mb / 1024).toFixed(1) + " GB free");

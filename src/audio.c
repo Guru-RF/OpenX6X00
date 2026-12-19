@@ -531,11 +531,21 @@ static void mic_state_cb(pa_stream *s, void *userdata) {
     pa_threaded_mainloop_signal(mloop, 0);
 }
 
+/* The source suspended under the stream, which stays READY: PulseAudio's Bluetooth module does it when the headset
+ * closes its audio link and stays connected ("the remote end closed the stream", 16.1); no voice comes any more. A
+ * stream made on a source already asleep is not told so this way (stream.c: only a READY stream is) */
+static void mic_suspended_cb(pa_stream *s, void *userdata) {
+    if (pa_stream_is_suspended(s) == 1) {
+        atomic_store(&mic_lost, true);
+    }
+}
+
 /* With the mainloop locked */
 static void mic_close(void) {
     if (mic_rec) {
         pa_stream_set_read_callback(mic_rec, NULL, NULL);
         pa_stream_set_state_callback(mic_rec, NULL, NULL);
+        pa_stream_set_suspended_callback(mic_rec, NULL, NULL);
         pa_stream_disconnect(mic_rec);
         pa_stream_unref(mic_rec);
         mic_rec = NULL;
@@ -560,6 +570,7 @@ static bool mic_rec_open(const char *source) {
     attr.fragsize = pa_usec_to_bytes(10 * PA_USEC_PER_MSEC, &spec);
     mic_rec = pa_stream_new(ctx, "X6100 GUI Headset mic", &spec, NULL);
     pa_stream_set_state_callback(mic_rec, mic_state_cb, NULL);
+    pa_stream_set_suspended_callback(mic_rec, mic_suspended_cb, NULL);
     pa_stream_set_read_callback(mic_rec, mic_read_cb, NULL);
     limit = pa_context_rttime_new(ctx, pa_rtclock_now() + STREAM_OPEN_LIMIT_US, stream_open_late, &late);
     /* DONT_MOVE: the headset gone, the stream ends, never another source on the air */

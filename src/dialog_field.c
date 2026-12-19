@@ -2050,6 +2050,8 @@ static struct {
 } maps_rows[MAPS_RADII];
 static char      maps_src[48], maps_credit[64];
 static bool      maps_light_only, maps_have_src;
+static bool      maps_dl_ok = true;             /* x6100-maps may download here: false, maps_why says why (#506) */
+static char      maps_why[96];
 static int       maps_free_mb = -1;
 static double    maps_lat = 999, maps_lon;     /* where the plan was counted */
 static int       maps_plan_detail = -1;
@@ -2168,6 +2170,9 @@ static void maps_line_cb(void *arg) {
         snprintf(maps_src, sizeof(maps_src), "%s", cJSON_IsString(n) ? n->valuestring : "");
         snprintf(maps_credit, sizeof(maps_credit), "%s", cJSON_IsString(c) ? c->valuestring : "");
         maps_light_only = cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(o, "light_only"));
+        const cJSON *w = cJSON_GetObjectItemCaseSensitive(o, "why");
+        maps_dl_ok = !cJSON_IsFalse(cJSON_GetObjectItemCaseSensitive(o, "download"));
+        snprintf(maps_why, sizeof(maps_why), "%s", cJSON_IsString(w) ? w->valuestring : "");
         const cJSON *f = cJSON_GetObjectItemCaseSensitive(o, "free_mb");
         maps_free_mb = cJSON_IsNumber(f) ? f->valueint : -1;
         maps_have_src = true;
@@ -2295,8 +2300,9 @@ static void maps_plan_fill(void) {
         "Detail #ffffff FINE#: z13 and z15 on the whole radius, z17 within 2 km and 150 m of each place.",
     };
     if (maps_note)
-        lv_label_set_text(maps_note, maps_light_only ? "No national photo here: the satellite picture, z13 only (Light)."
-                                                     : notes[maps_detail]);
+        lv_label_set_text(maps_note, maps_have_src && !maps_dl_ok ? maps_why
+                                     : maps_light_only            ? "No national photo here: the satellite picture, z13 only (Light)."
+                                                                  : notes[maps_detail]);
     if (maps_card) {
         const typeof(maps_rows[0]) *r = &maps_rows[maps_km_i];
         if (r->valid)
@@ -2637,6 +2643,10 @@ static void maps_go_cb(button_data_t *b) {
 
     if (maps_lat == 999) {
         msg_update_text_fmt("No position: GPS, phone or locator needed");
+        return;
+    }
+    if (maps_have_src && !maps_dl_ok) {     /* x6100-maps would refuse it: no source here may be downloaded from */
+        msg_update_text_fmt("%s", maps_why);
         return;
     }
     if (!r->valid) {
