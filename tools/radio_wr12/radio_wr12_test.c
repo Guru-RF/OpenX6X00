@@ -633,6 +633,35 @@ static void swrscan_ways(void) {
     }
 }
 
+/* The SWR scan's power on the X6200 (#506): 1 W whatever a band's closer look asks (radio_swrscan_power: up to 5 W on
+ * the X6100 only) or PWR says, PWR back after Stop, and nothing moved by a closer look asked outside a scan */
+static void swrscan_power_cap(void) {
+    fake_cfg_init();
+    start();
+    settle();
+    check(base.pwr == 5.0f, "power cap: PWR 5 W before the scan (%.2f W)", base.pwr);
+    radio_swrscan_power(5.0f);
+    check(base.pwr == 5.0f && !base.modem && !base.swrscan, "power cap: 5 W asked outside a scan, PWR as set and "
+          "nothing keyed (%.2f W)", base.pwr);
+    check(radio_start_swrscan(7100000) && base.modem, "power cap: the scan starts on 7.100 MHz, the carrier keyed");
+    check(base.pwr == 1.0f, "power cap: 1 W in the scan with PWR at 5 W (%.2f W)", base.pwr);
+    radio_swrscan_power(5.0f);
+    check(base.pwr == 1.0f, "power cap: 5 W asked for a closer look, the X6200 stays at 1 W (%.2f W)", base.pwr);
+    radio_swrscan_power(50.0f);
+    check(base.pwr == 1.0f, "power cap: 50 W asked, still 1 W (%.2f W)", base.pwr);
+    cfg_pwr_set(10.0f);
+    gui_run();
+    check(base.pwr == 1.0f, "power cap: PWR turned to 10 W during the scan, still 1 W (%.2f W)", base.pwr);
+    radio_stop_swrscan();
+    check(!base.modem && !base.swrscan && base.pwr == 10.0f, "power cap: Stop unkeys, PWR back (%.2f W)", base.pwr);
+    radio_swrscan_power(1.0f);      /* as the window does when it closes */
+    radio_set_tx_freq(0);
+    gui_run();
+    settle();
+    check(base.pwr == 10.0f && !base.modem && !base.swrscan, "power cap: the window closed, PWR as set (%.2f W)",
+          base.pwr);
+}
+
 static int rx_tx_told;     /* the GUI told of a TX or its end (notify_rx_tx) */
 
 static void rx_tx_seen(bool tx) {
@@ -725,6 +754,7 @@ int main(void) {
     apart("the S-meter's attenuator figure and the supply", meter_follows_supply);
     apart("the SWR scan's two ways", swrscan_ways);
     apart("the SWR scan's Stop and the base's TX after it", swrscan_stop_tail);
+    apart("the SWR scan's power on the X6200", swrscan_power_cap);
     fake_cfg_init();
     start();
 

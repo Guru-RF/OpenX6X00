@@ -15,6 +15,7 @@
 
 #include <stdbool.h>
 #include <stdint.h>
+#include <time.h>
 
 #ifdef __cplusplus
 extern "C" {
@@ -29,7 +30,10 @@ typedef struct {
     int32_t     dial_hz;    /* USB dial: the marker at tone_hz */
     int         tone_hz;
     int         marker_ms;
-    bool        quiet;      /* RWM: no markers in minutes :00-:09 and :30-:39 */
+    int         advance_ms; /* sent this early (BPM 20 ms) */
+    uint64_t    minutes;    /* bit m: the start of minute m has a UTC marker (RWM keys none from :00 to :09 and :30 to
+                               :39, BPM sends UT1 from :25 to :29 and :55 to :59, its carrier alone :10-:14, :40-:44;
+                               WWV's hour has its 1500 Hz tone) */
 } time_station_t;
 
 extern const time_station_t time_stations[];
@@ -48,6 +52,16 @@ void time_station_audio(unsigned int n, float *samples);
 /* The same with the clock given (CLOCK_REALTIME, s) as the block came: the host test */
 void time_station_audio_at(unsigned int n, const float *samples, double now);
 
+#define TIME_STATION_HIST 4
+
+typedef struct {
+    double at;              /* the minute it marked, by the clock */
+    float  raw;             /* the minute's start minus the marker, s */
+    float  ahead;           /* the clock ahead (+) or behind (-) by it, the delay as it was then taken off */
+    float  snr_db;
+    bool   agree;           /* within 30 ms of the one before it: a result */
+} time_station_marker_t;
+
 typedef struct {
     bool     on;
     int      station;
@@ -58,12 +72,24 @@ typedef struct {
     float    raw;           /* then the minute's start minus the marker, by the clock, s: -(the clock ahead + the
                              * delay from the station to the measure) */
     unsigned result_id;     /* changes with each result */
+    float    tone_db;       /* the tone over the noise now (the last 0.2 s's peak), 0 none */
+    int      hist_n;        /* the markers heard, newest last */
+    time_station_marker_t hist[TIME_STATION_HIST];
 } time_station_state_t;
 
 void time_station_get(time_station_state_t *st);
 
-/* A quiet station's minutes without markers: the next minute with them (0-59), -1 when this one has them */
+/* A station's minutes without markers: the next minute with them (0-59), -1 when this one has them */
 int time_station_quiet_until(const time_station_t *s, int minute);
+
+/* Station i marks the start of this minute of the hour (0-59) */
+bool time_station_minute_ok(int i, int minute);
+
+/* Seconds until station i's next marker after now, by the clock; -1 none within the hour */
+int time_station_next_s(int i, time_t now);
+
+/* The delay from the station to the measure now (clock_sync_station_delay), each marker's offset taken with it */
+void time_station_delay(float delay);
 
 #ifdef __cplusplus
 }

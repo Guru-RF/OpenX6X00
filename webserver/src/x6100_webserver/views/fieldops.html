@@ -1,0 +1,1215 @@
+% rebase('base.html', title='Field Ops', app=True)
+<link rel="stylesheet" href="/static/leaflet/leaflet.css?v=1.9.4">
+<style>
+  /* Shades and type of its own, over base.css's palette */
+  :root{--bg2:#101a28;--bg3:#16233a;--bg4:#1d2c44;--solar:#ffd860;
+    --f-lbl:ui-monospace,monospace;--f-num:ui-monospace,monospace;--f-body:system-ui,sans-serif}
+  /* Field Ops, from OlivLoze's fork: the map of the radio's card always in view, the tools beside it (a panel on a
+   * computer, a sheet from the bottom on a phone). Made for the field without internet: nothing here leaves the radio */
+  body.app{display:flex;flex-direction:column;height:100vh;height:100dvh;overflow:hidden}
+  body.app>header{flex:none}
+  body.app main{max-width:none;margin:0;padding:0;flex:1;min-height:0}
+  body.app footer{display:none}
+  .menu-btn{display:none}
+  @media (max-width:760px){
+    body.app>header{position:relative;z-index:1000}
+    body.app>header .bar{flex-wrap:nowrap;padding:8px 14px}
+    body.app>header nav{display:none}
+    body.app>header.open nav{display:flex;flex-wrap:wrap;position:absolute;top:100%;left:0;right:0;padding:10px 14px;background:var(--bg2);border-bottom:1px solid var(--line);box-shadow:0 12px 30px rgba(0,0,0,.6)}
+    body.app .menu-btn{display:grid;place-items:center;margin-left:auto;width:42px;height:42px;min-height:0;padding:0;border-radius:8px;border:1px solid var(--line);background:none;color:var(--text);box-shadow:none}
+    body.app .menu-btn .i{width:20px;height:20px}
+  }
+  .fo{--fo-me:#5cb8ff;--fo-teal:#40c8be;--fo-amber:#ff9100;display:grid;grid-template-rows:auto 1fr;height:100%}
+  .fo .i{width:16px;height:16px;flex:none}
+  .fo-k{font:500 10.5px var(--f-lbl,ui-monospace,monospace);letter-spacing:.12em;text-transform:uppercase;color:var(--dim)}
+  .fo-hint{margin:0;font-size:13px;color:var(--dim);line-height:1.45}
+  .fo [hidden]{display:none!important}
+
+  /* the status strip: what to know at a glance */
+  .fo-ss{display:flex;align-items:stretch;border-bottom:1px solid var(--line);background:var(--panel);overflow-x:auto;scrollbar-width:none}
+  .fo-ss::-webkit-scrollbar{display:none}
+  .fo-ss h2{margin:0;padding:0 20px;display:flex;align-items:center;gap:10px;border-right:1px solid var(--line);white-space:nowrap;font-size:22px}
+  .fo-ss h2 .i{width:20px;height:20px;color:var(--ok)}
+  .fo-cell{display:grid;align-content:center;gap:2px;padding:7px 16px;border-right:1px solid var(--line);white-space:nowrap}
+  .fo-cell b{font:600 13px var(--f-num,ui-monospace,monospace);font-variant-numeric:tabular-nums;display:flex;align-items:center;gap:6px}
+  .fo-dot{width:7px;height:7px;border-radius:50%;background:var(--dim);flex:none}
+  .fo-cell.ok b{color:var(--text)}.fo-cell.ok .fo-dot{background:var(--fo-me)}
+  .fo-cell.bad b{color:var(--fo-amber)}.fo-cell.bad .fo-dot{background:var(--fo-amber)}
+  .fo-cell.run b{color:var(--fo-teal)}.fo-cell.run .fo-dot{background:var(--fo-teal)}
+  .fo-cell.up .fo-dot{background:var(--ok)}
+  #ses{display:flex;gap:6px;align-items:center}
+  #ses button{min-height:30px;padding:3px 10px;font-size:11px}
+
+  /* the map and the panel */
+  .fo-bd{display:grid;grid-template-columns:1fr 400px;min-height:0}
+  .fo-mapw{position:relative;min-height:0;overflow:hidden}
+  #fo-map{position:absolute;inset:0;background:#000}   /* the black of a tile's missing quarter in the overview */
+  .leaflet-container{font:inherit}
+  .fo-ov{position:absolute;z-index:600}
+  .fo-chips{top:12px;left:12px;right:72px;display:flex;gap:6px;overflow-x:auto;scrollbar-width:none;padding-bottom:2px}
+  .fo-chips::-webkit-scrollbar{display:none}
+  .fo-chips button{flex:none;display:flex;gap:6px;align-items:center;min-height:32px;font:600 11px var(--f-num,ui-monospace,monospace);letter-spacing:.06em;padding:0 11px;border-radius:99px;border:1px solid rgba(255,255,255,.16);background:rgba(6,7,10,.84);backdrop-filter:blur(6px);-webkit-backdrop-filter:blur(6px);color:var(--dim);cursor:pointer}
+  .fo-chips button i{width:8px;height:8px;border-radius:50%;background:var(--pc)}
+  .fo-chips button[aria-pressed=true]{color:var(--text);border-color:var(--pc,var(--ok))}
+  .fo-ctl{top:12px;right:12px;display:grid;gap:8px}
+  .fo-ctl button{width:44px;height:44px;padding:0;border-radius:8px;border:1px solid rgba(255,255,255,.16);background:rgba(6,7,10,.86);backdrop-filter:blur(6px);-webkit-backdrop-filter:blur(6px);color:var(--text);display:grid;place-items:center;cursor:pointer}
+  .fo-ctl button .i{width:20px;height:20px}
+  .fo-ctl button[aria-pressed=true]{color:var(--fo-me);border-color:var(--fo-me)}
+  .fo-ctl .grp{display:grid;border-radius:8px;overflow:hidden;border:1px solid rgba(255,255,255,.16)}
+  .fo-ctl .grp button{border:0;border-radius:0}.fo-ctl .grp button+button{border-top:1px solid var(--line)}
+  .leaflet-control-attribution{background:rgba(6,7,10,.7)!important;color:var(--dim)!important;font-size:11px!important}
+  .leaflet-control-scale-line{background:rgba(6,7,10,.8);color:var(--text);border-color:var(--dim);font:600 11px var(--f-num,ui-monospace,monospace)}
+
+  .fo-cross{left:50%;top:50%;width:56px;height:56px;margin:-28px 0 0 -28px;pointer-events:none}
+  .fo-cross:before,.fo-cross:after{content:"";position:absolute;background:var(--ok);box-shadow:0 0 6px rgba(93,255,170,.6)}
+  .fo-cross:before{left:27px;top:0;width:2px;height:56px}.fo-cross:after{top:27px;left:0;height:2px;width:56px}
+  .fo-cross i{position:absolute;left:18px;top:18px;width:20px;height:20px;border:2px solid var(--ok);border-radius:50%}
+  .fo-nomap{left:50%;top:56px;transform:translateX(-50%);max-width:86%;padding:10px 14px;border-radius:8px;background:rgba(6,7,10,.9);border:1px solid var(--fo-teal);color:var(--fo-teal);font-size:13px;text-align:center;display:grid;gap:8px;justify-items:center}
+  .fo-useit{left:50%;bottom:20px;transform:translateX(-50%)}
+  /* The place chosen, over the map: a glance and the radio at hand; More opens its whole card in the panel */
+  .fo-pop{position:absolute;z-index:650;left:0;top:0;width:min(272px,calc(100% - 96px));box-sizing:border-box;transform:translate(-50%,calc(-100% - 18px));background:rgba(10,13,18,.96);border:1px solid var(--line);border-top:3px solid var(--pc);border-radius:10px;box-shadow:0 10px 30px rgba(0,0,0,.6);padding:8px 10px 10px 12px;display:grid;gap:6px}
+  .fo-pop:after{content:"";position:absolute;left:var(--ax,50%);top:100%;margin-left:-8px;border:8px solid transparent;border-bottom:0;border-top-color:rgba(10,13,18,.96)}
+  .fo-pop.dn{transform:translate(-50%,18px)}
+  .fo-pop.dn:after{top:auto;bottom:100%;border:8px solid transparent;border-top:0;border-bottom-color:var(--pc)}
+  .fo-pop[hidden]{display:none}
+  .fo-pn{font:600 16px/1.25 var(--f-body);color:#fff;overflow-wrap:anywhere}
+  .fo-pd{display:flex;align-items:baseline;gap:8px;flex-wrap:wrap;font-family:var(--f-num,ui-monospace,monospace)}
+  .fo-pd b{font-size:22px;font-variant-numeric:tabular-nums}.fo-pd b small{font-size:12px;color:var(--dim);margin-left:2px}.fo-pd span{font-size:11.5px;color:var(--dim)}
+  .fo-pph{width:100%;height:96px;object-fit:cover;border-radius:6px}
+  .fo-pa{display:grid;grid-template-columns:1fr auto;gap:6px;margin-top:2px}
+  .fo .fo-pa .fo-btn{min-height:40px;padding:0 10px;font-size:11px;letter-spacing:.05em;white-space:nowrap}
+  .fo-far{top:12px;left:12px;right:68px;display:flex;align-items:center;justify-content:space-between;gap:10px;padding:6px 6px 6px 12px;border-radius:8px;background:rgba(6,7,10,.9);border:1px solid var(--fo-teal);color:var(--fo-teal);font-size:13px}
+  .fo-far span{min-width:0}
+
+  .fo-ref{width:20px;height:20px;border-radius:50%;background:var(--pc);border:2px solid #06070a;box-sizing:border-box;font:700 9.5px/16px var(--f-num,ui-monospace,monospace);color:#06070a;text-align:center;box-shadow:0 1px 4px rgba(0,0,0,.6)}
+  .fo-ref.done{opacity:.5}
+  .fo-ref.mine{border-radius:5px}
+  .fo-ref.sel{width:30px;height:30px;line-height:26px;font-size:12px;opacity:1;box-shadow:0 0 0 3px #fff,0 0 18px var(--pc)}
+  .fo-grp{min-width:24px;height:24px;padding:0 5px;border-radius:99px;background:rgba(236,230,214,.92);border:2px solid #06070a;box-sizing:border-box;font:700 10.5px/20px var(--f-num,ui-monospace,monospace);color:#06070a;text-align:center}
+  .fo-me{width:16px;height:16px;border-radius:50%;background:var(--fo-me);border:2px solid #fff;box-sizing:border-box}
+  .fo-cone{width:0;height:0;border-left:16px solid transparent;border-right:16px solid transparent;border-bottom:44px solid rgba(92,184,255,.35);transform-origin:50% 100%}
+
+  .fo-panel{border-left:1px solid var(--line);background:var(--panel);display:grid;grid-template-rows:auto auto 1fr;min-height:0}
+  .fo-handle{display:none}
+  .fo-tabs{display:grid;grid-template-columns:repeat(4,1fr);border-bottom:1px solid var(--line)}
+  .fo-tabs button{position:relative;background:none;border:0;border-radius:0;min-height:0;padding:12px 0 10px;display:grid;justify-items:center;gap:4px;font:500 10.5px var(--f-lbl,ui-monospace,monospace);letter-spacing:.12em;text-transform:uppercase;color:var(--dim);cursor:pointer;box-shadow:none}
+  .fo-tabs button .i{width:18px;height:18px}
+  .fo-tabs button[aria-selected=true]{color:var(--text)}
+  .fo-tabs button[aria-selected=true]:after{content:"";position:absolute;left:18%;right:18%;bottom:-1px;height:2px;background:var(--ok);box-shadow:0 0 10px var(--ok)}
+  .fo-badge{position:absolute;top:6px;left:calc(50% + 6px);font:600 9px var(--f-num,ui-monospace,monospace);background:var(--fo-teal);color:#06070a;border-radius:8px;padding:1px 4px;letter-spacing:0}
+  #st{margin:0;padding:8px 16px;font-size:13px;color:var(--dim);border-bottom:1px solid var(--line)}
+  #st:empty{display:none}
+  #st.error{color:var(--err)}
+  .fo-scroll{overflow:auto;overscroll-behavior:contain;padding:16px;display:grid;gap:14px;align-content:start;grid-auto-rows:max-content}
+  .fo-pane{display:grid;gap:14px;grid-auto-rows:max-content}
+
+  /* cards, buttons, lists */
+  .fo-card{border:1px solid var(--line);border-radius:10px;background:var(--bg3,#13161d);padding:14px;display:grid;gap:10px}
+  .fo-card h3{margin:0;font:600 16px var(--f-body);letter-spacing:0;text-transform:none}
+  .fo-row{display:flex;justify-content:space-between;align-items:center;gap:10px;min-width:0}
+  .fo .fo-btn{display:inline-flex;align-items:center;justify-content:center;gap:8px;min-height:44px;padding:0 14px;border-radius:7px;border:1px solid var(--line);background:var(--bg4,#1a1e27);color:var(--text);font:600 12px var(--f-lbl,ui-monospace,monospace);letter-spacing:.08em;text-transform:uppercase;text-decoration:none;cursor:pointer;box-shadow:none}
+  .fo .fo-btn:disabled{opacity:.45;cursor:default}
+  .fo .fo-btn.go{background:var(--ok);border-color:var(--ok);color:#06070a}
+  .fo .fo-btn.teal{background:var(--fo-teal);border-color:var(--fo-teal);color:#06070a}
+  .fo .fo-btn.amber{background:var(--fo-amber);border-color:var(--fo-amber);color:#06070a}
+  .fo .fo-btn.ghost{background:none}
+  .fo .fo-btn.red{background:none;color:var(--err);border-color:rgba(255,71,87,.45)}
+  .fo .fo-btn.sm{min-height:36px;padding:0 10px;font-size:11px}
+  .fo-btns{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+  .fo-btns .wide{grid-column:1/-1}
+  .fo-pill{font:600 10.5px var(--f-num,ui-monospace,monospace);padding:2px 7px;border-radius:4px;border:1px solid var(--line);color:var(--dim);white-space:nowrap}
+  .fo-pill:empty{display:none}
+  .fo-pill.ok{color:var(--ok);border-color:rgba(93,255,170,.4)}
+  .fo-pill.teal{color:var(--fo-teal);border-color:rgba(64,200,190,.5)}
+  .fo-ty{display:inline-grid;place-items:center;min-width:30px;height:26px;padding:0 6px;border-radius:5px;background:var(--pc);color:#06070a;font:700 10.5px var(--f-num,ui-monospace,monospace)}
+  .fo-ty.mine{border-radius:5px}
+  .fo-list{border:1px solid var(--line);border-radius:10px;overflow:hidden;background:var(--bg3,#13161d)}
+  .fo-li{display:grid;grid-template-columns:34px minmax(0,1fr) auto 18px;gap:10px;align-items:center;padding:10px 12px;border-bottom:1px solid var(--line);min-height:54px;cursor:pointer}
+  .fo-li:last-child{border-bottom:0}
+  .fo-li:hover{background:rgba(255,255,255,.03)}
+  .fo-li.on{background:rgba(255,255,255,.06);box-shadow:inset 3px 0 0 var(--pc,#fff)}   /* chosen: in its programme's colour (green is for done) */
+  .fo-li.done{opacity:.55}
+  .fo-li b{display:block;font-weight:500;font-size:14px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .fo-li small{display:block;font:11px var(--f-num,ui-monospace,monospace);color:var(--dim);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .fo-li .d{text-align:right;font:600 13px var(--f-num,ui-monospace,monospace)}
+  .fo-li .d small{font-weight:400}
+  .fo-li.fo-log,.fo-li.fo-empty{grid-template-columns:minmax(0,1fr) auto;cursor:default}
+  .fo-li.fo-log a{color:var(--text);text-decoration:none}
+  .fo-arw{display:inline-block;font:700 15px var(--f-num,ui-monospace,monospace);color:var(--ok);transition:transform .3s}
+  .fo-thumb{width:34px;height:34px;border-radius:5px;object-fit:cover}
+  .fo-sech{display:flex;justify-content:space-between;align-items:center;gap:10px}
+  .fo-sech button{background:none;border:0;padding:4px 0;min-height:0;color:var(--ok);cursor:pointer;box-shadow:none}
+
+  /* the place chosen */
+  .fo-sel{border-color:color-mix(in srgb,var(--pc) 55%,var(--line));box-shadow:inset 3px 0 0 var(--pc)}
+  .fo-sel h3{font-size:18px}
+  .fo-x{background:none;border:0;padding:0;min-height:0;width:32px;height:32px;display:grid;place-items:center;color:var(--dim);cursor:pointer;box-shadow:none;font-size:20px;line-height:1}
+  .fo-big{font:700 30px var(--f-num,ui-monospace,monospace);font-variant-numeric:tabular-nums}
+  .fo-big small{font-size:15px;color:var(--dim);margin-left:3px}
+  .fo-brg{display:flex;align-items:center;gap:10px;text-align:right}
+  .fo-brg b{font:600 14px var(--f-num,ui-monospace,monospace)}
+  .fo-dial{position:relative;width:48px;height:48px;border-radius:50%;border:1.5px solid var(--line);display:grid;place-items:center}
+  .fo-dial:before{content:"N";position:absolute;top:0;font:600 8px var(--f-num,ui-monospace,monospace);color:var(--dim)}
+  .fo-dial span{display:inline-block;font:700 22px var(--f-num,ui-monospace,monospace);color:var(--ok);transition:transform .3s}
+  .fo-ll{font:12px var(--f-num,ui-monospace,monospace);color:var(--dim)}
+  .fo-nopos{border-color:rgba(255,145,0,.45)}
+
+  /* segmented choices (Offline) */
+  .fo-seg{display:grid;grid-auto-flow:column;grid-auto-columns:1fr;border:1px solid var(--line);border-radius:8px;overflow:hidden}
+  .fo-seg button{background:none;border:0;border-radius:0;min-height:42px;padding:0 4px;font:600 12px var(--f-num,ui-monospace,monospace);color:var(--dim);cursor:pointer;box-shadow:none}
+  .fo-seg button+button{border-left:1px solid var(--line)}
+  .fo-seg button[aria-pressed=true]{background:rgba(64,200,190,.16);color:var(--fo-teal)}
+  .fo-kv{display:grid;grid-template-columns:auto 1fr;gap:7px 14px;align-items:baseline;margin:0}
+  .fo-kv dt{font:500 10.5px var(--f-lbl,ui-monospace,monospace);letter-spacing:.12em;text-transform:uppercase;color:var(--dim)}
+  .fo-kv dd{margin:0;text-align:right;font:600 13px var(--f-num,ui-monospace,monospace)}
+  .m-bar{height:8px;border-radius:4px;background:var(--line);overflow:hidden}
+  .m-bar i{display:block;height:100%;width:0;background:var(--fo-teal);box-shadow:0 0 10px var(--fo-teal);transition:width .5s}
+  .m-run{border-color:rgba(64,200,190,.5)}
+  .m-run.idle{order:2;border-color:var(--line)}
+  #m-form{order:1}
+  #p-maps>.fo-sech{order:3}
+  #m-zones{order:4}
+  .m-zone{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:6px 10px;align-items:center;padding:10px 12px;border-bottom:1px solid var(--line)}
+  .m-zone:last-child{border-bottom:0}
+  .m-zone b{font-weight:500;font-size:14px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .m-zone .fo-bar{grid-column:1/-1;display:flex;gap:8px;flex-wrap:wrap}
+
+  /* our places: the editor, sharing */
+  .fo-ed label{display:grid;gap:5px;font:500 10.5px var(--f-lbl,ui-monospace,monospace);letter-spacing:.12em;text-transform:uppercase;color:var(--dim)}
+  .fo-in,.fo-ed input[type=text],.fo-ed textarea{width:100%;box-sizing:border-box;font:15px var(--f-body);text-transform:none;letter-spacing:0;padding:10px 12px;border-radius:7px;border:1px solid var(--line);background:var(--bg);color:var(--text)}
+  .fo-types{display:flex;flex-wrap:wrap;gap:6px}
+  .fo-types button{min-height:36px;font-size:13px;padding:0 12px;border-radius:99px;border:1px solid var(--line);background:none;color:var(--dim);cursor:pointer;box-shadow:none;text-transform:none;letter-spacing:0}
+  .fo-types button[aria-pressed=true]{border-color:var(--fo-amber);color:var(--fo-amber)}
+  .fo-ph{display:grid;grid-template-columns:96px 1fr;gap:12px;align-items:center}
+  .fo-ph img,.fo-ph .none{width:96px;height:72px;object-fit:cover;border-radius:6px;border:1px dashed var(--line);display:grid;place-items:center;color:var(--dim);font-size:12px}
+  .fo-file{display:grid;gap:6px;font:13px var(--f-body);text-transform:none;letter-spacing:0;color:var(--dim)}
+  .fo-file input{font-size:13px;color:var(--dim);max-width:100%}
+  .fo-warn{font-size:13px;color:var(--solar,#ffd860)}
+  .fo-acc{border:1px solid var(--line);border-radius:10px;background:var(--bg3,#13161d)}
+  .fo-acc>summary{list-style:none;display:grid;grid-template-columns:20px minmax(0,1fr) auto 12px;gap:10px;align-items:center;padding:13px 14px;min-height:48px;box-sizing:border-box;cursor:pointer}
+  .fo-acc>summary::-webkit-details-marker{display:none}
+  .fo-acc>summary:after{content:"";width:7px;height:7px;border-right:2px solid var(--dim);border-bottom:2px solid var(--dim);transform:rotate(-45deg);transition:transform .2s}
+  .fo-acc[open]>summary:after{transform:rotate(45deg)}
+  .fo-acc>summary b{font-weight:600;font-size:14px}
+  .fo-accb{padding:0 14px 14px;display:grid;gap:10px}
+  .fo-chk{display:grid;grid-template-columns:22px minmax(0,1fr) auto;gap:10px;align-items:center;padding:8px 0;border-bottom:1px solid var(--line);font:14px var(--f-body);text-transform:none;letter-spacing:0;color:var(--text);cursor:pointer}
+  .fo-chk:last-child{border-bottom:0}
+  .fo-chk input{width:18px;height:18px;accent-color:var(--fo-amber);margin:0}
+  .fo-chk small{font:12px var(--f-num,ui-monospace,monospace);color:var(--dim);text-align:right}
+  .fo-plan{display:grid;gap:6px;font-size:14px}
+  .fo-plan .fo-row{align-items:baseline}
+  .fo-plan .c{border:1px solid rgba(255,145,0,.4);border-radius:6px;padding:8px;display:grid;gap:6px}
+  .fo-plan select{font:14px inherit;padding:6px;background:var(--bg);color:var(--text);border:1px solid var(--line);border-radius:5px}
+  .fo-prof{display:grid;grid-template-columns:1fr 1fr auto;gap:8px;align-items:center;padding:8px 0;border-bottom:1px solid var(--line)}
+  .fo-prof .fo-radio{grid-column:1/-1;display:flex;gap:8px;align-items:center;font-size:14px}
+  .fo-prof .fo-radio small{color:var(--dim);font:12px var(--f-num,ui-monospace,monospace)}
+  .fo-call{text-transform:uppercase}
+  .fo-keyrow{display:grid;grid-template-columns:1fr auto;gap:8px}
+  .fo-sub{margin-top:12px;padding-top:10px;border-top:1px solid var(--line)}
+  .fo-accb .status{font-size:13px}
+  #health{display:flex;flex-wrap:wrap;gap:6px}
+
+  /* a phone: the menu folded, the map full height, the panel a sheet over its foot with the tabs at the thumb */
+  @media (max-width:760px){
+    .fo{--fo-sh:46%}
+    .fo-ss h2{display:none}
+    .fo-cell{padding:8px 12px}
+    .fo-cell .fo-k{display:none}
+    .fo-cell b{font-size:12px}
+    #ses button{font-size:10px;letter-spacing:.06em;padding:3px 8px}
+    #ses button+button{display:none}
+    .fo-bd{grid-template-columns:1fr;position:relative}
+    #fo-map{bottom:calc(var(--fo-sh) - 16px)}
+    .fo-panel{position:absolute;left:0;right:0;bottom:0;z-index:700;height:var(--fo-sh);border-left:0;border-top:1px solid var(--line);border-radius:16px 16px 0 0;box-shadow:0 -12px 40px rgba(0,0,0,.6);grid-template-rows:auto auto 1fr auto;transition:height .25s}
+    .fo-handle{display:block;background:none;border:0;min-height:0;padding:8px 0 4px;cursor:pointer;box-shadow:none}
+    .fo-handle:before{content:"";display:block;margin:0 auto;width:42px;height:5px;border-radius:3px;background:#3a3f4a}
+    .fo-tabs{order:4;border-bottom:0;border-top:1px solid var(--line);background:var(--bg);padding-bottom:env(safe-area-inset-bottom,0)}
+    .fo-tabs button{padding:9px 0 11px}
+    .fo-scroll{padding:6px 14px 14px}
+    .fo-chips{right:64px}
+    .fo-nopos .fo-hint{font-size:12.5px}
+    .fo-cross{top:calc((100% - var(--fo-sh) + 16px) / 2)}
+    .fo-useit{bottom:calc(var(--fo-sh) + 4px)}
+  }
+  @media (max-width:760px) and (max-height:560px){.fo{--fo-sh:60%}}
+</style>
+
+<div class="fo" id="fo">
+  <div class="fo-ss">
+    <h2><svg class="i"><use href="#i-mountain"/></svg>Field Ops</h2>
+    <div class="fo-cell" id="c-pos"><span class="fo-k">Position</span><b><span class="fo-dot"></span><span id="fo-gps">-</span></b></div>
+    <div class="fo-cell"><span class="fo-k">Radio</span><div id="ses"></div></div>
+    <div class="fo-cell" id="c-maps"><span class="fo-k">Offline maps</span><b><span class="fo-dot"></span><span id="fo-mapst">-</span></b></div>
+    <div class="fo-cell" id="c-link"><span class="fo-k">Link</span><b><span class="fo-dot"></span><span id="fo-link">-</span></b></div>
+  </div>
+
+  <div class="fo-bd">
+    <div class="fo-mapw" id="fo-mapwrap">
+      <div id="fo-map"></div>
+      <div class="fo-ov fo-chips" id="fo-progs"></div>
+      <div class="fo-ov fo-ctl">
+        <div class="grp"><button type="button" id="fo-zin" title="Zoom in"><svg class="i"><use href="#i-plus"/></svg></button>
+          <button type="button" id="fo-zout" title="Zoom out"><svg class="i" viewBox="0 0 24 24"><path d="M5 12h14"/></svg></button></div>
+        <button type="button" id="fo-locate" title="Centre on my position (or the card's maps)"><svg class="i" viewBox="0 0 24 24"><path d="M3 11 21 3l-8 18-2-8z"/></svg></button>
+        <button type="button" id="fo-cmp-on" aria-pressed="false" title="The phone's compass: arrows toward the places"><svg class="i" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="m15.5 8.5-2 5-5 2 2-5z"/></svg></button>
+      </div>
+      <div class="fo-ov fo-cross" id="fo-cross" hidden><i></i></div>
+      <div class="fo-ov fo-nomap" id="fo-nomap" hidden>No map on the radio's card here: Offline has the radio download it
+        <button type="button" class="fo-btn sm ghost" id="fo-gohome" hidden>Go to the maps on the card</button></div>
+      <button type="button" class="fo-ov fo-btn go fo-useit" id="fo-useit" hidden>Use the crosshair here</button>
+      <div class="fo-pop" id="fo-pop" hidden>
+        <div class="fo-row"><span class="fo-row" style="justify-content:flex-start"><span class="fo-ty" id="pp-prog"></span><span class="fo-ll" id="pp-ref"></span></span>
+          <button type="button" class="fo-x" id="pp-close" aria-label="Close">×</button></div>
+        <b class="fo-pn" id="pp-name"></b>
+        <img class="fo-pph" id="pp-ph" alt="" hidden>
+        <div class="fo-pd"><b id="pp-dist"></b><span id="pp-brg"></span></div>
+        <div class="fo-pa"><button type="button" class="fo-btn go" id="pp-radio">Choose on the radio</button>
+          <button type="button" class="fo-btn" id="pp-more">More ›</button></div>
+      </div>
+      <div class="fo-ov fo-far" id="fo-far" hidden><span>No photo this far out</span>
+        <button type="button" class="fo-btn sm ghost" id="fo-farin">Zoom in</button></div>
+    </div>
+
+    <aside class="fo-panel" id="fo-panel">
+      <button type="button" class="fo-handle" id="fo-handle" aria-label="Bigger or smaller"></button>
+      <div class="fo-tabs" role="tablist">
+        <button type="button" role="tab" aria-selected="true" data-tab="near"><svg class="i" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><circle cx="12" cy="12" r="8"/><path d="M12 1v3M12 20v3M1 12h3M20 12h3"/></svg>Near</button>
+        <button type="button" role="tab" aria-selected="false" data-tab="xota"><svg class="i" viewBox="0 0 24 24"><path d="M5 21V4h11l-2 4 2 4H5"/></svg>Our places</button>
+        <button type="button" role="tab" aria-selected="false" data-tab="maps"><svg class="i" viewBox="0 0 24 24"><path d="M12 3 2 8l10 5 10-5-10-5zM2 16l10 5 10-5M2 12l10 5 10-5"/></svg>Offline<span class="fo-badge" id="fo-mbadge" hidden></span></button>
+        <button type="button" role="tab" aria-selected="false" data-tab="setup"><svg class="i" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M4.2 4.2l2.1 2.1M17.7 17.7l2.1 2.1M2 12h3M19 12h3M4.2 19.8l2.1-2.1M17.7 6.3l2.1-2.1"/></svg>Setup</button>
+      </div>
+      <p class="status" id="st"></p>
+      <div class="fo-scroll" id="fo-scroll">
+
+        <div class="fo-card fo-sel" id="fo-sheet" hidden>
+          <div class="fo-row"><span class="fo-row" style="justify-content:flex-start"><span class="fo-ty" id="s-prog"></span><span class="fo-ll" id="s-ref"></span></span>
+            <span class="fo-row"><span class="fo-pill ok" id="s-done"></span><button type="button" class="fo-x" id="s-close" aria-label="Close">×</button></span></div>
+          <h3 id="s-name"></h3>
+          <div class="fo-row"><div class="fo-big" id="s-dist">-</div>
+            <div class="fo-brg"><div><b id="s-brg"></b><div class="fo-ll" id="s-loc"></div></div><div class="fo-dial"><span id="s-arw">↑</span></div></div></div>
+          <div class="fo-ll" id="s-ll"></div>
+          <div class="fo-btns">
+            <button type="button" class="fo-btn go wide" id="s-radio"><svg class="i"><use href="#i-antenna"/></svg>Choose it on the radio</button>
+            <a class="fo-btn" id="s-maps" target="_blank" rel="noopener">Directions ↗</a>
+            <button type="button" class="fo-btn" id="s-copy">Copy position</button>
+            <button type="button" class="fo-btn wide" id="s-edit" hidden><svg class="i"><use href="#i-edit"/></svg>Edit this place</button>
+          </div>
+        </div>
+
+        <div class="fo-pane" id="p-near">
+          <div class="fo-card fo-nopos" id="fo-nopos" hidden>
+            <div class="fo-row"><h3>No position</h3><span class="fo-pill">Map centre</span></div>
+            <p class="fo-hint" id="fo-nopos-t"></p>
+            <a class="fo-btn" id="fo-https" hidden>Open the https page</a>
+          </div>
+          <div class="fo-sech"><span class="fo-k" id="fo-nearh">Near</span></div>
+          <div class="fo-list" id="fo-near"></div>
+        </div>
+
+        <div class="fo-pane" id="p-xota" hidden>
+          <button type="button" class="fo-btn amber" id="x-new"><svg class="i"><use href="#i-plus"/></svg>New place here</button>
+          <p class="fo-hint">Or a long press on the map. Our places go to the radio's XOTA list, in amber.</p>
+          <div class="fo-card fo-ed" id="x-ed" hidden>
+            <div class="fo-row"><h3 id="x-edh">New place</h3><button type="button" class="fo-x" id="x-cancel" aria-label="Cancel">×</button></div>
+            <label>Name<input type="text" id="x-name" maxlength="60" autocomplete="off"></label>
+            <label>Type<div class="fo-types" id="x-types"></div></label>
+            <label>Position<span class="fo-row"><span id="x-pos" class="fo-ll" style="color:var(--text)">-</span><span id="x-loc" class="fo-ll"></span></span></label>
+            <div class="fo-btns"><button type="button" class="fo-btn" id="x-cross">Pick on the map</button><button type="button" class="fo-btn" id="x-here">My position</button></div>
+            <div class="fo-warn" id="x-near" hidden></div>
+            <div class="fo-ph"><span id="x-phshow"><span class="none">no photo</span></span>
+              <label class="fo-file">Photo (made 640 px)<input type="file" id="x-photo" accept="image/*" capture="environment"></label></div>
+            <label>Note<textarea id="x-note" rows="2" maxlength="500"></textarea></label>
+            <div class="fo-btns"><button type="button" class="fo-btn go wide" id="x-save">Save</button>
+              <button type="button" class="fo-btn red wide" id="x-del">Delete this place</button></div>
+          </div>
+          <div class="fo-list" id="x-list"></div>
+          <details class="fo-acc">
+            <summary><svg class="i"><use href="#i-download"/></svg><b>Share with another radio</b><span class="fo-k">.xota · GPX</span></summary>
+            <div class="fo-accb">
+              <div class="fo-btns"><button type="button" class="fo-btn" id="x-exp">.xota + photos</button><button type="button" class="fo-btn" id="x-gpx">GPX (eTrex)</button></div>
+              <label class="fo-file">Import a .xota from another radio<input type="file" id="x-imp" accept=".xota,application/json"></label>
+              <div class="fo-plan" id="x-plan"></div>
+            </div>
+          </details>
+          <details class="fo-acc">
+            <summary><svg class="i"><use href="#i-archive"/></svg><b>Radio pack</b><span class="fo-k">.zip</span></summary>
+            <div class="fo-accb">
+              <p class="fo-hint">All of XOTA for another radio with this firmware.</p>
+              <div id="k-parts"></div>
+              <button type="button" class="fo-btn" id="k-exp"><svg class="i"><use href="#i-download"/></svg>Download the pack</button>
+              <label class="fo-file">Import a pack<input type="file" id="k-imp" accept=".zip,application/zip"></label>
+              <div class="fo-plan" id="k-plan"></div>
+            </div>
+          </details>
+        </div>
+
+        <div class="fo-pane" id="p-maps" hidden>
+          <div class="fo-card m-run" id="m-run" hidden>
+            <div class="fo-row"><h3 id="m-rname">-</h3><span class="fo-pill teal" id="m-rpill"></span></div>
+            <div class="fo-row"><div class="fo-big" id="m-pc">0<small>%</small></div><div class="fo-ll" id="m-rstate" style="text-align:right">-</div></div>
+            <div class="m-bar"><i id="m-barf"></i></div>
+            <div class="fo-btns"><button type="button" class="fo-btn" id="m-pause">Pause</button><button type="button" class="fo-btn red" id="m-stop">Stop</button></div>
+          </div>
+          <div class="fo-card" id="m-form">
+            <div class="fo-row"><h3>Maps for the radio</h3><span class="fo-k">Levels <span id="fo-levels">...</span></span></div>
+            <span class="fo-k">Centre</span>
+            <div class="fo-seg" id="m-at"><button type="button" data-at="me" aria-pressed="true">My position</button><button type="button" data-at="cross" aria-pressed="false">Crosshair</button></div>
+            <span class="fo-k">Radius, km</span>
+            <div class="fo-seg" id="m-km"></div>
+            <span class="fo-k">Detail</span>
+            <div class="fo-seg" id="m-det"><button type="button" data-d="light">Light</button><button type="button" data-d="normal" aria-pressed="true">Normal</button><button type="button" data-d="fine">Fine</button></div>
+            <dl class="fo-kv"><dt>Source</dt><dd id="m-src">-</dd><dt>Download</dt><dd id="m-dl">-</dd><dt>Card</dt><dd id="m-sd">-</dd></dl>
+            <p class="fo-hint" id="m-note"></p>
+            <button type="button" class="fo-btn teal" id="m-go"><svg class="i"><use href="#i-download"/></svg>Download on the radio</button>
+            <p class="fo-hint">The radio downloads on its own WiFi: it goes on with this page closed, and pauses while it transmits.</p>
+          </div>
+          <div class="fo-sech"><span class="fo-k" id="m-zh">On the card</span><button type="button" class="fo-k" id="m-zrd">Refresh</button></div>
+          <div class="fo-list" id="m-zones"></div>
+        </div>
+
+        <div class="fo-pane" id="p-setup" hidden>
+          % include('field_setup.html')
+        </div>
+      </div>
+    </aside>
+  </div>
+</div>
+<script src="/static/leaflet/leaflet.js?v=1.9.4"></script>
+<script src="/static/js/radio_link.js?v=2"></script>
+<script src="/static/js/radio_session.js?v=9"></script>
+<script>
+(function() {
+  "use strict";
+  /* The programmes as Field Ops colours them on the radio (prog_color in src/dialog_field.c) */
+  const PROG = {S: ["SOTA", "#e6a33a"], P: ["POTA", "#4cc38a"], B: ["WWBOTA", "#b48cf0"], H: ["HOTA", "#f06fa0"], F: ["WWFF", "#4a90e8"],
+                T: ["TOTA", "#f07a3a"], C: ["WCA", "#c9c3b5"], M: ["MOTA", "#40b8b0"], L: ["LH", "#e85050"], K: ["LLOTA", "#9ec6ea"], X: ["XOTA", "#d07ad8"]};
+  const R = Math.PI / 180;
+  let me = null, heading = null, sel = null, near = [], shown = {};
+  const want = new Set(Object.keys(PROG));     /* the programmes shown */
+  const $st = $("#st");
+  function status(t, err) { $st.toggleClass("error", !!err).text(t || ""); }
+  /* Our places change from a paired browser only (fieldops.py paired_only): its token with every request */
+  $.ajaxSetup({beforeSend: function(x) { const t = RadioSession.token(); if (t) x.setRequestHeader("X-X6100-Session", t); }});
+
+  /* ---- geometry */
+  function km(a, b) {
+    const h = Math.sin((b[0] - a[0]) * R / 2) ** 2 + Math.cos(a[0] * R) * Math.cos(b[0] * R) * Math.sin((b[1] - a[1]) * R / 2) ** 2;
+    return 12742 * Math.asin(Math.min(1, Math.sqrt(h)));
+  }
+  function bearing(a, b) {
+    const y = Math.sin((b[1] - a[1]) * R) * Math.cos(b[0] * R),
+          x = Math.cos(a[0] * R) * Math.sin(b[0] * R) - Math.sin(a[0] * R) * Math.cos(b[0] * R) * Math.cos((b[1] - a[1]) * R);
+    return (Math.atan2(y, x) / R + 360) % 360;
+  }
+  function card(b) { return ["N", "NE", "E", "SE", "S", "SW", "W", "NW"][Math.round(b / 45) % 8]; }
+  function dist(k) { return k < 1 ? Math.round(k * 1000) + " m" : (k < 10 ? k.toFixed(1) : Math.round(k)) + " km"; }
+  function locator(lat, lon) {
+    lon += 180; lat += 90;
+    const A = "ABCDEFGHIJKLMNOPQRSTUVWXYZ";
+    return A[Math.floor(lon / 20)] + A[Math.floor(lat / 10)] + Math.floor(lon % 20 / 2) + Math.floor(lat % 10) +
+           A[Math.floor(lon % 2 * 12)].toLowerCase() + A[Math.floor(lat % 1 * 24)].toLowerCase();
+  }
+  function mine(r) { return r[1].indexOf("XOTA-P") === 0; }   /* one of our own places (the XOTA tab) */
+  function esc(s) { return String(s).replace(/[&<>"]/g, function(c) { return {"&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;"}[c]; }); }
+
+  /* ---- the programme chips */
+  const $progs = $("#fo-progs");
+  $progs.append($('<button type="button" aria-pressed="true" data-p="*">All</button>'));
+  Object.keys(PROG).forEach(function(p) {
+    $progs.append($('<button type="button" aria-pressed="false"></button>').attr("data-p", p).css("--pc", PROG[p][1]).append("<i></i>", document.createTextNode(PROG[p][0])));
+  });
+  $progs.on("click", "button", function() {
+    const p = this.getAttribute("data-p");
+    want.clear();
+    if (p === "*") Object.keys(PROG).forEach(function(k) { want.add(k); }); else want.add(p);
+    $progs.children().each(function() { this.setAttribute("aria-pressed", String(this.getAttribute("data-p") === p)); });
+    draw(); loadNear();
+  });
+
+  /* ---- the tabs: the map stays, the panel shows one of Near, Our places, Offline, Setup */
+  let tab = "near";
+  function tabTo(t) {
+    if (t === tab) return;
+    tab = t;
+    $(".fo-tabs button").each(function() { this.setAttribute("aria-selected", String(this.getAttribute("data-tab") === t)); });
+    $(".fo-pane").prop("hidden", true); $("#p-" + t).prop("hidden", false);
+    $progs.prop("hidden", t === "maps");
+    sheetShow();
+    mapsTab(t === "maps");
+    if (t === "maps" && phone() && sheetAt === 2) sheetTo(1);     /* the zone needs the map in sight */
+    if (t === "near") loadNear();
+    if (t === "xota") { loadPerso(); packParts(); }
+    $("#fo-scroll").scrollTop(0);
+    try { history.replaceState(null, "", t === "near" ? location.pathname : "#" + t); } catch (e) {}
+  }
+  $(".fo-tabs").on("click", "button", function() { tabTo(this.getAttribute("data-tab")); if (phone() && sheetAt === 0) sheetTo(1); });
+
+  /* ---- a phone: the panel is a sheet over the map's foot, three heights (the handle steps through them). The map
+   * ends where the sheet begins, so its middle (the crosshair) is in sight */
+  const SHEET = ["24%", "46%", "86%"];
+  let sheetAt = 1;
+  function phone() { return window.matchMedia("(max-width:760px)").matches; }
+  function sheetTo(i) {
+    sheetAt = i;
+    const c = map.getCenter();
+    document.getElementById("fo").style.setProperty("--fo-sh", SHEET[i]);
+    setTimeout(function() {
+      map.invalidateSize({pan: false});
+      map.setView(c, map.getZoom(), {animate: false});     /* the same middle: Offline's crosshair is the zone's centre */
+      if (mOn) { mDraw(true); coarseFrom(OFF_Z); }     /* and the zone framed again */
+    }, 280);
+  }
+  $("#fo-handle").on("click", function() { sheetTo((sheetAt + 1) % 3); });
+  /* The page fills the window below the header (body.app, a column): the map follows the window's size */
+  function fit() { map.invalidateSize(); }
+  window.addEventListener("resize", fit);
+
+  /* ---- the map: the radio's own tiles, levels 13, 15 and 17 only (tuiles_carte.py and MAPS write these). Each level
+   * is drawn from its zoom up, scaled, over the coarser ones: where a finer tile is missing the coarser one shows */
+  /* The last view of this browser; the first time, where the card's maps are (no position needed: a computer has none) */
+  let start = [48.86, 2.35, 11], saved = false, home = null, levels = null, coarse = null;
+  /* Offline shows the coarsest photos down to zoom 10 (a 10 to 25 km zone on a phone): each tile on the screen is then
+   * 64 of the card's, so not further out. The places' map stops at 11 */
+  const OFF_Z = 10;
+  /* Taken off and put back: Leaflet's redraw() keeps the level it had, none when the map was further out (zIndex keeps
+   * the finer levels over it) */
+  /* Offline further out than the photos: say so, and a way back in (round the zone's centre) */
+  function farSay() { $("#fo-far").prop("hidden", !mOn || !coarse || map.getZoom() >= OFF_Z); }
+  function coarseFrom(z) { if (coarse) { coarse.options.minZoom = z; coarse.remove(); coarse.addTo(map); } }
+  try { const v = JSON.parse(localStorage.getItem("x6100fieldops") || "null"); if (v && v.length === 3) { start = v; saved = true; } } catch (e) {}
+  const map = L.map("fo-map", {zoomControl: false, attributionControl: true, minZoom: 11, maxZoom: 19}).setView([start[0], start[1]], start[2]);
+  map.attributionControl.setPrefix(false).addAttribution("Photos: IGN, the radio's card");
+  L.control.scale({imperial: false, position: "bottomleft"}).addTo(map);
+  $("#fo-zin").on("click", function() { map.zoomIn(); });
+  $("#fo-zout").on("click", function() { map.zoomOut(); });
+  $("#fo-locate").on("click", function() {
+    if (me) map.setView([me.lat, me.lon], Math.max(map.getZoom(), 15));
+    else if (home) { map.setView(home, 12); status("No position: the card's maps"); }
+  });
+  fit();
+  const BLANK = "data:image/gif;base64,R0lGODlhAQABAAAAACH5BAEKAAEALAAAAAABAAEAAAICTAEAOw==";
+  $.get("/api/fieldops/tiles").then(function(t) {
+    levels = t.levels.filter(function(z) { return z >= 13; }).join(" · ");
+    $("#fo-levels").text(levels || "none"); mStrip();
+    /* With x6100-maps' overview (levels 5 to 12, the 13s halved) each of them shows at its own zoom only (they cover the
+     * same ground), the photo as far out as the map goes; without it (a card from before) the 13s stretch down to 11, or
+     * OFF_Z in Offline */
+    const ov = t.levels.some(function(z) { return z < 13; });
+    t.levels.forEach(function(z) {
+      const lo = z === t.levels[0] ? (ov ? 3 : mOn ? OFF_Z : 11) : z;
+      const l = L.tileLayer("/fieldops/tiles/{z}/{x}/{y}.jpg", {minZoom: lo, maxZoom: z < 13 ? z : 19, minNativeZoom: z, maxNativeZoom: z,
+                                                               errorTileUrl: BLANK, keepBuffer: 1, zIndex: z}).addTo(map);
+      if (z === 13 && !ov) coarse = l;
+    });
+    farSay();
+    home = t.home;
+    if (home && !saved && first) map.setView(home, 12);
+    tileCheck();
+  });
+  /* No tile of the card in view: say so (and where to get them), rather than a dark square */
+  let tilesT = null;
+  function tileCheck() {
+    clearTimeout(tilesT);
+    tilesT = setTimeout(function() {
+      const shown = document.querySelectorAll('#fo-map img.leaflet-tile-loaded:not([src^="data:"])').length;
+      $("#fo-nomap").prop("hidden", !!shown || map.getZoom() < 11 || mOn);
+      $("#fo-gohome").prop("hidden", !home);
+    }, 2500);
+  }
+  map.on("movestart zoomstart", function() { clearTimeout(tilesT); $("#fo-nomap").prop("hidden", true); });
+  map.on("moveend", tileCheck);
+  $("#fo-gohome").on("click", function() { if (home) map.setView(home, 12); });
+  const refLayer = L.layerGroup().addTo(map);
+  let meDot = null, meCone = null, meAcc = null;
+
+  function icon(r, isSel) {
+    const p = PROG[r[0]] || ["?", "#ccc"];
+    return L.divIcon({className: "", iconSize: isSel ? [26, 26] : [18, 18],
+                      html: '<div class="fo-ref' + (r[6] ? " done" : "") + (isSel ? " sel" : "") + (mine(r) ? " mine" : "") + '" style="--pc:' + (mine(r) ? "#ff9100" : p[1]) + '">' + (mine(r) ? "P" : r[0]) + "</div>"});
+  }
+  /* Places that touch on the screen go in one group, its count on it; a press on a group zooms in */
+  function draw() {
+    refLayer.clearLayers();
+    const cell = 26, groups = {};
+    Object.values(shown).forEach(function(r) {
+      if (!want.has(r[0])) return;
+      const pt = map.latLngToContainerPoint([r[3], r[4]]), k = Math.floor(pt.x / cell) + "," + Math.floor(pt.y / cell);
+      (groups[k] = groups[k] || []).push(r);
+    });
+    Object.values(groups).forEach(function(g) {
+      const isSel = sel && g.some(function(r) { return r[1] === sel[1]; });
+      if (g.length === 1 || isSel) {
+        g.forEach(function(r) {
+          const s = sel && r[1] === sel[1];
+          if (g.length > 1 && !s) return;
+          L.marker([r[3], r[4]], {icon: icon(r, s), zIndexOffset: s ? 1000 : 0}).on("click", function() { pick(r); }).addTo(refLayer);
+        });
+        return;
+      }
+      const lat = g.reduce(function(a, r) { return a + r[3]; }, 0) / g.length, lon = g.reduce(function(a, r) { return a + r[4]; }, 0) / g.length;
+      L.marker([lat, lon], {icon: L.divIcon({className: "", iconSize: [24, 22], html: '<div class="fo-grp">' + g.length + "</div>"})})
+        .on("click", function() { map.setView([lat, lon], Math.min(19, map.getZoom() + 2)); }).addTo(refLayer);
+    });
+  }
+  let boxReq = 0;
+  function loadBox() {
+    if (mOn) return;          /* Offline shows the zone, not the places */
+    if (map.getZoom() < 10) { shown = {}; draw(); status("Zoom in to see the places"); return; }
+    const b = map.getBounds(), n = ++boxReq;
+    $.get("/api/fieldops/box", {s: b.getSouth().toFixed(4), w: b.getWest().toFixed(4), n: b.getNorth().toFixed(4), e: b.getEast().toFixed(4)})
+      .then(function(d) {
+        if (n !== boxReq) return;
+        if (d.state === "building") { status("The radio reads its lists (once after a start)..."); setTimeout(loadBox, 3000); return; }
+        shown = {};
+        d.refs.forEach(function(r) { shown[r[1]] = r; });
+        status(d.more ? "Many places here: zoom in for all of them" : "");
+        draw();
+      }, function(x) { if (n === boxReq) status(x.responseJSON && x.responseJSON.msg || "The radio did not answer", true); });
+  }
+  let boxTimer = null;
+  map.on("moveend", function() {
+    clearTimeout(boxTimer); boxTimer = setTimeout(loadBox, 250);
+    const c = map.getCenter();
+    try { localStorage.setItem("x6100fieldops", JSON.stringify([+c.lat.toFixed(5), +c.lng.toFixed(5), map.getZoom()])); } catch (e) {}
+  });
+  map.on("zoomend", draw);
+
+  /* ---- a place chosen: the sheet, directions out of the page */
+  function pick(r) {
+    sel = r; full = false; draw();
+    if (tab === "maps" || tab === "setup") tabTo("near");
+    sheet();
+    $("#fo-near .fo-li").each(function() { this.classList.toggle("on", !!near[+this.getAttribute("data-i")] && near[+this.getAttribute("data-i")][1] === r[1]); });
+  }
+  /* Directions out of the page: the phone's own maps app (Apple Maps on an iPhone, which also works offline with its
+   * downloaded maps; Google Maps elsewhere) */
+  const IOS = /iPhone|iPad|iPod|Macintosh/.test(navigator.userAgent) && "ontouchend" in document;
+  function sheet() {
+    const r = sel;
+    if (!r) { $("#fo-sheet").prop("hidden", true); popAt(); return; }
+    const p = PROG[r[0]] || ["?", "#ccc"], ll = r[3].toFixed(5) + "," + r[4].toFixed(5), own = mine(r);
+    $("#fo-sheet").css("--pc", own ? "#ff9100" : p[1]);
+    $("#s-prog").text(own ? "OURS" : p[0]).css("--pc", own ? "#ff9100" : p[1]);
+    $("#s-name").text(r[2].replace(/^[A-Za-z]+: /, ""));
+    $("#s-ref").text(r[1] + (r[5] ? " · " + r[5] + " m" : ""));
+    $("#s-loc").text(locator(r[3], r[4]));
+    $("#s-done").text(r[6] ? "Activated ✓" : "");
+    $("#s-ll").text(r[3].toFixed(5) + " N · " + r[4].toFixed(5) + " E");
+    $("#s-maps").attr("href", IOS ? "https://maps.apple.com/?dirflg=w&daddr=" + ll : "https://www.google.com/maps/dir/?api=1&travelmode=walking&destination=" + ll);
+    $("#s-edit").prop("hidden", !own);
+    $pop.css("--pc", own ? "#ff9100" : p[1]);
+    $("#pp-prog").text(own ? "OURS" : p[0]).css("--pc", own ? "#ff9100" : p[1]);
+    $("#pp-ref").text(r[1] + (r[5] ? " · " + r[5] + " m" : ""));
+    $("#pp-name").text(r[2].replace(/^[A-Za-z]+: /, "") + (r[6] ? " ✓" : ""));
+    $("#pp-ph").prop("hidden", true).removeAttr("src");
+    if (own) (perso.length ? $.when() : loadPerso()).then(function() {
+      const x = perso.find(function(y) { return y.ref === r[1]; });
+      if (x && x.photo && sel === r) $("#pp-ph").attr("src", "/fieldops/photo/" + encodeURIComponent(x.ref) + ".jpg?t=" + encodeURIComponent(x.changed)).prop("hidden", false);
+    });
+    sheetShow();
+    arrows();
+  }
+  /* The place chosen shows over Near, and over Our places when it is one of ours */
+  function sheetShow() { $("#fo-sheet").prop("hidden", !sel || !full || !(tab === "near" || (tab === "xota" && mine(sel)))); popAt(); }
+  $("#s-close").on("click", function() { sel = null; full = false; draw(); sheet(); $("#fo-near .fo-li.on").removeClass("on"); });
+
+  /* ---- the place chosen, over the map, by its point (under it when the chips leave no room above); More opens the
+   * card in the panel and the map's one goes */
+  let full = false;
+  const $pop = $("#fo-pop");
+  function popAt() {
+    const el = $pop[0];
+    if (!sel || full || tab === "maps" || tab === "setup") { el.hidden = true; return; }
+    const o = map.getContainer(), pt = map.latLngToContainerPoint([sel[3], sel[4]]);
+    if (pt.x < 0 || pt.y < 0 || pt.x > o.clientWidth || pt.y > o.clientHeight) { el.hidden = true; return; }
+    el.hidden = false;
+    const w = el.offsetWidth, h = el.offsetHeight, x = Math.max(w / 2 + 8, Math.min(o.clientWidth - w / 2 - 64, pt.x));
+    el.classList.toggle("dn", pt.y - h - 24 < 56);
+    el.style.left = (o.offsetLeft + x) + "px"; el.style.top = (o.offsetTop + pt.y) + "px";
+    el.style.setProperty("--ax", Math.max(14, Math.min(w - 14, w / 2 + pt.x - x)) + "px");
+  }
+  /* Chosen from the list: the map moves a little down when the card has no room above the place */
+  function popRoom() {
+    setTimeout(function() {
+      const el = $pop[0];
+      if (el.hidden || !el.classList.contains("dn")) return;
+      const o = map.getContainer(), pt = map.latLngToContainerPoint([sel[3], sel[4]]), need = el.offsetHeight + 24 + 60 - pt.y;
+      if (need > 0 && pt.y + need < o.clientHeight - 30) { nearHold = Date.now() + 700; map.panBy([0, -need]); }
+    }, phone() ? 450 : 50);
+  }
+  map.on("move zoomend resize", popAt);
+  map.on("zoomstart", function() { $pop[0].hidden = true; });
+  map.on("click", function() { if (sel && !full) $("#s-close").click(); });     /* a press beside it: the glance goes */
+  $("#pp-ph").on("load", popAt);
+  $("#pp-close").on("click", function() { $("#s-close").click(); });
+  $("#pp-radio").on("click", function() { $("#s-radio").click(); });
+  $("#pp-more").on("click", function() {
+    full = true;
+    if (!(tab === "near" || (tab === "xota" && mine(sel)))) tabTo("near");
+    sheetShow();
+    $("#fo-scroll").scrollTop(0);
+    if (phone() && sheetAt === 0) sheetTo(1);
+  });
+  $("#s-copy").on("click", function() {
+    if (!sel) return;
+    const t = sel[3].toFixed(5) + ", " + sel[4].toFixed(5);
+    (navigator.clipboard ? navigator.clipboard.writeText(t) : Promise.reject()).then(function() { status("Copied: " + t); }, function() { status(t); });
+  });
+
+  /* The radio's reference: "field ref REF", as its Ref... would take it (the radio's screen says what came of it) */
+  $("#s-radio").on("click", function() {
+    if (!sel) return;
+    if (!ses || ses.role === "view" || !link || !link.up) { status("Pair this browser first (Remote) to choose on the radio", true); return; }
+    if (send("field ref " + sel[1])) status("Sent to the radio: " + sel[1] + "...");
+  });
+
+  /* ---- Near: the places nearest the phone (the map's middle without a position, and then again as the map moves) */
+  let nearHold = 0, nearT = null, nearAt = null;
+  map.on("moveend", function() {
+    if (Date.now() < nearHold) return;     /* a move of the page's own, a place chosen: the list stays */
+    if (!me && tab === "near") { clearTimeout(nearT); nearT = setTimeout(loadNear, 400); }
+  });
+  /* Why there is no position, and what to do: a computer has none, a phone gives it on the https page only */
+  let posWhy = "";
+  function noPos() {
+    $("#fo-nopos").prop("hidden", !!me);
+    if (me) return;
+    $("#fo-nopos-t").text((posWhy ? posWhy + ". " : "") + "Distances count from the map's centre.");
+    const https = !window.isSecureContext && location.protocol === "http:";
+    $("#fo-https").prop("hidden", !https).attr("href", "https://" + location.hostname + location.pathname);
+  }
+  function loadNear() {
+    if ($("#p-near").prop("hidden")) return;
+    const at = me ? [me.lat, me.lon] : [map.getCenter().lat, map.getCenter().lng];
+    $.get("/api/fieldops/near", {lat: at[0].toFixed(5), lon: at[1].toFixed(5), km: 30, n: 50, prog: want.size === Object.keys(PROG).length ? "" : Array.from(want).join("")})
+      .then(function(d) {
+        if (d.state === "building") { status("The radio reads its lists (once after a start)..."); setTimeout(loadNear, 3000); return; }
+        near = d.refs; nearAt = at;
+        const $l = $("#fo-near").empty();
+        $("#fo-nearh").text((me ? "Nearest to me" : "Nearest to the map centre") + (near.length ? " · " + near.length : ""));
+        if (!near.length) $l.append('<div class="fo-li fo-empty"><span class="fo-hint">Nothing within 30 km' + (want.size < Object.keys(PROG).length ? " in this programme" : "") + "</span></div>");
+        near.forEach(function(r, i) {
+          const p = PROG[r[0]] || ["?", "#ccc"], b = bearing(at, [r[3], r[4]]);
+          $('<div class="fo-li' + (r[6] ? " done" : "") + (sel && sel[1] === r[1] ? " on" : "") + '"></div>').attr("data-i", i).css("--pc", mine(r) ? "#ff9100" : p[1]).html(
+            '<span class="fo-ty" style="--pc:' + (mine(r) ? "#ff9100" : p[1]) + '">' + esc(mine(r) ? "P" : p[0].slice(0, 2)) + "</span>" +
+            "<span><b>" + esc(r[2].replace(/^[A-Za-z]+: /, "")) + (r[6] ? " ✓" : "") + "</b><small>" + esc(r[1]) + (r[5] ? " · " + esc(r[5]) + " m" : "") + (/^[A-Za-z]+: /.test(r[2]) ? " · " + esc(r[2].split(": ")[0]) : "") + "</small></span>" +
+            '<span class="d">' + dist(r[7]) + "<small>" + card(b) + " " + Math.round(b) + "°</small></span>" +
+            '<span class="fo-arw" data-b="' + b.toFixed(0) + '">↑</span>').appendTo($l);
+        });
+        noPos();
+        arrows();
+      });
+  }
+  $("#fo-near").on("click", ".fo-li[data-i]", function() {
+    const r = near[+this.getAttribute("data-i")];
+    shown[r[1]] = r.slice(0, 7);
+    nearHold = Date.now() + 1200;     /* the list stays as it is: the map moves to the place (and makes room for its card), the list is not counted again from there */
+    map.setView([r[3], r[4]], Math.max(map.getZoom(), 15));
+    pick(shown[r[1]]);
+    if (phone() && sheetAt === 2) sheetTo(1);     /* the map in sight, for the place's card on it */
+    popRoom();
+  });
+
+  /* ---- the arrows: toward each place from the phone, turned by the compass when it is on */
+  function arrows() {
+    const h = heading === null ? 0 : heading;
+    $(".fo-list .fo-arw").each(function() { this.style.transform = "rotate(" + ((+this.getAttribute("data-b") - h + 360) % 360) + "deg)"; });
+    if (sel) {      /* from the phone, else from the map's centre (as Near counts) */
+      const at = me ? [me.lat, me.lon] : nearAt || from(), k = km(at, [sel[3], sel[4]]), b = bearing(at, [sel[3], sel[4]]), d = dist(k).split(" ");
+      $("#s-dist").html(esc(d[0]) + "<small>" + esc(d[1]) + "</small>");
+      $("#s-brg").text(card(b) + " " + Math.round(b) + "°");
+      $("#s-loc").text(locator(sel[3], sel[4]) + (me ? "" : " · from the list's centre"));
+      $("#pp-dist").html(esc(d[0]) + "<small>" + esc(d[1]) + "</small>");
+      $("#pp-brg").text(card(b) + " " + Math.round(b) + "° · " + locator(sel[3], sel[4]));
+      $("#s-arw").css("transform", "rotate(" + ((b - h + 360) % 360) + "deg)");
+    }
+    $(".fo-cone").css({transform: "rotate(" + h + "deg)", display: heading === null ? "none" : ""});
+  }
+  $("#fo-cmp-on").on("click", function() {
+    function on() {
+      window.addEventListener("deviceorientation", function(e) {
+        if (e.webkitCompassHeading !== undefined) heading = e.webkitCompassHeading;
+        else if (e.absolute && e.alpha !== null) heading = (360 - e.alpha) % 360;
+        else return;
+        arrows();
+      }, true);
+      $("#fo-cmp-on").attr("aria-pressed", "true");
+    }
+    if (window.DeviceOrientationEvent && typeof DeviceOrientationEvent.requestPermission === "function")
+      DeviceOrientationEvent.requestPermission().then(function(s) { if (s === "granted") on(); else status("Compass refused", true); }, function(e) { status("Compass: " + e, true); });
+    else if (window.DeviceOrientationEvent) on();
+    else status("No compass in this browser", true);
+  });
+
+
+  /* ---- the XOTA tab: our own places (fieldops.py keeps them in xota_perso.json, a copy for the radio's screen) */
+  let perso = [], types = [], ed = null, picking = false;
+  function loadPerso() {
+    return $.get("/api/fieldops/perso").then(function(d) { perso = d.spots; types = d.types; listPerso(); });
+  }
+  function from() { return me ? [me.lat, me.lon] : [map.getCenter().lat, map.getCenter().lng]; }
+  function listPerso() {
+    const at = from(), $l = $("#x-list").empty();
+    perso.sort(function(a, b) { return km(at, [a.lat, a.lon]) - km(at, [b.lat, b.lon]); });
+    if (!perso.length) $l.append('<div class="fo-li fo-empty"><span class="fo-hint">No place of our own yet</span></div>');
+    perso.forEach(function(x, i) {
+      const k = km(at, [x.lat, x.lon]), b = bearing(at, [x.lat, x.lon]);
+      $('<div class="fo-li"></div>').attr("data-x", i).html(
+        (x.photo ? '<img class="fo-thumb" alt="" src="/fieldops/photo/' + esc(x.ref) + '.jpg?t=' + encodeURIComponent(x.changed) + '">' : '<span class="fo-ty" style="--pc:#ff9100">P</span>') +
+        "<span><b>" + esc(x.name) + "</b><small>" + esc(x.type) + " · " + esc(x.ref) + " · " + esc(x.by || "?") +
+        (x.changed_by && x.changed_by !== x.by ? ", changed by " + esc(x.changed_by) : "") + "</small></span>" +
+        '<span class="d">' + dist(k) + "<small>" + card(b) + " " + Math.round(b) + "°</small></span>" +
+        '<span class="fo-arw" data-b="' + b.toFixed(0) + '">↑</span>').appendTo($l);
+    });
+    arrows();
+  }
+  $("#x-list").on("click", ".fo-li[data-x]", function() { openEd(perso[+this.getAttribute("data-x")]); });
+  $("#x-new").on("click", function() { loadPerso().then(function() { openEd(null); }); });
+
+  function openEd(x, at) {
+    const pos = x ? [x.lat, x.lon] : at || from();
+    ed = {ref: x ? x.ref : "", type: x ? x.type : (types[0] || "Bunker"), lat: pos[0], lon: pos[1], photo: null};
+    $("#x-name").val(x ? x.name : ""); $("#x-note").val(x ? x.note : ""); $("#x-photo").val("");
+    $("#x-phshow").html(x && x.photo ? '<img alt="" src="/fieldops/photo/' + esc(x.ref) + '.jpg?t=' + encodeURIComponent(x.changed) + '">' : '<span class="none">no photo</span>');
+    const $t = $("#x-types").empty();
+    types.forEach(function(t) { $('<button type="button"></button>').text(t).attr("aria-pressed", String(t === ed.type)).appendTo($t); });
+    $("#x-del").prop("hidden", !ed.ref).text("Delete this place").removeData("armed");
+    $("#x-edh").text(ed.ref ? "Edit " + ed.ref : "New place");
+    showPos();
+    $("#x-ed").prop("hidden", false);
+    tabTo("xota");
+    if (phone() && sheetAt < 2) sheetTo(2);
+    $("#x-ed")[0].scrollIntoView({behavior: "smooth", block: "start"});
+    $("#x-name").trigger("focus");
+  }
+  $("#x-types").on("click", "button", function() {
+    ed.type = this.textContent;
+    $("#x-types button").each(function() { this.setAttribute("aria-pressed", String(this.textContent === ed.type)); });
+  });
+  /* A place of the lists within 50 m: the same one, perhaps */
+  function showPos() {
+    $("#x-pos").text(ed.lat.toFixed(5) + " N · " + ed.lon.toFixed(5) + " E");
+    $("#x-loc").text(locator(ed.lat, ed.lon));
+    let best = null;
+    Object.values(shown).forEach(function(r) {
+      if (r[1] === ed.ref) return;
+      const k = km([ed.lat, ed.lon], [r[3], r[4]]);
+      if (k < 0.05 && (!best || k < best[0])) best = [k, r];
+    });
+    $("#x-near").prop("hidden", !best).text(best ? Math.round(best[0] * 1000) + " m from " + best[1][2] + " (" + best[1][1] + "): the same place?" : "");
+  }
+  $("#x-here").on("click", function() {
+    if (!me) { status("No position from the phone", true); return; }
+    ed.lat = me.lat; ed.lon = me.lon; showPos();
+  });
+  $("#x-cross").on("click", function() {
+    picking = true;
+    if (phone()) sheetTo(0);
+    map.setView([ed.lat, ed.lon], Math.max(map.getZoom(), 17));
+    $("#fo-cross, #fo-useit").prop("hidden", false);
+    status("Move the map under the crosshair, then Use the crosshair here");
+  });
+  $("#fo-useit").on("click", function() {
+    const c = map.getCenter();
+    $("#fo-cross, #fo-useit").prop("hidden", true);
+    if (!picking || !ed) return;
+    picking = false; ed.lat = c.lat; ed.lon = c.lng; status("");
+    tabTo("xota"); showPos();
+    if (phone()) sheetTo(2);
+    $("#x-ed")[0].scrollIntoView({behavior: "smooth", block: "start"});
+  });
+  /* a long press on the map: a new place there */
+  map.on("contextmenu", function(e) { loadPerso().then(function() { openEd(null, [e.latlng.lat, e.latlng.lng]); }); });
+  $("#s-edit").on("click", function() {
+    const ref = sel && sel[1];
+    loadPerso().then(function() { const x = perso.find(function(y) { return y.ref === ref; }); if (x) openEd(x); });
+  });
+
+  /* The photo made 640 px at most, a JPEG, in the phone: the radio gets some 50 kB */
+  $("#x-photo").on("change", function() {
+    const f = this.files && this.files[0];
+    if (!f) return;
+    const img = new Image(), url = URL.createObjectURL(f);
+    img.onload = function() {
+      const k = Math.min(1, 640 / Math.max(img.naturalWidth, img.naturalHeight)), c = document.createElement("canvas");
+      c.width = Math.round(img.naturalWidth * k); c.height = Math.round(img.naturalHeight * k);
+      c.getContext("2d").drawImage(img, 0, 0, c.width, c.height);
+      URL.revokeObjectURL(url);
+      c.toBlob(function(b) {
+        ed.photo = b;
+        $("#x-phshow").html('<img alt="" src="' + URL.createObjectURL(b) + '">');
+        status("Photo ready: " + Math.round(b.size / 1024) + " kB");
+      }, "image/jpeg", 0.72);
+    };
+    img.onerror = function() { status("This photo cannot be read here", true); };
+    img.src = url;
+  });
+
+  function fail(x) { status(x.responseJSON && x.responseJSON.msg || "The radio did not answer", true); }
+  $("#x-cancel").on("click", function() { ed = null; $("#x-ed").prop("hidden", true); });
+  $("#x-save").on("click", function() {
+    const body = {ref: ed.ref || undefined, name: $("#x-name").val(), type: ed.type, lat: ed.lat, lon: ed.lon, note: $("#x-note").val()};
+    $.ajax({url: "/api/fieldops/perso", method: "POST", data: JSON.stringify(body), contentType: "application/json", timeout: X6100_WAIT_MS}).then(function(d) {
+      const done = function() { status("Saved: " + d.spot.name); ed = null; $("#x-ed").prop("hidden", true); loadPerso(); loadBox(); };
+      if (!ed.photo) { done(); return; }
+      $.ajax({url: "/api/fieldops/perso/" + encodeURIComponent(d.spot.ref) + "/photo", method: "POST", data: ed.photo, processData: false,
+              contentType: "image/jpeg", timeout: X6100_WAIT_MS}).then(done, fail);
+    }, fail);
+  });
+  $("#x-del").on("click", function() {
+    const $b = $(this);
+    if (!$b.data("armed")) { $b.data("armed", 1).text("Press again to delete it"); return; }
+    $.ajax({url: "/api/fieldops/perso/" + encodeURIComponent(ed.ref), method: "DELETE", timeout: X6100_WAIT_MS}).then(function() {
+      status("Deleted"); ed = null; $("#x-ed").prop("hidden", true); loadPerso(); loadBox();
+    }, fail);
+  });
+
+  /* ---- exchange: our places as a file for another radio (.xota, with the photos and the deletions), or GPX for a GPS */
+  $("#x-exp").on("click", function() { x6100Get("/api/fieldops/perso/export?fmt=xota"); });
+  $("#x-gpx").on("click", function() { x6100Get("/api/fieldops/perso/export?fmt=gpx"); });
+  let impFile = null;
+  const WHAT = {new: "New, added", same: "The same, left", theirs: "Changed there, taken", mine: "Changed here, kept", conflict: "Changed on both sides"};
+  $("#x-imp").on("change", function() {
+    const f = this.files && this.files[0];
+    if (!f) return;
+    f.text().then(function(t) {
+      try { impFile = JSON.parse(t); } catch (e) { status("Not a .xota file", true); return; }
+      $.ajax({url: "/api/fieldops/perso/import", method: "POST", data: JSON.stringify({file: impFile}), contentType: "application/json", timeout: X6100_WAIT_MS})
+        .then(showPlan, fail);
+    });
+  });
+  function showPlan(d) {
+    const $p = $("#x-plan").empty(), n = {};
+    d.plan.forEach(function(x) { n[x.action] = (n[x.action] || 0) + 1; });
+    $p.append($("<div></div>").text("From " + (d.from || "?") + (d.made ? ", " + d.made.slice(0, 10) : "")));
+    Object.keys(WHAT).forEach(function(a) { if (n[a]) $p.append($('<div class="fo-row"></div>').append($("<span></span>").text(WHAT[a]), $("<b></b>").text(n[a]))); });
+    d.plan.forEach(function(x) {
+      if (x.action !== "conflict") return;
+      const t = x.theirs, m = x.mine;
+      $('<div class="c"></div>').append(
+        $("<span></span>").text((m.name || t.name) + ": " + (t.changed_by || "?") + " " + (t.deleted ? "deleted it" : "changed it") + " on " + (t.changed || "").slice(0, 10) +
+                                ", you on " + (m.changed || "").slice(0, 10)),
+        $('<select></select>').attr("data-ref", t.ref).append('<option value="mine">Keep mine</option><option value="theirs">Take theirs</option>' + (t.deleted ? "" : '<option value="both">Keep both</option>'))
+      ).appendTo($p);
+    });
+    const todo = (n.new || 0) + (n.theirs || 0) + (n.conflict || 0);
+    if (!todo) { $p.append('<div class="fo-hint">Nothing to change here</div>'); return; }
+    $('<div class="fo-btns"><button type="button" id="x-impno">Cancel</button><button type="button" class="go" id="x-impgo">Import</button></div>').appendTo($p);
+  }
+  $("#x-plan").on("click", "#x-impno", function() { impFile = null; $("#x-plan").empty(); $("#x-imp").val(""); });
+  $("#x-plan").on("click", "#x-impgo", function() {
+    const choices = {};
+    $("#x-plan select").each(function() { choices[this.getAttribute("data-ref")] = this.value; });
+    $.ajax({url: "/api/fieldops/perso/import", method: "POST", data: JSON.stringify({file: impFile, apply: true, choices: choices}),
+            contentType: "application/json", timeout: X6100_WAIT_MS}).then(function(d) {
+      status(d.written + " places written"); impFile = null; $("#x-plan").empty(); $("#x-imp").val(""); loadPerso(); loadBox();
+    }, fail);
+  });
+
+
+  /* ---- the radio pack: the list, our places, their photos, the XOTA activation logs, the map tiles if asked */
+  const PARTS = [["list", "The generated XOTA list"], ["perso", "Our places"], ["photos", "Their photos"], ["logs", "XOTA activation logs"], ["tiles", "The map tiles"]];
+  function mb(b) { return !b ? "0 kB" : b >= 1048576 ? (b / 1048576).toFixed(1) + " MB" : Math.max(1, Math.round(b / 1024)) + " kB"; }
+  function packParts() {
+    $.get("/api/fieldops/pack/sizes").then(function(d) {
+      const $k = $("#k-parts").empty();
+      PARTS.forEach(function(p) {
+        const v = d[p[0]], n = function(k, w) { return k.toLocaleString() + " " + w + (k === 1 ? "" : "s"); },
+              extra = p[0] === "list" ? n(d.list_places, "place") + " · " : p[0] === "perso" ? n(d.perso_places, "place") + " · " : "";
+        $('<label class="fo-chk"></label>').append(
+          $('<input type="checkbox">').attr("data-part", p[0]).prop("checked", p[0] !== "tiles"), $("<span></span>").text(p[1].replace(/^The (.)/, function(m, c) { return c.toUpperCase(); })),
+          $("<small></small>").text(v ? extra + (p[0] === "list" || p[0] === "perso" ? "" : n(v[0], "file") + " · ") + mb(v[1]) : "hundreds of MB")).appendTo($k);
+      });
+    });
+  }
+  $("#k-exp").on("click", function() {
+    const parts = $("#k-parts input:checked").map(function() { return this.getAttribute("data-part"); }).get();
+    if (!parts.length) { status("Nothing chosen", true); return; }
+    status("The radio makes the pack..." + (parts.indexOf("tiles") >= 0 ? " (the tiles take minutes)" : ""));
+    x6100Get("/api/fieldops/pack?parts=" + parts.join(","));
+  });
+  let packPlan = null;
+  $("#k-imp").on("change", function() {
+    const f = this.files && this.files[0];
+    if (!f) return;
+    const fd = new FormData(); fd.append("file", f);
+    status("Sending the pack to the radio and checking it...");
+    $.ajax({url: "/api/fieldops/pack/import", method: "POST", data: fd, processData: false, contentType: false, timeout: 600000})
+      .then(showPack, fail);
+  });
+  function showPack(d) {
+    packPlan = d; status("");
+    const $p = $("#k-plan").empty(), n = {};
+    $p.append($("<div></div>").text("From " + (d.from || "?") + ", " + (d.made || "").slice(0, 10) + ", firmware " + (d.firmware || "?")));
+    if (!d.same_firmware) $p.append($('<div class="fo-warn"></div>').text("Another firmware than this radio's: imported only if you insist"));
+    if (d.list) $p.append($('<div class="fo-row"></div>').append("<span>The generated list</span>", $("<b></b>").text(d.list === "replace" ? "replaced (newer)" : "kept (ours is newer)")));
+    (d.perso || []).forEach(function(x) { n[x.action] = (n[x.action] || 0) + 1; });
+    Object.keys(WHAT).forEach(function(a) { if (n[a]) $p.append($('<div class="fo-row"></div>').append($("<span></span>").text("Places: " + WHAT[a].toLowerCase()), $("<b></b>").text(n[a]))); });
+    (d.perso || []).forEach(function(x) {
+      if (x.action !== "conflict") return;
+      $('<div class="c"></div>').append($("<span></span>").text((x.mine.name || x.theirs.name) + ": changed on both radios"),
+        $("<select></select>").attr("data-ref", x.theirs.ref).append('<option value="mine">Keep mine</option><option value="theirs">Take theirs</option><option value="both">Keep both</option>')).appendTo($p);
+    });
+    [["photos", "Photos"], ["logs", "Activation logs added"], ["tiles", "Map tiles added"]].forEach(function(k) {
+      if (d[k[0]]) $p.append($('<div class="fo-row"></div>').append($("<span></span>").text(k[1]), $("<b></b>").text(d[k[0]])));
+    });
+    $p.append('<div class="fo-hint">What is here now is saved first: Undo brings it back.</div>');
+    $('<div class="fo-btns"><button type="button" id="k-no">Cancel</button><button type="button" class="go" id="k-go">Import</button></div>').appendTo($p);
+  }
+  $("#k-plan").on("click", "#k-no", function() { $("#k-plan").empty(); $("#k-imp").val(""); });
+  $("#k-plan").on("click", "#k-go", function() {
+    const choices = {};
+    $("#k-plan select").each(function() { choices[this.getAttribute("data-ref")] = this.value; });
+    const fd = new FormData(); fd.append("choices", JSON.stringify(choices));
+    $.ajax({url: "/api/fieldops/pack/import?apply=1" + (packPlan && !packPlan.same_firmware ? "&anyway=1" : ""), method: "POST", data: fd,
+            processData: false, contentType: false, timeout: 600000}).then(function(d) {
+      $("#k-imp").val("");
+      $("#k-plan").empty().append($("<div></div>").text("Imported: " + d.places + " places" + (d.list === "replace" ? ", the list" : "") +
+                                                        (d.logs ? ", " + d.logs + " logs" : "") + (d.tiles ? ", " + d.tiles + " tiles" : "")),
+                                  '<div class="fo-btns"><button type="button" class="wide" id="k-undo">Undo this import</button></div>');
+      loadPerso(); loadBox(); packParts();
+    }, fail);
+  });
+  $("#k-plan").on("click", "#k-undo", function() {
+    $.post("/api/fieldops/pack/undo").then(function() { $("#k-plan").empty(); status("Back as before the import"); loadPerso(); loadBox(); packParts(); }, fail);
+  });
+
+  /* ---- Maps: the radio's offline maps round a point, as its MAPS tile (x6100-maps on the radio, which downloads them
+   * itself on its WiFi; the phone chooses where and follows). The map shows the zone; above 11 there are no tiles */
+  const RADII = [10, 25, 50, 100, 200, 500];
+  let mKm = 25, mDet = "normal", mAt = "me", mOn = false, mPlan = null, mTimer = null, mPlanT = null;
+  const zoneLayer = L.layerGroup();
+  RADII.forEach(function(k) { $("#m-km").append($('<button type="button">').attr({"data-km": k, "aria-pressed": String(k === mKm)}).text(k)); });
+  function mCentre() { return mAt === "me" && me ? [me.lat, me.lon] : [map.getCenter().lat, map.getCenter().lng]; }
+  function mDraw(fit) {
+    zoneLayer.clearLayers();
+    if (!mOn) return;
+    const c = mCentre(), inner = mDet === "light" || (mPlan && mPlan.light_only) ? 0 : mDet === "fine" ? mKm : Math.min(10, mKm);
+    const ring = L.circle(c, {radius: mKm * 1000, color: "#40c8be", weight: 2, dashArray: "7 5", fill: false, interactive: false}).addTo(zoneLayer);
+    if (inner && inner < mKm) L.circle(c, {radius: inner * 1000, color: "#40c8be", weight: 2, fillOpacity: .08, interactive: false}).addTo(zoneLayer);
+    if (fit) {
+      const z = map.getBoundsZoom(ring.getBounds(), false, L.point(24, 24));
+      map.setView(c, z === OFF_Z - 1 ? OFF_Z : z);     /* one step closer: the photos rather than the last kilometres of the ring */
+    }
+  }
+  function mapsTab(on) {
+    mOn = on;
+    if (on) {
+      map.setMinZoom(5); coarseFrom(OFF_Z);
+      refLayer.remove();        /* the zone, not the places: they hide it at this scale */
+      zoneLayer.addTo(map);
+      if (mAt === "me" && !me) {       /* no GPS on the phone (plain http, or refused): the crosshair */
+        mAt = "cross";
+        $("#m-at button").each(function() { this.setAttribute("aria-pressed", String(this.getAttribute("data-at") === mAt)); });
+      }
+      $("#fo-cross").prop("hidden", mAt !== "cross");
+      mDraw(true); mPlanSoon(); mZones(); mPoll(); setTimeout(farSay, 300);
+    } else {
+      zoneLayer.remove(); refLayer.addTo(map); coarseFrom(11); map.setMinZoom(11); loadBox(); $("#fo-far").prop("hidden", true);
+      if (!picking) $("#fo-cross").prop("hidden", true);
+      clearTimeout(mTimer);
+    }
+  }
+  function mPlanSoon() { clearTimeout(mPlanT); mPlanT = setTimeout(mPlanGet, 400); }
+  function mPlanGet() {
+    if (!mOn) return;
+    const c = mCentre(), want = [c[0].toFixed(3), c[1].toFixed(3), mKm, mDet].join();
+    $("#m-dl").text("counting..."); $("#m-go").prop("disabled", true);
+    $.get("/api/fieldops/maps/plan", {lat: c[0].toFixed(5), lon: c[1].toFixed(5), km: mKm, detail: mDet}).then(function(d) {
+      const now = mCentre();
+      if ([now[0].toFixed(3), now[1].toFixed(3), mKm, mDet].join() !== want) return;     /* moved meanwhile: another is on its way */
+      mPlan = d;
+      const r = d.row;
+      if (d.download === false) {     /* x6100-maps downloads from no source here (#506): the maps on the card still show */
+        $("#m-src").text(d.source.name); $("#m-dl").text("downloads off"); $("#m-sd").text("");
+        $("#m-note").text((d.why || "Downloads off") + ". The maps already on the radio still show.");
+        $("#m-go").prop("disabled", true);
+        mDraw(false);
+        return;
+      }
+      $("#m-src").text(d.source.name + (d.light_only ? " (satellite, Light only)" : ""));
+      $("#m-dl").text(r.missing ? r.missing.toLocaleString() + " tiles · " + (r.dl_mb < 1000 ? r.dl_mb + " MB" : (r.dl_mb / 1024).toFixed(1) + " GB") + " · ~" + (r.min < 120 ? r.min + " min" : Math.round(r.min / 60) + " h") : "all on the card already");
+      $("#m-sd").text("+" + r.sd_mb + " MB, " + (d.free_mb / 1024).toFixed(1) + " GB free");
+      $("#m-note").text(r.places + " places in the zone. " + d.source.credit + (r.dl_mb > 1000 ? ". Over a gigabyte: better on WiFi at home" : ""));
+      $("#m-go").prop("disabled", !r.missing);
+      mDraw(false);
+    }, function(x) { $("#m-dl").text("-"); fail(x); });
+  }
+  $("#m-km").on("click", "button", function() {
+    mKm = +this.getAttribute("data-km");
+    $("#m-km button").each(function() { this.setAttribute("aria-pressed", String(+this.getAttribute("data-km") === mKm)); });
+    mDraw(true); mPlanSoon();
+  });
+  $("#m-det").on("click", "button", function() {
+    mDet = this.getAttribute("data-d");
+    $("#m-det button").each(function() { this.setAttribute("aria-pressed", String(this.getAttribute("data-d") === mDet)); });
+    mDraw(false); mPlanSoon();
+  });
+  $("#m-at").on("click", "button", function() {
+    mAt = this.getAttribute("data-at");
+    if (mAt === "me" && !me) { status("No GPS on the phone: the crosshair", true); mAt = "cross"; }
+    $("#m-at button").each(function() { this.setAttribute("aria-pressed", String(this.getAttribute("data-at") === mAt)); });
+    $("#fo-cross").prop("hidden", mAt !== "cross");
+    if (mAt === "me") map.panTo([me.lat, me.lon]);
+    mDraw(true); mPlanSoon();
+  });
+  map.on("moveend", function() { if (mOn && mAt === "cross") { mDraw(false); mPlanSoon(); } });
+  map.on("zoomend", farSay);
+  $("#fo-farin").on("click", function() { map.setView(mCentre(), OFF_Z); });
+  $("#m-go").on("click", function() {
+    if (!mPlan) return;
+    const c = mCentre(), r = mPlan.row;
+    if (r.dl_mb > 100 && !confirm(r.dl_mb + " MB for the radio to download, on the WiFi it is on. Go?")) return;
+    $.ajax({url: "/api/fieldops/maps/get", method: "POST", contentType: "application/json",
+            data: JSON.stringify({lat: +c[0].toFixed(5), lon: +c[1].toFixed(5), km: mKm, detail: mPlan.light_only ? "light" : mDet})})
+      .then(function() { status("The radio is downloading: it goes on without the phone"); setTimeout(mPoll, 1500); }, fail);
+  });
+  function mPoll() {
+    clearTimeout(mTimer);
+    $.get("/api/fieldops/maps/progress").then(function(p) {
+      $("#m-run").prop("hidden", !p.state);
+      if (p.state) {
+        const pc = p.total ? Math.floor(p.done * 100 / p.total) : 0;
+        $("#m-rname").text(p.name || "-"); $("#m-pc").html(pc + "<small>%</small>"); $("#m-barf").css("width", pc + "%");
+        $("#m-rpill").text(p.running ? (p.paused || p.state === "pause" || p.tx ? "Paused" : p.state === "wait" ? "Waiting" : "Running") : p.state === "done" ? "Done" : "Stopped");
+        const st = p.running ? (p.tx ? "paused: the radio transmits" : p.state === "prep" ? "preparing: listing the tiles on the card" : p.state === "pause" ? "paused" : p.state === "wait" ? "no internet on the radio: trying again" : "downloading, " + p.rate + " tiles/s")
+                             : p.state === "done" ? "done" : p.state === "error" ? "stopped: " + (p.why || "error") : "stopped";
+        $("#m-rstate").html(esc(st) + "<br>" + p.done.toLocaleString() + " / " + p.total.toLocaleString() + " tiles · " + mb(p.bytes || 0) + (p.none ? "<br>" + p.none + " with no picture" : ""));
+        $("#m-pause").prop("hidden", !p.running).text(p.paused ? "Go on" : "Pause");
+        $("#m-run").toggleClass("idle", !p.running).find(".fo-btns").prop("hidden", !p.running);
+        $("#m-stop").prop("hidden", !p.running);
+      }
+      mProg = p; mStrip();
+      if (p.running && mOn) mTimer = setTimeout(mPoll, 2000);
+      else if (mWasRunning) { mZones(); mPlanSoon(); }
+      mWasRunning = p.running;
+    });
+  }
+  let mWasRunning = false, mProg = null;
+  /* The strip and the tab's badge: a download running on the radio shows whatever the tab, even with Offline closed */
+  function mStrip() {
+    const p = mProg, run = p && p.running, pc = p && p.total ? Math.floor(p.done * 100 / p.total) : 0;
+    $("#c-maps").toggleClass("run", !!run).toggleClass("ok", !run && !!levels);
+    $("#fo-mapst").text(run ? "▼ " + pc + " % · " + p.done.toLocaleString() + " / " + p.total.toLocaleString() : levels ? "Card: " + levels : levels === "" ? "None on the card" : "-");
+    $("#fo-mbadge").prop("hidden", !run).text(pc + "%");
+  }
+  setInterval(function() { if (!mOn) mPoll(); }, 10000);
+  mPoll();
+  $("#m-pause").on("click", function() {
+    $.ajax({url: "/api/fieldops/maps/pause", method: "POST", contentType: "application/json", data: JSON.stringify({on: $(this).text() === "Pause"})}).then(mPoll, fail);
+  });
+  $("#m-stop").on("click", function() {
+    if (!confirm("Stop the download? The tiles got stay on the card")) return;
+    $.post("/api/fieldops/maps/stop").then(function() { setTimeout(mPoll, 1500); }, fail);
+  });
+  function mZones() {
+    $.get("/api/fieldops/maps/zones").then(function(d) {
+      const $l = $("#m-zones").empty();
+      $("#m-zh").text("On the card · " + d.zones.length + (d.zones.length === 1 ? " zone" : " zones") + " · " + d.zones.reduce(function(a, z) { return a + z.mb; }, 0) + " MB");
+      if (!d.zones.length) $l.append('<div class="m-zone"><span class="fo-hint">No map on the card yet</span></div>');
+      d.zones.forEach(function(z) {
+        const $z = $('<div class="m-zone">');
+        $z.append($("<b>").text(z.name + (z.state !== "done" ? " (not finished)" : "")));
+        $z.append($('<span class="fo-ll">').text((z.km ? z.km + " km · " : "") + z.date.slice(5) + " · " + z.mb + " MB"));
+        const $b = $('<div class="fo-bar">');
+        if (z.km) $b.append($('<button type="button" class="fo-btn sm ghost">').text("Update").on("click", function() {
+          $.post("/api/fieldops/maps/zones/" + encodeURIComponent(z.id) + "/update").then(function() { setTimeout(mPoll, 1500); }, fail);
+        }));
+        if (z.km) $b.append($('<button type="button" class="fo-btn sm ghost">').text("Show").on("click", function() {
+          mAt = "cross"; $("#m-at button").each(function() { this.setAttribute("aria-pressed", String(this.getAttribute("data-at") === "cross")); });
+          $("#fo-cross").prop("hidden", false); mKm = z.km;
+          $("#m-km button").each(function() { this.setAttribute("aria-pressed", String(+this.getAttribute("data-km") === mKm)); });
+          map.setView([z.lat, z.lon]); mDraw(true); mPlanSoon();
+        }));
+        $b.append($('<button type="button" class="fo-btn sm red">').text("Delete").on("click", function() {
+          if (!confirm("Delete " + z.name + " (" + z.mb + " MB)? A tile another zone has stays")) return;
+          $.ajax({url: "/api/fieldops/maps/zones/" + encodeURIComponent(z.id), method: "DELETE"}).then(function(r) {
+            status(z.name + ": " + r.files + " tiles deleted, " + r.mb + " MB freed"); mZones(); mPlanSoon();
+          }, fail);
+        }));
+        $z.append($b);
+        $l.append($z);
+      });
+    }, fail);
+  }
+  $("#m-zrd").on("click", function() { mZones(); mPoll(); });
+
+  /* ---- the radio: the phone's position goes to it by itself while the app is open ("pos LAT LON ACC", as the Panel's GPS
+   * button), once this browser may operate (paired); moved 20 m, or every two minutes standing still */
+  let link = null, ses = null, sent = 0, sentAt = null;
+  function send(s) { return !!link && link.send(s); }
+  function sendPos(force) {
+    if (!me || !ses || ses.role === "view" || !link || !link.up) return;
+    const moved = !sentAt || km(sentAt, [me.lat, me.lon]) >= 0.02;
+    if (!force && !moved && Date.now() - sent < 120000) return;
+    if (send("pos " + me.lat.toFixed(6) + " " + me.lon.toFixed(6) + " " + Math.round(me.acc))) { sent = Date.now(); sentAt = [me.lat, me.lon]; }
+  }
+  link = RadioLink.create({
+    url: function() {
+      return $.get("/api/remote").then(function(c) {
+        if (!c.enabled) return null;
+        return location.protocol === "https:" ? "wss://" + location.host + "/ws/remote" : "ws://" + location.hostname + ":" + c.port + "/";
+      }, function() { return null; });
+    },
+    ping: "ping",
+    onOpen: function() { ses.onOpen(); },
+    onText: function(t) {
+      const sp = t.indexOf(" "), head = sp < 0 ? t : t.slice(0, sp), body = sp < 0 ? "" : t.slice(sp + 1);
+      if (ses.onText(head, body)) { RadioLink.health(document.getElementById("health"), ses.chips()); sendPos(true); return; }
+      if (head === "field" && body.indexOf("sent ") === 0) status("The radio has " + body.slice(5) + ": Field Ops shows it, its screen says if it was refused");
+      if (head === "err") status(body, true);
+    },
+    onClose: function() {},
+    onStall: function() {},
+  });
+  ses = RadioSession.create({send: send, status: status, el: document.getElementById("ses"), onChange: function() { sendPos(true); }});
+  link.connect();
+  setInterval(function() { sendPos(false); }, 10000);
+
+  /* ---- the phone's position, in the strip: the position and how good it is, else why there is none */
+  const $gps = $("#fo-gps");
+  function gpsSay(cls, t, why) { $("#c-pos").attr("class", "fo-cell " + cls); $gps.text(t); if (why !== undefined) { posWhy = why; noPos(); } }
+  let first = true;
+  const COARSE_M = 2000;
+  if (navigator.geolocation && window.isSecureContext) {
+    gpsSay("", "Looking...");
+    navigator.geolocation.watchPosition(function(pos) {
+      /* A computer with no GPS (placed by its network) or a phone placed by its cell: tens of km off. Not "me": the map
+       * stays where it is, nothing goes to the radio (which takes 1 km at most from the phone) */
+      if ((pos.coords.accuracy || 0) > COARSE_M) {
+        const a = pos.coords.accuracy >= 10000 ? Math.round(pos.coords.accuracy / 1000) + " km" : Math.round(pos.coords.accuracy) + " m";
+        if (!me) gpsSay("bad", "Too rough ±" + a, "This device places itself only roughly (±" + a + "): no GPS in it");
+        return;
+      }
+      me = {lat: pos.coords.latitude, lon: pos.coords.longitude, acc: pos.coords.accuracy || 0};
+      gpsSay("ok", me.lat.toFixed(4) + " " + me.lon.toFixed(4) + " ±" + Math.round(me.acc) + " m", "");
+      const ll = [me.lat, me.lon];
+      if (!meDot) {
+        meAcc = L.circle(ll, {radius: me.acc, color: "#5cb8ff", weight: 1, fillOpacity: .12, interactive: false}).addTo(map);
+        meCone = L.marker(ll, {icon: L.divIcon({className: "", iconSize: [32, 44], iconAnchor: [16, 44],
+                                                html: '<div class="fo-cone" style="display:none"></div>'}), interactive: false}).addTo(map);
+        meDot = L.marker(ll, {icon: L.divIcon({className: "", iconSize: [16, 16], html: '<div class="fo-me"></div>'}), interactive: false, zIndexOffset: 2000}).addTo(map);
+      }
+      meAcc.setLatLng(ll).setRadius(me.acc); meCone.setLatLng(ll); meDot.setLatLng(ll);
+      if (first) { first = false; map.setView(ll, 15); loadNear(); }
+      sendPos(false); arrows();
+    }, function(e) {
+      if (!me) gpsSay("bad", "Refused", "The browser refused the position (its settings give it back)");
+    }, {enableHighAccuracy: true, maximumAge: 30000, timeout: 60000});
+  } else {
+    gpsSay("bad", window.isSecureContext ? "None" : "https only", window.isSecureContext ? "This browser gives no position" : "The phone gives its position on the https page only");
+  }
+
+  /* ---- the link to the radio, in the strip */
+  function linkSay() {
+    const up = !!link && link.up;
+    $("#c-link").toggleClass("up", up).toggleClass("bad", !up);
+    $("#fo-link").text(up ? "Radio" : "No link");
+  }
+  setTimeout(linkSay, 600); setInterval(linkSay, 2000);
+
+  /* /fieldops#setup (and /field, sent here) opens a tab; the first one is Near */
+  const want0 = location.hash.slice(1);
+  if (["xota", "maps", "setup"].indexOf(want0) >= 0) tabTo(want0); else { tab = ""; tabTo("near"); }
+})();
+</script>

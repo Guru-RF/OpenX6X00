@@ -63,7 +63,18 @@
         x6100Get(a.href);
       });
     </script>
-  </head><body>
+  </head>
+    % sc = smartcw_link()   # SmartCW's page, on a port of its own: in a new tab
+    % menu = [('General', 'home', [('/', 'General', 'home')]),
+    %         ('Remote', 'sliders', [('/panel', 'Panel', 'sliders'), ('/remote', 'Screen', 'monitor'), ('/tailscale', 'Tailscale', 'lock')]),
+    %         ('Apps', 'waterfall', [('/ft8', 'FT8', 'pulse'), ('/js8', 'JS8', 'wave'), ('/wefax', 'WeFax', 'image')]),
+    %         ('Frequencies', 'wave', [('/bands', 'Bands', 'bands'), ('/digital_modes', 'Digital modes', 'pulse'), ('/memories', 'Memories', 'bookmark')]),
+    %         ('Operating', 'antenna', [('/cluster', 'Cluster', 'globe'), ('/fieldops', 'Field Ops', 'mountain'), ('/wavelog', 'Wavelog', 'upload'), ('/winlink', 'Winlink', 'file'), ('/ghostnet', 'GhostNet', 'antenna'), ('/cw_messages', 'CW messages', 'cw'), ('/macros', 'Macros', 'list'), ('/logs', 'Logs', 'book'), ('/iradio', 'Internet radio', 'speaker'), ('/zello', 'Zello', 'speaker'), ('/svxconnect', 'SVXConnect', 'network'), ('/dmr', 'DMR', 'speaker'), ('/flights', 'Flights', 'plane'), ('/meteo', 'Weather', 'cloud')] + ([(sc, 'SmartCW', 'paddle')] if sc else [])),
+    %         ('Files', 'folder', [('/files/', 'Files', 'sd'), ('/gallery', 'Gallery', 'image'), ('/backup', 'Backup', 'archive')]),
+    %         ('System', 'cpu', [('/display', 'Display', 'monitor'), ('/time', 'Time', 'clock'), ('/network', 'Network', 'ethernet'), ('/tci', 'TCI', 'network'), ('/ssh', 'SSH', 'key'), ('/update', 'Update', 'download')])]
+    % here_grp = next((g for g, _, items in menu if any(request.path == h or (h != '/' and request.path.startswith(h)) for h, _, _ in items)), 'General')
+    % app = get('app', False)   # a full-window app page (Field Ops): no footer, and on a phone the menu folds behind a button
+    <body data-grp="{{here_grp.lower()}}"{{!' class="app"' if app else ''}}>
     <svg width="0" height="0" style="position:absolute" aria-hidden="true">
       <symbol id="i-home" viewBox="0 0 24 24"><path d="M3 11l9-7 9 7"/><path d="M5 10v10h14V10"/><path d="M10 20v-6h4v6"/></symbol>
       <symbol id="i-wave" viewBox="0 0 24 24"><path d="M2 12c1.7-5 3.3-5 5 0s3.3 5 5 0 3.3-5 5 0 3.3 5 5 0"/></symbol>
@@ -113,21 +124,16 @@
           % call = callsign()
           <div>OpenX6X00 <small>{{call + ' · ' if call else ''}}configurator</small></div>
         </a>
+        % if app:
+        <button type="button" class="menu-btn" aria-label="Menu" aria-expanded="false" onclick="var h=this.closest('header');this.setAttribute('aria-expanded',h.classList.toggle('open'))"><svg class="i" viewBox="0 0 24 24"><path d="M4 7h16M4 12h16M4 17h16"/></svg></button>
+        % end
         <nav>
-          % sc = smartcw_link()   # SmartCW's page, on a port of its own: in a new tab
-          % menu = [('General', 'home', [('/', 'General', 'home')]),
-          %         ('Remote', 'sliders', [('/panel', 'Panel', 'sliders'), ('/remote', 'Screen', 'monitor'), ('/tailscale', 'Tailscale', 'lock')]),
-          %         ('Apps', 'waterfall', [('/ft8', 'FT8', 'pulse'), ('/js8', 'JS8', 'wave'), ('/wefax', 'WeFax', 'image')]),
-          %         ('Frequencies', 'wave', [('/bands', 'Bands', 'bands'), ('/digital_modes', 'Digital modes', 'pulse'), ('/memories', 'Memories', 'bookmark')]),
-          %         ('Operating', 'antenna', [('/cluster', 'Cluster', 'globe'), ('/field', 'Field Ops', 'mountain'), ('/wavelog', 'Wavelog', 'upload'), ('/winlink', 'Winlink', 'file'), ('/ghostnet', 'GhostNet', 'antenna'), ('/cw_messages', 'CW messages', 'cw'), ('/macros', 'Macros', 'list'), ('/logs', 'Logs', 'book'), ('/iradio', 'Internet radio', 'speaker'), ('/zello', 'Zello', 'speaker'), ('/svxconnect', 'SVXConnect', 'network'), ('/dmr', 'DMR', 'speaker'), ('/flights', 'Flights', 'plane'), ('/meteo', 'Weather', 'cloud')] + ([(sc, 'SmartCW', 'paddle')] if sc else [])),
-          %         ('Files', 'folder', [('/files/', 'Files', 'sd'), ('/gallery', 'Gallery', 'image'), ('/backup', 'Backup', 'archive')]),
-          %         ('System', 'cpu', [('/display', 'Display', 'monitor'), ('/time', 'Time', 'clock'), ('/network', 'Network', 'ethernet'), ('/tci', 'TCI', 'network'), ('/ssh', 'SSH', 'key'), ('/update', 'Update', 'download')])]
           % for group, gicon, items in menu:
           % here = [request.path == h or (h != '/' and request.path.startswith(h)) for h, _, _ in items]
           % if len(items) == 1:
-          <a href="{{items[0][0]}}"{{!' aria-current="page"' if here[0] else ''}}><svg class="i"><use href="#i-{{gicon}}"/></svg>{{group}}</a>
+          <a data-g="{{group.lower()}}" href="{{items[0][0]}}"{{!' aria-current="page"' if here[0] else ''}}><svg class="i"><use href="#i-{{gicon}}"/></svg>{{group}}</a>
           % else:
-          <div class="grp">
+          <div class="grp" data-g="{{group.lower()}}">
             <button type="button"{{!' aria-current="page"' if any(here) else ''}}><svg class="i"><use href="#i-{{gicon}}"/></svg>{{group}}<svg class="i chev"><use href="#i-chev"/></svg></button>
             <div class="sub">
               % for (h, label, icon), cur in zip(items, here):

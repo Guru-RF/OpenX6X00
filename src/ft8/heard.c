@@ -80,14 +80,14 @@ void ft8_heard_add(const cell_data_t *cd, uint32_t now_ms) {
     }
 }
 
-void ft8_heard_logged(const char *call) {
-    for (int i = 0; i < heard_n; i++)
-        if (!strcmp(heard[i].cd.meta.call_de, call)) heard[i].logged = true;
-}
-
 void ft8_heard_seen(const char *call) {
     for (int i = 0; i < heard_n; i++)
         if (!strcmp(heard[i].cd.meta.call_de, call)) heard[i].seen = true;
+}
+
+void ft8_heard_logged(const char *call) {
+    for (int i = 0; i < heard_n; i++)
+        if (!strcmp(heard[i].cd.meta.call_de, call)) heard[i].logged = true;
 }
 
 /* 0 called us lately, 1 a CQ of a new country, 2 a CQ not worked, 3 a CQ worked, 4 the others */

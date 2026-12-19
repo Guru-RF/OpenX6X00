@@ -26,6 +26,7 @@ FIELD_DIR = "/mnt/field"            # refs.tsv, qrz.conf, logs/*.adi (rootfs/usr
 TEXTLOG_DIR = "/mnt/digi_text"      # the keyboard modes' text, YYYY-MM-DD.txt a UTC day (src/digi_textlog.c, #55)
 APP_VERSION = "/usr/share/x6100/app-version"   # the firmware's version, "0.3.8" (CMakeLists.txt from src/main.h)
 FIELD_CMD = "x6100-field"
+MAPS_CMD = "x6100-maps"           # the offline maps (rootfs/usr/sbin): plan, get, update, zones, delete
 WRL_CMD = "/usr/sbin/x6100-wrl"
 WRL_KEY = "/var/lib/wrl/key"        # outside DATA; read here only to redact other pages' diagnostic text
 FLIGHTS_CMD = "x6100-flights"       # the aircraft around the radio (rootfs/usr/sbin), the Flights page's
@@ -48,6 +49,7 @@ HTTPS_PORT = 0                      # set when the HTTPS server runs (the Galler
 HTTP_PORT = 80                      # the plain server: every other page
 SMARTCW_PORT = 0                    # set when SmartCW's page runs on its own port (smartcw.py)
 REMOTE_CONF = "/mnt/remote.conf"   # the browser remote (src/remote_server.c): enabled=, port=
+REMOTE_SESSIONS = "/mnt/remote_sessions.conf"   # its paired browsers: the sha256 of each token, name, role
 FUNNEL_DIR = "/run/x6100-funnel"    # the Panel and the Screen page for Tailscale Funnel, written at the start (#58)
 LOCALTIME = "/etc/localtime"        # Time page: the timezone link
 ZONEINFO = "/usr/share/zoneinfo"

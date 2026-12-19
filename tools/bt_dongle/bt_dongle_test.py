@@ -6,7 +6,8 @@
 #   btusb and its WiFi to another driver; a dongle on the EHCI host): which adapter, a dongle or not, what apply lets go
 #   and what removed and release bind again, the setting off (as for every radio until it is turned on) and the X6200;
 #   rootfs/usr/sbin/btaudio-ctl sync against a stand-in pactl: the headset backend, the cards' profiles, the mic for the
-#   GUI and the loopback to a hands-free headset, with and without a dongle in use.
+#   GUI and the loopback to a hands-free headset, with and without a dongle in use; and from the headset backend that
+#   rootfs/etc/pulse/system.pa.d/btaudio.pa loads at PulseAudio's start, the first sync after it (btaudio-ctl boot).
 # Nothing here touches the PC's own Bluetooth or PulseAudio: every command the scripts run is a stand-in in
 # build/bin. See the Makefile.
 #
@@ -22,6 +23,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 TOP = os.path.dirname(os.path.dirname(HERE))
 BT_DONGLE = os.path.join(TOP, "rootfs/usr/sbin/bt-dongle")
 BTAUDIO_CTL = os.path.join(TOP, "rootfs/usr/sbin/btaudio-ctl")
+BTAUDIO_PA = os.path.join(TOP, "rootfs/etc/pulse/system.pa.d/btaudio.pa")
 BUILD = os.path.join(HERE, "build")
 BIN = os.path.join(BUILD, "bin")
 
@@ -353,12 +355,37 @@ def test_btaudio():
     check(not any("load-module module-bluetooth-discover" in c for c in calls), "no PulseAudio: nothing loaded")
 
 
+def boot_module():
+    """The module-bluetooth-discover btaudio.pa loads at PulseAudio's start, as `pactl list short modules` lists it"""
+    loads = [l.split(None, 2) for l in (read(BTAUDIO_PA) or "").splitlines()
+             if l.startswith("load-module module-bluetooth-discover")]
+    check(len(loads) == 1, "btaudio.pa: one module-bluetooth-discover loaded at the start: %r" % loads)
+    return "11\tmodule-bluetooth-discover\t%s\n" % (loads[-1][2] if loads and len(loads[-1]) > 2 else "")
+
+
+# PulseAudio's start (btaudio.pa) and the first sync after it (btaudio-ctl boot, then its monitor): no headset backend
+# at the start, so the radio's own chip never offers HFP, not even until btaudio-ctl runs or after PulseAudio comes back
+# (#506: a merge had left headset=native there); the native backend only while a dongle is in use, as before
+def test_btaudio_boot():
+    boot = boot_module()
+    check(boot == MOD_OFONO,
+          "btaudio.pa: PulseAudio starts with headset=ofono, no HFP on the radio's own chip: %r" % boot)
+    rc, calls, m, hp = audio(False, boot, CARD_HEADSET % "a2dp_sink")
+    check(rc == 0 and not any("bluetooth-discover" in c for c in calls),
+          "boot, no dongle: the start's backend kept, the Bluetooth cards not dropped: %r" % calls)
+    rc, calls, m, hp = audio(True, boot, CARD_HEADSET % "a2dp_sink")
+    check(calls[:2] == ["pactl unload-module module-bluetooth-discover",
+                        "pactl load-module module-bluetooth-discover headset=native enable_native_hsp_hs=false"],
+          "boot, a dongle in use: switched to the native backend, HSP off: %r" % calls[:2])
+
+
 def main():
     shutil.rmtree(BUILD, ignore_errors=True)
     os.makedirs(BIN)
     stubs()
     test_bt_dongle()
     test_btaudio()
+    test_btaudio_boot()
     print("bt_dongle scripts: %d checks, %d failed" % (checks, failed))
     if not failed:
         shutil.rmtree(BUILD, ignore_errors=True)

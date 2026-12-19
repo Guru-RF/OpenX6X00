@@ -964,6 +964,16 @@ static void plan_tune(const wefax_slot_t *s)
             buttons_refresh(&btn_tilt);
         printf("WEFAX TILT: %s, tilt %+d\n", s->station, tilt);
     }
+
+    /* and its own Align: its chart comes in with its left edge on the left */
+    int align;
+
+    if (wefax_station_align(s->station, &align) && align != (int)param_i_get(cfg_wefax_align)) {
+        param_i_set(cfg_wefax_align, align);
+        if (btn_align.disp_btn)
+            buttons_refresh(&btn_align);
+        printf("WEFAX ALIGN: %s, align %+d\n", s->station, align);
+    }
 }
 
 /* A slot's time: a fax of the plan coming in keeps the radio, any other gives way (saved as it is) */

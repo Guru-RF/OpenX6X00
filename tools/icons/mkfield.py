@@ -16,6 +16,8 @@ WWBOTA, HOTA, Bands and Log icons the project was forked with:
                              with an X in the tile's accent on a pole beside it
   nota_96.png, nota_64.png   NOTA, every programme near you: a radar's rings and sweep, dots in the programmes'
                              colours around you in the middle
+  maps_96.png, maps_64.png   MAPS, the offline maps: a map folded in three in the tile's teal, a road across it, a
+                             pin, and a download arrow in a white ring
 
   python3 tools/icons/mkfield.py rootfs/usr/share/x6100/field
 
@@ -70,6 +72,12 @@ CONCRETE_DARK = (112, 117, 108, 255)
 SLIT = (30, 41, 59, 255)
 GRASS = (70, 130, 70, 255)
 RING = (226, 232, 240, 255)     # the NOTA tile's accent (theme role text)
+MAP = (64, 200, 190, 255)       # the MAPS tile's accent (theme roles ok and vfo mixed)
+MAP_MID = (44, 160, 152, 255)
+MAP_DARK = (28, 112, 108, 255)
+ROAD = (240, 226, 180, 255)
+MAP_PIN = (235, 70, 70, 255)
+DOWN = (16, 20, 28, 255)
 RING_DIM = (100, 116, 139, 255)
 
 
@@ -320,14 +328,38 @@ def radar(size):
     return im.resize((size, size), Image.LANCZOS)
 
 
+def folded_map(size):
+    im, d, p, u = canvas(size)
+
+    # Three panels zigzagging, a road across them
+    for q, c in ((((6, 26), (36, 16), (36, 84), (6, 94)), MAP), (((36, 16), (64, 26), (64, 94), (36, 84)), MAP_DARK),
+                 (((64, 26), (94, 16), (94, 84), (64, 94)), MAP_MID)):
+        d.polygon([p(*a) for a in q], fill=c)
+    d.line([p(8, 78), p(30, 60), p(46, 66), p(70, 44), p(92, 40)], fill=ROAD, width=u(4), joint="curve")
+
+    # The pin, as the Tiles icon's
+    cx, tip, r = 40, 52, 11
+    hy = tip - 22
+    d.ellipse([p(cx - r, hy - r), p(cx + r, hy + r)], fill=MAP_PIN)
+    d.polygon([p(cx - r * 0.82, hy + r * 0.55), p(cx + r * 0.82, hy + r * 0.55), p(cx, tip)], fill=MAP_PIN)
+    d.ellipse([p(cx - 4.5, hy - 4.5), p(cx + 4.5, hy + 4.5)], fill=PIN_DOT)
+
+    # Download: an arrow down in a white ring, bottom right
+    d.ellipse([p(60, 58), p(92, 90)], fill=DOWN)
+    d.ellipse([p(63, 61), p(89, 87)], fill=PIN_DOT)
+    d.rectangle([p(73.5, 66), p(78.5, 77)], fill=DOWN)
+    d.polygon([p(68, 75), p(84, 75), p(76, 83)], fill=DOWN)
+    return im.resize((size, size), Image.LANCZOS)
+
+
 def main():
     out = sys.argv[1] if len(sys.argv) > 1 else "rootfs/usr/share/x6100/field"
     os.makedirs(out, exist_ok=True)
     for name, draw in (("wwff", leaf), ("tota", tower), ("wca", castle), ("mota", windmill), ("lh", lighthouse),
-                       ("tiles", tiles), ("llota", lake), ("xota", bunker), ("nota", radar)):
+                       ("tiles", tiles), ("llota", lake), ("xota", bunker), ("nota", radar), ("maps", folded_map)):
         for size in (96, 64):
             draw(size).save(os.path.join(out, f"{name}_{size}.png"))
-    print(f"wwff, tota, wca, mota, lh, tiles, llota, xota and nota icons in {out}")
+    print(f"wwff, tota, wca, mota, lh, tiles, llota, xota, nota and maps icons in {out}")
 
 
 if __name__ == "__main__":

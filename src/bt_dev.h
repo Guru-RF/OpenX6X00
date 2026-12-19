@@ -9,6 +9,7 @@
 #pragma once
 
 #include <stdbool.h>
+#include <time.h>
 #include <stddef.h>
 
 #ifdef __cplusplus
@@ -30,7 +31,7 @@ typedef struct {
 typedef struct {
     bool seen;          /* a refresh has run */
     bool bluez;         /* bluetoothd answers on D-Bus */
-    bool present;       /* the adapter is there (the radio's own is gone while WiFi has the chip powered down) */
+    bool present;       /* the adapter is there (the chip's is gone while WiFi has it powered down) */
     bool powered;
     bool discoverable;
     bool pairable;
@@ -80,6 +81,19 @@ bool bt_dev_dongle_get(void);
 
 /* Seconds left in the pairing window (btcat-ctl's), 0 when closed. */
 int bt_dev_visible_s(void);
+
+/* The headset's play/pause button (AVRCP, through the media player the agent's thread registers): the presses since
+ * the last call, and the time() of the last one, 0 before any. Any thread */
+int    bt_dev_button_take(void);
+time_t bt_dev_button_last(void);
+
+/* The headset whose mic goes on the air, by its PulseAudio source (btaudio_mic_source; NULL: none), until the next
+ * call: from now on its link going down is latched for bt_dev_link_lost. Down: BlueZ says it is no longer connected,
+ * or forgets it (its adapter pulled too), or bluetoothd goes away. GUI thread */
+void bt_dev_link_watch(const char *src);
+/* True once the watched headset's link went down since bt_dev_link_watch, a reconnection since notwithstanding. Any
+ * thread */
+bool bt_dev_link_lost(void);
 
 #ifdef __cplusplus
 }

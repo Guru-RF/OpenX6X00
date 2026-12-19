@@ -36,6 +36,11 @@ WEB_DIRS = ["/usr/lib/python3.11/site-packages/x6100_webserver"]
 # installed over a newer one (which leaves the library), this one's on 117022b when a rollback puts that back
 LIB_FILES = ["/usr/lib/libft8.so"]
 SKIP_PREFIXES = ("/usr/include/",)       # the GUI package installs headers too
+# What only a card image carries, refused here. PulseAudio's modules are built against their own image's libpulsecore,
+# whose ABI is private and unversioned: one from a newer image is not known to load on an older one. So
+# buildroot/pulseaudio's hands-free fix (each AT command of a read in turn, #506) comes with a card image only: an
+# update leaves the image's libbluez5-util.so as it is, and a rollback has none of it to put back
+IMAGE_ONLY = ("/usr/lib/pulseaudio/",)
 
 
 def main():
@@ -62,6 +67,9 @@ def main():
         for root, _, files in os.walk(os.path.join(a.target, d.lstrip("/"))):
             for n in files:
                 paths.add("/" + os.path.relpath(os.path.join(root, n), a.target))
+    image_only = sorted(p for p in paths if p.startswith(IMAGE_ONLY))
+    if image_only:
+        sys.exit("only a card image carries: " + ", ".join(image_only))
 
     entries = []
     for p in sorted(paths):

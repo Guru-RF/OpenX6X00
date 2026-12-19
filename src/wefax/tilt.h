@@ -29,6 +29,11 @@ bool wefax_station_tilt(const char *station, int *tilt);
 /* One more chart of station measured */
 void wefax_station_tilt_learn(const char *station, int tilt);
 
+/* A station's Align (px the picture moves right), from align.conf: one "Station px" line each, set by hand. Its
+ * phasing pulse does not sit where the others' does (Northwood's charts came in 104 px left of DWD's): Auto Plan
+ * sets it when it tunes the station. False when the station has none */
+bool wefax_station_align(const char *station, int *align);
+
 #ifdef __cplusplus
 }
 #endif

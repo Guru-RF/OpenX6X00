@@ -20,6 +20,8 @@
 #include <string.h>
 
 #define TILT_FILE       BOARD_DATA "/wefax/tilt.conf"
+#define ALIGN_FILE      BOARD_DATA "/wefax/align.conf"
+#define ALIGN_MAX       1300    /* as the Align button goes */
 #define STATIONS_MAX    16
 #define KEEP            5       /* a station's last charts, its tilt their median */
 
@@ -232,4 +234,25 @@ void wefax_station_tilt_learn(const char *station, int tilt)
     }
     printf("WEFAX TILT: %s %+d, its tilt now %+d\n", station, tilt, median(&st[i]));
     pthread_mutex_unlock(&lock);
+}
+
+bool wefax_station_align(const char *station, int *align)
+{
+    FILE *f = fopen(ALIGN_FILE, "r");
+    char  line[160], name[16];
+    long  v;
+    bool  found = false;
+
+    if (!f || !station || !station[0]) {
+        if (f)
+            fclose(f);
+        return false;
+    }
+    while (!found && fgets(line, sizeof(line), f))
+        if (sscanf(line, "%15s %ld", name, &v) == 2 && !strcmp(name, station) && v >= -ALIGN_MAX && v <= ALIGN_MAX) {
+            *align = (int)v;
+            found  = true;
+        }
+    fclose(f);
+    return found;
 }

@@ -1,0 +1,314 @@
+%# Field Ops' settings, the Setup tab of the Field Ops page (fieldops.html; /field opens it): the reference lists, the
+%# QRZ Logbook profiles, the HOTA and WWFF keys, the activation logs. Every stored key says only Set or Not set.
+<details class="fo-acc" open>
+  <summary><svg class="i"><use href="#i-list"/></svg><b>Reference lists</b><span class="fo-pill" id="refs-date"></span></summary>
+  <div class="fo-accb">
+    <p class="fo-hint" id="refs"></p>
+    <button type="button" class="fo-btn go" id="update"><svg class="i"><use href="#i-sync"/></svg>Update the lists</button>
+    <span class="status" id="ustatus"></span>
+    <p class="fo-hint">The radio downloads them on its own WiFi: POTA, SOTA, WWBOTA, HOTA, WWFF, TOTA, WCA, MOTA, lighthouses and LLOTA.</p>
+  </div>
+</details>
+
+<details class="fo-acc">
+  <summary><svg class="i"><use href="#i-key"/></svg><b>QRZ Logbook</b><span class="fo-pill" id="qrz-pill"></span></summary>
+  <form class="fo-accb" id="qrz">
+    <p class="fo-hint">Up to three profiles, a callsign with its Logbook API key (QRZ.com, Logbook, Settings): the active one takes the uploads, from the next one. QRZ.com gives the key with a paid subscription (XML level or higher).</p>
+    % for n in (1, 2, 3):
+    <div class="fo-prof">
+      <label class="fo-radio"><input type="radio" name="qactive" value="{{n}}" id="qact{{n}}"> Profile {{n}} <small id="qstate{{n}}"></small></label>
+      <input id="qcall{{n}}" type="text" autocomplete="off" maxlength="16" placeholder="Callsign" class="fo-in fo-call">
+      <input id="qkey{{n}}" type="password" autocomplete="off" maxlength="128" placeholder="New key (empty = keep)" class="fo-in">
+      <button type="button" class="fo-btn red qclear" data-n="{{n}}">Clear</button>
+    </div>
+    % end
+    <button type="submit" class="fo-btn go">Save</button>
+    <span class="status" id="status"></span>
+    <div class="fo-sub">
+      <label class="fo-radio"><input type="checkbox" id="qauto"> <b>Upload every QSO</b></label> <span class="status" id="qauto-status"></span>
+      <p class="fo-hint">Each QSO logged on the radio (FT8, FT4, JS8, the quick log, the phone's logger, Field Ops) goes to QRZ Logbook a few seconds later, or when the network is back, to the profile whose callsign is exactly the QSO's station callsign. Only QSOs logged while this is on are sent, each once at most; one whose answer never came back is listed below. Switching it off drops the QSOs that still wait.</p>
+      <div class="fo-hint" id="qauto-last"></div>
+    </div>
+    <div class="fo-sub" id="qunc" style="display:none">
+      <b>Sent, not confirmed</b>
+      <p class="fo-hint">Sent to QRZ.com once with no answer back: look each one up in your logbook there; if it is missing, import the file or enter it by hand, then clear the list. They stay in the radio's logs.</p>
+      <div class="fo-list" id="qunc-list"></div>
+      <a href="/files/field/qrz.unconfirmed.adi" download>Download qrz.unconfirmed.adi</a>
+      <button type="button" class="fo-btn red sm" id="qunc-clear">Clear the list</button> <span class="status" id="qunc-status"></span>
+    </div>
+  </form>
+</details>
+
+<details class="fo-acc" id="wrl">
+  <summary><svg class="i"><use href="#i-key"/></svg><b>World Radio League</b><span class="fo-pill" id="wrl-pill"></span></summary>
+  <div class="fo-accb">
+    <p class="fo-hint">Experimental. Uploads new QSOs from the radio's day and activation logs to one WRL logbook. In your WRL account, Integrations &gt; Developer API gives the key. Load the logbooks, choose one, turn uploads on.</p>
+    <div class="fo-keyrow"><input id="wrl-key" type="password" maxlength="512" autocomplete="off" placeholder="New key (empty = stored key)" class="fo-in">
+      <button type="button" class="fo-btn" id="wrl-discover">Load logbooks</button></div>
+    <small class="fo-hint" id="wrl-key-state"></small>
+    <div id="wrl-target" style="display:none">
+      <small class="fo-hint" id="wrl-account"></small>
+      <select id="wrl-book" class="fo-in"></select>
+      <label id="wrl-id-label" style="display:none">Logbook UUID <input type="text" id="wrl-book-id" maxlength="36" autocomplete="off" class="fo-in"></label>
+      <div class="fo-hint" id="wrl-choice"></div>
+      <button type="button" class="fo-btn go" id="wrl-enable" disabled>Turn on for this logbook</button>
+    </div>
+    <div class="fo-sub"><b>Upload status</b>
+      <div id="wrl-current"></div><div id="wrl-counts"></div><div id="wrl-hold"></div>
+      <button type="button" class="fo-btn sm" id="wrl-refresh">Refresh</button>
+      <button type="button" class="fo-btn red sm" id="wrl-disable" disabled>Turn off</button>
+      <button type="button" class="fo-btn red sm" id="wrl-clear" disabled>Forget key</button>
+      <div class="status" id="wrl-message" role="status"></div>
+      <p class="fo-hint">Changing the key or logbook, or switching off, retires waiting QSOs.</p>
+    </div>
+    <div class="fo-sub" id="wrl-history" style="display:none"><b>Upload history</b>
+      <div class="fo-list" id="wrl-records"></div><button type="button" class="fo-btn sm" id="wrl-older" hidden>Show older records</button></div>
+  </div>
+</details>
+
+<details class="fo-acc">
+  <summary><svg class="i"><use href="#i-key"/></svg><b>HOTA spots</b><span class="fo-pill" id="hkey-state"></span></summary>
+  <form class="fo-accb" id="hota">
+    <p class="fo-hint">cqhota.app takes spots with your own key (cqhota.app, My account, Integration API key). Without it HOTA spots go to the DX cluster only. A new key replaces the stored one; empty keeps it.</p>
+    <div class="fo-keyrow"><input id="hkey" type="password" autocomplete="off" maxlength="128" placeholder="New key (empty = keep)" class="fo-in">
+      <button type="button" class="fo-btn red kclear" data-name="hota">Clear</button></div>
+    <button type="submit" class="fo-btn go">Save</button>
+    <span class="status" id="hstatus"></span>
+  </form>
+</details>
+
+<details class="fo-acc">
+  <summary><svg class="i"><use href="#i-key"/></svg><b>WWFF spots</b><span class="fo-pill" id="wkey-state"></span></summary>
+  <form class="fo-accb" id="wwff">
+    <p class="fo-hint">The WWFF Spotline (spots.wwff.co) takes spots with your own API key, asked to the Spotline team. Without it WWFF spots go to the DX cluster only. A new key replaces the stored one; empty keeps it.</p>
+    <div class="fo-keyrow"><input id="wkey" type="password" autocomplete="off" maxlength="128" placeholder="New key (empty = keep)" class="fo-in">
+      <button type="button" class="fo-btn red kclear" data-name="wwff">Clear</button></div>
+    <button type="submit" class="fo-btn go">Save</button>
+    <span class="status" id="wstatus"></span>
+  </form>
+</details>
+
+<details class="fo-acc">
+  <summary><svg class="i"><use href="#i-book"/></svg><b>Activation logs</b><span class="fo-pill" id="logs-n"></span></summary>
+  <div class="fo-accb">
+    <div class="fo-list" id="logs"></div>
+    <span class="status" id="lstatus"></span>
+  </div>
+</details>
+
+<details class="fo-acc">
+  <summary><svg class="i"><use href="#i-antenna"/></svg><b>Link to the radio</b></summary>
+  <div class="fo-accb"><div id="health"></div>
+    <p class="fo-hint">Pairing this browser (Remote) lets it choose a reference on the radio, send the phone's position, import places and start map downloads.</p></div>
+</details>
+
+<script>
+(function() {
+  "use strict";
+  function showStatus(id, text, error) {
+    const el = $(id);
+    el.toggleClass("error", !!error);
+    el.html('<span class="dot"></span>').append(document.createTextNode(text));
+  }
+  let timer = null;
+  function render(data) {
+    let active = "";
+    data.qrz.profiles.forEach(function(p, i) {
+      const n = i + 1;
+      $("#qcall" + n).val(p.call);
+      $("#qstate" + n).text(p.key ? "key set" : "no key");
+      $("#qact" + n).prop("checked", data.qrz.active === n).prop("disabled", !p.key);
+      $(".qclear[data-n=" + n + "]").prop("disabled", !p.key);
+      if (data.qrz.active === n) active = p.call;
+    });
+    $("#qrz-pill").text(active || "Off").toggleClass("ok", !!active);
+    const auto = data.qrz.auto;
+    if (auto) {
+      $("#qauto").prop("checked", auto.enabled).prop("disabled", !auto.enabled && !auto.ready);
+      const said = [];
+      if (!auto.ready) said.push("Needs a profile with its callsign and key.");
+      if (auto.enabled && auto.queue) said.push(auto.queue + (auto.queue === 1 ? " QSO waits." : " QSOs wait."));
+      if (auto.last.result) said.push("Last run (" + auto.last.time + "): " + auto.last.result);
+      if (auto.failed) said.push("QSOs QRZ.com refused are in field/qrz.failed.adi (Files).");
+      $("#qauto-last").text(said.join(" "));
+      $("#qunc").toggle(auto.unconfirmed.length > 0);
+      const list = $("#qunc-list").empty();
+      auto.unconfirmed.forEach(function(q) {
+        const when = q.date.replace(/^(\d{4})(\d\d)(\d\d)$/, "$1-$2-$3") + " " + q.time.replace(/^(\d\d)(\d\d).*$/, "$1:$2") + " UTC";
+        $('<div class="fo-li">').text([q.call, when, q.band, q.mode, q.station ? "as " + q.station : ""].join(" ")).appendTo(list);
+      });
+    }
+    $("#hkey-state").text(data.hota_key ? "Set" : "Not set").toggleClass("ok", !!data.hota_key);
+    $("#wkey-state").text(data.wwff_key ? "Set" : "Not set").toggleClass("ok", !!data.wwff_key);
+    $(".kclear[data-name=hota]").prop("disabled", !data.hota_key);
+    $(".kclear[data-name=wwff]").prop("disabled", !data.wwff_key);
+    const r = data.refs;
+    const k = function(n) { return Number(n).toLocaleString(); };
+    $("#refs").text(r ? `${k(r.parks)} parks, ${k(r.summits)} summits, ${k(r.bunkers)} bunkers, ${k(r.hota)} HOTA, ${k(r.wwff)} WWFF, ${k(r.towers)} towers, ${k(r.castles)} castles, ${k(r.mills)} mills, ${k(r.lights)} lighthouses, ${k(r.lakes)} lakes · ${r.size}` : "No list yet: Update (needs internet on the radio).");
+    $("#refs-date").text(r ? r.date : "None").toggleClass("ok", !!r);
+    $("#update").prop("disabled", data.update.running);
+    if (data.update.running) showStatus("#ustatus", data.update.progress ? "Downloading " + data.update.progress : "Downloading…");
+    else if (data.update.result) showStatus("#ustatus", data.update.result, data.update.result.startsWith("error"));
+    clearTimeout(timer);
+    if (data.update.running) timer = setTimeout(load, 3000);
+    const $l = $("#logs").empty();
+    $("#logs-n").text(data.logs.length || "None");
+    data.logs.forEach(function(log) {
+      $('<div class="fo-li fo-log">').append(
+        $("<span>").append($("<a download>").attr("href", "/field/logs/" + encodeURIComponent(log.name)).append($("<b>").text(log.name)),
+                           $("<small>").text(log.size + " · " + log.date)),
+        $("<button type='button' class='fo-btn red sm'>").text("Delete").on("click", function() { deleteLog(log.name); })).appendTo($l);
+    });
+    if (!data.logs.length) $l.append('<div class="fo-li"><span class="fo-hint">No logs yet</span></div>');
+  }
+  function load() { $.get("/api/field", {}, render); }
+  load();
+
+  function post(url, data, ok, statusId) {
+    $.ajax({url: url, type: "POST", data: JSON.stringify(data), contentType: "application/json; charset=utf-8", dataType: "json",
+            success: function(r) { render(r); if (ok) showStatus(statusId, ok); },
+            error: function(xhr) { showStatus(statusId, xhr.responseJSON ? xhr.responseJSON.msg : "Failed", true); }});
+  }
+  $("#qrz").on("submit", function(e) {
+    e.preventDefault();
+    const profiles = [1, 2, 3].map(function(n) { return {call: $("#qcall" + n).val().trim(), key: $("#qkey" + n).val().trim()}; });
+    post("/api/field/qrz", {active: parseInt($("input[name=qactive]:checked").val() || "0"), profiles: profiles}, "Saved: used at the next upload", "#status");
+    [1, 2, 3].forEach(function(n) { $("#qkey" + n).val(""); });
+  });
+  $(".qclear").on("click", function() {
+    const n = $(this).data("n");
+    if (!confirm("Clear profile " + n + " (" + ($("#qcall" + n).val() || "no call") + ") and its key?")) return;
+    post("/api/field/qrz", {remove: parseInt(n)}, "Cleared", "#status");
+  });
+  /* A key is only ever replaced by a typed one or taken away by Clear: an empty field changes nothing */
+  [["hota", "#hkey", "#hstatus"], ["wwff", "#wkey", "#wstatus"]].forEach(function(k) {
+    $("#" + k[0]).on("submit", function(e) {
+      e.preventDefault();
+      const key = $(k[1]).val().trim();
+      if (!key) { showStatus(k[2], "Nothing typed: the stored key stays. Clear takes it away."); return; }
+      post("/api/field/" + k[0], {key: key}, "Saved: the new key is used at the next spot", k[2]);
+      $(k[1]).val("");
+    });
+  });
+  $(".kclear").on("click", function() {
+    const name = $(this).data("name");
+    if (!confirm("Clear the " + name.toUpperCase() + " key? Spots then go to the DX cluster only, until a new key is saved.")) return;
+    post("/api/field/" + name, {remove: true}, "Cleared", name === "hota" ? "#hstatus" : "#wstatus");
+  });
+  $("#qauto").on("change", function() {
+    var on = $(this).prop("checked");
+    post("/api/field/qrz-auto", {enabled: on}, on ? "On: QSOs logged from now on are uploaded" : "Off", "#qauto-status");
+  });
+
+  $("#qunc-clear").on("click", function() {
+    if (!confirm("Clear the list of QSOs sent but not confirmed? Do this once you have looked them up at QRZ.com. Nothing is sent, and the QSOs stay in the radio's logs.")) return;
+    post("/api/field/qrz-unconfirmed", {clear: true}, "Cleared", "#qunc-status");
+  });
+
+  let wrlUid = "", wrlPage = 0, wrlEnabled = false, wrlKeySet = false, wrlBusy = false;
+  function wrlBookId() {
+    const choice = $("#wrl-book").val();
+    return choice === "other" ? $("#wrl-book-id").val().trim() : choice;
+  }
+  function wrlControls() {
+    $("#wrl-key,#wrl-discover,#wrl-refresh,#wrl-older,#wrl-book,#wrl-book-id").prop("disabled", wrlBusy);
+    $("#wrl-disable").prop("disabled", wrlBusy || !wrlEnabled);
+    $("#wrl-clear").prop("disabled", wrlBusy || !wrlKeySet);
+    $("#wrl-enable").prop("disabled", wrlBusy || !wrlUid || !wrlBookId());
+    $("#wrl-id-label").toggle($("#wrl-book").val() === "other");
+  }
+  function wrlForgetChoice() {
+    wrlUid = "";
+    $("#wrl-book").empty();
+    $("#wrl-book-id").val("");
+    $("#wrl-target").hide();
+    wrlControls();
+  }
+  function wrlChoices(data) {
+    wrlUid = data.uid;
+    const books = $("#wrl-book").empty().append($("<option>").val("").text("Choose a logbook"));
+    data.books.forEach(b => books.append($("<option>").val(b.id).text(b.name + " · " + b.id +
+      (b.locked ? " (locked)" : b.id === data.defaultLogbookId ? " (default)" : "")).prop("disabled", b.locked)));
+    if (data.more) books.append($("<option>").val("other").text("Enter another logbook's UUID"));
+    if (data.books.some(b => !b.locked && b.id === data.defaultLogbookId)) books.val(data.defaultLogbookId);
+    $("#wrl-account").text("Account " + wrlUid);
+    const usable = data.more || data.books.some(b => !b.locked);
+    $("#wrl-choice").text(!usable ? "Create or unlock a logbook in WRL, then load the list again." :
+      !data.defaultLogbookId ? "No default logbook. Choose an unlocked logbook to turn uploads on." :
+      "The radio will use the selected logbook even if your WRL default changes.");
+    $("#wrl-target").show();
+  }
+  function wrlStatus(data, older) {
+    wrlEnabled = data.enabled;
+    wrlKeySet = data.keySet;
+    $("#wrl-key-state").text(wrlKeySet ? "Key saved on the radio" : "No key saved");
+    $("#wrl-pill").text(wrlEnabled ? "On" : "Off").toggleClass("ok", wrlEnabled);
+    $("#wrl-current").text(wrlEnabled ? "On · account " + data.uid + " · logbook " + data.logbookId : "Off");
+    $("#wrl-counts").text(Object.entries(data.counts).map(([state, count]) => count + " " + state).join(" · "));
+    let retry = "";
+    if (data.nextAttempt > Date.now() / 1000) {
+      retry = data.nextAttempt < 4102444800 ? "Next attempt after " + new Date(data.nextAttempt * 1000).toUTCString() :
+        "Automatic retry held";
+    }
+    $("#wrl-hold").text([data.hold, retry].filter(Boolean).join(" · "));
+    const records = $("#wrl-records");
+    if (!older) records.empty();
+    data.recent.forEach(q => records.append($("<p>").text([
+      q.call, q.timestamp, q.band, q.mode, q.stationCallsign ? "as " + q.stationCallsign : "", q.sourceLog, q.state,
+      q.reason, q.uid ? "account " + q.uid : "", q.logbookId ? "logbook " + q.logbookId : "",
+      q.contactId ? "WRL contact " + q.contactId : ""].filter(Boolean).join(" · "))));
+    wrlPage = data.nextBefore;
+    $("#wrl-older").prop("hidden", !wrlPage);
+    $("#wrl-history").toggle(records.children().length > 0);
+  }
+  function wrlRequest(action, data, done) {
+    if (wrlBusy) return;
+    wrlBusy = true;
+    wrlControls();
+    showStatus("#wrl-message", "Working…");
+    const write = action !== "status";
+    $.ajax({
+      url: "/api/field/wrl" + (write ? "/" + action : ""), type: write ? "POST" : "GET",
+      data: write ? JSON.stringify(data) : data, contentType: "application/json", dataType: "json"
+    }).done(r => {
+      $("#wrl-message").empty();
+      done(r);
+    }).fail(xhr => {
+      showStatus("#wrl-message", xhr.responseJSON ? xhr.responseJSON.msg : "WRL request failed", true);
+    }).always(() => { wrlBusy = false; wrlControls(); });
+  }
+  function refreshWrl(older) {
+    wrlRequest("status", older ? {before: wrlPage} : {}, r => wrlStatus(r, older));
+  }
+  $("#wrl-refresh").on("click", () => refreshWrl(false));
+  $("#wrl-older").on("click", () => refreshWrl(true));
+  $("#wrl-key").on("input", wrlForgetChoice);
+  $("#wrl-book,#wrl-book-id").on("change input", wrlControls);
+  $("#wrl-discover").on("click", () => {
+    wrlForgetChoice();
+    wrlRequest("discover", {key: $("#wrl-key").val().trim()}, wrlChoices);
+  });
+  function changeWrl(action, data) {
+    wrlRequest(action, data, () => {
+      $("#wrl-key").val("");
+      wrlForgetChoice();
+      setTimeout(() => refreshWrl(false), 0);
+    });
+  }
+  $("#wrl-enable").on("click", () => changeWrl("enable", {key: $("#wrl-key").val().trim(), uid: wrlUid, logbookId: wrlBookId()}));
+  $("#wrl-disable").on("click", () => {
+    if (confirm("Turn off WRL uploads and retire waiting QSOs?")) changeWrl("disable", {});
+  });
+  $("#wrl-clear").on("click", () => {
+    if (confirm("Forget the WRL key, turn off uploads and retire waiting QSOs?")) changeWrl("clear", {});
+  });
+  refreshWrl(false);
+  $("#update").on("click", function() { post("/api/field/update", {}, null, "#ustatus"); });
+  function deleteLog(name) {
+    if (!confirm(`Delete the log "${name}"? Its QSOs go from the worked-before list of FT8, FT4 and JS8 too. Download it first if you still need it: this cannot be undone.`)) return;
+    $.ajax({url: "/api/field/logs/" + encodeURIComponent(name), type: "DELETE", dataType: "json",
+            success: function(r) { render(r); showStatus("#lstatus", r.note ? `Deleted ${name}; ${r.note}` : "Deleted " + name, !!r.note); },
+            error: function(xhr) { showStatus("#lstatus", xhr.responseJSON ? xhr.responseJSON.msg : "Failed", true); }});
+  }
+})();
+</script>

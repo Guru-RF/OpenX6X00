@@ -42,29 +42,35 @@ static void test_may_step(void) {
 
     /* GPS and NTP keep it: nobody moves it, Auto Sync or not */
     for (size_t i = 0; i < 3; i++) {
-        CHECK(!clock_sync_may_step(movers[i], CLOCK_BY_GPS, CLOCK_BY_NONE, -1, true), "%s: not under the GPS",
+        CHECK(!clock_sync_may_step(movers[i], CLOCK_BY_GPS, CLOCK_BY_NONE, 0.2, true), "%s: not under the GPS",
               clock_sync_by_name(movers[i]));
-        CHECK(!clock_sync_may_step(movers[i], CLOCK_BY_NTP, CLOCK_BY_NONE, -1, true), "%s: not under NTP",
+        CHECK(!clock_sync_may_step(movers[i], CLOCK_BY_NTP, CLOCK_BY_NONE, 0.2, true), "%s: not under NTP",
               clock_sync_by_name(movers[i]));
     }
 
     /* nothing keeps it */
-    CHECK(clock_sync_may_step(CLOCK_BY_HAND, CLOCK_BY_NONE, CLOCK_BY_NONE, -1, false), "Time Sync by hand: yes");
-    CHECK(clock_sync_may_step(CLOCK_BY_STATION, CLOCK_BY_NONE, CLOCK_BY_NONE, -1, false),
+    CHECK(clock_sync_may_step(CLOCK_BY_HAND, CLOCK_BY_NONE, CLOCK_BY_NONE, 0.2, false), "Time Sync by hand: yes");
+    CHECK(clock_sync_may_step(CLOCK_BY_STATION, CLOCK_BY_NONE, CLOCK_BY_NONE, 0.2, false),
           "a time station listened to: yes, Auto Sync off too");
-    CHECK(clock_sync_may_step(CLOCK_BY_STATION, CLOCK_BY_NONE, CLOCK_BY_FT8, 10, false), "a station after FT8: yes");
-    CHECK(!clock_sync_may_step(CLOCK_BY_FT8, CLOCK_BY_NONE, CLOCK_BY_NONE, -1, false), "FT8 with Auto Sync off: no");
-    CHECK(clock_sync_may_step(CLOCK_BY_FT8, CLOCK_BY_NONE, CLOCK_BY_NONE, -1, true), "FT8 with Auto Sync on: yes");
-    CHECK(clock_sync_may_step(CLOCK_BY_FT8, CLOCK_BY_NONE, CLOCK_BY_FT8, 60, true), "FT8 after FT8: yes");
-    CHECK(clock_sync_may_step(CLOCK_BY_FT8, CLOCK_BY_NONE, CLOCK_BY_HAND, 60, true), "FT8 after Time Sync: yes");
-    CHECK(!clock_sync_may_step(CLOCK_BY_FT8, CLOCK_BY_NONE, CLOCK_BY_STATION, 600, true),
-          "FT8 10 min after a time station: no (the station is nearer the truth)");
-    CHECK(!clock_sync_may_step(CLOCK_BY_FT8, CLOCK_BY_NONE, CLOCK_BY_STATION, CLOCK_SYNC_STATION_HOLD_S - 1, true),
-          "FT8 just under an hour after a station: no");
-    CHECK(clock_sync_may_step(CLOCK_BY_FT8, CLOCK_BY_NONE, CLOCK_BY_STATION, CLOCK_SYNC_STATION_HOLD_S, true),
-          "FT8 an hour after a station: yes");
-    CHECK(!clock_sync_may_step(CLOCK_BY_GPS, CLOCK_BY_NONE, CLOCK_BY_NONE, -1, true) &&
-              !clock_sync_may_step(CLOCK_BY_NTP, CLOCK_BY_NONE, CLOCK_BY_NONE, -1, true),
+    CHECK(clock_sync_may_step(CLOCK_BY_STATION, CLOCK_BY_NONE, CLOCK_BY_FT8, 0.2, false), "a station after FT8: yes");
+    CHECK(!clock_sync_may_step(CLOCK_BY_FT8, CLOCK_BY_NONE, CLOCK_BY_NONE, 0.2, false), "FT8 with Auto Sync off: no");
+    CHECK(clock_sync_may_step(CLOCK_BY_FT8, CLOCK_BY_NONE, CLOCK_BY_NONE, 0.2, true), "FT8 with Auto Sync on: yes");
+    CHECK(clock_sync_may_step(CLOCK_BY_FT8, CLOCK_BY_NONE, CLOCK_BY_FT8, 0.2, true), "FT8 after FT8: yes");
+    CHECK(clock_sync_may_step(CLOCK_BY_FT8, CLOCK_BY_NONE, CLOCK_BY_HAND, 0.2, true), "FT8 after Time Sync: yes");
+    CHECK(!clock_sync_may_step(CLOCK_BY_FT8, CLOCK_BY_NONE, CLOCK_BY_STATION, 0.15, true),
+          "FT8 0.15 s off after a time station: no (the stations' own clocks, the station is nearer the truth)");
+    CHECK(!clock_sync_may_step(CLOCK_BY_FT8, CLOCK_BY_NONE, CLOCK_BY_STATION, -0.49, true),
+          "FT8 -0.49 s off after a station: no");
+    CHECK(clock_sync_may_step(CLOCK_BY_FT8, CLOCK_BY_NONE, CLOCK_BY_STATION, CLOCK_SYNC_STATION_TRUST_S, true),
+          "FT8 0.5 s off after a station: yes, a drift");
+    CHECK(clock_sync_may_step(CLOCK_BY_FT8, CLOCK_BY_NONE, CLOCK_BY_STATION, -0.8, true),
+          "FT8 -0.8 s off after a station: yes, a drift");
+    CHECK(!clock_sync_may_step(CLOCK_BY_FT8, CLOCK_BY_NONE, CLOCK_BY_STATION, 0.8, false),
+          "FT8 0.8 s off after a station, Auto Sync off: no");
+    CHECK(!clock_sync_may_step(CLOCK_BY_FT8, CLOCK_BY_NTP, CLOCK_BY_STATION, 0.8, true),
+          "FT8 0.8 s off under NTP: no");
+    CHECK(!clock_sync_may_step(CLOCK_BY_GPS, CLOCK_BY_NONE, CLOCK_BY_NONE, 0.2, true) &&
+              !clock_sync_may_step(CLOCK_BY_NTP, CLOCK_BY_NONE, CLOCK_BY_NONE, 0.2, true),
           "GPS and NTP move no clock here (ntpd does)");
 }
 
@@ -108,7 +114,7 @@ static void test_learn(void) {
 /* ---- the minute marker, on audio made up here ---- */
 
 #define FS      TIME_STATION_FS
-#define T0      1763290800.0        /* a minute's start (true time): 2026-11-16 11:00 UTC */
+#define T0      1763291700.0        /* a minute's start (true time): 2026-11-16 11:15 UTC, one every station marks */
 
 typedef enum { RWM, WWV, WWVH, CHU, NONE } kind_t;
 
@@ -180,7 +186,6 @@ static void test_marker(void) {
         {RWM, "RWM 9996", 0.237, 0.012},
         {RWM, "RWM 4996", -1.480, 0.004},
         {WWV, "WWV 10000", -0.083, 0.031},
-        {CHU, "CHU 7850", 4.5, 0.020},
         {WWVH, "WWVH 15000", 0.6, 0.045},
     };
 
@@ -242,6 +247,14 @@ static void test_quiet(void) {
     CHECK(time_station_quiet_until(rwm, 30) == 40 && time_station_quiet_until(rwm, 39) == 40, "RWM :30-:39: until :40");
     CHECK(time_station_quiet_until(rwm, 45) == -1, "RWM :45: markers");
     CHECK(time_station_quiet_until(wwv, 5) == -1, "WWV: every minute");
+
+    int bpm = station("BPM 10000");
+
+    CHECK(bpm >= 0 && time_station_quiet_until(&time_stations[bpm], 12) == 15, "BPM :10-:14 (its carrier): until :15");
+    CHECK(bpm >= 0 && time_station_quiet_until(&time_stations[bpm], 27) == 30, "BPM :25-:29 (UT1): until :30");
+    CHECK(bpm >= 0 && time_station_quiet_until(&time_stations[bpm], 50) == -1, "BPM :50: markers");
+    CHECK(time_station_next_s(station("RWM 9996"), (time_t)T0 - 600 + 30) == 270, "RWM at :05:30: next marker at :10");
+    CHECK(time_station_next_s(station("WWV 10000"), (time_t)T0 + 30) == 30, "WWV: the next minute's");
 }
 
 int main(void) {

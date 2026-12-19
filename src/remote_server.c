@@ -31,7 +31,8 @@
  *  need operate and control: one holder at a time for what touches the RF side, taken with
  *  "control take" (refused while the radio is on the air), given back with "control release";
  *  "ctl WHO MINE" tells every client who has it (none, local, tci, browser NAME). The log needs
- *  operate. An admin lists the sessions ("sessions" -> "sessions [...]") and ends one ("revoke
+ *  operate, as "field ref REF" (the Field Operations page: that reference chosen in Field Ops, as Ref... does,
+ *  answered "field sent REF"; what came of it shows on the radio). An admin lists the sessions ("sessions" -> "sessions [...]") and ends one ("revoke
  *  N": its sockets close, its token is gone); "unpair" forgets the caller's own. A held PTT
  *  key is a lease: "key PTT 1 HOLD" presses it, HOLD the page's number for the press, and the
  *  page repeats it every second; the radio unkeys without it for three seconds, and after three
@@ -67,7 +68,7 @@
  *  CALL" and "js8 send TEXT" work the JS8 app (js8_window.c, through the types of remote_server.h), whose messages
  *  go out as "js8r {...}" (the last 64 to a page that opens later; one still coming in keeps its id as it grows),
  *  its state as "js8 {...}" (with "note": the answer to the last command) and, after "js8 wf 1", its waterfall as
- *  FT8's. "pos LAT
+ *  FT8's. Each SWR scan sweep goes out as "swr {name, lo, hi, w, v: [...]}" (remote_server_swr). "pos LAT
  *  LON [ACC]" gives the radio the phone's position (degrees, the accuracy in metres; Field Ops uses
  *  it when no GPS is plugged in, operate without control: it touches nothing of the RF side), "clk?
  *  MS" and "clk MS RTT" the phone's clock (clock_from_phone: the radio's set from it in the field,
@@ -1440,6 +1441,17 @@ static void wefax_status_line(char *buf, size_t n, const wefax_status_t *s) {
     snprintf(buf + k, n - k, "}");
 }
 
+/* LVGL thread (the SWR scan's): a sweep to the Panel pages that are open */
+void remote_server_swr(const char *json) {
+    char *line;
+
+    if (!atomic_load(&npanel) || !(line = malloc(strlen(json) + 5)))
+        return;
+    sprintf(line, "swr %s", json);
+    panel_broadcast(line);
+    free(line);
+}
+
 /* Any thread (the CW decoder's) */
 void remote_server_cw_text(const char *text) {
     size_t n = strlen(text);
@@ -2341,6 +2353,11 @@ static void name_clean(char *dst, size_t n, const char *src) {
         snprintf(dst, n, "browser");
 }
 
+/* The LVGL thread: the reference the phone chose (dialog_field_choose says on the screen what came of it) */
+static void field_ref_apply(void *arg) {
+    dialog_field_choose(arg);
+}
+
 static void handle_text(client_t *c, char *text) {
     char *a[4] = {0};
     int   n    = 0;
@@ -2354,6 +2371,21 @@ static void handle_text(client_t *c, char *text) {
     if (!strncmp(text, "js8 send ", 9)) {   /* the message as it is: it has spaces */
         if (allowed(c, ROLE_OPERATE, true) && !app_js8_cmd("send", text + 9))
             client_text(c, "err js8 send: an empty message, one too long, or the radio is busy");
+        return;
+    }
+    if (!strncmp(text, "field ref ", 10)) { /* the Field Operations page: "Choose on the radio"; a lighthouse has a space */
+        char ref[16];
+        if (!allowed(c, ROLE_OPERATE, false))
+            return;
+        size_t len = strlen(text + 10);
+        if (len == 0 || len >= sizeof(ref) || strspn(text + 10, "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz"
+                                                                "0123456789-/ ") != len) {
+            client_text(c, "err field ref REF");
+            return;
+        }
+        memcpy(ref, text + 10, len + 1);
+        scheduler_put(field_ref_apply, ref, len + 1);
+        client_textf(c, "field sent %s", ref);
         return;
     }
     if (!strncmp(text, "log ", 4)) {        /* the text as it is: names have spaces */

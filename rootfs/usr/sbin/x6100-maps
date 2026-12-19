@@ -1,0 +1,899 @@
+#!/usr/bin/env python3
+# Field Ops' offline maps (the MAPS tile, and the Field Operations page's Maps tab): the aerial photo around a
+# position, downloaded by the radio itself into <dir>/tiles/<z>/<x>/<y>.jpg, the tiles Field Ops' map draws
+# (web mercator, 256 px JPEG, levels 13, 15 and 17).
+#
+#   x6100-maps plan LAT LON [--detail D] [--km R]   what each radius would take, a line as each is counted (the
+#                                       large ones take the radio a while): "src {source: {id, name, credit},
+#                                       light_only, detail, free_mb}", "pts [[lat, lon, programme], ...]" (the places
+#                                       for a map: the 250 nearest and 150 further out), then "row {km, tiles, missing, dl_mb, sd_mb, min,
+#                                       places}" from the smallest radius up, and "ok"; --km: that radius only
+#   x6100-maps get LAT LON --km R [--detail D] [--name N]   download what is missing there, as a zone
+#   x6100-maps update ZONE              again what a zone misses, and its tiles older than two years
+#   x6100-maps zones                    "ok [{id, name, lat, lon, km, detail, date, tiles, mb, state, source}]"
+#   x6100-maps delete ZONE              its tiles that no other zone has; "ok <files> <MB>"
+#
+# D is light (z13 on the whole radius), normal (and z15 on 10 km and 1 km round each place of the lists, z17 on
+# 2 km and 150 m round each place) or fine (z15 on the whole radius). The places: refs.tsv, xota.tsv and
+# xota_perso.tsv. The source: the country's open aerial photo where the radio has one
+# (/usr/share/x6100/field/maps_sources.json, tools/maps/gen_sources.py), else EOX's satellite picture, at z13 only.
+# France: IGN's photo with its roads over it, as the tiles made on the Pi before (x6100-tilemix mixes them).
+#
+# Downloads only from a source whose provider's own terms allow its tiles to be downloaded in bulk, the document that
+# says so recorded with it ("bulk": its https URL, tools/maps/gen_sources.py BULK), and never from one for
+# non-commercial use only ("nc": EOX). A licence on the pictures says nothing of their server's use. Elsewhere the
+# downloads are off: plan says so ("download": false and why), get and update refuse before any request, and no
+# request ever goes to such a source. The tiles on the card (a pack, copied by hand, earlier zones) stay as they are:
+# zones, delete and overview work on them as before. None is allowed so far (2026-12-19, #506).
+#
+# A download (get, update) runs alone (<dir>/.maps.lock) and writes one line of JSON in <dir>/.maps.progress for
+# the GUI and the web page: {state: prep|run|pause|wait|done|stopped|error, (prep: listing the card first) zone, name, done, total, have, none, bytes,
+# rate, left_s, source, why, pid}. "wait": no internet, tried again every 30 s. While <dir>/.maps.pause (Pause) or
+# <dir>/.maps.tx (the GUI, while the radio transmits) is there it pauses. SIGTERM stops it; get or update again goes on
+# from there (the tiles on the card are not fetched again). Each tile is written as .part and then renamed.
+# Nearest first, ring by ring round the centre. Four downloads at a time at most; a service that refuses (429, 503)
+# gets a minute's rest. A zone is <dir>/tiles/zones/<id>.json and the list of its tiles <id>.tiles ("z x y").
+#
+# SPDX-License-Identifier: LGPL-2.1-or-later
+
+import argparse
+import fcntl
+import http.client
+import json
+import math
+import os
+import queue
+import shutil
+import signal
+import subprocess
+import sys
+import threading
+import time
+import urllib.parse
+
+FIELD_DIR = os.environ.get("X6100_FIELD_DIR", "/mnt/field")
+SOURCES = os.environ.get("X6100_MAPS_SOURCES", "/usr/share/x6100/field/maps_sources.json")
+TILEMIX = os.environ.get("X6100_TILEMIX", "x6100-tilemix")
+TILES = os.path.join(FIELD_DIR, "tiles")
+ZONES = os.path.join(TILES, "zones")
+PROGRESS = os.path.join(FIELD_DIR, ".maps.progress")
+PAUSE = os.path.join(FIELD_DIR, ".maps.pause")
+PAUSE_TX = os.path.join(FIELD_DIR, ".maps.tx")
+LOCK = os.path.join(FIELD_DIR, ".maps.lock")
+RADII = (10, 25, 50, 100, 200, 500)
+DETAILS = ("light", "normal", "fine")
+THREADS = 4
+TIMEOUT = 30
+OLD_S = 2 * 365 * 86400             # update: a tile older than this is fetched again
+KB_EOX = 18                         # downloaded a tile of EOX's; the others say theirs ("kb")
+KB_SD = 15                          # on the card, mixed and recompressed
+RATE = 6.0                          # tiles a second, for the estimate (4G, 4 at a time)
+OV_LEVELS = (12, 11, 10, 9, 8, 7, 6, 5)  # the overview: each tile four of the level below, halved (x6100-tilemix shrink)
+user_agent = f"OpenX6X00/{os.environ.get('X6100_FW') or 'unknown'} maps (+https://github.com/Guru-RF/OpenX6X00)"
+
+
+class Fail(Exception):
+    pass
+
+
+# ---- geometry: web mercator tiles
+
+def tile_of(lat, lon, z):
+    n = 1 << z
+    lat = max(-85.05, min(85.05, lat))
+    x = int((lon + 180) / 360 * n)
+    y = int((1 - math.asinh(math.tan(math.radians(lat))) / math.pi) / 2 * n)
+    return min(n - 1, max(0, x)), min(n - 1, max(0, y))
+
+
+def tile_centre(z, x, y):
+    n = 1 << z
+    lon = (x + 0.5) / n * 360 - 180
+    lat = math.degrees(math.atan(math.sinh(math.pi * (1 - 2 * (y + 0.5) / n))))
+    return lat, lon
+
+
+def tile_bbox3857(z, x, y):
+    w = 2 * math.pi * 6378137 / (1 << z)
+    o = math.pi * 6378137
+    return x * w - o, o - (y + 1) * w, (x + 1) * w - o, o - y * w
+
+
+def km_between(lat1, lon1, lat2, lon2):
+    p1, p2 = math.radians(lat1), math.radians(lat2)
+    a = math.sin((p2 - p1) / 2) ** 2 + math.cos(p1) * math.cos(p2) * math.sin(math.radians(lon2 - lon1) / 2) ** 2
+    return 12742 * math.asin(math.sqrt(min(1, a)))
+
+
+def tile_km(z, lat):
+    return 40075 * math.cos(math.radians(lat)) / (1 << z)
+
+
+def ring_tiles(lat, lon, z, km):
+    """The tiles of level z within km of lat, lon (their centre within km plus half a tile), ring by ring from the
+    tile there outwards, each ring clockwise from the north: nearest first, nothing kept in memory"""
+    cx, cy = tile_of(lat, lon, z)
+    half = tile_km(z, lat) * 0.71
+    n = 1 << z
+    rings = int(km / max(tile_km(z, lat), 0.01)) + 2
+    for r in range(rings + 1):
+        if r == 0:
+            cells = [(cx, cy)]
+        else:
+            cells = ([(cx + i, cy - r) for i in range(-r, r)] + [(cx + r, cy + i) for i in range(-r, r)]
+                     + [(cx - i, cy + r) for i in range(-r, r)] + [(cx - r, cy - i) for i in range(-r, r)])
+        for x, y in cells:
+            if 0 <= y < n:
+                x %= n
+                tl, tn = tile_centre(z, x, y)
+                if km_between(lat, lon, tl, tn) <= km + half:
+                    yield x, y
+
+
+def round_tiles(lat, lon, z, m):
+    """The tiles of level z within m metres of a place (its bounding square)"""
+    dla = m / 110540
+    dlo = m / (111320 * max(0.01, math.cos(math.radians(lat))))
+    x0, y0 = tile_of(lat + dla, lon - dlo, z)
+    x1, y1 = tile_of(lat - dla, lon + dlo, z)
+    return [(x, y) for x in range(x0, x1 + 1) for y in range(y0, y1 + 1)]
+
+
+# ---- the sources and the areas they cover
+
+def inside(ring, lon, lat):
+    c = False
+    j = len(ring) - 1
+    for i in range(len(ring)):
+        xi, yi = ring[i]
+        xj, yj = ring[j]
+        if (yi > lat) != (yj > lat) and lon < (xj - xi) * (lat - yi) / (yj - yi) + xi:
+            c = not c
+        j = i
+    return c
+
+
+def bulk_ok(s):
+    """May the radio download this source's tiles in bulk: "bulk", the https URL of its provider's document that allows
+    it, and not "nc" (non-commercial use only). Fail closed: anything else is no"""
+    b = s.get("bulk") if isinstance(s, dict) else None
+    return isinstance(b, str) and b.startswith("https://") and not s.get("nc")
+
+
+class Sources:
+    def __init__(self, path=SOURCES):
+        with open(path) as f:
+            d = json.load(f)
+        self.list = d["sources"]
+        self.world = d["world"]
+        for s in self.list:
+            s["boxes"] = [(min(p[0] for p in r), min(p[1] for p in r), max(p[0] for p in r), max(p[1] for p in r))
+                          for r in s["areas"]]
+        self.cells = {}
+
+    def at(self, lat, lon):
+        """The sources covering a point, in their order"""
+        out = []
+        for s in self.list:
+            for ring, (x0, y0, x1, y1) in zip(s["areas"], s["boxes"]):
+                if x0 <= lon <= x1 and y0 <= lat <= y1 and inside(ring, lon, lat):
+                    out.append(s)
+                    break
+        return out
+
+    def for_tile(self, z, x, y):
+        """The sources to try for a tile, the world's last where it has the level: by the z11 cell it is in, which
+        any of its corners or its middle puts in a source (the areas are 2 km wider than the borders already)"""
+        sh = z - 11
+        key = (x >> sh, y >> sh) if sh >= 0 else (x << -sh, y << -sh)
+        c = self.cells.get(key)
+        if c is None:
+            got = []
+            for fx, fy in ((0.5, 0.5), (0, 0), (1, 0), (0, 1), (1, 1)):
+                n = 1 << 11
+                lon = (key[0] + fx) / n * 360 - 180
+                lat = math.degrees(math.atan(math.sinh(math.pi * (1 - 2 * (key[1] + fy) / n))))
+                for s in self.at(lat, lon):
+                    if s not in got:
+                        got.append(s)
+            c = self.cells[key] = [s for s in self.list if s in got]
+        # only those the radio may download from (bulk_ok): no request ever goes to another
+        return ([s for s in c if z in s["levels"] and bulk_ok(s)]
+                + ([self.world] if z in self.world["levels"] and bulk_ok(self.world) else []))
+
+    def main(self, lat, lon):
+        """The source shown for a point, its name and credit: the first covering it, else the world's"""
+        s = self.at(lat, lon)
+        return s[0] if s else self.world
+
+    def fetch(self, lat, lon):
+        """The source a download takes at a point: the first covering it that may be downloaded from (bulk_ok), the
+        world's when it may, None when none may: the downloads are off there"""
+        for s in self.at(lat, lon):
+            if bulk_ok(s):
+                return s
+        return self.world if bulk_ok(self.world) else None
+
+    def why_off(self, lat, lon):
+        s = self.main(lat, lon)
+        if s.get("nc"):
+            return "Downloads off: %s is for non-commercial use only" % s["name"]
+        return "Downloads off: no permission on record for bulk downloads from %s" % s["name"]
+
+
+def tile_url(url, z, x, y):
+    if "{minx}" in url:
+        minx, miny, maxx, maxy = tile_bbox3857(z, x, y)
+        url = url.replace("{minx}", "%.2f" % minx).replace("{miny}", "%.2f" % miny)
+        url = url.replace("{maxx}", "%.2f" % maxx).replace("{maxy}", "%.2f" % maxy)
+    if "{utm}" in url:     # Italy's national photo: one layer for each UTM zone
+        url = url.replace("{utm}", "32" if tile_centre(z, x, y)[1] < 12 else "33")
+    return url.replace("{zz}", "%02d" % (z - 5)).replace("{z}", str(z)).replace("{x}", str(x)).replace("{y}", str(y))
+
+
+# ---- what a zone needs
+
+def places(lat, lon, km):
+    """The places of the lists within km: (distance, lat, lon, name, programme letter), nearest first"""
+    out = []
+    dla = km / 110.5 + 0.01
+    dlo = km / (111.3 * max(0.01, math.cos(math.radians(lat)))) + 0.01
+    for name in ("refs.tsv", "xota.tsv", "xota_perso.tsv"):
+        try:
+            f = open(os.path.join(FIELD_DIR, name), encoding="utf-8", errors="replace")
+        except OSError:
+            continue
+        with f:
+            for line in f:
+                p = line.split("\t", 6)
+                if len(p) < 5 or not p[3] or not p[4]:
+                    continue
+                try:
+                    la, lo = float(p[3]), float(p[4])
+                except ValueError:
+                    continue
+                if abs(la - lat) > dla or abs(lo - lon) > dlo:
+                    continue
+                d = km_between(lat, lon, la, lo)
+                if d <= km:
+                    out.append((d, la, lo, p[2], p[0][:1]))
+    out.sort()
+    return out
+
+
+def levels(detail, km):
+    """(z, radius of the whole circle in km or 0, metres round each place or 0) of a detail"""
+    if detail == "light":
+        return [(13, km, 0)]
+    if detail == "fine":
+        return [(13, km, 0), (15, km, 0), (17, min(2, km), 150)]
+    return [(13, km, 0), (15, min(10, km), 1000), (17, min(2, km), 150)]
+
+
+def wanted(lat, lon, km, detail, srcs, pl=None):
+    """The tiles of a zone, nearest first, each once: (z, x, y) with a source to fetch it from"""
+    pl = places(lat, lon, km) if pl is None else [p for p in pl if p[0] <= km]
+    for z, circle, round_m in levels(detail, km):
+        seen = set()
+        for x, y in ring_tiles(lat, lon, z, circle):
+            if srcs.for_tile(z, x, y):
+                seen.add((x << 20) | y)
+                yield z, x, y
+        for pd, la, lo, *_ in pl if round_m else ():
+            for x, y in round_tiles(la, lo, z, round_m):
+                k = (x << 20) | y
+                if k not in seen:
+                    seen.add(k)
+                    if srcs.for_tile(z, x, y):
+                        yield z, x, y
+
+
+def tile_path(z, x, y):
+    return os.path.join(TILES, str(z), str(x), "%d.jpg" % y)
+
+
+def free_mb():
+    try:
+        st = os.statvfs(FIELD_DIR)
+        return st.f_bavail * st.f_frsize // 1048576
+    except OSError:
+        return 0
+
+
+def have_set():
+    """The tiles on the card: {z: {x: set of y}}, listed once (a stat a tile is slow on the card)"""
+    out = {}
+    for z in (13, 15, 17):
+        d = os.path.join(TILES, str(z))
+        try:
+            xs = os.listdir(d)
+        except OSError:
+            continue
+        zz = out[z] = {}
+        for x in xs:
+            if not x.isdigit():
+                continue
+            try:
+                zz[int(x)] = {int(n[:-4]) for n in os.listdir(os.path.join(d, x)) if n.endswith(".jpg") and n[:-4].isdigit()}
+            except OSError:
+                pass
+    return out
+
+
+def has(have, z, x, y):
+    return y in have.get(z, {}).get(x, ())
+
+
+def plan(lat, lon, detail, radii, out=print):
+    srcs = Sources()
+    fetch = srcs.fetch(lat, lon)
+    main = fetch or srcs.main(lat, lon)
+    light_only = main is srcs.world
+    if light_only:
+        detail = "light"
+    out("src " + json.dumps({"source": {"id": main["id"], "name": main["name"], "credit": main["credit"]},
+                             "light_only": light_only, "detail": detail, "free_mb": free_mb(),
+                             "download": fetch is not None, "why": "" if fetch else srcs.why_off(lat, lon)}), flush=True)
+    pl = every = places(lat, lon, max(radii))
+    # the places for the screen's map: all of them up to 400, else a sample over the whole area
+    near, far = pl[:250], pl[250:]
+    shown = near + far[::max(1, len(far) // 150)][:150]     # the nearest, then a sample further out
+    out("pts " + json.dumps([[round(p[1], 4), round(p[2], 4), p[4]] for p in shown]), flush=True)
+    if detail == "light":
+        pl = []
+    if fetch is None:       # nothing to download: no tile counted, the places still are
+        for km in radii:
+            out("row " + json.dumps({"km": km, "tiles": 0, "missing": 0, "dl_mb": 0, "sd_mb": 0, "min": 0,
+                                     "places": sum(1 for p in every if p[0] <= km)}), flush=True)
+        return
+    have = have_set()
+    for km in radii:
+        tiles = missing = kb = 0
+        for z, x, y in wanted(lat, lon, km, detail, srcs, pl):
+            tiles += 1
+            if not has(have, z, x, y):
+                missing += 1
+                kb += srcs.for_tile(z, x, y)[0].get("kb", KB_EOX)
+        out("row " + json.dumps({"km": km, "tiles": tiles, "missing": missing, "dl_mb": round(kb / 1024),
+                                 "sd_mb": round(missing * KB_SD / 1024), "min": math.ceil(missing / RATE / 60),
+                                 "places": sum(1 for p in every if p[0] <= km)}), flush=True)
+
+
+# ---- the zones
+
+def zone_id(lat, lon, km, detail):
+    return "%+08.4f%+09.4f_%d_%s" % (lat, lon, km, detail[0])
+
+
+def zone_name(lat, lon):
+    """The nearest place of the programmes' lists (a summit, a park), else of ours: XOTA's names are often a kind
+    ("batiment d activite"), a poor name for a zone"""
+    pl = places(lat, lon, 15)
+    for want in (lambda k: k != "X", lambda k: True):
+        for _, _, _, name, kind in pl:
+            name = name.split(": ", 1)[-1].replace("(IGN)", "").strip()
+            if name and want(kind):
+                return name[:40]
+    return "%.3f %.3f" % (lat, lon)
+
+
+def zone_load(zid):
+    try:
+        with open(os.path.join(ZONES, zid + ".json")) as f:
+            return json.load(f)
+    except (OSError, ValueError):
+        return None
+
+
+def zone_save(z):
+    os.makedirs(ZONES, exist_ok=True)
+    tmp = os.path.join(ZONES, z["id"] + ".json.tmp")
+    with open(tmp, "w") as f:
+        json.dump(z, f)
+    os.replace(tmp, os.path.join(ZONES, z["id"] + ".json"))
+
+
+def zone_tiles(zid):
+    out = set()
+    try:
+        with open(os.path.join(ZONES, zid + ".tiles")) as f:
+            for line in f:
+                p = line.split()
+                if len(p) == 3 and all(v.isdigit() for v in p):
+                    out.add((int(p[0]), int(p[1]), int(p[2])))
+    except OSError:
+        pass
+    return out
+
+
+def zones_adopt():
+    """Tiles on the card before any zone (made on the Pi, or by hand): a zone of their own, "Before", so that
+    they show and can be deleted as the others"""
+    if os.path.isdir(ZONES) or not os.path.isdir(TILES):
+        return
+    have = have_set()
+    n = sum(len(ys) for zz in have.values() for ys in zz.values())
+    if not n:
+        return
+    os.makedirs(ZONES, exist_ok=True)
+    size = 0
+    with open(os.path.join(ZONES, "before.tiles"), "w") as f:
+        for z, zz in sorted(have.items()):
+            for x, ys in sorted(zz.items()):
+                for y in sorted(ys):
+                    f.write("%d %d %d\n" % (z, x, y))
+                    try:
+                        size += os.path.getsize(tile_path(z, x, y))
+                    except OSError:
+                        pass
+    lat = lon = 0.0
+    if 13 in have and have[13]:
+        xs = list(have[13])
+        x = sorted(xs)[len(xs) // 2]
+        ys = sorted(have[13][x])
+        lat, lon = tile_centre(13, x, ys[len(ys) // 2])
+    zone_save({"id": "before", "name": "Earlier tiles", "lat": round(lat, 4), "lon": round(lon, 4), "km": 0,
+               "detail": "", "date": time.strftime("%Y-%m-%d", time.gmtime(os.path.getmtime(TILES))), "tiles": n,
+               "bytes": size, "state": "done", "source": ""})
+
+
+def zones():
+    zones_adopt()
+    out = []
+    try:
+        names = sorted(os.listdir(ZONES))
+    except OSError:
+        return out
+    for n in names:
+        if n.endswith(".json"):
+            z = zone_load(n[:-5])
+            if z:
+                z["mb"] = round(z.get("bytes", 0) / 1048576)
+                out.append(z)
+    out.sort(key=lambda z: z.get("date", ""), reverse=True)
+    return out
+
+
+def delete(zid):
+    z = zone_load(zid)
+    if not z:
+        raise Fail("no such zone")
+    mine = zone_tiles(zid)
+    for other in os.listdir(ZONES):
+        if other.endswith(".tiles") and other != zid + ".tiles":
+            mine -= zone_tiles(other[:-6])
+    files = size = 0
+    for t in mine:
+        p = tile_path(*t)
+        try:
+            size += os.path.getsize(p)
+            os.remove(p)
+            files += 1
+        except OSError:
+            pass
+    for d in {os.path.dirname(tile_path(*t)) for t in mine}:
+        try:
+            os.rmdir(d)     # empty only
+        except OSError:
+            pass
+    for ext in (".json", ".tiles"):
+        try:
+            os.remove(os.path.join(ZONES, zid + ext))
+        except OSError:
+            pass
+    overview({(x, y) for z, x, y in mine if z == 13})
+    return files, round(size / 1048576)
+
+
+# ---- the overview: levels 12 to 5 made from the card's 13, so that a map far out (a 500 km zone, the web page's Offline)
+# shows the photo without some thousand tiles of 13 a screen. Made again where the 13s changed (a download, a deletion)
+
+def overview(changed=None):
+    """changed: the z13 tiles (x, y) added or taken away; None: all of the card's. Returns the tiles written, -1 when
+    x6100-tilemix can't shrink (one from before)"""
+    if changed is None:
+        changed = {(x, y) for x, ys in have_set().get(13, {}).items() for y in ys}
+    mix = subprocess.Popen([TILEMIX], stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True, bufsize=1)
+    written = 0
+    try:
+        for z in OV_LEVELS:
+            changed = {(x // 2, y // 2) for x, y in changed}
+            for x, y in sorted(changed):
+                kids = []
+                for dy in (0, 1):
+                    for dx in (0, 1):
+                        k = tile_path(z + 1, 2 * x + dx, 2 * y + dy)
+                        kids.append(k if os.path.exists(k) else "-")
+                out = tile_path(z, x, y)
+                if kids == ["-"] * 4:
+                    r = "blank"
+                else:
+                    os.makedirs(os.path.dirname(out), exist_ok=True)
+                    mix.stdin.write("\t".join(["shrink"] + kids + [out + ".part"]) + "\n")
+                    r = mix.stdout.readline().strip()
+                if r == "ok":
+                    os.replace(out + ".part", out)
+                    written += 1
+                elif r == "blank":
+                    for f in (out, out + ".part"):
+                        try:
+                            os.remove(f)
+                        except OSError:
+                            pass
+                elif r == "error write":
+                    raise Fail("can't write the tiles on the card")
+                elif r == "error command":      # a tilemix from before shrink: no overview, the rest as it was
+                    return -1
+                else:
+                    raise Fail("the overview: tilemix says " + (r or "nothing"))
+    finally:
+        mix.stdin.close()
+        mix.wait()
+    return written
+
+
+# ---- the download
+
+class Stop(Exception):
+    pass
+
+
+class Run:
+    def __init__(self, zone, srcs):
+        self.zone = zone
+        self.srcs = srcs
+        self.lock = threading.Lock()
+        self.done = self.have = self.none = self.bytes = 0
+        self.total = zone.get("total", 0)
+        self.state = "run"
+        self.why = ""
+        self.stop = False
+        self.rest_until = {}            # host: time before which it is left alone
+        self.net_down = 0.0
+        self.t0 = time.time()
+        self.got0 = 0
+        self.list = open(os.path.join(ZONES, zone["id"] + ".tiles"), "a")
+        self.last_write = 0
+
+    def progress(self, force=False):
+        now = time.time()
+        if not force and now - self.last_write < 1:
+            return
+        self.last_write = now
+        got = self.done - self.have - self.none
+        rate = (got - self.got0) / max(1, now - self.t0)
+        left = (self.total - self.done) / rate if rate > 0.05 else -1
+        d = {"state": self.state, "zone": self.zone["id"], "name": self.zone["name"], "done": self.done, "total": self.total,
+             "have": self.have, "none": self.none, "bytes": self.bytes, "rate": round(rate, 1), "left_s": int(left),
+             "source": self.zone.get("source", ""), "why": self.why, "pid": os.getpid(),
+             "tx": os.path.exists(PAUSE_TX)}
+        tmp = PROGRESS + ".tmp"
+        with open(tmp, "w") as f:
+            f.write(json.dumps(d) + "\n")
+        os.replace(tmp, PROGRESS)
+
+    def wait_while_paused(self):
+        while (os.path.exists(PAUSE) or os.path.exists(PAUSE_TX)) and not self.stop:
+            if self.state != "pause":
+                self.state = "pause"
+                self.progress(True)
+            time.sleep(1)
+        if self.state == "pause":
+            self.state = "run"
+        if self.stop:
+            raise Stop()
+
+
+class Fetcher:
+    """One worker's connections, kept alive, one a host"""
+    def __init__(self, run):
+        self.run = run
+        self.conns = {}
+
+    def get(self, url):
+        u = urllib.parse.urlsplit(url)
+        host = u.netloc
+        path = u.path + ("?" + u.query if u.query else "")
+        for attempt in range(4):
+            self.run.wait_while_paused()
+            rest = self.run.rest_until.get(host, 0) - time.time()
+            if rest > 0:
+                time.sleep(min(rest, 5))
+                continue
+            c = self.conns.get(host)
+            if c is None:
+                cls = http.client.HTTPSConnection if u.scheme == "https" else http.client.HTTPConnection
+                c = self.conns[host] = cls(host, timeout=TIMEOUT)
+            try:
+                c.request("GET", path, headers={"User-Agent": user_agent, "Accept": "image/*"})
+                r = c.getresponse()
+                body = r.read()
+            except (OSError, http.client.HTTPException) as e:
+                c.close()
+                self.conns.pop(host, None)
+                if attempt == 3:
+                    raise Fail("network: %s" % e)
+                time.sleep(2 + attempt * 3)
+                continue
+            if r.status == 200 and len(body) > 100:
+                return body
+            if r.status in (429, 503, 509):
+                self.run.rest_until[host] = time.time() + 60
+                continue
+            if r.status in (500, 502, 504) and attempt < 3:
+                time.sleep(3)
+                continue
+            return None         # 404, 204, an error page: nothing there
+        return None
+
+
+def worker(run, jobs, tmpdir, n):
+    f = Fetcher(run)
+    mix = subprocess.Popen([TILEMIX], stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True, bufsize=1)
+    a = os.path.join(tmpdir, "%d.a" % n)
+    b = os.path.join(tmpdir, "%d.b" % n)
+
+    def mixed(cmd):
+        mix.stdin.write("\t".join(cmd) + "\n")
+        return mix.stdout.readline().strip()
+
+    try:
+        while not run.stop:
+            try:
+                z, x, y = jobs.get(timeout=1)
+            except queue.Empty:
+                if run.feeding:
+                    continue
+                return
+            out = tile_path(z, x, y)
+            result = "none"
+            for s in run.srcs.for_tile(z, x, y):
+                try:
+                    body = f.get(tile_url(s["url"], z, x, y))
+                except Fail as e:
+                    run.net_fail(str(e))
+                    body = None
+                    result = "fail"
+                    break
+                if not body:
+                    continue
+                with open(a, "wb") as fh:
+                    fh.write(body)
+                roads = "-"
+                if s.get("roads"):
+                    rb = f.get(tile_url(s["roads"], z, x, y))
+                    if rb:
+                        with open(b, "wb") as fh:
+                            fh.write(rb)
+                        roads = b
+                os.makedirs(os.path.dirname(out), exist_ok=True)
+                r = mixed(["mix", a, roads, out + ".part"])
+                if r == "ok":
+                    os.replace(out + ".part", out)
+                    with run.lock:
+                        run.bytes += len(body)
+                    result = "got"
+                    break
+                if r == "error write":
+                    raise Fail("can't write the tiles on the card")
+                # blank, or no picture at all (an error page sent as 200): the next source
+            if result == "fail":
+                jobs.put((z, x, y))         # again once the internet is back (never under run.lock: the queue may be full)
+                continue
+            with run.lock:
+                run.done += 1
+                if result == "got":
+                    run.list.write("%d %d %d\n" % (z, x, y))
+                else:
+                    run.none += 1
+                run.net_ok()
+                run.progress()
+    except Stop:
+        pass
+    except Exception as e:      # the card, or tilemix gone: the run stops, saying why
+        with run.lock:
+            run.why = str(e)[:80]
+            run.stop = True
+    finally:
+        mix.stdin.close()
+        mix.wait()
+
+
+def download(zone, refresh_old=False):
+    os.makedirs(TILES, exist_ok=True)
+    lock = open(LOCK, "w")
+    try:
+        fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except OSError:
+        raise Fail("a download is already running")
+    try:
+        return download_locked(zone, refresh_old)
+    except Fail as e:
+        with open(PROGRESS + ".tmp", "w") as f:
+            f.write(json.dumps({"state": "error", "zone": zone["id"], "name": zone["name"], "why": str(e)}) + "\n")
+        os.replace(PROGRESS + ".tmp", PROGRESS)
+        raise
+
+
+def download_locked(zone, refresh_old):
+    srcs = Sources()
+    if srcs.fetch(zone["lat"], zone["lon"]) is None:     # before the zone or the card is touched
+        raise Fail(srcs.why_off(zone["lat"], zone["lon"]))
+    # listing the card (minutes, the first time) and counting the tiles: say so at once
+    with open(PROGRESS + ".tmp", "w") as f:
+        f.write(json.dumps({"state": "prep", "zone": zone["id"], "name": zone["name"], "done": 0, "total": 0,
+                            "source": zone.get("source", ""), "pid": os.getpid()}) + "\n")
+    os.replace(PROGRESS + ".tmp", PROGRESS)
+    zones_adopt()
+    zone_save(dict(zone, state="run"))
+    run = Run(zone, srcs)
+    run.feeding = True
+
+    def net_fail(why):
+        with run.lock:
+            run.state = "wait"
+            run.why = why
+            run.progress(True)
+        time.sleep(30)
+
+    def net_ok():
+        if run.state == "wait":
+            run.state = "run"
+            run.why = ""
+
+    run.net_fail = net_fail
+    run.net_ok = net_ok
+    signal.signal(signal.SIGTERM, lambda *_: setattr(run, "stop", True))
+    have = have_set()
+    tiles = list(wanted(zone["lat"], zone["lon"], zone["km"], zone["detail"], srcs))
+    run.total = len(tiles)
+    need = free_mb() - 200
+    todo = []
+    old = time.time() - OLD_S
+    for z, x, y in tiles:
+        if has(have, z, x, y):
+            if refresh_old:
+                try:
+                    if os.path.getmtime(tile_path(z, x, y)) < old:
+                        todo.append((z, x, y))
+                        continue
+                except OSError:
+                    pass
+            run.have += 1
+            run.done += 1
+        else:
+            todo.append((z, x, y))
+    with open(os.path.join(ZONES, zone["id"] + ".tiles"), "a") as f:     # the tiles it has already are its own too
+        for z, x, y in tiles:
+            if has(have, z, x, y):
+                f.write("%d %d %d\n" % (z, x, y))
+    if len(todo) * KB_SD / 1024 > need:
+        zone_save(dict(zone, state="stopped"))
+        raise Fail("not enough room on the card: %d MB needed, %d MB free" % (len(todo) * KB_SD // 1024, need))
+    run.state = "run"
+    run.progress(True)
+    tmpdir = os.path.join(TILES, ".dl")
+    os.makedirs(tmpdir, exist_ok=True)
+    jobs = queue.Queue(maxsize=THREADS * 8)
+    ths = [threading.Thread(target=worker, args=(run, jobs, tmpdir, i), daemon=True) for i in range(THREADS)]
+    for t in ths:
+        t.start()
+    try:
+        for t in todo:
+            while not run.stop:
+                try:
+                    jobs.put(t, timeout=1)
+                    break
+                except queue.Full:
+                    pass
+            if run.stop:
+                break
+    finally:
+        run.feeding = False
+    for t in ths:
+        t.join()
+    run.list.close()
+    shutil.rmtree(tmpdir, ignore_errors=True)
+    mine = zone_tiles(zone["id"])
+    with open(os.path.join(ZONES, zone["id"] + ".tiles.tmp"), "w") as f:    # each once: an update adds to it
+        for t in sorted(mine):
+            f.write("%d %d %d\n" % t)
+    os.replace(os.path.join(ZONES, zone["id"] + ".tiles.tmp"), os.path.join(ZONES, zone["id"] + ".tiles"))
+    size = 0
+    for t in mine:
+        try:
+            size += os.path.getsize(tile_path(*t))
+        except OSError:
+            pass
+    # the overview of what it has (all of the card's the first time: a card from before it); the run's state says "run"
+    first = not os.path.isdir(os.path.join(TILES, str(OV_LEVELS[0])))
+    try:
+        overview(None if first else {(x, y) for z, x, y in mine if z == 13})
+    except Fail as e:
+        run.why = run.why or str(e)
+    run.state = ("error" if run.why else "stopped") if run.stop else ("error" if run.why else "done")
+    zone_save(dict(zone, state=run.state, tiles=len(mine), bytes=size,
+                   date=time.strftime("%Y-%m-%d", time.gmtime())))
+    run.progress(True)
+    return run
+
+
+# ---- the commands
+
+class Parser(argparse.ArgumentParser):
+    def error(self, message):
+        print("error " + message)
+        sys.exit(1)
+
+
+def position(a):
+    if not (-85 <= a.lat <= 85 and -180 <= a.lon <= 180):
+        raise Fail("no such position")
+
+
+def main(argv):
+    try:
+        os.nice(10)     # low priority: the GUI, the audio and FT8 come first (a plan of 500 km takes the radio minutes)
+    except OSError:
+        pass
+    p = Parser(prog="x6100-maps")
+    sub = p.add_subparsers(dest="cmd", required=True)
+    q = sub.add_parser("plan")
+    q.add_argument("lat", type=float)
+    q.add_argument("lon", type=float)
+    q.add_argument("--detail", choices=DETAILS, default="normal")
+    q.add_argument("--km", type=int, choices=RADII)
+    q = sub.add_parser("get")
+    q.add_argument("lat", type=float)
+    q.add_argument("lon", type=float)
+    q.add_argument("--km", type=int, choices=RADII, required=True)
+    q.add_argument("--detail", choices=DETAILS, default="normal")
+    q.add_argument("--name")
+    q = sub.add_parser("update")
+    q.add_argument("zone")
+    sub.add_parser("zones")
+    q = sub.add_parser("delete")
+    q.add_argument("zone")
+    sub.add_parser("overview")
+    a = p.parse_args(argv)
+    try:
+        if a.cmd == "plan":
+            position(a)
+            plan(a.lat, a.lon, a.detail, [a.km] if a.km else RADII)
+            print("ok")
+        elif a.cmd == "get":
+            position(a)
+            srcs = Sources()
+            main_src = srcs.fetch(a.lat, a.lon) or srcs.main(a.lat, a.lon)     # download_locked refuses without one
+            detail = "light" if main_src is srcs.world else a.detail
+            zid = zone_id(a.lat, a.lon, a.km, detail)
+            z = zone_load(zid) or {"id": zid, "name": (a.name or zone_name(a.lat, a.lon))[:40], "lat": round(a.lat, 4),
+                                   "lon": round(a.lon, 4), "km": a.km, "detail": detail, "tiles": 0, "bytes": 0,
+                                   "date": time.strftime("%Y-%m-%d", time.gmtime()), "source": main_src["name"]}
+            r = download(z)
+            print("ok %s %d %d %d" % (r.state, r.done - r.have - r.none, r.have, r.none))
+        elif a.cmd == "update":
+            z = zone_load(a.zone)
+            if not z or not z.get("km"):
+                raise Fail("no such zone, or one made elsewhere")
+            r = download(z, refresh_old=True)
+            print("ok %s %d %d %d" % (r.state, r.done - r.have - r.none, r.have, r.none))
+        elif a.cmd == "zones":
+            print("ok " + json.dumps(zones()))
+        elif a.cmd == "delete":
+            print("ok %d %d" % delete(a.zone))
+        elif a.cmd == "overview":
+            lock = open(LOCK, "w")
+            try:
+                fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            except OSError:
+                raise Fail("a download is running: it makes the overview at its end")
+            print("ok %d" % overview())
+    except Fail as e:
+        print("error " + str(e))
+        return 1
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))
