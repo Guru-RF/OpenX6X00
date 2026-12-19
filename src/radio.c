@@ -2483,8 +2483,15 @@ static void battery_model_load(void) {
             (unsigned long long)(get_time() - t0));
 }
 
-/* volts_ext: on external power the % shown is the voltage's, the base has lost count (#223) */
-static void battery_log(const hw_pack_t *p, bool volts_ext) {
+#ifdef BOARD_X6200
+static void battery_falling_cb(void *arg) {
+    (void)arg;
+    msg_schedule_long_text_fmt("Battery level falling on DC");
+}
+#endif
+
+/* Hide time to full when using the voltage estimate (#223) or losing charge on DC. */
+static void battery_log(const hw_pack_t *p, bool hide_full) {
     static time_t   last;
     static uint64_t prev_ms;
     static float    tx_s, tx_ws;
@@ -2526,21 +2533,26 @@ static void battery_log(const hw_pack_t *p, bool volts_ext) {
         .bt = bt_adapter_sys(NULL, 0, NULL),     /* hci0, or a USB dongle that took over */
         .hp = access("/tmp/btaudio-hp", F_OK) == 0,
     };
-    bool chg, approx;
+    bool chg, approx = false;
 
     tx_s = tx_ws = 0;
     bat_est_feed(&s);
     int min = bat_est_minutes(0, &chg, &approx);
+    bool warn = s.vext < 3.0f && s.vbat >= 3.0f && s.cap <= 10;
 
-    if (volts_ext || (s.vext >= 3.0f && !charge_flag_counts())) {
-        /* The charger is off: no time to full. Nor from the base's % next to the voltage's: #223's full pack on
-         * the supply, the base at 2 %, would have shown 98 % and 8 h to full */
+    if (hide_full || (s.vext >= 3.0f && !charge_flag_counts())) {
+        /* No time to full with the charger off, a falling gauge or a voltage-based percentage (#223). */
         min = -1;
     }
+#ifdef BOARD_X6200
+    /* A low reading may be capped at 10% by 7.2 V while the median still
+     * suggests hours. Keep the warning, without a conflicting time estimate. */
+    if (warn) min = -1;
+#endif
     clock_update_estimate(min, approx);
 
     /* On battery at 10% or less: a warning every minute (the 30 s power-off comes at BAT_LOW, bat_watch.h) */
-    if (s.vext < 3.0f && s.vbat >= 3.0f && s.cap <= 10) {
+    if (warn) {
         int w[2] = { s.cap, min };
 
         scheduler_put(battery_warn_cb, w, sizeof(w));
@@ -2889,9 +2901,32 @@ static bool radio_tick() {
                 held_ext = bat_watch.ext;
             }
             bat_pct = bat_watch.ext ? -1 : cap;   /* the % on the screen on battery (clock.c) */
+            bool falling = false;
+#ifdef BOARD_X6200
+            /* The charging flag does not measure current. Track the raw gauge even
+             * during the TX hold. Keep the original flag in the log and estimator. */
+            static bat_dc_t dc;
+            static bool     notified;
+            bool valid = bat_watch.counts && !pack->bat_missing && pack->vbat >= BAT_NONE &&
+                         pack->vext >= BAT_EXT && !bat_watch.by_volts && charge_flag_counts();
+            bool was_falling = dc.falling;
+            falling = bat_dc_falling(&dc, now_time, pack->batcap, valid);
+            if (bat_watch.counts && !bat_watch.ext) notified = false;
+            if (falling) {
+                /* Repeated FT8 transmissions can renew the 30 s hold indefinitely. */
+                if (now_time < hold_until && cap >= 0 && bat_watch.follow_base) {
+                    cap = bat_dc_held_cap(&dc, cap);
+                    held_cap = cap;
+                }
+                /* One notice per DC connection. Clear any cached estimate even
+                 * between log samples, since clock.c uses it to show the bolt. */
+                if (!was_falling) clock_update_estimate(-1, false);
+                if (!notified && !bat_watch.low) notified = scheduler_put_coalesced(battery_falling_cb);
+            }
+#endif
             if (bat_watch.counts) {
-                clock_update_power(pack->vext * 0.1f, pack->vbat * 0.1f, cap, pack->charging);
-                battery_log(pack, bat_watch.ext && bat_watch.by_volts);
+                clock_update_power(pack->vext * 0.1f, pack->vbat * 0.1f, cap, pack->charging && !falling);
+                battery_log(pack, falling || (bat_watch.ext && bat_watch.by_volts));
             }
 
             /* The base's warnings, once its readings count (bat_watch.h): shown when one comes on, and again

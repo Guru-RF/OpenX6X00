@@ -47,6 +47,10 @@ typedef struct {
     bool     held;          /* the X6200: on a supply that holds the battery up (bat_watch.c) */
     uint64_t over_since;    /* the X6200: the first of the readings in a row at BOARD_BAT_EXT_MIN and more; 0 none */
     uint8_t  under_reads;   /* the X6200: receive readings in a row under BOARD_BAT_EXT_MIN */
+#ifdef BOARD_X6200
+    uint64_t last_pack_ms;  /* last settled battery reading, to bound a gap on unplug */
+    bool     follow_base;   /* continue using the base's percentage after unplugging */
+#endif
 } bat_watch_t;
 
 /* One reading; bat_missing: the base found no battery (the X6200's says so), tx: the base transmits. True when low
@@ -111,6 +115,27 @@ uint8_t bat_watch_cap(bat_watch_t *w, uint8_t vbat, uint8_t batcap);
  * battery (BAT_CAP_UP_READS); back to the base's once it is within BAT_CAP_MET */
 #define BAT_CAP_TOP     82
 uint8_t bat_watch_cap_ext(bat_watch_t *w, uint8_t vbat, uint8_t batcap);
+
+#ifdef BOARD_X6200
+/* The X6200 base can keep its charging flag set while the battery runs down.
+ * Use the base's raw percentage, independent of the display hold during TX. */
+#define BAT_DC_BASE_MIN 4      /* a stuck gauge can report 0-3% (#49) */
+#define BAT_SAMPLE_GAP_MS 1500 /* allow a missed reading, then discard continuity */
+#define BAT_DC_MINUTES  10
+#define BAT_DC_DROP     3      /* percentage points across the window */
+typedef struct {
+    uint64_t last_ms, sampled_ms;
+    uint8_t  cap[BAT_DC_MINUTES];
+    uint8_t  count;
+    bool     falling;
+} bat_dc_t;
+
+/* Feed every supply reading. A break in DC or a missing pack starts a new window. */
+bool bat_dc_falling(bat_dc_t *d, uint64_t now_ms, uint8_t cap, bool valid);
+
+/* Lower a gauge held through repeated transmissions only on a sustained decline. */
+uint8_t bat_dc_held_cap(const bat_dc_t *d, uint8_t held);
+#endif
 
 /* The battery log's row a minute (radio.c): the % it keeps, from which the time left is learned and "Battery N%:
  * connect power" said. A % more than BAT_CAP_APART off the last row's with the voltage within 0.1 V of it, no supply
