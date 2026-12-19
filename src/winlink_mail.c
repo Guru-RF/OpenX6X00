@@ -167,6 +167,9 @@ static time_t modem_until;
 static unsigned view_seq, res_seq;
 static int      res_tag;             /* the job's box (a list) or band (the gateways) */
 static bool     gateways_wanted;     /* the gateway list asked while a job ran */
+/* Why the gateway list did not come (the helper's error): said where its rows would be, after the note's 8 s too,
+ * until the list is asked again. The page said "No gateway on this band." instead, as if the band had none */
+static char     gw_failed[200];
 static int      saved_sel, saved_top;   /* the message list's, while sel and top are the gateways' */
 static bool     sel_is_gw;
 
@@ -895,6 +898,7 @@ static void show_gateways(void) {
     } else {
         lv_obj_clear_flag(empty_lbl, LV_OBJ_FLAG_HIDDEN);
         lv_label_set_text(empty_lbl, job_busy || gateways_wanted ? "Reading Pat's gateway list..."
+                                     : gw_failed[0]              ? gw_failed
                                                                   : "No gateway on this band.");
     }
 }
@@ -2419,6 +2423,8 @@ static void gateways_done(int rc, cJSON *out) {
         return;     /* left, or another band chosen meanwhile (its list is asked for already) */
     }
     if (failed(rc, out, "Gateways")) {
+        plain(gw_failed, sizeof(gw_failed),
+              jstr(out, "error")[0] ? jstr(out, "error") : "Pat's gateway list did not come");
         show();
         return;
     }
@@ -2430,6 +2436,7 @@ static void gateways_done(int rc, cJSON *out) {
 }
 
 static void load_gateways(void) {
+    gw_failed[0] = 0;
     cJSON_Delete(gateways);
     gateways = cJSON_CreateArray();
     sel = top = 0;

@@ -17380,6 +17380,10 @@ msgid "Gateways"
 msgstr "网关"
 
 #: src/winlink_mail.c
+msgid "Pat's gateway list did not come"
+msgstr ""
+
+#: src/winlink_mail.c
 msgid ""
 "Continue\n"
 "anyway"

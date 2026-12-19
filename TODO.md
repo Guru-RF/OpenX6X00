@@ -86,6 +86,18 @@ not through the live GUI. The reporter's cache and rollback method are still unc
   firmware version, and any error. If needed, check cache size and JSON validity read-only; do not ask
   for the full Pat configuration, which can contain credentials.
 
+## Winlink: APP > Mail's gateway page says why the list did not come, on a radio
+
+When Pat's gateway list does not come, the page now shows the helper's reason where the rows would be. It stays
+after the 8 s note, until the list is asked again. Before, the page read "No gateway on this band.", as if the band
+had none. Found on #418's bench. Tested only on a PC: the host GUI's real APP > Mail, its worker and helper, with
+main's Pat (prediction engine disabled) on loopback. Three cases ran there: Pat stopped before Connect, Pat answering
+an error, and a list that does come. Not on a radio.
+
+- **On an X6100 and an X6200, Winlink on**: open APP > Mail and wait for the inbox. Stop Pat, then press Connect
+  within the app's 15 s look at Pat. The page should read "Pat does not answer: Winlink is off or still starting",
+  also after the note is gone. Then Back and Connect again, Pat running: the list.
+
 ## Tailscale 1.106.4 (#416): the change-over after a firmware update, on a radio
 
 rootfs/usr/sbin/x6100-tailscale pins 1.106.4, Tailscale's stable of 2026-12-04: pkgs.tailscale.com's ARM tarball and

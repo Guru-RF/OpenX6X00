@@ -8729,6 +8729,14 @@ web mailbox.
   band chosen). Band goes through the bands; the MFK, the arrows or a touch
   choose a gateway. The list comes from the card: without internet Pat takes
   the one it last downloaded, or the one it comes with.
+  - While Pat reads the list, the page says "Reading Pat's gateway list...".
+  - When the list does not come, the page says why in its place. It keeps
+    saying so after the note at the bottom is gone. Before, it read "No
+    gateway on this band.", as if the band had none.
+  - The reason is, for example, Pat's own error ("Pat: ...") or "Pat does
+    not answer: Winlink is off or still starting". The second one also
+    covers a Pat that is still busy after a minute.
+  - Back and Connect, or Band, ask Pat again.
 - Two presses call a gateway, and only the second transmits (from v0.3.14;
   issue #322). The first, Set freq (or an MFK press, or Enter), puts the
   radio on the gateway's dial frequency, in USB-D unless it is in USB or

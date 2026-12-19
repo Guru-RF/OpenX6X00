@@ -17353,6 +17353,10 @@ msgid "Gateways"
 msgstr "Passerelles"
 
 #: src/winlink_mail.c
+msgid "Pat's gateway list did not come"
+msgstr ""
+
+#: src/winlink_mail.c
 msgid ""
 "Continue\n"
 "anyway"
