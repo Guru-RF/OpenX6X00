@@ -16,6 +16,7 @@
 #include "ft8_udp.h"
 #include "channel_list.h"
 
+#include "field_maps.h"
 #include "ft8/ft2.h"
 #include "gui_styles.h"
 #include "theme.h"
@@ -32,6 +33,7 @@
 #include "info_bar.h"
 #include "smeter.h"
 #include "tx_meters.h"
+#include "voice_eq.h"
 #include "mfk_control.h"
 #include "vol_control.h"
 #include "main.h"
@@ -54,6 +56,11 @@
 #include "dialog_cw_kbd.h"
 #include "winlink_mail.h"
 #include "voice_messages.h"
+#include "audio.h"
+#include "btaudio.h"
+#include "bt_dev.h"
+#include "bt_button.h"
+#include "bt_micgain.h"
 #include "swrscan_window.h"
 #include "ft8_window.h"
 #include "gps_window.h"
@@ -123,6 +130,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <math.h>
+#include <sys/stat.h>
 #include <time.h>
 
 static lv_obj_t     *obj;                   /* the screen */
@@ -1016,10 +1024,15 @@ static bool page_key(keypad_key_t key, bool tap, bool hold, bool step) {
     return false;
 }
 
+static void mic_ptt_end(void);
+
 /* PTT: in CW it keys the carrier too. False: the press refused where the radio may not transmit (radio_set_ptt) */
 static bool ptt_key(keypad_state_t state) {
     bool ok = true;
 
+    if (state == KEYPAD_RELEASE || state == KEYPAD_LONG_RELEASE) {
+        mic_ptt_end();      /* the headset's TX too, whichever way it is let go; not at KEYPAD_LONG, the key held on */
+    }
     if (state == KEYPAD_PRESS) {
         dialog_msg_voice_ptt_pressed();
         cw_encoder_ptt_pressed();   /* a beacon or QRSS3 lets go of the key first */
@@ -1036,75 +1049,374 @@ static bool ptt_key(keypad_state_t state) {
     return ok;
 }
 
-/* The PTT key on the radio's side with a headset hands-free on a USB Bluetooth dongle (Settings > Bluetooth > USB
- * dongle, btaudio-ctl; from OlivLoze's fork, F4OLI): the headset's mic on the air, through the modem as an app's audio
- * goes (audio_mic_bt_begin), with the screen saying "TX: MIC BT". The hand mic's PTT keys the base with the hand mic as
- * before, and in CW the key keys the carrier as before. Let go at the release, not at the long press (the key still
- * held), or when the headset goes away or the modem is let go another way (the SWR protection, the band's end):
- * mic_tick_cb */
+/* The PTT key on the radio's side with a hands-free headset on a Bluetooth dongle (btaudio-ctl, F4OLI 24/11/2026):
+ * the headset's mic on the air, through the modem as an app's audio; the screen says "TX: MIC BT". The hand mic's PTT
+ * keys the base with the hand mic as before, and CW keys as before. Let go at the release, or when the headset goes
+ * away or the modem is let go another way (the SWR protection, the band's end): mic_timer */
 #define MIC_TICK_MS 100
 
+#define MIC_ALC_FROM_MS 1000     /* the ALC readings of the over's first second left out: the PA and the ALC settle */
+
 static bool        mic_tx;
+static bool        mic_by_button;   /* keyed by the headset's own button (btn_poll_cb): its safety stop and banner */
+static bool        mic_was_button;  /* the over that just ended, for its log line */
 static lv_timer_t *mic_timer;
+static uint32_t    mic_start;
+static uint8_t     mic_alc_seen;
+static float       mic_alc_sum;
+static int         mic_alc_n;
+
+/* Each over in /tmp/mic_over.log: its ALC and the voice's level after the gain, side by side, to set the meter's
+ * green against the ALC on the air (audio.h); the GUI's own log is buffered */
+#define MIC_OVER_LOG     "/tmp/mic_over.log"
+#define MIC_OVER_LOG_MAX 32768
+
+static void mic_over_log(int32_t gain_before) {
+    struct stat st;
+    float       now;
+    time_t      t = time(NULL);
+    struct tm   tm;
+    FILE       *f = fopen(MIC_OVER_LOG, (stat(MIC_OVER_LOG, &st) == 0 && st.st_size > MIC_OVER_LOG_MAX) ? "w" : "a");
+
+    if (!f) return;
+    audio_mic_bt_meter(NULL, NULL, &now);
+    localtime_r(&t, &tm);
+    fprintf(f, "%02d:%02d:%02d %s ALC %.1f (%d) voice %.1f dBFS gain %+d -> %+.1f dB%s\n", tm.tm_hour, tm.tm_min,
+            tm.tm_sec, mic_was_button ? "button" : "side", mic_alc_n ? mic_alc_sum / mic_alc_n : 0.0f, mic_alc_n,
+            audio_mic_bt_voice_db(), (int)gain_before, now, param_i_get(cfg_bt_mic_agc) ? " auto" : "");
+    fclose(f);
+}
+
+/* After an over, Settings > Bluetooth > MIC (TX)'s auto: the mic gain towards an ALC of 2-3 and the EQ towards the
+ * voice, for the next over (voice_eq.h); a word on the screen when either moved */
+static void mic_auto_after_over(void) {
+    char    what[64] = "";
+    int32_t gain = param_i_get(cfg_bt_mic_gain);
+
+    /* The auto gain follows the voice on the air (audio.c): where it ended is the next over's start, kept for this
+     * headset (bt_micgain.h) like a gain set by hand */
+    if (param_i_get(cfg_bt_mic_agc)) {
+        float   now;
+        int32_t g;
+
+        audio_mic_bt_meter(NULL, NULL, &now);
+        g = LV_CLAMP(-20, (int32_t)lrintf(now), 20);
+        if (g != gain) {
+            param_i_set(cfg_bt_mic_gain, g);
+            snprintf(what, sizeof(what), "gain %+d dB", (int)g);
+        }
+    }
+    micgain_keep();
+    mic_over_log(gain);
+    if (param_i_get(cfg_bt_mic_eq) == VEQ_AUTO) {
+        int db[VEQ_BANDS] = {(int)param_i_get(cfg_bt_mic_eq_bass), (int)param_i_get(cfg_bt_mic_eq_mid),
+                             (int)param_i_get(cfg_bt_mic_eq_treble)};
+        int overs = param_i_get(cfg_bt_mic_eq_overs);
+
+        if (audio_mic_bt_learn(db, &overs)) {
+            param_i_set(cfg_bt_mic_eq_bass, db[VEQ_BASS]);
+            param_i_set(cfg_bt_mic_eq_mid, db[VEQ_MID]);
+            param_i_set(cfg_bt_mic_eq_treble, db[VEQ_TREBLE]);
+            snprintf(what + strlen(what), sizeof(what) - strlen(what), "%sEQ %+d/%+d/%+d dB", *what ? ", " : "",
+                     db[VEQ_BASS], db[VEQ_MID], db[VEQ_TREBLE]);
+        }
+        param_i_set(cfg_bt_mic_eq_overs, overs);
+    }
+    LV_LOG_USER("Mic over: ALC %.1f from %d readings%s%s", mic_alc_n ? mic_alc_sum / mic_alc_n : 0.0f, mic_alc_n,
+                *what ? ", " : "", what);
+    if (*what) {
+        msg_update_text_fmt("Mic auto: %s", what);
+    }
+}
+
+/* The mic's meter on the air (F4OLI's mock-up of 13/12/2026): grey too weak, green good, red too strong, the level
+ * of what goes to the radio (audio_mic_bt_meter), a yellow mark at its top of the last 2 s, the gain at its right.
+ * In the button's banner, or alone in a strip under the TX panel for the side PTT key: never over the panel's PWR,
+ * SWR and ALC */
+#define MV_H 14
+
+typedef struct {
+    lv_obj_t  *bar, *lvl, *peak, *gain;
+    lv_coord_t w;
+} mic_meter_t;
+
+static mic_meter_t mv;
+static lv_obj_t   *mic_box;     /* the side PTT key's strip */
+
+static lv_coord_t mv_x(float db) {
+    float f = (db - MIC_METER_MIN_DB) / -MIC_METER_MIN_DB;
+
+    return (lv_coord_t)(LV_CLAMP(0.0f, f, 1.0f) * mv.w);
+}
+
+static lv_obj_t *mv_rect(lv_obj_t *parent, lv_coord_t x, lv_coord_t w, lv_color_t c, lv_opa_t opa) {
+    lv_obj_t *o = lv_obj_create(parent);
+
+    lv_obj_remove_style_all(o);
+    lv_obj_set_pos(o, x, 0);
+    lv_obj_set_size(o, w, MV_H);
+    lv_obj_set_style_bg_color(o, c, 0);
+    lv_obj_set_style_bg_opa(o, opa, 0);
+    lv_obj_clear_flag(o, LV_OBJ_FLAG_CLICKABLE | LV_OBJ_FLAG_SCROLLABLE);
+    return o;
+}
+
+/* The meter at x, y in parent, w wide, its gain's label right-aligned at gain_right */
+static void mv_create(lv_obj_t *parent, lv_coord_t x, lv_coord_t y, lv_coord_t w, lv_coord_t gain_right) {
+    mv.w = w;
+
+    lv_coord_t lo = mv_x(MIC_GOOD_LOW_DB), hi = mv_x(MIC_GOOD_HIGH_DB);
+
+    mv.bar = mv_rect(parent, x, w, TC(chip), LV_OPA_COVER);
+    lv_obj_set_y(mv.bar, y);
+    lv_obj_set_style_radius(mv.bar, 3, 0);
+    lv_obj_set_style_clip_corner(mv.bar, true, 0);
+    mv_rect(mv.bar, lo, hi - lo, TC(ok_bg), LV_OPA_COVER);
+    mv_rect(mv.bar, hi, w - hi, TC(err_bg), LV_OPA_COVER);
+    mv.lvl = mv_rect(mv.bar, 0, 0, TC(ok), LV_OPA_COVER);
+    lv_obj_set_height(mv.lvl, MV_H - 6);
+    lv_obj_set_y(mv.lvl, 3);
+    mv.peak = mv_rect(mv.bar, 0, 3, TC(warn), LV_OPA_COVER);
+
+    mv.gain = lv_label_create(parent);
+    lv_obj_set_style_text_font(mv.gain, &sony_20, 0);
+    lv_obj_set_style_text_color(mv.gain, TC(text), 0);
+    lv_label_set_text(mv.gain, "");
+    lv_obj_align(mv.gain, LV_ALIGN_TOP_RIGHT, -gain_right, y - 4);
+}
+
+static void mv_update(void) {
+    float lvl, peak, gain;
+
+    if (!mv.bar) return;
+    audio_mic_bt_meter(&lvl, &peak, &gain);
+    lv_obj_set_width(mv.lvl, mv_x(lvl));
+    /* Red on the voice's mean, as the green was set against the ALC: a loud syllable 10-15 dB over it is no fault */
+    lv_obj_set_style_bg_color(mv.lvl, audio_mic_bt_mean_db() > MIC_GOOD_HIGH_DB ? TC(err) : TC(ok), 0);
+    lv_obj_set_x(mv.peak, LV_MAX(0, mv_x(peak) - 2));
+    lv_label_set_text_fmt(mv.gain, param_i_get(cfg_bt_mic_agc) ? "%+d dB auto" : "%+d dB", (int)lrintf(gain));
+}
+
+static void mic_box_hide(void) {
+    if (mic_box) {
+        lv_obj_del(mic_box);
+        mic_box = NULL;
+        memset(&mv, 0, sizeof(mv));
+    }
+}
+
+static void mic_box_show(void) {
+    lv_obj_t *l;
+
+    if (mic_box) return;
+    mic_box = lv_obj_create(lv_layer_top());
+    lv_obj_remove_style_all(mic_box);
+    lv_obj_set_size(mic_box, 500, 44);
+    lv_obj_set_pos(mic_box, (BOARD_DISP_W - 500) / 2, tx_info_bottom() + 4);
+    lv_obj_set_style_bg_color(mic_box, TC(popup), 0);
+    lv_obj_set_style_bg_opa(mic_box, 240, 0);
+    lv_obj_set_style_border_color(mic_box, TC(info), 0);
+    lv_obj_set_style_border_width(mic_box, 2, 0);
+    lv_obj_set_style_radius(mic_box, theme_shape.radius_popup, 0);
+    lv_obj_clear_flag(mic_box, LV_OBJ_FLAG_CLICKABLE | LV_OBJ_FLAG_SCROLLABLE);
+
+    l = lv_label_create(mic_box);
+    lv_obj_set_style_text_font(l, &sony_20, 0);
+    lv_obj_set_style_text_color(l, TC(info), 0);
+    lv_label_set_text(l, "MIC");
+    lv_obj_align(l, LV_ALIGN_LEFT_MID, 14, 0);
+    mv_create(mic_box, 70, 15, 500 - 70 - 14 - 110 - 10, 14);     /* its gain in the last 110 px: "+10 dB auto" */
+    mv_update();
+}
+
+/* The banner while the headset's button has the radio on the air: what keyed it, how to stop it and when the safety
+ * stop comes, its bar running down (Settings > Bluetooth > BUTTON PTT, F4OLI's mock-up of 13/12/2026) */
+static lv_obj_t *btn_box, *btn_hint, *btn_bar;
+
+static void btn_banner_hide(void) {
+    if (btn_box) {
+        lv_obj_del(btn_box);
+        btn_box = btn_hint = btn_bar = NULL;
+        memset(&mv, 0, sizeof(mv));
+    }
+}
+
+static void btn_banner_update(uint32_t left_ms, uint32_t max_ms) {
+    if (!btn_box) {
+        lv_obj_t *title;
+
+        btn_box = lv_obj_create(lv_layer_top());
+        lv_obj_remove_style_all(btn_box);
+        /* Under the TX panel (tx_meters.c), never over it: its PWR, SWR and ALC stay in sight (F4OLI's photo of
+         * 13/12/2026, the ALC row was hidden). Between it and the buttons */
+        lv_obj_set_size(btn_box, 500, 88);
+        lv_obj_set_pos(btn_box, (BOARD_DISP_W - 500) / 2, tx_info_bottom() + 4);
+        lv_obj_set_style_bg_color(btn_box, TC(tx_box), 0);
+        lv_obj_set_style_bg_opa(btn_box, 240, 0);
+        lv_obj_set_style_border_color(btn_box, TC(tx), 0);
+        lv_obj_set_style_border_width(btn_box, 2, 0);
+        lv_obj_set_style_radius(btn_box, theme_shape.radius_popup, 0);
+        lv_obj_clear_flag(btn_box, LV_OBJ_FLAG_CLICKABLE | LV_OBJ_FLAG_SCROLLABLE);
+
+        title = lv_label_create(btn_box);
+        lv_obj_set_style_text_font(title, &sony_22, 0);
+        lv_obj_set_style_text_color(title, TC(tx), 0);
+        lv_label_set_text(title, "TX - headset button");
+        lv_obj_align(title, LV_ALIGN_TOP_LEFT, 12, 4);
+        lv_obj_update_layout(title);
+
+        /* The meter after the title, its gain in the last 110 px ("+10 dB auto") */
+        lv_coord_t mx = 12 + lv_obj_get_width(title) + 12;
+
+        mv_create(btn_box, mx, 15, 500 - mx - 12 - 110 - 8, 12);
+
+        btn_hint = lv_label_create(btn_box);
+        lv_obj_set_style_text_font(btn_hint, &sony_20, 0);
+        lv_obj_set_style_text_color(btn_hint, TC(text), 0);
+        lv_obj_align(btn_hint, LV_ALIGN_TOP_MID, 0, 38);
+
+        btn_bar = lv_bar_create(btn_box);
+        lv_obj_set_size(btn_bar, 460, 6);
+        lv_obj_align(btn_bar, LV_ALIGN_BOTTOM_MID, 0, -8);
+        lv_obj_set_style_bg_color(btn_bar, TC(tx_bg), LV_PART_MAIN);
+        lv_obj_set_style_bg_opa(btn_bar, LV_OPA_50, LV_PART_MAIN);
+        lv_obj_set_style_bg_color(btn_bar, TC(tx), LV_PART_INDICATOR);
+        lv_bar_set_range(btn_bar, 0, 1000);
+    }
+    lv_label_set_text_fmt(btn_hint, "press again to stop - safety stop in %u:%02u",
+                          (unsigned)(left_ms / 60000), (unsigned)(left_ms / 1000 % 60));
+    lv_bar_set_value(btn_bar, max_ms ? (int32_t)((uint64_t)left_ms * 1000 / max_ms) : 0, LV_ANIM_OFF);
+}
 
 static void mic_ptt_end(void) {
     if (!mic_tx) {
         return;
     }
     mic_tx = false;
+    mic_was_button = mic_by_button;
+    mic_by_button = false;
+    btn_banner_hide();
+    mic_box_hide();
     radio_set_modem(false);
     audio_mic_bt_end();
     if (mic_timer) {
         lv_timer_del(mic_timer);
         mic_timer = NULL;
     }
+    mic_auto_after_over();
 }
 
 static void mic_tick_cb(lv_timer_t *t) {
+    float alc;
+
+    /* The ALC while the voice is on: the pauses' readings (the ALC at rest) would take the gain up */
+    if (tx_info_refresh(&mic_alc_seen, &alc, NULL, NULL) && lv_tick_elaps(mic_start) > MIC_ALC_FROM_MS
+        && audio_mic_bt_voice()) {
+        mic_alc_sum += alc;
+        mic_alc_n++;
+    }
     if (audio_mic_bt_lost()) {
         mic_ptt_end();
         msg_update_text_fmt("PTT off: the headset is gone");
     } else if (!radio_get_modem()) {
         mic_ptt_end();
+    } else if (!mic_by_button) {
+        mic_box_show();
+        mv_update();
+    } else {
+        uint32_t max_ms = (uint32_t)param_i_get(cfg_bt_btn_ptt_s) * 1000;
+        uint32_t on_ms  = lv_tick_elaps(mic_start);
+
+        if (on_ms >= max_ms) {
+            mic_ptt_end();
+            if (max_ms % 60000) {
+                msg_update_text_fmt("PTT off: %u s safety stop", (unsigned)(max_ms / 1000));
+            } else {
+                msg_update_text_fmt("PTT off: %u min safety stop", (unsigned)(max_ms / 60000));
+            }
+        } else {
+            btn_banner_update(max_ms - on_ms, max_ms);
+            mv_update();
+        }
     }
 }
 
-/* The press: true when the headset took it, keyed or not */
-static bool mic_ptt_press(void) {
-    char src[128];
-
-    if (cw_mode() || !btaudio_mic_source(src, sizeof(src))) {
+/* The headset's mic on the air through the modem; src: its PulseAudio source (btaudio_mic_source). False where it
+ * could not: an app already on the air (FT8, a voice message: its TX, not cut short), the mic busy, or the radio may
+ * not transmit here */
+static bool mic_ptt_begin(const char *src, bool by_button) {
+    if (mic_tx || radio_get_modem()) {
         return false;
     }
-    dialog_msg_voice_ptt_pressed();
-    cw_encoder_ptt_pressed();
-    if (mic_tx || radio_get_modem()) {      /* an app on the air (FT8, a voice message): its TX, not cut short */
-        return true;
-    }
+    micgain_follow(src);        /* this headset's gain, before its mic is opened with it */
     if (!audio_mic_bt_begin(src)) {
         msg_update_text_fmt("Headset mic busy");
-        return true;
+        return false;
     }
     radio_set_modem(true);
-    if (!radio_get_modem()) {               /* refused where the radio may not transmit, which says why */
+    if (!radio_get_modem()) {       /* refused where the radio may not transmit */
         audio_mic_bt_end();
-        return true;
+        return false;
     }
-    mic_tx    = true;
+    mic_tx        = true;
+    mic_by_button = by_button;
+    mic_start     = lv_tick_get();
+    mic_alc_sum   = 0.0f;
+    mic_alc_n     = 0;
+    tx_info_refresh(&mic_alc_seen, NULL, NULL, NULL);   /* the readings from now on */
     mic_timer = lv_timer_create(mic_tick_cb, MIC_TICK_MS, NULL);
     msg_update_text_fmt("TX: MIC BT");
     return true;
 }
 
-static void side_ptt_key(keypad_state_t state) {
-    if (state == KEYPAD_PRESS) {
-        if (!mic_ptt_press()) {
-            ptt_key(state);
-        }
-    } else if ((state == KEYPAD_RELEASE || state == KEYPAD_LONG_RELEASE) && mic_tx) {
-        mic_ptt_end();
-    } else {
-        ptt_key(state);
+static bool side_ptt_key(keypad_state_t state) {
+    char src[128];
+
+    if (state != KEYPAD_PRESS || cw_mode() || !btaudio_mic_source(src, sizeof(src))) {
+        return ptt_key(state);
+    }
+    dialog_msg_voice_ptt_pressed();
+    cw_encoder_ptt_pressed();
+    return mic_ptt_begin(src, false);
+}
+
+/* The headset's own play/pause button (bt_dev_button_take), when Settings > Bluetooth > BUTTON PTT is on: a press
+ * keys the headset's mic, the next one lets it go, and the safety stop (mic_tick_cb) lets it go by itself. Only with
+ * a hands-free mic: a headset on A2DP has none, and its button is play/pause. Off, the presses are dropped (the
+ * Settings row still shows the last one: bt_dev_button_last), but one still lets go of a TX the button keyed. Several
+ * presses seen at once key nothing (bt_button.h, #506) */
+#define BTN_POLL_MS 100
+
+static void btn_poll_cb(lv_timer_t *t) {
+    char src[128];
+    int  presses = bt_dev_button_take();
+
+    switch (bt_button_act(presses, mic_tx, mic_by_button, param_i_get(cfg_bt_btn_ptt))) {
+        case BT_BUTTON_STOP:
+            mic_ptt_end();  /* also a TX the side key started: the button lets go whatever keyed it */
+            return;
+        case BT_BUTTON_UNSURE:
+            msg_update_text_fmt("Button PTT: %d presses at once, not keyed", presses);
+            return;
+        case BT_BUTTON_KEY:
+            break;
+        default:
+            return;
+    }
+    if (cw_mode()) {
+        msg_update_text_fmt("Button PTT: not in CW");
+        return;
+    }
+    if (!btaudio_mic_source(src, sizeof(src))) {
+        msg_update_text_fmt("Button PTT: no hands-free mic, see Settings > Bluetooth");
+        return;
+    }
+    dialog_msg_voice_ptt_pressed();
+    cw_encoder_ptt_pressed();
+    if (mic_ptt_begin(src, true)) {
+        uint32_t max_ms = (uint32_t)param_i_get(cfg_bt_btn_ptt_s) * 1000;
+
+        btn_banner_update(max_ms, max_ms);
     }
 }
 
@@ -1346,7 +1658,7 @@ static void front_key_cb(lv_event_t *e) {
         case KEYPAD_PTT:
             /* With an internet voice app open (Zello, SVXConnect) the key talks on its network and never keys the
              * radio; a release goes where its press went, so the radio's own press is let go even if the app opened
-             * meanwhile (voice_ptt.h) */
+             * meanwhile (voice_ptt.h). Else the radio's, a headset's mic with it when one is on (side_ptt_key) */
             if (!vnet_ptt_key(ev->state)) {
                 side_ptt_key(ev->state);
             }
@@ -1599,6 +1911,7 @@ static void rx_tx_cb(lv_event_t *e) {
     lv_event_code_t code = lv_event_get_code(e);
 
     backlight_tx(code == EVENT_RADIO_TX);
+    field_maps_tx(code == EVENT_RADIO_TX);     /* no map download while on the air */
     on_air = code == EVENT_RADIO_TX;
     wf_tag_update();
     lv_event_send(meter, code, NULL);
@@ -2493,6 +2806,7 @@ lv_obj_t * main_screen() {
     broadcast_db_init();      /* SWL list for the GENE key, copied to /mnt the first time */
     channels_load();    /* creates channels.json with the defaults when missing */
     lv_timer_create(channels_poll_cb, 2000, NULL);
+    lv_timer_create(btn_poll_cb, BTN_POLL_MS, NULL);     /* the headset's button, Settings > Bluetooth > BUTTON PTT */
 
     /* The user's lock as the radio was switched off with it (#342): LOCK in the frequency strip from the start */
     dial_lock_start(&dial, param_i_get(cfg_dial_lock));

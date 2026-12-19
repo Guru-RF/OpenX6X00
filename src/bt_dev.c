@@ -46,6 +46,15 @@
  *  connection comes to Profile1.NewConnection as a socket, handed to the
  *  TCI server. Registered again whenever bluetoothd (re)appears.
  *
+ *  The headset's button: the agent's thread also offers BlueZ a media
+ *  player (Media1.RegisterPlayer on the adapter in use, an
+ *  org.mpris.MediaPlayer2.Player object). A headset's play/pause button
+ *  (AVRCP PLAY or PAUSE) comes to it as a Play or Pause call: BlueZ does
+ *  this for a registered player, and the radio has no uinput for the key
+ *  BlueZ would make otherwise. Counted for the GUI (bt_dev_button_take),
+ *  which keys the headset's mic with it when Settings > Bluetooth says so.
+ *  Registered again when bluetoothd (re)appears or the adapter in use
+ *  changes (a dongle plugged or pulled).
  *  The adapter: hci0, or with Settings > Bluetooth > USB dongle on a USB
  *  dongle when one is plugged in (bt_pick.h, bt_adapter_sys), whatever
  *  number the kernel gave it; /usr/sbin/bt-dongle lets the radio's own go
@@ -86,6 +95,8 @@
 #define AGENT_CAP_KBD   "KeyboardDisplay"   /* only while pairing a keyboard */
 #define AGENT_PIN       "0000"
 #define TCI_PROFILE_PATH "/org/x6100/bt_tci"
+#define PLAYER_PATH     "/org/x6100/bt_button"
+#define BUTTON_GAP_US   250000  /* presses closer than this: one (a headset that sends the key twice) */
 
 #define BTCAT_CTL       "/usr/sbin/btcat-ctl"
 #define BTAUDIO_CTL     "/usr/sbin/btaudio-ctl"
@@ -143,9 +154,21 @@ static struct {
 static struct {
     GMainContext    *ctx;
     GDBusConnection *conn;      /* agent thread */
+    char             player_on[32];     /* the adapter the player is registered on, "" when it is not */
 } A;
 
+/* The headset's button: presses not taken yet by the GUI, the last one's time. Agent thread writes, GUI reads */
+static struct {
+    pthread_mutex_t lock;
+    int             presses;
+    time_t          last;
+    gint64          last_us;    /* monotonic, agent thread only */
+} B = {
+    .lock = PTHREAD_MUTEX_INITIALIZER,
+};
+
 static void agent_set_cap(const char *cap);
+static void player_register(void);
 
 /* ---- Log ------------------------------------------------------------ */
 
@@ -1153,6 +1176,7 @@ static gboolean agent_tick(gpointer user) {
         set_prop(A.conn, adapter_path(), "org.bluez.Adapter1", "Pairable", false);
         plog("pairing closed: hidden, not pairable");
     }
+    player_register();      /* on the adapter in use, a dongle plugged or pulled since */
     return G_SOURCE_CONTINUE;
 }
 
@@ -1248,9 +1272,109 @@ static void profile_register(void) {
     unref(r);
 }
 
+/* ---- The headset's button ------------------------------------------------- */
+
+static const char PLAYER_XML[] =
+    "<node>"
+    " <interface name='org.mpris.MediaPlayer2.Player'>"
+    "  <method name='Play'/>"
+    "  <method name='Pause'/>"
+    "  <method name='PlayPause'/>"
+    "  <method name='Stop'/>"
+    "  <method name='Next'/>"
+    "  <method name='Previous'/>"
+    " </interface>"
+    "</node>";
+
+/* Runs on the agent thread. Play, Pause, PlayPause and Stop are all the same press: a headset sends PLAY and PAUSE
+ * in turns (F4OLI's Monster Blaster Micro, 13/12/2026), so which one tells nothing. Next and Previous are let be */
+static void player_call(GDBusConnection *c, const gchar *sender, const gchar *obj, const gchar *iface,
+                        const gchar *method, GVariant *params, GDBusMethodInvocation *inv, gpointer user) {
+    if (strcmp(method, "Next") != 0 && strcmp(method, "Previous") != 0) {
+        gint64 now = g_get_monotonic_time();
+
+        if (now - B.last_us >= BUTTON_GAP_US) {
+            pthread_mutex_lock(&B.lock);
+            B.presses++;
+            B.last = time(NULL);
+            pthread_mutex_unlock(&B.lock);
+            plog("button: %s", method);
+        }
+        B.last_us = now;
+    }
+    g_dbus_method_invocation_return_value(inv, NULL);
+}
+
+static const GDBusInterfaceVTable player_vtable = { .method_call = player_call };
+
+/* On the adapter in use, as that one changes. The properties BlueZ reads: it calls Play and Pause only on a player
+ * that says it can play, pause and be controlled */
+static void player_register(void) {
+    static char     failed_on[32];
+    char            path[32];
+    char            err[96];
+    GVariantBuilder o;
+    GVariant       *r;
+
+    char name[16];
+
+    /* From sysfs, not adapter_path: that one follows the worker's refreshes, which come only with Settings >
+     * Bluetooth open; at the start it still says hci0 with the dongle in use (hci1), whose BlueZ has the player */
+    if (!bt_adapter_sys(name, sizeof(name), NULL)) {
+        return;
+    }
+    snprintf(path, sizeof(path), "/org/bluez/%s", name);
+    if (strcmp(path, A.player_on) == 0) {
+        return;
+    }
+    if (A.player_on[0]) {
+        unref(call_on(A.conn, A.player_on, "org.bluez.Media1", "UnregisterPlayer",
+                      g_variant_new("(o)", PLAYER_PATH), NULL, CALL_TIMEOUT_MS, err, sizeof(err)));
+        A.player_on[0] = 0;
+    }
+    g_variant_builder_init(&o, G_VARIANT_TYPE("a{sv}"));
+    g_variant_builder_add(&o, "{sv}", "PlaybackStatus", g_variant_new_string("stopped"));
+    g_variant_builder_add(&o, "{sv}", "Identity", g_variant_new_string("X6100"));
+    g_variant_builder_add(&o, "{sv}", "CanPlay", g_variant_new_boolean(TRUE));
+    g_variant_builder_add(&o, "{sv}", "CanPause", g_variant_new_boolean(TRUE));
+    g_variant_builder_add(&o, "{sv}", "CanControl", g_variant_new_boolean(TRUE));
+    r = call_on(A.conn, path, "org.bluez.Media1", "RegisterPlayer", g_variant_new("(oa{sv})", PLAYER_PATH, &o), NULL,
+                CALL_TIMEOUT_MS, err, sizeof(err));
+    if (r || strcmp(err, "org.bluez.Error.AlreadyExists") == 0) {
+        snprintf(A.player_on, sizeof(A.player_on), "%s", path);
+        failed_on[0] = 0;
+        plog("button: player registered on %s", path);
+    } else if (strcmp(path, failed_on) != 0) {    /* once per adapter: it is tried again every 30 s */
+        plog("button: no player on %s (%s)", path, err[0] ? err : "no reply");
+        snprintf(failed_on, sizeof(failed_on), "%s", path);
+    }
+    unref(r);
+}
+
+int bt_dev_button_take(void) {
+    int n;
+
+    pthread_mutex_lock(&B.lock);
+    n         = B.presses;
+    B.presses = 0;
+    pthread_mutex_unlock(&B.lock);
+    return n;
+}
+
+time_t bt_dev_button_last(void) {
+    time_t t;
+
+    pthread_mutex_lock(&B.lock);
+    t = B.last;
+    pthread_mutex_unlock(&B.lock);
+    return t;
+}
+
 static void bluez_appeared(GDBusConnection *c, const gchar *name, const gchar *owner, gpointer user) {
     agent_register();
     profile_register();
+    A.player_on[0] = 0;     /* a new bluetoothd knows no player */
+    player_register();
 }
 
 static void *agent_thread(void *arg) {
@@ -1275,6 +1399,14 @@ static void *agent_thread(void *arg) {
     if (!pinfo || !g_dbus_connection_register_object(A.conn, TCI_PROFILE_PATH, pinfo->interfaces[0], &profile_vtable,
                                                      NULL, NULL, &err)) {
         plog("tci: no Bluetooth service: %s", err ? err->message : "?");
+        g_clear_error(&err);
+    }
+    /* The headset's button: the player BlueZ calls (player_register, at each bluez_appeared and agent_tick) */
+    GDBusNodeInfo *plinfo = g_dbus_node_info_new_for_xml(PLAYER_XML, &err);
+
+    if (!plinfo || !g_dbus_connection_register_object(A.conn, PLAYER_PATH, plinfo->interfaces[0], &player_vtable,
+                                                      NULL, NULL, &err)) {
+        plog("button: no player: %s", err ? err->message : "?");
         g_clear_error(&err);
     }
     /* (re)register with bluez every time bluetoothd appears */

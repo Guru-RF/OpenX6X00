@@ -22,7 +22,7 @@ target_sources(${PROJECT_NAME} PUBLIC
     dialog_jtty.c jtty.c jtty_rx.c jtty_tx.c
     digi_freqs.c
     digi_textlog.c
-    tx_player.c tx_level.c
+    tx_player.c tx_level.c voice_eq.c bt_micgain.c
     swr_guard.c tune_tx.c ext_tune.c
     base_guard.c cpu_power.c
     app_sstv.c
@@ -74,7 +74,7 @@ target_sources(${PROJECT_NAME} PUBLIC
     usb_devices.cpp knob_info.cpp
     wr12.c pa_bias.c
     dialog_wspr.c app_frame.c
-    dialog_field.c field_map.c
+    dialog_field.c field_map.c field_maps.c field_zone.c
     dialog_bands.c
     sun.c prop_map.c conditions.c beacons.c dialog_propagation.c
     scan.c dialog_scan.c band_keep.c

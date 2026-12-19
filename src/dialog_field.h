@@ -29,6 +29,11 @@ bool dialog_field_qso_log_ref(const char *text, const char *their_ref);
 /* A QSO of FT8, FT4 or JS8 into the day's log */
 void dialog_field_day_log(const qso_log_record_t *r);
 
+/* The phone's Field Operations page chose ref (remote_server.c "field ref"): it becomes the reference, in its own
+ * programme, as Ref... takes it, and Field Ops shows it when open; refused during an activation or when the lists do
+ * not have it, the screen saying why */
+void dialog_field_choose(const char *ref);
+
 /* Wavelog live upload (x6100-wavelog): a first try a minute after the start, then after each QSO */
 void dialog_field_wavelog_start(void);
 

@@ -35,7 +35,10 @@
 #include "ft8_udp.h"
 #include "clock.h"
 #include "gps.h"
+#include "cJSON.h"
 #include "field_map.h"
+#include "field_maps.h"
+#include "field_zone.h"
 #include "keyboard.h"
 #include "knobs.h"
 #include "main_screen.h"
@@ -80,6 +83,7 @@
 #endif
 #define REFS_PATH   FIELD_DIR "/refs.tsv"
 #define XOTA_PATH   FIELD_DIR "/xota.tsv"   /* XOTA: your own places, never downloaded, never spotted */
+#define XOTA_OWN    FIELD_DIR "/xota_perso.tsv"   /* XOTA too: the places made on the phone (Field Operations page) */
 #define STATE_PATH  FIELD_DIR "/state"
 #define HOTA_KEY    FIELD_DIR "/hota.conf"   /* written by the web page (Field Ops) */
 #define WWFF_KEY    FIELD_DIR "/wwff.conf"
@@ -107,7 +111,7 @@
 #define PHONE_MAX_ACC 1000  /* m: coarser than that (a phone placed by its cell), the locator does as well */
 #define PHONE_MAX_AGE 1800
 
-typedef enum { SCR_HOME, SCR_PROG, SCR_BANDS, SCR_LOG } screen_t;
+typedef enum { SCR_HOME, SCR_PROG, SCR_BANDS, SCR_LOG, SCR_MAPS } screen_t;
 
 static void construct_cb(lv_obj_t *parent);
 static void destruct_cb(void);
@@ -137,7 +141,7 @@ static dialog_t dialog = {
 
 dialog_t *dialog_field = &dialog;
 
-static lv_obj_t   *title, *head_icon, *head_right, *head_clock, *head_ampm, *head_dot, *body, *list, *status;
+static lv_obj_t   *title, *head_icon, *head_right, *head_clock, *head_ampm, *head_dot, *head_maps, *body, *list, *status;
 #define HEAD_AMPM_W 36  /* PM in VF(22) is 30 px, and a gap to the digits */
 static lv_obj_t   *home_row;        /* the home screen's scrolling row of tiles; NULL on the other screens */
 static lv_coord_t  home_step;       /* a tile and the gap after it */
@@ -158,6 +162,8 @@ static int         done_n;
 static bool        view_page3;    /* View was pressed: the rebuilt screen keeps the buttons of page 3 */
 
 static void map_fill(void);
+static void maps_selected(void);
+static int  maps_view;
 static void units_take(void);
 static void prog_info_update(void);
 static void refresh(void);
@@ -286,6 +292,7 @@ static const struct {
     {SCR_PROG, 'T'}, {SCR_PROG, 'C'}, {SCR_PROG, 'M'}, {SCR_PROG, 'L'}, {SCR_PROG, 'G'}, {SCR_PROG, 'K'},
     {SCR_PROG, 'X'},
     {SCR_BANDS, 0, "BANDS", "bands", "Activity\nRBN, beacon"},
+    {SCR_MAPS, 0, "MAPS", "maps", "Offline maps\naround you"},
 };
 #define HOME_TILES ((int)(sizeof(tiles) / sizeof(tiles[0])))
 #define HOME_PAD   8        /* the row's left and right padding */
@@ -304,7 +311,10 @@ static const char *tile_sub(int k) {
 }
 
 static lv_color_t accent(int k) {
-    return tiles[k].prog ? prog_color(tiles[k].prog) : tiles[k].scr == SCR_BANDS ? TC(info) : TC(text_head);
+    return tiles[k].prog                ? prog_color(tiles[k].prog)
+           : tiles[k].scr == SCR_BANDS  ? TC(info)
+           : tiles[k].scr == SCR_MAPS   ? lv_color_mix(TC(ok), TC(vfo), LV_OPA_50)   /* teal */
+                                        : TC(text_head);
 }
 
 /* "home=" in the state: the tile's name. A number is from before LOG moved first: an index into the seven
@@ -381,7 +391,7 @@ static void state_load(void) {
             st.have_ref = field_ref_parse(v, &st.ref);
     }
     fclose(f);
-    if ((unsigned)st.screen > SCR_LOG)      /* an edited or damaged file */
+    if ((unsigned)st.screen > SCR_MAPS)     /* an edited or damaged file */
         st.screen = SCR_HOME;
     if (st.home_sel < 0 || st.home_sel >= HOME_TILES)
         st.home_sel = 0;
@@ -853,8 +863,17 @@ static void *near_thread(void *arg) {
         int         b = field_refs_near(XOTA_PATH, 'X', r->lat, r->lon, x, MAX_NEAR);
 
         r->n = field_refs_merge(r->refs, a, x, b, MAX_NEAR);
+        b    = field_refs_near(XOTA_OWN, 'X', r->lat, r->lon, x, MAX_NEAR);
+        r->n = field_refs_merge(r->refs, r->n, x, b, MAX_NEAR);
+    } else if (r->prog == 'X') {
+        /* The list made on a PC and the places made on the phone, as one */
+        field_ref_t x[MAX_NEAR];
+        int         a = field_refs_near(XOTA_PATH, 'X', r->lat, r->lon, r->refs, MAX_NEAR);
+        int         b = field_refs_near(XOTA_OWN, 'X', r->lat, r->lon, x, MAX_NEAR);
+
+        r->n = field_refs_merge(r->refs, a, x, b, MAX_NEAR);
     } else {
-        r->n = field_refs_near(r->prog == 'X' ? XOTA_PATH : REFS_PATH, r->prog, r->lat, r->lon, r->refs, MAX_NEAR);
+        r->n = field_refs_near(REFS_PATH, r->prog, r->lat, r->lon, r->refs, MAX_NEAR);
     }
     scheduler_put(near_result_cb, r, sizeof(*r));
     free(r);
@@ -941,6 +960,13 @@ static void near_lookup(bool force) {
         xota_mtime = sb.st_mtime;
         xota_ino   = sb.st_ino;
         force      = true;
+    }
+    static time_t own_mtime;        /* and our own places, written by the web page at each change (a new file) */
+    static ino_t  own_ino;
+    if (stat(XOTA_OWN, &sb) == 0 && (sb.st_mtime != own_mtime || sb.st_ino != own_ino)) {
+        own_mtime = sb.st_mtime;
+        own_ino   = sb.st_ino;
+        force     = true;
     }
     if (!force && near_prog == st.prog && near_n != -2 && fabs(lat - near_lat) < 0.003 && fabs(lon - near_lon) < 0.004)
         return;
@@ -1048,6 +1074,12 @@ static int               cols_n;
 
 static void row_click_cb(lv_event_t *e);
 
+/* One of our own places, made on the phone: XOTA-P and its number (the web page's, and construire_xota's own corners) */
+#define OWN_COLOR 0xff9100    /* drawn amber, in the list and on the map (field_map.c), as on the page */
+static bool ref_own(const field_ref_t *r) {
+    return r->type == 'X' && !strncmp(r->ref, "XOTA-P", 6);
+}
+
 static void list_create(lv_obj_t *parent, lv_coord_t x, lv_coord_t y, lv_coord_t w, lv_coord_t h,
                         const lv_coord_t *widths, int n) {
     list = panel(parent, x, y, w, h);
@@ -1123,11 +1155,17 @@ static void list_select(int k) {
         lv_obj_t *row = lv_obj_get_child(list, i);
         bool      on  = i == sel;
 
-        lv_obj_set_style_bg_color(row, st.screen == SCR_PROG ? prog_accent() : TC(warn), 0);
+        lv_obj_set_style_bg_color(row, st.screen == SCR_PROG ? prog_accent()
+                                       : st.screen == SCR_MAPS ? lv_color_mix(TC(ok), TC(vfo), LV_OPA_50)
+                                                               : TC(warn), 0);
         lv_obj_set_style_bg_opa(row, on ? LV_OPA_COVER : LV_OPA_TRANSP, 0);
-        lv_obj_set_style_text_color(row, on ? lv_color_black() : TC(text), 0);
+        bool      own = st.screen == SCR_PROG && near_prog == st.prog && i < near_n && ref_own(&near[i]);
+
+        lv_obj_set_style_text_color(row, on ? lv_color_black() : own ? lv_color_hex(OWN_COLOR) : TC(text), 0);
     }
     lv_obj_scroll_to_view(lv_obj_get_child(list, sel), LV_ANIM_OFF);
+    if (st.screen == SCR_MAPS)
+        maps_selected();
     if (map_obj) {
         map_fill();
         prog_info_update();
@@ -1378,6 +1416,8 @@ static void home_open(int k) {
         if (st.active && st.have_ref)
             st.prog = st.ref.type;
     }
+    if (tiles[k].scr == SCR_MAPS)
+        maps_view = 0;          /* the plan, or the download when one runs */
     show(tiles[k].scr);
 }
 
@@ -1631,6 +1671,7 @@ static void map_fill(void) {
                 p[n].lon  = near[k].lon;
                 p[n].kind = ref_kind(&near[k]);
                 p[n].done = ref_done(near[k].ref);
+                p[n].own  = ref_own(&near[k]);
                 n++;
             }
     field_map_points(p, n);
@@ -1670,7 +1711,7 @@ static void prog_info_update(void) {
         lv_label_set_text(info_name, near_n == -1 && st.prog != 'G'       ? "No reference list"
                                      : !have_pos                          ? "No position"
                                      : near_n == 0 && near_prog == 'G' && st.prog == 'G' ? "Ref...: type your tile"
-                                     : near_n == 0 && near_prog == 'X' && st.prog == 'X' ? "Your xota.tsv is empty"
+                                     : near_n == 0 && near_prog == 'X' && st.prog == 'X' ? "No place yet: add them on the phone"
                                      : near_n == 0 && near_prog == st.prog ? "None in the list: Update list"
                                                                           : "Looking...");
     }
@@ -1708,7 +1749,7 @@ static const char *ref_hint(void) {
                                    : shown_mi ? "MFK: a tile (mi: to its edge).  Ref...: any tile"
                                               : "MFK: a tile (km: to its edge).  Ref...: any tile")
            : st.prog == 'X' && (near_n == -1 || (near_n == 0 && near_prog == 'X'))
-               ? "XOTA is your own list: copy your xota.tsv to /mnt/field (see the manual)"
+               ? "XOTA is your own list: add places on the phone (Field Operations), or copy a xota.tsv"
            : near_n == -1 || (near_n == 0 && near_prog == st.prog)
                ? "No reference list yet: Update list (page 2), with WiFi"
            : st.prog == 'C' ? "MFK: choose the castle.  Ref...: any castle by its number (most have no position)"
@@ -1990,6 +2031,758 @@ static void build_bands(void) {
     buttons_load_page(&page_bands);
 }
 
+/* MAPS: the offline maps round the radio (x6100-maps through field_maps.c). Three views: the plan (B in the mockups:
+ * the zone, each radius's tiles, MB and minutes), the download (C) and the zones on the card (D). The plan is counted
+ * by x6100-maps on a thread, a radius at a time as each comes; a download runs on its own, Field Ops open or not */
+
+enum { MV_PLAN, MV_RUN, MV_ZONES };
+static const int maps_radii[] = {10, 25, 50, 100, 200, 500};
+#define MAPS_RADII   6
+#define MAPS_ZONES   16
+#define MAPS_ASK_MB  100        /* more than that downloaded: a second press to start, on the phone's data */
+static const char *const maps_details[] = {"light", "normal", "fine"};
+
+static int  maps_km_i = 1;      /* 25 km */
+static int  maps_detail = 1;    /* Normal */
+static struct {
+    bool valid;
+    int  tiles, missing, dl_mb, sd_mb, min, places;
+} maps_rows[MAPS_RADII];
+static char      maps_src[48], maps_credit[64];
+static bool      maps_light_only, maps_have_src;
+static int       maps_free_mb = -1;
+static double    maps_lat = 999, maps_lon;     /* where the plan was counted */
+static int       maps_plan_detail = -1;
+static unsigned  maps_gen;                     /* the plan asked for last: lines of an older one are dropped */
+static bool      maps_counting;
+static field_zone_pt_t maps_pts[400];
+static int       maps_npts;
+static bool      maps_armed;                   /* Download pressed once on a big zone */
+static time_t    maps_armed_at;
+static struct {
+    char id[48], name[48], date[12], state[8];
+    int  km, mb;
+    double lat, lon;
+} maps_zones[MAPS_ZONES];
+static int       maps_nzones = -1;             /* -1 not read yet */
+static int       maps_zones_mb;
+static bool      maps_del_armed;
+static time_t    maps_del_armed_at;
+static bool      maps_run_page_set;           /* the download's view has its buttons */
+static char      maps_run_zone[48];           /* the zone the download's view was made for */
+static lv_obj_t *maps_obj, *maps_note, *maps_card, *maps_pc, *maps_bar, *maps_kv, *maps_where, *maps_what;
+
+static void maps_cb(button_data_t *b);
+static void maps_radius_cb(button_data_t *b);
+static void maps_detail_cb(button_data_t *b);
+static void maps_zones_cb(button_data_t *b);
+static void maps_go_cb(button_data_t *b);
+static void maps_pause_cb(button_data_t *b);
+static void maps_stop_cb(button_data_t *b);
+static void maps_back_cb(button_data_t *b);
+static void maps_update_cb(button_data_t *b);
+static void maps_delete_cb(button_data_t *b);
+static const char *maps_go_label(void);
+static const char *maps_radius_label(void);
+static const char *maps_detail_label(void);
+static const char *maps_pause_label(void);
+static const char *maps_delete_label(void);
+
+static button_data_t b_maps_go     = {.type = BTN_TEXT_FN, .label_fn = maps_go_label, .press = maps_go_cb};
+static button_data_t b_maps_radius = {.type = BTN_TEXT_FN, .label_fn = maps_radius_label, .press = maps_radius_cb};
+static button_data_t b_maps_detail = {.type = BTN_TEXT_FN, .label_fn = maps_detail_label, .press = maps_detail_cb};
+static button_data_t b_maps_zones  = {.type = BTN_TEXT, .label = "Zones", .press = maps_zones_cb};
+static button_data_t b_maps_pause  = {.type = BTN_TEXT_FN, .label_fn = maps_pause_label, .press = maps_pause_cb};
+static button_data_t b_maps_stop   = {.type = BTN_TEXT, .label = "Stop", .press = maps_stop_cb};
+static button_data_t b_maps_back   = {.type = BTN_TEXT, .label = "Back", .press = maps_back_cb};
+static button_data_t b_maps_update = {.type = BTN_TEXT, .label = "Update", .press = maps_update_cb};
+static button_data_t b_maps_delete = {.type = BTN_TEXT_FN, .label_fn = maps_delete_label, .press = maps_delete_cb};
+static button_data_t b_maps_new    = {.type = BTN_TEXT, .label = "New\nzone", .press = maps_cb};
+
+static buttons_page_t page_maps       = {.items = {&b_maps_go, &b_maps_radius, &b_maps_detail, &b_maps_zones, &b_back}};
+static buttons_page_t page_maps_run   = {.items = {&b_maps_pause, &b_maps_stop, NULL, NULL, &b_maps_back}};
+static buttons_page_t page_maps_end   = {.items = {&b_maps_new, NULL, NULL, &b_maps_zones, &b_maps_back}};
+static buttons_page_t page_maps_zones = {.items = {&b_maps_update, &b_maps_delete, NULL, &b_maps_new, &b_maps_back}};
+
+static lv_color_t maps_color(void) {
+    return lv_color_mix(TC(ok), TC(vfo), LV_OPA_50);   /* teal, the tile's */
+}
+
+static const char *maps_go_label(void) {
+    return maps_armed ? "Download?" : "Download";
+}
+
+static const char *maps_radius_label(void) {
+    static char s[24];
+    snprintf(s, sizeof(s), "Radius\n%d km", maps_radii[maps_km_i]);
+    return s;
+}
+
+static const char *maps_detail_label(void) {
+    static const char *const names[] = {"Detail\nLight", "Detail\nNormal", "Detail\nFine"};
+    return maps_light_only ? "Detail\nLight only" : names[maps_detail];
+}
+
+static const char *maps_pause_label(void) {
+    return field_maps_paused() ? "Go on" : "Pause";
+}
+
+static const char *maps_delete_label(void) {
+    return maps_del_armed ? "Delete?" : "Delete";
+}
+
+static void maps_mb(char *s, size_t n, int mb) {
+    if (mb < 1000)
+        snprintf(s, n, "%d", mb);
+    else
+        snprintf(s, n, "%.1f G", mb / 1024.0);
+}
+
+/* ---- the plan: x6100-maps plan, its lines as they come */
+
+typedef struct {
+    unsigned gen;
+    char    *line;              /* NULL: the end */
+} maps_line_t;
+
+static void maps_plan_fill(void);
+
+static void maps_line_cb(void *arg) {
+    maps_line_t *m = arg;
+    char        *l = m->line;
+
+    if (m->gen != maps_gen) {
+        free(l);
+        return;
+    }
+    if (!l) {
+        maps_counting = false;
+        if (dialog.run && st.screen == SCR_MAPS && maps_view == MV_PLAN)
+            maps_plan_fill();
+        return;
+    }
+    cJSON *o = !strncmp(l, "src ", 4) || !strncmp(l, "row ", 4) || !strncmp(l, "pts ", 4) ? cJSON_Parse(l + 4) : NULL;
+    if (o && !strncmp(l, "src ", 4)) {
+        const cJSON *s = cJSON_GetObjectItemCaseSensitive(o, "source");
+        const cJSON *n = cJSON_GetObjectItemCaseSensitive(s, "name"), *c = cJSON_GetObjectItemCaseSensitive(s, "credit");
+        snprintf(maps_src, sizeof(maps_src), "%s", cJSON_IsString(n) ? n->valuestring : "");
+        snprintf(maps_credit, sizeof(maps_credit), "%s", cJSON_IsString(c) ? c->valuestring : "");
+        maps_light_only = cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(o, "light_only"));
+        const cJSON *f = cJSON_GetObjectItemCaseSensitive(o, "free_mb");
+        maps_free_mb = cJSON_IsNumber(f) ? f->valueint : -1;
+        maps_have_src = true;
+    } else if (o && !strncmp(l, "pts ", 4)) {
+        const cJSON *p;
+        maps_npts = 0;
+        cJSON_ArrayForEach(p, o) {
+            if (maps_npts >= (int)(sizeof(maps_pts) / sizeof(maps_pts[0])) || cJSON_GetArraySize(p) < 3) break;
+            const cJSON *k = cJSON_GetArrayItem(p, 2);
+            maps_pts[maps_npts++] = (field_zone_pt_t){
+                .lat   = (float)cJSON_GetArrayItem(p, 0)->valuedouble,
+                .lon   = (float)cJSON_GetArrayItem(p, 1)->valuedouble,
+                .color = prog_color(cJSON_IsString(k) && k->valuestring[0] ? k->valuestring[0] : 'S'),
+            };
+        }
+    } else if (o) {
+        int km = (int)cJSON_GetNumberValue(cJSON_GetObjectItemCaseSensitive(o, "km"));
+        for (int i = 0; i < MAPS_RADII; i++)
+            if (maps_radii[i] == km) {
+                maps_rows[i].valid   = true;
+                maps_rows[i].tiles   = (int)cJSON_GetNumberValue(cJSON_GetObjectItemCaseSensitive(o, "tiles"));
+                maps_rows[i].missing = (int)cJSON_GetNumberValue(cJSON_GetObjectItemCaseSensitive(o, "missing"));
+                maps_rows[i].dl_mb   = (int)cJSON_GetNumberValue(cJSON_GetObjectItemCaseSensitive(o, "dl_mb"));
+                maps_rows[i].sd_mb   = (int)cJSON_GetNumberValue(cJSON_GetObjectItemCaseSensitive(o, "sd_mb"));
+                maps_rows[i].min     = (int)cJSON_GetNumberValue(cJSON_GetObjectItemCaseSensitive(o, "min"));
+                maps_rows[i].places  = (int)cJSON_GetNumberValue(cJSON_GetObjectItemCaseSensitive(o, "places"));
+            }
+    }
+    cJSON_Delete(o);
+    free(l);
+    if (dialog.run && st.screen == SCR_MAPS && maps_view == MV_PLAN)
+        maps_plan_fill();
+}
+
+typedef struct {
+    unsigned gen;
+    char     cmd[700];
+} maps_job_t;
+
+static void *maps_plan_thread(void *arg) {
+    maps_job_t *j = arg;
+    FILE       *p = popen(j->cmd, "r");
+    char       *line = NULL;
+    size_t      n = 0;
+
+    while (p && getline(&line, &n, p) > 0) {
+        line[strcspn(line, "\r\n")] = 0;
+        maps_line_t m = {.gen = j->gen, .line = strdup(line)};
+        scheduler_put(maps_line_cb, &m, sizeof(m));
+    }
+    free(line);
+    if (p) pclose(p);
+    maps_line_t end = {.gen = j->gen, .line = NULL};
+    scheduler_put(maps_line_cb, &end, sizeof(end));
+    free(j);
+    return NULL;
+}
+
+/* Count again: another position (1 km away), another detail, or the tiles changed (a download ended) */
+static void maps_plan(bool force) {
+    double      lat, lon;
+    const char *src;
+    int         age;
+    pthread_t   t;
+
+    if (!position(&lat, &lon, &src, &age))
+        return;
+    if (!force && maps_plan_detail == maps_detail && qth_pos_dist(lat, lon, maps_lat, maps_lon) < 1)
+        return;
+    maps_lat         = lat;
+    maps_lon         = lon;
+    maps_plan_detail = maps_detail;
+    maps_counting    = true;
+    maps_have_src    = false;
+    memset(maps_rows, 0, sizeof(maps_rows));
+    maps_job_t *j = calloc(1, sizeof(*j));
+    j->gen = ++maps_gen;
+    snprintf(j->cmd, sizeof(j->cmd), "%s plan %.5f %.5f --detail %s 2>/dev/null", field_maps_shell(), lat, lon,
+             maps_details[maps_detail]);
+    if (pthread_create(&t, NULL, maps_plan_thread, j) == 0)
+        pthread_detach(t);
+    else
+        free(j);
+}
+
+static int maps_inner_km(int km) {
+    return maps_light_only || maps_detail == 0 ? 0 : maps_detail == 2 ? km : LV_MIN(10, km);
+}
+
+static void maps_plan_fill(void) {
+    char row[96], mb[16], mn[16];
+
+    if (!list)
+        return;
+    for (int i = 0; i < MAPS_RADII; i++) {
+        lv_obj_t *r = lv_obj_get_child(list, i);
+        if (!r) break;
+        if (maps_rows[i].valid) {
+            maps_mb(mb, sizeof(mb), maps_rows[i].dl_mb);
+            if (maps_rows[i].min < 120)
+                snprintf(mn, sizeof(mn), "%d", maps_rows[i].min);
+            else
+                snprintf(mn, sizeof(mn), "%d h", (maps_rows[i].min + 30) / 60);
+            snprintf(row, sizeof(row), "%d km\t%d\t%s\t%s", maps_radii[i], maps_rows[i].missing, mb, mn);
+        } else {
+            snprintf(row, sizeof(row), "%d km\t%s\t\t", maps_radii[i], maps_counting ? "..." : "-");
+        }
+        char *c = row;
+        for (int k = 0; k < 4 && c; k++) {
+            char *next = strchr(c, '\t');
+            if (next) *next++ = 0;
+            lv_label_set_text(lv_obj_get_child(r, k), c);
+            c = next;
+        }
+        /* more than a gigabyte: amber, better at home on WiFi */
+        bool big = maps_rows[i].valid && maps_rows[i].dl_mb > 1000;
+        lv_obj_set_style_text_color(lv_obj_get_child(r, 2), i == sel ? lv_color_black() : big ? TC(warn) : TC(text), 0);
+    }
+    int km = maps_radii[maps_km_i];
+    field_zone_set(maps_lat, maps_lon, km, maps_inner_km(km));
+    field_zone_points(maps_pts, maps_npts);
+    static const char *const notes[] = {
+        "Detail #ffffff LIGHT#: z13 on the whole radius.",
+        "Detail #ffffff NORMAL#: z13 on the whole radius, z15 within 10 km and 1 km of each place, z17 within 2 km and 150 m.",
+        "Detail #ffffff FINE#: z13 and z15 on the whole radius, z17 within 2 km and 150 m of each place.",
+    };
+    if (maps_note)
+        lv_label_set_text(maps_note, maps_light_only ? "No national photo here: the satellite picture, z13 only (Light)."
+                                                     : notes[maps_detail]);
+    if (maps_card) {
+        const typeof(maps_rows[0]) *r = &maps_rows[maps_km_i];
+        if (r->valid)
+            lv_label_set_text_fmt(maps_card, "%d places.  Card: %d MB more, %d MB free", r->places, r->sd_mb,
+                                  maps_free_mb);
+        else
+            lv_label_set_text(maps_card, maps_counting ? "Counting the tiles..." : "");
+    }
+    lv_label_set_text_fmt(status, "MFK: radius, press: download.   %s", maps_credit);
+    buttons_refresh(&b_maps_detail);
+}
+
+static void build_maps_plan(void) {
+    static const lv_coord_t widths[] = {100, 100, 80, 70};
+    lv_coord_t              h = body_h - STATUS_H - 12;
+    double                  lat, lon;
+    const char             *src;
+    int                     age;
+    char                    g[9] = "-";
+
+    head_set("maps", "OFFLINE MAPS");
+    lv_obj_t *p = panel(body, 8, 6, 384, h);
+    maps_obj = field_zone_create(p, 4, 4, 376, h - 46);
+    maps_where = label(p, VF(22), TC(text), 12, h - 36, 150);
+    lv_obj_set_height(maps_where, 26);
+    maps_what  = label(p, VF(18), TC(text_dim), 160, h - 33, 214);
+    lv_obj_set_style_text_align(maps_what, LV_TEXT_ALIGN_RIGHT, 0);
+    if (position(&lat, &lon, &src, &age)) {
+        qth_pos_to_str(lat, lon, g);
+        g[6] = 0;
+        if (!strcmp(src, "QTH"))    /* the locator's square: the middle may be 5 km off */
+            lv_label_set_text_fmt(maps_what, "#%06x locator only: within 5 km#", theme_hex(TC_warn));
+        else
+            lv_label_set_text_fmt(maps_what, "%.4f %c  %.4f %c", fabs(lat), lat < 0 ? 'S' : 'N', fabs(lon), lon < 0 ? 'W' : 'E');
+    } else {
+        lv_label_set_text(maps_what, "GPS, phone or locator needed");
+    }
+    lv_label_set_text(maps_where, g);
+
+    lv_obj_t *r = panel(body, 400, 6, W - 408, h);
+    (void)r;
+    list_create(body, 404, 38, W - 416, 6 * 31 + 10, widths, 4);
+    list_head("RADIUS\tTO GET\tMB\tMIN", 408, 10);     /* what is not on the card yet */
+    lv_obj_set_style_bg_opa(list, LV_OPA_TRANSP, 0);
+    lv_obj_set_style_border_width(list, 0, 0);
+    for (int i = 0; i < MAPS_RADII; i++)
+        list_add("\t\t\t");
+    maps_note = label(body, VF(18), TC(text_soft), 412, 38 + 6 * 31 + 14, W - 432);
+    lv_label_set_long_mode(maps_note, LV_LABEL_LONG_WRAP);
+    maps_card = label(body, VF(18), TC(text_dim), 412, h - 22, W - 432);
+    sel = maps_km_i;
+    list_select(sel);
+    maps_plan(false);
+    maps_plan_fill();
+    buttons_load_page(&page_maps);
+}
+
+/* ---- the download */
+
+static void maps_run_fill(void) {
+    field_maps_progress_t p;
+    char                  a[16], b[16];
+
+    field_maps_read(&p);
+    if (!maps_pc)
+        return;
+    int pc = p.total ? p.done * 100 / p.total : 0;
+    lv_label_set_text_fmt(maps_pc, "%d %%", pc);
+    lv_obj_set_width(maps_bar, (W - 448) * pc / 100);
+    maps_mb(a, sizeof(a), (int)(p.bytes / 1048576));
+    /* the zone came after the view was made (x6100-maps had not said yet): the view again, with its map */
+    if (strcmp(p.zone, maps_run_zone)) {
+        show(SCR_MAPS);
+        return;
+    }
+    const char *what = p.running ? (p.tx ? "Paused: the radio transmits" : !strcmp(p.state, "prep") ? "Preparing: the card's tiles"
+                                    : !strcmp(p.state, "pause") ? "Paused"
+                                    : !strcmp(p.state, "wait") ? "No internet: trying again" : "Downloading")
+                     : !strcmp(p.state, "done") ? "Done" : !strcmp(p.state, "error") ? "Stopped: error" : "Stopped";
+    if (p.left_s < 0 || !p.running)
+        snprintf(b, sizeof(b), "-");
+    else if (p.left_s < 90)
+        snprintf(b, sizeof(b), "%d s", p.left_s);
+    else
+        snprintf(b, sizeof(b), "about %d min", (p.left_s + 30) / 60);
+    lv_label_set_text_fmt(maps_kv,
+                          "#%06x State#  %s\n#%06x Tiles#  %d / %d\n#%06x Data#  %s MB\n#%06x Speed#  %.1f tiles/s\n"
+                          "#%06x Left#  %s\n#%06x Already on the card#  %d\n#%06x Nothing there#  %d",
+                          theme_hex(TC_text_dim), what, theme_hex(TC_text_dim), p.done, p.total, theme_hex(TC_text_dim), a,
+                          theme_hex(TC_text_dim), p.running ? p.rate : 0, theme_hex(TC_text_dim), b,
+                          theme_hex(TC_text_dim), p.have, theme_hex(TC_text_dim), p.none);
+    field_zone_done(p.total ? (float)p.done / p.total : 0);
+    static int n;
+    if (p.running && ++n % 10 == 0)
+        field_zone_reload();    /* the tiles come in: the map fills */
+    if (p.why[0] && !p.running)
+        lv_label_set_text_fmt(status, "%s", p.why);
+    else
+        lv_label_set_text(status, p.running ? "You can leave this page: the download goes on, MAPS % stays in the header"
+                                            : "Back: the plan.  Download again goes on where it stopped");
+    buttons_refresh(&b_maps_pause);
+    static bool ended;      /* the buttons follow: Pause and Stop while it runs */
+    if (ended != !p.running || !maps_run_page_set) {
+        ended = !p.running;
+        maps_run_page_set = true;
+        buttons_unload_page();
+        buttons_load_page(ended ? &page_maps_end : &page_maps_run);
+    }
+}
+
+static void build_maps_run(void) {
+    field_maps_progress_t p;
+    lv_coord_t            h = body_h - STATUS_H - 12;
+
+    field_maps_read(&p);
+    snprintf(maps_run_zone, sizeof(maps_run_zone), "%s", p.zone);
+    head_set("maps", "OFFLINE MAPS");
+    lv_obj_t *l = panel(body, 8, 6, 384, h);
+    maps_obj = field_zone_create(l, 4, 4, 376, h - 46);
+    /* the zone's middle and radius are in its id: +44.8420+005.5530_25_n */
+    double lat = 0, lon = 0;
+    int    km = 25;
+    char   d = 'n';
+    if (sscanf(p.zone, "%lf%lf_%d_%c", &lat, &lon, &km, &d) >= 3) {
+        maps_detail = d == 'l' ? 0 : d == 'f' ? 2 : 1;
+        field_zone_set(lat, lon, km, maps_inner_km(km));
+        field_zone_points(maps_pts, maps_npts);
+    }
+    maps_where = label(l, VF(22), TC(text), 12, h - 36, 250);
+    lv_obj_set_height(maps_where, 26);
+    lv_label_set_text_fmt(maps_where, "%d km  %s", km, p.name);
+    maps_what = label(l, VF(18), TC(text_dim), 260, h - 33, 114);
+    lv_obj_set_style_text_align(maps_what, LV_TEXT_ALIGN_RIGHT, 0);
+    lv_label_set_text(maps_what, p.source);
+
+    lv_obj_t *r = panel(body, 400, 6, W - 408, h);
+    maps_pc = label(r, VF(60), maps_color(), 16, 6, 0);
+    lv_obj_t *track = lv_obj_create(r);
+    lv_obj_remove_style_all(track);
+    lv_obj_set_pos(track, 16, 82);
+    lv_obj_set_size(track, W - 448, 12);
+    lv_obj_set_style_bg_color(track, TC(chip), 0);
+    lv_obj_set_style_bg_opa(track, LV_OPA_COVER, 0);
+    lv_obj_set_style_radius(track, 6, 0);
+    maps_bar = lv_obj_create(track);
+    lv_obj_remove_style_all(maps_bar);
+    lv_obj_set_size(maps_bar, 0, 12);
+    lv_obj_set_style_bg_color(maps_bar, maps_color(), 0);
+    lv_obj_set_style_bg_opa(maps_bar, LV_OPA_COVER, 0);
+    lv_obj_set_style_radius(maps_bar, 6, 0);
+    maps_kv = label(r, VF(20), TC(text), 16, 104, W - 440);
+    lv_obj_set_style_text_line_space(maps_kv, 4, 0);
+    maps_run_page_set = false;
+    maps_run_fill();
+}
+
+/* ---- the zones on the card */
+
+static void maps_zones_fill(void);
+
+typedef struct {
+    char *text;
+} maps_text_t;
+
+static void maps_zones_cb2(void *arg) {
+    maps_text_t *t = arg;
+    cJSON       *o = t->text && !strncmp(t->text, "ok ", 3) ? cJSON_Parse(t->text + 3) : NULL;
+    const cJSON *z;
+
+    maps_nzones   = 0;
+    maps_zones_mb = 0;
+    cJSON_ArrayForEach(z, o) {
+        if (maps_nzones >= MAPS_ZONES) break;
+        typeof(maps_zones[0]) *m = &maps_zones[maps_nzones++];
+        const cJSON *v;
+#define S(k) (cJSON_IsString(v = cJSON_GetObjectItemCaseSensitive(z, k)) ? v->valuestring : "")
+#define N(k) cJSON_GetNumberValue(cJSON_GetObjectItemCaseSensitive(z, k))
+        snprintf(m->id, sizeof(m->id), "%s", S("id"));
+        snprintf(m->name, sizeof(m->name), "%s", S("name"));
+        snprintf(m->date, sizeof(m->date), "%s", S("date"));
+        snprintf(m->state, sizeof(m->state), "%s", S("state"));
+        m->km  = isnan(N("km")) ? 0 : (int)N("km");
+        m->mb  = isnan(N("mb")) ? 0 : (int)N("mb");
+        m->lat = isnan(N("lat")) ? 0 : N("lat");
+        m->lon = isnan(N("lon")) ? 0 : N("lon");
+#undef S
+#undef N
+        maps_zones_mb += m->mb;
+    }
+    cJSON_Delete(o);
+    free(t->text);
+    if (dialog.run && st.screen == SCR_MAPS && maps_view == MV_ZONES)
+        show(SCR_MAPS);
+}
+
+/* A command's whole answer (zones is one long line), on a thread */
+typedef struct {
+    char           cmd[700];
+    scheduler_fn_t done;
+} maps_cmd_t;
+
+static void *maps_cmd_thread(void *arg) {
+    maps_cmd_t *j = arg;
+    FILE       *p = popen(j->cmd, "r");
+    char       *buf = NULL;
+    size_t      n = 0;
+    maps_text_t t = {NULL};
+
+    if (p) {
+        ssize_t got = getdelim(&buf, &n, 0, p);
+        pclose(p);
+        if (got > 0) {
+            buf[strcspn(buf, "\r\n")] = 0;
+            t.text = buf;
+        } else {
+            free(buf);
+        }
+    }
+    scheduler_put(j->done, &t, sizeof(t));
+    free(j);
+    return NULL;
+}
+
+static void maps_cmd(scheduler_fn_t done, const char *args) {
+    pthread_t   t;
+    maps_cmd_t *j = calloc(1, sizeof(*j));
+
+    snprintf(j->cmd, sizeof(j->cmd), "%s %s 2>/dev/null", field_maps_shell(), args);
+    j->done = done;
+    if (pthread_create(&t, NULL, maps_cmd_thread, j) == 0)
+        pthread_detach(t);
+    else
+        free(j);
+}
+
+static void maps_zones_read(void) {
+    maps_cmd(maps_zones_cb2, "zones");
+}
+
+static void maps_zone_show(void) {
+    if (maps_nzones <= 0 || sel < 0 || sel >= maps_nzones || !maps_obj)
+        return;
+    typeof(maps_zones[0]) *z = &maps_zones[sel];
+    int km = z->km ? z->km : 25;
+    field_zone_set(z->lat, z->lon, km, 0);
+    field_zone_points(NULL, 0);
+    lv_label_set_text(maps_where, z->name);
+    lv_label_set_text(maps_what, z->km ? "" : "elsewhere");
+}
+
+static void build_maps_zones(void) {
+    static const lv_coord_t widths[] = {170, 50, 70, 60};
+    lv_coord_t              h = body_h - STATUS_H - 12;
+    char                    row[120], mb[16];
+
+    head_set("maps", "OFFLINE MAPS - ZONES");
+    lv_obj_t *p = panel(body, 8, 6, 384, h);
+    maps_obj   = field_zone_create(p, 4, 4, 376, h - 46);
+    maps_where = label(p, VF(22), TC(text), 12, h - 36, 250);
+    lv_obj_set_height(maps_where, 26);
+    maps_what  = label(p, VF(18), TC(text_dim), 260, h - 33, 114);
+    lv_obj_set_style_text_align(maps_what, LV_TEXT_ALIGN_RIGHT, 0);
+    panel(body, 400, 6, W - 408, h);
+    list_create(body, 404, 38, W - 416, h - 120, widths, 4);
+    list_head("ZONE\tKM\tDATE\tMB", 408, 10);
+    lv_obj_set_style_bg_opa(list, LV_OPA_TRANSP, 0);
+    lv_obj_set_style_border_width(list, 0, 0);
+    for (int i = 0; i < maps_nzones; i++) {
+        maps_mb(mb, sizeof(mb), maps_zones[i].mb);
+        char km[8] = "-";
+        if (maps_zones[i].km)
+            snprintf(km, sizeof(km), "%d", maps_zones[i].km);
+        snprintf(row, sizeof(row), "%.16s%s\t%s\t%.5s\t%s", maps_zones[i].name, strcmp(maps_zones[i].state, "done") ? " ..." : "",
+                 km, maps_zones[i].date[0] ? maps_zones[i].date + 5 : "", mb);
+        list_add(row);
+    }
+    lv_obj_t *n = label(body, VF(18), TC(text_soft), 412, h - 74, W - 432);
+    lv_label_set_long_mode(n, LV_LABEL_LONG_WRAP);
+    if (maps_nzones < 0)
+        lv_label_set_text(n, "Reading the zones...");
+    else if (maps_nzones == 0)
+        lv_label_set_text(n, "No map on the card yet: New zone.");
+    else
+        lv_label_set_text_fmt(n, "%d zone%s, %d MB on the card. Update fetches what is missing, and the tiles older than "
+                                 "two years.", maps_nzones, maps_nzones == 1 ? "" : "s", maps_zones_mb);
+    sel = LV_MIN(sel, LV_MAX(0, maps_nzones - 1));
+    if (maps_nzones > 0)
+        list_select(sel);
+    maps_zone_show();
+    lv_label_set_text(status, "MFK: a zone.   Delete asks once more; a tile another zone has stays");
+    buttons_load_page(&page_maps_zones);
+}
+
+static void build_maps(void) {
+    maps_obj = maps_note = maps_card = maps_pc = maps_bar = maps_kv = NULL;
+    maps_armed = maps_del_armed = false;
+    if (maps_view == MV_PLAN && field_maps_running())
+        maps_view = MV_RUN;
+    if (maps_view == MV_RUN)
+        build_maps_run();
+    else if (maps_view == MV_ZONES)
+        build_maps_zones();
+    else
+        build_maps_plan();
+}
+
+static void maps_view_set(int v) {
+    maps_view = v;
+    show(SCR_MAPS);
+}
+
+static void maps_cb(button_data_t *b) {
+    maps_view_set(MV_PLAN);
+}
+
+static void maps_radius_cb(button_data_t *b) {
+    list_select((sel + 1) % MAPS_RADII);
+}
+
+static void maps_detail_cb(button_data_t *b) {
+    if (maps_light_only)
+        return;
+    maps_detail = (maps_detail + 1) % 3;
+    buttons_refresh(b);
+    maps_plan(true);
+    maps_plan_fill();
+}
+
+static void maps_zones_cb(button_data_t *b) {
+    maps_nzones = -1;
+    sel = 0;
+    maps_zones_read();
+    maps_view_set(MV_ZONES);
+}
+
+static void maps_go_cb(button_data_t *b) {
+    const typeof(maps_rows[0]) *r = &maps_rows[maps_km_i];
+
+    if (maps_lat == 999) {
+        msg_update_text_fmt("No position: GPS, phone or locator needed");
+        return;
+    }
+    if (!r->valid) {
+        msg_update_text_fmt("Still counting the tiles");
+        return;
+    }
+    if (r->missing == 0) {
+        msg_update_text_fmt("All on the card already");
+        return;
+    }
+    if (maps_free_mb >= 0 && r->sd_mb + 200 > maps_free_mb) {
+        msg_update_text_fmt("Not enough room on the card: %d MB for %d MB free", r->sd_mb, maps_free_mb);
+        return;
+    }
+    if (r->dl_mb > MAPS_ASK_MB && !maps_armed) {
+        maps_armed    = true;
+        maps_armed_at = time(NULL);
+        msg_update_text_fmt("%d MB to download: press again to start", r->dl_mb);
+        buttons_refresh(&b_maps_go);
+        return;
+    }
+    maps_armed = false;
+    if (!field_maps_get(maps_lat, maps_lon, maps_radii[maps_km_i], maps_light_only ? "light" : maps_details[maps_detail])) {
+        msg_update_text_fmt("A download runs already");
+        return;
+    }
+    maps_view = MV_RUN;
+    /* x6100-maps writes its first progress after a moment: the view comes once it has */
+    lv_label_set_text(status, "Starting the download...");
+}
+
+static void maps_pause_cb(button_data_t *b) {
+    if (!field_maps_running())
+        return;
+    field_maps_pause(!field_maps_paused());
+    maps_run_fill();
+}
+
+static void maps_stop_cb(button_data_t *b) {
+    field_maps_stop();
+    msg_update_text_fmt("Stopping: the tiles got stay on the card");
+}
+
+static void maps_back_cb(button_data_t *b) {
+    maps_lat = 999;             /* the tiles may have changed: counted again */
+    maps_view_set(MV_PLAN);
+}
+
+static void maps_update_cb(button_data_t *b) {
+    if (maps_nzones <= 0 || sel >= maps_nzones)
+        return;
+    if (!maps_zones[sel].km) {
+        msg_update_text_fmt("Made elsewhere: nothing to update it from");
+        return;
+    }
+    if (!field_maps_update(maps_zones[sel].id)) {
+        msg_update_text_fmt("A download runs already");
+        return;
+    }
+    maps_view = MV_RUN;
+    lv_label_set_text(status, "Starting the update...");
+}
+
+static void maps_deleted_cb(void *arg) {
+    maps_text_t *t = arg;
+    int          files = 0, mb = 0;
+
+    if (t->text && sscanf(t->text, "ok %d %d", &files, &mb) == 2)
+        msg_update_text_fmt("Zone deleted: %d tiles, %d MB freed", files, mb);
+    else
+        msg_update_text_fmt("Not deleted: %s", t->text ? t->text : "no answer");
+    free(t->text);
+    maps_zones_read();
+}
+
+static void maps_delete_cb(button_data_t *b) {
+    char args[80];
+
+    if (maps_nzones <= 0 || sel >= maps_nzones)
+        return;
+    if (field_maps_running()) {
+        msg_update_text_fmt("Not while a download runs");
+        return;
+    }
+    if (!maps_del_armed) {
+        maps_del_armed    = true;
+        maps_del_armed_at = time(NULL);
+        msg_update_text_fmt("Delete %s? Press again", maps_zones[sel].name);
+        buttons_refresh(b);
+        return;
+    }
+    maps_del_armed = false;
+    buttons_refresh(b);
+    snprintf(args, sizeof(args), "delete '%s'", maps_zones[sel].id);
+    maps_cmd(maps_deleted_cb, args);
+}
+
+/* Once a second: the download's progress, its end, the confirmations running out; and the header's MAPS % */
+static void maps_tick(time_t now) {
+    static bool was_running;
+    bool        running = field_maps_running();
+
+    if (maps_armed && now - maps_armed_at > 4) {
+        maps_armed = false;
+        buttons_refresh(&b_maps_go);
+    }
+    if (maps_del_armed && now - maps_del_armed_at > 4) {
+        maps_del_armed = false;
+        buttons_refresh(&b_maps_delete);
+    }
+    if (st.screen == SCR_MAPS) {
+        if (maps_view == MV_RUN && !maps_pc && running)
+            show(SCR_MAPS);         /* the download began: its view */
+        else if (maps_view == MV_RUN && maps_pc)
+            maps_run_fill();
+        else if (maps_view == MV_PLAN && !maps_counting)
+            maps_plan(false);       /* moved a kilometre */
+    }
+    if (was_running && !running)
+        maps_lat = 999;             /* the tiles changed: count again */
+    was_running = running;
+}
+
+/* The header's badge: "MAPS 38 %" while a download runs, on every screen of Field Ops */
+static void maps_badge(lv_obj_t *l) {
+    field_maps_progress_t p;
+
+    if (!field_maps_running() || !field_maps_read(&p) || !p.total) {
+        lv_obj_add_flag(l, LV_OBJ_FLAG_HIDDEN);
+        return;
+    }
+    lv_obj_clear_flag(l, LV_OBJ_FLAG_HIDDEN);
+    lv_label_set_text_fmt(l, "MAPS %d %%", p.done * 100 / p.total);
+}
+
+/* MFK on a row: the plan's radius, or the zone shown */
+static void maps_selected(void) {
+    if (maps_view == MV_PLAN) {
+        maps_km_i = sel;
+        buttons_refresh(&b_maps_radius);
+        maps_plan_fill();
+    } else if (maps_view == MV_ZONES) {
+        maps_zone_show();
+    }
+}
+
 /* Logbook */
 
 static void build_log(void) {
@@ -2147,6 +2940,9 @@ static void show(screen_t s) {
             break;
         case SCR_LOG:
             build_log();
+            break;
+        case SCR_MAPS:
+            build_maps();
             break;
     }
     chips_layout();
@@ -2690,7 +3486,8 @@ static bool set_ref(const char *in) {
         state_save();
         return true;
     }
-    bool found = field_refs_find(field_ref_prog(ref) == 'X' ? XOTA_PATH : REFS_PATH, ref, &r);
+    bool found = field_ref_prog(ref) == 'X' ? field_refs_find(XOTA_PATH, ref, &r) || field_refs_find(XOTA_OWN, ref, &r)
+                                            : field_refs_find(REFS_PATH, ref, &r);
     char lh[16];
     if (!found && field_ref_lh(ref, lh, sizeof(lh)) && strcmp(lh, ref) && field_refs_find(REFS_PATH, lh, &r)) {
         snprintf(ref, sizeof(ref), "%s", lh);   /* a lighthouse as the list writes it: BEL-2 is BEL 002 */
@@ -2721,6 +3518,25 @@ static bool set_ref(const char *in) {
     st.prog     = r.type;
     state_save();
     return true;
+}
+
+void dialog_field_choose(const char *ref) {
+    char prog = st.prog;
+
+    if (st.active) {
+        msg_update_text_fmt("From the phone: %s not taken, end the activation first", ref);
+        return;
+    }
+    if (st.prog == 'G')
+        st.prog = 'N';      /* not a tile the phone sends: set_ref would read it as one */
+    if (!set_ref(ref)) {
+        st.prog = prog;
+        return;
+    }
+    st.screen = SCR_PROG;
+    state_save();
+    msg_update_text_fmt("From the phone: %s, in Field Ops", st.ref.ref);
+    refresh();
 }
 
 static bool ref_ok_cb(void) {
@@ -3257,6 +4073,8 @@ static void press(void) {
         prog_info_update();
     } else if (st.screen == SCR_BANDS) {
         tune_cb(NULL);
+    } else if (st.screen == SCR_MAPS && maps_view == MV_PLAN) {
+        maps_go_cb(NULL);
     }
 }
 
@@ -3440,6 +4258,8 @@ static void timer_cb(lv_timer_t *t) {
             lv_label_set_text(status, here ? "You are there: Start to activate it" : ref_hint());
         }
     }
+    maps_tick(now);
+    maps_badge(head_maps);
     msg_voice_poll(false);
     log_watch();
     chips_update();   /* the app or the radio's own keys may change them too */
@@ -3498,6 +4318,14 @@ static void construct_cb(lv_obj_t *parent) {
     head_clock = label(head, VF(38), TC(text), 670, 4, 118);   /* big: read at a glance outdoors */
     lv_obj_set_style_text_align(head_clock, LV_TEXT_ALIGN_RIGHT, 0);
     head_ampm  = label(head, VF(22), TC(text), 788 - HEAD_AMPM_W + 4, 17, HEAD_AMPM_W - 4);
+    /* a map download running: its share, wherever Field Ops is (maps_badge) */
+    head_maps  = label(head, VF(20), lv_color_black(), 430, 10, 0);
+    lv_obj_set_style_bg_color(head_maps, lv_color_mix(TC(ok), TC(vfo), LV_OPA_50), 0);
+    lv_obj_set_style_bg_opa(head_maps, LV_OPA_COVER, 0);
+    lv_obj_set_style_radius(head_maps, 5, 0);
+    lv_obj_set_style_pad_hor(head_maps, 8, 0);
+    lv_obj_set_style_pad_ver(head_maps, 2, 0);
+    lv_obj_add_flag(head_maps, LV_OBJ_FLAG_HIDDEN);
     lv_obj_set_style_text_align(head_ampm, LV_TEXT_ALIGN_RIGHT, 0);
 
     body = lv_obj_create(dialog.obj);

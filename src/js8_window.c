@@ -1355,8 +1355,13 @@ static void table_draw_cb(lv_event_t *ev)
         d->rect_dsc->border_opa = LV_OPA_COVER;
         d->rect_dsc->border_side = LV_BORDER_SIDE_FULL;
         d->rect_dsc->border_width = 2;
-    } else if (cur_row == row) {
-        d->rect_dsc->bg_color = lv_color_lighten(d->rect_dsc->bg_color, 30);
+    } else if (cur_row == row) {     /* plain over the waterfall, framed in the accent, its bar on the left (end cb) */
+        d->rect_dsc->bg_color = lv_color_lighten(d->rect_dsc->bg_color, 40);
+        d->rect_dsc->bg_opa = LV_OPA_COVER;
+        d->rect_dsc->border_color = TC(accent);
+        d->rect_dsc->border_opa = LV_OPA_COVER;
+        d->rect_dsc->border_side = LV_BORDER_SIDE_FULL;
+        d->rect_dsc->border_width = 2;
     }
 }
 
@@ -1431,12 +1436,15 @@ static void table_draw_end_cb(lv_event_t *ev)
     if (row >= rows || row_hist[row] < 0) return;
     int16_t slot = row_hist[row];
 
-    if (row_is_selected_station(slot)) {
+    uint16_t cur_row, cur_col;
+    lv_table_get_selected_cell(tbl, &cur_row, &cur_col);
+    bool cursor = cur_row == row && !theme_shape.mono;
+    if (cursor || row_is_selected_station(slot)) {     /* the cursor's accent bar, else the selected station's */
         lv_draw_rect_dsc_t mark;
         lv_draw_rect_dsc_init(&mark);
-        mark.bg_color = TC(row_sel_bar);
+        mark.bg_color = cursor ? TC(accent) : TC(row_sel_bar);
         lv_area_t a   = *d->draw_area;
-        a.x2          = a.x1 + 3;
+        a.x2          = a.x1 + (cursor ? 6 : 3);
         lv_draw_rect(d->draw_ctx, &mark, &a);
     }
     if (view_stations) draw_station_columns(d, tbl, slot);

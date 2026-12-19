@@ -236,6 +236,9 @@ static char      board_sel_call[16];    /* the tile selected, "" none */
 static void lane_update(void);
 static void board_update(void);
 
+static bool      board_on;              /* View: the tiles show, else the traffic (the list); kept while the GUI runs */
+static char      board_sel_call[16];    /* the tile selected, "" none */
+
 /* A decode with its sender: NEW when its country is not in the log, and its station on the tiles and the lane, which
  * so take what the list shows (Show: CQ leaves the other QSOs out of all three) */
 static void row_apply(void *arg) {
@@ -360,7 +363,7 @@ static void build_lane(void) {
 #define BARS        5
 
 typedef struct {
-    lv_obj_t *box, *flag, *call, *info, *tag, *bar[BARS];
+    lv_obj_t *box, *flag, *call, *hz, *info, *tag, *bar[BARS];
 } card_t;
 
 static card_t             cards[BOARD_N];
@@ -386,6 +389,8 @@ static void card_show(card_t *c, const ft8_heard_t *st, bool sel) {
         lv_obj_add_flag(c->flag, LV_OBJ_FLAG_HIDDEN);
     }
     lv_label_set_text(c->call, cd->meta.call_de);
+    if (isfinite(cd->dt)) lv_label_set_text_fmt(c->hz, "%+.1f s", cd->dt);     /* its DT */
+    else lv_label_set_text(c->hz, "");
 
     char info[48] = "";
 
@@ -397,7 +402,8 @@ static void card_show(card_t *c, const ft8_heard_t *st, bool sel) {
                  miles ? (int)(cd->dist * 0.621371f + 0.5f) : cd->dist, miles ? "mi" : "km");
     }
     lv_label_set_text(c->info, info);
-    lv_obj_set_style_text_color(c->info, fresh ? TC(text) : TC(text_mute), LV_PART_MAIN);  /* grey on red hardly reads */
+    lv_obj_set_style_text_color(c->info, fresh ? TC(text) : TC(text_mute), LV_PART_MAIN);   /* grey on red: unreadable */
+    lv_obj_set_style_text_color(c->hz, fresh ? TC(text) : TC(text_mute), LV_PART_MAIN);
 
     /* their signal as we hear it, -24 dB one bar to -4 dB five */
     int lit = (cd->meta.local_snr + 29) / 5;
@@ -590,6 +596,11 @@ static void build_board(void) {
         lv_obj_set_style_text_font(c->call, &sony_22, LV_PART_MAIN);
         lv_obj_set_style_text_color(c->call, TC(text), LV_PART_MAIN);
         lv_obj_set_pos(c->call, 40, 2);
+
+        c->hz = lv_label_create(box);    /* its time offset (DT), left of the bars */
+        lv_obj_set_style_text_font(c->hz, &sony_16, LV_PART_MAIN);
+        lv_obj_set_style_text_color(c->hz, TC(text_mute), LV_PART_MAIN);
+        lv_obj_align(c->hz, LV_ALIGN_TOP_RIGHT, -54, 8);
 
         for (int k = 0; k < BARS; k++) {
             lv_obj_t *bar = c->bar[k] = lv_obj_create(box);
@@ -1553,7 +1564,13 @@ static void auto_sync_tick(float sec) {
     clock_sync_ft8_rx_dt(NULL);     /* the learned DT into the checks (read from the card once) */
 
     ftx_sync_rc_t rc      = ftx_sync_check(&sync_state, proto, now, mono, &r);
-    bool          allowed = clock_sync_allowed(CLOCK_BY_FT8, &keeper);
+    bool          allowed = clock_sync_allowed(CLOCK_BY_FT8, r.step, &keeper);
+    clock_by_t    last_by = CLOCK_BY_NONE;
+    time_t        last_when;
+    double        last_step;
+    char          last_name[2];
+
+    clock_sync_last(&last_by, last_name, sizeof(last_name), &last_when, &last_step);
 
     clock_sync_ft8_word(rc, r.step, r.median_dt, r.stations, r.slots);
     if (rc == FTX_SYNC_WAIT) return;
@@ -1570,7 +1587,7 @@ static void auto_sync_tick(float sec) {
             break;
     }
     if (!allowed) {
-        auto_sync_log(&r, param_i_get(cfg_ft8_auto_sync) ? "a time station set the clock, measured only"
+        auto_sync_log(&r, param_i_get(cfg_ft8_auto_sync) ? "a time station set the clock, no drift: measured only"
                                                          : "Auto Sync off, measured only", false);
         return;
     }
@@ -1610,7 +1627,13 @@ static void auto_sync_tick(float sec) {
                 snprintf(what, sizeof(what), "moved %+.3f s", r.step);
                 auto_sync_log(&r, what, true);
             }
-            msg_schedule_text_fmt("Auto Sync: clock moved %+.2f s by the decodes of %d stations", r.step, r.stations);
+            if (last_by == CLOCK_BY_STATION)    /* a drift since the station: worth hearing one again */
+                msg_schedule_text_fmt("Auto Sync: the clock drifted %+.2f s since the time station, moved by the "
+                                      "decodes of %d stations: listen to a station again (GPS / Clock)", r.step,
+                                      r.stations);
+            else
+                msg_schedule_text_fmt("Auto Sync: clock moved %+.2f s by the decodes of %d stations", r.step,
+                                      r.stations);
             break;
         case FTX_SYNC_WAIT:
             break;
@@ -2107,6 +2130,10 @@ static void add_rx_text(int16_t snr, const char *text, const slot_info_t *slot, 
     }
 
     cell_data_t row = {.odd = odd, .meta = meta};
+
+    /* WSJT-X's DT, as Auto Sync reads it: where it started in the slot, minus the 0.5 s FT8 and FT4 key at; FT2
+     * starts when it can */
+    row.dt = is_ft2() ? NAN : ftx_sync_dt(dec_proto, slot->rx_start_ns, time_sec);
 
     if (meta.to_me)
         row.cell_type = CELL_RX_TO_ME;

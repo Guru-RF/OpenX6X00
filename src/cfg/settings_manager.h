@@ -539,11 +539,38 @@ class SettingsManager {
     // Voice messages (the Field Ops voice CQ too): playback level, dB
     Parameter<int32_t> p_voice_msg_gain{"voice_msg_gain", 0, -20, 10,
         StorageType::GLOBAL, pending_writes_, &global_params_};
-    // A headset's mic on the air, hands-free on a USB Bluetooth dongle (Settings > Bluetooth > Mic gain), dB: -6, as
-    // OlivLoze's fork has it, where 0 dB drove the ALC to 7.6 on F4OLI's dummy load (24/11/2026). No migration: a
-    // missing row is the default
-    Parameter<int32_t> p_bt_mic_gain{"bt_mic_gain", -6, -20, 10,
+    // A hands-free Bluetooth headset's mic on the air (Settings > Bluetooth > Mic gain), dB: -6 so that F4OLI's
+    // AirPods Pro did not drive the ALC to 7.6 (24/11/2026)
+    Parameter<int32_t> p_bt_mic_gain{"bt_mic_gain", -6, -20, 20,
         StorageType::GLOBAL, pending_writes_, &global_params_};
+    // Its equalizers (voice_eq.h): Off, Manual, Auto (VEQ_*), the bands in dB. Auto gain: the mic gain moved an over
+    // at a time towards an ALC of 2-3. TX auto writes the bands it learned here, from that many overs
+    Parameter<int32_t> p_bt_mic_agc{"bt_mic_agc", 0, 0, 1, StorageType::GLOBAL, pending_writes_, &global_params_};
+    /* the auto gain's time to follow the voice, in tenths of a second */
+    Parameter<int32_t> p_bt_mic_agc_t{"bt_mic_agc_t", 10, 3, 30, StorageType::GLOBAL, pending_writes_, &global_params_};
+    Parameter<int32_t> p_bt_mic_eq{"bt_mic_eq", 0, 0, 2, StorageType::GLOBAL, pending_writes_, &global_params_};
+    Parameter<int32_t> p_bt_mic_eq_bass{"bt_mic_eq_bass", 0, -12, 12, StorageType::GLOBAL, pending_writes_,
+        &global_params_};
+    Parameter<int32_t> p_bt_mic_eq_mid{"bt_mic_eq_mid", 0, -12, 12, StorageType::GLOBAL, pending_writes_,
+        &global_params_};
+    Parameter<int32_t> p_bt_mic_eq_treble{"bt_mic_eq_treble", 0, -12, 12, StorageType::GLOBAL, pending_writes_,
+        &global_params_};
+    Parameter<int32_t> p_bt_mic_eq_overs{"bt_mic_eq_overs", 0, 0, 9999, StorageType::GLOBAL, pending_writes_,
+        &global_params_};
+    // The headset's own play/pause button as a PTT (Settings > Bluetooth > BUTTON PTT, F4OLI 13/12/2026): a press keys
+    // the headset's mic, the next one lets it go, and TX stops by itself after bt_btn_ptt_s. Off until set: on a
+    // headset that button is play/pause
+    Parameter<int32_t> p_bt_btn_ptt{"bt_btn_ptt", 0, 0, 1, StorageType::GLOBAL, pending_writes_, &global_params_};
+    Parameter<int32_t> p_bt_btn_ptt_s{"bt_btn_ptt_s", 120, 30, 300, StorageType::GLOBAL, pending_writes_,
+        &global_params_};
+    // The headset's RX equalizer, as the mic's; Auto's bands are not kept (they follow what is heard)
+    Parameter<int32_t> p_bt_rx_eq{"bt_rx_eq", 0, 0, 2, StorageType::GLOBAL, pending_writes_, &global_params_};
+    Parameter<int32_t> p_bt_rx_eq_bass{"bt_rx_eq_bass", 0, -12, 12, StorageType::GLOBAL, pending_writes_,
+        &global_params_};
+    Parameter<int32_t> p_bt_rx_eq_mid{"bt_rx_eq_mid", 0, -12, 12, StorageType::GLOBAL, pending_writes_,
+        &global_params_};
+    Parameter<int32_t> p_bt_rx_eq_treble{"bt_rx_eq_treble", 0, -12, 12, StorageType::GLOBAL, pending_writes_,
+        &global_params_};
 
     // Spoken feedback (voice.cpp, Settings > Voice). The same names in the database as Jimr9's speech builds.
     // Mode: 0 Off (the default: nothing is loaded, nothing runs), 1 only while the screen is dark, 2 Always.
@@ -1145,6 +1172,11 @@ class SettingsManager {
     // band_id's own where it shares with none, nothing outside the bands. Read from the list each time: the web page
     // edits it while the radio runs
     static std::vector<BandInfo> smeter_parts(int32_t band_id);
+
+    // The current mode's filter as it comes new (DFL > Filter reset): the edges it would show, and setting them.
+    // Only the current mode's; the other modes keep theirs
+    void filter_default(int32_t *low, int32_t *high);
+    void filter_reset();
 
 #ifdef BOARD_X6200
     // The X6200's attenuator figure for the power the radio is on, battery or a supply: the one the meter adds back

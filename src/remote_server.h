@@ -121,6 +121,9 @@ void js8_window_status(remote_js8_status_t *s);
 bool js8_window_running(void);
 bool js8_window_remote(remote_js8_rc_t what, int32_t arg, const char *text);
 
+/* For the Panel page: a sweep of the SWR scan as JSON ("swr {...}"), LVGL thread */
+void remote_server_swr(const char *json);
+
 #ifdef __cplusplus
 }
 #endif

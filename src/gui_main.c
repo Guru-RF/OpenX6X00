@@ -54,6 +54,7 @@
 #include "cfg_socket.h"
 #include "cpu_power.h"
 #include "clock.h"
+#include "clock_sync.h"
 #include "btaudio.h"
 #include "rtty.h"
 #include "screen_light.h"
@@ -368,6 +369,7 @@ static void services_start(void) {
 #endif
     lv_timer_set_repeat_count(lv_timer_create(settings_note_cb, 3000, NULL), 1);
     lv_timer_set_repeat_count(lv_timer_create(update_notice_cb, 4000, NULL), 1);
+    clock_sync_start_check();
     if (radio_caps() & HW_CAP_TEST_BASE) {
         lv_timer_set_repeat_count(lv_timer_create(test_base_note_cb, 13000, NULL), 1);
     }

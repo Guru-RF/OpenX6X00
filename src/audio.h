@@ -94,11 +94,30 @@ bool audio_play_lowlat_begin(void);
 void audio_play_lowlat_end(void);
 bool audio_play_if_room(int16_t *buf, size_t samples);
 
-/* A headset's mic into the codec while the modem is keyed (its PulseAudio source, btaudio_mic_source), from the side
- * PTT key; lost: the headset went away meanwhile (see audio.c). LVGL thread */
+/* A hands-free headset's mic into the codec (its PulseAudio source, btaudio_mic_source), from the PTT key while the
+ * modem is keyed; lost: the headset went away meanwhile (see audio.c) */
 bool audio_mic_bt_begin(const char *source);
 void audio_mic_bt_end(void);
 bool audio_mic_bt_lost(void);
+/* The headset's voice heard now (its ALC readings count for the auto gain) */
+bool audio_mic_bt_voice(void);
+/* After an over, its voice taught to the auto EQ (voice_eq.h veq_learn): true when db[] moved */
+bool audio_mic_bt_learn(int db[3], int *overs);
+
+/* The meter on the air (screen_main.c): dBFS of what goes to the radio, MIC_METER_MIN_DB to 0. Under MIC_GOOD_LOW_DB
+ * too weak, over MIC_GOOD_HIGH_DB too strong; the auto gain aims at MIC_TARGET_DB while the voice is on. Set against
+ * the ALC on the air (the log /tmp/mic_over.log gives both for each over), F4OLI 13/12/2026, 5 W in a dummy load, LSB:
+ * voice -46.7 dBFS -> ALC 0.5, -37.0 -> 2.1, -34.0 -> 3.3; the ALC's 2-3 is -37..-35 */
+#define MIC_METER_MIN_DB    -56.0f
+#define MIC_GOOD_LOW_DB     -40.0f
+#define MIC_GOOD_HIGH_DB    -32.0f
+#define MIC_TARGET_DB       -36.0f
+/* level: now; peak: its top over the last 2 s; gain: the one in use, the auto gain's while it is on */
+void audio_mic_bt_meter(float *level_db, float *peak_db, float *gain_db);
+/* The voice's mean over the last second, held in the pauses: what the green is set on, the meter's colour */
+float audio_mic_bt_mean_db(void);
+/* The voice's mean level of the last over, after the gain */
+float audio_mic_bt_voice_db(void);
 
 void audio_gain_db(int16_t *buf, size_t samples, float gain, int16_t *out);
 void audio_gain_db_transition(int16_t *buf, size_t samples, float gain1, float gain2, int16_t *out);

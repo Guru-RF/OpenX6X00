@@ -384,6 +384,11 @@ chooses another control. Behind the value, it means a turn adjusts that value.
   [Tuning steps from, to](#waterfall), 10 Hz and 100 kHz by default (the AGC
   and FST keys go round), and switches PRE, ATT and ATU. Up to v0.3.7 AGC,
   PRE and ATT could not go on a knob, and there was no ATU or Step button.
+- Filter reset, the fifth DFL button, puts the current mode's filter back as
+  it comes new, and its second line shows to what: 50-2950 Hz in SSB and the
+  digital modes, 0-4000 Hz in AM and NFM, 0-8000 Hz in WFM, 500 Hz around the
+  key tone in CW. "Filter reset: ..." says it is done. The other modes keep
+  their own filters.
 - At first VOL has Volume, RF gain, the filter edges and TX power, and the MFK
   Spectrum Zoom and DNF. Volume never leaves VOL.
 - GEN shows the VOL pages, then the MFK pages: VOL 1:2 (Volume, Squelch, RF
@@ -3462,24 +3467,61 @@ lay flat at 1.0 on the green band, as if nothing had been drawn.
   few seconds. Quick reads on some radios and stays flat at 1.0 on others
   (with the stock firmware too): on a new antenna, compare it once with a
   Carrier sweep. The choice is kept.
-- Span: 50, 100, 200, 500, 1000, 1500, 2000 or 2500 kHz (not while scanning).
-  Scale: Log or Linear. A sweep takes 50 readings across the span (25 with
-  the X6200's Carrier), 100 from 1000 kHz up (one every 25 kHz at 2500 kHz),
-  so a wide one takes longer. Only the points read so far are drawn.
-- The sweep stays inside the band as the band list has it (the web
-  configurator's Bands page), which follows the IARU region of the band
-  plan: in Region 1 2500 kHz on 40 m sweeps 7.000 to 7.200 MHz (40m CW and
-  40m SSB), 80 m 3.500 to 3.800, 30 m 50 kHz at most. The scan picks its own
-  frequencies, so it keeps to your region's band; a frequency you tune
-  yourself keeps the wider table of
-  [Amateur bands only](#amateur-bands-only). A band hidden from the band
-  list sweeps the table's edges. The frequencies on the plot show the sweep,
-  the Span button the span asked; the readings follow the sweep's width (100
-  from 1000 kHz of it). Up to v0.3.8 a wide span sent the carrier outside
-  the band, as the stock firmware's sweep does; with TX outside ham bands on
-  it still does. Up to v0.3.9 it kept to the table, the union of the three
-  regions: in Region 1 40 m went to 7.300 MHz, into the 41 m broadcast band,
-  and 80 m to 4.000.
+- Range (not while scanning) picks what is swept:
+  - VFO: the span around the TX frequency. Span: +/-10, 25, 50, 100, 250,
+    500, 750, 1000 or 1250 kHz (20 kHz to trim an antenna by eye, up to
+    2500 kHz), and +/-2500 and 5000 kHz with TX outside ham bands on (below).
+    The sweep stays inside the band as the band list has it, which follows
+    the IARU region (below): in Region 1 2500 kHz on 40 m sweeps 7.000 to
+    7.200 MHz, 30 m 50 kHz at most; the frequencies on the plot show the
+    sweep, the Span button the span asked. Up to v0.3.8 a wide span sent the
+    carrier outside the band, as the stock firmware's sweep does.
+  - All bands: one pass at 1 W over every amateur band the radio may transmit
+    on, 160 to 6 m, 32 readings each, drawn side by side with each band's
+    best SWR and where. MFK moves the cursor over the bands; a press (or the
+    Zoom button) opens the band chosen in the Band range, a second press goes
+    back to the overview, the pass kept.
+  - Band: one band whole, 160 readings, over and over.
+  - Segment: a part of a band, over and over. The segments are read from
+    `/mnt/swr_segments.tsv`, one per line, "name<TAB>low kHz<TAB>high kHz"
+    (`#` a comment); a line outside a band, or wider than it, is left out.
+    Without the file: 40 m CW, 40 m SSB, 20 m CW, 20 m SSB, 15 m SSB, 10 m SSB
+    (no FT8 window: the carrier would come back on it every pass).
+  - Calibrate: the All bands pass with a 50 ohm dummy load on the antenna
+    socket. What the bridge reads there is kept per band and power in
+    `/mnt/swr_cal.tsv` and taken off the readings after (the reflection
+    coefficient's), "cal" on the plot; a band that reads over 1.5 has no load
+    on it (an antenna, an open socket) and keeps what it had.
+- The bands are the widest any licence has (`cfg/ham_bands.c`: 40 m to 7.3,
+  80 m to 4.0, 60 m 5.25 to 5.45, 6 m to 54 MHz), for the radio taken on
+  expeditions: what the licence of the day covers is the operator's to know.
+- Between two bands the carrier stops, and comes back 0.4 s later on the next:
+  the filter relays never switch under power.
+- The carrier steps over the NCDXF beacons, the WSPR windows and the 10 m and
+  6 m beacon segments.
+- VFO, Band and Segment sweep over and over, the sweep before drawn faintly
+  under the new one: an antenna trimmed shows at once. The plot gives the best
+  SWR and its frequency (the middle of a flat bottom: the base reads in
+  tenths) and how wide the antenna is under 2:1.
+- Power (VFO, Band, Segment): 1 W, or 2, 3 or 5 W for a closer look (PWR
+  lower still wins); All bands stays at 1 W, and the power is back to 1 W at
+  every opening. Over 1 W, three readings over 3 in a row bring the power back
+  to 1 W ("SWR over 3: power back to 1 W") and the sweep goes on there.
+- Scale: Log or Linear.
+- With Settings > TX Cal > TX outside ham bands on, the VFO range goes on
+  across the bands, up to +/-5000 kHz. The plot says OUT OF BAND TX; outside
+  the bands the carrier stops between every two readings (the filters may
+  change anywhere there), so a 10 MHz sweep takes about a minute on the
+  X6100; and it never sits on the maritime distress and safety frequencies
+  (RR Appendix 15, the 2182 kHz guard band whole), the HF search and rescue
+  ones (3023, 5680 kHz), the time signal bands or the radio astronomy ones
+  (13.36-13.41, 25.55-25.67 MHz). One reading every 62.5 kHz: where the
+  resonances are, not how deep.
+- Not tried on a radio yet: the All bands pass, the powers over 1 W and the
+  calibration were checked on the PC build (`HOST_STUB_ANTENNA=efhw40` gives
+  its stub an end-fed half wave's SWR, `HOST_STUB_TXLOG=1` logs every change
+  of what it transmits); on the X6200, where each reading waits about a
+  second, an All bands pass would take several minutes.
 - The sweep stays where the radio transmits. Near the edge of HF (0.1 and
   55 MHz), of a transverter's range, of the amateur band or of the TX range
   (South Korea's or the own list's) the span moves
@@ -3909,7 +3951,10 @@ the rows go without theirs; your transmissions are in it, in blue, in their
 slot. The time is the slot's start (12:00:15), for each row of the slot and
 for your TX: read as the slot's tick came, it was 1 to 3 s late on a busy
 band, the slot's last decodes running first. Each row has the message, and
-on the right the country with its flag, the distance (when the sender sent
+on the right the station's time offset (WSJT-X's DT, "+0.2 s": where it
+started in the slot minus 0.5 s; the radio's audio path adds about the same
+to every station, so look at how they differ, or at all of them moving
+together: then it is your clock), the country with its flag, the distance (when the sender sent
 a grid and your QTH is set) and the SNR. The country comes from AD1C's
 cty.dat (SP2KMO's upstream PR #282). Settings > Display > INTERFACE >
 FT8/FT4 info picks what goes next to the SNR: km, mi, Country, Country + km
@@ -6452,50 +6497,63 @@ birdie and is not kept.
 
 ### GPS / Clock
 
-APP (page 3) > GPS / Clock: the GPS (satellites in view and in use, the fix,
-its date and time, the position, the grid and gpsd's state) and the clock:
-what keeps it, what the FT8 decodes say of it, and a time station's minute
-marker. The clock part is F4OLI's (OlivLoze's fork), merged with FT8's Auto
-Sync.
+APP (page 3) > GPS / Clock: the GPS (fix, satellites in use and in view, the
+grid, gpsd's state) and the clock: what keeps it, what the FT8 decodes say of
+it, and a time station's minute marker. The clock part is F4OLI's (OlivLoze's
+fork, two views after his mockups), merged with FT8's Auto Sync.
 
-A press of the MFK, APP or ESC closes it, and the line under the rows says so
-("MFK press, APP or ESC: close"). Up to v0.3.13 the window had no such line,
-and the MFK's press, which opens it from the apps menu, did nothing in it
-(issue #347). A tap on the touch screen does not close it. With speech on, a
-keyboard's Enter and arrows still read the rows.
+Two views, View changes between them (Listen goes to Station); the MFK steps
+the stations both ways, as Station does:
 
-- Satellites, fix: the satellites the GPS sees and uses, and the fix ("25/8,
-  3D", "25/0, no fix"). It keeps the last count gpsd gave, as not all of
-  gpsd's reports carry one once there is a fix.
-- Clock: the time in UTC and what keeps it ("kept by NTP (2 ms)": ntpd's
-  estimate of the clock's error; "kept by GPS"), else the last move here ("RWM 9996 +0.031 s 3 min ago", "8
-  stations -0.42 s 1 h ago"), else "clock chip".
-- FT8 says: what the FT8 and FT4 decodes say of the clock while that app is
-  open, Auto Sync on or off ("0.42 s ahead, 7 stations, 2 min ago", "on time",
-  "the stations disagree", "too far, Time Sync in FT8").
-- Time station: what the station listened to gives ("listening", "marker 20
-  s ago, 24 dB", "RWM 9996: behind 0.031 s, 24 dB", "no markers until :40").
+- Clock: the time in UTC, large, and the date; under it, in a framed box, what
+  keeps the clock now ("NTP (WiFi)" with ntpd's estimate of its error, "GPS",
+  "RWM 9996 set +0.031 s at 11:12, FT8 only past 0.5 s", "FT8", "Time Sync",
+  "phone", or "Clock chip: not set since the start"); the GPS (fix,
+  satellites, grid) and what FT8 says of the clock ("ahead 0.32 s, 7
+  stations", "on time", "the stations disagree", "learning in FT8: 3 min"). On
+  the right, the sources in their order (below), the one that keeps the clock
+  green with KEEPS IT, the others "ready" (nothing above keeps the clock: they
+  may set it), "waits" (they measure, they may not set it), "off" (FT8 with
+  Auto Sync off) or "-" (absent).
+- Station: the station listened to, a chip LISTENING or WAITS FOR :10 (a
+  minute it sends no marker in), and what keeps the clock. The minute on a
+  dial: the marker at the top, the second hand, 15 and 45, and the next
+  marker's countdown. The marker tone's level (dB over the noise, five times a
+  second), the last four markers heard (their time, how far the clock is off,
+  their level, "agree" when one is within 30 ms of the one before: a result;
+  while NTP or the GPS keeps the clock, "delay 0.031 s": what the radio learns,
+  the clock being right), and the hour as a bar, the minutes with a marker
+  green, now marked.
 
 | Button | |
 |---|---|
-| Station | RWM 4996, 9996 (the first), 14996 kHz; WWV 2500, 5000, 10000, 15000, 20000 kHz; WWVH 5000, 10000, 15000 kHz; CHU 3330, 7850, 14670 kHz |
+| View: Clock / Station | the clock and its sources, or the time station |
+| Station | RWM 4996, 9996 (the first), 14996 kHz; BPM 5000, 10000, 15000 kHz; WWV 2500, 5000, 10000, 15000, 20000 kHz; WWVH 5000, 10000, 15000 kHz |
 | Listen | tunes the station in USB and listens to its minute marker; Stop listening. Closing the page gives the frequency and mode back |
+| Set from FT8 | the clock moved by what FT8 says (its word of the last 10 minutes, the clock not moved since), as Time Sync by hand |
 | Auto Sync | On: in FT8 and FT4 the clock follows the decodes (see [FT8 and FT4](#ft8-and-ft4)). Off by default |
 
-Which source moves the clock, one rule for all:
+Which source moves the clock, one rule for all, first to last:
 
-1. The GPS (a fix in the last 10 s) and NTP (ntpd synchronised to a source,
-   asked directly: the kernel's own flag stays "unsynchronised" for up to 17
-   minutes after any step) keep the clock. Nothing on this page moves it
-   then; the others only measure, and learn what a right clock reads by them.
+1. NTP (ntpd synchronised to a source, asked directly: the kernel's own flag
+   stays "unsynchronised" for up to 17 minutes after any step) and the GPS (a
+   fix in the last 10 s; ntpd takes the internet's servers before it, the GPS
+   at stratum 4) keep the clock. Nothing on this page moves it then; the
+   others only measure, and learn what a right clock reads by them.
 2. A time station, while it is listened to: it moves the clock to the
-   millisecond and holds FT8 off for an hour after (the FT8 stations' own
-   clocks and the receive path move FT8's word by a tenth of a second).
+   millisecond. After it FT8 moves the clock only when its word is 0.5 s or
+   more off, however long since: the FT8 stations' own clocks and the receive
+   path move FT8's word by a tenth of a second, a station does not; half a
+   second is the crystal's drift over days away from the station, and the
+   radio then says so ("the clock drifted ... since the time station: listen
+   to a station again").
 3. FT8 and FT4, with Auto Sync on.
-4. By hand: FT8's Time Sync, pressed as a slot starts, or the phone's clock
-   (the [Browser panel](#browser-panel)'s GPS button).
+4. By hand: FT8's Time Sync, pressed as a slot starts, Set from FT8, or the
+   phone's clock (the [Browser panel](#browser-panel)'s GPS button).
 
-Every move goes into the clock chip too.
+Every move goes into the clock chip too. Two minutes after a start with
+neither WiFi nor a GPS, if nothing set the clock, the radio says so ("Clock
+not set since the start").
 
 #### From a time station
 
@@ -6507,18 +6565,22 @@ s (the clock chip keeps it so): which minute it is, is the clock's own.
   minute in the minutes :10 to :29 and :40 to :59; in the others there is
   none, and the row says until when. Its 100 ms second pulses are told apart.
   Heard across Europe.
+- BPM (China, 5, 10 and 15 MHz): a 1000 Hz tone 300 ms on each minute, sent
+  20 ms early (the radio takes it off). UTC from :00 to :09, :15 to :24, :30
+  to :39 and :45 to :54; UT1 (up to 0.9 s off UTC) from :25 to :29 and :55 to
+  :59, and its carrier alone at :10-:14 and :40-:44: those minutes' markers
+  are left out. From Europe at times on 10 and 15 MHz.
 - WWV (Colorado, 2.5 to 20 MHz): a 1000 Hz tone 800 ms on each minute (1500
   Hz at the hour, not taken). WWVH (Hawaii, on WWV's frequencies) sends 1200
   Hz: each is listened to on its own tone, the other one not heard.
-- CHU (Ottawa, 3330, 7850 and 14670 kHz): a 1000 Hz tone 500 ms on the
-  minute, told apart from its 300 ms second pulses.
 
 Two markers 1 to 5 minutes apart that agree within 30 ms move the clock
 ("Clock moved +0.031 s by RWM 9996"); within 20 ms it is right and left
 alone. While NTP or the GPS keeps the clock, a station heard teaches the
 delay from the station to the measure instead (the receive path, the
 distance), kept in `/mnt/clock_sync.conf` with FT8's learned DT; listen to
-one once at home to calibrate. DCF77, MSF and TDF (#275) send below the
+one once at home to calibrate. CHU (Ottawa) shut down for good on 22 June
+2026 (#261). DCF77, MSF and TDF (#275) send below the
 radio's HF range; EBC and IAM are not done yet.
 
 ### Channels
@@ -7620,7 +7682,7 @@ the PTT key on the radio's side sends its mic. From OlivLoze's fork (F4OLI).
 - Mic: *hands-free* (the side PTT sends it), or why there is none: *with a
   USB dongle only*, *no dongle plugged in*, *none: music only (A2DP)* (a
   headset without a mic), *no headset*.
-- Mic gain, -20 to +10 dB, -6 by default: the headset mic's level on the
+- Mic gain, -20 to +20 dB, -6 by default: the headset mic's level on the
   air, taken as it plays, so it can be changed while on the air. Turn it
   down if the ALC climbs: on F4OLI's radio a headset at 0 dB drove it to
   7.6 on a dummy load.
@@ -7631,6 +7693,13 @@ the PTT key on the radio's side sends its mic. From OlivLoze's fork (F4OLI).
   gone`), and so does the radio let go another way (the SWR protection, the
   end of the band). A press where the radio may not transmit keys nothing,
   as for any TX.
+- BUTTON PTT (Settings > Bluetooth, off by default): the headset's own
+  play/pause button keys its mic, the next press lets go, and a safety stop
+  (30 s to 5 min, 2 min by default) lets go by itself, counted down in a
+  banner under the TX panel. Several presses seen at once (the screen held
+  up for a moment) key nothing: press again. A press always lets go of a TX
+  the button keyed, also with BUTTON PTT switched off since. In CW, without
+  a hands-free mic or while an app is on the air, a press keys nothing.
 - The hand mic's PTT keys with the hand mic, as before; so does
   CapsLock+Space on a keyboard. In CW the side key keys the carrier, as
   before. A press while a voice message plays stops it, as the PTT key does;
@@ -10932,7 +11001,7 @@ second. WiFi (NTP) or GPS sets it, and in the field the phone's clock (the
 for a clock that neither keeps), and Auto Sync (on the
 [GPS / Clock](#gps--clock) page), which keeps the clock right from the FT8
 decodes once Time Sync has it within about 2 s. A time station (RWM, WWV,
-WWVH, CHU) on the same page sets it to the millisecond.
+WWVH, BPM) on the same page sets it to the millisecond.
 
 #### The clock is back at the same time after every power-off
 

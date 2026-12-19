@@ -16,11 +16,13 @@ extern "C" {
 #endif
 
 /* A reference nearby: its kind (its marker: 'B' bunker a square, 'M' memorial a triangle, 'V' remains a diamond, 'A'
- * abandoned a ring, anything else a dot), and whether it was activated (drawn grey and ticked) */
+ * abandoned a ring, anything else a dot), whether it was activated (drawn grey and ticked), and whether it is one of
+ * our own places, made on the phone (drawn amber, as the web page draws them) */
 typedef struct {
     double lat, lon;
     char   kind;
     bool   done;
+    bool   own;
 } field_map_pt_t;
 
 /* The card has the tiles' directory: false, no map anywhere */

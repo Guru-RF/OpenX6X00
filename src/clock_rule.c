@@ -17,7 +17,7 @@ clock_by_t clock_sync_keeper_of(bool gps_recent, int ntpd, bool kernel_synced) {
     return CLOCK_BY_NONE;
 }
 
-bool clock_sync_may_step(clock_by_t by, clock_by_t keeper, clock_by_t last_by, long since, bool auto_sync) {
+bool clock_sync_may_step(clock_by_t by, clock_by_t keeper, clock_by_t last_by, double step, bool auto_sync) {
     if (keeper == CLOCK_BY_GPS || keeper == CLOCK_BY_NTP)
         return false;       /* kept: the others only measure */
     switch (by) {
@@ -25,7 +25,7 @@ bool clock_sync_may_step(clock_by_t by, clock_by_t keeper, clock_by_t last_by, l
         case CLOCK_BY_STATION:
             return true;    /* asked for: Time Sync pressed, a time station listened to */
         case CLOCK_BY_FT8:
-            return auto_sync && !(last_by == CLOCK_BY_STATION && since >= 0 && since < CLOCK_SYNC_STATION_HOLD_S);
+            return auto_sync && (last_by != CLOCK_BY_STATION || fabs(step) >= CLOCK_SYNC_STATION_TRUST_S);
         default:
             return false;
     }

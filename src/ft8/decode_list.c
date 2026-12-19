@@ -9,6 +9,7 @@
 #include "row_look.h"
 #include "../remote_server.h"
 
+#include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -400,6 +401,15 @@ void table_view_reset(void) {
 
 /* ---- drawing ---- */
 
+/* Is row r the one the MFK is on (the pinned list's own, else the table's)? */
+static bool mfk_row(lv_obj_t *obj, uint32_t r) {
+    uint16_t sel_row, sel_col;
+
+    if (obj == pin.obj) return pin.sel == (int)r;
+    lv_table_get_selected_cell(obj, &sel_row, &sel_col);
+    return pin.sel < 0 && sel_row == r;
+}
+
 /* The row's look from what it holds and CQ rows (row_look.h): after F4OLI's redesign the CQs stand out of the
  * traffic, to answer them fast, plain rows in the text's colour with a green edge and a tag (draw_extras_cb), or on
  * the green rows of v0.3.12 (#359); the other stations' QSOs grey, to us red, ours blue. The MFK's row framed */
@@ -422,15 +432,8 @@ static void draw_row_cb(lv_event_t *e) {
     if (look.strike) label->decor = LV_TEXT_DECOR_STRIKETHROUGH;
     if (look.center) label->align = LV_TEXT_ALIGN_CENTER;
 
-    bool     mfk_here;
-    uint16_t sel_row, sel_col;
+    bool mfk_here = mfk_row(obj, r);
 
-    if (obj == pin.obj) {
-        mfk_here = pin.sel == (int)r;
-    } else {
-        lv_table_get_selected_cell(obj, &sel_row, &sel_col);
-        mfk_here = pin.sel < 0 && sel_row == r;
-    }
     if (theme_shape.mono) {     /* 1bit: by shape: the MFK's row framed heavy, a new CQ marked, own TX framed */
         rect->border_color = TC(text);
         rect->border_opa = LV_OPA_COVER;
@@ -608,11 +611,20 @@ static void draw_extras_cb(lv_event_t *e) {
         draw_sep(dsc, cd);
         return;
     }
+    if (!theme_shape.mono && mfk_row(obj, r)) {    /* the MFK's row: the accent's bar (draw_row_cb frames it) */
+        lv_draw_rect_dsc_t bar;
+        lv_area_t          ba = *dsc->draw_area;
+
+        lv_draw_rect_dsc_init(&bar);
+        bar.bg_color = TC(accent);
+        ba.x2        = ba.x1 + 6;
+        lv_draw_rect(dsc->draw_ctx, &bar, &ba);
+    }
     if (!cd || (cd->cell_type != CELL_RX_MSG && cd->cell_type != CELL_RX_CQ && cd->cell_type != CELL_RX_TO_ME))
         return;
     lv_opa_t edge_opa = ft8_row_look(cd, param_i_get(cfg_ft8_cq_rows), theme_shape.mono).edge;
 
-    if (edge_opa) {     /* the CQ's green edge (1bit: its left border; Filled: none, the row is green) */
+    if (edge_opa && !mfk_row(obj, r)) {     /* the CQ's green edge (1bit: its left border; Filled: none, the row is green) */
         lv_draw_rect_dsc_t edge;
         lv_area_t          ea = *dsc->draw_area;
 
@@ -633,6 +645,23 @@ static void draw_extras_cb(lv_event_t *e) {
     area.x1 = area.x2 - 120;
     snprintf(buf, sizeof(buf), "%i dB", cd->meta.local_snr);
     lv_draw_label(dsc->draw_ctx, dsc->label_dsc, &area, buf, NULL);
+
+    if (isfinite(cd->dt)) {     /* its time offset, WSJT-X's DT, small and grey before the SNR (F4OLI) */
+        lv_draw_label_dsc_t ld = *dsc->label_dsc;
+        lv_area_t           o  = area;
+        char                hz[16];     /* "+0.2 s" */
+
+        ld.font  = &sony_16;
+        ld.color = cd->cell_type == CELL_RX_TO_ME ? TC(text) : TC(text_mute);     /* grey on red: unreadable */
+        ld.decor = LV_TEXT_DECOR_NONE;
+        snprintf(hz, sizeof(hz), "%+.1f s", cd->dt);
+        o.x2 = area.x2 - text_width(buf, dsc->label_dsc) - 14;
+        o.x1 = o.x2 - text_width(hz, &ld);
+        o.y1 = (dsc->draw_area->y1 + dsc->draw_area->y2 - lv_font_get_line_height(&sony_16)) / 2;
+        o.y2 = o.y1 + lv_font_get_line_height(&sony_16);
+        lv_draw_label(dsc->draw_ctx, &ld, &o, hz, NULL);
+        area.x1 = o.x1;
+    }
 
     lv_coord_t right    = area.x1 - 10;
     lv_coord_t text_end = dsc->draw_area->x1 + lv_obj_get_style_pad_left(obj, LV_PART_ITEMS) +

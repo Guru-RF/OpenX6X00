@@ -16,6 +16,7 @@
 #include "wifi.h"
 #include "btaudio.h"
 #include "bt_dev.h"
+#include "bt_micgain.h"
 #include "cfg/settings_manager.h"
 #include "cfg/settings_manager_api.h"
 #include "factory_reset.h"
@@ -1572,8 +1573,13 @@ static struct {
     lv_obj_t             *vol;
     lv_obj_t             *mute;
     lv_obj_t             *dongle_note;  /* USB dongle: in use or not (bt-dongle) */
-    lv_obj_t             *mic_pill;     /* a headset's mic, hands-free on the dongle (btaudio-ctl) */
+    lv_obj_t             *mic_pill;     /* a hands-free headset's mic for the side PTT key (btaudio-ctl) */
     lv_obj_t             *mic;
+    lv_obj_t             *mic_gain;
+    lv_obj_t             *kept_pill;    /* the mic gain kept for each headset (bt_micgain.h): the others' gains */
+    lv_obj_t             *kept;
+    lv_obj_t             *btn_pill;     /* BUTTON PTT: the headset button's last press (bt_dev_button_last) */
+    lv_obj_t             *btn_last;
     wl_row_t              rows[BT_ROWS];
     std::vector<bt_dev_t> devs;
     std::vector<bt_dev_t> found;    /* not paired, seen since the last Scan */
@@ -2630,6 +2636,25 @@ static void bt_vol_cb(lv_event_t *e) {
     bt_vol_send();
 }
 
+/* Read by audio.c at each block of the headset's mic: it changes on the air */
+static void bt_mic_gain_cb(lv_event_t *e) {
+    lv_obj_t *obj  = lv_event_get_target(e);
+    int       gain = lv_slider_get_value(obj);
+
+    lv_label_set_text_fmt((lv_obj_t *)lv_obj_get_user_data(obj), "%i dB", gain);
+    param_i_set(cfg_bt_mic_gain, gain);
+    micgain_keep();
+}
+
+/* The auto gain's time to follow the voice (audio.c), in tenths of a second */
+static void bt_mic_agc_t_cb(lv_event_t *e) {
+    lv_obj_t *obj = lv_event_get_target(e);
+    int       t   = lv_slider_get_value(obj);
+
+    slider_text(obj, "%i.%i s", t / 10, t % 10);
+    param_i_set(cfg_bt_mic_agc_t, t);
+}
+
 static void bt_mute_cb(lv_event_t *e) {
     btaudio_mute_set(lv_obj_has_state(lv_event_get_target(e), LV_STATE_CHECKED));
 }
@@ -2653,9 +2678,6 @@ static uint8_t make_bt_dongle(uint8_t row) {
     return row + 1;
 }
 
-/* The headset mic's level on the air, read by audio.c at each block: it changes while on the air, and can be set
- * before a headset is there */
-static param_slider_t bt_mic_gain_slider = {&cfg_sm.p_bt_mic_gain, -20, 10, 1, "%i dB"};
 #endif
 
 static uint8_t make_bt_devices(uint8_t row) {
@@ -2717,19 +2739,95 @@ static uint8_t make_headphones(uint8_t row) {
 #if BOARD_BT_DONGLE
     bt.mic = bt_value_row(row++, "Mic", &bt.mic_pill);
 
+    int32_t gain = param_i_get(cfg_bt_mic_gain);
+
     wl_row_label(row, "Mic gain");
     obj = lv_obj_create(grid);
     lv_obj_set_size(obj, SMALL_6, ROW_H);
     lv_obj_set_grid_cell(obj, LV_GRID_ALIGN_START, 1, 6, LV_GRID_ALIGN_CENTER, row, 1);
     lv_obj_set_style_bg_opa(obj, LV_OPA_TRANSP, LV_PART_MAIN);
     lv_obj_clear_flag(obj, LV_OBJ_FLAG_SCROLLABLE);
-    lv_obj_align(param_slider(obj, SMALL_4, &bt_mic_gain_slider), LV_ALIGN_LEFT_MID, 10, 0);
+    bt.mic_gain = row_slider(obj, gain, -20, 20, SMALL_4, bt_mic_gain_cb, NULL, "%i dB", gain);
+    lv_obj_align(bt.mic_gain, LV_ALIGN_LEFT_MID, 10, 0);
+    row++;
+
+    bt.kept = bt_value_row(row++, "Kept for", &bt.kept_pill);
+
+    /* The auto gain follows the voice on the air, held in the pauses (audio.c); off until set */
+    row = make_param_switch(row, "Auto gain", *cfg_bt_mic_agc);
+
+    int32_t t = param_i_get(cfg_bt_mic_agc_t);
+
+    wl_row_label(row, "Auto speed");
+    obj = lv_obj_create(grid);
+    lv_obj_set_size(obj, SMALL_6, ROW_H);
+    lv_obj_set_grid_cell(obj, LV_GRID_ALIGN_START, 1, 6, LV_GRID_ALIGN_CENTER, row, 1);
+    lv_obj_set_style_bg_opa(obj, LV_OPA_TRANSP, LV_PART_MAIN);
+    lv_obj_clear_flag(obj, LV_OBJ_FLAG_SCROLLABLE);
+    obj = row_slider(obj, t, 3, 30, SMALL_4, bt_mic_agc_t_cb, NULL, "%i.%i s", t / 10, t % 10);
+    lv_obj_align(obj, LV_ALIGN_LEFT_MID, 10, 0);
     row++;
 #endif
     return row;
 }
 
-/* TCI server (tci_server.c): on/off, the port, the clients connected */
+/* BUTTON PTT: the headset's own play/pause button keys its mic (screen_main.c, btn_poll_cb). The safety stop in steps
+ * of 30 s; the last press, also with the switch off: what the button sends is seen without going on the air */
+static void bt_btn_ptt_s_cb(lv_event_t *e) {
+    lv_obj_t *obj = lv_event_get_target(e);
+    int       s   = lv_slider_get_value(obj) * 30;
+
+    if (s % 60) {
+        slider_text(obj, "%i:%02i min", s / 60, s % 60);
+    } else {
+        slider_text(obj, "%i min", s / 60);
+    }
+    param_i_set(cfg_bt_btn_ptt_s, s);
+}
+
+static uint8_t make_bt_button(uint8_t row) {
+    lv_obj_t *obj;
+    int       secs = param_i_get(cfg_bt_btn_ptt_s);
+
+    row = make_param_switch(row, "PTT on the headset button", *cfg_bt_btn_ptt);
+
+    wl_row_label(row, "Safety stop");
+    obj = lv_obj_create(grid);
+    lv_obj_set_size(obj, SMALL_6, ROW_H);
+    lv_obj_set_grid_cell(obj, LV_GRID_ALIGN_START, 1, 6, LV_GRID_ALIGN_CENTER, row, 1);
+    lv_obj_set_style_bg_opa(obj, LV_OPA_TRANSP, LV_PART_MAIN);
+    lv_obj_clear_flag(obj, LV_OBJ_FLAG_SCROLLABLE);
+    obj = row_slider(obj, secs / 30, 1, 10, SMALL_4, bt_btn_ptt_s_cb, NULL, "%i min", secs / 60);
+    if (secs % 60) {
+        slider_text(obj, "%i:%02i min", secs / 60, secs % 60);
+    }
+    lv_obj_align(obj, LV_ALIGN_LEFT_MID, 10, 0);
+    row++;
+
+    bt.btn_last = bt_value_row(row++, "Last press", &bt.btn_pill);
+    return row;
+}
+
+static void bt_button_update() {
+    time_t    t = bt_dev_button_last();
+    struct tm tm;
+    char      when[16];
+
+    if (!bt.btn_last) {
+        return;
+    }
+    if (t == 0) {
+        wl_pill(bt.btn_pill, NULL, 0, 0);
+        lv_label_set_text(bt.btn_last, "none yet");
+        return;
+    }
+    localtime_r(&t, &tm);
+    strftime(when, sizeof(when), "%H:%M:%S", &tm);
+    wl_pill(bt.btn_pill, when, theme_hex(TC_chip), theme_hex(TC_text_value));
+    lv_label_set_text(bt.btn_last, "headset button");
+}
+
+/* TCI server (tci_server.c): on/off, the port and the connected client */
 
 static struct {
     lv_obj_t *sw;
@@ -3138,7 +3236,9 @@ static void wl_timer_cb(lv_timer_t *t) {
 static void bt_forget_objs() {
     bt.pill = bt.state = bt.addr = bt.cat = NULL;
     bt.scan_btn = bt.scan_note = bt.rx = bt.vol = bt.mute = NULL;
-    bt.dongle_note = bt.mic_pill = bt.mic = NULL;
+    bt.dongle_note = bt.mic_pill = bt.mic = bt.mic_gain = NULL;
+    bt.kept_pill = bt.kept = NULL;
+    bt.btn_pill = bt.btn_last = NULL;
 }
 
 static void wl_delete_cb(lv_event_t *e) {
@@ -5456,16 +5556,40 @@ static void bt_adapter_update() {
         lv_label_set_text(bt.dongle_note, !bt_dev_dongle_get() ? "the radio's own in use" :
                                           in_use ? "in use, the radio's own off" : "not plugged in");
     }
-    /* The mic: hands-free on the dongle (btaudio-ctl names it); else why there is none */
-    if (bt.mic && btaudio_mic_source(src, sizeof(src))) {
+
+    /* The mic: hands-free on a dongle (btaudio-ctl names it), else headphones without one, else nothing */
+    if (btaudio_mic_source(src, sizeof(src))) {
         wl_pill(bt.mic_pill, "hands-free", theme_hex(TC_ok_bg), theme_hex(TC_ok));
-        lv_label_set_text(bt.mic, "the side PTT sends it");
-    } else if (bt.mic) {
+        lv_label_set_text(bt.mic, "side PTT sends it");
+        lv_obj_clear_state(bt.mic_gain, LV_STATE_DISABLED);
+        micgain_follow(src);
+    } else {
         bool hp = access("/tmp/btaudio-hp", F_OK) == 0;
 
-        wl_pill(bt.mic_pill, NULL, 0, 0);
+        wl_pill(bt.mic_pill, hp ? "none" : NULL, theme_hex(TC_chip), theme_hex(TC_text_value));
         lv_label_set_text(bt.mic, !bt_dev_dongle_get() ? "with a USB dongle only" :
                                   !in_use ? "no dongle plugged in" : hp ? "none: music only (A2DP)" : "no headset");
+        lv_obj_add_state(bt.mic_gain, LV_STATE_DISABLED);
+    }
+
+    /* The gain shown is this headset's (micgain_follow) or the auto gain's after an over: the slider follows, but not
+     * under a finger */
+    int32_t gain = param_i_get(cfg_bt_mic_gain);
+
+    if (lv_slider_get_value(bt.mic_gain) != gain && !lv_obj_has_state(bt.mic_gain, LV_STATE_PRESSED)
+        && !lv_slider_is_dragged(bt.mic_gain)) {
+        lv_slider_set_value(bt.mic_gain, gain, LV_ANIM_OFF);
+        slider_text(bt.mic_gain, "%i dB", (int)gain);
+    }
+
+    char others[44];
+
+    if (btaudio_mic_source(src, sizeof(src))) {
+        wl_pill(bt.kept_pill, "this headset", theme_hex(TC_chip), theme_hex(TC_text_value));
+        lv_label_set_text(bt.kept, micgain_others(others, sizeof(others)) ? others : "one per headset");
+    } else {
+        wl_pill(bt.kept_pill, NULL, 0, 0);
+        lv_label_set_text(bt.kept, micgain_others(others, sizeof(others)) ? others : "-");
     }
 #endif
 }
@@ -5491,6 +5615,7 @@ static void bt_cat_update() {
 static void bt_timer_cb(lv_timer_t *t) {
     bt_update();
     bt_adapter_update();
+    bt_button_update();
     bt_cat_update();
     if (++bt_ticks % 2 == 0) {
         bt_dev_refresh();
@@ -5549,6 +5674,10 @@ static void make_bluetooth_page() {
     row = make_headphones(row);
     card_end(row);
 
+    row = card_begin("BUTTON PTT");
+    row = make_bt_button(row);
+    card_end(row);
+
     row = card_begin("BLUETOOTH CAT");
     bt.cat = bt_value_row(row++, "Clients", NULL);
     lv_label_set_text(bt_value_row(row++, "Port", NULL), "SPP, channel 1");
@@ -5560,6 +5689,7 @@ static void make_bluetooth_page() {
     bt_dev_refresh();
     bt_update();
     bt_adapter_update();
+    bt_button_update();
     bt_cat_update();
     /* Headphone volume and RX switch once; wl_gen drops the answer if the page is left */
     btaudio_run("status", bt_status_done, (void *)(intptr_t)wl_gen);

@@ -97,6 +97,7 @@ else()
         add_subdirectory(src)
         add_subdirectory(lv_drivers)
         add_subdirectory(sql)
+        add_subdirectory(tilemix)     # x6100-maps' pictures (the MAPS tile)
         if(NOT HOST_BUILD)
                 add_subdirectory(btcat)       # the radio's own programs
                 add_subdirectory(bootanim)
