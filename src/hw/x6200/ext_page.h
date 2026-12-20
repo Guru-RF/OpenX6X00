@@ -18,8 +18,19 @@
  *
  *  The base starts with CESSB on at +2.0 dB and with the page closed, at every start of its own: a power cycle, a
  *  reset, a new firmware. So the magic and the CESSB word go again after each one (ext_page_restarted), the magic
- *  first. Order matters there: a command word that reaches a closed page is not applied but is still remembered as
- *  the last one written, and the same word sent again once the page is open changes nothing.
+ *  first.
+ *
+ *  The count in bits 16-23 of the CESSB word: a command word that reaches a closed page is not applied, but the base
+ *  still remembers it as the last one written, and the same word sent again once the page is open changes nothing.
+ *  That happens when the base starts again and a setting goes out before anybody has noticed (the block alone, no
+ *  magic): the base would stay on at +2.0 dB with the GUI showing something else. So the word carries a count that
+ *  goes up by one with every magic sent: the block after a magic is never the word the base remembers, whatever
+ *  reached it before. The base (1.2.4, hostlink_ext_cessb) reads bit 0 and bits 8-15 of the word and nothing else;
+ *  bits 24-31 stay 0, so the word is never the "not sent" one. The count starts from a number of the GUI's start
+ *  (ext_page_start), so that a GUI started again on a base that kept running does not begin at the same one.
+ *
+ *  No block goes before both CESSB settings have come since the GUI's start (radio.c sends on/off, then the level):
+ *  the base never gets one of the owner's with the other still at the base's own.
  *
  *  On Xiegu's base (no info block, or one that is not this layout) nothing here writes anything.
  *
@@ -46,7 +57,8 @@
 #define EXT_PAGE_WORD_CESSB     1u
 #define EXT_PAGE_NOT_SENT       0xFFFFFFFFu
 
-/* The info block of a base whose page this file knows: its layout version from 1 on, the host audio at 24 kHz */
+/* The info block of a base whose page this file knows: its layout version 1 and no other (the firmware changes the
+ * number when the words change), the host audio at 24 kHz */
 #define EXT_PAGE_LAYOUT         1u
 #define EXT_PAGE_RATE           24000u
 
@@ -54,12 +66,16 @@
 #define EXT_PAGE_CESSB_ON       true
 #define EXT_PAGE_CESSB_TENTHS   20u         /* +2.0 dB */
 #define EXT_PAGE_CESSB_MAX      60u         /* +6.0 dB: the base takes no more */
+#define EXT_PAGE_GEN_SHIFT      16u         /* the count of magics sent, in bits 16-23 of the CESSB word */
 
 typedef struct {
-    bool        present;        /* the base has the page (ext_page_start) */
+    bool        present;        /* the base has the page (ext_page_found) */
     bool        cessb_on;       /* CESSB as the GUI has it; the base's own start values until it says */
     uint8_t     cessb_tenths;
-    uint32_t    sent;           /* the CESSB word the base last got, EXT_PAGE_NOT_SENT for none */
+    bool        on_set, level_set;  /* the GUI has said each since its start: no block before both */
+    uint8_t     gen;            /* magics sent, from the start's number on */
+    uint32_t    sent;           /* the CESSB word the base last got, count included; EXT_PAGE_NOT_SENT for none */
+    bool        failed;         /* the last send did not get through */
     /* The base may have started again, or a write failed: the magic and the CESSB word are due. Set from any thread
      * (ext_page_restarted); taken under the radio lock by the calls that write */
     atomic_bool stale;
@@ -71,18 +87,23 @@ typedef bool (*ext_page_write_t)(void *ctx, uint16_t reg, const uint8_t *buf, ui
 /* The 12 bytes read at EXT_PAGE_INFO_ADDR are the info block of a base with this page */
 bool ext_page_info_ok(const uint8_t *info, unsigned len);
 
-/* At each start of the GUI on the base: whether it has the page (info: what was read at EXT_PAGE_INFO_ADDR, NULL
- * when the read failed). The CESSB values are the base's own start values again, and the magic is due */
-void ext_page_start(ext_page_t *e, const uint8_t *info, unsigned len);
+/* At each start of the GUI: no page known yet, the CESSB values the base's own start values, neither said by the GUI,
+ * the magic due. gen: where the count in the CESSB word starts, any number that is not the same at every start */
+void ext_page_start(ext_page_t *e, uint8_t gen);
+/* What was read at EXT_PAGE_INFO_ADDR (NULL when the read failed): the base has the page, from now on. The settings
+ * that came before are kept and go with the next send. True: it has */
+bool ext_page_found(ext_page_t *e, const uint8_t *info, unsigned len);
 
-/* Word 1: on in bit 0, the level in 0.1 dB in bits 8-15, kept within 0 to 6 dB */
+/* Word 1 without the count: on in bit 0, the level in 0.1 dB in bits 8-15, kept within 0 to 6 dB */
 uint32_t ext_page_cessb_word(bool on, float db);
 /* The command block with that CESSB word: words 0 to 7, the lowest byte first, "not sent" in all the others */
 void ext_page_block(uint32_t cessb, uint8_t block[EXT_PAGE_CMD_LEN]);
 
-/* CESSB on or off, or its level, to the base: the magic first when it is due, then the whole block. True: the base
- * got a new word. False: no page (nothing written, ever), the word is the one the base has already (nothing
- * written), or a write failed (the magic and the block are due again, ext_page_settle) */
+/* CESSB on or off, or its level: kept, and to the base once both have come: the magic first when it is due, then the
+ * whole block. True: the base got a new word. False: no page (kept for when it is found; nothing written, ever), the
+ * other setting has not come yet (nothing written), the word is the one the base has already (nothing written), or a
+ * write failed (the magic and the block are due again, ext_page_settle). A write that cannot go now (the base lent)
+ * is one that fails: the setting is kept and due */
 bool ext_page_cessb_on(ext_page_t *e, bool on, ext_page_write_t write, void *ctx);
 bool ext_page_cessb_level(ext_page_t *e, float db, ext_page_write_t write, void *ctx);
 
