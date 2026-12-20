@@ -18,6 +18,10 @@ run as the GUI runs it, and its answers checked:
   without it). An answer cut short gives Pat's built-in list, never "Pat: unexpected EOF", and leaves no half list
   on the card; a half list a Pat before left there is downloaded again; Pat stopped during a download leaves
   nothing; a forced download (the web mailbox's Update) cut short leaves the list there was;
+- slim rmslist (#153, tools/pat patch 0018): with a stand-in voacap-api engine (a real hfcast-predict listing
+  in testdata, the deck's TIME card echoed as the live server does) every full rmslist row carries
+  prediction.output_raw and a link_quality; with slim=1, what the GUI helper asks, the raw listing is gone, the
+  quality stays and the answer shrinks an order of magnitude; Pat asked no gateway and transmitted nothing;
 - session: a connection to a CMS of the test's own over telnet (the only transport the helper takes on a PC
   besides the radio's modems): the CMS sends a secure login challenge, Pat asks for the password, the helper
   passes the question on and the answer back, the CMS checks the reply, the session ends with nothing to
@@ -30,6 +34,7 @@ It prints MAIL OK.
 import argparse
 import json
 import os
+import re
 import shutil
 import signal
 import socket
@@ -40,6 +45,7 @@ import tempfile
 import threading
 import time
 import urllib.parse
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 HELPER = os.path.join(HERE, "..", "..", "rootfs", "usr", "sbin", "x6100-winlink-mail")
@@ -218,6 +224,7 @@ def main():
             shutil.copytree(d, a.keep, dirs_exist_ok=True)
         shutil.rmtree(d, ignore_errors=True)
     run_download(a.pat, a.keep)
+    run_slim(a.pat)
     if failures:
         print(f"{len(failures)} FAILED")
         return 1
@@ -515,8 +522,9 @@ class GatewayService:
         self.srv.close()
 
 
-def start_pat(pat, root, proxy=None, cert=None):
-    """Pat as x6100-winlink starts it, with Winlink's service behind the stand-in when proxy is given"""
+def start_pat(pat, root, proxy=None, cert=None, tmp=None):
+    """Pat as x6100-winlink starts it, with Winlink's service behind the stand-in when proxy is given, and its
+    prediction cache (TMPDIR/pat-prediction-cache) in tmp when one is named"""
     lib = os.path.join(root.d, "var/lib/winlink")
     env = {k: v for k, v in os.environ.items() if not k.startswith(("PAT_", "ARDOP_", "XDG_"))
            and k.lower() not in ("http_proxy", "https_proxy", "all_proxy", "no_proxy", "ssl_cert_file",
@@ -525,6 +533,9 @@ def start_pat(pat, root, proxy=None, cert=None):
                XDG_STATE_HOME=os.path.join(lib, "state"), HOME=root.d)
     if proxy:
         env.update(HTTPS_PROXY=f"http://127.0.0.1:{proxy}", SSL_CERT_FILE=cert)
+    if tmp:
+        os.makedirs(tmp, exist_ok=True)
+        env.update(TMPDIR=tmp)
     with open(os.path.join(root.d, "pat.out"), "a") as log:
         p = subprocess.Popen([pat, "--log", os.path.join(root.d, "run/winlink/pat-own.log"), "http", "--addr",
                               f"127.0.0.1:{root.port}"], env=env, stdout=log, stderr=subprocess.STDOUT)
@@ -677,6 +688,181 @@ def run_download(pat, keep=None):
         svc.close()
         if keep:
             shutil.copytree(d, os.path.join(keep, "download"), dirs_exist_ok=True)
+        shutil.rmtree(d, ignore_errors=True)
+
+
+# ---- slim rmslist (patch 0018): the GUI's gateway list without the raw VOACAP listing ---------------------
+
+VOACAP_FILE = os.path.join(HERE, "testdata", "voacap-listing.txt")   # printed by hfcast-predict, Pat's deck
+
+
+class VoacapStandin:
+    """The engine hfcast-predict is on the radio, stood in on the PC: GET /version and POST /predict with
+    Pat's card deck in and a VOACAP method-30 listing out. The listing is a real one, kept in testdata; its
+    echoed TIME card becomes the deck's, as the live server echoes the hour back — that is where Pat reads
+    the hour it asked for. The same listing answers every deck: these checks are about what Pat does with
+    the answer, not about the ionosphere"""
+
+    def __init__(self, listing):
+        outer = self
+        self.predicts = []
+
+        class Handler(BaseHTTPRequestHandler):
+            protocol_version = "HTTP/1.1"
+
+            def log_message(self, *a):
+                pass
+
+            def send(self, code, body):
+                self.send_response(code)
+                self.send_header("Content-Type", "text/plain")
+                self.send_header("Content-Length", str(len(body)))
+                self.end_headers()
+                self.wfile.write(body)
+
+            def do_GET(self):
+                self.send(200, b"hfcast 2.14.0-standin\n") if self.path == "/version" else self.send(404, b"\n")
+
+            def do_POST(self):
+                deck = self.rfile.read(int(self.headers.get("Content-Length", 0))).decode("latin-1")
+                h = re.search(r"TIME\s+(\d+)\s+(\d+)", deck)
+                answer = listing
+                if h:
+                    answer = re.sub(r"TIME\s+\d+\s+\d+\s+\d+\s+\d+",
+                                    f"TIME {h.group(1)} {h.group(1)}    1    1", listing, count=1)
+                outer.predicts.append(h.group(1) if h else "?")
+                self.send(200, answer.encode("latin-1"))
+
+        self.srv = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+        threading.Thread(target=self.srv.serve_forever, daemon=True).start()
+        self.port = self.srv.server_address[1]
+
+    def close(self):
+        self.srv.shutdown()
+        self.srv.server_close()
+
+
+class SeenProxy:
+    """One step in front of Pat, writing down the paths it was asked for: how the test sees the GUI helper
+    asking rmslist with slim=1 while a browser (the web mailbox) does not"""
+
+    def __init__(self, port):
+        self.dst, self.paths = port, []
+        self.srv = socket.socket()
+        self.srv.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+        self.srv.bind(("127.0.0.1", 0))
+        self.srv.listen(16)
+        self.port = self.srv.getsockname()[1]
+        self.done = threading.Event()
+        threading.Thread(target=self.run, daemon=True).start()
+
+    def run(self):
+        self.srv.settimeout(0.2)
+        while not self.done.is_set():
+            try:
+                c, _ = self.srv.accept()
+            except socket.timeout:
+                continue
+            except OSError:
+                break
+            threading.Thread(target=self.pump, args=(c,), daemon=True).start()
+
+    def pump(self, c):
+        up = None
+        try:
+            buf = b""
+            while b"\r\n\r\n" not in buf:
+                chunk = c.recv(4096)
+                if not chunk:
+                    return
+                buf += chunk
+            head, rest = buf.split(b"\r\n\r\n", 1)
+            line = head.split(b"\r\n", 1)[0].decode("latin-1")
+            self.paths.append(line.split(" ")[1] if len(line.split(" ")) > 1 else line)
+            length = 0
+            for l in head.split(b"\r\n")[1:]:
+                if l.lower().startswith(b"content-length:"):
+                    length = int(l.split(b":", 1)[1])
+            while len(rest) < length:
+                chunk = c.recv(4096)
+                if not chunk:
+                    break
+                rest += chunk
+            up = socket.create_connection(("127.0.0.1", self.dst), timeout=30)
+            up.sendall(head + b"\r\n\r\n" + rest)
+            while True:
+                chunk = up.recv(8192)
+                if not chunk:
+                    break
+                c.sendall(chunk)
+        except (OSError, ValueError):
+            pass
+        finally:
+            c.close()
+            if up:
+                up.close()
+
+    def close(self):
+        self.done.set()
+        self.srv.close()
+
+
+def run_slim(pat):
+    """Patch 0018 on a live engine: every rmslist row carries the printed listing and a quality; with slim=1,
+    what the helper asks since this PR, the listing is gone and the quality stays"""
+    if not os.path.isfile(VOACAP_FILE):
+        print("skip slim rmslist (patch 0018): no testdata/voacap-listing.txt")
+        return
+    with open(VOACAP_FILE, encoding="latin-1") as f:
+        listing = f.read()
+    d = tempfile.mkdtemp(prefix="wlmail-slim-")
+    eng, proxy, p = None, None, None
+    try:
+        a = Root(os.path.join(d, "a"), free_port())
+        eng = VoacapStandin(listing)
+        cfg_path = os.path.join(a.d, "var/lib/winlink/pat/config.json")
+        with open(cfg_path) as f:
+            cfg = json.load(f)
+        cfg["prediction"] = {"engine": "voacap-api", "voacap_api": {"base_url": f"http://127.0.0.1:{eng.port}"},
+                             "transmit_power": 7}
+        with open(cfg_path, "w") as f:
+            json.dump(cfg, f)
+        p = start_pat(pat, a, tmp=os.path.join(d, "tmp"))    # a prediction cache of its own, nothing reused
+        proxy = SeenProxy(a.port)
+        a.port = proxy.port                                  # from here everything is seen
+        st, full = pat_api(a, "GET", "/api/rmslist?mode=ardop")
+        rows = json.loads(full) if st == 200 else []
+        check(st == 200 and rows and all((r.get("prediction") or {}).get("output_raw") for r in rows)
+              and all(isinstance((r.get("prediction") or {}).get("link_quality"), int) and
+                      (r["prediction"]["link_quality"] > 0) for r in rows)
+              and len(eng.predicts) == len(rows),
+              f"rmslist with a live engine: the listing and a quality in every row "
+              f"({st}, {len(full)} bytes, {len(rows)} rows, {len(eng.predicts)} predictions)")
+        st, slim = pat_api(a, "GET", "/api/rmslist?mode=ardop&slim=1")
+        rows2 = json.loads(slim) if st == 200 else []
+        check(st == 200 and [r.get("call") for r in rows2] == [r.get("call") for r in rows]
+              and not any((r.get("prediction") or {}).get("output_raw") for r in rows2)
+              and [r["prediction"]["link_quality"] for r in rows2] ==
+                  [r["prediction"]["link_quality"] for r in rows]
+              and len(slim) * 10 < len(full),
+              f"slim=1: the raw listing gone, the qualities the same, the answer "
+              f"{len(full)} -> {len(slim)} bytes")
+        rc, gws, err = helper(a, "gateways")
+        check(rc == 0 and gws and all(g["lqi"] > 0 for g in gws)
+              and any("slim=1" in path for path in proxy.paths if "rmslist" in path),
+              f"gateways: the helper asks slim=1 and still shows the quality "
+              f"({rc}, {[g['lqi'] for g in gws] if rc == 0 else err.strip()[:70]})")
+        n = len(eng.predicts)
+        st, again = pat_api(a, "GET", "/api/rmslist?mode=ardop&slim=1")
+        check(st == 200 and again == slim and len(eng.predicts) == n,
+              "the second list rides Pat's prediction cache: the engine is not asked again")
+    finally:
+        if p:
+            stop_pat(p)
+        if proxy:
+            proxy.close()
+        if eng:
+            eng.close()
         shutil.rmtree(d, ignore_errors=True)
 
 
