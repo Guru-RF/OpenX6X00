@@ -50,7 +50,8 @@
  *                                  but has lent us the base (radio_base_hold): its descriptors are let be.
  *      base_flash --identify FILE  the file only: "xiegu-base 1.0.8 SHA256" when it is one of Xiegu's known here.
  *      ... --unknown-ok            a file not known here taken (identified as "unknown") when it passes the checks
- *                                  an .xgf can be given without its key: a multiple of 16 bytes, 16 KiB to 512 KiB,
+ *                                  an .xgf can be given without its key: a multiple of 16 bytes, 16 KiB to 512 KiB
+ *                                  (X6100) or 896 KiB (X6200, the application area above the 128 KiB bootloader),
  *                                  and not a plain ARM image. With a warning; the screen and flash.sh ask twice.
  *
  *  The X6100 (its device tree says xiegu,x6100) is written another way into the same kind of bootloader, as Franco
@@ -181,8 +182,11 @@ static const char *model_name(model_t m) {
     return m == MODEL_X6100 ? "X6100" : m == MODEL_X6200 ? "X6200" : "radio";
 }
 
-#define UNKNOWN_MIN 16384       /* an .xgf not known here: AES blocks (a multiple of 16), no more than the 512 KiB */
-#define UNKNOWN_MAX 524288      /* Xiegu's own files fill, and not a plain ARM image (the bootloader decrypts it) */
+#define UNKNOWN_MIN 16384       /* an .xgf not known here: AES blocks (a multiple of 16), no more than the */
+#define UNKNOWN_MAX_X6100 524288 /* 512 KiB Xiegu's own files fill on the X6100, and not a plain ARM image (the */
+                                 /* bootloader decrypts it). On the X6200 the application has the STM32H725's 1 MiB */
+#define UNKNOWN_MAX_X6200 917504 /* minus the bootloader's first 128 KiB: 896 KiB from 0x08020000 (x6200_bb_fw's */
+                                 /* STM32H725xG_flash.ld); its v1.2.4 .xgf is 679344 bytes */
 
 static struct timespec t0;
 
@@ -339,9 +343,11 @@ static int load(const char *path) {
     uint32_t sp = image[0] | image[1] << 8 | image[2] << 16 | (uint32_t)image[3] << 24;
     uint32_t pc = image[4] | image[5] << 8 | image[6] << 16 | (uint32_t)image[7] << 24;
 
-    if (image_len % 16 || image_len < UNKNOWN_MIN || image_len > UNKNOWN_MAX) {
-        say("refused: %ld bytes is not an .xgf as Xiegu makes them (a multiple of 16, %d to %d bytes)", image_len,
-            UNKNOWN_MIN, UNKNOWN_MAX);
+    long unknown_max = model == MODEL_X6200 ? UNKNOWN_MAX_X6200 : UNKNOWN_MAX_X6100; /* not known: the smaller */
+
+    if (image_len % 16 || image_len < UNKNOWN_MIN || image_len > unknown_max) {
+        say("refused: %ld bytes is not an .xgf as Xiegu makes them (a multiple of 16, %d to %ld bytes)", image_len,
+            UNKNOWN_MIN, unknown_max);
         return -1;
     }
     if ((sp & 0xfff00000u) == 0x20000000u && (pc & 0xff000000u) == 0x08000000u) {
