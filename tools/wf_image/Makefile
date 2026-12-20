@@ -5,7 +5,9 @@
 # the waterfall reaches of the rest of the GUI (the parameters and their observers, the scheduler, the theme, the
 # frequency scale) the test stands in for, but the LO offsets of src/cfg/lo_offset.c, which it takes as they are; the
 # rest of waterfall_view.c drops out of the link (--gc-sections). A link error names what it now reaches: a stand-in
-# for it goes in the test. See wf_image_test.c for the cases.
+# for it goes in the test. The 3D's trace shapes are src/wf3d_shape.c's own (no LVGL, as in tools/d3_colmajor); the
+# close-up (src/closeup_view.c, the X6100's strip over the 3D) is a stand-in that is never shown. See wf_image_test.c
+# for the cases.
 TOP      := ../..
 SRC      := $(TOP)/src
 DEPS     ?= $(TOP)/build-host/deps
@@ -22,9 +24,9 @@ CFLAGS   := -std=gnu11 -O1 -g -pthread -Wall -Wextra -Wno-comment -Wno-unused-pa
 
 all: test
 
-wf_image_test: wf_image_test.c $(SRC)/waterfall_view.c $(SRC)/cfg/lo_offset.c $(wildcard $(SRC)/*.h) \
+wf_image_test: wf_image_test.c $(SRC)/waterfall_view.c $(SRC)/cfg/lo_offset.c $(SRC)/wf3d_shape.c $(wildcard $(SRC)/*.h) \
                $(SRC)/cfg/lo_offset.h $(LVGL_LIB)
-	$(CC) $(CFLAGS) -o $@ wf_image_test.c $(SRC)/cfg/lo_offset.c $(LVGL_LIB) $(DEPS)/lib/libliquid.a \
+	$(CC) $(CFLAGS) -o $@ wf_image_test.c $(SRC)/cfg/lo_offset.c $(SRC)/wf3d_shape.c $(LVGL_LIB) $(DEPS)/lib/libliquid.a \
 	    -Wl,--gc-sections -lm -pthread
 
 test: wf_image_test
@@ -34,8 +36,8 @@ test: wf_image_test
 # is drawn on a thread of its own (the image freed while it draws, a word read by two threads). LVGL and liquid-dsp
 # are the PC build's, not instrumented
 asan tsan: SAN = $(if $(filter asan,$@),address$(comma)undefined,thread)
-asan tsan: wf_image_test.c $(SRC)/waterfall_view.c $(SRC)/cfg/lo_offset.c $(LVGL_LIB)
-	$(CC) $(CFLAGS) -fsanitize=$(SAN) -o wf_image_test.$@ wf_image_test.c $(SRC)/cfg/lo_offset.c $(LVGL_LIB) \
+asan tsan: wf_image_test.c $(SRC)/waterfall_view.c $(SRC)/cfg/lo_offset.c $(SRC)/wf3d_shape.c $(LVGL_LIB)
+	$(CC) $(CFLAGS) -fsanitize=$(SAN) -o wf_image_test.$@ wf_image_test.c $(SRC)/cfg/lo_offset.c $(SRC)/wf3d_shape.c $(LVGL_LIB) \
 	    $(DEPS)/lib/libliquid.a -lm -pthread
 	./wf_image_test.$@
 
