@@ -20,10 +20,11 @@ is GitHub's tarball of the commit, `https://codeload.github.com/jonathanmcsweet/
   byte for byte what any clone gives back: `git archive --format=tar --prefix=hfcast-engine-<commit>/ <commit>`
   (git 2.51, 29 November 2026; checked against codeload's own gzip the same day).
 
-The published crates.io crate is not used, and could not be: it excludes the 637 KB of ionospheric
-coefficient files (see the licence note below), and the radio needs them. Building from the pinned
-repository enables hfcast's own `embedded-coefficients` feature instead, and the compiled binary needs
-no data tree at all.
+The published crates.io crate is not used, and could not be: it carries none of our patches (below) —
+the radio's server, the MONTH columns and the antenna cards are what make it answer Pat — and since
+patch 0004 the radio needs no coefficient bytes compiled in either: the operator stages the thirteen
+CCIR maps (`fetch_ccir_data.py`) and `hfcast-predict` loads them at run time. The licence note below
+records why.
 
 ## The local patches (`patches/`)
 
@@ -81,14 +82,28 @@ no data tree at all.
     reliability and multipath fields, so the listing prints the engine's own (REQ. REL 90%, multipath
     3.0 dB, where Pat asks 3% and 0.5 dB) and the rows built on them (SNRxx, RPWRG, MPROB, S PRB)
     are not voacapl's. Pat's numbers do not come from those rows. TANGLE is 0.1° off in two fixtures.
+- `0004-runtime-coefficients.patch` loads the CCIR maps at run time instead of compiling them in:
+  `--coeffs DIR`, or `HFCAST_COEFFS`, or the searched roots `/hfcast` and `/mnt/hfcast` (the SD card).
+  The set is verified file by file before the listener binds — name, pinned size, pinned SHA-256,
+  against a std implementation, so the binary's dependency set stays the standard library. A missing,
+  truncated or mismatched file answers the operator with each path, its expected size and the fetch
+  instructions, and the server exits before it can serve one wrong prediction; `GET /version` names
+  where the data came from. The PC test build keeps hfcast's `embedded-coefficients` feature (tests
+  run from the checkout, which carries the files), and answers from a staged directory are
+  byte-identical to the compiled-in ones: Pat's fixture deck, 47098 bytes, `cmp` clean. Tests: the
+  hash's FIPS book values, a staged directory, a missing file, a truncated one, and a flipped byte
+  named by its hash. The 15 antenna/version files the engine also reads stay compiled in: they are
+  the NTIA/ITS 16 KB, not CCIR data (hfcast's `NOTICE` splits it array by array).
 
 ## The build (`build.sh`)
 
 - Rust: the same pinned 1.99.1 toolchain tools/xara downloads (hfcast needs 1.99's predecessor-level
   Rust: its `.rust-version` is 1.87; the four parts and hashes are shared and cached in
   `$HOME/.cache/openx6x00/rust-1.99.1`).
-- Build: `cargo build --frozen --release --bin hfcast-predict --features embedded-coefficients`,
-  target `armv7-unknown-linux-gnueabihf`, linker the caller names in `CC` (buildroot's own gcc from
+- Build: `cargo build --frozen --release --bin hfcast-predict` — deliberately without hfcast's
+  `embedded-coefficients` feature since 0004, so the shipped binary carries no CCIR data; only the
+  `--test` build enables it, from the source checkout, and never leaves the PC. Target
+  `armv7-unknown-linux-gnueabihf`, linker the caller names in `CC` (buildroot's own gcc from
   `buildroot/local-build.sh`, as for XARA). `Cargo.lock` has no dependencies, so nothing is fetched.
   Stripped, `--remap-path-prefix`, no cargo config read (the same checks tools/xara makes).
 - Checked: a 32-bit ARM ELF needing only `libc.so.6`, `libm.so.6`, `libgcc_s.so.1` and
@@ -109,12 +124,15 @@ no data tree at all.
 
 ## On the radio
 
-x6100-winlink starts `/usr/bin/hfcast-predict --port 8310` at nice 10 while Pat runs, and writes
-Pat's config with `prediction.engine = "voacap-api"`, the base URL `http://127.0.0.1:8310` and
-`prediction.transmit_power` — the power the radio is set to, not Pat's fixed 50 W, so the list shows
-the paths these watts can work (tools/pat patch 0017; #153 asks for exactly this). Without the program
-in the image (an older image, or the licence question below not settled), the supervisor keeps
-Pat's engine `disabled` and the column stays hidden as it has always been.
+x6100-winlink starts `/usr/bin/hfcast-predict --port 8310 --coeffs <root>` at nice 10 while Pat runs,
+and writes Pat's config with `prediction.engine = "voacap-api"`, the base URL `http://127.0.0.1:8310`
+and `prediction.transmit_power` — the power the radio is set to, not Pat's fixed 50 W, so the list
+shows the paths these watts can work (tools/pat patch 0017; #153 asks for exactly this). It does all
+of that only when the image carries the program **and** a complete coefficient set is staged
+(`/hfcast/coeffs` or `/mnt/hfcast/coeffs`, the thirteen files at their pinned sizes); the server
+itself then still hashes every file before answering. Without the program, or without the data, the
+supervisor keeps Pat's engine `disabled`, the column stays hidden as it has always been, and the
+Winlink predictions log says once what to fetch and where to put it.
 
 ## Speed
 
@@ -123,16 +141,25 @@ The engine's serial parity path is what answers (its threaded driver is not used
 one gateway costs one core briefly, never all four. The full list's time on an X6100 is a bench
 measurement still to take (the reporter of #153 offered; the report of the first run belongs in #153).
 
-## The coefficient data's licence — open, owner's call
+## The coefficient data's licence — the firmware ships none of it
 
-hfcast's `NOTICE` and `docs/licence.md` record what the 637 KB of ionospheric coefficients built into
-the binary are: CCIR Reports 322/340 era data, which ITU-R Study Group 3 publishes for implementers
-"free from any copyright assertions" (its P.372/P.533 reference software carries the same), plus
-NTIA/ITS work which is a US Government work. hfcast itself ships these files in its repository (not in
-the crates.io package) and its Android app carries them compiled in, exactly as this build does; the
-author records the question rather than claiming to have closed it. Both texts go into the image at
-/usr/share/x6100/licenses/hfcast. Whether the image carries the binary until the owner has read them
-is the owner's decision (#153); the build and the branch keep it ready either way.
+hfcast's `NOTICE` and `docs/licence.md` record what the thirteen coefficient files are, array by
+array: about 350 KB of CCIR Reports 322/340 era data and about 195 KB of NTIA/ITS work (a US
+Government work). ITU-R Study Group 3 publishes the same coefficient set itself — `P533/Data/
+COEFF01W.BIN` through `COEFF12W.BIN` in its official P.533 reference implementation
+(github.com/ITU-R-Study-Group-3/ITU-R-HF) — "free from any copyright assertions" for implementers of
+the Recommendations; hfcast's docs compared them value by value: the same coefficient set in the ITU's
+own binary container rather than VOACAP's. That statement names implementations of the
+Recommendations, and VOACAP is a US Government model that reads the same data, so it reads as a free
+publication by the rights holder rather than a licence written for this exact use — the question hfcast
+records and ure raised.
+
+This repository answers it by shipping nothing: since 0004 the firmware binary carries no coefficient
+data, this repository holds and mirrors none, and every build works without any. The operator's own
+fetch step, `tools/hfcast/fetch_ccir_data.py`, downloads the pinned hfcast-engine tarball from its own
+GitHub repository and verifies every file against the manifest — the same hashes the radio re-checks
+at its own start. hfcast's `NOTICE`, patched by 0004 to state all this, goes into the image at
+/usr/share/x6100/licenses/hfcast beside the licence text, as before.
 
 ## A newer version
 

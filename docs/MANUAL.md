@@ -8730,7 +8730,12 @@ web mailbox.
   Settings > Units), the predicted link quality of the radio's own path as
   a % (issue #153: worked out on the radio by the prediction server that
   answers Pat's VOACAP engine, at the radio's own transmit power, and left
-  out until it has an answer for that gateway)
+  out until it has an answer for that gateway). The server reads the
+  ionospheric coefficient maps from an operator-supplied folder — the
+  firmware ships none: run tools/hfcast/fetch_ccir_data.py on a PC and
+  put its hfcast/ folder on the SD card (it then reads hfcast/coeffs
+  there) or into /hfcast on the radio. Until that is done the column
+  stays hidden, and the Winlink predictions log says so once.
   and the modes: `1150 km  42%  ARDOP200`. Band
   goes through the bands; the MFK, the arrows or a touch
   choose a gateway. The list comes from the card: without internet Pat takes

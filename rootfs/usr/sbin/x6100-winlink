@@ -168,6 +168,13 @@ MERCURY_PORT = 8300                    # Mercury's TNC port on 127.0.0.1, Pat's 
 MERCURY_BROADCAST_PORT = 8100          # its broadcast port, on 127.0.0.1 too: nothing here uses it
 HTTP_PORT = 8080                       # Pat's web mailbox
 HFCAST_PORT = 8310                     # hfcast-predict on 127.0.0.1, in Pat's port neighbourhood
+# The CCIR coefficient maps hfcast-predict predicts with (#153). The radio ships none of them: the CCIR
+# Report 322 and 340 data is not ours to ship (tools/hfcast/UPSTREAM.md), so the operator stages the set
+# with tools/hfcast/fetch_ccir_data.py — on the SD card (hfcast/coeffs) or anywhere, with --coeffs naming
+# the root. A root is searched for its coeffs/ to hold the thirteen maps at their exact sizes; without a
+# usable set the engine stays off and the gateway list shows no predicted quality, as it did before #153.
+HFCAST_COEFF_SEARCH = (ROOT + "/hfcast", ROOT + "/mnt/hfcast")
+HFCAST_COEFF_SIZES = {**{f"coeff{i:02d}w.bin": 38552 for i in range(1, 13)}, "fof2CCIR.daw": 94848}
 PREDICTION_POWER_W = 5                 # predictions fall back to this when the radio's own setting is not there (#153)
 RIG = "x6x00"                          # the name of the GUI's rigctld in Pat's config
 POLL = 2                               # s between looks at the settings and the programs
@@ -402,6 +409,13 @@ def pat_wants(want):
     return {k: v for k, v in want.items() if k not in MERCURY_WANT}
 
 
+def pats_now(want, password):
+    """The state Pat is kept in step with: its wanted settings, the password's hash, and whether the coefficient
+    set is staged (#153: with it Pat predicts and without it it cannot, so the set appearing or going away is a
+    settings change like any other, restart included)"""
+    return (pat_wants(want), hashlib.sha256(password.encode()).hexdigest(), hfcast_coeffs() is not None)
+
+
 def wanted():
     """What Pat and the modem are to run with: the settings, the radio's own callsign and QTH where they are
     empty"""
@@ -496,12 +510,12 @@ def write_config(want, password):
         vbw = want.get("xara_bandwidth", 2300) if want.get("modem") == "xara" else want["mercury_bandwidth"]
         sub("varahf").update({"addr": f"127.0.0.1:{MERCURY_PORT}", "bandwidth": vbw, "rig": RIG, "ptt_ctrl": False})
         # The VOACAP column of the gateway list (#153): hfcast-predict answers Pat's voacap-api
-        # engine on this radio, with the CCIR coefficients in its binary and the list predicted at
-        # the power the radio is set to (patch 0017), not at Pat's 50 W. Without the program (an
-        # image built before it, or its licence question not yet settled), the column stays hidden
-        # as always.
+        # engine on this radio from the operator's coefficient directory (the CCIR maps are not
+        # shipped — hfcast patch 0004), with the list predicted at the power the radio is set to
+        # (tools/pat 0017), not at Pat's 50 W. Without the program or without the data, the column
+        # stays hidden as it always was.
         power = had_power = None
-        if os.access(HFCAST, os.X_OK):
+        if os.access(HFCAST, os.X_OK) and hfcast_coeffs():
             prediction = sub("prediction")
             prediction["engine"] = "voacap-api"
             prediction["voacap_api"] = {"base_url": f"http://127.0.0.1:{HFCAST_PORT}"}
@@ -813,7 +827,7 @@ def start_pat(pat, want):
         pass
     pat.start([PAT, "--log", PAT_OWN_LOG, "--event-log", EVENT_LOG,
                "http", "--addr", f":{HTTP_PORT}"], env=env, nice=10)   # behind the GUI and the modem
-    pat.settings = (pat_wants(want), hashlib.sha256(password.encode()).hexdigest())
+    pat.settings = pats_now(want, password)
 
 
 def answers(port):
@@ -1310,6 +1324,55 @@ def prediction_power():
     return int(watts + 0.5) if watts >= 0.5 else PREDICTION_POWER_W
 
 
+hfcast_data_noted = False
+
+
+def hfcast_coeffs():
+    """The CCIR coefficient set for hfcast-predict (#153): the first searched root that is
+    there at all, when its coeffs/ holds the thirteen maps at their exact sizes; None when no
+    root holds a usable set. The first present root wins whole: a half-staged one is the
+    operator's choice and gets reported, not searched past."""
+    for d in HFCAST_COEFF_SEARCH:
+        if not os.path.isdir(d):
+            continue
+        for name, size in HFCAST_COEFF_SIZES.items():
+            try:
+                if os.path.getsize(os.path.join(d, "coeffs", name)) == size:
+                    continue
+            except OSError:
+                pass
+            return None
+        return d
+    return None
+
+
+def hfcast_data_clear():
+    """The note may be shown again the next time the set is away"""
+    global hfcast_data_noted
+    hfcast_data_noted = False
+
+
+def hfcast_data_note():
+    """The gateway list's missing-data note, once per absence (#153): the operator is told what
+    to fetch and where to put it, in the log the hfcast line of Winlink shows"""
+    global hfcast_data_noted
+    if hfcast_data_noted:
+        return
+    hfcast_data_noted = True
+    try:
+        with open(HFCAST_LOG, "a") as f:
+            f.write(time.strftime("%Y-%m-%d %H:%M:%S ") +
+                    "predictions off: no CCIR coefficient set in "
+                    + " or ".join(d + "/coeffs" for d in HFCAST_COEFF_SEARCH) + " — the set is "
+                    + f"{len(HFCAST_COEFF_SIZES)} files, 38552 bytes each and fof2CCIR.daw 94848. "
+                    "The maps are not shipped with the radio: fetch them on a PC with "
+                    "tools/hfcast/fetch_ccir_data.py and stage the hfcast/ folder on the SD card or "
+                    "in /hfcast. Until then the gateway list shows no predicted quality; nothing "
+                    "else on the radio changes.\n")
+    except OSError:
+        pass
+
+
 def uptime():
     """Seconds since boot, the clock the GUI stamps the listen file with (CLOCK_BOOTTIME)"""
     try:
@@ -1604,7 +1667,7 @@ def run():
                 continue
             # XARA does not start without a callsign of its kind: said, and not tried until the settings change
             refused = xara_refused(want) if kind == "xara" else ""
-            now = (pat_wants(want), hashlib.sha256(read_password().encode()).hexdigest())
+            now = pats_now(want, read_password())
             for p in (*modems.values(), pat, hfcast):
                 p.reap()                           # stopped by itself: tried again later
             # Mercury's version changed while it runs (#432), whichever way the setting came: Pat and Mercury
@@ -1660,10 +1723,26 @@ def run():
             # it starts beside Pat and never holds up the modem or the mailbox.
             if pat.alive() or not pat.next:
                 if os.access(HFCAST, os.X_OK) and not hfcast.alive() and time.time() >= hfcast.next:
+                    coeffs = hfcast_coeffs()
+                    if coeffs is None:
+                        hfcast_data_note()       # once per absence; a half-staged set says what is missing
+                    else:
+                        hfcast_data_clear()
+                        try:
+                            hfcast.start([HFCAST, "--port", str(HFCAST_PORT), "--coeffs", coeffs],
+                                         nice=10)   # behind the GUI, Pat and the modem
+                        except (OSError, ValueError) as e:
+                            hfcast.failed(f"hfcast-predict could not start ({e})")
+                if hfcast.alive() and hfcast_coeffs() is None:
+                    # the set went away (the card out, the folder moved): the server closes with it and
+                    # Pat's config follows with the next write — the column shuts the way it opened
+                    hfcast.proc.terminate()
                     try:
-                        hfcast.start([HFCAST, "--port", str(HFCAST_PORT)], nice=10)   # behind the GUI, Pat and the modem
-                    except (OSError, ValueError) as e:
-                        hfcast.failed(f"hfcast-predict could not start ({e})")
+                        hfcast.proc.wait(5)
+                    except subprocess.TimeoutExpired:
+                        hfcast.proc.kill()
+                    hfcast.proc = None
+                    hfcast.next = hfcast.fails = 0
             # The modem first: Pat connects to it the first time it needs the modem, and again when it went
             for p, start in ((modem, lambda p: starts[kind](p, want)), (pat, lambda p: start_pat(p, want))):
                 if p is modem and refused:

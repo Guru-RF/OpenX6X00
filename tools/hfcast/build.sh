@@ -173,9 +173,12 @@ if [ $TEST = 1 ]; then
 fi
 
 echo "== $TARGET binary"
-# embedded-coefficients: the CCIR maps compile in, from the pinned tarball (the published crate excludes them).
-# The radio needs no itshfbc tree and the licence question in docs/licence.md travels with doc/ below.
-cargo build --frozen --release --bin hfcast-predict --target $TARGET --features embedded-coefficients
+# No embedded-coefficients here on purpose: the CCIR Report 322/340 maps in the pinned tarball are not ours to
+# ship in a firmware image while their redistribution status is open (docs/licence.md, NOTICE). The binary reads
+# them at run time from the operator's coefficient directory (hfcast-predict --coeffs, staged by
+# fetch_ccir_data.py); a radio without the set simply shows no predicted quality. The PC test build keeps the
+# feature: it runs from the source checkout, which carries the files, and does not leave the machine.
+cargo build --frozen --release --bin hfcast-predict --target $TARGET
 BIN=$SRC/target/$TARGET/release/hfcast-predict
 
 # The notices that go with the binary: hfcast's Apache-2.0 licence, its NOTICE (what the embedded coefficient data
