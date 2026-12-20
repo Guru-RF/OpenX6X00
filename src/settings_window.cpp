@@ -1314,10 +1314,19 @@ static uint8_t make_codec_gain(uint8_t row) {
     return row + 1;
 }
 
+/* The level in dB, in 0.1 steps: 0 to 5 on the X6100, 0 to 6 on the X6200, which is what gdyuldin's base takes
+ * (hw/x6200/ext_page.h) */
+#ifdef BOARD_X6200
+#define CESSB_LEVEL_MAX     6.0f
+#else
+#define CESSB_LEVEL_MAX     5.0f
+#endif
+
 static uint8_t make_cessb(uint8_t row) {
     wl_row_label(row, "CESSB on, level");
     param_switch(row, 1, 2, SMALL_2, cfg_sm.p_cessb_on);
-    float_slider(row_cell(row, 3, 4, SMALL_4), cfg_sm.p_cessb_power_up.get(), 0.0f, 5.0f, SMALL_3 - 40, &cessb_fs);
+    float_slider(row_cell(row, 3, 4, SMALL_4), cfg_sm.p_cessb_power_up.get(), 0.0f, CESSB_LEVEL_MAX, SMALL_3 - 40,
+                 &cessb_fs);
     return row + 1;
 }
 
@@ -4805,6 +4814,12 @@ static void make_txcal_page() {
         if (caps & HW_CAP_TEST_BASE) {
             row = info_row(row, "Test base", TEST_BASE_NOTE);
         }
+#ifdef BOARD_X6200
+        /* Only gdyuldin's base firmware has CESSB on the X6200 (hw_x6200.c), and it has it on by itself: what the
+         * switch and the level below start from, and what the base goes back to at each start of its own until the
+         * GUI has sent its settings again */
+        row = info_row(row, "Base default", "on, +2.0 dB at base start");
+#endif
         row = make_cessb(row);
         card_end(row);
     }
