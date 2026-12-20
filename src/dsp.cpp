@@ -173,7 +173,8 @@ class PsdFrames {
 };
 
 /* The 3D waterfall's close-up (closeup_view.h): the IQ moved so the passband's middle is at 0, decimated to about
- * 1.5 times the strip's span (2 kHz: 3125 S/s, 12 Hz a bin; 5 kHz: 6250 S/s; 10 kHz: 12.5 kS/s), its own FFT of
+ * 1.5 times the strip's span, by a factor of RADIO_SAMPLES (2 kHz: 3125 S/s, 12 Hz a bin; 5 kHz: 12.5 kS/s, 49 Hz;
+ * 10 kHz: 25 kS/s, 98 Hz), its own FFT of
  * CLOSEUP_BINS; its rows go out with the waterfall's. Only on RX, while the strip is shown */
 #define CLOSEUP_CAL_DB  (-7.5f)     /* measured: the noise 7.5 dB over the waterfall's at every span without it (the
                                      * decimator's and the floor tracker's own ways with noise) */

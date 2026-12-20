@@ -1545,8 +1545,14 @@ CW, AM and on a carrier it is the signal's middle against the passband's (in CW
 the signal's own frequency); in USB and LSB it is the voice's edge against
 300 Hz from the dial, where a voice tuned right begins (its energy lies low in
 the passband: its middle would read hundreds of Hz off): there it is a guide,
-as a voice has no sharp edge. It reads to a bin of the close-up: 12 Hz at
-2 kHz, 49 Hz at 10 kHz, so 2 kHz is the one to tune with. Close-up Off gives the
+as a voice has no sharp edge. Where a voice begins depends on the station's
+own transmit filter and voice, so a voice tuned right can read 100 or 150 Hz
+off: tune by ear, then watch the label follow the dial. In SSB the label reads
+the voice's spectrum over the last seconds, again from the start after a
+retune or a second's pause, and only on 5 or 10 kHz: the 2 kHz strip does not
+reach where the voice begins, so there it shows none. It reads to a bin of the
+close-up: 12 Hz at 2 kHz, 49 Hz at 5 kHz, 98 Hz at 10 kHz, so 2 kHz is the one
+to tune a CW signal or a carrier with. Close-up Off gives the
 whole area to the 3D. The X6200 sends no IQ, only its own spectrum, too coarse
 for it: there the setting is not shown.
 

@@ -19,6 +19,8 @@
 #define EST_INSIDE      2       /* SSB: bins inside the edge the voice's level is taken from, to twice that */
 #define EST_NEW         0.3f
 #define EST_QUIET_ROWS  5
+#define EST_LTAS_ROWS   32      /* SSB: the voice's long-term spectrum, the mean of up to this many of its rows */
+#define EST_LTAS_GAP    15      /* SSB: rows without it (a second) that start it again: another station may answer */
 
 static int cmp_float(const void *a, const void *b) {
     float x = *(const float *) a, y = *(const float *) b;
@@ -33,6 +35,8 @@ void closeup_est_reset(closeup_est_t *e) {
     e->n = 0;
     e->span = 0;
     e->rows = 0;
+    e->voiced = 0;
+    e->silent = 0;
 }
 
 static void quiet_row(closeup_est_t *e) {
@@ -42,7 +46,8 @@ static void quiet_row(closeup_est_t *e) {
 
 void closeup_est_update(closeup_est_t *e, const float *db, int n, uint32_t span_hz, int32_t pb_lo, int32_t pb_hi,
                         int32_t want, int edge) {
-    float s[EST_MAX_BINS], a[EST_MAX_BINS];
+    float        s[EST_MAX_BINS], a[EST_MAX_BINS];
+    const float *row = db;
 
     if (n <= 1 || n > EST_MAX_BINS || !span_hz) {
         return;
@@ -88,14 +93,58 @@ void closeup_est_update(closeup_est_t *e, const float *db, int n, uint32_t span_
     }
     float peak = db[top];
 
-    if (peak < noise + EST_OVER_DB) {
+    if (edge) {
+        /* SSB. The row's clean part: its middle two thirds (dsp.cpp: the strip; the decimator's skirts outside it).
+         * Where a voice tuned right begins past it (the 2 kHz close-up: 1200 Hz from the middle of a 2800 Hz
+         * passband, the strip's edge at 1000), its edge is not on the strip: no estimate (there it jumped by
+         * hundreds of Hz and missed a 100 Hz retune, the voice's harmonics standing apart at 12 Hz a bin) */
+        if (fabsf((float) want) > span_hz / 3.0f) {
+            quiet_row(e);
+            return;
+        }
+        /* The voice's long-term spectrum (ltas): the rows with the voice in them, told from the row itself (the
+         * average held a strong voice for seconds after it stopped), started again after EST_LTAS_GAP rows
+         * without it (another station may answer) */
+        memcpy(s, row, n * sizeof(float));
+        qsort(s, n, sizeof(float), cmp_float);
+        float row_noise = s[n * EST_NOISE_AT / 100], row_peak = row[b0];
+
+        for (int j = b0 + 1; j <= b1; j++) {
+            if (row[j] > row_peak) row_peak = row[j];
+        }
+        if (row_peak >= row_noise + EST_OVER_DB) {
+            if (e->silent >= EST_LTAS_GAP) e->voiced = 0;
+            e->silent = 0;
+            if (e->voiced < EST_LTAS_ROWS) e->voiced++;
+            float kl = 1.0f / e->voiced;
+
+            for (int j = 0; j < n; j++) {
+                float p = powf(10.0f, row[j] * 0.1f);
+
+                e->ltas[j] = e->voiced > 1 ? e->ltas[j] + (p - e->ltas[j]) * kl : p;
+            }
+        } else if (e->silent < 255) {
+            e->silent++;
+        }
+    }
+    if (peak < noise + EST_OVER_DB || (edge && !e->voiced)) {
         quiet_row(e);
         return;
     }
     float off;
 
     if (edge) {
-        /* SSB: the voice's edge on its carrier's side, the bins on from the peak while over the noise (a voice's
+        for (int j = 0; j < n; j++) {
+            a[j] = 10.0f * log10f(e->ltas[j] > 1e-30f ? e->ltas[j] : 1e-30f);
+        }
+        memcpy(s, a, n * sizeof(float));
+        qsort(s, n, sizeof(float), cmp_float);
+        noise = s[n * EST_NOISE_AT / 100];
+        top = b0;
+        for (int j = b0 + 1; j <= b1; j++) {
+            if (a[j] > a[top]) top = j;
+        }
+        /* The voice's edge on its carrier's side, the bins on from the peak while over the noise (a voice's
          * energy lies low in it, its middle was hundreds of Hz under the passband's when tuned right) */
         int   i = top;
         float floor_db = noise + EST_EDGE_DB;

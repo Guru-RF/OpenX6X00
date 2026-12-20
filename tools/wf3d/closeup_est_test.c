@@ -4,7 +4,9 @@
  *  Host test of src/closeup_est.c: the close-up's "off by" estimate. A carrier 150 Hz off read as -150, nothing in
  *  the passband no estimate, a CW signal at its pitch on target, a flat (SSB-like) block off by 150 read as such,
  *  a reset forgetting the old signal, a stronger signal outside the passband ignored; in SSB a voice whose
- *  carrier is 150 Hz low read as -150 from its edge (USB: the lower, LSB: the upper), however its energy lies.
+ *  carrier is 150 Hz low read as -150 from its edge (USB: the lower, LSB: the upper), however its energy lies; no
+ *  SSB estimate on the 2 kHz close-up's rows, syllables beginning 100 Hz lower or higher by turns read steadily, and
+ *  another station after a pause read on its own.
  *    closeup_est_test
  */
 
@@ -233,6 +235,66 @@ static void outside_passband_ignored(void) {
     check(e.valid && fabsf(e.off_hz + 100) <= 10, "outside_passband_ignored", e.off_hz);
 }
 
+/* The 2 kHz close-up in SSB: rows 3125 Hz wide, the strip 2 kHz; a voice tuned right begins 1200 Hz from the
+ * middle of a 2800 Hz passband, off the strip, in the decimator's skirt: no estimate, however strong the voice (it
+ * jumped by hundreds of Hz there, and missed a 100 Hz retune) */
+static void ssb_2k_no_estimate(void) {
+    closeup_est_t e;
+    int           shown = 0;
+
+    closeup_est_reset(&e);
+    for (int k = 0; k < 40; k++) {
+        noise();
+        voice(-1500, 1, -50, 3125);
+        closeup_est_update(&e, row, N, 3125, -1400, 1400, -1500 + 300, 1);
+        shown += e.valid;
+    }
+    check(shown == 0, "ssb_2k_no_estimate", shown);
+}
+
+/* SSB syllables beginning 100 Hz lower or higher by turns (a pitch, a vowel), with short pauses, on the 5 kHz
+ * close-up's rows (12.5 kHz, 49 Hz a bin), 14 dB over the noise: the voice's long-term spectrum keeps its edge
+ * where a short average's swung with the syllables, by about as much as a 100 Hz retune moves it */
+static void ssb_syllables_steady(void) {
+    closeup_est_t e;
+    float         lo = 1e9f, hi = -1e9f;
+    int           shown = 0;
+
+    closeup_est_reset(&e);
+    for (int s = 0; s < 16; s++) {
+        for (int k = 0; k < 7; k++) {
+            noise();
+            if (k < 4) voice(-1500 + (s & 1 ? 100 : -100), 1, -86, 12500);
+            closeup_est_update(&e, row, N, 12500, -1400, 1400, -1500 + 300, 1);
+            if (s >= 8 && e.valid) {
+                lo = fminf(lo, e.off_hz);
+                hi = fmaxf(hi, e.off_hz);
+                shown++;
+            }
+        }
+    }
+    check(shown >= 50 && hi - lo <= 40.0f, "ssb_syllables_steady", hi - lo);
+}
+
+/* After over a second's pause another station may answer at another offset: read on its own, not mixed with the
+ * one before (the long-term spectrum starts again) */
+static void ssb_new_station_after_pause(void) {
+    closeup_est_t e;
+
+    closeup_est_reset(&e);
+    for (int k = 0; k < 50; k++) {
+        noise();
+        if (k < 30) voice(-1500 - 150, 1, -60, 12500);
+        closeup_est_update(&e, row, N, 12500, -1400, 1400, -1500 + 300, 1);
+    }
+    for (int k = 0; k < 20; k++) {
+        noise();
+        voice(-1500 + 100, 1, -60, 12500);
+        closeup_est_update(&e, row, N, 12500, -1400, 1400, -1500 + 300, 1);
+    }
+    check(e.valid && fabsf(e.off_hz - 100) <= 60, "ssb_new_station_after_pause", e.off_hz);
+}
+
 int main(void) {
     srand(1);
     carrier_offset();
@@ -246,6 +308,9 @@ int main(void) {
     usb_edge();
     usb_edge_smeared();
     lsb_edge();
+    ssb_2k_no_estimate();
+    ssb_syllables_steady();
+    ssb_new_station_after_pause();
     printf("closeup_est: %d checks, %d failures\n", checks, fails);
     return fails != 0;
 }

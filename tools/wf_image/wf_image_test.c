@@ -97,7 +97,8 @@ ParamInt         *cfg_wf_mode = P(0), *cfg_wf_3d = P(1), *cfg_waterfall_speed = 
                  *cfg_waterfall_ref = P(11), *cfg_wf_fixed_jump = P(12), *cfg_wf_fixed_after = P(13),
                  *cfg_wf_3d_colors = P(14), *cfg_wf_3d_depth = P(15), *cfg_wf_3d_tilt = P(16),
                  *cfg_wf_3d_floor = P(17), *cfg_wf_3d_peak = P(18), *cfg_wf_3d_glide = P(19),
-                 *cfg_wf_3d_range = P(20), *cfg_filter_shade = P(21), *cfg_filter_shade_where = P(22);
+                 *cfg_wf_3d_range = P(20), *cfg_filter_shade = P(21), *cfg_filter_shade_where = P(22),
+                 *cfg_wf_closeup = P(23);
 ComputedParamInt *cfg_fg_freq = P(30), *cfg_cur_filter_low = P(31), *cfg_cur_filter_high = P(32),
                  *cfg_cur_mode = P(33), *cfg_mode_lo_offset = P(34), *cfg_mode_tx_lo_offset = P(35);
 
@@ -297,6 +298,22 @@ int radio_cw_tone_dir(radio_mode_t mode) {
 /* ---- The checks ---- */
 
 static int cases, good;
+
+/* The close-up (closeup_view.c): never shown here, as with Close-up Off (its strip 0 px, the 3D drawn over the whole
+ * area as before; cfg_wf_closeup above only for waterfall_init()'s observer, which asan and tsan keep); its estimate
+ * is tools/wf3d's */
+lv_coord_t closeup_height(lv_coord_t wf_height) {
+    return 0;
+}
+
+void closeup_init(lv_obj_t *parent) {
+}
+
+void closeup_pause(void) {
+}
+
+void closeup_paint(uint32_t *buf, bool portrait, int32_t stride, int32_t strip_h, bool fresh) {
+}
 
 static void check(bool ok, const char *fmt, ...) {
     va_list ap;
