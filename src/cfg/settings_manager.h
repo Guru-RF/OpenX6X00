@@ -569,6 +569,10 @@ class SettingsManager {
     Parameter<int32_t> p_bt_btn_ptt{"bt_btn_ptt", 0, 0, 1, StorageType::GLOBAL, pending_writes_, &global_params_};
     Parameter<int32_t> p_bt_btn_ptt_s{"bt_btn_ptt_s", 120, 30, 300, StorageType::GLOBAL, pending_writes_,
         &global_params_};
+    // A headset's fast forward and rewind as a PTT (Settings > Bluetooth > BUTTON PTT, #526): fast forward keys the
+    // headset's mic, rewind lets it go. Off until set: on most headsets and music speakers they skip music. A
+    // speaker-microphone known by its name (bt_button.h) needs no switch for them
+    Parameter<int32_t> p_bt_btn_ffrew{"bt_btn_ffrew", 0, 0, 1, StorageType::GLOBAL, pending_writes_, &global_params_};
     // The headset's RX equalizer, as the mic's; Auto's bands are not kept (they follow what is heard)
     Parameter<int32_t> p_bt_rx_eq{"bt_rx_eq", 0, 0, 2, StorageType::GLOBAL, pending_writes_, &global_params_};
     Parameter<int32_t> p_bt_rx_eq_bass{"bt_rx_eq_bass", 0, -12, 12, StorageType::GLOBAL, pending_writes_,

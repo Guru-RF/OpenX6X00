@@ -56,11 +56,14 @@
  *                 the adapter in use changes (a dongle plugged or pulled)
  *    call button  a signal from PulseAudio, which has the hands-free link
  *                 (buildroot/pulseaudio, patch 0101)
- *    PTT button   a speaker-microphone's own: two AVRCP keys BlueZ passes
- *                 to nobody, read from the kernel's monitor while a dongle
- *                 is in use (bt_avkey.h). It sends them only while its music
- *                 link is up, which it closes when it likes: that one is
- *                 opened again (never played to), headset_tick
+ *    fast forward and rewind
+ *                 a speaker-microphone's PTT button going down and coming
+ *                 up, or any headset's two keys with Settings' switch: AVRCP
+ *                 keys BlueZ passes to nobody, read from the kernel's monitor
+ *                 while a dongle is in use (bt_avkey.h). They come only
+ *                 while the music link is up, which such a microphone closes
+ *                 when it likes: that one is opened again (never played to),
+ *                 headset_tick
  *  The headset whose mic is on the air: the agent's thread also follows
  *  BlueZ's news of its link (no longer connected, forgotten, bluetoothd
  *  gone) for the GUI, which lets go of the TX then (bt_dev_link_watch,
@@ -136,6 +139,7 @@ static const char *adapter_path(void) {
 }
 
 static atomic_bool dongle_on;   /* Settings > Bluetooth > USB dongle, as btcat.conf has it */
+static atomic_bool ffrew_on;    /* Settings > Bluetooth > PTT on fast-forward / rewind (bt_dev_ffrew_set) */
 
 typedef enum {
     CMD_NONE = 0,
@@ -180,15 +184,14 @@ static struct {
     bt_key_event_t  ev[BT_KEYS_MAX];
     int             n;
     bool            lost;       /* more came than there is room for */
-    char            down[18];   /* whose PTT button went down last */
     bt_key_t        last_key;
     time_t          last;
 } B = {
     .lock = PTHREAD_MUTEX_INITIALIZER,
 };
 
-/* Agent thread only: the monitor that brings the PTT button (avkey_follow), who sent play/pause last, what each device
- * is, and the speaker-microphone's music link (headset_tick) */
+/* Agent thread only: the monitor that brings fast forward and rewind (avkey_follow), who sent play/pause last, what
+ * each device is, and the music link of the headset in use that brings these two (headset_tick) */
 static struct {
     int      fd;
     uint16_t adapter;           /* hciN's N */
@@ -196,7 +199,7 @@ static struct {
     char     play_addr[18];
     gint64   play_us;
     GHashTable *who;            /* address -> bt_who_t, of the audio devices seen connected (headset_seen) */
-    char     mic[18];           /* the speaker-microphone of the rest */
+    char     mic[18];           /* the headset whose music link is kept (headset_seen) */
     int      tries;             /* its music link asked for so often without it staying up */
     gint64   next_us;           /* not before then again */
     bool     asked;             /* no answer yet */
@@ -334,6 +337,10 @@ void bt_dev_dongle_set(bool on) {
 
 bool bt_dev_dongle_get(void) {
     return atomic_load(&dongle_on);
+}
+
+void bt_dev_ffrew_set(bool on) {
+    atomic_store(&ffrew_on, on);
 }
 
 /* BTCAT_DONGLE=yes in btcat.conf (btcat-ctl writes it, its defaults file first) */
@@ -1358,11 +1365,9 @@ static void key_push(bt_key_t key, const char *addr) {
     } else {
         B.lost = true;
     }
-    /* The PTT button is one once it came up too: on another headset its first key alone is fast forward */
-    if (key == BT_KEY_PTT_DOWN) {
-        snprintf(B.down, sizeof(B.down), "%s", addr);
-    } else if (key != BT_KEY_PTT_GONE && (key != BT_KEY_PTT_UP || bt_addr_same(addr, B.down))) {
-        B.last_key = key == BT_KEY_PTT_UP ? BT_KEY_PTT_DOWN : key;
+    /* Settings' Last press: every key, whoever sent it and whatever it did */
+    if (key != BT_KEY_PTT_GONE) {
+        B.last_key = key;
         B.last     = time(NULL);
     }
     pthread_mutex_unlock(&B.lock);
@@ -1586,7 +1591,7 @@ bool bt_dev_mic(char *addr, size_t size) {
     return btaudio_mic_source(src, sizeof(src)) && source_addr(src, addr, size);
 }
 
-/* ---- The speaker-microphone's music link ---- */
+/* ---- The music link that brings fast forward and rewind ---- */
 
 /* Runs on the agent thread, as all of these: nothing here waits for an answer, a key or a lost link may come meanwhile */
 static void ask(const char *path, const char *iface, const char *method, GVariant *args, const char *reply,
@@ -1617,8 +1622,8 @@ static void sink_connected(GObject *o, GAsyncResult *res, gpointer path) {
     g_free(path);
 }
 
-/* The remote control's link of the speaker-microphone in use: up, or its music link asked for, which brings it. Every
- * 5 s, from the fourth time in vain every 30 */
+/* The remote control's link of the headset in use (headset_seen): up, or its music link asked for, which brings it.
+ * Every 5 s, from the fourth time in vain every 30 */
 static void control_state(GObject *o, GAsyncResult *res, gpointer path) {
     GVariant *r   = g_dbus_connection_call_finish(G_DBUS_CONNECTION(o), res, NULL);
     gint64    now = g_get_monotonic_time();
@@ -1645,8 +1650,9 @@ static void control_state(GObject *o, GAsyncResult *res, gpointer path) {
     g_free(path);
 }
 
-/* A device as BlueZ knows it: what its buttons may do without the switch (bt_who), and for a speaker-microphone whose
- * mic is the one in use on to its remote control */
+/* A device as BlueZ knows it: what its buttons may do without the switch (bt_who), and on to the remote control of the
+ * one whose mic is in use, where fast forward and rewind come from: a speaker-microphone's always, any other's while
+ * PTT on fast-forward / rewind is on */
 static void headset_seen(GObject *o, GAsyncResult *res, gpointer path) {
     static const char *const what[] = {"?", "a music speaker", "a headset", "a speaker-microphone"};
     GVariant                *r      = g_dbus_connection_call_finish(G_DBUS_CONNECTION(o), res, NULL);
@@ -1668,7 +1674,8 @@ static void headset_seen(GObject *o, GAsyncResult *res, gpointer path) {
                 g_hash_table_replace(K.who, g_strdup(addr), GINT_TO_POINTER(who));
                 plog("button: %s is %s", addr, what[who]);
             }
-            if (who == BT_WHO_SPEAKER_MIC && bt_dev_mic(mic, sizeof(mic)) && bt_addr_same(addr, mic)) {
+            if ((who == BT_WHO_SPEAKER_MIC || atomic_load(&ffrew_on)) && bt_dev_mic(mic, sizeof(mic)) &&
+                bt_addr_same(addr, mic)) {
                 if (!bt_addr_same(addr, K.mic)) {
                     snprintf(K.mic, sizeof(K.mic), "%s", addr);
                     K.tries   = 0;

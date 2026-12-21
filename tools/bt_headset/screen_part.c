@@ -99,6 +99,7 @@ static bool tx_info(void) {
 #define micgain_follow(src)                 ((void)(src))
 #define cfg_bt_btn_ptt                      set.button_ptt
 #define cfg_bt_btn_ptt_s                    set.safety_s
+#define cfg_bt_btn_ffrew                    set.button_ffrew
 #define param_i_get(p)                      (p)
 
 /* btaudio-ctl's file, the test's own */
@@ -122,6 +123,10 @@ void mic_state_write(const char *source) {
 
 keyed_by_t screen_keyed_by(void) {
     return mic_tx == BT_TX_SIDE ? SIDE : mic_tx == BT_TX_PRESS ? PRESS : mic_tx == BT_TX_HELD ? HELD : NOTHING;
+}
+
+bool screen_rewind_hint(void) {
+    return mic_rewind;
 }
 
 bool screen_side_key(bool down) {

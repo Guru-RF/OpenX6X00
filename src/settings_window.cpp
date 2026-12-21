@@ -2803,8 +2803,9 @@ static uint8_t make_headphones(uint8_t row) {
 }
 
 /* BUTTON PTT: the headset's own buttons key its mic (screen_main.c, btn_poll_cb): the call button and a
- * speaker-microphone's PTT button always, play/pause with the switch. The safety stop in steps of 30 s; the last press,
- * also of play/pause with the switch off: what the button sends is seen without going on the air */
+ * speaker-microphone's PTT button always, play/pause, and fast forward and rewind, each with its switch. The safety
+ * stop in steps of 30 s; the last press, also with its switch off: what the headset sends is seen without going on the
+ * air */
 static void bt_btn_ptt_s_cb(lv_event_t *e) {
     lv_obj_t *obj = lv_event_get_target(e);
     int       s   = lv_slider_get_value(obj) * 30;
@@ -2823,6 +2824,7 @@ static uint8_t make_bt_button(uint8_t row) {
 
     lv_label_set_text(bt_value_row(row++, "Call or PTT button", NULL), "a headset's: always a PTT");
     row = make_param_switch(row, "PTT on play/pause", *cfg_bt_btn_ptt);
+    row = make_param_switch(row, "PTT on fast-forward / rewind", *cfg_bt_btn_ffrew);
 
     wl_row_label(row, "Safety stop");
     obj = lv_obj_create(grid);
@@ -2858,8 +2860,7 @@ static void bt_button_update() {
     localtime_r(&t, &tm);
     strftime(when, sizeof(when), "%H:%M:%S", &tm);
     wl_pill(bt.btn_pill, when, theme_hex(TC_chip), theme_hex(TC_text_value));
-    lv_label_set_text(bt.btn_last, key == BT_KEY_CALL ? "call button" : key == BT_KEY_PTT_DOWN ? "PTT button" :
-                                                                                                 "play/pause");
+    lv_label_set_text(bt.btn_last, bt_key_name(key));
 }
 
 /* TCI server (tci_server.c): on/off, the port and the connected client */

@@ -2,10 +2,11 @@
  *  SPDX-License-Identifier: LGPL-2.1-or-later
  *
  *  OpenX6X00 - host test of what a Bluetooth headset's buttons do as a PTT (src/bt_button.h, Settings > Bluetooth >
- *  BUTTON PTT): the call button keys and unkeys with the switch on or off, play/pause does with it on, a
- *  speaker-microphone's PTT button keys while it is held; a TX a button keyed can always be stopped; several presses seen
- *  at once key nothing (#506), nor do another device's keys, nor a music speaker's with the switch off; and why the
- *  headset's mic has to leave the air by itself (the headset gone, the safety stop). See the Makefile.
+ *  BUTTON PTT): the call button keys and unkeys with the switches on or off, play/pause does with its switch on, a
+ *  speaker-microphone's PTT button keys while it is held, and any headset's fast forward keys until rewind with "PTT on
+ *  fast-forward / rewind" on; a TX a button keyed can always be stopped; several presses seen at once key nothing
+ *  (#506), nor do another device's keys, nor a music speaker's with the switches off; what Last press calls each key;
+ *  and why the headset's mic has to leave the air by itself (the headset gone, the safety stop). See the Makefile.
  */
 
 #include "bt_button.h"
@@ -30,6 +31,7 @@ static struct {
     bt_button_t     b;
     bt_tx_t         tx;
     bool            on;             /* PTT on play/pause */
+    bool            ffrew;          /* PTT on fast-forward / rewind */
     const char     *headset;
     int64_t         us;
     bt_key_event_t  ev[BT_KEYS_MAX];
@@ -65,12 +67,12 @@ static void key(bt_key_t k, const char *addr, bool mic) {
 
 /* The next look; the radio may key */
 static bt_button_act_t look_lost(bool lost) {
-    bt_button_act_t a = bt_button_step(&w.b, w.ev, w.n, lost, w.tx, w.on, w.headset, &w.presses);
+    bt_button_act_t a = bt_button_step(&w.b, w.ev, w.n, lost, w.tx, w.on, w.ffrew, w.headset, &w.presses);
 
     w.n = 0;
     if (a == BT_BUTTON_STOP) w.tx = BT_TX_OFF;
     if (a == BT_BUTTON_KEY) w.tx = BT_TX_PRESS;
-    if (a == BT_BUTTON_KEY_HELD) w.tx = BT_TX_HELD;
+    if (a == BT_BUTTON_KEY_HELD || a == BT_BUTTON_KEY_FFWD) w.tx = BT_TX_HELD;
     after(0.1);
     return a;
 }
@@ -255,44 +257,142 @@ static void test_ptt(void) {
     check(mic_key(BT_KEY_PTT_UP) == BT_BUTTON_STOP, "... up: lets go");
 }
 
-/* The same two keys from a headset not known by its name */
-static void test_other_ptt(void) {
-    /* Switch off: they never key */
+/* The same two keys from a headset not known by its name: "PTT on fast-forward / rewind" */
+static void test_ffrew(void) {
+    /* Both switches off: they never key */
     fresh(false);
     for (int i = 0; i < 3; i++) {
-        check(press(BT_KEY_PTT_DOWN, HEADSET) == BT_BUTTON_NONE, "not known, switch off, down: nothing");
-        check(press(BT_KEY_PTT_UP, HEADSET) == BT_BUTTON_NONE, "... up: nothing");
+        check(press(BT_KEY_PTT_DOWN, HEADSET) == BT_BUTTON_NONE && w.tx == BT_TX_OFF,
+              "switches off, fast forward: nothing");
+        after(0.5);
+        check(press(BT_KEY_PTT_UP, HEADSET) == BT_BUTTON_NONE, "... rewind: nothing");
         after(1);
     }
 
-    /* Switch on: the first short press shows that it is a PTT button, the next keys */
+    /* The play/pause switch has no say in them: a short press heard whole makes no PTT button of them */
     fresh(true);
-    check(press(BT_KEY_PTT_DOWN, HEADSET) == BT_BUTTON_NONE, "not known, switch on, the first press: nothing");
-    after(0.5);
-    check(press(BT_KEY_PTT_UP, HEADSET) == BT_BUTTON_NONE, "... up: nothing");
-    after(1);
-    check(press(BT_KEY_PTT_DOWN, HEADSET) == BT_BUTTON_KEY_HELD, "... the second press: keys");
-    after(30);
-    check(press(BT_KEY_PTT_UP, HEADSET) == BT_BUTTON_STOP, "... up: lets go");
-    w.on = false;
-    after(1);
-    check(press(BT_KEY_PTT_DOWN, HEADSET) == BT_BUTTON_NONE, "... switched off again: nothing");
-
-    /* An ordinary headset: fast forward never ends in the other key, and rewind a while later is no release */
-    fresh(true);
+    for (int i = 0; i < 3; i++) {
+        check(press(BT_KEY_PTT_DOWN, HEADSET) == BT_BUTTON_NONE && w.tx == BT_TX_OFF,
+              "play/pause's switch, fast forward: nothing");
+        after(0.5);
+        check(press(BT_KEY_PTT_UP, HEADSET) == BT_BUTTON_NONE, "... rewind: nothing");
+        after(1);
+    }
     for (int i = 0; i < 6; i++) {
-        check(press(BT_KEY_PTT_DOWN, HEADSET) == BT_BUTTON_NONE && w.tx == BT_TX_OFF, "fast forward alone: never keys");
+        check(press(BT_KEY_PTT_DOWN, HEADSET) == BT_BUTTON_NONE && w.tx == BT_TX_OFF,
+              "... fast forward alone: never keys");
         after(5);
     }
-    check(press(BT_KEY_PTT_UP, HEADSET) == BT_BUTTON_NONE, "rewind 5 s later: nothing");
-    check(press(BT_KEY_PTT_DOWN, HEADSET) == BT_BUTTON_NONE, "... and fast forward still keys nothing");
 
-    /* Rewind never cuts off the side key's TX of a headset that has no PTT button, but does a button's */
+    /* Their switch on: fast forward keys until rewind, however often it comes and however long; then over again */
+    fresh(false);
+    w.ffrew = true;
+    for (int i = 0; i < 3; i++) {
+        after(1);
+        check(press(BT_KEY_PTT_DOWN, HEADSET) == BT_BUTTON_KEY_FFWD && w.tx == BT_TX_HELD,
+              "switch on, fast forward: keys");
+        after(0.3);
+        check(press(BT_KEY_PTT_DOWN, HEADSET) == BT_BUTTON_NONE && w.tx == BT_TX_HELD, "... again: goes on");
+        after(30);
+        check(look() == BT_BUTTON_NONE && w.tx == BT_TX_HELD, "... 30 s on with no key: goes on");
+        check(press(BT_KEY_PTT_UP, HEADSET) == BT_BUTTON_STOP && w.tx == BT_TX_OFF, "... rewind: lets go");
+        check(press(BT_KEY_PTT_UP, HEADSET) == BT_BUTTON_NONE, "... rewind again: nothing more");
+    }
+    w.ffrew = false;
+    after(1);
+    check(press(BT_KEY_PTT_DOWN, HEADSET) == BT_BUTTON_NONE, "switched off again: nothing");
+    press(BT_KEY_PTT_UP, HEADSET);
+
+    /* Switched off while fast forward has it on the air: rewind, or any press, still lets go */
+    fresh(false);
+    w.ffrew = true;
+    check(press(BT_KEY_PTT_DOWN, HEADSET) == BT_BUTTON_KEY_FFWD, "on the air by fast forward");
+    w.ffrew = false;
+    after(1);
+    check(press(BT_KEY_PTT_UP, HEADSET) == BT_BUTTON_STOP, "... switched off since, rewind: lets go");
+    w.ffrew = true;
+    after(1);
+    check(press(BT_KEY_PTT_DOWN, HEADSET) == BT_BUTTON_KEY_FFWD, "on the air by fast forward again");
+    w.ffrew = false;
+    after(1);
+    check(press(BT_KEY_PLAY, HEADSET) == BT_BUTTON_STOP, "... switched off since, play/pause: lets go");
+
+    /* A music speaker's, or a device not looked at yet: only with their switch, whatever play/pause's is */
+    for (int who = BT_WHO_UNKNOWN; who <= BT_WHO_SPEAKER; who++) {
+        fresh(true);
+        key_of(BT_KEY_PTT_DOWN, HEADSET, who);
+        check(look() == BT_BUTTON_NONE && w.tx == BT_TX_OFF, "a music speaker's fast forward, its switch off: nothing");
+        after(0.5);
+        key_of(BT_KEY_PTT_UP, HEADSET, who);
+        check(look() == BT_BUTTON_NONE, "... rewind: nothing");
+        w.ffrew = true;
+        after(1);
+        key_of(BT_KEY_PTT_DOWN, HEADSET, who);
+        check(look() == BT_BUTTON_KEY_FFWD, "... its switch on: keys");
+        after(1);
+        key_of(BT_KEY_PTT_UP, HEADSET, who);
+        check(look() == BT_BUTTON_STOP, "... rewind lets go");
+    }
+
+    /* A speaker-microphone known by its name: its PTT button, the switch on or not */
+    fresh(false);
+    w.ffrew = true;
+    check(mic_key(BT_KEY_PTT_DOWN) == BT_BUTTON_KEY_HELD, "a speaker-microphone, the switch on: its PTT button, held");
+    check(mic_key(BT_KEY_PTT_UP) == BT_BUTTON_STOP, "... up: lets go");
+
+    /* Rewind with the switch on lets go of whatever keyed the headset's mic; with it off, of a button's only */
     fresh(false);
     w.tx = BT_TX_SIDE;
     check(press(BT_KEY_PTT_UP, HEADSET) == BT_BUTTON_NONE, "the side key's TX, an ordinary headset's rewind: goes on");
     w.tx = BT_TX_PRESS;
     check(press(BT_KEY_PTT_UP, HEADSET) == BT_BUTTON_STOP, "a button's TX, rewind: lets go");
+    w.ffrew = true;
+    w.tx    = BT_TX_SIDE;
+    check(press(BT_KEY_PTT_UP, HEADSET) == BT_BUTTON_STOP, "the side key's TX, rewind with the switch on: lets go");
+
+    /* Fail closed as the PTT button is: not known whose, both at once, its link gone, keys lost */
+    fresh(false);
+    w.ffrew = true;
+    key(BT_KEY_PTT_DOWN, "", false);
+    check(look() == BT_BUTTON_NONE, "fast forward, not known whose: keys nothing");
+    after(4);
+    key(BT_KEY_PTT_DOWN, HEADSET, false);
+    key(BT_KEY_PTT_UP, HEADSET, false);
+    check(look() == BT_BUTTON_NONE && w.tx == BT_TX_OFF, "fast forward and rewind in one look: nothing keyed");
+    after(1);
+    key(BT_KEY_PTT_DOWN, HEADSET, false);
+    key(BT_KEY_CALL, HEADSET, false);
+    check(look() == BT_BUTTON_UNSURE && w.presses == 2, "fast forward and the call button at once: nothing keyed");
+    press(BT_KEY_PTT_UP, HEADSET);
+    after(1);
+    check(press(BT_KEY_PTT_DOWN, HEADSET) == BT_BUTTON_KEY_FFWD, "on the air by fast forward");
+    check(press(BT_KEY_PTT_GONE, HEADSET) == BT_BUTTON_STOP, "... the link that brings rewind gone: lets go");
+    after(1);
+    check(press(BT_KEY_PTT_DOWN, HEADSET) == BT_BUTTON_KEY_FFWD, "on the air by fast forward again");
+    check(look_lost(true) == BT_BUTTON_STOP, "... keys lost: lets go");
+
+    /* Let go by the safety stop: fast forward again at once keys nothing, a while later or after rewind it does */
+    fresh(false);
+    w.ffrew = true;
+    check(press(BT_KEY_PTT_DOWN, HEADSET) == BT_BUTTON_KEY_FFWD, "on the air by fast forward");
+    after(120);
+    w.tx = BT_TX_OFF;
+    bt_button_cut(&w.b, w.us);
+    after(1);
+    check(press(BT_KEY_PTT_DOWN, HEADSET) == BT_BUTTON_NONE, "the safety stop, fast forward a second later: nothing");
+    after(4);
+    check(press(BT_KEY_PTT_DOWN, HEADSET) == BT_BUTTON_KEY_FFWD, "... 4 s later: a new press, keys");
+    check(press(BT_KEY_PTT_UP, HEADSET) == BT_BUTTON_STOP, "... rewind lets go");
+    check(press(BT_KEY_PTT_DOWN, HEADSET) == BT_BUTTON_KEY_FFWD, "... and fast forward after rewind keys at once");
+}
+
+/* What Settings > Bluetooth > Last press calls each key */
+static void test_names(void) {
+    check(strcmp(bt_key_name(BT_KEY_PLAY), "play/pause") == 0, "Last press: play/pause");
+    check(strcmp(bt_key_name(BT_KEY_CALL), "call button") == 0, "Last press: the call button");
+    check(strcmp(bt_key_name(BT_KEY_PTT_DOWN), "fast-forward") == 0, "Last press: fast-forward");
+    check(strcmp(bt_key_name(BT_KEY_PTT_UP), "rewind") == 0, "Last press: rewind");
+    check(bt_key_name(BT_KEY_PTT_GONE)[0] == '\0', "a link gone is no press");
 }
 
 /* Keys that are not the headset's */
@@ -301,10 +401,14 @@ static void test_whose(void) {
 
     for (size_t i = 0; i < sizeof(all) / sizeof(all[0]); i++) {
         for (int tx = BT_TX_OFF; tx <= BT_TX_HELD; tx++) {
-            fresh(true);
-            w.tx = tx;
-            key(all[i], SPEAKER, all[i] >= BT_KEY_PTT_DOWN);
-            check(look() == BT_BUTTON_NONE && w.tx == (bt_tx_t)tx, "a music speaker's key: nothing, on the air or not");
+            for (int ffrew = 0; ffrew <= 1; ffrew++) {
+                fresh(true);
+                w.ffrew = ffrew;
+                w.tx    = tx;
+                key(all[i], SPEAKER, all[i] >= BT_KEY_PTT_DOWN);
+                check(look() == BT_BUTTON_NONE && w.tx == (bt_tx_t)tx,
+                      "another device's key: nothing, on the air or not");
+            }
         }
     }
     fresh(true);
@@ -332,6 +436,11 @@ static void test_whose(void) {
     fresh(false);
     w.headset = "";
     check(mic_key(BT_KEY_PTT_DOWN) == BT_BUTTON_KEY_HELD, "no hands-free mic, the PTT button: the GUI says so");
+    fresh(false);
+    w.ffrew   = true;
+    w.headset = "";
+    check(press(BT_KEY_PTT_DOWN, HEADSET) == BT_BUTTON_KEY_FFWD,
+          "no hands-free mic, fast forward, its switch on: the same");
 }
 
 /* A music speaker with a mic of its own, hands-free on the dongle: its one button hangs up the call it was told of. And a
@@ -421,7 +530,8 @@ static void test_mic(void) {
 int main(void) {
     test_presses();
     test_ptt();
-    test_other_ptt();
+    test_ffrew();
+    test_names();
     test_whose();
     test_speaker();
     test_lost();

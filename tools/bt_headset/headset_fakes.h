@@ -76,6 +76,7 @@ extern screen_t scr;
 
 typedef struct {
     int button_ptt;         /* Settings > Bluetooth > PTT on play/pause */
+    int button_ffrew;       /* ... PTT on fast-forward / rewind */
     int safety_s;
 } settings_t;
 
@@ -84,6 +85,7 @@ extern settings_t set;
 typedef enum { NOTHING, SIDE, PRESS, HELD } keyed_by_t;
 
 keyed_by_t screen_keyed_by(void);           /* what has the headset's mic on the air */
+bool       screen_rewind_hint(void);        /* fast forward keyed it: its banner says that rewind stops it */
 bool       screen_side_key(bool down);      /* the radio's side PTT key */
 void       screen_step(void);               /* the timers the GUI runs every 100 ms, once */
 void       mic_state_write(const char *source);     /* btaudio-ctl's file; "" empties it */

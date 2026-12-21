@@ -3,10 +3,11 @@
  *
  *  OpenX6X00 - host test of a speaker-microphone on a USB Bluetooth dongle (#526), from what BlueZ, PulseAudio and the
  *  kernel say to the transmitter: its call button keys its mic and the next press unkeys, its PTT button keys while it is
- *  held, not while it says that it is muted; gone while it is on the air, whichever way, the radio lets go at once
- *  (#506); a music speaker's keys do nothing; on the radio's own Bluetooth, or an adapter that cannot be told, there is no
- *  mic. The real bt_dev.c, audio.c and audio_owner.c, and screen_main.c's PTT functions as they are; see the Makefile for
- *  what is stood in for. No radio, no Bluetooth of the PC's, no PulseAudio.
+ *  held, not while it says that it is muted; with "PTT on fast-forward / rewind" any headset's fast forward keys until
+ *  rewind; gone while it is on the air, whichever way, the radio lets go at once (#506); a music speaker's keys do
+ *  nothing with the switches off; on the radio's own Bluetooth, or an adapter that cannot be told, there is no mic. The
+ *  real bt_dev.c, audio.c and audio_owner.c, and screen_main.c's PTT functions as they are; see the Makefile for what
+ *  is stood in for. No radio, no Bluetooth of the PC's, no PulseAudio.
  */
 
 #include "headset_fakes.h"
@@ -113,8 +114,10 @@ static void call(int dev) {
 
 static void fresh(const char *part, bool button_ptt) {
     snprintf(where, sizeof(where), "%s", part);
-    scr            = (screen_t){.said = ""};
-    set.button_ptt = button_ptt;
+    scr              = (screen_t){.said = ""};
+    set.button_ptt   = button_ptt;
+    set.button_ffrew = 0;
+    bt_dev_ffrew_set(false);        /* as the GUI's next look passes it on */
     clock_skip(5);
 }
 
@@ -375,6 +378,9 @@ static void test_ptt_button(void) {
         air_key(MIC, BT_AVKEY_FORWARD);
         check(until(scr.modem) && screen_keyed_by() == HELD, "down: keys");
         check(on_the_headset(MIC) && !scr.ptt, "... its own mic");
+        check(!screen_rewind_hint(), "... the banner says: let go to stop");
+        check(bt_dev_button_last(&key) && key == BT_KEY_PTT_DOWN,
+              "... Settings > Last press: fast-forward, as it went down");
         clock_skip(0.5);
         air_key(MIC, BT_AVKEY_FORWARD);
         quiet();
@@ -383,7 +389,15 @@ static void test_ptt_button(void) {
         check(until(!scr.modem), "up: off");
         clock_skip(1);
     }
-    check(bt_dev_button_last(&key) && key == BT_KEY_PTT_DOWN, "Settings > Last press: the PTT button");
+    check(bt_dev_button_last(&key) && key == BT_KEY_PTT_UP, "Settings > Last press: rewind, as it came up");
+
+    /* PTT on fast-forward / rewind on as well: the same */
+    fresh("PTT button, fast-forward / rewind on", false);
+    set.button_ffrew = 1;
+    air_key(MIC, BT_AVKEY_FORWARD);
+    check(until(scr.modem) && screen_keyed_by() == HELD && !screen_rewind_hint(), "down: keys, let go to stop");
+    air_key(MIC, BT_AVKEY_REWIND);
+    check(until(!scr.modem), "up: off");
 
     /* The link that brings it goes while it is held; the kernel ends the monitor */
     fresh("PTT button, its link", false);
@@ -555,12 +569,14 @@ static void test_play(void) {
     check(until(!scr.modem), "... and unkeys, switched off since");
     take_off(SPEAKER);
 
-    /* An ordinary headset: its call button keys without the switch, its fast forward never */
+    /* An ordinary headset: its call button keys without the switch, its fast forward not without its own */
     wear(HEADSET);
     fresh("a headset", false);
     air_key(HEADSET, BT_AVKEY_FORWARD);
     quiet();
     check(!scr.keyed, "fast forward: nothing");
+    air_key(HEADSET, BT_AVKEY_REWIND);
+    quiet();
     call(HEADSET);
     check(until(scr.modem) && on_the_headset(HEADSET), "the call button keys its mic");
     call(HEADSET);
@@ -576,6 +592,171 @@ static void test_play(void) {
     bluez_play("Play");
     check(until(strstr(scr.said, "no hands-free mic")) && !scr.keyed && !scr.ptt, "keys nothing, and says why");
     bluez_connected(HEADSET, false);
+    wear(MIC);
+}
+
+/* ---- PTT on fast-forward / rewind ---- */
+
+/* Any headset's fast forward and rewind, an ordinary one's here: with the switch off they key nothing and Last press
+ * shows them; on, fast forward keys and rewind unkeys, refused and let go as every button is */
+static void test_ffrew(void) {
+    bt_key_t key;
+    int64_t  t;
+
+    take_off(MIC);
+    wear(HEADSET);
+    for (int play = 0; play <= 1; play++) {
+        fresh(play ? "fast-forward / rewind off, play/pause on" : "fast-forward / rewind off", play);
+        clock_skip(1);
+        air_key(HEADSET, BT_AVKEY_FORWARD);
+        quiet();
+        check(!scr.keyed && !scr.said[0], "fast forward: nothing");
+        check(bt_dev_button_last(&key) && strcmp(bt_key_name(key), "fast-forward") == 0, "... Last press shows it");
+        clock_skip(1);
+        air_key(HEADSET, BT_AVKEY_REWIND);
+        quiet();
+        check(!scr.keyed && !scr.said[0], "rewind: nothing");
+        check(bt_dev_button_last(&key) && strcmp(bt_key_name(key), "rewind") == 0, "... Last press shows it");
+    }
+
+    fresh("fast-forward / rewind on", false);
+    set.button_ffrew = 1;
+    for (int i = 0; i < 3; i++) {
+        clock_skip(1);
+        air_key(HEADSET, BT_AVKEY_FORWARD);
+        check(until(scr.modem) && screen_keyed_by() == HELD, "fast forward keys");
+        check(on_the_headset(HEADSET) && !scr.ptt, "... the headset's own mic, not the radio's");
+        check(strcmp(scr.said, "TX: MIC BT") == 0 && screen_rewind_hint(), "... the banner says: rewind to stop");
+        clock_skip(1);
+        air_key(HEADSET, BT_AVKEY_FORWARD);
+        quiet();
+        check(scr.modem && scr.keyed == i + 1, "... fast forward again: goes on");
+        clock_skip(1);
+        air_key(HEADSET, BT_AVKEY_REWIND);
+        check(until(!scr.modem) && !pulse_recording()[0], "rewind unkeys, the mic let go");
+    }
+    check(bt_dev_button_last(&key) && key == BT_KEY_PTT_UP, "Settings > Last press: rewind");
+    set.button_ffrew = 0;
+    clock_skip(1);
+    air_key(HEADSET, BT_AVKEY_FORWARD);
+    quiet();
+    check(!scr.modem && scr.keyed == 3, "switched off: fast forward keys nothing again");
+    air_key(HEADSET, BT_AVKEY_REWIND);
+    quiet();
+
+    /* Refused as every button is: muted, CW, an internet voice app open */
+    fresh("fast-forward / rewind on, muted", false);
+    set.button_ffrew = 1;
+    pulse_volume(0);
+    clock_skip(1);
+    air_key(HEADSET, BT_AVKEY_FORWARD);
+    check(until(strstr(scr.said, "mic is muted")) && !scr.keyed, "muted: fast forward does not key");
+    air_key(HEADSET, BT_AVKEY_REWIND);
+    quiet();
+    pulse_volume(100);
+
+    fresh("fast-forward / rewind on, CW", false);
+    set.button_ffrew = 1;
+    scr.cw = true;
+    clock_skip(1);
+    air_key(HEADSET, BT_AVKEY_FORWARD);
+    check(until(strstr(scr.said, "not in CW")) && !scr.keyed && !scr.ptt, "CW: not keyed");
+    air_key(HEADSET, BT_AVKEY_REWIND);
+    quiet();
+
+    fresh("fast-forward / rewind on, a voice app open", false);
+    set.button_ffrew = 1;
+    scr.voice_app = true;
+    clock_skip(1);
+    air_key(HEADSET, BT_AVKEY_FORWARD);
+    check(until(strstr(scr.said, "voice app is open")) && !scr.keyed && !scr.ptt,
+          "Zello or SVXConnect open: not keyed");
+    air_key(HEADSET, BT_AVKEY_REWIND);
+    quiet();
+
+    /* Gone while fast forward has it on the air, three ways: off at once (#506), and not on again by itself */
+    static const char *const gone[] = {
+        "fast-forward / rewind on, out of reach",
+        "fast-forward / rewind on, its audio gone",
+        "fast-forward / rewind on, its remote control gone",
+    };
+
+    for (int way = 0; way < 3; way++) {
+        fresh(gone[way], false);
+        set.button_ffrew = 1;
+        clock_skip(1);
+        air_key(HEADSET, BT_AVKEY_FORWARD);
+        check(until(scr.modem), "on the air");
+        quiet();
+        t = clock_us();
+        if (way == 0) {
+            bluez_connected(HEADSET, false);
+        } else if (way == 1) {
+            pulse_source(HEADSET, false);
+        } else {
+            bluez_control(HEADSET, false);
+        }
+        check(until(!scr.modem), "off the air");
+        check(scr.off_us - t < 500000, "... at once");
+        check(!scr.ptt && !pulse_recording()[0], "... not on the radio's own mic instead, the headset's let go");
+        if (way < 2) check(strstr(scr.said, "the headset is gone"), "... and the screen says why");
+        wear(HEADSET);
+        quiet();
+        check(!scr.modem && scr.keyed == 1, "back again: not keyed by itself");
+        air_key(HEADSET, BT_AVKEY_REWIND);
+        quiet();
+        clock_skip(1);
+        air_key(HEADSET, BT_AVKEY_FORWARD);
+        check(until(scr.modem), "... the next fast forward keys");
+        air_key(HEADSET, BT_AVKEY_REWIND);
+        check(until(!scr.modem), "... and rewind unkeys");
+    }
+
+    /* The safety stop, 2 min by default, ends it; a fast forward at once after it keys nothing again */
+    set.safety_s = 120;
+    fresh("fast-forward / rewind on, the safety stop", false);
+    set.button_ffrew = 1;
+    clock_skip(1);
+    air_key(HEADSET, BT_AVKEY_FORWARD);
+    check(until(scr.modem), "on the air");
+    clock_skip(119);
+    quiet();
+    check(scr.modem, "just before 2 min: goes on");
+    clock_skip(1);
+    quiet();
+    check(!scr.modem && strstr(scr.said, "2 min safety stop"), "2 min: off, and the screen says why");
+    clock_skip(1);
+    air_key(HEADSET, BT_AVKEY_FORWARD);
+    quiet();
+    check(!scr.modem && scr.keyed == 1, "fast forward again at once: not keyed again");
+    air_key(HEADSET, BT_AVKEY_REWIND);
+    quiet();
+    clock_skip(1);
+    air_key(HEADSET, BT_AVKEY_FORWARD);
+    check(until(scr.modem), "after rewind, fast forward keys");
+    air_key(HEADSET, BT_AVKEY_REWIND);
+    check(until(!scr.modem), "... and rewind unkeys");
+    set.safety_s = 180;
+    take_off(HEADSET);
+
+    /* A music speaker used hands-free: its skip keys only with the switch, whatever play/pause's is */
+    wear(SPEAKER);
+    fresh("a music speaker's skip keys, switch off", true);
+    clock_skip(1);
+    air_key(SPEAKER, BT_AVKEY_FORWARD);
+    quiet();
+    check(!scr.keyed && !scr.said[0], "fast forward: nothing");
+    check(bt_dev_button_last(&key) && key == BT_KEY_PTT_DOWN, "... Last press shows it");
+    air_key(SPEAKER, BT_AVKEY_REWIND);
+    quiet();
+    fresh("a music speaker's skip keys, switch on", false);
+    set.button_ffrew = 1;
+    clock_skip(1);
+    air_key(SPEAKER, BT_AVKEY_FORWARD);
+    check(until(scr.modem) && on_the_headset(SPEAKER), "fast forward keys its mic, the owner asked for it");
+    air_key(SPEAKER, BT_AVKEY_REWIND);
+    check(until(!scr.modem), "... rewind unkeys");
+    take_off(SPEAKER);
     wear(MIC);
 }
 
@@ -748,6 +929,18 @@ static void test_music_link(void) {
     look_again(HEADSET, 60);
     look_again(MIC, 60);
     check(!bluez_asked(HEADSET, "") && !bluez_asked(MIC, ""), "nothing opened");
+
+    /* PTT on fast-forward / rewind on: the headset in use, whatever it is, has it opened too; still no other device */
+    fresh("another headset, fast-forward / rewind on", false);
+    set.button_ffrew = 1;
+    quiet();                                    /* passed on by the GUI's look (btn_poll_cb) */
+    bluez_asked_clear();
+    look_again(HEADSET, 60);
+    check(until(bluez_asked(HEADSET, A2DP) == 1 && bluez_asked(HEADSET, AVRCP) == 1), "the headset in use: opened");
+    look_again(MIC, 60);
+    look_again(HEADSET, 60);
+    check(!bluez_asked(MIC, "") && bluez_asked(HEADSET, A2DP) == 1,
+          "... a speaker-microphone not in use: not; up: not again");
     take_off(HEADSET);
     wear(MIC);
 }
@@ -809,6 +1002,7 @@ int main(void) {
     test_drop();
     test_ptt_button();
     test_play();
+    test_ffrew();
     test_refused();
     test_safety();
     test_music_link();

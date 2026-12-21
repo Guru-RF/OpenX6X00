@@ -1063,6 +1063,7 @@ static bool ptt_key(keypad_state_t state) {
 static bt_tx_t     mic_tx;          /* what has it on the air (bt_button.h): a button's has a safety stop and a banner */
 static bt_tx_t     mic_was;         /* the over that just ended, for its log line */
 static bt_button_t mic_button;      /* the headset's own buttons (btn_poll_cb) */
+static bool        mic_rewind;      /* fast forward keyed it through its switch: rewind lets go (the banner) */
 static lv_timer_t *mic_timer;
 static uint32_t    mic_start;
 static uint8_t     mic_alc_seen;
@@ -1286,8 +1287,9 @@ static void btn_banner_update(uint32_t left_ms, uint32_t max_ms) {
         lv_obj_set_style_bg_color(btn_bar, TC(tx), LV_PART_INDICATOR);
         lv_bar_set_range(btn_bar, 0, 1000);
     }
-    lv_label_set_text_fmt(btn_hint, mic_tx == BT_TX_HELD ? "let go to stop - safety stop in %u:%02u" :
-                                                           "press again to stop - safety stop in %u:%02u",
+    lv_label_set_text_fmt(btn_hint, mic_tx != BT_TX_HELD ? "press again to stop - safety stop in %u:%02u" :
+                                    mic_rewind           ? "rewind to stop - safety stop in %u:%02u" :
+                                                           "let go to stop - safety stop in %u:%02u",
                           (unsigned)(left_ms / 60000), (unsigned)(left_ms / 1000 % 60));
     lv_bar_set_value(btn_bar, max_ms ? (int32_t)((uint64_t)left_ms * 1000 / max_ms) : 0, LV_ANIM_OFF);
 }
@@ -1398,10 +1400,10 @@ static bool side_ptt_key(keypad_state_t state) {
 }
 
 /* The headset's own buttons (bt_dev_keys_take), each what bt_button.h says: a press of its call button keys its mic, the
- * next one lets it go, a speaker-microphone's PTT button keys it while it is held, and with Settings > Bluetooth >
- * BUTTON PTT on play/pause is as the call button; the safety stop (mic_tick_cb) lets go by itself. Only with a
- * hands-free mic: a headset on A2DP has none, and its button is play/pause. Not while the headset says that it is
- * muted, nor with an internet voice app open (vnet_ptt_key); a TX is let go always */
+ * next one lets it go, a speaker-microphone's PTT button keys it while it is held; with Settings > Bluetooth > BUTTON
+ * PTT's switches play/pause is as the call button, and fast forward keys until rewind. The safety stop (mic_tick_cb)
+ * lets go by itself. Only with a hands-free mic: a headset on A2DP has none, and its button is play/pause. Not while
+ * the headset says that it is muted, nor with an internet voice app open (vnet_ptt_key); a TX is let go always */
 #define BTN_POLL_MS 100
 
 static void btn_poll_cb(lv_timer_t *t) {
@@ -1410,15 +1412,18 @@ static void btn_poll_cb(lv_timer_t *t) {
     int            n = bt_dev_keys_take(ev, BT_KEYS_MAX, &lost);
     int            presses;
     char           src[128], headset[18] = "";
-    bt_tx_t        by = BT_TX_PRESS;
+    bt_tx_t        by           = BT_TX_PRESS;
+    bool           ffrew        = param_i_get(cfg_bt_btn_ffrew);
+    bool           until_rewind = false;        /* fast forward keyed it: the banner says how it ends */
 
+    bt_dev_ffrew_set(ffrew);    /* the music link that brings them, kept open by the agent's thread (bt_dev.c) */
     if (n == 0 && !lost) {
         return;
     }
     if (!bt_dev_mic(headset, sizeof(headset))) {
         headset[0] = '\0';
     }
-    switch (bt_button_step(&mic_button, ev, n, lost, mic_tx, param_i_get(cfg_bt_btn_ptt), headset, &presses)) {
+    switch (bt_button_step(&mic_button, ev, n, lost, mic_tx, param_i_get(cfg_bt_btn_ptt), ffrew, headset, &presses)) {
         case BT_BUTTON_STOP:
             mic_ptt_end();  /* also a TX the side key started: the button lets go whatever keyed it */
             return;
@@ -1427,6 +1432,10 @@ static void btn_poll_cb(lv_timer_t *t) {
             return;
         case BT_BUTTON_KEY_HELD:
             by = BT_TX_HELD;
+            break;
+        case BT_BUTTON_KEY_FFWD:
+            by           = BT_TX_HELD;
+            until_rewind = true;
             break;
         case BT_BUTTON_KEY:
             break;
@@ -1454,6 +1463,7 @@ static void btn_poll_cb(lv_timer_t *t) {
     }
     dialog_msg_voice_ptt_pressed();
     cw_encoder_ptt_pressed();
+    mic_rewind = until_rewind;
     if (mic_ptt_begin(src, by)) {
         uint32_t max_ms = (uint32_t)param_i_get(cfg_bt_btn_ptt_s) * 1000;
 

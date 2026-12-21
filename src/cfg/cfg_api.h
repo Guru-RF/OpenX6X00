@@ -192,6 +192,7 @@ extern ParamInt *cfg_bt_mic_eq_treble; // p_bt_mic_eq_treble
 extern ParamInt *cfg_bt_mic_eq_overs; // p_bt_mic_eq_overs
 extern ParamInt *cfg_bt_btn_ptt; // p_bt_btn_ptt
 extern ParamInt *cfg_bt_btn_ptt_s; // p_bt_btn_ptt_s
+extern ParamInt *cfg_bt_btn_ffrew; // p_bt_btn_ffrew
 extern ParamInt *cfg_bt_rx_eq; // p_bt_rx_eq
 extern ParamInt *cfg_bt_rx_eq_bass; // p_bt_rx_eq_bass
 extern ParamInt *cfg_bt_rx_eq_mid; // p_bt_rx_eq_mid

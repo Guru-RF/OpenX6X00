@@ -84,13 +84,18 @@ bool bt_adapter_untold(void);
 void bt_dev_dongle_set(bool on);
 bool bt_dev_dongle_get(void);
 
+/* Settings > Bluetooth > PTT on fast-forward / rewind, from the GUI thread (screen_main.c, btn_poll_cb): while it is
+ * on, the music link of the headset whose mic is in use is kept open for these two keys, as a speaker-microphone's
+ * always is. Any thread */
+void bt_dev_ffrew_set(bool on);
+
 /* Seconds left in the pairing window (btcat-ctl's), 0 when closed. */
 int bt_dev_visible_s(void);
 
-/* The headset's keys (bt_button.h: play/pause, the call button, a speaker-microphone's PTT button) since the last call,
- * at most max, in turn; lost: more came than there was room for. Any thread */
+/* The headset's keys (bt_button.h: play/pause, the call button, fast forward and rewind) since the last call, at most
+ * max, in turn; lost: more came than there was room for. Any thread */
 int    bt_dev_keys_take(bt_key_event_t *ev, int max, bool *lost);
-/* The time() of the last press, 0 before any, and which key (BT_KEY_PTT_DOWN for the PTT button). Any thread */
+/* The time() of the last key, 0 before any, and which (bt_key_name), whether it keyed or not. Any thread */
 time_t bt_dev_button_last(bt_key_t *key);
 
 /* The headset whose hands-free mic is in use (btaudio_mic_source): its address, "AA:BB:CC:DD:EE:FF". False without one.

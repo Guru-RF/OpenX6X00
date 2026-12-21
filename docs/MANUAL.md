@@ -2583,7 +2583,7 @@ by itself. The 20 MHz and channel 12 and 13 settings in `x6100-wifi.conf` are
 | ADAPTER | Bluetooth (power), Status, Address, USB dongle, Pairing (3 min) |
 | DEVICES | Scan (headphones and keyboards, 16 s), Activity, the device list |
 | HEADPHONES | RX to headphones, Volume, Mute speaker, Mic, Mic gain, Auto gain |
-| BUTTON PTT | Call or PTT button, PTT on play/pause, Safety stop, Last press |
+| BUTTON PTT | Call or PTT button, PTT on play/pause, PTT on fast-forward / rewind, Safety stop, Last press |
 | BLUETOOTH CAT | Clients connected, Port |
 
 - Status: *on* and hidden (paired devices connect, nobody else can pair),
@@ -7839,21 +7839,31 @@ with the PTT key on the radio's side. From OlivLoze's fork (F4OLI).
     is no switch for it. It needs the card image that came with this function
     (image level 5): on an older one the headset never tells the radio of it.
   - A speaker-microphone's PTT button: on the air while you hold it, for one
-    whose Bluetooth name starts with "KST", without a switch. The radio hears
-    it over the remote control link for music, which it opens by itself; no
+    whose Bluetooth name starts with "KST", without a switch. It sends fast
+    forward as it goes down and rewind as it comes up. The radio hears these
+    over the remote control link for music, which it opens by itself; no
     music goes over it.
   - PTT on play/pause (off by default): the play/pause button does the same
-    as the call button, for a headset that has only that one. With it on, the
-    PTT button of another make of speaker-microphone works too, if it sends
-    fast forward as it goes down and rewind as it comes up: press it shortly
-    once first.
-  - A music speaker's buttons key nothing. One that has a mic and is used
-    hands-free keys with PTT on play/pause on, and only then.
+    as the call button, for a headset that has only that one.
+  - PTT on fast-forward / rewind (off by default): on any headset, fast
+    forward keys its mic and rewind lets go; fast forward again goes on. For
+    a speaker-microphone whose PTT button sends these two but whose name the
+    radio does not know, or a headset whose skip buttons you want as a PTT.
+    The banner says *rewind to stop*. While it is on, the radio keeps the
+    remote control link of the headset in use open, as for a "KST" one. Off,
+    fast forward and rewind key nothing: on most headsets and music speakers
+    they skip music.
+  - Another device's buttons key nothing, such as a music speaker's beside
+    the headset. A music speaker that has a mic and is itself used hands-free
+    keys only with a switch on: its play/pause with PTT on play/pause, its
+    fast forward and rewind with PTT on fast-forward / rewind.
   - Safety stop (30 s to 5 min, 2 min by default): a TX keyed with a button
     lets go by itself, counted down in a banner under the TX panel.
-  - Last press shows the button the radio heard last, play/pause also with
-    its switch off: a way to see what a headset sends without going on the
-    air.
+  - Last press shows the key the radio heard last, whether it keyed or not:
+    *call button*, *play/pause*, *fast-forward* or *rewind*. A
+    speaker-microphone's PTT button shows *fast-forward* while it is held and
+    *rewind* once it is let go. A way to see what a headset sends without
+    going on the air.
   - A press always lets go of a TX a button keyed. From receive it keys
     nothing, and the screen says why, while the headset has its mic muted, in
     CW, without a hands-free mic, or with an internet voice app open (Zello,
@@ -7878,8 +7888,8 @@ with the PTT key on the radio's side. From OlivLoze's fork (F4OLI).
   what it always did.
 - Tried on F4OLI's radio with a dongle and a headset: clean RX audio and mic,
   WiFi unharmed, the ALC on a dummy load as above. OpenX6X00's take of it
-  (the USB dongle switch, the call and PTT buttons, all of it on the X6200)
-  has been tested on a PC only and has not been on a radio yet.
+  (the USB dongle switch, the call and PTT buttons, the fast-forward / rewind
+  switch, all of it on the X6200) has been tested on a PC only.
 
 ### Bluetooth CAT
 
@@ -11324,8 +11334,12 @@ Bluetooth > BUTTON PTT > Last press:
 
 - Nothing new there after a press: the radio did not hear it. A call button
   is heard with card image level 5 or newer only: Settings > Info > Update
-  says "New card image for this version" on an older one.
-- *play/pause*: turn on PTT on play/pause. See
+  says "New card image for this version" on an older one. Fast forward and
+  rewind, a speaker-microphone's PTT button, are heard only with a dongle in
+  use: the note beside USB dongle says *in use, the radio's own off*. Over
+  SSH, `/tmp/bt_pair.log` has each key as it came (`button: fast forward`).
+- *play/pause*: turn on PTT on play/pause.
+- *fast-forward* or *rewind*: turn on PTT on fast-forward / rewind. See
   [A headset's mic on the air](#a-headsets-mic-on-the-air).
 
 #### A PC on Bluetooth has an audio output but no input
