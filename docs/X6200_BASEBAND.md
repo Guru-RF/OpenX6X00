@@ -45,8 +45,9 @@ Command words:
 
 - `x6x00-base-flash` takes an unknown `.xgf` up to 896 KiB on the X6200 (PR #518). Verified on hardware: 664 packets,
   39 s, base answered 1.2.4, PA-bias calibration kept.
-- **Still to do:** list gdyuldin's releases in `rootfs/usr/share/x6100/base_releases.txt` and in `base_flash.c`
-  `known[]` (name, size, sha256), so the screen shows them as known files and not as UNKNOWN.
+- **Still to do:** list gdyuldin's own releases in `rootfs/usr/share/x6100/base_releases.txt` and in `base_flash.c`
+  `known[]` (name, size, sha256), as OpenX6X00's own `x6200_bb_fw_1.2.4-rfg0.xgf` is. Until then the screen takes only
+  their v1.2.4, known by its SHA-256, and refuses any other `x6200_bb_fw*.xgf`.
   - Their URL is the GitHub release asset, not xiegu.eu.
   - `fetch.sh` / `x6x00-base-fetch` need a GitHub source (the `.xgf` asset directly, or `update_base_*.img.zip`),
     checked against the sum in the list.

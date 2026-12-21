@@ -610,9 +610,10 @@ def main(argv):
                 if n.endswith(".xgf"):
                     sums.add(hashlib.sha256(open(os.path.join(out, n), "rb").read()).hexdigest())
         for r in rels:
-            here = r["xgf_sha256"] in sums
-            say("%-6s %s  %-30s %s" % (r["version"], r["built"], r["xgf"],
-                                        "here" if here else ("on xiegu.eu" if r["url"] else "on the radio's internal memory")))
+            where = "here" if r["xgf_sha256"] in sums else "on xiegu.eu" if r["url"] else \
+                "on GitHub, in the releases of Guru-RF/X6200-Baseband" if r["xgf"].startswith("x6200_bb_fw") else \
+                "on the radio's internal memory"
+            say("%-10s %s  %-30s %s" % (r["version"], r["built"], r["xgf"], where))
         return 0
     if pos[0] == "get":
         if len(pos) > 1:

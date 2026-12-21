@@ -53,6 +53,7 @@
 #include "dialog_msg_voice.h"
 #include "msg.h"
 #include "base_guard.h"
+#include "base_seen.h"
 #include "audio.h"
 #include "bat_est.h"
 #include "bat_watch.h"
@@ -412,6 +413,11 @@ void radio_start() {
         }
     }
 #endif
+    /* And for the next start's boot logo. A version that could not be read (0, and never on a PC) is none: what the
+     * base last reported stays */
+    if (base_ver.major || base_ver.minor || base_ver.patch) {
+        base_seen_save(BASE_SEEN, hw_base_ver_str());
+    }
     cfg_hw_caps_set(hw_caps());     /* the LO offset from them, before the first frame */
     start_trace("base: version %s", hw_base_ver_str());
 #ifdef BOARD_X6200

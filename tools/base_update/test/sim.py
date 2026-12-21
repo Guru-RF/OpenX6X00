@@ -50,8 +50,16 @@ with open(dtp, 'wb') as f:
 # /dev/null, which every process on Linux holds: the writer would see them all as holders of its bus)
 i2cp = os.path.join(work, 'i2c_' + tag)
 open(i2cp, 'wb').close()
-subprocess.run([cc, '-O1', '-w', '-I', stub, '-DUART="%s"' % os.ttyname(s), '-DI2C_BUS="%s"' % i2cp, '-DBACK_WAIT_S=2',
-                '-DDT_COMPAT="%s"' % dtp, '-o', binp, src], check=True)
+# The base's version kept for the boot logo (src/base_seen.h), a file of this scenario's own: gone once a write starts,
+# as the base does not say here what it runs after it; let be when nothing was sent. Found from base_flash.c's own
+# folder, as src may be a copy elsewhere (run.sh's stand-in)
+seenp = os.path.join(work, 'base_version_' + tag)
+with open(seenp, 'w') as f:
+    f.write('1.0.7\n')
+want_seen = '1.0.7' if mode == 'x6100' else ''
+here = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+subprocess.run([cc, '-O1', '-w', '-I', stub, '-I', here, '-DUART="%s"' % os.ttyname(s), '-DI2C_BUS="%s"' % i2cp,
+                '-DBACK_WAIT_S=2', '-DDT_COMPAT="%s"' % dtp, '-DBASE_SEEN="%s"' % seenp, '-o', binp, src], check=True)
 log = open(logp, 'w')
 # This process holds the port's other end, as the GUI does when it lends the base: --held-by says so (on Linux the
 # writer sees every holder in /proc, and would refuse another)
@@ -148,8 +156,10 @@ while p.poll() is None:
 log.close()
 same = bytes(got) == xgf + b'\xff' * (-len(xgf) % 1024)
 sent += rd(4096, 0.1) if mode == 'x6100' else b''
-good = p.returncode == want_rc and logged(want_line) and same == want_data and not (mode == 'x6100' and sent)
-print('%s %-8s exit %d (want %d), %3d packets, data %s, "%s" %s, %.0f s' % (
+seen = open(seenp).read().strip() if os.path.exists(seenp) else ''
+good = p.returncode == want_rc and logged(want_line) and same == want_data and not (mode == 'x6100' and sent) and \
+    seen == want_seen
+print('%s %-8s exit %d (want %d), %3d packets, data %s, "%s" %s, version kept: %s, %.0f s' % (
     'PASS' if good else 'FAIL', tag, p.returncode, want_rc, seq - 1, '== file' if same else '!= file',
-    want_line, 'logged' if logged(want_line) else 'NOT logged', time.time() - t0))
+    want_line, 'logged' if logged(want_line) else 'NOT logged', seen or 'none', time.time() - t0))
 sys.exit(0 if good else 1)

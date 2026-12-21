@@ -30,10 +30,11 @@
  *
  *  Only on an X6200 or an X6100 (its device tree says xiegu,x6200 or xiegu,x6100; on any other radio nothing is sent
  *  to the base), only the files listed in known[] for that radio (by SHA-256: Xiegu's X6200 releases 1.0.3 to 1.0.8,
- *  Xiegu's X6100 V1.1.8 and V1.1.9, RF.Guru's X6100 test build with --test-ok) or, with --unknown-ok, one that passes
- *  the checks below and is not named for another radio, and only with nothing else holding /dev/ttyS1 or /dev/i2c-0
- *  (the GUI stopped first, tools/base_update/flash.sh, or lending the base, --held-by). From step 1 on, the hang-up,
- *  interrupt and terminate signals are ignored: a lost SSH session must not end the transfer half way.
+ *  OpenX6X00's own X6200 base 1.2.4-rfg0, Xiegu's X6100 V1.1.8 and V1.1.9, RF.Guru's X6100 test build with --test-ok)
+ *  or, with --unknown-ok, one that passes the checks below and is not named for another radio, and only with nothing
+ *  else holding /dev/ttyS1 or /dev/i2c-0 (the GUI stopped first, tools/base_update/flash.sh, or lending the base,
+ *  --held-by). From step 1 on, the hang-up, interrupt and terminate signals are ignored: a lost SSH session must not
+ *  end the transfer half way.
  *
  *  The bootloader (the MCU's first sectors) is not erased by 'r': after a failed transfer the same run again should
  *  find it and write the application again, as Xiegu's app would. That is how Xiegu's design reads; it has not been
@@ -48,7 +49,8 @@
  *      base_flash --flash FILE --yes --held-by PID
  *                                  started by the GUI (dialog_base_update.c), which keeps /dev/ttyS1 and /dev/i2c-0 open
  *                                  but has lent us the base (radio_base_hold): its descriptors are let be.
- *      base_flash --identify FILE  the file only: "xiegu-base 1.0.8 SHA256" when it is one of Xiegu's known here.
+ *      base_flash --identify FILE  the file only: "xiegu-base 1.0.8 SHA256" when it is one of those known here (for
+ *                                  OpenX6X00's own too: "xiegu-base 1.2.4-rfg0 SHA256").
  *      ... --unknown-ok            a file not known here taken (identified as "unknown") when it passes the checks
  *                                  an .xgf can be given without its key: a multiple of 16 bytes, 16 KiB to 512 KiB
  *                                  (X6100) or 896 KiB (X6200, the application area above the 128 KiB bootloader),
@@ -102,6 +104,8 @@
 #include <time.h>
 #include <unistd.h>
 
+#include "../../src/base_seen.h"    /* the base's version for the boot logo */
+
 #ifndef UART                        /* other paths only for a test against a simulated bootloader */
 #define UART        "/dev/ttyS1"
 #endif
@@ -142,8 +146,8 @@ static model_t model;           /* from the device tree; MODEL_NONE on a compute
 
 enum { EXIT_DONE = 0, EXIT_REFUSED = 1, EXIT_BEFORE_ERASE = 2, EXIT_AFTER_ERASE = 3 };
 
-/* Xiegu's base files, as their update images bring them to /usr/firmware, each for one radio; and test builds, taken
- * only with --test-ok */
+/* Xiegu's base files, as their update images bring them to /usr/firmware, and OpenX6X00's own, each for one radio; and
+ * test builds, taken only with --test-ok */
 static const struct {
     const char *name, *sha256;
     long        size;
@@ -151,6 +155,9 @@ static const struct {
     model_t     model;
     bool        test;
 } known[] = {     /* the X6200's as rootfs/usr/share/x6100/base_releases.txt has them (tools/base_update/test checks) */
+    /* OpenX6X00's own, from the releases of Guru-RF/X6200-Baseband: gdyuldin's x6200_bb_fw, as RF.Guru builds it */
+    {"x6200_bb_fw_1.2.4-rfg0.xgf (base 1.2.4-rfg0, Dec 2026: OpenX6X00's own, by RF.Guru)",
+     "9aad3696791e3c12bc6f01f937823468433f186e892065117f31b369104a813c", 680176, "1.2.4-rfg0", MODEL_X6200, false},
     {"x6200_mcu_20260820141208.xgf (base 1.0.8, Aug 2026)",
      "9a19f97a5ad9e141a3663d222f984073bf0b18b38d4662604372a0036f9daa23", 524288, "1.0.8", MODEL_X6200, false},
     {"x6200_mcu_20260116092100.xgf (base 1.0.7, Jan 2026: Xiegu's factory build, not on xiegu.eu)",
@@ -972,6 +979,7 @@ static int wait_back(void) {
          * just after a reset it once came without its first three bytes, once empty) */
         if (up && ready && (model != MODEL_X6100 || !strcmp(v, last))) {
             say("the base is back: version \"%s\"", v);
+            base_seen_save(BASE_SEEN, v);
             if (model == MODEL_X6100)
                 msleep(2000);
             return BACK_OK;
@@ -1116,6 +1124,8 @@ int main(int argc, char **argv) {
     signal(SIGPIPE, SIG_IGN);
     say("%s the base: hang-up, interrupt and terminate signals ignored until it ends",
         dry_run ? "asking for the bootloader of" : "writing");
+    if (!dry_run)
+        base_seen_forget(BASE_SEEN);    /* before the base is asked for anything: what it ran is about to go */
 
     if (model == MODEL_X6100) {
         say("started, %ld bytes%s", image_len, dry_run ? " (a dry run: not sent)" : "");

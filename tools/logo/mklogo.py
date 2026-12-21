@@ -78,7 +78,7 @@ def boot(W=800, H=480):
     # a thin gold rule under the wordmark
     d.rectangle([W // 2 - 60, 352, W // 2 + 60, 354], fill=GOLD)
     # the maintainer, at the foot: the RF.Guru mark and a line, the call in gold (bootanim.c reveals y >= 415
-    # last, left to right)
+    # last, left to right). The corners beside it stay free: the radio draws the versions there (boot_ver.h)
     rfg = Image.open(os.path.join(os.path.dirname(fontdir), "rfguru-logo.png")).convert("RGBA")
     rfg = rfg.resize((34, 34), Image.LANCZOS)
     small = ImageFont.truetype(os.path.join(fontdir, "Inter-Medium.ttf"), 17)

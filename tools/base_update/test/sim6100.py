@@ -54,9 +54,18 @@ for p in (gpiop,):
         os.remove(p)
 open(chipp, 'wb').close()
 open(i2cp, 'wb').close()
-subprocess.run([cc, '-O1', '-w', '-I', stub, '-DUART="%s"' % os.ttyname(s), '-DI2C_BUS="%s"' % i2cp, '-DBACK_WAIT_S=2',
-                '-DDT_COMPAT="%s"' % dtp, '-DGPIO_CHIP="%s"' % chipp, '-DGPIO_LOG="%s"' % gpiop, '-DGREET_TRIES=3',
-                '-DERASE_MS=1500', '-DSIM_BASE_VERSION="V1.1.8 Sep 15 2024,15:22:37"', '-o', binp, src], check=True)
+# The base's version kept for the boot logo (src/base_seen.h), as in sim.py: here the base says what it runs when it is
+# back after a write or a dry run, and that is kept
+VERSION = 'V1.1.8 Sep 15 2024,15:22:37'
+seenp = os.path.join(work, 'base_version6100_' + tag)
+with open(seenp, 'w') as f:
+    f.write('V1.1.6 Aug 24 2023,14:39:01\n')
+want_seen = VERSION if want_rc == 0 else 'V1.1.6 Aug 24 2023,14:39:01' if mode == 'x6200dt' else ''
+here = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+subprocess.run([cc, '-O1', '-w', '-I', stub, '-I', here, '-DUART="%s"' % os.ttyname(s), '-DI2C_BUS="%s"' % i2cp,
+                '-DBACK_WAIT_S=2', '-DDT_COMPAT="%s"' % dtp, '-DGPIO_CHIP="%s"' % chipp, '-DGPIO_LOG="%s"' % gpiop,
+                '-DGREET_TRIES=3', '-DERASE_MS=1500', '-DSIM_BASE_VERSION="%s"' % VERSION, '-DBASE_SEEN="%s"' % seenp,
+                '-o', binp, src], check=True)
 log = open(logp, 'w')
 p = subprocess.Popen([binp, '--flash', xgf_path, '--yes', '--test-ok', '--held-by', str(os.getpid())] + extra,
                      stdout=log, stderr=subprocess.STDOUT)
@@ -162,10 +171,11 @@ restarted = g[-6:] == ['203=1', '204=1', '204 free', '204=0', '204 free', '203 f
 # The way in, always first when the base was asked at all: key low, reset high, reset low and let go
 way_in = g[:4] == ['203=0', '204=1', '204 free', '204=0'] and '203=1' in g and '203 free' in g
 logged = want_line in open(logp).read()
-good = p.returncode == want_rc and logged and same == want_data and \
+seen = open(seenp).read().strip() if os.path.exists(seenp) else ''
+good = p.returncode == want_rc and logged and same == want_data and seen == want_seen and \
     (restarted if want_restart else True) and \
     (not g if mode == 'x6200dt' else way_in) and not (mode == 'x6200dt' and sent)
-print('%s %-8s exit %d (want %d), %3d packets, data %s, gpio %s, "%s" %s, %.0f s' % (
+print('%s %-8s exit %d (want %d), %3d packets, data %s, gpio %s, "%s" %s, version kept: %s, %.0f s' % (
     'PASS' if good else 'FAIL', 'x6100-' + tag, p.returncode, want_rc, seq - 1, '== file' if same else '!= file',
-    ','.join(g) or '-', want_line, 'logged' if logged else 'NOT logged', time.time() - t0))
+    ','.join(g) or '-', want_line, 'logged' if logged else 'NOT logged', seen or 'none', time.time() - t0))
 sys.exit(0 if good else 1)
