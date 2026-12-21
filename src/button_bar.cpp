@@ -358,8 +358,13 @@ static button_data_t btn_ratio = knob([] { return text("Ratio:\n%0.1f", cfg_sm.p
 static button_data_t btn_cw_zap = {.type = BTN_TEXT, .label = "CW\nZAP", .press = controls_cw_zap};
 static button_data_t btn_cw_peak = knob_toggle([] { return text("CW peak:\n%s", on_off(cfg_sm.p_cw_peak_on.get())); },
                                                controls_toggle_cw_peak, CTRL_CW_PEAK_ON, &cfg_sm.p_cw_peak_on);
-static button_data_t btn_cw_peak_q = knob([] { return text("CW peak Q:\n%i", cfg_sm.p_cw_peak_q.get()); },
-                                          CTRL_CW_PEAK_Q, &cfg_sm.p_cw_peak_q);
+static button_data_t btn_cw_peak_q = knob(
+#ifdef BOARD_X6200      /* in tenths there (board.h) */
+    [] { return text("CW peak Q:\n%0.1f", cfg_sm.p_cw_peak_q.get() / (float)BOARD_CW_PEAK_Q_DIV); },
+#else
+    [] { return text("CW peak Q:\n%i", cfg_sm.p_cw_peak_q.get()); },
+#endif
+    CTRL_CW_PEAK_Q, &cfg_sm.p_cw_peak_q);
 static button_data_t btn_cw_log = {.type = BTN_TEXT, .label = "Log\nQSO",
                                    .press = [](button_data_t *) { cw_field_log_open(); }};
 static button_data_t btn_cw_decoder = knob_toggle(
@@ -751,6 +756,15 @@ static void apps_hidden_cb(Subject *subj, void *user_data) {
     if (at < APP_PAGES) buttons_load_page(buttons_group_app[at < n ? at : n - 1]);
 }
 
+/* The CW peak's two buttons, only where the base has it: not on an X6200 with Xiegu's base. Looked at each time the
+ * page comes up: at the start of an X6200 its base may answer some seconds late (hw_x6200.c, ext_detect) */
+static void cw_page_fill() {
+    bool has = (radio_caps() & HW_CAP_CW_PEAK) != 0;
+
+    page_cw_1.items[2] = has ? &btn_cw_peak : NULL;
+    page_cw_1.items[3] = has ? &btn_cw_peak_q : NULL;
+}
+
 void buttons_init(lv_obj_t *parent) {
     /* No auto notch where the base has none (X6100 boards before revision 3) */
     if (!(radio_caps() & HW_CAP_DNF_AUTO)) page_dfn_1.items[4] = NULL;
@@ -983,6 +997,7 @@ void buttons_load(uint8_t n, button_data_t *data) {
 void buttons_load_page(buttons_page_t *page) {
     buttons_unload_page();
     if (!page) return;
+    if (page == &page_cw_1) cw_page_fill();
     cur_page = page;
     for (uint8_t i = 0; i < BUTTONS; i++) buttons_load(i, page->items[i]);
     say_page(page);

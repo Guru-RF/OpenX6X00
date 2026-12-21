@@ -1,7 +1,7 @@
 # The X6200 base firmware files known to OpenX6X00, Xiegu's and its own: tools/base_update (fetch.sh, flash.sh),
-# base_flash (its own copy of the sums, checked against this file by tools/base_update/test), the radio's E SYSTEM >
-# BASE FIRMWARE screen and its daily check (x6x00-base-fetch). Newest first; the first line with a URL is the latest on
-# xiegu.eu.
+# base_flash (its own copy of the sums, checked against this file by tools/base_update/test), the radio's Settings >
+# Info > Base firmware screen and its daily check (x6x00-base-fetch), and the X6200's card image
+# (tools/base_update/image_base.py). Newest first; the first line with a URL is the latest on xiegu.eu.
 #
 #   VERSION  BUILT       XGF_NAME                      XGF_SIZE XGF_SHA256  ZIP_SIZE  ZIP_SHA256  ZIP_URL
 #
@@ -13,7 +13,9 @@
 # factory on 16 Jan 2026) and in its base (it reports 1.0.7, Jan 15 2026), never in an update on xiegu.eu.
 # x6200_bb_fw*: OpenX6X00's own base, not Xiegu's, so not on xiegu.eu either: gdyuldin's x6200_bb_fw as RF.Guru builds
 # it. A line for each release of https://github.com/Guru-RF/X6200-Baseband/releases: its .xgf, the sum in its
-# SHA256SUMS, the release's date, and the version the base reports.
+# SHA256SUMS, the release's date, and the version the base reports. The newest of these lines is the file a card image
+# comes with, and what the radio's Check counts as new on GitHub comes after it. A file with such a name and no line
+# here is refused: gdyuldin's own releases have none.
 # A new release: tools/base_update/fetch.sh --discover (or --url URL) downloads it, checks what it can and prints its
 # line for here; base_flash.c's known[] gets the same name, size and sum.
 1.2.4-rfg0 2026-12-21 x6200_bb_fw_1.2.4-rfg0.xgf 680176 9aad3696791e3c12bc6f01f937823468433f186e892065117f31b369104a813c - - -

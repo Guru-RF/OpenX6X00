@@ -1246,6 +1246,11 @@ static uint8_t make_comp(uint8_t row) {
 }
 
 static uint8_t make_tx_filter(uint8_t row) {
+#ifdef BOARD_X6200
+    /* Only gdyuldin's base firmware takes them on the X6200 (hw_x6200.c): what it has by itself, until the GUI has
+     * sent the two below (EXT_PAGE_TX_LOW_HZ and _HIGH_HZ, hw/x6200/ext_page.h) */
+    row = info_row(row, "Base default", "180 to 2900 Hz at base start");
+#endif
     wl_row_label(row, "Filter low");
     param_slider(row_cell(row, 1, 3, SMALL_6), SMALL_6 - 150, &tx_low_slider);
     row++;
@@ -1253,6 +1258,21 @@ static uint8_t make_tx_filter(uint8_t row) {
     param_slider(row_cell(row, 1, 3, SMALL_6), SMALL_6 - 150, &tx_high_slider);
     return row + 1;
 }
+
+#ifdef BOARD_X6200
+/* The CW peak, a filter on the received CW at the key tone: on or off, its Q. Only gdyuldin's base firmware has it on
+ * the X6200, and has it on by itself (EXT_PAGE_CW_PEAK_TENTHS, hw/x6200/ext_page.h) */
+static float_slider_t cw_peak_q_fs = {0.1f, [](float v) { cfg_sm.p_cw_peak_q.set(lroundf(v * BOARD_CW_PEAK_Q_DIV)); }};
+
+static uint8_t make_cw_peak(uint8_t row) {
+    row = info_row(row, "Base default", "on, Q 2.0 at base start");
+    wl_row_label(row, "CW peak on, Q");
+    param_switch(row, 1, 2, SMALL_2, cfg_sm.p_cw_peak_on);
+    float_slider(row_cell(row, 3, 4, SMALL_4), cfg_sm.p_cw_peak_q.get() / (float)BOARD_CW_PEAK_Q_DIV, 1.0f, 10.0f,
+                 SMALL_3 - 40, &cw_peak_q_fs);
+    return row + 1;
+}
+#endif
 
 /* TX calibration, per band: the IQ offsets (in steps of 50), the band output gain; the codec gain */
 
@@ -5055,6 +5075,14 @@ static void make_audio_page() {
     row = make_param_switch(row, "Speaker always off", cfg_sm.p_speaker_off);   /* a remote station */
     card_end(row);
 
+#ifdef BOARD_X6200     /* the X6100's are on the KEY pages alone, as they were */
+    if (caps & HW_CAP_CW_PEAK) {
+        row = card_begin("CW PEAK");
+        row = make_cw_peak(row);
+        card_end(row);
+    }
+#endif
+
     row = card_begin("SCREEN REC");
     row = make_screen_rec_split(row);
     card_end(row);
@@ -6206,8 +6234,8 @@ static uint8_t make_base_update(uint8_t row) {
     wl_button(row, "Open...", base_update_btn_cb);
     row++;
 
-    /* The daily look at xiegu.eu (S99basecheck): off until the owner turns it on; Check in the Base firmware window
-     * asks whenever pressed, whatever this says */
+    /* The daily look at xiegu.eu and our releases on GitHub (S99basecheck): off until the owner turns it on; Check in
+     * the Base firmware window asks whenever pressed, whatever this says */
     wl_row_label(row, "Daily base check");
     bool_switch(row, 4, 3, SMALL_3, &params.base_daily_check);
     return row + 1;

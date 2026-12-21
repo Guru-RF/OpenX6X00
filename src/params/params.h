@@ -240,8 +240,8 @@ typedef struct {
 
     /* X6200 base firmware */
 
-    params_bool_t       base_daily_check;   /* xiegu.eu looked at once a day for a newer base (S99basecheck); off
-                                             * until the owner turns it on in Settings > Info */
+    params_bool_t       base_daily_check;   /* xiegu.eu and our releases on GitHub looked at once a day for a newer
+                                             * base (S99basecheck); off until the owner turns it on in Settings > Info */
 
     /* Theme */
 

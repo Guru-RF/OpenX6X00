@@ -1,9 +1,10 @@
 #!/bin/bash
 #
 # base_flash's tests, on this computer (a Mac or a Linux PC; a C compiler and Python 3): the unit tests (units.c)
-# and every scenario of the simulated base (sim.py), the slow ones side by side; about two minutes. Uses Xiegu's base
-# files from build/base_update when they are there (tools/base_update/fetch.sh), else a stand-in of the same size
-# for the transfers. Work files in build/base_update/test.
+# and every scenario of the simulated base (sim.py), the slow ones side by side; the fetcher (ours.py: OpenX6X00's own
+# releases on GitHub, from a fixture) and the base file of the card image (image.py); about two minutes. Nothing goes to
+# the network. Uses the base files in build/base_update when they are there (tools/base_update/fetch.sh), else a
+# stand-in of the same size for the transfers. Work files in build/base_update/test.
 #
 #     tools/base_update/test/run.sh
 #
@@ -16,7 +17,7 @@ mkdir -p "$W"
 cd "$W" || exit 1
 X8=$TOP/build/base_update/x6200_mcu_20260820141208.xgf
 X7=$TOP/build/base_update/x6200_mcu_20260116092100.xgf
-OURS=$TOP/build/base_update/x6200_bb_fw_1.2.4-rfg0.xgf     # from Guru-RF/X6200-Baseband's releases, put there by hand
+OURS=$TOP/build/base_update/x6200_bb_fw_1.2.4-rfg0.xgf     # tools/base_update/fetch.sh ours
 KNOWN=()
 [ -f "$X8" ] && KNOWN+=("$X8")
 [ -f "$X7" ] && KNOWN+=("$X7")
@@ -24,6 +25,21 @@ KNOWN=()
 
 "$CC" -O1 -w -I "$T/stub" -o units "$T/units.c" || exit 1
 ./units "$TOP/rootfs/usr/share/x6100/base_releases.txt" ${KNOWN[@]+"${KNOWN[@]}"} || fails=1
+
+# gdyuldin's own v1.2.4 is a file like any other here: its sum is known nowhere, so nothing lets it through
+HIS=e0739981755ff97ec9625c4bcc557b6d7d96a5a5faff547052c38a1fad29594b
+if ! grep -rqi "$HIS" "$TOP/src" "$TOP/rootfs" "$TOP/buildroot" "$TOP/tools/base_update/base_flash.c"; then
+    echo "pass  the sum of gdyuldin's own v1.2.4 is not in the GUI, the image or the writer"
+else
+    echo "FAIL  the sum of gdyuldin's own v1.2.4 is known here again:"; fails=1
+    grep -rli "$HIS" "$TOP/src" "$TOP/rootfs" "$TOP/buildroot" "$TOP/tools/base_update/base_flash.c"
+fi
+
+# OpenX6X00's own releases on GitHub (Check, Get), and the one that goes into the card image: both from fixtures
+PUBLISHED=()
+[ -f "$OURS" ] && PUBLISHED=("$OURS")
+python3 "$T/ours.py" "$W" ${PUBLISHED[@]+"${PUBLISHED[@]}"} || fails=1
+python3 "$T/image.py" "$W" ${PUBLISHED[@]+"${PUBLISHED[@]}"} || fails=1
 
 # x6x00-base-fetch on small update zips made as Xiegu's are (synth.py), through Python's zlib and through libz as on
 # the radio: a file the list has comes out checked, one it does not comes out unverified with its line for the list
@@ -72,7 +88,7 @@ else
 fi
 
 # The daily check is off until the owner turns it on (Settings > Info > Daily base check, base_daily_check in
-# params.db): no params.db, no row and 0 all answer 3 without asking xiegu.eu; 1 goes on to the check. The network is
+# params.db): no params.db, no row and 0 all answer 3 without asking anyone; 1 goes on to the check. The network is
 # a closed port here (a proxy nobody listens on), so a look that does go out fails, and shows that it went
 rm -rf "$W/daily" && mkdir -p "$W/daily"
 for v in none norow 0 1; do
@@ -86,13 +102,14 @@ for v in none norow 0 1; do
         python3 "$FETCH" daily --params "$db" --base 1.0.8 --out "$W/daily/out_$v" > "$W/daily/$v.log" 2>&1
     rc=$?
     if [ "$v" = 1 ]; then
-        if [ "$rc" = 1 ] && ! grep -q "is off" "$W/daily/$v.log"; then
-            echo "pass  x6x00-base-fetch daily: on (1), it goes on to ask xiegu.eu"
+        if [ "$rc" = 1 ] && ! grep -q "is off" "$W/daily/$v.log" && grep -q "^xiegu.eu: NOT CHECKED" "$W/daily/$v.log" \
+            && grep -q "^GitHub: NOT CHECKED" "$W/daily/$v.log"; then
+            echo "pass  x6x00-base-fetch daily: on (1), it goes on to ask xiegu.eu and GitHub"
         else
             echo "FAIL  x6x00-base-fetch daily, on: exit $rc, $W/daily/$v.log"; fails=1
         fi
     elif [ "$rc" = 3 ] && grep -q "is off" "$W/daily/$v.log" && [ ! -e "$W/daily/out_$v" ]; then
-        echo "pass  x6x00-base-fetch daily: off ($v), xiegu.eu not asked"
+        echo "pass  x6x00-base-fetch daily: off ($v), neither is asked"
     else
         echo "FAIL  x6x00-base-fetch daily, off ($v): exit $rc, $W/daily/$v.log"; fails=1
     fi
@@ -119,6 +136,12 @@ for mode in ok silent stream dead noerase nostart nak can garbage eot x6100; do
 done
 [ -f "$X7" ] && { python3 "$T/sim.py" "$CC" "$T/../base_flash.c" "$T/stub" "$W" "$X7" ok ok107 > "$W/result_ok107" 2>&1 & pids+=($!); }
 [ -f "$OURS" ] && { python3 "$T/sim.py" "$CC" "$T/../base_flash.c" "$T/stub" "$W" "$OURS" ok ours > "$W/result_ours" 2>&1 & pids+=($!); }
+# OpenX6X00's own by name: one that is none of its releases (nothing is sent), and one in ours.txt (--list)
+head -c 680192 /dev/urandom > "$W/x6200_bb_fw_1.2.4-rfg9.xgf"
+for mode in notours newer; do
+    python3 "$T/sim.py" "$CC" "$T/../base_flash.c" "$T/stub" "$W" "$W/x6200_bb_fw_1.2.4-rfg9.xgf" "$mode" > "$W/result_$mode" 2>&1 &
+    pids+=($!)
+done
 
 # The X6100 (sim6100.py): Xiegu's V1.1.8 file when build/base_update has it, else a stand-in of its size let through
 # the same way, in place of V1.1.8's sum

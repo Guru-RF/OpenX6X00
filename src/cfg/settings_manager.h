@@ -654,10 +654,23 @@ class SettingsManager {
         StorageType::GLOBAL, pending_writes_, &global_params_};
     Parameter<float, int32_t, 10> p_key_ratio{"key_ratio", 3.0f, 2.5f, 4.5f,
         StorageType::GLOBAL, pending_writes_, &global_params_};
+    /* The receiver's CW peak filter, where the base has it (HW_CAP_CW_PEAK). The X6100's: off, its Q a whole number.
+     * The X6200 has it with gdyuldin's base firmware only, on at Q 2.0 from the base's own start; here the Q is in
+     * tenths, 1.0 to 10.0. The defaults are that start (EXT_PAGE_CW_PEAK_ON and _TENTHS, hw/x6200/ext_page.h): they go
+     * to the base at every start, and change nothing there until the user moves them. Rows of their own for the X6200,
+     * as CESSB's below: a settings file that came from an X6100 does not switch it off there, nor bring a Q of the
+     * other kind */
+#ifdef BOARD_X6200
+    Parameter<int32_t>            p_cw_peak_on{"x6200_cw_peak_on", true, 0, 1,
+        StorageType::GLOBAL, pending_writes_, &global_params_};
+    Parameter<int32_t>            p_cw_peak_q{"x6200_cw_peak_q", 20, 10, 100,
+        StorageType::GLOBAL, pending_writes_, &global_params_};
+#else
     Parameter<int32_t>            p_cw_peak_on{"cw_peak_on", false, 0, 1,
         StorageType::GLOBAL, pending_writes_, &global_params_};
     Parameter<int32_t>            p_cw_peak_q{"cw_peak_q", 1, 1, 16,
         StorageType::GLOBAL, pending_writes_, &global_params_};
+#endif
     // USB paddle (paddle_keyer.c): per source the left code | the right one << 16
     Parameter<int32_t> p_paddle_kbd{"paddle_kbd", 29 | 97 << 16, 0, INT32_MAX,        // Left Ctrl, Right Ctrl
         StorageType::GLOBAL, pending_writes_, &global_params_};
@@ -745,10 +758,21 @@ class SettingsManager {
         StorageType::GLOBAL, pending_writes_, {}, &global_params_};
     Parameter<int32_t>            p_fm_emphasis{"fm_emphasis", false, 0, 1,
         StorageType::GLOBAL, pending_writes_, &global_params_};
+    /* The TX filter's edges, Hz, where the base has one to set (HW_CAP_TX_FILTER). The X6200 has it with gdyuldin's
+     * base firmware only; the defaults there are what that base starts with (EXT_PAGE_TX_LOW_HZ and _HIGH_HZ,
+     * hw/x6200/ext_page.h), as the CW peak's above. Rows of their own for the X6200: a settings file that came from an
+     * X6100 (300 to 3000 Hz at every start on the test base) does not change the base there */
+#ifdef BOARD_X6200
+    Parameter<int32_t>            p_tx_filter_low{"x6200_tx_filter_low", 180, {},
+        StorageType::GLOBAL, pending_writes_, {}, &global_params_};
+    Parameter<int32_t>            p_tx_filter_high{"x6200_tx_filter_high", 2900, {},
+        StorageType::GLOBAL, pending_writes_, {}, &global_params_};
+#else
     Parameter<int32_t>            p_tx_filter_low{"tx_filter_low", 160, {},
         StorageType::GLOBAL, pending_writes_, {}, &global_params_};
     Parameter<int32_t>            p_tx_filter_high{"tx_filter_high", 3000, {},
         StorageType::GLOBAL, pending_writes_, {}, &global_params_};
+#endif
     /* CESSB, where the base has it (HW_CAP_CESSB). The X6100's patched and test bases start with it off; its level
      * 3.7 dB. The X6200 has it with gdyuldin's base firmware only (hw/x6200/ext_page.h), and that base starts with
      * it on at +2.0 dB. Our default is on at +5.0 dB, within the 0 to 6 dB the base takes: on the bench (20 m, a

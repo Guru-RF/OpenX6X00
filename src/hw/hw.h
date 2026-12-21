@@ -127,7 +127,7 @@ typedef enum {
     HW_QSK_TIME,
     HW_KEY_RATIO_F,
     HW_CW_PEAK,
-    HW_CW_PEAK_Q,
+    HW_CW_PEAK_Q,       /* the X6100: 1 to 16; the X6200: in tenths, 10 to 100 */
     HW_AGC_HANG,
     HW_AGC_KNEE,
     HW_AGC_SLOPE,

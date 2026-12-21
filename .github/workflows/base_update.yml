@@ -1,14 +1,18 @@
-# The X6200's base firmware updater, tested without a radio or any of Xiegu's files (tools/base_update/test/run.sh):
+# The X6200's base firmware updater, tested without a radio or a base file (tools/base_update/test/run.sh):
 #   - the writer's unit tests: SHA-256 against FIPS 180-2's vectors, the XMODEM-1K packet and its CRC against
 #     CRC-16/XMODEM and against Xiegu's own CRC routine, the list of known files against base_releases.txt, which
-#     files it takes and which it refuses (another radio's included), which are OpenX6X00's own (src/base_ours.h);
+#     files it takes and which it refuses (another radio's included), and that a file named as OpenX6X00's own
+#     (src/base_ours.h) is one of its releases or refused, gdyuldin's own v1.2.4 included;
 #   - the writer itself against a simulated base (test/sim.py): /dev/ttyS1 is a pseudo-terminal, and the base
 #     answers as Xiegu's bootloader does, or fails in each way a real one could (silent, still streaming, dead, no
 #     erase, no XMODEM start, NAK, CAN, garbage, no ACK for the EOT); the bytes the base receives are checked against
 #     the file, packet by packet, and the version kept for the boot logo (src/base_seen.h) with them;
 #   - the fetcher on small update zips built as Xiegu's are (test/synth.py), through Python's zlib and through libz as
-#     on the radio; its deduplication by SHA-256; the daily check off unless params.db turns it on.
-# The transfers use a stand-in of a base file's size. A few minutes.
+#     on the radio; its deduplication by SHA-256; the daily check off unless params.db turns it on; and OpenX6X00's own
+#     releases on GitHub, Check and Get, on a fixture (test/ours.py);
+#   - the base file of the X6200's card image (test/image.py): the newest listed release of OpenX6X00's own and no
+#     other, or the image build stops (its part of buildroot/local-build.sh is run as it stands there).
+# The transfers use a stand-in of a base file's size, and no test asks a site anything. A few minutes.
 name: Base firmware updater tests
 
 on:
@@ -19,6 +23,7 @@ on:
       - 'rootfs/usr/share/x6100/base_releases.txt'
       - 'src/base_ours.h'
       - 'src/base_seen.h'
+      - 'buildroot/local-build.sh'
       - '.github/workflows/base_update.yml'
   pull_request:
     paths:
@@ -27,6 +32,7 @@ on:
       - 'rootfs/usr/share/x6100/base_releases.txt'
       - 'src/base_ours.h'
       - 'src/base_seen.h'
+      - 'buildroot/local-build.sh'
       - '.github/workflows/base_update.yml'
   workflow_dispatch:
 
@@ -40,7 +46,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      - name: Unit tests, the simulated base, the fetcher
+      - name: Unit tests, the simulated base, the fetcher, the card image's base file
         run: tools/base_update/test/run.sh
 
       - name: Logs

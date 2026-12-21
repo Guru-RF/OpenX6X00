@@ -86,12 +86,20 @@
 #define BOARD_QSK_TIME_STEP         10
 #define BOARD_KEY_RATIO_STEP        0.1f
 #define BOARD_CW_DECODER_SNR_STEP   0.1f
-#define BOARD_CW_PEAK_Q_STEP        1
+#define BOARD_CW_PEAK_Q_STEP        1           /* in the setting's own unit, below: 0.1 on the X6200 */
 #define BOARD_DNF_CENTER_STEP       50
 #define BOARD_DNF_WIDTH_STEP        5
 #define BOARD_WF_REF_STEP           1
 #define BOARD_FILTER_LOW_STEP       10
 #define BOARD_FILTER_BW_STEP        20
+
+/* The CW peak's Q is its setting (cfg_cw_peak_q) divided by this: a whole number, 1 to 16, on the X6100; in tenths, 10
+ * to 100 for Q 1.0 to 10.0, on the X6200, whose base takes it so (hw/x6200/ext_page.h) */
+#ifdef BOARD_X6200
+#define BOARD_CW_PEAK_Q_DIV         10
+#else
+#define BOARD_CW_PEAK_Q_DIV         1
+#endif
 
 /* The low-battery power-off (bat_watch.c), the battery's voltage in 0.1 V: from there "Low battery! Turning off in
  * 30s.", then the charger set back On, the save and the radio off. The X6100 runs to 6.0 V, as it always did. The

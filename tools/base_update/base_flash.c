@@ -31,7 +31,8 @@
  *  Only on an X6200 or an X6100 (its device tree says xiegu,x6200 or xiegu,x6100; on any other radio nothing is sent
  *  to the base), only the files listed in known[] for that radio (by SHA-256: Xiegu's X6200 releases 1.0.3 to 1.0.8,
  *  OpenX6X00's own X6200 base 1.2.4-rfg0, Xiegu's X6100 V1.1.8 and V1.1.9, RF.Guru's X6100 test build with --test-ok)
- *  or, with --unknown-ok, one that passes the checks below and is not named for another radio, and only with nothing
+ *  or, with --unknown-ok, one that passes the checks below and is named neither for another radio nor as OpenX6X00's
+ *  own (x6200_bb_fw*, src/base_ours.h: such a file is one of its releases, or it is refused), and only with nothing
  *  else holding /dev/ttyS1 or /dev/i2c-0 (the GUI stopped first, tools/base_update/flash.sh, or lending the base,
  *  --held-by). From step 1 on, the hang-up, interrupt and terminate signals are ignored: a lost SSH session must not
  *  end the transfer half way.
@@ -50,11 +51,16 @@
  *                                  started by the GUI (dialog_base_update.c), which keeps /dev/ttyS1 and /dev/i2c-0 open
  *                                  but has lent us the base (radio_base_hold): its descriptors are let be.
  *      base_flash --identify FILE  the file only: "xiegu-base 1.0.8 SHA256" when it is one of those known here (for
- *                                  OpenX6X00's own too: "xiegu-base 1.2.4-rfg0 SHA256").
+ *                                  OpenX6X00's own too: "xiegu-base 1.2.4-rfg0 SHA256"); "xiegu-base refused SHA256"
+ *                                  and exit 1 for a file named as OpenX6X00's own that is none of its releases.
  *      ... --unknown-ok            a file not known here taken (identified as "unknown") when it passes the checks
  *                                  an .xgf can be given without its key: a multiple of 16 bytes, 16 KiB to 512 KiB
  *                                  (X6100) or 896 KiB (X6200, the application area above the 128 KiB bootloader),
  *                                  and not a plain ARM image. With a warning; the screen and flash.sh ask twice.
+ *      ... --list FILE             OpenX6X00's own X6200 releases newer than known[], a line each as in
+ *                                  base_releases.txt: ours.txt, which x6x00-base-fetch writes once it has a release
+ *                                  from GitHub and checked it. A file of that size and SHA-256 is known then; a version
+ *                                  known[] has is never taken from there.
  *
  *  The X6100 (its device tree says xiegu,x6100) is written another way into the same kind of bootloader, as Franco
  *  Venturi's x6100-base-experiments base-flasher does it (LGPL-2.1-or-later; it wrote the bench X6100's base on 24
@@ -104,6 +110,7 @@
 #include <time.h>
 #include <unistd.h>
 
+#include "../../src/base_ours.h"    /* a file named as OpenX6X00's own */
 #include "../../src/base_seen.h"    /* the base's version for the boot logo */
 
 #ifndef UART                        /* other paths only for a test against a simulated bootloader */
@@ -180,10 +187,12 @@ static const struct {
      "7e1278064af5eda40dd8a5029c10ecd2ec6d4232880b274d04f9e70cf7b9881e", 405504, "V1.1.9-tx1a2-test", MODEL_X6100,
      true},
 };
-static const char *image_ver;   /* the loaded file's base version, known[].ver, or "unknown" (--unknown-ok) */
+static const char *image_ver;   /* the loaded file's base version, known[].ver or --list's, "unknown" (--unknown-ok), or
+                                 * "refused": named as OpenX6X00's own and none of its releases */
 static char        image_sha[65];   /* and its SHA-256 */
 static bool        unknown_ok;  /* --unknown-ok: a file not in known[] taken when it passes the checks below */
 static bool        test_ok;     /* --test-ok: a test build in known[] taken */
+static const char *more_list;   /* --list: OpenX6X00's releases newer than known[] */
 
 static const char *model_name(model_t m) {
     return m == MODEL_X6100 ? "X6100" : m == MODEL_X6200 ? "X6200" : "radio";
@@ -273,6 +282,29 @@ static void sha256_hex(const uint8_t *data, size_t n, char out[65]) {
 static uint8_t *image;
 static long     image_len;
 
+/* The loaded file a line of --list: one of OpenX6X00's own X6200 releases that known[] does not have yet, its version
+ * (1.2.4-rfg1: every one of them has RF.Guru's number). A version known[] has is not looked up there: known[]'s sum is
+ * the one that counts */
+static const char *listed(void) {
+    static char ver[16];
+    FILE       *f     = more_list && model != MODEL_X6100 ? fopen(more_list, "r") : NULL;
+    bool        found = false;
+    char        line[600];
+
+    if (!f) return NULL;
+    while (!found && fgets(line, sizeof(line), f)) {
+        char built[16], name[80], sha[80];
+        long size;
+
+        if (line[0] == '#' || sscanf(line, "%15s %15s %79s %ld %79s", ver, built, name, &size, sha) != 5) continue;
+        found = base_file_ours(name) && strstr(ver, "-rfg") && size == image_len && !strcmp(sha, image_sha);
+        for (size_t i = 0; i < sizeof(known) / sizeof(known[0]); i++)
+            if (known[i].model == MODEL_X6200 && !strcmp(known[i].ver, ver)) found = false;
+    }
+    fclose(f);
+    return found ? ver : NULL;
+}
+
 static int load(const char *path) {
     FILE       *f = fopen(path, "rb");
     char        hex[65];
@@ -320,13 +352,14 @@ static int load(const char *path) {
         say("it is %s%s", strstr(name, "RF.Guru") ? "" : "Xiegu's ", name);
         return 0;
     }
+    const char *b = strrchr(path, '/') ? strrchr(path, '/') + 1 : path;
+
     /* Another radio's base, by its name: never written to this one's, --unknown-ok or not (its content can't tell:
      * Xiegu encrypts the X6100's, the X6200's and the G90's with the same key) */
     {
         static const char *for_x6200[] = {"x6100", "6100_", "g90", "g106", "x5105"};
         static const char *for_x6100[] = {"x6200", "6200_", "g90", "g106", "x5105"};
         const char       **other       = model == MODEL_X6100 ? for_x6100 : for_x6200;
-        const char        *b           = strrchr(path, '/') ? strrchr(path, '/') + 1 : path;
         char               low[256];
         size_t             i;
 
@@ -339,7 +372,17 @@ static int load(const char *path) {
                 return -1;
             }
     }
-    if (!unknown_ok) {
+    const char *newer = listed();   /* one of OpenX6X00's own since known[] was written */
+
+    /* Named as OpenX6X00's own, and none of its releases: another build, gdyuldin's own release, a damaged copy. Never
+     * written either */
+    if (!newer && base_file_ours(b)) {
+        image_ver = "refused";
+        say("refused: %s is named as OpenX6X00's own base, but its size and SHA-256 are those of none of its releases: "
+            "another build, somebody else's, or a damaged copy. It is not written, --unknown-ok or not", b);
+        return -1;
+    }
+    if (!newer && !unknown_ok) {
         say("not one of the %s base files known here: it is not written (--unknown-ok takes one that passes the "
             "checks)", model == MODEL_X6100 ? "X6100" : "X6200");
         return -1;
@@ -360,6 +403,11 @@ static int load(const char *path) {
     if ((sp & 0xfff00000u) == 0x20000000u && (pc & 0xff000000u) == 0x08000000u) {
         say("refused: it starts as a plain ARM image (stack 0x%08x, reset 0x%08x), not an encrypted .xgf", sp, pc);
         return -1;
+    }
+    if (newer) {
+        image_ver = newer;
+        say("it is OpenX6X00's own base %s, a release newer than those known here (%s)", newer, more_list);
+        return 0;
     }
     image_ver = "unknown";
     say("WARNING: not one of Xiegu's files known here; it passes the checks (size, AES blocks, not a plain image), "
@@ -1083,6 +1131,8 @@ int main(int argc, char **argv) {
             unknown_ok = true;
         else if (!strcmp(argv[i], "--test-ok"))
             test_ok = true;
+        else if (!strcmp(argv[i], "--list") && i + 1 < argc)
+            more_list = argv[++i];
         else if (!strcmp(argv[i], "--identify") && i + 1 < argc)
             path = argv[++i], identify = true;
         else
@@ -1091,11 +1141,13 @@ int main(int argc, char **argv) {
     if (!path || (do_flash && !yes) || (recover && !do_flash) || (dry_run && (!do_flash || recover)) ||
         (identify && do_flash)) {
         fprintf(stderr, "usage: %s --check FILE | --flash FILE --yes [--recover | --dry-run] [--held-by PID] | "
-                        "--identify FILE  [--unknown-ok] [--test-ok]\n", argv[0]);
+                        "--identify FILE  [--unknown-ok] [--test-ok] [--list FILE]\n", argv[0]);
         return EXIT_REFUSED;
     }
     model = detect_model();
     if (load(path) < 0) {
+        if (identify && image_ver)      /* "refused": its SHA-256 for the screen's row */
+            printf("xiegu-base %s %s\n", image_ver, image_sha);
         say("refused: nothing was sent to the base");
         return EXIT_REFUSED;
     }

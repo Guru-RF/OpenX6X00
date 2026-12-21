@@ -204,45 +204,103 @@ static bool base_write(int fd, uint16_t reg, const uint8_t *buf, uint16_t len) {
 
 /* ---- The extended page of gdyuldin's base (ext_page.h) -------------------------------------- */
 
-/* gdyuldin's base firmware (x6200_bb_fw) has CESSB, on at +2.0 dB from its own start, and takes it from the GUI
- * through a page Xiegu's firmware does not have (ext_page.h has the layout and the order). Which base this is, is
- * read at each start of the GUI (ext_detect, from hw_start); with Xiegu's, nothing below writes anything and the
- * radio is as before.
- * The base forgets the page and the CESSB word at every start of its own, and a flash from the GUI ends with the radio
+/* gdyuldin's base firmware (x6200_bb_fw) has CESSB, a TX filter with edges to set and a CW peak filter, all three with
+ * values of its own from its start, and takes them from the GUI through a page Xiegu's firmware does not have
+ * (ext_page.h has the layout and the order). Which base this is, is read at each start of the GUI (ext_detect, from
+ * hw_start); with Xiegu's, nothing below writes anything and the radio is as before.
+ * The base forgets the page and the words at every start of its own, and a flash from the GUI ends with the radio
  * switched off, so the next GUI start finds whichever base is there. Within a run the base starts again after its
  * reset line (hw_bb_reset, HW_PIN_BB_RESET) or by itself; its data stops then, and radio.c opens the stream again
  * (hw_flow_restart). Each of these marks the page as due (ext_page_restarted; hw_flow_restart and hw_pin_set come
  * without the radio lock, so only the mark), and the keepalive's block, every second (hw_resend_all), sends the magic
- * and the CESSB word again while they are due: also after a write that failed, until one gets through.
- * As long as no data comes radio.c opens the stream again every 300 ms, so the magic and the word go with every
+ * and the words again while they are due: also after a write that failed, until one gets through.
+ * As long as no data comes radio.c opens the stream again every 300 ms, so the magic and the words go with every
  * keepalive's block of that time, once a second, also while the GUI waits for a start's first packet. That is meant:
- * nobody can tell from here when the base is up again, the base takes a magic and a word it already has as nothing
+ * nobody can tell from here when the base is up again, the base takes a magic and words it already has as nothing
  * new, and the two transfers are 40 bytes.
  * The transfers are on a descriptor of their own, like the calibration block's: under the radio lock, each one
  * I2C_RDWR the kernel runs whole, 8 and 32 bytes */
 static ext_page_t ext;
 
+/* The base keeps a command block that came and looks at it a little later, in its main loop (its App_HostLinkExt_Write
+ * and hostlink_ext_task): a block that comes before that takes its place, and a word that only the first one had is
+ * never seen. So two of them go at least this long apart. It holds a send up at the GUI's start, where radio.c has the
+ * settings of all three words one after the other, and hardly ever after it */
+#define EXT_BLOCK_GAP_US    20000
+
+static int64_t mono_us(void) {
+    struct timespec ts;
+
+    clock_gettime(CLOCK_MONOTONIC, &ts);
+    return ts.tv_sec * 1000000LL + ts.tv_nsec / 1000;
+}
+
 /* A write with the tries of the others. No bus (it did not open, or the base is lent): failed, so that ext_page.h
  * keeps it as due */
 static bool ext_write(void *ctx, uint16_t reg, const uint8_t *buf, uint16_t len) {
-    int fd = *(int *)ctx, fails = 0;
+    static int64_t block_at = -EXT_BLOCK_GAP_US;    /* when the last command block went */
+    bool           block    = reg == EXT_PAGE_CMD_ADDR;
+    int            fd = *(int *)ctx, fails = 0;
 
     if (fd < 0) {
         return false;
     }
+    if (block) {
+        int64_t left = block_at + EXT_BLOCK_GAP_US - mono_us();
+
+        if (left > 0) {
+            usleep((useconds_t)left);
+        }
+    }
     while (!base_write(fd, reg, buf, len) && ++fails < TRIES) {
         usleep(RETRY_US);
+    }
+    if (block) {
+        block_at = mono_us();
     }
     return fails < TRIES;
 }
 
-/* One of ext_page.h's calls, with the bus opened for it when it may write: CESSB on or off, its level, or what is
- * due (EXT_SETTLE). The bus is not opened for a base without the page, nor while the base is lent to base_flash: a
+/* The settings of the page's words, among hw.h's: what ext_send calls them, EXT_SETTLE for any other */
+enum { EXT_SETTLE, EXT_CESSB_ON, EXT_CESSB_LEVEL, EXT_TX_LOW, EXT_TX_HIGH, EXT_CW_PEAK, EXT_CW_PEAK_Q };
+
+static int ext_setting(hw_param_t p) {
+    switch (p) {
+        case HW_CESSB:              return EXT_CESSB_ON;
+        case HW_CESSB_POWER_UP_F:   return EXT_CESSB_LEVEL;
+        case HW_TX_FILTER_LOW:      return EXT_TX_LOW;
+        case HW_TX_FILTER_HIGH:     return EXT_TX_HIGH;
+        case HW_CW_PEAK:            return EXT_CW_PEAK;
+        case HW_CW_PEAK_Q:          return EXT_CW_PEAK_Q;
+        default:                    return EXT_SETTLE;
+    }
+}
+
+/* The settings that have come since the GUI's start, for the log */
+static const char *ext_text(void) {
+    static char s[96];
+    size_t      n = 0;
+
+    s[0] = 0;
+    if (ext.on_set || ext.level_set) {
+        n += snprintf(s + n, sizeof(s) - n, "CESSB %s, +%u.%u dB", ext.cessb_on ? "on" : "off", ext.cessb_tenths / 10,
+                      ext.cessb_tenths % 10);
+    }
+    if (ext.tx_low_set || ext.tx_high_set) {
+        n += snprintf(s + n, sizeof(s) - n, "%sTX filter %d-%d Hz", n ? ", " : "", (int)ext.tx_low, (int)ext.tx_high);
+    }
+    if (ext.cw_on_set || ext.cw_q_set) {
+        snprintf(s + n, sizeof(s) - n, "%sCW peak %s, Q %u.%u", n ? ", " : "", ext.cw_on ? "on" : "off",
+                 ext.cw_tenths / 10, ext.cw_tenths % 10);
+    }
+    return s;
+}
+
+/* One of ext_page.h's calls, with the bus opened for it when it may write: a setting (ext_setting), or what is due
+ * (EXT_SETTLE). The bus is not opened for a base without the page, nor while the base is lent to base_flash: a
  * setting that comes then is kept all the same (ext_page.h), for the page found later (ext_detect) or the base given
  * back, and goes with the keepalive's block. A write that failed is said once on stderr, and so is the one that gets
  * through after it */
-enum { EXT_SETTLE, EXT_CESSB_ON, EXT_CESSB_LEVEL };
-
 static bool ext_send(int what, float v) {
     static bool failing;
     bool        bus = ext.present && !atomic_load(&held), ok;
@@ -256,14 +314,17 @@ static bool ext_send(int what, float v) {
     }
     ok = what == EXT_CESSB_ON    ? ext_page_cessb_on(&ext, v != 0.0f, ext_write, &fd)
        : what == EXT_CESSB_LEVEL ? ext_page_cessb_level(&ext, v, ext_write, &fd)
+       : what == EXT_TX_LOW      ? ext_page_tx_filter_low(&ext, (int32_t)v, ext_write, &fd)
+       : what == EXT_TX_HIGH     ? ext_page_tx_filter_high(&ext, (int32_t)v, ext_write, &fd)
+       : what == EXT_CW_PEAK     ? ext_page_cw_peak_on(&ext, v != 0.0f, ext_write, &fd)
+       : what == EXT_CW_PEAK_Q   ? ext_page_cw_peak_q(&ext, (int32_t)v, ext_write, &fd)
        : ext_page_settle(&ext, ext_write, &fd);
     if (fd >= 0) {
         close(fd);
     }
     if (bus && ext.failed != failing) {
         failing = ext.failed;
-        fprintf(stderr, "hw_x6200: extended page: CESSB %s, +%u.%u dB: %s\n", ext.cessb_on ? "on" : "off",
-                ext.cessb_tenths / 10, ext.cessb_tenths % 10,
+        fprintf(stderr, "hw_x6200: extended page: %s: %s\n", ext_text(),
                 failing ? "not written, tried again with the keepalive" : "written");
     }
     return ok;
@@ -273,11 +334,11 @@ static bool ext_send(int what, float v) {
  * else or not at all, and nothing is written to find out. tries: how often the read is tried. True: the base
  * answered, with the block or with something else.
  * A read that fails may be Xiegu's base not answering, or gdyuldin's with a transfer gone wrong, and taking that for
- * Xiegu's would hide CESSB for the whole run and leave the base on at its own +2.0 dB whatever the setting says. So
+ * Xiegu's would hide the page's settings for the whole run and leave the base at its own values whatever they say. So
  * the start's read gets the writes' tries, and when none of them is answered the next EXT_DETECT_AGAIN keepalive
  * blocks read once more each (hw_resend_all), until one is answered. Reads only: Xiegu's base gets at most those and
  * never a write. The settings radio.c sent meanwhile were kept (ext_send) and go once the page is found; hw_caps has
- * CESSB from then on, and Settings > TX Cal shows it when the page is opened next */
+ * CESSB, the TX filter and the CW peak from then on, and Settings and the CW keys' page show them when opened next */
 #define EXT_DETECT_AGAIN    10
 
 static int ext_detect_left;
@@ -299,7 +360,9 @@ static bool ext_detect(int tries) {
     }
     if (ext_page_found(&ext, got ? info : NULL, sizeof(info))) {
         fprintf(stderr, "base: extended page (x6200_bb_fw), CESSB from the GUI; the base starts with it on, +%u.%u "
-                "dB\n", EXT_PAGE_CESSB_TENTHS / 10, EXT_PAGE_CESSB_TENTHS % 10);
+                "dB; the TX filter too, from %d-%d Hz, and the CW peak, from on, Q %u.%u\n", EXT_PAGE_CESSB_TENTHS / 10,
+                EXT_PAGE_CESSB_TENTHS % 10, EXT_PAGE_TX_LOW_HZ, EXT_PAGE_TX_HIGH_HZ, EXT_PAGE_CW_PEAK_TENTHS / 10,
+                EXT_PAGE_CW_PEAK_TENTHS % 10);
     }
     return got;
 }
@@ -647,7 +710,7 @@ void hw_bb_reset(void) {
     x6200_gpio_set(x6200_pin_bb_reset, 1);
     usleep(100000);
     x6200_gpio_set(x6200_pin_bb_reset, 0);
-    ext_page_restarted(&ext);   /* the base starts again: its extended page closed, CESSB at its own start values */
+    ext_page_restarted(&ext);   /* the base starts again: its extended page closed, its words at its own values */
 }
 
 /* The base's info block: the library hands back its first 128 bytes; the firmware version is
@@ -686,14 +749,15 @@ radio_base_kind_t hw_base_kind(void) {
 
 /* The base narrows its spectrum for the zoom, finds the notch's carrier itself, sends the
  * spectrum ready-made, and has a compressor with a ratio. No IF shift, no TX calibration of
- * the X6100's kind, no TX filter. In CW and CW-R its spectrum stays centred on the
+ * the X6100's kind. In CW and CW-R its spectrum stays centred on the
  * dial, and the tone rises as the dial goes up in both: a broadcast carrier on the dial sounded
  * at the key tone and sat in the middle of the base's spectrum, base 1.0.8 (#115).
- * CESSB only with gdyuldin's base firmware, through its extended page (ext_detect); Xiegu's has none. Valid once
- * hw_start ran; a page found only later (ext_detect) adds it then */
+ * CESSB, the TX filter and the CW peak only with gdyuldin's base firmware, through its extended page (ext_detect);
+ * Xiegu's has none of them. Valid once hw_start ran; a page found only later (ext_detect) adds them then */
 uint32_t hw_caps(void) {
     return HW_CAP_ZOOM | HW_CAP_DNF_AUTO | HW_CAP_PSD | HW_CAP_COMP | HW_CAP_TX_LEVEL | HW_CAP_SAM_WFM | HW_CAP_KEEPALIVE
-         | HW_CAP_TX_NO_ALC | HW_CAP_CW_SPECTRUM_ON_DIAL | HW_CAP_CW_TONE_RISES | (ext.present ? HW_CAP_CESSB : 0);
+         | HW_CAP_TX_NO_ALC | HW_CAP_CW_SPECTRUM_ON_DIAL | HW_CAP_CW_TONE_RISES
+         | (ext.present ? HW_CAP_CESSB | HW_CAP_TX_FILTER | HW_CAP_CW_PEAK : 0);
 }
 
 /* ---- Settings ------------------------------------------------------------------------- */
@@ -733,10 +797,10 @@ bool hw_set_i(hw_param_t p, int32_t v) {
     int reg = reg_of(p);
 
     if (atomic_load(&held)) {
-        /* Nothing goes to a base that is lent. CESSB is kept (ext_send) and sent once the base is given back: the
-         * library's settings come back with the keepalive's whole block, this one is not in it */
-        if (p == HW_CESSB) {
-            ext_send(EXT_CESSB_ON, v != 0);
+        /* Nothing goes to a base that is lent. The extended page's settings are kept (ext_send) and sent once the base
+         * is given back: the library's come back with the keepalive's whole block, these are not in it */
+        if (ext_setting(p) != EXT_SETTLE) {
+            ext_send(ext_setting(p), v);
         }
         return false;
     }
@@ -829,9 +893,15 @@ bool hw_set_i(hw_param_t p, int32_t v) {
         }
         /* Not a register: byte 280 of the calibration block, read and written at each call (open_tx_set above) */
         case HW_OPEN_TX:        return open_tx_set(v != 0);
-        /* Not a register either: word 1 of the extended page's command block, gdyuldin's base only (ext_send above).
-         * Xiegu's base has no CESSB: false, nothing written (kept, should the page be found yet: ext_detect) */
-        case HW_CESSB:          return ext_send(EXT_CESSB_ON, v != 0);
+        /* Not registers either: words 0 to 2 of the extended page's command block, gdyuldin's base only (ext_send
+         * above). Xiegu's base has none of them: false, nothing written (kept, should the page be found yet:
+         * ext_detect). The CW peak's Q in tenths */
+        case HW_CESSB:
+        case HW_TX_FILTER_LOW:
+        case HW_TX_FILTER_HIGH:
+        case HW_CW_PEAK:
+        case HW_CW_PEAK_Q:
+            return ext_send(ext_setting(p), v);
         /* The X6100 patched firmware's extras: this base has no register for them */
         case HW_TX_I_OFFSET:
         case HW_TX_Q_OFFSET:
@@ -840,10 +910,6 @@ bool hw_set_i(hw_param_t p, int32_t v) {
         case HW_IF_SHIFT_ON:
         case HW_IF_SHIFT_HZ:
         case HW_FM_EMP:
-        case HW_TX_FILTER_LOW:
-        case HW_TX_FILTER_HIGH:
-        case HW_CW_PEAK:
-        case HW_CW_PEAK_Q:
             return false;
         default:
             fprintf(stderr, "hw_x6200: hw_set_i(%d) is not an integer setting\n", p);
@@ -854,8 +920,8 @@ bool hw_set_i(hw_param_t p, int32_t v) {
 
 bool hw_set_f(hw_param_t p, float v) {
     if (atomic_load(&held)) {
-        if (p == HW_CESSB_POWER_UP_F) {     /* kept, as HW_CESSB in hw_set_i */
-            ext_send(EXT_CESSB_LEVEL, v);
+        if (ext_setting(p) != EXT_SETTLE) {     /* kept, as in hw_set_i */
+            ext_send(ext_setting(p), v);
         }
         return false;
     }
@@ -922,7 +988,7 @@ void hw_poweroff(void) {
 }
 
 /* The library reopens the bus and tries once more on its own, and reports nothing but errno. After its block, what
- * is due on the extended page of gdyuldin's base (ext_keepalive): the magic and the CESSB word, when the base may have
+ * is due on the extended page of gdyuldin's base (ext_keepalive): the magic and the page's words, when the base may have
  * started again, a write of them failed or a setting came while the base was lent. Tried again with the next block
  * when it fails; the answer here is the register block's alone, as radio.c sends that one again by it */
 bool hw_resend_all(void) {

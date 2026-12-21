@@ -155,7 +155,7 @@
 #define JS8_FILTER_LOW     200                     /* RX, Hz */
 #define JS8_FILTER_HIGH    3000
 #define JS8_TX_FILTER_LOW  160                     /* TX, Hz */
-#define JS8_TX_FILTER_HIGH 3000                     /* the radio default too */
+#define JS8_TX_FILTER_HIGH 3000                     /* the X6100's default too */
 
 /* Message list */
 #define HISTORY          300                       /* decodes kept so a new filter can be applied to them */
