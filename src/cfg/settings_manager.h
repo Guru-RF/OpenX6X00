@@ -749,10 +749,26 @@ class SettingsManager {
         StorageType::GLOBAL, pending_writes_, {}, &global_params_};
     Parameter<int32_t>            p_tx_filter_high{"tx_filter_high", 3000, {},
         StorageType::GLOBAL, pending_writes_, {}, &global_params_};
+    /* CESSB, where the base has it (HW_CAP_CESSB). The X6100's patched and test bases start with it off; its level
+     * 3.7 dB. The X6200 has it with gdyuldin's base firmware only (hw/x6200/ext_page.h), and that base starts with
+     * it on at +2.0 dB. Our default is on at +5.0 dB, within the 0 to 6 dB the base takes: on the bench (20 m, a
+     * speech-like signal at full drive, X6200-Baseband PR #3) +5.0 dB gave +3.3 dB of average power over off at the
+     * same peak power, +2.0 dB only +1.4 dB, with the adjacent channel at the capture floor at every level. That
+     * holds only on a base with the PR #3 fix; on 1.2.4 as released a higher level makes the speech splatter worse.
+     * Rows of their own for the X6200: a settings file that came from an X6100 (off there at every start on the test
+     * base) does not switch it off */
+#ifdef BOARD_X6200
+    Parameter<int32_t>            p_cessb_on{"x6200_cessb_on", true, 0, 1,
+        StorageType::GLOBAL, pending_writes_, &global_params_};
+    Parameter<float, int32_t, 10> p_cessb_power_up{"x6200_cessb_level", 5.0f,
+        [](float v) { return clip(v, 0.0f, 6.0f); },
+        StorageType::GLOBAL, pending_writes_, {}, &global_params_};
+#else
     Parameter<int32_t>            p_cessb_on{"cessb_on", false, 0, 1,
         StorageType::GLOBAL, pending_writes_, &global_params_};
     Parameter<float, int32_t, 10> p_cessb_power_up{"cessb_power_up", 3.7f, {},
         StorageType::GLOBAL, pending_writes_, {}, &global_params_};
+#endif
     // Power display (Settings > Display > MAIN SCREEN, live): the box at the top right shows 0 the charge with the
     // time left or to full, 1 the voltages (the battery's, and the supply's when one is in), 2 the two in turn, 3 the
     // charge and, on a supply, the supply's voltage, on battery as 0 (#119) (clock.c)

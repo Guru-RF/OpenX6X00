@@ -20,7 +20,17 @@
  *  base changed by itself (left alone once, taken the second time), one that changes again meanwhile; the read-back
  *  failing, then open already; byte 0 changed by the base, and byte 0 and the bias changed right after a write
  *  (neither written again); the keepalive putting the bias back. Every time the rest of the block as it was, and one
- *  line logged.
+ *  line logged. Last the extended page of gdyuldin's base firmware (hw/x6200/ext_page.h, CESSB), on a base of the
+ *  test's that does as that firmware does (the page closed and CESSB on at +2.0 dB at each start of its own, a word
+ *  taken only with the page open and when it differs from the last one written): Xiegu's base, not answering the info
+ *  block (read three times at the start and once with each of the next ten keepalive blocks, no more) or answering it
+ *  with zeros (read once): no CESSB in hw_caps, the settings refused, and no write to 0x4000 or 0x4100 whatever is
+ *  called; gdyuldin's: CESSB in hw_caps, nothing written by the start itself nor by the first of the two settings,
+ *  then the magic and the whole block with both, later ones the block alone, the base lent (nothing written, the
+ *  setting sent once it is given back), the base started again by itself or by its reset line (the magic and the word
+ *  again with the keepalive's block, once), started again unnoticed with a setting sent to its closed page (the base
+ *  has it once the restart is noticed), a write that fails (again with the keepalive's block); gdyuldin's base not
+ *  answering the start's reads: found with a keepalive's block, and the settings kept sent then.
  *
  *  Copyright (c) 2026 RF.Guru
  */
@@ -77,6 +87,59 @@ static int      reg32s, reg32_at;   /* register 32 written alone: how many, the 
 static int      host_at;            /* the last host command (0xfffe) */
 static int      info_fails;         /* reads of the base's info to fail: the library's init fails then */
 static int      unknown;            /* transfers or files the base has nothing for */
+
+/* The extended page (hw/x6200/ext_page.h), as gdyuldin's firmware has it (its App/app_hostlink_ext.c): the info
+ * block read at 0x4008, the magic at 0x4000 opening the page, the command words at 0x4100, each taken when it differs
+ * from the last one written (also one written to a closed page, which is then not applied), 0xFFFFFFFF never applied.
+ * Xiegu's firmware has none of it: the read not answered, or answered with zeros */
+enum { EXT_NAK, EXT_ZEROS, EXT_GDYULDIN };
+static int      ext_kind;
+static int      ext_info_reads;     /* reads of the info block */
+static int      ext_writes;         /* writes to 0x4000-0x41ff */
+static int      ext_magics, ext_magic_at;   /* the magic: how many, the last one's number */
+static int      ext_blocks, ext_block_at;   /* the whole command block, 32 bytes at 0x4100 */
+static int      ext_odd;            /* anything else written there, or a word other than CESSB's in a block */
+static int      ext_write_fails;    /* writes there to fail */
+static bool     ext_open;           /* the page */
+static uint32_t ext_shadow[8];      /* the last word written, each */
+static bool     ext_cessb_on;       /* CESSB as the base has it */
+static unsigned ext_cessb_tenths;
+
+/* The base starts: by its power, its reset line, or by itself */
+static void ext_base_start(void) {
+    ext_open = false;
+    memset(ext_shadow, 0xFF, sizeof(ext_shadow));
+    ext_cessb_on     = true;
+    ext_cessb_tenths = 20;
+}
+
+static void ext_wrote(unsigned addr, const uint8_t *buf, unsigned len, int at) {
+    ext_writes++;
+    if (addr == 0x4000 && len == 8) {
+        ext_magics++;
+        ext_magic_at = at;
+        ext_open = ext_open || !memcmp(buf, "R2RFE_FW", 8);
+    } else if (addr == 0x4100 && len == 32) {
+        ext_blocks++;
+        ext_block_at = at;
+        for (int i = 0; i < 8; i++) {
+            uint32_t w;
+
+            memcpy(&w, buf + 4 * i, sizeof(w));
+            ext_odd += i != 1 && w != 0xFFFFFFFFu;
+            if (w == ext_shadow[i]) {
+                continue;
+            }
+            ext_shadow[i] = w;
+            if (ext_open && i == 1 && w != 0xFFFFFFFFu) {
+                ext_cessb_on     = w & 1;
+                ext_cessb_tenths = (w >> 8 & 0xFF) > 60 ? 60 : w >> 8 & 0xFF;
+            }
+        }
+    } else {
+        ext_odd++;
+    }
+}
 
 /* The calibration block (#134): read at 0x100, written back whole at 0xf000 (the library at its init, HW_OPEN_TX),
  * kept in the base's memory; register 41 copied into bytes 281-284 whenever it is written, alone or in the whole
@@ -152,7 +215,18 @@ static int base_read(unsigned addr, uint8_t *buf, unsigned len) {
             errno = EIO;
             return -1;
         }
-        strcpy((char *)buf + 0x41, "V1.0.8");
+        strcpy((char *)buf + 0x41, ext_kind == EXT_GDYULDIN ? "1.2.4" : "V1.0.8");
+    } else if (addr == 0x4008 && len == 12) {
+        ext_info_reads++;
+        if (ext_kind == EXT_NAK) {
+            errno = EIO;
+            return -1;
+        }
+        if (ext_kind == EXT_GDYULDIN) {
+            uint32_t info[3] = {1, 24000, 64};
+
+            memcpy(buf, info, sizeof(info));
+        }
     } else if (addr == 0x100 && len == CAL_LEN) {
         if (cal_read_fails > 0) {
             cal_read_fails--;
@@ -211,6 +285,13 @@ int __wrap_ioctl(int fd, unsigned long req, ...) {
         reg32_at = xfers;
     } else if (addr == 0xfffe) {
         host_at = xfers;
+    } else if (addr >= 0x4000 && addr < 0x4200) {
+        if (ext_write_fails > 0) {
+            ext_write_fails--;
+            errno = EIO;
+            return -1;
+        }
+        ext_wrote(addr, m[0].buf + 2, len, xfers);
     } else if (addr == 0xf000 && len == CAL_LEN) {
         cal_writes++;
         if (!cal_deaf) {
@@ -454,6 +535,210 @@ static void open_tx_cases(void) {
           "the keepalive: bias %u/%u in the base's block (3326/3843)", cal_word(281), cal_word(283));
 }
 
+/* ---- The extended page of gdyuldin's base firmware (hw/x6200/ext_page.h) -------------------------------------- */
+
+#define EXT_LINE "base: extended page (x6200_bb_fw), CESSB from the GUI; the base starts with it on, +2.0 dB"
+
+/* The base has CESSB so, the page open or not */
+static bool ext_base_has(bool on, unsigned tenths, bool open) {
+    return ext_cessb_on == on && ext_cessb_tenths == tenths && ext_open == open;
+}
+
+/* A start of the GUI on Xiegu's base: no CESSB, and nothing written to the page by anything. reads: of the info
+ * block at the start, more: with the keepalive's blocks after it, however many of those */
+static void ext_xiegu(int kind, const char *what, int reads, int more) {
+    int before = ext_info_reads, pins = stand_ins, blocks_before = blocks;
+
+    ext_kind = kind;
+    ext_base_start();
+    hw_start();
+    check(!strcmp(hw_base_ver_str(), "V1.0.8") && !(hw_caps() & HW_CAP_CESSB),
+          "%s: base %s, hw_caps 0x%x (V1.0.8, no CESSB)", what, hw_base_ver_str(), hw_caps());
+    check(ext_info_reads - before == reads, "%s: the info block read %d times (%d)", what, ext_info_reads - before,
+          reads);
+    check(!hw_set_i(HW_CESSB, 0) && !hw_set_i(HW_CESSB, 1) && !hw_set_f(HW_CESSB_POWER_UP_F, 4.0f),
+          "%s: a CESSB setting was taken", what);
+    hw_flow_restart();
+    hw_bb_reset();
+    hw_pin_set(HW_PIN_BB_RESET, true);
+    hw_pin_set(HW_PIN_BB_RESET, false);
+    check(stand_ins - pins == 5, "%s: %d calls of the pins and the packet line (5)", what, stand_ins - pins);
+    stand_ins = pins;
+    for (int i = 0; i < 15; i++) {
+        check(hw_resend_all(), "%s: keepalive %d failed", what, i);
+        hw_flow_restart();
+    }
+    stand_ins = pins;
+    check(blocks - blocks_before == 15 && ext_info_reads - before == reads + more,
+          "%s: %d keepalive blocks, the info block read %d times in all (15, %d)", what, blocks - blocks_before,
+          ext_info_reads - before, reads + more);
+    hw_base_hold(true);
+    check(!hw_set_i(HW_CESSB, 0) && !hw_set_f(HW_CESSB_POWER_UP_F, 1.0f), "%s: a CESSB setting was taken, lent", what);
+    hw_base_hold(false);
+    check(hw_resend_all() && !hw_set_i(HW_CESSB, 0) && !hw_set_f(HW_CESSB_POWER_UP_F, 1.0f),
+          "%s: a CESSB setting was taken after", what);
+    check(ext_writes == 0 && ext_base_has(true, 20, false) && !(hw_caps() & HW_CAP_CESSB),
+          "%s: %d writes to the extended page (none), the base's CESSB %d, +%u.%u dB", what, ext_writes, ext_cessb_on,
+          ext_cessb_tenths / 10, ext_cessb_tenths % 10);
+    check(log_lines(EXT_LINE) == 0, "%s: the extended page's line in the log", what);
+}
+
+/* CESSB's word as last sent, without its count; and the count */
+static uint32_t ext_word(void) {
+    return reg_sent(0x4104) & 0xFF00FFFFu;
+}
+
+static unsigned ext_gen(void) {
+    return reg_sent(0x4104) >> 16 & 0xFF;
+}
+
+static void ext_cases(void) {
+    int      pins, magics, blks, writes, lines;
+    unsigned gen;
+
+    ext_xiegu(EXT_NAK, "Xiegu's base, the info block not answered", 3, 10);
+    ext_xiegu(EXT_ZEROS, "Xiegu's base, zeros for the info block", 1, 0);
+
+    /* gdyuldin's base: found by the read alone, nothing written until both settings have come */
+    ext_kind = EXT_GDYULDIN;
+    ext_base_start();
+    hw_start();
+    check(!strcmp(hw_base_ver_str(), "1.2.4") && (hw_caps() & HW_CAP_CESSB), "gdyuldin's base: base %s, hw_caps 0x%x "
+          "(1.2.4, CESSB)", hw_base_ver_str(), hw_caps());
+    check(ext_writes == 0 && log_lines(EXT_LINE) == 1, "gdyuldin's base: %d writes by the start (none), its line %d "
+          "times (once)", ext_writes, log_lines(EXT_LINE));
+
+    /* The settings as radio.c sends them at a start, the owner's off and +3.5 dB: nothing with the first (the base
+     * never off at its own +2.0 dB), nor with a keepalive between the two; then the magic and one block with both */
+    check(!hw_set_i(HW_CESSB, 0) && hw_resend_all() && ext_writes == 0 && ext_base_has(true, 20, false),
+          "the first setting alone: %d writes (none)", ext_writes);
+    check(hw_set_f(HW_CESSB_POWER_UP_F, 3.5f), "the second setting: not taken");
+    check(ext_magics == 1 && ext_blocks == 1 && ext_magic_at < ext_block_at && ext_base_has(false, 35, true),
+          "both settings: %d magic at %d, %d block at %d, the base's CESSB %d, +%u.%u dB (off, +3.5)", ext_magics,
+          ext_magic_at, ext_blocks, ext_block_at, ext_cessb_on, ext_cessb_tenths / 10, ext_cessb_tenths % 10);
+    check(reg_sent(0x4100) == 0xFFFFFFFFu && ext_word() == 0x00002300u && reg_sent(0x4108) == 0xFFFFFFFFu
+              && reg_sent(0x411c) == 0xFFFFFFFFu, "the block: words 0x%08x 0x%08x 0x%08x .. 0x%08x", reg_sent(0x4100),
+          reg_sent(0x4104), reg_sent(0x4108), reg_sent(0x411c));
+    gen = ext_gen();
+
+    /* The same again: nothing; on, and past the top: the block alone; the keepalive: nothing of the page */
+    check(!hw_set_i(HW_CESSB, 0) && !hw_set_f(HW_CESSB_POWER_UP_F, 3.5f) && ext_writes == 2,
+          "the same settings again: %d writes (2)", ext_writes);
+    check(hw_set_i(HW_CESSB, 1) && hw_set_f(HW_CESSB_POWER_UP_F, 9.0f) && ext_base_has(true, 60, true)
+              && ext_word() == 0x00003C01u && ext_gen() == gen,
+          "on, 9 dB: the base's CESSB %d, +%u.%u dB, word 0x%08x (on, +6.0, the count as before)", ext_cessb_on,
+          ext_cessb_tenths / 10, ext_cessb_tenths % 10, reg_sent(0x4104));
+    check(hw_resend_all() && hw_resend_all() && ext_magics == 1 && ext_blocks == 3,
+          "the keepalive: %d magics, %d blocks of the page (1, 3)", ext_magics, ext_blocks);
+
+    /* The base lent to base_flash: no setting, no keepalive, nothing written. Given back (the flash refused): the
+     * setting that came meanwhile goes with the keepalive's block, the magic first */
+    hw_base_hold(true);
+    writes = ext_writes;
+    lines  = log_starts("hw_x6200: extended page:");
+    check(!hw_set_i(HW_CESSB, 0) && !hw_set_f(HW_CESSB_POWER_UP_F, 1.0f) && !hw_resend_all() && ext_writes == writes
+              && ext_base_has(true, 60, true), "the base lent: %d writes to the page (none)", ext_writes - writes);
+    hw_base_hold(false);
+    check(ext_writes == writes, "the base given back: written before the keepalive");
+    check(hw_resend_all() && ext_magics == 2 && ext_magic_at < ext_block_at && ext_base_has(false, 10, true),
+          "the base given back: %d magics, the base's CESSB %d, +%u.%u dB (2, off, +1.0)", ext_magics, ext_cessb_on,
+          ext_cessb_tenths / 10, ext_cessb_tenths % 10);
+    writes = ext_writes;
+    check(hw_resend_all() && ext_writes == writes && log_starts("hw_x6200: extended page:") == lines,
+          "the base given back: %d more writes with the next keepalive, %d lines in the log about it (none)",
+          ext_writes - writes, log_starts("hw_x6200: extended page:") - lines);
+    /* Lent, and the setting the base has already: nothing due after */
+    hw_base_hold(true);
+    hw_set_f(HW_CESSB_POWER_UP_F, 1.0f);
+    hw_base_hold(false);
+    check(hw_resend_all() && ext_writes == writes, "lent, the same setting: %d writes after (none)",
+          ext_writes - writes);
+
+    /* The base starts again by itself: on at +2.0 dB, the page closed. Its data stops, radio.c opens the stream again,
+     * and the keepalive's block brings the magic and the word, once */
+    pins   = stand_ins;
+    magics = ext_magics;
+    ext_base_start();
+    hw_flow_restart();
+    check(ext_base_has(true, 20, false) && ext_magics == magics, "the base started again: nothing sent before the "
+          "keepalive");
+    check(hw_resend_all() && ext_magics == magics + 1 && ext_magic_at < ext_block_at && ext_base_has(false, 10, true),
+          "the base started again: %d magics, the base's CESSB %d, +%u.%u dB (%d, off, +1.0)", ext_magics,
+          ext_cessb_on, ext_cessb_tenths / 10, ext_cessb_tenths % 10, magics + 1);
+    writes = ext_writes;
+    check(hw_resend_all() && ext_writes == writes, "the keepalive after it: %d more writes", ext_writes - writes);
+
+    /* By its reset line, either way: the same */
+    hw_bb_reset();
+    ext_base_start();
+    check(hw_resend_all() && ext_magics == magics + 2 && ext_base_has(false, 10, true), "hw_bb_reset: %d magics, the "
+          "base's CESSB %d, +%u.%u dB (%d, off, +1.0)", ext_magics, ext_cessb_on, ext_cessb_tenths / 10,
+          ext_cessb_tenths % 10, magics + 2);
+    hw_pin_set(HW_PIN_BB_RESET, true);
+    hw_pin_set(HW_PIN_BB_RESET, false);
+    ext_base_start();
+    /* A setting before the keepalive: the magic first all the same */
+    check(hw_set_i(HW_CESSB, 1) && ext_magics == magics + 3 && ext_magic_at < ext_block_at
+              && ext_base_has(true, 10, true), "the reset pin: %d magics, the base's CESSB %d, +%u.%u dB (%d, on, +1.0)",
+          ext_magics, ext_cessb_on, ext_cessb_tenths / 10, ext_cessb_tenths % 10, magics + 3);
+
+    /* The base starts again and nobody has noticed yet: a setting goes to its closed page, the block alone, which the
+     * base remembers and does not apply. Its silence noticed, the keepalive's block brings the magic and the same
+     * setting under another count: the base has it */
+    magics = ext_magics;
+    blks   = ext_blocks;
+    gen    = ext_gen();
+    ext_base_start();
+    check(hw_set_f(HW_CESSB_POWER_UP_F, 3.0f) && ext_magics == magics && ext_blocks == blks + 1
+              && ext_base_has(true, 20, false), "a restart unnoticed: the setting to the closed page, the base's "
+          "CESSB %d, +%u.%u dB (on, +2.0)", ext_cessb_on, ext_cessb_tenths / 10, ext_cessb_tenths % 10);
+    hw_flow_restart();
+    check(hw_resend_all() && ext_magics == magics + 1 && ext_gen() != gen && ext_base_has(true, 30, true),
+          "a restart unnoticed, then noticed: the base's CESSB %d, +%u.%u dB, the page %s (on, +3.0, open)",
+          ext_cessb_on, ext_cessb_tenths / 10, ext_cessb_tenths % 10, ext_open ? "open" : "closed");
+    hw_set_f(HW_CESSB_POWER_UP_F, 1.0f);
+    check(stand_ins - pins == 6, "%d calls of the pins and the packet line (6)", stand_ins - pins);
+    stand_ins = pins;
+
+    /* A write that fails on every try: false, the base as it was; the keepalive's block sends the magic and the word */
+    magics = ext_magics;
+    ext_write_fails = 3;
+    writes = ext_writes;
+    check(!hw_set_f(HW_CESSB_POWER_UP_F, 4.2f) && ext_writes == writes && ext_base_has(true, 10, true),
+          "a write failing: taken, or written");
+    check(hw_resend_all() && ext_magics == magics + 1 && ext_base_has(true, 42, true),
+          "after a write failing: %d magics, +%u.%u dB (%d, +4.2)", ext_magics, ext_cessb_tenths / 10,
+          ext_cessb_tenths % 10, magics + 1);
+    check(log_starts("hw_x6200: extended page: CESSB on, +4.2 dB: not written") == 1
+              && log_lines("hw_x6200: extended page: CESSB on, +4.2 dB: written") == 1
+              && log_starts("hw_x6200: extended page:") == 2, "a write failing: its two lines in the log, no others");
+
+    /* All of it: the magic, or the whole block with only CESSB's word in it */
+    check(ext_odd == 0 && ext_writes == ext_magics + ext_blocks, "%d writes to the page that are neither the magic nor "
+          "the whole block with CESSB's word alone, %d in all, %d magics, %d blocks", ext_odd, ext_writes, ext_magics,
+          ext_blocks);
+
+    /* gdyuldin's base, the start's reads of the info block not answered (a bus gone wrong): no CESSB at first, the
+     * settings refused but kept; found with the second keepalive's block, and they go then */
+    magics = ext_magics;
+    writes = ext_writes;
+    ext_kind = EXT_NAK;
+    ext_base_start();
+    hw_start();
+    check(!(hw_caps() & HW_CAP_CESSB) && !hw_set_i(HW_CESSB, 0) && !hw_set_f(HW_CESSB_POWER_UP_F, 2.5f)
+              && hw_resend_all() && ext_writes == writes, "the page not found at the start: CESSB, or %d writes",
+          ext_writes - writes);
+    ext_kind = EXT_GDYULDIN;
+    check(hw_resend_all() && (hw_caps() & HW_CAP_CESSB) && ext_magics == magics + 1 && ext_writes == writes + 2
+              && ext_base_has(false, 25, true), "the page found later: hw_caps 0x%x, %d writes, the base's CESSB %d, "
+          "+%u.%u dB (CESSB, 2, off, +2.5)", hw_caps(), ext_writes - writes, ext_cessb_on, ext_cessb_tenths / 10,
+          ext_cessb_tenths % 10);
+    int reads = ext_info_reads;
+    check(hw_resend_all() && hw_resend_all() && ext_info_reads == reads && ext_writes == writes + 2
+              && log_lines(EXT_LINE) == 2, "the page found later: %d more reads, %d writes (none, 2)",
+          ext_info_reads - reads, ext_writes - writes);
+}
+
 int main(void) {
     /* The results on stdout; what the code under test prints (the library on stdout, ours on stderr) in the log */
     out = fdopen(dup(STDOUT_FILENO), "w");
@@ -509,6 +794,7 @@ int main(void) {
     check(log_lines(LINE) == 2, "the init after it: the line in the log %d times (twice)", log_lines(LINE));
 
     open_tx_cases();
+    ext_cases();
 
     check(!unknown && !stand_ins, "%d transfers the base has nothing for, %d calls of the pins or the packet line",
           unknown, stand_ins);
