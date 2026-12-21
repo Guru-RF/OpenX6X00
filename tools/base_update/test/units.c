@@ -135,6 +135,34 @@ int main(int argc, char **argv) {
         remove("X6100_BBFW_units_junk.xgf");
     }
 
+    /* Unknown sizes: the X6200's application area is 896 KiB (x6200_bb_fw v1.2.4's .xgf is 679344 bytes), the
+     * X6100's 512 KiB; one 16-byte block more is refused */
+    {
+        static const struct { model_t m; long len; bool ok; const char *what; } sz[] = {
+            {MODEL_X6200, 679344, true, "on an X6200, --unknown-ok takes a 679344-byte file (x6200_bb_fw v1.2.4's size)"},
+            {MODEL_X6200, 917504, true, "on an X6200, --unknown-ok takes a file of 896 KiB"},
+            {MODEL_X6200, 917520, false, "on an X6200, a file over 896 KiB is refused"},
+            {MODEL_X6200, 679340, false, "on an X6200, a size not a multiple of 16 is refused"},
+            {MODEL_X6100, 524288, true, "on an X6100, --unknown-ok takes a file of 512 KiB"},
+            {MODEL_X6100, 524304, false, "on an X6100, a file over 512 KiB is refused"},
+        };
+        unknown_ok = true;
+        for (size_t k = 0; k < sizeof(sz) / sizeof(sz[0]); k++) {
+            const char *name = sz[k].m == MODEL_X6100 ? "X6100_BBFW_units_size.xgf" : "x6200_bb_fw_units_size.xgf";
+            FILE       *g    = fopen(name, "wb");
+            if (!g) continue;
+            for (long i = 0; i < sz[k].len; i++)
+                fputc(0x5a ^ (int)(i * 131), g);   /* not a plain ARM image: no 0x2000xxxx stack, no 0x08xxxxxx reset */
+            fclose(g);
+            model = sz[k].m;
+            image = NULL;
+            expect((load(name) == 0) == sz[k].ok, sz[k].what);
+            free(image);
+            remove(name);
+        }
+        unknown_ok = false;
+    }
+
     /* Each radio's known files on the other refused, the test build only with --test-ok (argv: the files given, matched
      * by their sums) */
     for (int i = 2; i < argc; i++) {

@@ -6,8 +6,8 @@
  *    - the list: the releases known (/usr/share/x6100/base_releases.txt), each "here" when its file is in
  *      /mnt/base_update (Xiegu's own system's /usr/firmware on the internal memory is copied there first), "on
  *      xiegu.eu" when it can be fetched; any other .xgf found there as an unknown file (base_flash --identify
- *      --unknown-ok: a multiple of 16 bytes, 16 to 512 KiB, not a plain ARM image), and releases xiegu.eu has that the
- *      list does not (the last check). The MFK chooses one;
+ *      --unknown-ok: a multiple of 16 bytes, 16 KiB to 896 KiB on the X6200 or 512 KiB on the X6100, not a plain
+ *      ARM image), and releases xiegu.eu has that the list does not (the last check). The MFK chooses one;
  *    - Get: x6x00-base-fetch streams Xiegu's update zip from xiegu.eu and keeps only the base file, checked;
  *    - Check: xiegu.eu's downloads page against the list and this base, whenever pressed (the same look as the daily
  *      check's, S99basecheck, which is off until the owner turns it on: Settings > Info > Daily base check);

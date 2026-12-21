@@ -148,8 +148,9 @@ again. That is how Xiegu's design reads; no write here has needed it yet.
 - **A file of your own**: put it in `/mnt/base_update` on the radio, or `build/base_update` on the computer, as
   `NAME.xgf`. It is offered as UNKNOWN when the list does not have its SHA-256, and written only after one more
   confirmation (`--unknown-ok` from the computer). The writer takes it only if it passes what can be checked of an
-  encrypted file: a multiple of 16 bytes, 16 to 512 KiB, and not a plain ARM image (one starting with a stack pointer
-  and a reset vector would be decrypted into garbage by the bootloader).
+  encrypted file: a multiple of 16 bytes, 16 KiB to 896 KiB on the X6200 (the application area above its 128 KiB
+  bootloader; gdyuldin's x6200_bb_fw v1.2.4 is 679344 bytes) or 512 KiB on the X6100, and not a plain ARM image
+  (one starting with a stack pointer and a reset vector would be decrypted into garbage by the bootloader).
 - **A new release from Xiegu**: Check (or the daily check, when it is on) finds it on xiegu.eu's downloads page and
   the screen lists it as NEW;
   Get (or `fetch.sh --discover`) fetches it, keeps it as unverified (`NAME.xgf.json`, with the version from Xiegu's
