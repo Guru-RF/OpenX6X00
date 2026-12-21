@@ -74,7 +74,9 @@ Command words:
 The base's default stays as it is: **on, +2.0 dB**. OpenX6X00 must not switch it off behind the user's back.
 
 1. **Settings.** X6200 values of their own, so the X6100 test base's defaults (off, 3.7) are not reused:
-   - `cessb_on` default 1, level default 2.0 dB, range 0.0-6.0 in 0.1 steps (the base clamps to 6.0).
+   - `cessb_on` default 1, level default 5.0 dB. That is the measured choice on a base with the clip fix (more
+     average power, the adjacent channel still at the floor). The base itself still starts at +2.0 dB until the GUI
+     sends this. Range 0.0-6.0 in 0.1 steps (the base clamps to 6.0).
    - Either per-model defaults on `p_cessb_on` / `p_cessb_power_up`, or new params. Pick whichever keeps the X6100
      path untouched.
 2. **Backend.** In `hw_set_i(HW_CESSB)` and `hw_set_f(HW_CESSB_POWER_UP_F)`, when `ext_page`:
@@ -110,7 +112,7 @@ The base's default stays as it is: **on, +2.0 dB**. OpenX6X00 must not switch it
 
 ## 6. Release checklist
 
-- [ ] #518 merged (writer, 896 KiB).
+- [x] #518 merged (writer, 896 KiB).
 - [ ] gdyuldin releases listed with sums; fetch from GitHub; Xiegu 1.0.8 kept as the way back.
 - [ ] Extended-page detection; nothing changes on a Xiegu base (bench check on 1.0.8: no writes to 0x4000/0x4100,
       same behaviour as before).
@@ -124,7 +126,7 @@ The base's default stays as it is: **on, +2.0 dB**. OpenX6X00 must not switch it
 - [ ] Remaining bench items from Guru-RF/X6200-Baseband#1: TX0 (10 dB step), TX8 harmonics (wiring D), 10 m with CESSB off.
 - [ ] Review findings A/B/C (`docs/review-x6200_bb_fw-v1.2.4.md` in Guru-RF/X6200-Baseband) triaged with Georgy (gdyuldin/x6200_bb_fw #6-#8):
       no open TX-safety item.
-- [ ] User documentation: what the base is, how to install it and how to go back to Xiegu 1.0.8.
+- [x] User documentation: what the base is, how to install it and how to go back to Xiegu 1.0.8.
 - [ ] Separate from this work: the X6100 r13 license question.
 
 ## 7. Bench reference (2026-12-20, X6200, OpenX6X00 0.3.15, base 1.2.4, dummy load, coupler corrected)

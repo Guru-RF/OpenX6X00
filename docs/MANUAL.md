@@ -891,7 +891,9 @@ Where: Settings > Info > Base firmware > Open.
   [releases](https://github.com/Guru-RF/X6200-Baseband/releases) to
   `/mnt/base_update`. It is checked as Xiegu's files are: a file with its name
   but another SHA-256 (another build, or a damaged copy) shows REFUSED and
-  can't be written from here.
+  can't be written from here. To go back to Xiegu's base, choose 1.0.8 in
+  this list and Flash. Get fetches it from xiegu.eu when the file is not on
+  the card.
 - **Get** (F2): the chosen release from xiegu.eu. Xiegu's update zip is
   streamed and only the base file kept, so the card needs no room for the
   370 MB; about two thirds of it come down, some minutes on WiFi.
