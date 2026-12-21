@@ -17,11 +17,12 @@
 # A2DP on the radio's own Bluetooth: there HFP/HSP (SCO) gives no audio and
 # drops the WiFi (see also /etc/pulse/system.pa.d/btaudio.pa). On a USB
 # dongle in use (Settings -> Bluetooth -> USB dongle, bt-dongle) PulseAudio
-# gets its headset backend and a headset with a mic goes hands-free (HFP) by
-# itself: its mic is named in $MIC for the GUI, whose side PTT key sends it on
-# the air (audio.c audio_mic_bt_begin), and VOL is its volume as for A2DP
-# headphones. Headphones without a mic stay on A2DP. From OlivLoze's fork
-# (F4OLI, 07a4140f, 3497515f).
+# gets its headset backend and a headset or a speaker-microphone goes
+# hands-free (HFP) by itself: its mic is named in $MIC for the GUI, where the
+# side PTT key and the headset's own button send it on the air (audio.c
+# audio_mic_bt_begin), and VOL is its volume as for A2DP headphones.
+# Headphones without a mic stay on A2DP. From OlivLoze's fork (F4OLI,
+# 07a4140f, 3497515f).
 #
 # BTAUDIO_CONF, BTAUDIO_RUN (for /tmp) and BTAUDIO_DONGLE (bt-dongle) name
 # other places for the host test (tools/bt_dongle).
@@ -74,8 +75,8 @@ headset_backend() {
 }
 
 # Every headphone card on its profile: hands-free (HFP, the mic) for a headset
-# on a dongle, else A2DP; never HSP. A card with neither (a phone connected for
-# CAT) is left alone
+# on a dongle, one without A2DP too (a speaker-microphone), else A2DP; never
+# HSP. A card with neither (a phone connected for CAT) is left alone
 force_a2dp() {
 	hfp=no
 	$DONGLE dongle && hfp=yes
@@ -84,15 +85,15 @@ force_a2dp() {
 		$1 == "a2dp_sink:" {a = 1}
 		$1 == "handsfree_head_unit:" {h = 1}
 		$1 == "Active" && $2 == "Profile:" {
-			if (n !~ /^bluez_card\./ || !a) next
-			want = (hfp == "yes" && h) ? "handsfree_head_unit" : "a2dp_sink"
-			if ($3 != want) print n, want
+			if (n !~ /^bluez_card\./) next
+			want = (hfp == "yes" && h) ? "handsfree_head_unit" : a ? "a2dp_sink" : ""
+			if (want != "" && $3 != want) print n, want
 		}' | while read -r card want; do
 		pactl set-card-profile "$card" "$want"
 	done
 }
 
-# The headset's mic for the GUI's side PTT key, or none
+# The headset's mic for the GUI, or none
 apply_mic() {
 	m=$(pactl list short sources 2>/dev/null | awk '$2 ~ /^bluez_source\..*handsfree_head_unit$/ {print $2; exit}')
 	if [ -n "$m" ]; then echo "$m" > $MIC; else rm -f $MIC; fi

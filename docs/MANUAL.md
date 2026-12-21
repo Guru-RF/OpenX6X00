@@ -2580,9 +2580,10 @@ by itself. The 20 MHz and channel 12 and 13 settings in `x6100-wifi.conf` are
 
 | Card | Options |
 |---|---|
-| ADAPTER | Bluetooth (power), Status, Address, USB dongle (X6100), Pairing (3 min) |
+| ADAPTER | Bluetooth (power), Status, Address, USB dongle, Pairing (3 min) |
 | DEVICES | Scan (headphones and keyboards, 16 s), Activity, the device list |
-| HEADPHONES | RX to headphones, Volume, Mute speaker, Mic and Mic gain (X6100) |
+| HEADPHONES | RX to headphones, Volume, Mute speaker, Mic, Mic gain, Auto gain |
+| BUTTON PTT | Call or PTT button, PTT on play/pause, Safety stop, Last press |
 | BLUETOOTH CAT | Clients connected, Port |
 
 - Status: *on* and hidden (paired devices connect, nobody else can pair),
@@ -2591,13 +2592,15 @@ by itself. The 20 MHz and channel 12 and 13 settings in `x6100-wifi.conf` are
   stops it says that too, and the page picks it up again when it is back.
 - Pairing (3 min): the radio is visible and pairable for 3 minutes, the label
   counts down. Outside the window every pairing request is refused.
-- USB dongle, Mic and Mic gain (X6100, off by default): a USB Bluetooth
-  dongle in place of the radio's own, for a headset's mic on the air; see
+- USB dongle (off by default), Mic, Mic gain and BUTTON PTT: a USB Bluetooth
+  dongle in place of the radio's own, for a headset's or a
+  speaker-microphone's mic and button on the air; see
   [A headset's mic on the air](#a-headsets-mic-on-the-air).
 - The list: paired devices first, then what Scan found. Tags: *headphones*,
-  *keyboard*, *phone*, *CAT* (a PC or other CAT client), *new* (not paired
-  yet), *connected*. When a scan moves the devices around, the MFK stays on
-  the device it was on.
+  *TX mic* (a headset or speaker-microphone in use hands-free: its mic is the
+  one that goes on the air), *keyboard*, *phone*, *CAT* (a PC or other CAT
+  client), *new* (not paired yet), *connected*. When a scan moves the devices
+  around, the MFK stays on the device it was on.
 - MFK press on a *new* device: pair and connect (headphones in pairing mode;
   for a keyboard press its pairing key). A keyboard that never sends its
   name shows as *Keyboard* and its address. Activity says what is going on:
@@ -7150,13 +7153,13 @@ logo.
   headset's microphone. Talking through it never keys the radio either, and
   the radio's own audio stays on meanwhile. Talk says "No BT mic" (and the
   line above it "No Bluetooth mic") while none is there. A headset's
-  microphone works only on its headset profile (HSP/HFP), and the radio
-  keeps headsets on A2DP, the music profile, which has none: on the X6100
-  the headset profile's audio link gives no audio and drops the WiFi (see
-  [Bluetooth headphones](#bluetooth-headphones)). So with the radio as it is,
-  Bluetooth finds no mic and talking is from the hand mic; the setting is for
-  a radio or headset where a Bluetooth mic shows up.
+  microphone works only hands-free (HFP), which takes a USB Bluetooth dongle
+  (see [A headset's mic on the air](#a-headsets-mic-on-the-air)): on the
+  radio's own Bluetooth a headset stays on A2DP, the music profile, which has
+  no microphone.
 - While the app is open the PTT key talks on Zello and never keys the radio.
+  A headset's own button does neither: the screen says "a voice app is open,
+  use the PTT key".
   It keys the radio again the moment the app has closed. A PTT key held for
   the radio when the app opened stays the radio's until it is let go.
 - While the radio transmits for any other reason (the hand mic's PTT, CAT,
@@ -7746,10 +7749,11 @@ pairing and connection in DEVICES, the audio switches in HEADPHONES.
 | Volume | the headphones sink volume |
 | Mute speaker | AF volume and TX monitor 0 while the headphones are connected, back to the previous values when they disconnect. The AF volume does not change the audio sent to the headphones. |
 
-- On the radio's own Bluetooth only A2DP is used: HFP/HSP (SCO) gives no
-  audio on the X6100's chip and drops the WiFi, so PulseAudio has no headset
-  backend (`rootfs/etc/pulse/system.pa.d/btaudio.pa`). A headset's mic needs
-  a USB dongle: see [A headset's mic on the air](#a-headsets-mic-on-the-air).
+- On the radio's own Bluetooth only A2DP is used, on both radios: HFP/HSP
+  (SCO) gives no audio on the X6100's chip and drops the WiFi, so PulseAudio
+  has no headset backend (`rootfs/etc/pulse/system.pa.d/btaudio.pa`). A
+  headset's mic needs a USB dongle: see
+  [A headset's mic on the air](#a-headsets-mic-on-the-air).
   The same file stops PulseAudio from looping a phone or tablet that
   connects for CAT (it also appears as an A2DP source) into the radio TX
   audio.
@@ -7780,12 +7784,13 @@ pairing and connection in DEVICES, the audio switches in HEADPHONES.
 
 #### A headset's mic on the air
 
-Where: Settings > Bluetooth > ADAPTER > USB dongle, and HEADPHONES > Mic and
-Mic gain. X6100 only.
+Where: Settings > Bluetooth > ADAPTER > USB dongle, HEADPHONES > Mic and Mic
+gain, and BUTTON PTT.
 
-With a USB Bluetooth dongle in the radio's USB-A port and USB dongle on, a
-headset with a mic is used hands-free (HFP): you hear the radio in it, and
-the PTT key on the radio's side sends its mic. From OlivLoze's fork (F4OLI).
+With a USB Bluetooth dongle in the X6100's USB-A port or the X6200's HOST port
+and USB dongle on, a headset or a speaker-microphone is used hands-free (HFP):
+you hear the radio in it, and its mic goes on the air, with its own button or
+with the PTT key on the radio's side. From OlivLoze's fork (F4OLI).
 
 - USB dongle is off by default: the radio's own Bluetooth, as always,
   whatever is plugged in. On, a dongle plugged in takes over from the
@@ -7795,39 +7800,75 @@ the PTT key on the radio's side sends its mic. From OlivLoze's fork (F4OLI).
   over within seconds; unplugged, the radio's own Bluetooth comes back at
   once (`98-bt-dongle.rules`), and so it does when USB dongle is switched
   off. The note beside the switch says which one is in use: *the radio's
-  own in use*, *in use, the radio's own off*, or *not plugged in*.
+  own in use*, *in use, the radio's own off*, *not plugged in*, or *not
+  recognised, no mic*.
+- Never hands-free on the radio's own Bluetooth: that audio link gives no
+  audio on the X6100's chip and drops its WiFi. So the radio looks each time
+  at what an adapter is and where it sits:
+  - X6100: its own is the one on the processor's MUSB host, a dongle any
+    other USB one.
+  - X6200: its own is the one that is a WiFi adapter too, or that has its
+    chip's USB id (0bda:d723); a dongle is one in the HOST port that is
+    neither. So take a dongle for Bluetooth alone: one for WiFi and Bluetooth
+    counts as the radio's own (*not recognised*).
+  - What fits neither is *not recognised*, and no headset is used hands-free
+    on it. `bt-dongle list` (over SSH) says what each adapter is taken for.
 - Pairings belong to an adapter: pair each device once on the dongle. Those
   paired on the radio's own stay paired there, for when the dongle is out.
 - A headset with a mic goes hands-free by itself when it connects;
-  headphones without one stay on A2DP. Hands-free audio is 16 kHz (mSBC) at
-  best, voice quality, the RX audio in the headset too.
+  headphones without one stay on A2DP. Hands-free audio is voice quality,
+  16 kHz (mSBC) where the headset has it and 8 kHz otherwise, the RX audio in
+  the headset too. With Mute speaker on, the radio's speaker is quiet
+  meanwhile. In DEVICES it has the tag *TX mic*.
 - VOL is the headset's volume while it is connected, as for A2DP
   headphones. It does not change the mic's level on the air.
-- Mic: *hands-free* (the side PTT sends it), or why there is none: *with a
-  USB dongle only*, *no dongle plugged in*, *none: music only (A2DP)* (a
-  headset without a mic), *no headset*.
+- Mic: *hands-free*, side PTT or its button (either sends it), or why there
+  is none: *with a USB dongle only*, *no dongle plugged in*, *dongle not
+  recognised*, *none: music only (A2DP)* (a headset without a mic), *no
+  headset*.
 - Mic gain, -20 to +20 dB, -6 by default: the headset mic's level on the
   air, taken as it plays, so it can be changed while on the air. Turn it
   down if the ALC climbs: on F4OLI's radio a headset at 0 dB drove it to
   7.6 on a dummy load.
 - The PTT key on the radio's side keys the radio with the headset's mic,
-  sent as an app's audio is (the modem): the screen says `TX: MIC BT`. Let
-  go of the key and the radio is back on receive, after a long hold too. The
-  headset gone while you talk lets go as well (`PTT off: the headset is
-  gone`): its Bluetooth link down (switched off, out of reach once Bluetooth
-  gives the link up, disconnected or forgotten in Settings > Bluetooth, the
-  Bluetooth service stopped), or its audio closed while it stays connected.
-  The TX stays off when the headset comes back: a button press made before
-  keys nothing, a new one does. The radio letting go another way (the SWR
+  sent as an app's audio is (the modem): the screen says `TX: MIC BT`. The
+  radio's own mic is not used for that TX. Let go of the key and the radio is
+  back on receive, after a long hold too.
+- The headset's own buttons are a PTT beside that key (BUTTON PTT):
+  - A headset's call button: one press keys its mic, the next lets go. There
+    is no switch for it. It needs the card image that came with this function
+    (image level 5): on an older one the headset never tells the radio of it.
+  - A speaker-microphone's PTT button: on the air while you hold it, for one
+    whose Bluetooth name starts with "KST", without a switch. The radio hears
+    it over the remote control link for music, which it opens by itself; no
+    music goes over it.
+  - PTT on play/pause (off by default): the play/pause button does the same
+    as the call button, for a headset that has only that one. With it on, the
+    PTT button of another make of speaker-microphone works too, if it sends
+    fast forward as it goes down and rewind as it comes up: press it shortly
+    once first.
+  - A music speaker's buttons key nothing. One that has a mic and is used
+    hands-free keys with PTT on play/pause on, and only then.
+  - Safety stop (30 s to 5 min, 2 min by default): a TX keyed with a button
+    lets go by itself, counted down in a banner under the TX panel.
+  - Last press shows the button the radio heard last, play/pause also with
+    its switch off: a way to see what a headset sends without going on the
+    air.
+  - A press always lets go of a TX a button keyed. From receive it keys
+    nothing, and the screen says why, while the headset has its mic muted, in
+    CW, without a hands-free mic, or with an internet voice app open (Zello,
+    SVXConnect). While an app is on the air (FT8) it does nothing. Several
+    presses seen at once (the screen held up for a moment) key nothing: press
+    again.
+- The headset gone while you talk lets go at once, whatever keyed it (`PTT
+  off: the headset is gone`): its Bluetooth link down (switched off, out of
+  reach once Bluetooth gives the link up, disconnected or forgotten in
+  Settings > Bluetooth, the dongle pulled out, the Bluetooth service stopped),
+  or its audio closed while it stays connected. The TX stays off when the
+  headset comes back: a press made before, or a PTT button still held, keys
+  nothing, a new press does. The radio letting go another way (the SWR
   protection, the end of the band) lets go too. A press where the radio may
   not transmit keys nothing, as for any TX.
-- BUTTON PTT (Settings > Bluetooth, off by default): the headset's own
-  play/pause button keys its mic, the next press lets go, and a safety stop
-  (30 s to 5 min, 2 min by default) lets go by itself, counted down in a
-  banner under the TX panel. Several presses seen at once (the screen held
-  up for a moment) key nothing: press again. A press always lets go of a TX
-  the button keyed, also with BUTTON PTT switched off since. In CW, without
-  a hands-free mic or while an app is on the air, a press keys nothing.
 - The hand mic's PTT keys with the hand mic, as before; so does
   CapsLock+Space on a keyboard. In CW the side key keys the carrier, as
   before. A press while a voice message plays stops it, as the PTT key does;
@@ -7836,9 +7877,9 @@ the PTT key on the radio's side sends its mic. From OlivLoze's fork (F4OLI).
 - Without a headset hands-free, or with USB dongle off, the side PTT key does
   what it always did.
 - Tried on F4OLI's radio with a dongle and a headset: clean RX audio and mic,
-  WiFi unharmed, the ALC on a dummy load as above. OpenX6X00's take of it,
-  with the USB dongle switch, has not been on a radio yet. The X6200 has it
-  off: it is not known yet which of its adapters is its own chip.
+  WiFi unharmed, the ALC on a dummy load as above. OpenX6X00's take of it
+  (the USB dongle switch, the call and PTT buttons, all of it on the X6200)
+  has been tested on a PC only and has not been on a radio yet.
 
 ### Bluetooth CAT
 
@@ -11275,6 +11316,18 @@ audio on the X6100's chip and drops the WiFi. With a USB Bluetooth dongle,
 see [A headset's mic on the air](#a-headsets-mic-on-the-air): Settings >
 Bluetooth > HEADPHONES > Mic says why there is none.
 
+#### A Bluetooth headset's button does not key the radio
+
+The screen says why when a press came but may not key (muted, in CW, no
+hands-free mic, a voice app open). When it says nothing, look at Settings >
+Bluetooth > BUTTON PTT > Last press:
+
+- Nothing new there after a press: the radio did not hear it. A call button
+  is heard with card image level 5 or newer only: Settings > Info > Update
+  says "New card image for this version" on an older one.
+- *play/pause*: turn on PTT on play/pause. See
+  [A headset's mic on the air](#a-headsets-mic-on-the-air).
+
 #### A PC on Bluetooth has an audio output but no input
 
 That is how the radio is set up: the output plays nowhere, and there is no
@@ -11497,7 +11550,7 @@ Example, read frequency: `FE FE A4 E0 03 FD` →
 |---|---|
 | `btcat-ctl bt on\|off` | Bluetooth adapter power (= Settings > Bluetooth > Bluetooth) |
 | `btcat-ctl discoverable on\|off` | Open / close the 3-minute pairing window: visible and pairable, the GUI's agent accepts pairing (= Pairing (3 min)) |
-| `btcat-ctl dongle on\|off` | A USB dongle in place of the radio's own Bluetooth (= Settings > Bluetooth > USB dongle; X6100) |
+| `btcat-ctl dongle on\|off` | A USB dongle in place of the radio's own Bluetooth (= Settings > Bluetooth > USB dongle) |
 | `btcat-ctl status` | Print power, the USB dongle setting and the time left in the pairing window |
 | `btcat-ctl apply` | Re-apply power from `/mnt/btcat.conf`, close the pairing window |
 | `/etc/init.d/S94btcat start\|stop\|restart` | Start/stop the bridge (set `BTCAT_ENABLE=no` in `/etc/default/btcat` to disable) |
@@ -11518,7 +11571,8 @@ its own pairing agent (log in `/tmp/bt_pair.log`).
 | `btaudio-ctl mute on\|off` | AF volume and TX monitor 0 while headphones are connected |
 | `btaudio-ctl boot` / `monitor` | Started by `btcat-setup`: keeps the headphones on A2DP (a headset with a mic hands-free on a USB dongle) with the loopback up, connects the "Connect at startup" devices |
 | `btaudio-ctl sync` | The same once: PulseAudio's headset backend for the adapter in use, the profiles, the loopback, the headset's mic (`/tmp/btaudio-mic`) |
-| `bt-dongle` | The adapter in use (`hci0`, or a USB dongle's); `bt-dongle dongle` is true while a dongle is in use |
+| `bt-dongle` | The adapter in use (`hci0`, or a USB dongle's); `bt-dongle dongle` is true while a dongle is in use, `bt-dongle own` while the radio's own is there |
+| `bt-dongle list` | Every adapter: its name, what it is taken for (own, dongle or unknown), its USB id and where it sits |
 
 ### Files on /mnt
 

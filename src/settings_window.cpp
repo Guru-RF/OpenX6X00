@@ -1602,7 +1602,7 @@ static struct {
     lv_obj_t             *vol;
     lv_obj_t             *mute;
     lv_obj_t             *dongle_note;  /* USB dongle: in use or not (bt-dongle) */
-    lv_obj_t             *mic_pill;     /* a hands-free headset's mic for the side PTT key (btaudio-ctl) */
+    lv_obj_t             *mic_pill;     /* a hands-free headset's mic, for the air (btaudio-ctl) */
     lv_obj_t             *mic;
     lv_obj_t             *mic_gain;
     lv_obj_t             *kept_pill;    /* the mic gain kept for each headset (bt_micgain.h): the others' gains */
@@ -1652,6 +1652,7 @@ static void wl_pill(lv_obj_t *obj, const char *text, uint32_t bg, uint32_t fg) {
 
 #define PILL_OK     "connected", theme_hex(TC_ok_bg), theme_hex(TC_ok)
 #define PILL_HP     "headphones", theme_hex(TC_pill_hp), theme_hex(TC_accent)
+#define PILL_MIC    "TX mic", theme_hex(TC_pill_hp), theme_hex(TC_accent)    /* a hands-free headset's */
 #define PILL_CAT    "CAT", theme_hex(TC_pill_cat), theme_hex(TC_pill_cat_text)
 #define PILL_PHONE  "phone", theme_hex(TC_pill_cat), theme_hex(TC_pill_cat_text)
 #define PILL_KBD    "keyboard", theme_hex(TC_pill_kbd), theme_hex(TC_pill_kbd_text)
@@ -2446,7 +2447,9 @@ static void bt_update_view() {
         return;     /* page gone */
     }
     size_t n = bt.devs.size();
+    char   mic[18] = "";
 
+    if (!bt_dev_mic(mic, sizeof(mic))) mic[0] = '\0';
     for (size_t i = 0; i < BT_ROWS; i++) {
         wl_row_t *r = &bt.rows[i];
 
@@ -2455,10 +2458,13 @@ static void bt_update_view() {
             continue;
         }
         bt_dev_t *d = &bt.devs[i];
+        bool      in_use = d->paired && d->connected && bt_addr_same(d->addr, mic);   /* its mic goes on the air */
 
         lv_label_set_text(r->name, d->name);
         if (!d->paired) {
             wl_pill(r->pill_1, PILL_NEW);
+        } else if (in_use) {
+            wl_pill(r->pill_1, PILL_MIC);
         } else if (d->audio) {
             wl_pill(r->pill_1, PILL_HP);
         } else if (d->input) {
@@ -2482,9 +2488,10 @@ static void bt_update_view() {
         char said[200];
 
         snprintf(said, sizeof(said), "%s, %s%s, %i of %i", d->name,
-                 !d->paired ? "new, press to pair" : d->audio ? "headphones" : d->input ? "keyboard"
-                 : d->phone ? "phone" : "CAT",
-                 d->paired ? (d->connected ? ", connected" : ", not connected") : "", (int)i + 1, (int)n);
+                 !d->paired ? "new, press to pair" : in_use ? "headset" : d->audio ? "headphones"
+                 : d->input ? "keyboard" : d->phone ? "phone" : "CAT",
+                 in_use ? ", connected, the mic for TX" : d->paired ? (d->connected ? ", connected" : ", not connected")
+                 : "", (int)i + 1, (int)n);
         voice_focus_set_text(r->obj, said);
     }
 }
@@ -2688,10 +2695,9 @@ static void bt_mute_cb(lv_event_t *e) {
     btaudio_mute_set(lv_obj_has_state(lv_event_get_target(e), LV_STATE_CHECKED));
 }
 
-#if BOARD_BT_DONGLE
 /* USB dongle (from OlivLoze's fork, F4OLI): a USB Bluetooth dongle in place of the radio's own, on which a headset's
- * mic goes on the air with the side PTT key. btcat-ctl keeps it (BTCAT_DONGLE) and hands over: bt-dongle lets the
- * radio's own go for a dongle plugged in, or takes it back */
+ * mic goes on the air with the side PTT key or its own button. btcat-ctl keeps it (BTCAT_DONGLE) and hands over:
+ * bt-dongle lets the radio's own go for a dongle plugged in, or takes it back */
 static void bt_dongle_cb(lv_event_t *e) {
     bool on = lv_obj_has_state(lv_event_get_target(e), LV_STATE_CHECKED);
 
@@ -2706,8 +2712,6 @@ static uint8_t make_bt_dongle(uint8_t row) {
     bt.dongle_note = wl_note(row);
     return row + 1;
 }
-
-#endif
 
 static uint8_t make_bt_devices(uint8_t row) {
     lv_obj_t *obj;
@@ -2765,7 +2769,6 @@ static uint8_t make_headphones(uint8_t row) {
     lv_label_set_text(wl_note(row), "AF 0 while connected");
     row++;
 
-#if BOARD_BT_DONGLE
     bt.mic = bt_value_row(row++, "Mic", &bt.mic_pill);
 
     int32_t gain = param_i_get(cfg_bt_mic_gain);
@@ -2796,12 +2799,12 @@ static uint8_t make_headphones(uint8_t row) {
     obj = row_slider(obj, t, 3, 30, SMALL_4, bt_mic_agc_t_cb, NULL, "%i.%i s", t / 10, t % 10);
     lv_obj_align(obj, LV_ALIGN_LEFT_MID, 10, 0);
     row++;
-#endif
     return row;
 }
 
-/* BUTTON PTT: the headset's own play/pause button keys its mic (screen_main.c, btn_poll_cb). The safety stop in steps
- * of 30 s; the last press, also with the switch off: what the button sends is seen without going on the air */
+/* BUTTON PTT: the headset's own buttons key its mic (screen_main.c, btn_poll_cb): the call button and a
+ * speaker-microphone's PTT button always, play/pause with the switch. The safety stop in steps of 30 s; the last press,
+ * also of play/pause with the switch off: what the button sends is seen without going on the air */
 static void bt_btn_ptt_s_cb(lv_event_t *e) {
     lv_obj_t *obj = lv_event_get_target(e);
     int       s   = lv_slider_get_value(obj) * 30;
@@ -2818,7 +2821,8 @@ static uint8_t make_bt_button(uint8_t row) {
     lv_obj_t *obj;
     int       secs = param_i_get(cfg_bt_btn_ptt_s);
 
-    row = make_param_switch(row, "PTT on the headset button", *cfg_bt_btn_ptt);
+    lv_label_set_text(bt_value_row(row++, "Call or PTT button", NULL), "a headset's: always a PTT");
+    row = make_param_switch(row, "PTT on play/pause", *cfg_bt_btn_ptt);
 
     wl_row_label(row, "Safety stop");
     obj = lv_obj_create(grid);
@@ -2838,7 +2842,8 @@ static uint8_t make_bt_button(uint8_t row) {
 }
 
 static void bt_button_update() {
-    time_t    t = bt_dev_button_last();
+    bt_key_t  key;
+    time_t    t = bt_dev_button_last(&key);
     struct tm tm;
     char      when[16];
 
@@ -2853,7 +2858,8 @@ static void bt_button_update() {
     localtime_r(&t, &tm);
     strftime(when, sizeof(when), "%H:%M:%S", &tm);
     wl_pill(bt.btn_pill, when, theme_hex(TC_chip), theme_hex(TC_text_value));
-    lv_label_set_text(bt.btn_last, "headset button");
+    lv_label_set_text(bt.btn_last, key == BT_KEY_CALL ? "call button" : key == BT_KEY_PTT_DOWN ? "PTT button" :
+                                                                                                 "play/pause");
 }
 
 /* TCI server (tci_server.c): on/off, the port and the connected client */
@@ -5615,20 +5621,21 @@ static void bt_adapter_update() {
     lv_label_set_text(bt.state, text);
     lv_label_set_text(bt.addr, a.present && a.addr[0] ? a.addr : "-");
 
-#if BOARD_BT_DONGLE
     bool dongle = false;
     bool in_use = bt_adapter_sys(NULL, 0, &dongle) && dongle;
+    bool untold = !in_use && bt_adapter_untold();   /* one is there that may be the radio's own: no headset on it */
     char src[128];
 
     if (bt.dongle_note) {
         lv_label_set_text(bt.dongle_note, !bt_dev_dongle_get() ? "the radio's own in use" :
-                                          in_use ? "in use, the radio's own off" : "not plugged in");
+                                          in_use ? "in use, the radio's own off" :
+                                          untold ? "not recognised, no mic" : "not plugged in");
     }
 
     /* The mic: hands-free on a dongle (btaudio-ctl names it), else headphones without one, else nothing */
     if (btaudio_mic_source(src, sizeof(src))) {
         wl_pill(bt.mic_pill, "hands-free", theme_hex(TC_ok_bg), theme_hex(TC_ok));
-        lv_label_set_text(bt.mic, "side PTT sends it");
+        lv_label_set_text(bt.mic, "side PTT or its button");
         lv_obj_clear_state(bt.mic_gain, LV_STATE_DISABLED);
         micgain_follow(src);
     } else {
@@ -5636,7 +5643,8 @@ static void bt_adapter_update() {
 
         wl_pill(bt.mic_pill, hp ? "none" : NULL, theme_hex(TC_chip), theme_hex(TC_text_value));
         lv_label_set_text(bt.mic, !bt_dev_dongle_get() ? "with a USB dongle only" :
-                                  !in_use ? "no dongle plugged in" : hp ? "none: music only (A2DP)" : "no headset");
+                                  untold ? "dongle not recognised" : !in_use ? "no dongle plugged in" :
+                                  hp ? "none: music only (A2DP)" : "no headset");
         lv_obj_add_state(bt.mic_gain, LV_STATE_DISABLED);
     }
 
@@ -5659,7 +5667,6 @@ static void bt_adapter_update() {
         wl_pill(bt.kept_pill, NULL, 0, 0);
         lv_label_set_text(bt.kept, micgain_others(others, sizeof(others)) ? others : "-");
     }
-#endif
 }
 
 /* btcat writes the number of its clients while it runs */
@@ -5726,9 +5733,7 @@ static void make_bluetooth_page() {
     row = make_bt_power(row);
     bt.state = bt_value_row(row++, "Status", &bt.pill);
     bt.addr = bt_value_row(row++, "Address", NULL);
-#if BOARD_BT_DONGLE
     row = make_bt_dongle(row);
-#endif
     row = make_bt_pairing(row);
     card_end(row);
 

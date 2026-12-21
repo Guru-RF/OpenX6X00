@@ -46,18 +46,25 @@
  *  connection comes to Profile1.NewConnection as a socket, handed to the
  *  TCI server. Registered again whenever bluetoothd (re)appears.
  *
- *  The headset's button: the agent's thread also offers BlueZ a media
- *  player (Media1.RegisterPlayer on the adapter in use, an
- *  org.mpris.MediaPlayer2.Player object). A headset's play/pause button
- *  (AVRCP PLAY or PAUSE) comes to it as a Play or Pause call: BlueZ does
- *  this for a registered player, and the radio has no uinput for the key
- *  BlueZ would make otherwise. Counted for the GUI (bt_dev_button_take),
- *  which keys the headset's mic with it when Settings > Bluetooth says so.
- *  Registered again when bluetoothd (re)appears or the adapter in use
- *  changes (a dongle plugged or pulled). The headset whose mic is on the
- *  air: the agent's thread also follows BlueZ's news of its link (no longer
- *  connected, forgotten, bluetoothd gone) for the GUI, which lets go of the
- *  TX then (bt_dev_link_watch, bt_dev_link_lost).
+ *  The headset's buttons, kept for the GUI, which keys the headset's mic
+ *  with them (bt_dev_keys_take, bt_button.h). They come three ways, all to
+ *  the agent's thread:
+ *    play/pause   AVRCP PLAY or PAUSE: a Play or Pause call from BlueZ to
+ *                 the media player offered to it (Media1.RegisterPlayer on
+ *                 the adapter in use, an org.mpris.MediaPlayer2.Player
+ *                 object). Registered again when bluetoothd (re)appears or
+ *                 the adapter in use changes (a dongle plugged or pulled)
+ *    call button  a signal from PulseAudio, which has the hands-free link
+ *                 (buildroot/pulseaudio, patch 0101)
+ *    PTT button   a speaker-microphone's own: two AVRCP keys BlueZ passes
+ *                 to nobody, read from the kernel's monitor while a dongle
+ *                 is in use (bt_avkey.h). It sends them only while its music
+ *                 link is up, which it closes when it likes: that one is
+ *                 opened again (never played to), headset_tick
+ *  The headset whose mic is on the air: the agent's thread also follows
+ *  BlueZ's news of its link (no longer connected, forgotten, bluetoothd
+ *  gone) for the GUI, which lets go of the TX then (bt_dev_link_watch,
+ *  bt_dev_link_lost).
  *  The adapter: hci0, or with Settings > Bluetooth > USB dongle on a USB
  *  dongle when one is plugged in (bt_pick.h, bt_adapter_sys), whatever
  *  number the kernel gave it; /usr/sbin/bt-dongle lets the radio's own go
@@ -65,12 +72,15 @@
  */
 
 #include "bt_dev.h"
+#include "bt_avkey.h"
 #include "bt_pick.h"
 #include "board.h"
+#include "btaudio.h"
 #include "tci_server.h"
 
 #include <gio/gio.h>
 #include <gio/gunixfdlist.h>
+#include <glib-unix.h>
 
 #include <dirent.h>
 #include <pthread.h>
@@ -99,7 +109,10 @@
 #define AGENT_PIN       "0000"
 #define TCI_PROFILE_PATH "/org/x6100/bt_tci"
 #define PLAYER_PATH     "/org/x6100/bt_button"
-#define BUTTON_GAP_US   250000  /* presses closer than this: one (a headset that sends the key twice) */
+#define HEADSET_IFACE   "org.openx6x00.Headset1"    /* PulseAudio's signal of the call button, member Button */
+#define HEADSET_TICK_S  5
+#define UUID_A2DP_SINK  "0000110b-0000-1000-8000-00805f9b34fb"
+#define UUID_AVRCP      "0000110e-0000-1000-8000-00805f9b34fb"
 
 #define BTCAT_CTL       "/usr/sbin/btcat-ctl"
 #define BTAUDIO_CTL     "/usr/sbin/btaudio-ctl"
@@ -109,7 +122,8 @@
 #define BTCAT_CONF      BOARD_DATA "/btcat.conf"    /* btcat-ctl's: BTCAT_DONGLE, Settings' USB dongle */
 #define BT_SYS          "/sys/class/bluetooth"
 #ifdef HOST_BUILD
-/* A PC has no radio chip: the adapters for the screenshots, "hci1 dongle" or "hci0 own" a line (tools/screenshots) */
+/* A PC has no radio chip: the adapters for the screenshots, "hci1 dongle", "hci0 own" or "hci0 unknown" a line
+ * (tools/screenshots) */
 #define BT_SYS_FAKE     BOARD_DATA "/bt_adapters.txt"
 #endif
 
@@ -160,14 +174,34 @@ static struct {
     char             player_on[32];     /* the adapter the player is registered on, "" when it is not */
 } A;
 
-/* The headset's button: presses not taken yet by the GUI, the last one's time. Agent thread writes, GUI reads */
+/* The headset's keys the GUI has not taken yet, and the last press for Settings. Agent thread writes, GUI reads */
 static struct {
     pthread_mutex_t lock;
-    int             presses;
+    bt_key_event_t  ev[BT_KEYS_MAX];
+    int             n;
+    bool            lost;       /* more came than there is room for */
+    char            down[18];   /* whose PTT button went down last */
+    bt_key_t        last_key;
     time_t          last;
-    gint64          last_us;    /* monotonic, agent thread only */
 } B = {
     .lock = PTHREAD_MUTEX_INITIALIZER,
+};
+
+/* Agent thread only: the monitor that brings the PTT button (avkey_follow), who sent play/pause last, what each device
+ * is, and the speaker-microphone's music link (headset_tick) */
+static struct {
+    int      fd;
+    uint16_t adapter;           /* hciN's N */
+    int      err;               /* why it did not open last time, said once */
+    char     play_addr[18];
+    gint64   play_us;
+    GHashTable *who;            /* address -> bt_who_t, of the audio devices seen connected (headset_seen) */
+    char     mic[18];           /* the speaker-microphone of the rest */
+    int      tries;             /* its music link asked for so often without it staying up */
+    gint64   next_us;           /* not before then again */
+    bool     asked;             /* no answer yet */
+} K = {
+    .fd = -1,
 };
 
 /* The headset whose mic is on the air (bt_dev_link_watch): its address, "" for none, and its link gone down since,
@@ -230,7 +264,7 @@ static bool addr_ok(const char *addr) {
     return true;
 }
 
-/* The adapters the kernel has: name and whether it is the radio's own chip, at most max */
+/* The adapters the kernel has: name, and the radio's own chip, a dongle or not to be told (bt_hci_kind), at most max */
 static int hci_list(bt_hci_t *h, int max) {
     int n = 0;
 
@@ -241,7 +275,8 @@ static int hci_list(bt_hci_t *h, int max) {
     while (f && n < max && fscanf(f, "%15s %15s", name, kind) == 2) {
         if (bt_hci_name_ok(name)) {
             snprintf(h[n].name, sizeof(h[n].name), "%s", name);
-            h[n++].own = strcmp(kind, "own") == 0;
+            h[n++].kind = strcmp(kind, "dongle") == 0 ? BT_HCI_DONGLE :
+                          strcmp(kind, "own") == 0    ? BT_HCI_OWN : BT_HCI_UNKNOWN;
         }
     }
     if (f) fclose(f);
@@ -250,38 +285,51 @@ static int hci_list(bt_hci_t *h, int max) {
     struct dirent *e;
 
     while (d && n < max && (e = readdir(d)) != NULL) {
-        char    p[300], link[256];
-        ssize_t l;
+        bt_hci_sys_t sys;
 
         if (!bt_hci_name_ok(e->d_name)) {
             continue;
         }
-        snprintf(p, sizeof(p), BT_SYS "/%s", e->d_name);
-        l = readlink(p, link, sizeof(link) - 1);
-        link[l > 0 ? l : 0] = 0;
+        bt_hci_look(BT_SYS, e->d_name, &sys);
         snprintf(h[n].name, sizeof(h[n].name), "%s", e->d_name);
-        h[n++].own = bt_hci_own(link);
+        h[n++].kind = bt_hci_kind(&sys, BOARD_BT_X6200);
     }
     if (d) closedir(d);
 #endif
     return n;
 }
 
-bool bt_adapter_sys(char *out, size_t size, bool *dongle) {
+/* The adapter in use and what it is; false while there is none */
+static bool adapter_look(bt_hci_t *out) {
     bt_hci_t h[8];
-    bool     on = atomic_load(&dongle_on);
-    int      i = bt_hci_pick(h, hci_list(h, 8), on);
+    int      i = bt_hci_pick(h, hci_list(h, 8), atomic_load(&dongle_on));
 
     if (i < 0) {
         return false;
     }
-    if (out) snprintf(out, size, "%s", h[i].name);
-    if (dongle) *dongle = on && !h[i].own;
+    *out = h[i];
     return true;
 }
 
+bool bt_adapter_sys(char *out, size_t size, bool *dongle) {
+    bt_hci_t h;
+
+    if (!adapter_look(&h)) {
+        return false;
+    }
+    if (out) snprintf(out, size, "%s", h.name);
+    if (dongle) *dongle = atomic_load(&dongle_on) && h.kind == BT_HCI_DONGLE;
+    return true;
+}
+
+bool bt_adapter_untold(void) {
+    bt_hci_t h[8];
+
+    return bt_hci_untold(h, hci_list(h, 8));
+}
+
 void bt_dev_dongle_set(bool on) {
-    atomic_store(&dongle_on, BOARD_BT_DONGLE && on);
+    atomic_store(&dongle_on, on);
 }
 
 bool bt_dev_dongle_get(void) {
@@ -489,14 +537,15 @@ static bool props_input(GVariant *dev) {
            has_uuid(dev, "00001812") || has_uuid(dev, "00001124");
 }
 
-/* Headphones or speaker: Icon "audio-..." or an A2DP sink (0x110B) that is
- * not a phone (Handsfree Audio Gateway 0x111F) */
+/* Headphones, a headset or a speaker: Icon "audio-...", or an A2DP sink
+ * (0x110B) or a hands-free unit (0x111E: a speaker-microphone without music)
+ * that is not a phone (Handsfree Audio Gateway 0x111F) */
 static bool props_audio(GVariant *dev) {
     const char *icon = NULL;
 
     g_variant_lookup(dev, "Icon", "&s", &icon);
     return (icon && strncmp(icon, "audio-", 6) == 0) ||
-           (has_uuid(dev, "0000110b") && !has_uuid(dev, "0000111f"));
+           ((has_uuid(dev, "0000110b") || has_uuid(dev, "0000111e")) && !has_uuid(dev, "0000111f"));
 }
 
 /* A phone (Class major 0x02 or Icon "phone"): a CAT client, it pairs and
@@ -1294,7 +1343,30 @@ static void profile_register(void) {
     unref(r);
 }
 
-/* ---- The headset's button ------------------------------------------------- */
+/* ---- The headset's buttons ------------------------------------------------ */
+
+/* Runs on the agent thread. A key of the headset at addr ("": not known whose), for the GUI's next look */
+static void key_push(bt_key_t key, const char *addr) {
+    pthread_mutex_lock(&B.lock);
+    if (B.n < BT_KEYS_MAX) {
+        bt_key_event_t *e = &B.ev[B.n++];
+
+        e->key = key;
+        e->us  = g_get_monotonic_time();
+        snprintf(e->addr, sizeof(e->addr), "%s", addr);
+        e->who = GPOINTER_TO_INT(g_hash_table_lookup(K.who, addr));     /* not there: BT_WHO_UNKNOWN */
+    } else {
+        B.lost = true;
+    }
+    /* The PTT button is one once it came up too: on another headset its first key alone is fast forward */
+    if (key == BT_KEY_PTT_DOWN) {
+        snprintf(B.down, sizeof(B.down), "%s", addr);
+    } else if (key != BT_KEY_PTT_GONE && (key != BT_KEY_PTT_UP || bt_addr_same(addr, B.down))) {
+        B.last_key = key == BT_KEY_PTT_UP ? BT_KEY_PTT_DOWN : key;
+        B.last     = time(NULL);
+    }
+    pthread_mutex_unlock(&B.lock);
+}
 
 static const char PLAYER_XML[] =
     "<node>"
@@ -1309,20 +1381,15 @@ static const char PLAYER_XML[] =
     "</node>";
 
 /* Runs on the agent thread. Play, Pause, PlayPause and Stop are all the same press: a headset sends PLAY and PAUSE
- * in turns (F4OLI's Monster Blaster Micro, 13/12/2026), so which one tells nothing. Next and Previous are let be */
+ * in turns (F4OLI's Monster Blaster Micro, 13/12/2026), so which one tells nothing. Next and Previous are let be.
+ * BlueZ does not say whose key it was; the monitor, where it is open, had it a moment before (avkey_ready) */
 static void player_call(GDBusConnection *c, const gchar *sender, const gchar *obj, const gchar *iface,
                         const gchar *method, GVariant *params, GDBusMethodInvocation *inv, gpointer user) {
     if (strcmp(method, "Next") != 0 && strcmp(method, "Previous") != 0) {
-        gint64 now = g_get_monotonic_time();
+        const char *who = g_get_monotonic_time() - K.play_us < G_USEC_PER_SEC ? K.play_addr : "";
 
-        if (now - B.last_us >= BUTTON_GAP_US) {
-            pthread_mutex_lock(&B.lock);
-            B.presses++;
-            B.last = time(NULL);
-            pthread_mutex_unlock(&B.lock);
-            plog("button: %s", method);
-        }
-        B.last_us = now;
+        key_push(BT_KEY_PLAY, who);
+        plog("button: %s %s", method, who);
     }
     g_dbus_method_invocation_return_value(inv, NULL);
 }
@@ -1373,21 +1440,128 @@ static void player_register(void) {
     unref(r);
 }
 
-int bt_dev_button_take(void) {
+static void headset_look(const char *path);
+
+/* Runs on the agent thread. The call button of a headset that is hands-free: PulseAudio tells it of a call as the link
+ * is made, never dialled, and a press hangs that up (buildroot/pulseaudio, patch 0101) */
+static void call_button(GDBusConnection *c, const gchar *sender, const gchar *path, const gchar *iface,
+                        const gchar *signal, GVariant *params, gpointer user) {
+    const char *cmd = "";
+    char        addr[18];
+
+    if (path_addr(path, addr, sizeof(addr))) {
+        if (g_variant_is_of_type(params, G_VARIANT_TYPE("(s)"))) g_variant_get(params, "(&s)", &cmd);
+        key_push(BT_KEY_CALL, addr);
+        plog("button: call (%s) %s", cmd, addr);
+        if (!g_hash_table_contains(K.who, addr)) headset_look(path);
+    }
+}
+
+static void avkey_close(const char *why) {
+    if (K.fd >= 0) {
+        close(K.fd);
+        K.fd = -1;
+        key_push(BT_KEY_PTT_GONE, "");      /* a PTT button held now is not heard coming up */
+        plog("button: PTT keys no longer read (%s)", why);
+    }
+}
+
+/* Runs on the agent thread. The remote control keys as they come over the air. Pressed only: the PTT button's two
+ * keys are each pressed and let go at once, one as it goes down, the other as it comes up */
+static gboolean avkey_ready(gint fd, GIOCondition cond, gpointer user) {
+    uint8_t p[BT_AVKEY_LEN + 2];
+    ssize_t n;
+
+    while ((n = recv(fd, p, sizeof(p), 0)) > 0) {
+        bt_avkey_t k;
+        char       addr[18];
+
+        if (!bt_avkey_parse(p, n, &k) || k.released || k.adapter != K.adapter) {
+            continue;
+        }
+        bt_avkey_addr(k.adapter, k.handle, addr);
+        switch (k.key) {
+        case BT_AVKEY_FORWARD:
+        case BT_AVKEY_REWIND:
+            key_push(k.key == BT_AVKEY_FORWARD ? BT_KEY_PTT_DOWN : BT_KEY_PTT_UP, addr);
+            plog("button: %s %s", k.key == BT_AVKEY_FORWARD ? "fast forward" : "rewind", addr);
+            break;
+        case BT_AVKEY_PLAY:
+        case BT_AVKEY_STOP:
+        case BT_AVKEY_PAUSE:
+            snprintf(K.play_addr, sizeof(K.play_addr), "%s", addr);
+            K.play_us = g_get_monotonic_time();
+            break;
+        default:
+            break;
+        }
+    }
+    if (n < 0 && (errno == EAGAIN || errno == EINTR)) {
+        return G_SOURCE_CONTINUE;
+    }
+    avkey_close(n < 0 ? strerror(errno) : "closed");
+    return G_SOURCE_REMOVE;
+}
+
+/* The monitor open while a dongle is in use, for its keys alone: only there is a headset hands-free. Closed, the kernel
+ * makes no copies of the packets */
+static void avkey_follow(void) {
+    static GSource *src;
+    char            name[16];
+    bool            dongle = false;
+    bool            want   = bt_adapter_sys(name, sizeof(name), &dongle) && dongle;
+    int             n      = want ? atoi(name + 3) : 0;
+
+    if (K.fd >= 0 && want) {
+        K.adapter = (uint16_t)n;
+        return;
+    }
+    if (src) {
+        g_source_destroy(src);
+        g_source_unref(src);
+        src = NULL;
+    }
+    if (!want) {
+        avkey_close("no dongle in use");
+        K.err = 0;
+        return;
+    }
+    K.adapter = (uint16_t)n;
+    K.fd      = bt_avkey_open();
+    if (K.fd < 0) {
+        int e = errno;
+
+        if (K.err != e) plog("button: no PTT keys, the Bluetooth monitor: %s", strerror(e));
+        K.err = e;
+        return;
+    }
+    K.err = 0;
+    src   = g_unix_fd_source_new(K.fd, G_IO_IN | G_IO_ERR | G_IO_HUP);
+    g_source_set_callback(src, G_SOURCE_FUNC(avkey_ready), NULL, NULL);
+    g_source_set_priority(src, G_PRIORITY_HIGH);    /* before BlueZ's call for the same key (player_call) */
+    g_source_attach(src, A.ctx);
+    plog("button: PTT keys read on %s", name);
+}
+
+int bt_dev_keys_take(bt_key_event_t *ev, int max, bool *lost) {
     int n;
 
     pthread_mutex_lock(&B.lock);
-    n         = B.presses;
-    B.presses = 0;
+    n = MIN(B.n, max);
+    memcpy(ev, B.ev, sizeof(ev[0]) * n);
+    *lost  = B.lost || B.n > max;
+    B.n    = 0;
+    B.lost = false;
     pthread_mutex_unlock(&B.lock);
     return n;
 }
 
-time_t bt_dev_button_last(void) {
+time_t bt_dev_button_last(bt_key_t *key) {
     time_t t;
 
     pthread_mutex_lock(&B.lock);
-    t = B.last;
+    t    = B.last;
+    *key = B.last_key;
     pthread_mutex_unlock(&B.lock);
     return t;
 }
@@ -1406,6 +1580,133 @@ static bool source_addr(const char *src, char *out, size_t out_sz) {
     return addr_ok(out) && (src[n + 17] == '.' || src[n + 17] == '\0');
 }
 
+bool bt_dev_mic(char *addr, size_t size) {
+    char src[128];
+
+    return btaudio_mic_source(src, sizeof(src)) && source_addr(src, addr, size);
+}
+
+/* ---- The speaker-microphone's music link ---- */
+
+/* Runs on the agent thread, as all of these: nothing here waits for an answer, a key or a lost link may come meanwhile */
+static void ask(const char *path, const char *iface, const char *method, GVariant *args, const char *reply,
+                GAsyncReadyCallback cb) {
+    g_dbus_connection_call(A.conn, BLUEZ, path, iface, method, args, reply ? G_VARIANT_TYPE(reply) : NULL,
+                           G_DBUS_CALL_FLAGS_NO_AUTO_START, CONN_TIMEOUT_MS, NULL, cb, g_strdup(path));
+}
+
+static void control_connected(GObject *o, GAsyncResult *res, gpointer path) {
+    unref(g_dbus_connection_call_finish(G_DBUS_CONNECTION(o), res, NULL));
+    K.asked = false;
+    g_free(path);
+}
+
+static void sink_connected(GObject *o, GAsyncResult *res, gpointer path) {
+    GError   *err = NULL;
+    GVariant *r   = g_dbus_connection_call_finish(G_DBUS_CONNECTION(o), res, &err);
+
+    if (r) {
+        /* BlueZ opens the remote control's with it, unless the music link was up already */
+        ask(path, "org.bluez.Device1", "ConnectProfile", g_variant_new("(s)", UUID_AVRCP), NULL, control_connected);
+        g_variant_unref(r);
+    } else {
+        if (K.tries == 1) plog("button: %s: no music link for its PTT keys: %s", (char *)path, err->message);
+        K.asked = false;
+    }
+    g_clear_error(&err);
+    g_free(path);
+}
+
+/* The remote control's link of the speaker-microphone in use: up, or its music link asked for, which brings it. Every
+ * 5 s, from the fourth time in vain every 30 */
+static void control_state(GObject *o, GAsyncResult *res, gpointer path) {
+    GVariant *r   = g_dbus_connection_call_finish(G_DBUS_CONNECTION(o), res, NULL);
+    gint64    now = g_get_monotonic_time();
+    gboolean  up  = TRUE;       /* no such link at all: nothing to open */
+
+    if (r) {
+        GVariant *v;
+
+        g_variant_get(r, "(v)", &v);
+        if (g_variant_is_of_type(v, G_VARIANT_TYPE_BOOLEAN)) up = g_variant_get_boolean(v);
+        g_variant_unref(v);
+        g_variant_unref(r);
+    }
+    if (up) {
+        K.tries = 0;
+        K.next_us = 0;
+    } else if (!K.asked && now >= K.next_us) {
+        K.tries++;
+        K.next_us = now + (K.tries < 4 ? HEADSET_TICK_S - 1 : AGENT_TICK_S) * G_USEC_PER_SEC;
+        K.asked   = true;
+        if (K.tries == 1) plog("button: %s: opening its music link for its PTT keys", (char *)path);
+        ask(path, "org.bluez.Device1", "ConnectProfile", g_variant_new("(s)", UUID_A2DP_SINK), NULL, sink_connected);
+    }
+    g_free(path);
+}
+
+/* A device as BlueZ knows it: what its buttons may do without the switch (bt_who), and for a speaker-microphone whose
+ * mic is the one in use on to its remote control */
+static void headset_seen(GObject *o, GAsyncResult *res, gpointer path) {
+    static const char *const what[] = {"?", "a music speaker", "a headset", "a speaker-microphone"};
+    GVariant                *r      = g_dbus_connection_call_finish(G_DBUS_CONNECTION(o), res, NULL);
+    char                     addr[18], mic[18];
+
+    if (r && path_addr(path, addr, sizeof(addr))) {
+        GVariant   *props = g_variant_get_child_value(r, 0);
+        const char *name  = "";
+        guint32     cls   = 0;
+        gboolean    on    = FALSE;
+
+        g_variant_lookup(props, "Name", "&s", &name);
+        g_variant_lookup(props, "Class", "u", &cls);
+        g_variant_lookup(props, "Connected", "b", &on);
+        if (on && props_audio(props)) {
+            bt_who_t who = bt_who(name, cls, has_uuid(props, "0000110b"));
+
+            if (GPOINTER_TO_INT(g_hash_table_lookup(K.who, addr)) != (int)who) {
+                g_hash_table_replace(K.who, g_strdup(addr), GINT_TO_POINTER(who));
+                plog("button: %s is %s", addr, what[who]);
+            }
+            if (who == BT_WHO_SPEAKER_MIC && bt_dev_mic(mic, sizeof(mic)) && bt_addr_same(addr, mic)) {
+                if (!bt_addr_same(addr, K.mic)) {
+                    snprintf(K.mic, sizeof(K.mic), "%s", addr);
+                    K.tries   = 0;
+                    K.next_us = 0;
+                }
+                ask(path, "org.freedesktop.DBus.Properties", "Get",
+                    g_variant_new("(ss)", "org.bluez.MediaControl1", "Connected"), "(v)", control_state);
+            }
+        }
+        g_variant_unref(props);
+    }
+    unref(r);
+    g_free(path);
+}
+
+static void headset_look(const char *path) {
+    ask(path, "org.freedesktop.DBus.Properties", "GetAll", g_variant_new("(s)", "org.bluez.Device1"), "(a{sv})",
+        headset_seen);
+}
+
+/* The monitor as the adapter in use asks for, and the headset in use looked at: every 5 s, and as BlueZ appears */
+static gboolean headset_tick(gpointer user) {
+    char name[16], mic[18], path[64];
+    bool dongle;
+
+    avkey_follow();
+    if (bt_dev_mic(mic, sizeof(mic)) && bt_adapter_sys(name, sizeof(name), &dongle) && dongle) {
+        snprintf(path, sizeof(path), "/org/bluez/%s/dev_%s", name, mic);
+        for (char *p = path; *p; p++) {
+            if (*p == ':') *p = '_';
+        }
+        headset_look(path);
+    }
+    return G_SOURCE_CONTINUE;
+}
+
+/* ---- The headset's link ---- */
+
 /* Runs on the agent thread. A device's link down (addr; NULL: all of them, bluetoothd gone): the watched headset's is
  * latched for the GUI, which lets go of its TX (screen_main.c, mic_tick_cb) */
 static void link_down(const char *addr, const char *why) {
@@ -1419,7 +1720,9 @@ static void link_down(const char *addr, const char *why) {
 }
 
 /* Runs on the agent thread. BlueZ's news of a device: its Connected gone false (device.c, device_remove_connection:
- * whichever side disconnected, or the link lost), or the device gone from its objects (forgotten, its adapter pulled) */
+ * whichever side disconnected, or the link lost), or the device gone from its objects (forgotten, its adapter pulled).
+ * And of its remote control's link alone (MediaControl1): gone, its PTT button is not heard coming up. Either one there:
+ * what the device is */
 static void link_signal(GDBusConnection *c, const gchar *sender, const gchar *path, const gchar *iface,
                         const gchar *signal, GVariant *params, gpointer user) {
     char        addr[18];
@@ -1432,8 +1735,15 @@ static void link_signal(GDBusConnection *c, const gchar *sender, const gchar *pa
         gboolean    connected;
 
         g_variant_get(params, "(&s@a{sv}@as)", &on, &props, NULL);
-        down = strcmp(on, "org.bluez.Device1") == 0 && g_variant_lookup(props, "Connected", "b", &connected) &&
-               !connected;
+        if (g_variant_lookup(props, "Connected", "b", &connected)) {
+            if (connected) {
+                headset_look(obj);
+            } else if (strcmp(on, "org.bluez.Device1") == 0) {
+                down = true;
+            } else if (path_addr(obj, addr, sizeof(addr))) {
+                key_push(BT_KEY_PTT_GONE, addr);
+            }
+        }
         g_variant_unref(props);
     } else if (g_variant_is_of_type(params, G_VARIANT_TYPE("(oas)"))) {
         GVariant     *ifaces;
@@ -1482,6 +1792,7 @@ static void bluez_appeared(GDBusConnection *c, const gchar *name, const gchar *o
     profile_register();
     A.player_on[0] = 0;     /* a new bluetoothd knows no player */
     player_register();
+    headset_tick(NULL);
 }
 
 static void *agent_thread(void *arg) {
@@ -1492,6 +1803,7 @@ static void *agent_thread(void *arg) {
     A.ctx = g_main_context_new();
     /* agent calls and the name watch are dispatched in this thread's context */
     g_main_context_push_thread_default(A.ctx);
+    K.who = g_hash_table_new_full(g_str_hash, g_str_equal, g_free, NULL);
 
     A.conn = bus_new();
     info = g_dbus_node_info_new_for_xml(AGENT_XML, &err);
@@ -1508,7 +1820,7 @@ static void *agent_thread(void *arg) {
         plog("tci: no Bluetooth service: %s", err ? err->message : "?");
         g_clear_error(&err);
     }
-    /* The headset's button: the player BlueZ calls (player_register, at each bluez_appeared and agent_tick) */
+    /* The headset's play/pause: the player BlueZ calls (player_register, at each bluez_appeared and agent_tick) */
     GDBusNodeInfo *plinfo = g_dbus_node_info_new_for_xml(PLAYER_XML, &err);
 
     if (!plinfo || !g_dbus_connection_register_object(A.conn, PLAYER_PATH, plinfo->interfaces[0], &player_vtable,
@@ -1516,9 +1828,14 @@ static void *agent_thread(void *arg) {
         plog("button: no player: %s", err ? err->message : "?");
         g_clear_error(&err);
     }
+    /* ... and its call button, from PulseAudio */
+    g_dbus_connection_signal_subscribe(A.conn, NULL, HEADSET_IFACE, "Button", NULL, NULL, G_DBUS_SIGNAL_FLAGS_NONE,
+                                       call_button, NULL, NULL);
     /* The headset whose mic is on the air (bt_dev_link_watch): BlueZ's news of a device's link down */
     g_dbus_connection_signal_subscribe(A.conn, BLUEZ, "org.freedesktop.DBus.Properties", "PropertiesChanged", NULL,
                                        "org.bluez.Device1", G_DBUS_SIGNAL_FLAGS_NONE, link_signal, NULL, NULL);
+    g_dbus_connection_signal_subscribe(A.conn, BLUEZ, "org.freedesktop.DBus.Properties", "PropertiesChanged", NULL,
+                                       "org.bluez.MediaControl1", G_DBUS_SIGNAL_FLAGS_NONE, link_signal, NULL, NULL);
     g_dbus_connection_signal_subscribe(A.conn, BLUEZ, "org.freedesktop.DBus.ObjectManager", "InterfacesRemoved", "/",
                                        NULL, G_DBUS_SIGNAL_FLAGS_NONE, link_signal, NULL, NULL);
     /* (re)register with bluez every time bluetoothd appears; its going takes the headset's link with it */
@@ -1526,6 +1843,9 @@ static void *agent_thread(void *arg) {
                                    NULL);
     tick = g_timeout_source_new_seconds(AGENT_TICK_S);
     g_source_set_callback(tick, agent_tick, NULL, NULL);
+    g_source_attach(tick, A.ctx);
+    tick = g_timeout_source_new_seconds(HEADSET_TICK_S);
+    g_source_set_callback(tick, headset_tick, NULL, NULL);
     g_source_attach(tick, A.ctx);
 
     for (;;) {
