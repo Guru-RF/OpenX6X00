@@ -1,32 +1,39 @@
 #!/usr/bin/env python3
-"""x6x00-base-fetch: Xiegu's X6200 base firmware, found and fetched for OpenX6X00. On the radio for its Settings >
-Info > Base firmware screen and its daily check (/etc/init.d/S99basecheck, off until the owner turns it on), on a
-computer for tools/base_update/fetch.sh.
+"""x6x00-base-fetch: the X6200's base firmware, Xiegu's and OpenX6X00's own, found and fetched for OpenX6X00. On the
+radio for its Settings > Info > Base firmware screen and its daily check (/etc/init.d/S99basecheck, off until the owner
+turns it on), on a computer for tools/base_update/fetch.sh.
 
   x6x00-base-fetch list
-        the releases known (base_releases.txt), and which of their files are in DIR
-  x6x00-base-fetch get VERSION|latest|all [--out DIR]
-        Xiegu's update zip for that release streamed from xiegu.eu, and its base file taken out as it goes by: the zip's
+        the releases known (base_releases.txt, and DIR/ours.txt), and which of their files are in DIR
+  x6x00-base-fetch get VERSION|latest|ours|all [--out DIR]
+        a release into DIR: latest is Xiegu's newest in the list, ours OpenX6X00's own newest in it.
+        One of Xiegu's: its update zip streamed from xiegu.eu, and its base file taken out as it goes by: the zip's
         card image (sdcard.img), its FAT partition, rootfs.tar in it, ./usr/firmware/*.xgf in that. Nothing of the
         zip (370 MB) or the card image (860 MB) is kept, so a radio has room for it; the download stops once the file
         is through. The file is checked against the list's size and SHA-256 and kept in DIR with Xiegu's release note.
+        One of OpenX6X00's own (1.2.4-rfg0): its .xgf from the releases of Guru-RF/X6200-Baseband on GitHub, kept in
+        DIR only when its size and SHA-256 are the list's. One the list does not have yet: only when its SHA-256 is
+        the one in the SHA256SUMS of the same release, and then its line goes into DIR/ours.txt, which the screen and
+        the writer (base_flash --list) read after the list.
   x6x00-base-fetch get --url URL [--out DIR]
         the same for a zip the list does not have (a newer release): the file is kept, marked unverified (FILE.json),
         and its line for the list printed
   x6x00-base-fetch get --zip FILE [--out DIR]
         the same from a zip already here
   x6x00-base-fetch check [--base VERSION] [--out DIR]
-        xiegu.eu's downloads page ("X6200 Firmware Upgrade vX.Y.Z") against the list and the base's version
-        (/tmp/x6x00-base-version, which the GUI writes): DIR/check.json, and a line. Never downloads a base file and
-        never writes the base.
+        xiegu.eu's downloads page ("X6200 Firmware Upgrade vX.Y.Z") and the releases of Guru-RF/X6200-Baseband on
+        GitHub (its public API, no account) against the list and the base's version (/tmp/x6x00-base-version, which
+        the GUI writes): DIR/check.json, and a line for each. When one of the two does not answer, what it said last
+        stays, and the other is checked all the same. Never downloads a base file and never writes the base.
   x6x00-base-fetch daily [--base VERSION] [--out DIR] [--params FILE]
         the daily check (S99basecheck): check, only while Settings > Info > Daily base check is on (base_daily_check
         in the GUI's /mnt/params.db, or FILE). Off, the default, or while the file cannot be read: exit 3 and nothing
-        is asked of xiegu.eu.
+        is asked of xiegu.eu or GitHub.
 
 DIR: /mnt/base_update on the radio (the default there), else --out. Exit 0 done, 1 failed, 2 nothing to do, 3 the
 daily check is off.
-Only Xiegu's own site is fetched from; nothing of Xiegu's is kept in OpenX6X00's repository.
+Fetched from: Xiegu's own site, and the releases of Guru-RF/X6200-Baseband. Nobody else's base is looked for or
+fetched, gdyuldin's own releases of x6200_bb_fw neither. No base file is kept in OpenX6X00's repository.
 
 SPDX-License-Identifier: LGPL-2.1-or-later
 """
@@ -50,6 +57,15 @@ LISTS = ["/usr/share/x6100/base_releases.txt", os.path.join(HERE, "../share/x610
 BASE_VERSION_FILE = "/tmp/x6x00-base-version"
 PARAMS_DB = "/mnt/params.db"                                # the GUI's settings
 
+# OpenX6X00's own base: the one GitHub repository it is read from, its files' name (src/base_ours.h) and its versions,
+# gdyuldin's with RF.Guru's number after it (at most 15 characters: the screen's and the writer's room)
+OURS = "x6200_bb_fw"
+OURS_API = "https://api.github.com/repos/Guru-RF/X6200-Baseband/releases?per_page=30"
+OURS_FILE = "https://github.com/Guru-RF/X6200-Baseband/releases/download/v%s/%s"
+OURS_VERSION = re.compile(r"(?=.{1,15}$)\d+(?:\.\d+)+-rfg\d+")
+OURS_MAX = 896 << 10                                        # the X6200's application area: no larger file is written
+OURS_LIST = "ours.txt"                                      # in DIR: the releases Get brought that the list has not
+
 
 def say(*a):
     print(*a, flush=True)
@@ -57,23 +73,54 @@ def say(*a):
 
 # ---- the list ---------------------------------------------------------------------------------------------------
 
-def releases():
-    for path in LISTS:
-        if os.path.exists(path):
-            out = []
-            for line in open(path):
-                f = line.split()
-                if not f or f[0].startswith("#") or len(f) < 8:
-                    continue
+def read_list(path):
+    out = []
+    with open(path, errors="replace") as lines:
+        for line in lines:
+            f = line.split()
+            if not f or f[0].startswith("#") or len(f) < 8:
+                continue
+            try:
                 out.append({"version": f[0], "built": f[1], "xgf": f[2], "xgf_size": int(f[3]), "xgf_sha256": f[4],
                             "zip_size": None if f[5] == "-" else int(f[5]), "zip_sha256": None if f[6] == "-" else f[6],
                             "url": None if f[7] == "-" else f[7]})
-            return out
+            except ValueError:                      # no number where one belongs: not a line (ours.txt cut short)
+                pass
+    return out
+
+
+def releases(out=None):
+    """The image's list; before it, with out, the releases of ours in out/ours.txt that it does not have. For one it
+    has, its own line is the one that counts"""
+    for path in LISTS:
+        if os.path.exists(path):
+            rels = read_list(path)
+            more = os.path.join(out, OURS_LIST) if out else None
+            if more and os.path.exists(more):
+                have = {r["version"] for r in rels}
+                rels = [r for r in read_list(more) if is_ours(r) and OURS_VERSION.fullmatch(r["version"]) and
+                        r["version"] not in have] + rels
+            return rels
     raise SystemExit("no base_releases.txt (%s)" % ", ".join(LISTS))
 
 
 def vkey(v):
     return tuple(int(x) for x in re.findall(r"\d+", v))
+
+
+def is_ours(r):
+    return r["xgf"].lower().startswith(OURS)
+
+
+def ours_key(v):
+    """1.2.4-rfg10 after 1.2.4-rfg9, and 1.2.5-rfg0 after both"""
+    upstream, _, n = v.partition("-rfg")
+    return vkey(upstream), int(n) if n.isdigit() else -1
+
+
+def ours_latest(rels):
+    """The newest version of ours in rels, None without one"""
+    return max((r["version"] for r in rels if is_ours(r)), key=ours_key, default=None)
 
 
 def latest(rels):
@@ -431,6 +478,20 @@ def here_by_sha(out):
     return have
 
 
+def put(out, name, data, sha):
+    """data in out as name, whole or not at all, and its path. Another file under this name stays: the new one gets
+    its sum in its name"""
+    path = os.path.join(out, name)
+    if os.path.exists(path):
+        path = os.path.join(out, "%s-%s.xgf" % (name[:-4] if name.endswith(".xgf") else name, sha[:8]))
+    with open(path + ".part", "wb") as f:
+        f.write(data)
+        f.flush()
+        os.fsync(f.fileno())
+    os.replace(path + ".part", path)
+    return path
+
+
 def keep(out, files, note, rels, url, zip_size):
     """Each file taken out, told apart by its SHA-256 alone: one already here under any name is not kept twice, a
     different file of the same name is not overwritten (the new one gets its sum in its name)"""
@@ -444,15 +505,7 @@ def keep(out, files, note, rels, url, zip_size):
             say("%s: here already, as %s (the same SHA-256 %s): not kept twice" %
                 (name, os.path.join(out, have[sha]), sha))
             continue
-        path = os.path.join(out, name)
-        if os.path.exists(path):                   # another file under this name: kept, the new one beside it
-            path = os.path.join(out, "%s-%s.xgf" % (name[:-4] if name.endswith(".xgf") else name, sha[:8]))
-        tmp = path + ".part"
-        with open(tmp, "wb") as f:
-            f.write(data)
-            f.flush()
-            os.fsync(f.fileno())
-        os.replace(tmp, path)
+        path = put(out, name, data, sha)
         have[sha] = os.path.basename(path)
         if note:
             with open(path + ".txt", "wb") as f:
@@ -484,6 +537,109 @@ def keep(out, files, note, rels, url, zip_size):
     return ok
 
 
+# ---- OpenX6X00's own, from GitHub -----------------------------------------------------------------------------------
+
+def github(url, limit):
+    """A file of GitHub's whole, at most limit bytes, by https to the end: a release's files come from GitHub's storage,
+    which it redirects to"""
+    with open_url(url) as resp:
+        if not resp.geturl().startswith("https://"):
+            raise RuntimeError("%s leads to %s: not https, not fetched" % (url, resp.geturl()))
+        data = resp.read(limit + 1)
+    if len(data) > limit:
+        raise RuntimeError("%s is over %d bytes: not fetched" % (url, limit))
+    return data
+
+
+def ours_online():
+    """OpenX6X00's own releases on GitHub, newest first: each published one, no draft or pre-release, whose tag is a
+    version of ours and which has that version's .xgf and a SHA256SUMS"""
+    rels = json.loads(github(OURS_API, 4 << 20))
+    if not isinstance(rels, list):
+        raise RuntimeError("no list of releases in the answer")
+    found = []
+    for r in rels:
+        tag, day = str(r.get("tag_name")), str(r.get("published_at"))[:10]
+        v = tag[1:]
+        if tag[:1] != "v" or not OURS_VERSION.fullmatch(v) or r.get("draft") or r.get("prerelease"):
+            continue
+        name = "%s_%s.xgf" % (OURS, v)
+        if {name, "SHA256SUMS"} <= {a.get("name") for a in r.get("assets", [])}:
+            found.append({"version": v, "built": day if re.fullmatch(r"\d{4}-\d\d-\d\d", day) else "?", "xgf": name})
+    return sorted(found, key=lambda r: ours_key(r["version"]), reverse=True)
+
+
+def sum_of(sums, name):
+    """name's SHA-256 in a SHA256SUMS (sha256sum's lines), None without one, or with two that differ"""
+    lines = re.findall(r"^([0-9A-Fa-f]{64}) [ *]([^\r\n]+)", sums.decode(errors="replace"), re.M)
+    found = {s.lower() for s, n in lines if n == name}
+    return found.pop() if len(found) == 1 else None
+
+
+def fetch_ours(r, sha, whose):
+    """The .xgf of our release r, from GitHub: its bytes, once their SHA-256 is sha, which whose says it is"""
+    data = github(OURS_FILE % (r["version"], r["xgf"]), OURS_MAX)
+    got = hashlib.sha256(data).hexdigest()
+    if got != sha or len(data) != r.get("xgf_size", len(data)):
+        raise RuntimeError("%s NOT KEPT: what came is %d bytes, SHA-256 %s; %s has %s. A damaged download, or not our "
+                           "file" % (r["xgf"], len(data), got, whose, sha))
+    return data
+
+
+def ours_line(r):
+    return "%s %s %s %d %s - - -" % (r["version"], r["built"], r["xgf"], r["xgf_size"], r["xgf_sha256"])
+
+
+def add_ours(out, r):
+    """r's line into out/ours.txt, the newest first"""
+    path = os.path.join(out, OURS_LIST)
+    rels = [o for o in (read_list(path) if os.path.exists(path) else [])
+            if is_ours(o) and OURS_VERSION.fullmatch(o["version"]) and o["version"] != r["version"]] + [r]
+    rels.sort(key=lambda o: ours_key(o["version"]), reverse=True)
+    with open(path + ".part", "w") as f:
+        f.write("# OpenX6X00's own base releases fetched from Guru-RF/X6200-Baseband on GitHub, each checked against\n"
+                "# its release's SHA256SUMS (x6x00-base-fetch). Lines as in /usr/share/x6100/base_releases.txt, whose\n"
+                "# own line counts for a release it has.\n")
+        f.write("".join(ours_line(o) + "\n" for o in rels))
+        f.flush()
+        os.fsync(f.fileno())
+    os.replace(path + ".part", path)
+
+
+def get_ours(r, out):
+    """Our release r into out, by the list's sum, or by its own SHA256SUMS when the list does not have it yet (r
+    without a sum): its line then goes into ours.txt, before the file, so that the file is never one without a line"""
+    new, whose = "xgf_sha256" not in r, "the list"
+    if new:
+        whose = "the release's SHA256SUMS"
+        sha = sum_of(github(OURS_FILE % (r["version"], "SHA256SUMS"), 1 << 16), r["xgf"])
+        if not sha:
+            raise RuntimeError("%s NOT KEPT: the SHA256SUMS of the release v%s has no sum for it" %
+                               (r["xgf"], r["version"]))
+    else:
+        sha = r["xgf_sha256"]
+    here = here_by_sha(out).get(sha)
+    if here:
+        data = None
+        size = os.path.getsize(os.path.join(out, here))
+    else:
+        say("fetching OpenX6X00's own base %s from GitHub (Guru-RF/X6200-Baseband)" % r["version"])
+        data = fetch_ours(r, sha, whose)
+        size = len(data)
+    os.makedirs(out, exist_ok=True)
+    if new:
+        r = dict(r, xgf_size=size, xgf_sha256=sha)
+        add_ours(out, r)
+    if here:
+        say("base %s: here already, as %s (its SHA-256)" % (r["version"], os.path.join(out, here)))
+        return
+    path = put(out, r["xgf"], data, sha)
+    say("%s: OpenX6X00's own base %s (%s), %d bytes, sha256 %s: as %s has it" %
+        (path, r["version"], r["built"], size, sha, whose))
+    if new:
+        say("its line for base_releases.txt (in %s meanwhile): %s" % (os.path.join(out, OURS_LIST), ours_line(r)))
+
+
 def get(args, rels):
     out = args.get("out") or default_dir()
     if args.get("zip"):
@@ -496,18 +652,25 @@ def get(args, rels):
         v = args["version"]
         if v == "latest":
             targets = [latest(rels)]
+        elif v == "ours":
+            targets = [r for r in rels if is_ours(r) and r["version"] == ours_latest(rels)]
         elif v == "all":
-            targets = [r for r in rels if r["url"]]
+            targets = [r for r in rels if r["url"] or is_ours(r)]
         else:
-            targets = [r for r in rels if r["version"] == v and r["url"]]
+            targets = [r for r in rels if r["version"] == v and (r["url"] or is_ours(r))]
+            if not targets and OURS_VERSION.fullmatch(v):       # one of ours the list does not have yet
+                targets = [r for r in ours_online() if r["version"] == v]
         if not targets or targets[0] is None:
-            say("no release %s on xiegu.eu in the list (x6x00-base-fetch list)" % v)
+            say("no release %s to fetch, on xiegu.eu or on GitHub (x6x00-base-fetch list)" % v)
             return 2
     rc = 0
     have = here_by_sha(out)                         # the files here by their SHA-256, whatever their names
     for r in targets:
         if r.get("xgf_sha256") in have:
             say("base %s: here already, as %s (its SHA-256)" % (r["version"], os.path.join(out, have[r["xgf_sha256"]])))
+            continue
+        if "xgf" in r and is_ours(r):
+            get_ours(r, out)
             continue
         say("fetching base %s from %s" % (r["version"], r["url"]))
         t = time.time()
@@ -556,22 +719,40 @@ def daily_on(path):
         return False
 
 
+def check_xiegu(base, rels):
+    """What xiegu.eu has, for check.json, and its line"""
+    found = online()
+    if not found:
+        raise RuntimeError("its downloads page has no X6200 firmware")
+    newest = max(found, key=vkey)
+    res = {"latest": newest, "newer": bool(base) and vkey(newest) > vkey(base),
+           "not_in_list": sorted(set(found) - {r["version"] for r in rels}, key=vkey),
+           "online": sorted(found, key=vkey, reverse=True), "links": {v: SDM % i for v, i in found.items()}}
+    return res, "xiegu.eu: %s; latest %s%s%s" % (
+        ", ".join(res["online"]), newest, ": NEWER than this base" if res["newer"] else "",
+        "; not in the list yet: " + ", ".join(res["not_in_list"]) if res["not_in_list"] else "")
+
+
+def check_ours(base, rels):
+    """The same for OpenX6X00's own releases on GitHub. New ones are those after the list's newest; newer says there is
+    something to go to: a release after the base's own when that is one of ours, else a new one"""
+    found = [r["version"] for r in ours_online()]
+    if not found:
+        raise RuntimeError("Guru-RF/X6200-Baseband has no release of the base")
+    listed = ours_latest(rels)
+    since = base if base and OURS_VERSION.fullmatch(base) else listed
+    res = {"ours_latest": found[0], "ours_newer": not since or ours_key(found[0]) > ours_key(since),
+           "ours_new": [v for v in found if not listed or ours_key(v) > ours_key(listed)]}
+    return res, "OpenX6X00's own, on GitHub: %s; latest %s%s%s" % (
+        ", ".join(found), found[0], ": NEWER than %s" % ("this base" if since == base else "the list's")
+        if res["ours_newer"] else "", "; not in the list yet: " + ", ".join(res["ours_new"]) if res["ours_new"] else "")
+
+
 def check(args, rels):
     out = args.get("out") or default_dir()
     base = args.get("base")
     if not base and os.path.exists(BASE_VERSION_FILE):
         base = open(BASE_VERSION_FILE).read().strip()
-    found = online()
-    if not found:
-        say("xiegu.eu's downloads page has no X6200 firmware: not checked")
-        return 1
-    newest = max(found, key=vkey)
-    known = {r["version"] for r in rels}
-    res = {"checked": time.strftime("%Y-%m-%d %H:%M:%S UTC", time.gmtime()), "base": base or "",
-           "online": sorted(found, key=vkey, reverse=True), "latest": newest,
-           "newer": bool(base) and vkey(newest) > vkey(base), "not_in_list": sorted(set(found) - known, key=vkey),
-           "links": {v: SDM % i for v, i in found.items()}}
-    os.makedirs(out, exist_ok=True)
     path = os.path.join(out, "check.json")
     old = {}
     if os.path.exists(path):
@@ -579,14 +760,28 @@ def check(args, rels):
             old = json.load(open(path))
         except ValueError:
             pass
+    res = {"checked": time.strftime("%Y-%m-%d %H:%M:%S UTC", time.gmtime()), "base": base or ""}
+    answered = 0
+    say("base %s" % (base or "?"))
+    for site, look, failed, keys in (
+            ("xiegu.eu", check_xiegu, "xiegu_failed", ("latest", "newer", "not_in_list", "online", "links")),
+            ("GitHub", check_ours, "ours_failed", ("ours_latest", "ours_newer", "ours_new"))):
+        try:
+            got, line = look(base, rels)
+            res.update(got)
+            answered += 1
+            say(line)
+        except Exception as e:                      # this one not reached or not understood: its last word stays
+            res.update({k: old[k] for k in keys if k in old})
+            res[failed] = True
+            say("%s: NOT CHECKED (%s)" % (site, e))
+    if not answered:
+        return 1
     res["announced"] = old.get("announced", "")
+    os.makedirs(out, exist_ok=True)
     with open(path + ".part", "w") as f:
         json.dump(res, f, indent=1)
     os.replace(path + ".part", path)
-    say("base %s; xiegu.eu: %s; latest %s%s%s" % (base or "?", ", ".join(res["online"]), newest,
-                                                  ": NEWER than this base" if res["newer"] else "",
-                                                  "; not in the list yet: " + ", ".join(res["not_in_list"])
-                                                  if res["not_in_list"] else ""))
     return 0
 
 
@@ -601,9 +796,9 @@ def main(argv):
         else:
             pos.append(a)
             i += 1
-    rels = releases()
+    out = args.get("out") or default_dir()
+    rels = releases(out)
     if not pos or pos[0] == "list":
-        out = args.get("out") or default_dir()
         sums = set()                                # files are told apart by their SHA-256, not their names
         if os.path.isdir(out):
             for n in os.listdir(out):
@@ -611,7 +806,7 @@ def main(argv):
                     sums.add(hashlib.sha256(open(os.path.join(out, n), "rb").read()).hexdigest())
         for r in rels:
             where = "here" if r["xgf_sha256"] in sums else "on xiegu.eu" if r["url"] else \
-                "on GitHub, in the releases of Guru-RF/X6200-Baseband" if r["xgf"].startswith("x6200_bb_fw") else \
+                "on GitHub, in the releases of Guru-RF/X6200-Baseband" if is_ours(r) else \
                 "on the radio's internal memory"
             say("%-10s %s  %-30s %s" % (r["version"], r["built"], r["xgf"], where))
         return 0
@@ -621,13 +816,13 @@ def main(argv):
         elif not args.get("url") and not args.get("zip"):
             args["version"] = "latest"
         return get(args, rels)
-    if pos[0] == "check":
-        return check(args, rels)
+    if pos[0] == "check":                           # against the image's own list: ours.txt has only what a check found
+        return check(args, releases())
     if pos[0] == "daily":
         if not daily_on(args.get("params") or PARAMS_DB):
-            say("the daily check is off (Settings > Info > Daily base check): xiegu.eu not asked")
+            say("the daily check is off (Settings > Info > Daily base check): xiegu.eu and GitHub not asked")
             return 3
-        return check(args, rels)
+        return check(args, releases())
     say(__doc__)
     return 1
 

@@ -13,10 +13,11 @@ SSH only: [The X6100](#the-x6100) below.
 | Piece | Where | Does |
 |---|---|---|
 | **Settings > Info > Base firmware** | the radio's screen ([dialog_base_update.c](../../src/dialog_base_update.c)) | the releases, Get, Check, Flash, with everything shown as it happens |
-| **x6x00-base-fetch** | [rootfs/usr/sbin](../../rootfs/usr/sbin/x6x00-base-fetch), on the radio and here | fetches a release from xiegu.eu as a stream, keeping only the base file; the check |
+| **x6x00-base-fetch** | [rootfs/usr/sbin](../../rootfs/usr/sbin/x6x00-base-fetch), on the radio and here | fetches a release: Xiegu's from xiegu.eu as a stream, keeping only the base file, OpenX6X00's own from GitHub; the check |
 | **x6x00-base-flash** | [base_flash.c](base_flash.c), on the radio | writes the base the way Xiegu's own app 1.0.8 does, step for step |
-| **S99basecheck** | [rootfs/etc/init.d](../../rootfs/etc/init.d/S99basecheck) | once a day, online, on an X6200: is there a newer base on xiegu.eu? Says so, never more |
+| **S99basecheck** | [rootfs/etc/init.d](../../rootfs/etc/init.d/S99basecheck) | once a day, online, on an X6200: is there a newer base on xiegu.eu or GitHub? Says so, never more |
 | **base_releases.txt** | [rootfs/usr/share/x6100](../../rootfs/usr/share/x6100/base_releases.txt) | the releases known: version, file, size, SHA-256, Xiegu's zip and its address |
+| **image_base.py** | [here](image_base.py), run by [local-build.sh](../../buildroot/local-build.sh) | puts OpenX6X00's own newest listed base file in the X6200's card image |
 | fetch.sh, build.sh, flash.sh, install.sh | here | the same from a computer |
 
 ## The releases
@@ -34,11 +35,27 @@ never by name or date (the date is the one in Xiegu's own file name):
 | 1.0.6 | x6200_mcu_20250111134652.xgf | 524288 | xiegu.eu, `Xiegu X6200 update V1.0.6 (240115).zip` | |
 | 1.0.3 | x6200_mcu_20240924203603.xgf | 524288 | xiegu.eu, `X6200_UD_Image_1.0.3.zip` | |
 
-**OpenX6X00's own base** is checked as Xiegu's files are, by its size and SHA-256. It is not on xiegu.eu, so Get and
-fetch.sh do not bring it: copy it to `/mnt/base_update` on the radio, or give it to flash.sh with `--file`. For a new
-release of Guru-RF/X6200-Baseband, its .xgf goes into both lists by hand, base_releases.txt and `known[]` in
-[base_flash.c](base_flash.c), newest first: its size, its sum from the release's SHA256SUMS, and the version the base
-reports. The tests compare the two lists.
+**OpenX6X00's own base** is checked as Xiegu's files are, by its size and SHA-256. It comes from the releases of
+[Guru-RF/X6200-Baseband](https://github.com/Guru-RF/X6200-Baseband/releases) and from nowhere else, read through
+GitHub's public API, with no account and no key:
+
+- **What counts as a release**: a published one, no draft or pre-release, whose tag is `v` and a version of ours
+  (`1.2.4-rfg0`: gdyuldin's version with RF.Guru's number), with `x6200_bb_fw_VERSION.xgf` and `SHA256SUMS`.
+- **One in the list** is kept only when its size and SHA-256 are the list's.
+- **One newer than the list** is found by Check. Get keeps it only when its SHA-256 is the one in the `SHA256SUMS` of
+  the same release, and then writes its line into `ours.txt` beside it, which the screen, flash.sh and the writer
+  (`--list FILE`) read after the list. Once an image's list has that release, the list's line is the one that counts.
+- **For the next image**, its line goes into both lists by hand, base_releases.txt and `known[]` in
+  [base_flash.c](base_flash.c), newest first (`fetch.sh --discover` prints it). The tests compare the two lists.
+- **A file named as ours that is none of these is refused**, by the screen and by the writer, `--unknown-ok` or not:
+  another build, a damaged copy, or gdyuldin's own releases of x6200_bb_fw, which are not listed, looked for or offered.
+  A test build of the base goes under another name (`test_NAME.xgf`), as an unknown file.
+- **In the X6200's card image**: [local-build.sh](../../buildroot/local-build.sh) runs `image_base.py`, which takes the
+  newest line of ours in base_releases.txt, downloads exactly that file, checks it, and puts it in
+  `/usr/share/x6100/base` of the image; the build stops when it can't. The base's release has to be on GitHub before
+  its line is in the list. Settings > Info > Base firmware copies the file to `/mnt/base_update` when it opens, as it
+  does with the files of Xiegu's own system. The file is in no git repository of ours, and not in the update bundle: a
+  radio updated in place gets it with Get.
 
 **Two 1.0.7 builds.** Xiegu published 1.0.7 once, in October 2025, with a base file built on 16 September 2025. Our
 X6200 left the factory in January 2026 with a later build of the same version, which Xiegu never put on its site:
@@ -59,23 +76,26 @@ X6200 left the factory in January 2026 with a later build of the same version, w
 Another X6200 may carry another factory build. The radio's screen copies whatever is in `/usr/firmware` to
 `/mnt/base_update` and names it by its SHA-256, or as UNKNOWN when the list does not have it.
 
-Xiegu's files are Xiegu's: they are fetched from Xiegu's own site and nothing of them is in this repository.
+Xiegu's files are Xiegu's: they are fetched from Xiegu's own site and nothing of them is in this repository or in the
+card images.
 
 ## From the radio: Settings > Info > Base firmware
 
 Settings > Info > Base firmware > Open... (an X6200 only). Its window takes the screen; Close goes back.
 
 - **The list**: each release, HERE when its file is in `/mnt/base_update` (whatever it is called: its SHA-256 says
-  which it is; the files on Xiegu's own system's `/usr/firmware` are copied there first), ON XIEGU.EU when it can be
-  fetched, `<- NOW` on the one the base runs. OpenX6X00's own base says `OpenX6X00`. Any other `.xgf` there is listed
-  as UNKNOWN (one of your own), and a release xiegu.eu has that the list does not (the last check found it) as NEW. A
-  file named as OpenX6X00's own (`x6200_bb_fw*`) with another SHA-256 is REFUSED: another build, or a damaged copy. The
-  one exception is gdyuldin's own v1.2.4, known by its SHA-256. The MFK chooses.
-- **Get** fetches the chosen release from xiegu.eu: Xiegu's update zip streamed, the base file taken out as it goes
-  by (the zip's card image, its FAT partition, rootfs.tar, `./usr/firmware/*.xgf`), nothing else kept: about two
-  thirds of the 370 MB come down and none of it is stored, so a radio has room for it. Checked against the list;
-  4½ minutes on the test X6200's WiFi (255 MB at 0.9 MB/s).
-- **Check** reads xiegu.eu's downloads page now, as the daily check does, whether the daily check is on or off.
+  which it is; the card image's own file and those on Xiegu's own system's `/usr/firmware` are copied there first), ON
+  XIEGU.EU or ON GITHUB when it can be fetched, `<- NOW` on the one the base runs. OpenX6X00's own base says
+  `OpenX6X00`. Any other `.xgf` there is listed as UNKNOWN (one of your own), and a release that the last check found
+  and the list does not have as new. A file named as OpenX6X00's own (`x6200_bb_fw*`) that is none of its releases is
+  REFUSED. The MFK chooses.
+- **Get** fetches the chosen release. One of Xiegu's from xiegu.eu: its update zip streamed, the base file taken out as
+  it goes by (the zip's card image, its FAT partition, rootfs.tar, `./usr/firmware/*.xgf`), nothing else kept: about
+  two thirds of the 370 MB come down and none of it is stored, so a radio has room for it. Checked against the list;
+  4½ minutes on the test X6200's WiFi (255 MB at 0.9 MB/s). One of OpenX6X00's own from GitHub: the 0.7 MB `.xgf`
+  itself. A file with another sum is not kept, and the window says so with both sums.
+- **Check** reads xiegu.eu's downloads page and OpenX6X00's releases on GitHub now, as the daily check does, whether the
+  daily check is on or off. When one of the two does not answer, its last word stays and the other is read all the same.
 - **Flash** shows what it is about to do (versions, Xiegu's power conditions and the radio's own supply now), then
   **FLASH NOW** writes it. An unknown file asks once more first (**UNKNOWN: OK?**). The GUI stays up: it lends the
   base to the writer (it stops reading the base's port and sends it nothing, as Xiegu's own app pauses its own
@@ -92,18 +112,20 @@ Settings > Info > Base firmware > Open... (an X6200 only). Its window takes the 
 
 ### The daily check
 
-**Off by default:** the radio asks xiegu.eu nothing until its owner turns it on, in Settings > Info > **Daily base
-check** (`base_daily_check` in `/mnt/params.db`, kept with the other settings). Get and Check work the same either way.
+**Off by default:** the radio asks xiegu.eu and GitHub nothing until its owner turns it on, in Settings > Info >
+**Daily base check** (`base_daily_check` in `/mnt/params.db`, kept with the other settings). Get and Check work the
+same either way.
 
 [S99basecheck](../../rootfs/etc/init.d/S99basecheck) runs `x6x00-base-fetch daily` on an X6200 5 to 35 minutes after
-the start (a random wait: radios do not all ask xiegu.eu at once). While the setting is off (or `params.db` cannot be
-read) it stops there with exit 3, nothing sent, and asks the setting again ten minutes later; so a switch turned on
-takes effect within ten minutes, without a restart. On, it is `x6x00-base-fetch check`, then every 24 hours, or every
-hour while there is no network. It reads xiegu.eu's X6200 downloads (nothing of the X6100's) and compares them with
-the list and with the base's version (the GUI writes it to `/tmp/x6x00-base-version`), into
-`/mnt/base_update/check.json`. A newer release is said on the screen once ("Base firmware 1.0.9 is out: Settings >
-Info > Base firmware"), and Settings > Info shows it next to Base firmware. It never downloads a base file and never
-writes the base. On an X6100 it does nothing.
+the start (a random wait: radios do not all ask at once). While the setting is off (or `params.db` cannot be read) it
+stops there with exit 3, nothing sent, and asks the setting again ten minutes later; so a switch turned on takes effect
+within ten minutes, without a restart. On, it is `x6x00-base-fetch check`, then every 24 hours, or every hour while
+there is no network. It reads xiegu.eu's X6200 downloads (nothing of the X6100's) and OpenX6X00's own base releases on
+GitHub, and compares them with the list and with the base's version (the GUI writes it to `/tmp/x6x00-base-version`),
+into `/mnt/base_update/check.json`. One of Xiegu's is newer when it comes after the base's version. One of ours is newer
+when it comes after the base's own, or, on a base of Xiegu's, after the newest in the list. A newer release is said on
+the screen once ("Base firmware 1.0.9 is out: Settings > Info > Base firmware"), and Settings > Info shows it next to
+Base firmware. It never downloads a base file and never writes the base. On an X6100 it does nothing.
 
 ## From a computer
 
@@ -123,10 +145,10 @@ tools/base_update/flash.sh root@<radio> --check
 tools/base_update/flash.sh root@<radio> --flash
 ```
 
-1. **fetch.sh** does what Get does, into `build/base_update`: `fetch.sh` the latest, `fetch.sh 1.0.6` one release,
-   `fetch.sh all` every one on xiegu.eu, `fetch.sh --discover` whatever xiegu.eu's downloads page has that the list
-   does not, `fetch.sh --url URL` or `--zip FILE` an update zip by its address or one here. No zip is kept. It needs
-   Python 3 and nothing else (no 7-Zip).
+1. **fetch.sh** does what Get does, into `build/base_update`: `fetch.sh` the latest of Xiegu's, `fetch.sh ours` the
+   latest of OpenX6X00's own, `fetch.sh 1.0.6` or `1.2.4-rfg0` one release, `fetch.sh all` every one on xiegu.eu and
+   GitHub, `fetch.sh --discover` whatever the two have that the list does not, `fetch.sh --url URL` or `--zip FILE` an
+   update zip of Xiegu's by its address or one here. No zip is kept. It needs Python 3 and nothing else (no 7-Zip).
 2. **build.sh** builds the writer for the radio, statically linked, with any ARM hard-float Linux cross compiler
    (`arm-linux-gnueabihf-gcc`, or another prefix in `CROSS_COMPILE`). The image builds it as `x6x00-base-flash`.
 3. **flash.sh --check** reads only, and never asks the base for its bootloader: the file, what holds the base's
@@ -134,9 +156,9 @@ tools/base_update/flash.sh root@<radio> --flash
 4. **flash.sh --flash** says what it is about to do and asks for `FLASH` to be typed (`--yes` does not ask). On the
    radio, apart from the SSH session ([run_on_radio.sh](run_on_radio.sh), under `setsid`): the GUI stopped, the lock
    `/etc/init.d/S95gui start` takes held (a GUI start waits), the write, the GUI started again; flash.sh follows the
-   log. `--to VERSION` writes another release, its file found in `build/base_update` by its SHA-256 (the newest build
-   when a version has two); `--file FILE.xgf` a file of your own; `--recover` again after a write that failed after
-   the erase.
+   log. `--to VERSION` writes another release (`--to 1.2.4-rfg0`: OpenX6X00's own), its file found in
+   `build/base_update` by its SHA-256 (the newest build when a version has two); `--file FILE.xgf` a file of your own;
+   `--recover` again after a write that failed after the erase.
 5. The base then switches the radio off a few minutes later: switch it on again; `--check` shows the new version.
 
 **install.sh** is the other way, with Xiegu's own system: it puts the 1.0.8 file in `/usr/firmware` on the internal
@@ -164,10 +186,11 @@ again. That is how Xiegu's design reads; no write here has needed it yet.
   `NAME.xgf`. It is offered as UNKNOWN when the list does not have its SHA-256, and written only after one more
   confirmation (`--unknown-ok` from the computer). The writer takes it only if it passes what can be checked of an
   encrypted file: a multiple of 16 bytes, 16 KiB to 896 KiB on the X6200 (the application area above its 128 KiB
-  bootloader; gdyuldin's x6200_bb_fw v1.2.4 is 679344 bytes) or 512 KiB on the X6100, and not a plain ARM image
-  (one starting with a stack pointer and a reset vector would be decrypted into garbage by the bootloader).
+  bootloader; OpenX6X00's own 1.2.4-rfg0 is 680176 bytes) or 512 KiB on the X6100, and not a plain ARM image
+  (one starting with a stack pointer and a reset vector would be decrypted into garbage by the bootloader). Its name
+  must not start with `x6200_bb_fw`: that is OpenX6X00's own, and refused when it is none of its releases.
 - **A new release from Xiegu**: Check (or the daily check, when it is on) finds it on xiegu.eu's downloads page and
-  the screen lists it as NEW;
+  the screen lists it as new;
   Get (or `fetch.sh --discover`) fetches it, keeps it as unverified (`NAME.xgf.json`, with the version from Xiegu's
   release note) and prints its line for `base_releases.txt`. Added to the list and to `known[]` in
   [base_flash.c](base_flash.c) (the test suite checks the two agree), it is a known release like the others.
@@ -189,7 +212,8 @@ the base is reset). Every step keeps the radios apart:
 - **A test build only when asked.** RF.Guru's X6100 test build (`V1.1.9 ... tx1a2-test`) is in `known[]` marked as a
   test: refused without `--test-ok`, and flash.sh asks for `TEST` to be typed.
 - **Only the X6200's releases are fetched.** The fetcher and the daily check read only xiegu.eu's links titled
-  "X6200 Firmware Upgrade", and take only `./usr/firmware/*.xgf` from those zips.
+  "X6200 Firmware Upgrade", and take only `./usr/firmware/*.xgf` from those zips; on GitHub only
+  `x6200_bb_fw_VERSION.xgf` of Guru-RF/X6200-Baseband, the X6200's own base.
 - **Only an X6200 offers it.** The screen is built for the X6200 only (`BOARD_X6200`), and the daily check runs only
   where the device tree says `xiegu,x6200`.
 
@@ -228,11 +252,14 @@ be; anything else holding them is refused.
 
 ## How it was checked
 
-- **[test/run.sh](test/run.sh)**, on a Mac or a Linux PC, in about two minutes, and on GitHub for every change to
-  the updater ([base_update.yml](../../.github/workflows/base_update.yml), with a stand-in for Xiegu's files):
+- **[test/run.sh](test/run.sh)**, on a Mac or a Linux PC, in about two minutes, without the network, and on GitHub
+  for every change to the updater ([base_update.yml](../../.github/workflows/base_update.yml), with a stand-in for the
+  base files):
   - unit tests: SHA-256 against FIPS 180-2's vectors; the packet's CRC against CRC-16/XMODEM's check value and against
     Xiegu's own CRC routine (rewritten from its disassembly) on 2000 random packets; the packet's frame; the writer's
-    `known[]` against `base_releases.txt`; Xiegu's files taken, any other refused;
+    `known[]` against `base_releases.txt`; Xiegu's files taken, any other refused; a file named as OpenX6X00's own
+    taken only when its size and SHA-256 are one of its releases', gdyuldin's v1.2.4 and a damaged copy refused, with
+    `--unknown-ok` too;
   - the writer itself, its port on a pseudo-terminal, against a simulated base in each of these:
 
     | Scenario | The simulated base | The writer |
@@ -246,6 +273,8 @@ be; anything else holding them is refused.
     | nak, can, garbage | NAK at packet 100, CAN at 50, an `X` at 10 | `1k xmodem bad packet`, `… transfer canceled.`, `… error, = 88`; exit 3 |
     | eot | no ACK for the EOT | `1k xmodem error, = 0 (after EOT)`; exit 3 |
     | x6100 | an X6200 file on an X6100's device tree | `refused: nothing was sent to the base`; exit 1 |
+    | ours, newer | OpenX6X00's own 1.2.4-rfg0; a release only `ours.txt` has (`--list`) | the file whole; exit 0 |
+    | notours | `x6200_bb_fw_1.2.4-rfg9.xgf`, which is no release, with `--unknown-ok` | `refused: nothing was sent to the base`; exit 1 |
 
     and against a simulated X6100 base ([test/sim6100.py](test/sim6100.py)), its key and reset lines a log, which
     streams as its application until the key line is low while the reset is let go, then greets as its bootloader:
@@ -263,8 +292,13 @@ be; anything else holding them is refused.
     an MBR, a FAT16 boot partition, a Linux one, a FAT16 one with rootfs.tar), through Python's zlib and through libz
     as on the radio (whose Python has no zlib module): Xiegu's 1.0.8 file out and checked, an unknown one out whole,
     unverified, with its line for the list;
+  - OpenX6X00's own releases on GitHub ([test/ours.py](test/ours.py)), its answers a fixture: which releases Check
+    takes and which it leaves (a draft, a pre-release, one without its `SHA256SUMS`), one site down, both down; Get by
+    the list's sum and by the release's own, and nothing kept of a damaged, short, too long or redirected download;
+  - the card image's base file ([test/image.py](test/image.py)), on a small checkout and buildroot tree: the newest
+    listed release of ours and no other `x6200_bb_fw` file, or the build stops. local-build.sh's own lines are run;
   - the daily check's switch (`x6x00-base-fetch daily`, the network a closed port): no `params.db`, no
-    `base_daily_check` row and 0 all stop with exit 3 and ask xiegu.eu nothing; 1 goes on to ask.
+    `base_daily_check` row and 0 all stop with exit 3 and ask nobody anything; 1 goes on to ask both sites.
 - **run_on_radio.sh on the radio** with a stand-in that sends nothing: the GUI stopped, nothing left holding the port
   or the bus, the lock held, the GUI started again.
 - **Fetching on the radio**: 1.0.8 from xiegu.eu, the file out and checked after 255 of the zip's 371 MB, in 272 s;
@@ -349,10 +383,11 @@ The bench X6100, OpenX6X00 running, from a computer over SSH:
 
 | File | |
 |---|---|
-| [base_flash.c](base_flash.c) | the writer: `--check FILE`, `--flash FILE --yes [--recover \| --dry-run] [--held-by PID] [--unknown-ok] [--test-ok]`, `--identify FILE` |
+| [base_flash.c](base_flash.c) | the writer: `--check FILE`, `--flash FILE --yes [--recover \| --dry-run] [--held-by PID] [--unknown-ok] [--test-ok] [--list FILE]`, `--identify FILE` |
 | [build.sh](build.sh) | the writer for the radio, static |
-| [fetch.sh](fetch.sh) | releases from xiegu.eu into build/base_update, by x6x00-base-fetch |
+| [fetch.sh](fetch.sh) | releases from xiegu.eu and GitHub into build/base_update, by x6x00-base-fetch |
+| [image_base.py](image_base.py) | OpenX6X00's own newest listed base file into the X6200's card image, or the build stops |
 | [flash.sh](flash.sh) | from a computer: `--check`, `--flash`, `--recover`, `--dry-run` (X6100), `--to VERSION`, `--file FILE`, `--test-ok` |
 | [run_on_radio.sh](run_on_radio.sh) | on the radio, apart from the SSH session: GUI off, lock, write, GUI on |
 | [install.sh](install.sh) | the 1.0.8 file to `/usr/firmware` on the internal memory, for Xiegu's own UPGRADE screen |
-| [test/](test) | run.sh, the unit tests (units.c), the simulated bases (sim.py, sim6100.py), the synthetic update zips (synth.py) |
+| [test/](test) | run.sh, the unit tests (units.c), the simulated bases (sim.py, sim6100.py), the synthetic update zips (synth.py), our releases on GitHub (ours.py), the card image's base file (image.py) |

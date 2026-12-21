@@ -3,16 +3,18 @@
 # X6200 control library (its src/control.c and src/low/control.c) built here as the shared library the radio has, so
 # that hw_x6200.c's x6200_control_cmd sits in front of the library's as it does there. The base is the test's: the I2C
 # transfers to it are caught on their way to the kernel (--wrap of open, close, ioctl and usleep, in the library too)
-# and kept by address. The library's pins and packet line (gpio.c, flow.c) are left out, stood in by the test.
+# and kept by address; the clock is the test's as well (--wrap of clock_gettime). The library's pins and packet line
+# (gpio.c, flow.c) are left out, stood in by the test.
 # X6200_CONTROL: the library's sources, by default those of a buildroot tree built next to this repository
 # (buildroot/local-build.sh; v0.1.1, the image's). See hw_x6200_test.c for the cases; the code's own log goes to
 # hw_x6200_test.log here, removed after a run that passed. Also the extended page of gdyuldin's base firmware
-# (src/hw/x6200/ext_page.c, CESSB) through hw_x6200.c's own transfers; its bits alone are tools/x6200_ext_page's.
+# (src/hw/x6200/ext_page.c: CESSB, the TX filter, the CW peak) through hw_x6200.c's own transfers; its bits alone are
+# tools/x6200_ext_page's.
 TOP           := ../..
 SRC           := $(TOP)/src
 X6200_CONTROL ?= $(firstword $(wildcard $(TOP)/../AetherX6200Buildroot/build/build/aether-x6200-control-v*))
 XINC          := -I $(X6200_CONTROL)/include
-BUS           := -Wl,--wrap=open -Wl,--wrap=close -Wl,--wrap=ioctl -Wl,--wrap=usleep
+BUS           := -Wl,--wrap=open -Wl,--wrap=close -Wl,--wrap=ioctl -Wl,--wrap=usleep -Wl,--wrap=clock_gettime
 # The library and hw_x6200.c as their builds have them, without their warnings; the test's own file with them
 LIB           := -std=gnu11 -O1 -g -U_FORTIFY_SOURCE $(XINC)
 CFLAGS        := $(LIB) -I $(SRC) -DBOARD_X6200=1 -DBASE_GUARD_LOG='"$(CURDIR)/build/base_i2c.log"'

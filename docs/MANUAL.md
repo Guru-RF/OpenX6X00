@@ -163,9 +163,30 @@ Baseband shows which base the radio runs.
 | Mic gain | Settings > Audio > MICROPHONE | yes | yes | yes | yes |
 | Comp (the ratio) | the MFK 2:4 page | the button (see 4) | yes | yes | three levels |
 | Compressor, makeup | Settings > Audio > TX AUDIO | - | r3 and later | yes | - |
-| TX filter | Settings > Audio > TX AUDIO | - | r9 and later | yes | - |
+| TX filter | Settings > Audio > TX AUDIO | - | r9 and later | yes | OpenX6X00's own base |
 | FM pre/de-emphasis | Settings > Audio > TX AUDIO | - | r8 and later | - | - |
-| CESSB | Settings > TX Cal > CESSB | - | r12 and later | yes | - |
+| CESSB | Settings > TX Cal > CESSB | - | r12 and later | yes | OpenX6X00's own base |
+
+#### OpenX6X00's own X6200 base
+
+An X6200 that runs OpenX6X00's own base (1.2.4-rfg0; how to get and write it:
+[The X6200's base firmware](#the-x6200s-base-firmware)) has three settings
+that Xiegu's base has not. With Xiegu's base they are hidden and nothing of
+them is sent.
+
+- **TX filter** (Settings > Audio > TX AUDIO): the transmitted audio's
+  passband, low edge 50-400 Hz, high edge 2000-4000 Hz. 180 and 2900 Hz by
+  default, what the base starts with.
+- **CW peak** (Settings > Audio > CW PEAK; also CW peak and CW peak Q on the
+  CW 1:2 page): a peak filter on the received CW at the key tone. On, Q 2.0 by
+  default, what the base starts with. The Q goes from 1.0 to 10.0 in steps of
+  0.1: higher is narrower.
+- **CESSB** (Settings > TX Cal > CESSB): on, 5.0 dB by default, 0.0 to 6.0 dB.
+  The base by itself starts with it on at 2.0 dB.
+
+OpenX6X00 sends them to the base each time the base starts; until you change
+the first two, that changes nothing. They are the X6200's own settings: a
+settings file that comes from an X6100 leaves them as they are.
 
 #### The X6100 test base
 
@@ -238,7 +259,8 @@ computer, OpenX6X00's writer does both (see
    A careful start is 2:1, the ratio the patched base starts with, and both
    sliders at 0. More makeup means more drive into what follows, so watch the
    ALC as you raise it.
-5. **CESSB** (patched base r12 and later, X6100 only) is for SSB: it clips
+5. **CESSB** (patched base r12 and later; the X6200's:
+   [above](#openx6x00s-own-x6200-base)) is for SSB: it clips
    and filters the voice so the average power goes up without splatter. On
    or off (off by default), and a level from 0.0 to 5.0 dB (3.7 by default),
    how far the signal is raised before the clipping. The base's notes give
@@ -263,7 +285,7 @@ The rest, left as it is unless you have a reason:
   receiver.
 - **TX filter** (patched base r9 and later): the transmitted audio's
   passband, low edge 50-400 Hz (160 by default), high edge 2000-4000 Hz
-  (3000).
+  (3000). On an X6200 with OpenX6X00's own base 180 and 2900 Hz by default.
 - **FM pre/de-emphasis** (patched base r8 and later), for FM.
 - **Moni level** (Settings > Audio > MICROPHONE) plays your own transmission
   on the speaker. It is 0 by default: higher, the microphone can pick it up
@@ -877,28 +899,38 @@ it was worked out and tested: [tools/base_update](../tools/base_update/README.md
 
 Where: Settings > Info > Base firmware > Open.
 
-- The top line: the base the radio runs, and its supply now. The next: the
-  last look at xiegu.eu.
+- The top line: the base the radio runs, and its supply now. The next: what
+  the last check found on xiegu.eu and on GitHub, NEWER when there is
+  something to go to.
 - The list: every release, HERE when its file is on the card
-  (`/mnt/base_update`), ON XIEGU.EU when it can be fetched, `<- NOW` on the
-  one the base runs. Files are told apart by their SHA-256, not their name or
-  date. The base files of Xiegu's own system on the internal memory are copied
-  there the first time (1.0.7 of January 2026 is Xiegu's factory build, not on
-  xiegu.eu). A `.xgf` of your own put there is listed as UNKNOWN, and a release
-  xiegu.eu has that the list does not as NEW. The MFK chooses.
-- `OpenX6X00` in the list is OpenX6X00's own base. It is not on xiegu.eu, so Get
-  can't fetch it: copy its `.xgf` from its
-  [releases](https://github.com/Guru-RF/X6200-Baseband/releases) to
-  `/mnt/base_update`. It is checked as Xiegu's files are: a file with its name
-  but another SHA-256 (another build, or a damaged copy) shows REFUSED and
-  can't be written from here. To go back to Xiegu's base, choose 1.0.8 in
-  this list and Flash. Get fetches it from xiegu.eu when the file is not on
-  the card.
-- **Get** (F2): the chosen release from xiegu.eu. Xiegu's update zip is
-  streamed and only the base file kept, so the card needs no room for the
-  370 MB; about two thirds of it come down, some minutes on WiFi.
-- **Check** (F3): xiegu.eu's downloads page read now, whether the daily
-  check below is on or off.
+  (`/mnt/base_update`), ON XIEGU.EU or ON GITHUB when it can be fetched,
+  `<- NOW` on the one the base runs. Files are told apart by their SHA-256, not
+  their name or date. The base files of Xiegu's own system on the internal
+  memory are copied there the first time (1.0.7 of January 2026 is Xiegu's
+  factory build, not on xiegu.eu). A `.xgf` of your own put there is listed as
+  UNKNOWN, and a release a check found that the list does not have as new. The
+  MFK chooses.
+- `OpenX6X00` in the list is OpenX6X00's own base, from its
+  [releases on GitHub](https://github.com/Guru-RF/X6200-Baseband/releases). The
+  X6200's card image already has the file of the latest one in the list: opening
+  this window copies it to `/mnt/base_update`, so it is HERE without a download.
+  On a radio updated in place (Settings > Info > Update), Get fetches it. To go
+  back to Xiegu's base, choose 1.0.8 in this list and Flash. Get fetches it from
+  xiegu.eu when the file is not on the card.
+- A file named as OpenX6X00's own (`x6200_bb_fw...`) that is not one of its
+  releases shows REFUSED and can't be written: another build, or a damaged
+  copy. OpenX6X00's base comes from gdyuldin's x6200_bb_fw; gdyuldin's own
+  builds of it are not offered, and are refused under that name.
+- **Get** (F2): the chosen release. One of Xiegu's from xiegu.eu: its update
+  zip is streamed and only the base file kept, so the card needs no room for
+  the 370 MB; about two thirds of it come down, some minutes on WiFi. One of
+  OpenX6X00's own from GitHub: its `.xgf`, 0.7 MB. It is kept only when its
+  SHA-256 is the list's, or, for a release newer than the list, the one in the
+  `SHA256SUMS` of that release. Anything else is not kept, and the window says
+  so.
+- **Check** (F3): xiegu.eu's downloads page and OpenX6X00's own releases on
+  GitHub read now, whether the daily check below is on or off. When one of the
+  two does not answer, the window says so and the other is read all the same.
 - **Flash** (F4): what it is about to do, Xiegu's power conditions and the
   supply now; then **FLASH NOW** writes it (an unknown file asks once more,
   UNKNOWN: OK?). About half a minute: the window shows the writer's steps,
@@ -910,12 +942,13 @@ Where: Settings > Info > Base firmware > Open.
   shows its end when opened again.
 
 **Daily base check** (Settings > Info, under Base firmware): **off by
-default**, so the radio asks xiegu.eu nothing until you do (Get or Check).
-Turn the switch on and, once online, the radio reads xiegu.eu's X6200
-downloads once a day (the first look within ten minutes), says on the screen,
-once, when a newer base is out, and Settings > Info shows it next to Base
-firmware. It never downloads or writes one by itself. Turn the switch off and
-it stops; the setting is kept with the others.
+default**, so the radio asks xiegu.eu and GitHub nothing about a base until you
+do (Get or Check). Turn the switch on and, once online, the radio reads
+xiegu.eu's X6200 downloads and OpenX6X00's own base releases on GitHub once a
+day (the first look within ten minutes), says on the screen, once, when a newer
+base is out, and Settings > Info shows it next to Base firmware. It never
+downloads or writes one by itself. Turn the switch off and it stops; the
+setting is kept with the others.
 
 - As Xiegu asks for its own update: a 13.8 V supply of 3 A or more and the
   battery out, and the radio not switched off while it writes.
@@ -928,9 +961,10 @@ it stops; the setting is kept with the others.
   writes only that radio's files, and refuses a file named for another radio
   even when asked to take an unknown one.
 
-From a computer over SSH, the same steps: `tools/base_update/fetch.sh`, then
-`tools/base_update/build.sh` and `tools/base_update/flash.sh root@<radio>
---check` or `--flash` (`--to 1.0.7`, `--file FILE.xgf`, `--recover`).
+From a computer over SSH, the same steps: `tools/base_update/fetch.sh`
+(`fetch.sh ours` for OpenX6X00's own), then `tools/base_update/build.sh` and
+`tools/base_update/flash.sh root@<radio> --check` or `--flash` (`--to 1.0.7`,
+`--to 1.2.4-rfg0`, `--file FILE.xgf`, `--recover`).
 
 ### The X6100's base firmware
 
@@ -1971,9 +2005,9 @@ opens that page's first tab.
 
 The MFK walks the controls and stops at the first and last one. There the
 page shows its top or its end, so status rows below the last control are
-always in view. Some cards depend on the base firmware revision (TX AUDIO,
-band output gain, TX filter, CESSB, FM emphasis): they are hidden when the
-base is too old.
+always in view. Some cards depend on the base firmware (TX AUDIO, band output
+gain, TX filter, CESSB, FM emphasis, the X6200's CW PEAK): they are hidden when
+the base is too old, or on the X6200 when it is Xiegu's.
 
 Settings opens again on the tab and the row it was closed on, the page
 scrolled as it was and the MFK on that row: going back and forth between a
@@ -2352,6 +2386,7 @@ are. Leave it off on a screen without stripes.
 |---|---|
 | RX AUDIO | Speaker mode, Line-in / Line-out, Play / Rec gain, Boot sound (Off, CQ CQ, Callsign, Own text: CW with the boot logo; see below; off by default), Speaker always off |
 | TX AUDIO | compressor (threshold, makeup), TX filter, FM pre/de-emphasis |
+| CW PEAK | the X6200 with [OpenX6X00's own base](#openx6x00s-own-x6200-base): on, Q |
 | MICROPHONE | Input (Built-in, Hand, Auto), Hand mic gain, Built-in gain, Moni level (0-100, 0 by default) |
 | VOX | On, Gain, Anti-VOX, Delay |
 | AGC | Hang, Knee, Slope |
@@ -5258,7 +5293,8 @@ Train is for practice: the key, the paddle, the CW messages and the
 
 In CW mode the decoder buttons are on the CW pages: CW 1:2 has ZAP, CW
 peak, CW peak Q and Log QSO (the [quick QSO log](#quick-qso-log)), CW 2:2 Decoder on/off, Tuner (tuning
-indicator), Dec SNR and Parse. Text and speed (WPM) appear in the panel
+indicator), Dec SNR and Parse. On an X6200 the CW peak and its Q are there with
+[OpenX6X00's own base](#openx6x00s-own-x6200-base) only. Text and speed (WPM) appear in the panel
 over the waterfall, or over the whole screen: held DFL once for the
 full-screen waterfall, again for the text (see Full-screen text under
 [Waterfall](#waterfall)).
@@ -8449,7 +8485,8 @@ Setting it up:
      500 Hz, 500-2500 Hz at 2000 Hz. Mercury's: 375-2625 Hz at 2300 Hz,
      125-2875 Hz at 2750 Hz, 1200-1800 Hz at 500 Hz. XARA's, VARA HF's
      carriers: 350-2650 Hz at 2300 Hz, 120-2880 Hz at 2750 Hz, 1240-1760 Hz
-     at 500 Hz.
+     at 500 Hz. For 2750 Hz set the TX filter's low edge to 120 Hz or lower
+     (Settings > Audio > TX AUDIO): its default is 160 Hz, 180 Hz on the X6200.
    - Power: the radio's PWR, at most 7 W for Winlink; 5 W with the X6200 on
      its battery, or a transverter's TX power limit, which the row says (see
      [Transmitting](#transmitting)).

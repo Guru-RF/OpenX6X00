@@ -46,7 +46,9 @@ static const struct {
     {CTRL_KEY_TONE, &cfg_sm.p_key_tone, BOARD_KEY_TONE_STEP, "Key tone: %i Hz"},
     {CTRL_KEY_VOL, &cfg_sm.p_key_vol, BOARD_KEY_VOL_STEP, "Key volume: %i"},
     {CTRL_QSK_TIME, &cfg_sm.p_qsk_time, BOARD_QSK_TIME_STEP, "QSK time: %i ms"},
+#ifndef BOARD_X6200     /* there in tenths: controls_encoder_update() */
     {CTRL_CW_PEAK_Q, &cfg_sm.p_cw_peak_q, BOARD_CW_PEAK_Q_STEP, "CW peak Q: %i"},
+#endif
     {CTRL_RIT, &cfg_sm.p_rit, BOARD_RIT_STEP, "RIT: %+i"},
     {CTRL_XIT, &cfg_sm.p_xit, BOARD_XIT_STEP, "XIT: %+i"},
     {CTRL_DNF_CENTER, &cfg_sm.p_dnf_center, BOARD_DNF_CENTER_STEP, "DNF center: %i Hz"},
@@ -182,11 +184,20 @@ static bool if_shift_supported() {
     return (radio_caps() & HW_CAP_IF_SHIFT) != 0;
 }
 
+/* The CW peak: not on an X6200 with Xiegu's base */
+static bool cw_peak_supported() {
+    return (radio_caps() & HW_CAP_CW_PEAK) != 0;
+}
+
 bool controls_encoder_update(cfg_ctrl_t ctrl, int32_t diff, std::string &msg) {
     char  *buf  = msg.data();
     size_t size = msg.capacity();
     int32_t i;
 
+    if ((ctrl == CTRL_CW_PEAK_ON || ctrl == CTRL_CW_PEAK_Q) && !cw_peak_supported()) {
+        msg_update_text_fmt("CW peak is not supported");
+        return false;
+    }
     if (from_table(ctrl, diff, buf, size)) {
         return true;
     }
@@ -300,6 +311,13 @@ bool controls_encoder_update(cfg_ctrl_t ctrl, int32_t diff, std::string &msg) {
             snprintf(buf, size, "Brightness: %s", backlight_normal_text());
             break;
 
+#ifdef BOARD_X6200
+        case CTRL_CW_PEAK_Q:    /* 0.1 a detent */
+            snprintf(buf, size, "CW peak Q: %0.1f",
+                     turn(cfg_sm.p_cw_peak_q, diff, BOARD_CW_PEAK_Q_STEP) / (float)BOARD_CW_PEAK_Q_DIV);
+            break;
+#endif
+
         case CTRL_IF_SHIFT:
             if (if_shift_supported()) {
                 snprintf(buf, size, "IF shift: %i Hz", turn(cfg_sm.p_band_if_shift, diff, 100));
@@ -317,7 +335,8 @@ bool controls_encoder_update(cfg_ctrl_t ctrl, int32_t diff, std::string &msg) {
 
 /* The next control (dir > 0) or the one before bound to this knob, round the list;
  * dir 0: this one if it is bound, else the next. The cluster items are on the MFK while
- * the cluster column is shown, whatever the binds say */
+ * the cluster column is shown, whatever the binds say; the CW peak's are left out where the
+ * base has none */
 cfg_ctrl_t controls_encoder_get_next(encoder_binds_t encoder, cfg_ctrl_t current, int16_t dir) {
     std::string binds = cfg_sm.p_encoder_bind.get();
     size_t      n     = binds.size();
@@ -325,6 +344,9 @@ cfg_ctrl_t controls_encoder_get_next(encoder_binds_t encoder, cfg_ctrl_t current
     auto bound = [&](size_t c) {
         if (c == CTRL_CLUSTER || c == CTRL_CLUSTER_ORDER || c == CTRL_CLUSTER_BANDS || c == CTRL_CLUSTER_MODES) {
             return encoder == ENCODER_BIND_MFK && cfg_sm.p_cluster_column.get();
+        }
+        if ((c == CTRL_CW_PEAK_ON || c == CTRL_CW_PEAK_Q) && !cw_peak_supported()) {
+            return false;
         }
         return binds[c] == encoder;
     };

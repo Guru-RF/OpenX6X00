@@ -146,6 +146,10 @@ static void apply_rx_params() {
     static bool  peak_on;
     static float peak_tone, peak_q;
 
+    /* The audio has the base's CW peak in it, when the base has one: looked at each time, as an X6200's may turn out
+     * to have it only some seconds after the start (hw_x6200.c, ext_detect) */
+    bool on = rx_peak_on && (radio_caps() & HW_CAP_CW_PEAK);
+
     float shift = rx_shift.exchange(0.0f);
     if (shift != 0.0f) {
         receiver->follow_vfo(shift);
@@ -153,15 +157,15 @@ static void apply_rx_params() {
         for (auto &f : freq_hist) f += shift;
     }
 
-    if (!rx_dirty.exchange(false)) {
+    if (!rx_dirty.exchange(false) && on == peak_on) {
         return;
     }
     receiver->set_floor_db(rx_threshold);
     receiver->set_band(rx_hpf, rx_lpf);
 
     /* Changing the peak filter re-seeds the noise floor: only on a change */
-    if (peak_on != rx_peak_on || peak_tone != rx_peak_tone || peak_q != rx_peak_q) {
-        peak_on = rx_peak_on;
+    if (peak_on != on || peak_tone != rx_peak_tone || peak_q != rx_peak_q) {
+        peak_on = on;
         peak_tone = rx_peak_tone;
         peak_q = rx_peak_q;
         receiver->set_apf(peak_on, peak_tone, peak_q);
@@ -380,6 +384,6 @@ static void on_rx_param_change(Subject *subj, void *user_data) {
     rx_lpf = band_hi;
     rx_peak_on = cfg_sm.p_cw_peak_on.get();
     rx_peak_tone = key_tone;
-    rx_peak_q = cfg_sm.p_cw_peak_q.get();
+    rx_peak_q = cfg_sm.p_cw_peak_q.get() / (float)BOARD_CW_PEAK_Q_DIV;
     rx_dirty = true;
 }

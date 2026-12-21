@@ -3,8 +3,8 @@
 # Writes Xiegu's base firmware 1.0.8 (or 1.0.7 again) into the X6200's base from OpenX6X00, without Xiegu's system:
 # base_flash (tools/base_update/base_flash.c) does what Xiegu's MENU > SYSTEM > UPGRADE does, step for step. The base
 # file comes from tools/base_update/fetch.sh, the program from tools/base_update/build.sh; both are copied to the
-# radio. More in tools/base_update/README.md. The X6100's base too, with --file (Xiegu's V1.1.8 or V1.1.9, or a test
-# build with --test-ok); base_flash tells the radio from its device tree.
+# radio. OpenX6X00's own base too (--to 1.2.4-rfg0). More in tools/base_update/README.md. The X6100's base too, with
+# --file (Xiegu's V1.1.8 or V1.1.9, or a test build with --test-ok); base_flash tells the radio from its device tree.
 #
 #     tools/base_update/flash.sh [root@x6200.local] --check     reads only: the file, the base's version, who holds
 #                                                                  its port and bus. Nothing is sent to the base.
@@ -16,7 +16,9 @@
 #                                                                  VERSION puts it there); the newest build of a version
 #                                                                  that has two (1.0.7: the radio's own, then xiegu.eu's)
 #     ... --file FILE.xgf [--unknown-ok]                           a file of your own; one the list does not know only
-#                                                                  with --unknown-ok, and typed confirmation
+#                                                                  with --unknown-ok, and typed confirmation. A name
+#                                                                  that starts with x6200_bb_fw is OpenX6X00's own: only
+#                                                                  one of its releases is written, --unknown-ok or not
 #     ... --test-ok                                                a test build base_flash knows (RF.Guru's
 #                                                                  X6100-Baseband), with typed confirmation
 #     tools/base_update/flash.sh root@x6100.local --dry-run --file F   the X6100's only: into the base's bootloader and
@@ -54,17 +56,22 @@ while [ $# -gt 0 ]; do
 done
 [ -n "$MODE" ] || { awk 'NR > 1 && /^#/ { sub(/^# ?/, ""); print; next } NR > 1 { exit }' "$0"; exit 1; }
 TOP=$(cd "$(dirname "$0")/../.." && pwd)
-LIST=$TOP/rootfs/usr/share/x6100/base_releases.txt
+LISTS=("$TOP/rootfs/usr/share/x6100/base_releases.txt")
+# OpenX6X00's own releases that list does not have yet, brought by fetch.sh: their lines, for base_flash too (--list)
+OURS=$TOP/build/base_update/ours.txt
+LISTED=
+D=/tmp/base_update                                  # on the radio
+[ -f "$OURS" ] && LISTS+=("$OURS") && LISTED="--list $D/ours.txt"
 sha() { shasum -a 256 "$1" 2> /dev/null | cut -d' ' -f1 || sha256sum "$1" | cut -d' ' -f1; }
 if [ -n "$FILE" ]; then
     [ -f "$FILE" ] || { echo "no $FILE"; exit 1; }
     F=$FILE
-    TO=$(awk -v s="$(sha "$F")" '!/^#/ && $5 == s { print $1; exit }' "$LIST")
+    TO=$(awk -v s="$(sha "$F")" '!/^#/ && $5 == s { print $1; exit }' "${LISTS[@]}")
     [ -n "$TO" ] || TO="(not in the X6200 list; base_flash identifies it on the radio)"
 else
     # The release's files in the list, newest build first; the first here, by its SHA-256
     F=
-    for s in $(awk -v v="$TO" '!/^#/ && $1 == v { print $5 }' "$LIST"); do
+    for s in $(awk -v v="$TO" '!/^#/ && $1 == v { print $5 }' "${LISTS[@]}"); do
         for c in "$TOP"/build/base_update/*.xgf; do
             [ -f "$c" ] && [ "$(sha "$c")" = "$s" ] && { F=$c; break 2; }
         done
@@ -81,13 +88,13 @@ BIN=$TOP/build/base_update/base_flash
 mkdir -p ~/.ssh/cm
 CM=(-o ControlMaster=auto -o "ControlPath=$HOME/.ssh/cm/%r@%h:%p" -o ControlPersist=10m)
 SSH=(ssh "${CM[@]}" -o BatchMode=yes -o ConnectTimeout=10 "$RADIO")
-D=/tmp/base_update
 
 "${SSH[@]}" "mkdir -p $D"
 scp -q "${CM[@]}" "$BIN" "$F" "$RADIO:$D/"
+[ -n "$LISTED" ] && scp -q "${CM[@]}" "$OURS" "$RADIO:$D/"
 
 if [ "$MODE" = --check ]; then
-    "${SSH[@]}" "$D/base_flash --check $D/$XGF $UNKNOWN $TEST"
+    "${SSH[@]}" "$D/base_flash --check $D/$XGF $UNKNOWN $TEST $LISTED"
     exit
 fi
 
@@ -127,7 +134,7 @@ fi
 
 # On the radio, apart from this session (tools/base_update/run_on_radio.sh): GUI off, the write, the GUI back unless
 # the base was left without its application (exit 3), the log kept on the card
-EXTRA="$UNKNOWN $TEST"
+EXTRA="$UNKNOWN $TEST $LISTED"
 [ "$MODE" = --recover ] && EXTRA="$EXTRA --recover"
 [ "$MODE" = --dry-run ] && EXTRA="$EXTRA --dry-run"
 scp -q "${CM[@]}" "$TOP/tools/base_update/run_on_radio.sh" "$RADIO:$D/"

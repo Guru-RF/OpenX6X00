@@ -366,7 +366,7 @@ static void services_start(void) {
     ghostnet_init();             /* the reminder before a GhostNet net, when the operator turned it on */
     meteo_alerts_init();         /* APP > Weather > Notices: off by default */
 #ifdef BOARD_X6200
-    base_update_watch_init();    /* a newer base firmware on xiegu.eu (the daily check): said once per version */
+    base_update_watch_init();    /* a newer base firmware, Xiegu's or ours (the daily check): said once per version */
 #endif
     lv_timer_set_repeat_count(lv_timer_create(settings_note_cb, 3000, NULL), 1);
     lv_timer_set_repeat_count(lv_timer_create(update_notice_cb, 4000, NULL), 1);

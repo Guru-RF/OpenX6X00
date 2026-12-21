@@ -5,14 +5,16 @@
  *  stub headers): SHA-256 against FIPS 180-2's test vectors, the packet CRC against CRC-16/XMODEM's check value and
  *  against Xiegu's own Xmodem::crc16 as disassembled from x6200_ui_v100 1.0.8 (2000 random packets), the packet's
  *  frame, and the file check: the base files known here taken (when build/base_update has them), anything else refused;
- *  and which of them the base screen calls OpenX6X00's own (src/base_ours.h).
+ *  and OpenX6X00's own: a file named as one (src/base_ours.h) is taken when it is a line of the list, the writer's or
+ *  one given with --list, and refused otherwise, gdyuldin's own v1.2.4 with it.
  */
 
 #define main base_flash_main
 #include "../base_flash.c"
 #undef main
 
-#include "../../../src/base_ours.h"
+/* gdyuldin's own v1.2.4, the base before OpenX6X00's: nobody's list has it */
+#define HIS_1_2_4 "e0739981755ff97ec9625c4bcc557b6d7d96a5a5faff547052c38a1fad29594b"
 
 /* Xmodem::crc16 (x6200_ui_v100 1.0.8, 0x9adf4): for each data bit, MSB first, the register shifted, the polynomial
  * folded in once if its top bit was set and once if the data bit is */
@@ -37,6 +39,37 @@ static int fails;
 static void expect(bool ok, const char *what) {
     printf("%s  %s\n", ok ? "pass" : "FAIL", what);
     fails += !ok;
+}
+
+/* A file of len bytes, no plain ARM image, its content by seed; its SHA-256 in sum */
+static bool make_file(const char *name, long len, int seed, char sum[65]) {
+    FILE    *f = fopen(name, "wb");
+    uint8_t *d = malloc(len);
+    bool     ok;
+
+    for (long i = 0; d && i < len; i++) d[i] = 0x5a ^ (uint8_t)(i * 131 + seed);
+    ok = f && d && fwrite(d, 1, len, f) == (size_t)len;
+    if (f) fclose(f);
+    if (ok) sha256_hex(d, len, sum);
+    free(d);
+    return ok;
+}
+
+/* The verdict on a file: taken or not, --unknown-ok or not, and what --identify calls it */
+static bool taken(const char *name, bool unknown, const char *ver) {
+    bool ok;
+
+    image      = NULL;
+    image_ver  = NULL;
+    unknown_ok = unknown;
+    ok         = load(name) == 0;
+    free(image);
+    unknown_ok = false;
+    if (ver && (!image_ver || strcmp(image_ver, ver))) {
+        printf("      %s is \"%s\", not \"%s\"\n", name, image_ver ? image_ver : "", ver);
+        return !ok;                             /* not as expected, whichever way the caller asks */
+    }
+    return ok;
 }
 
 int main(int argc, char **argv) {
@@ -73,7 +106,7 @@ int main(int argc, char **argv) {
     if (rf) {
         char   line[600];
         size_t n_known = 0, in_list = 0;
-        bool   all = true;
+        bool   all = true, his = false;
 
         for (size_t k = 0; k < sizeof(known) / sizeof(known[0]); k++)    /* the list is the X6200's */
             n_known += known[k].model == MODEL_X6200;
@@ -90,16 +123,19 @@ int main(int argc, char **argv) {
                     found = true;
             if (!found) printf("      %s %s is in the list but not in base_flash's known[]\n", ver, name);
             all = all && found;
+            his = his || !strcmp(sha, HIS_1_2_4);
             in_list++;
         }
         fclose(rf);
+        for (size_t k = 0; k < sizeof(known) / sizeof(known[0]); k++) his = his || !strcmp(known[k].sha256, HIS_1_2_4);
         expect(all && in_list == n_known, "base_flash's known[] and base_releases.txt: the same files");
+        expect(!his, "gdyuldin's own v1.2.4 is in neither list");
     }
     /* OpenX6X00's own (the base screen's label): its release, an ordinary X6200 file; and no file named as Xiegu names
      * its files */
     bool ours = false, xiegus = false;
     for (size_t k = 0; k < sizeof(known) / sizeof(known[0]); k++) {
-        bool o = base_file_ours(known[k].name, known[k].sha256);
+        bool o = base_file_ours(known[k].name);
 
         if (!strncmp(known[k].name, "x6200_bb_fw_1.2.4-rfg0.xgf ", 27))
             ours = o && known[k].model == MODEL_X6200 && !known[k].test && known[k].size == 680176 &&
@@ -109,10 +145,10 @@ int main(int argc, char **argv) {
             xiegus = xiegus || o;
     }
     expect(ours, "OpenX6X00's base 1.2.4-rfg0 is known, and is OpenX6X00's");
-    expect(!xiegus && !base_file_ours("x6200_mcu_20300101000000.xgf", "0"), "Xiegu's files are not OpenX6X00's");
-    expect(base_file_ours("renamed.xgf", BASE_OURS_1_2_4) && !base_file_ours("renamed.xgf", "0") &&
-               !base_file_ours("my_x6200_bb_fw.xgf", "0"),
-           "gdyuldin's v1.2.4 is OpenX6X00's by its SHA-256, another file only by its name's start");
+    expect(!xiegus && !base_file_ours("x6200_mcu_20300101000000.xgf"), "Xiegu's files are not OpenX6X00's");
+    expect(base_file_ours("x6200_bb_fw.xgf") && base_file_ours("X6200_BB_FW_1.2.4.XGF") &&
+               !base_file_ours("renamed.xgf") && !base_file_ours("my_x6200_bb_fw.xgf") && !base_file_ours("x6200_bb_f"),
+           "a file is named as OpenX6X00's by its name's start, in capitals or not");
 
     test_ok = true;                             /* each file given is known (a test build too, with --test-ok) */
     for (int i = 2; i < argc; i++) {
@@ -157,23 +193,90 @@ int main(int argc, char **argv) {
         remove("X6100_BBFW_units_junk.xgf");
     }
 
-    /* A file with the name and the size of OpenX6X00's own, but another SHA-256: refused as any other unknown one */
-    f = fopen("x6200_bb_fw_1.2.4-rfg0.xgf", "wb");
-    if (f) {
-        for (int i = 0; i < 680176; i++)
-            fputc(rand(), f);
-        fclose(f);
+    /* Named as OpenX6X00's own, but none of its releases: refused, --unknown-ok or not, and --identify says so with
+     * the SHA-256 (the screen's REFUSED row). Its own name and size with another content; gdyuldin's own v1.2.4 as he
+     * names and sizes it; one in capitals. The same content under another name is an unknown file as any other */
+    {
+        static const struct { const char *name; long len; } no[] = {
+            {"x6200_bb_fw_1.2.4-rfg0.xgf", 680176},
+            {"x6200_bb_fw_v1.2.4.xgf", 679344},
+            {"x6200_bb_fw.xgf", 679344},
+            {"X6200_BB_FW_1.2.4.XGF", 679344},
+        };
+        char what[200], sum[65];
+
         model = MODEL_X6200;
-        image = NULL;
-        expect(load("x6200_bb_fw_1.2.4-rfg0.xgf") < 0, "OpenX6X00's file name with another SHA-256 is refused");
-        remove("x6200_bb_fw_1.2.4-rfg0.xgf");
+        for (size_t k = 0; k < sizeof(no) / sizeof(no[0]); k++) {
+            if (!make_file(no[k].name, no[k].len, 7, sum)) continue;
+            snprintf(what, sizeof(what), "%s of %ld bytes, none of OpenX6X00's releases, is refused, --unknown-ok or "
+                                         "not", no[k].name, no[k].len);
+            expect(!taken(no[k].name, false, "refused") && !taken(no[k].name, true, "refused") &&
+                       !strcmp(image_sha, sum), what);
+            rename(no[k].name, "units_renamed.xgf");
+            expect(!taken("units_renamed.xgf", false, NULL) && taken("units_renamed.xgf", true, "unknown"),
+                   "      the same content under a name of its own: an unknown file");
+            remove("units_renamed.xgf");
+        }
     }
 
-    /* Unknown sizes: the X6200's application area is 896 KiB (x6200_bb_fw v1.2.4's .xgf is 679344 bytes), the
-     * X6100's 512 KiB; one 16-byte block more is refused */
+    /* A release newer than known[], by --list (ours.txt, x6x00-base-fetch's): taken by its size and SHA-256 */
+    {
+        static const char *NEW = "x6200_bb_fw_9.9.9-rfg3.xgf", *L = "units_ours.txt";
+        char               sum[65];
+        FILE              *l;
+
+        /* ours.txt with one line, ver NAME size sha */
+        #define LIST(ver, name, size, sha) \
+            do { \
+                if ((l = fopen(L, "w"))) { \
+                    fprintf(l, "# ours.txt\n\nnot a line\n%s 2030-01-01 %s %ld %s - - -\n", ver, name, (long)(size), sha); \
+                    fclose(l); \
+                } \
+            } while (0)
+
+        model = MODEL_X6200;
+        if (make_file(NEW, 680192, 11, sum)) {
+            LIST("9.9.9-rfg3", NEW, 680192, sum);
+            expect(!taken(NEW, false, "refused"), "a newer release of OpenX6X00's without --list is refused");
+            more_list = L;
+            expect(taken(NEW, false, "9.9.9-rfg3"), "a newer release of OpenX6X00's, its line in --list: taken, no "
+                                                    "--unknown-ok");
+            rename(NEW, "units_renamed.xgf");
+            expect(taken("units_renamed.xgf", false, "9.9.9-rfg3"), "      under another name too: its SHA-256 says it");
+            rename("units_renamed.xgf", NEW);
+            model = MODEL_X6100;
+            expect(!taken(NEW, true, NULL), "      but not on an X6100");
+            model = MODEL_X6200;
+            LIST("9.9.9-rfg3", NEW, 680192, "9aad3696791e3c12bc6f01f937823468433f186e892065117f31b369104a813c");
+            expect(!taken(NEW, true, "refused"), "      refused when the line has another SHA-256");
+            LIST("9.9.9-rfg3", NEW, 680176, sum);
+            expect(!taken(NEW, true, "refused"), "      or another size");
+            LIST("1.2.4-rfg0", NEW, 680192, sum);
+            expect(!taken(NEW, true, "refused"), "      or the version of a release known[] has: known[]'s sum stands");
+            LIST("1.2.4", NEW, 680192, sum);
+            expect(!taken(NEW, true, "refused"), "      or no version of OpenX6X00's (no -rfg)");
+            LIST("9.9.9-rfg3", "x6200_mcu_20300101000000.xgf", 680192, sum);
+            expect(!taken(NEW, true, "refused"), "      or the name of a file of Xiegu's");
+            more_list = "units_no_such_list.txt";
+            expect(!taken(NEW, true, "refused"), "      or when the list is not there");
+            /* The checks an unknown file gets, a listed one gets too */
+            remove(NEW);
+            more_list = L;
+            if (make_file(NEW, 917520, 11, sum)) {
+                LIST("9.9.9-rfg3", NEW, 917520, sum);
+                expect(!taken(NEW, false, NULL), "      or a file over 896 KiB, listed or not");
+            }
+            remove(NEW);
+        }
+        #undef LIST
+        more_list = NULL;
+        remove(L);
+    }
+
+    /* Unknown sizes: the X6200's application area is 896 KiB, the X6100's 512 KiB; one 16-byte block more is refused */
     {
         static const struct { model_t m; long len; bool ok; const char *what; } sz[] = {
-            {MODEL_X6200, 679344, true, "on an X6200, --unknown-ok takes a 679344-byte file (x6200_bb_fw v1.2.4's size)"},
+            {MODEL_X6200, 679344, true, "on an X6200, --unknown-ok takes a file of 679344 bytes"},
             {MODEL_X6200, 917504, true, "on an X6200, --unknown-ok takes a file of 896 KiB"},
             {MODEL_X6200, 917520, false, "on an X6200, a file over 896 KiB is refused"},
             {MODEL_X6200, 679340, false, "on an X6200, a size not a multiple of 16 is refused"},
@@ -182,7 +285,7 @@ int main(int argc, char **argv) {
         };
         unknown_ok = true;
         for (size_t k = 0; k < sizeof(sz) / sizeof(sz[0]); k++) {
-            const char *name = sz[k].m == MODEL_X6100 ? "X6100_BBFW_units_size.xgf" : "x6200_bb_fw_units_size.xgf";
+            const char *name = sz[k].m == MODEL_X6100 ? "X6100_BBFW_units_size.xgf" : "units_size.xgf";
             FILE       *g    = fopen(name, "wb");
             if (!g) continue;
             for (long i = 0; i < sz[k].len; i++)

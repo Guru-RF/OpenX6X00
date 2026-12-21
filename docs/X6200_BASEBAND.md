@@ -16,10 +16,11 @@ Bench results for v1.2.4 (2026-12-20) are in Guru-RF/X6200-Baseband#1. The code 
   firmware and speaks the same I2C register protocol to the Linux side (bus `/dev/i2c-0`, address 0x72), so stock
   OpenX6X00 runs on it unchanged.
 - **Flash layout:** bootloader 0x08000000-0x0801FFFF (Xiegu's own, kept); application from 0x08020000, up to 896 KiB.
-- **Release file:** the `.xgf` is encrypted for Xiegu's bootloader like Xiegu's own files. v1.2.4 is
-  `x6200_bb_fw_1.2.4.xgf`, 679344 bytes, sha256 `e0739981755ff97ec9625c4bcc557b6d7d96a5a5faff547052c38a1fad29594b`.
-- **Version string:** the base reports "1.2.4" in the same info block Xiegu's firmware uses (string at 0x41 of the
-  128 bytes `x6200_control_get_fw_version()` returns).
+- **Release file:** the `.xgf` is encrypted for Xiegu's bootloader like Xiegu's own files. The one OpenX6X00 lists is
+  its own build, from Guru-RF/X6200-Baseband's releases: `x6200_bb_fw_1.2.4-rfg0.xgf`, 680176 bytes, sha256
+  `9aad3696791e3c12bc6f01f937823468433f186e892065117f31b369104a813c`.
+- **Version string:** the base reports its version ("1.2.4-rfg0"; gdyuldin's own build "1.2.4") in the same info block
+  Xiegu's firmware uses (string at 0x41 of the 128 bytes `x6200_control_get_fw_version()` returns).
 - **Extended page:** on top of Xiegu's protocol it has an extended register page (`App/app_hostlink_ext.h`):
 
 | Address | Access | Content |
@@ -34,38 +35,44 @@ Command words:
 |---|---|---|
 | 0 | 0x4100 | TX filter. Bits 31..16 = HPF edge Hz, 15..0 = LPF edge Hz (RX filter packing). |
 | 1 | 0x4104 | CESSB. Bit 0 = on; bits 8..15 = level in 0.1 dB (0..60, clamped). |
-| 2 | 0x4108 | CW peak filter. Bit 0 = on; bits 8..15 = Q in 0.1 (10..100). Default on, Q 4. |
+| 2 | 0x4108 | CW peak filter. Bit 0 = on; bits 8..15 = Q in 0.1 (10..100). Default on, Q 2.0. |
 | 3..7 | 0x410C-0x411C | Stream mode, audio routes, demod tap, telemetry profile, AGC noise delta. OpenX6X00 must NOT write these: they change the stream format the GUI reads. |
 | 8..63 | | Reserved: no handler. |
 
-- **Defaults at every base start:** CESSB **on, +2.0 dB**; CW peak on, Q 4; the page closed. A base reset, power cycle
-  or flash closes the page and restores these defaults.
+- **Defaults at every base start:** CESSB **on, +2.0 dB**; CW peak on, Q 2.0; TX filter 180-2900 Hz; the page closed.
+  A base reset, power cycle or flash closes the page and restores these defaults. The CW peak's and the TX filter's
+  are from the sources of 1.2.4-rfg0 (`sdr_cw.c`, `sdr_tx.c`); the "Q 4" in the comments of `app_hostlink_ext.h` is
+  out of date.
 
-## 2. Install path (done: #518)
+## 2. Install path (done: #518, and the fetch from GitHub)
 
 - `x6x00-base-flash` takes an unknown `.xgf` up to 896 KiB on the X6200 (PR #518). Verified on hardware: 664 packets,
   39 s, base answered 1.2.4, PA-bias calibration kept.
-- **Still to do:** list gdyuldin's own releases in `rootfs/usr/share/x6100/base_releases.txt` and in `base_flash.c`
-  `known[]` (name, size, sha256), as OpenX6X00's own `x6200_bb_fw_1.2.4-rfg0.xgf` is. Until then the screen takes only
-  their v1.2.4, known by its SHA-256, and refuses any other `x6200_bb_fw*.xgf`.
-  - Their URL is the GitHub release asset, not xiegu.eu.
-  - `fetch.sh` / `x6x00-base-fetch` need a GitHub source (the `.xgf` asset directly, or `update_base_*.img.zip`),
-    checked against the sum in the list.
-  - Keep Xiegu 1.0.8 in the list as the way back.
+- **Two sources, no third:** Xiegu's releases from xiegu.eu, and OpenX6X00's own from the releases of
+  Guru-RF/X6200-Baseband on GitHub. We do not list gdyuldin's own releases, look for them or take them: a file named
+  `x6200_bb_fw*` is ours only when its size and SHA-256 are a line of our list, and any other is refused by the screen
+  and by the writer, `--unknown-ok` or not. A test build is written under another name, as an unknown file.
+- `rootfs/usr/share/x6100/base_releases.txt` and `base_flash.c` `known[]` have a line for each of our releases (name,
+  size, sha256). Check and the daily check find a newer one on GitHub; Get keeps it when its SHA-256 is the one in the
+  `SHA256SUMS` of the same release, and adds its line to `/mnt/base_update/ours.txt`, which the screen and the writer
+  (`--list`) read after their own list.
+- The X6200's card image comes with the file of the newest listed release (`tools/base_update/image_base.py`, run by
+  `buildroot/local-build.sh`): fetched at build time, checked against the list, or the build stops.
+- Xiegu 1.0.8 stays in the list as the way back.
 
 ## 3. Detecting the base
 
 - In `hw_start()` (src/hw/x6200/hw_x6200.c), after the version string: read 12 bytes at 0x4008 with `base_read()`,
   up to 3 tries.
 - **Extended base:** layout version == 1 (no other: the firmware changes the number when the words change) and rate
-  24000. Then `ext.present` is set and `hw_caps()` has `HW_CAP_CESSB` (and later `HW_CAP_TX_FILTER`).
+  24000. Then `ext.present` is set and `hw_caps()` has `HW_CAP_CESSB`, `HW_CAP_TX_FILTER` and `HW_CAP_CW_PEAK`.
 - **Xiegu base:** the read is answered with anything else. Keep today's behaviour exactly; nothing is written.
 - **Read not answered** (Xiegu's base NAKing, or a transfer gone wrong on gdyuldin's):
   - Treated as Xiegu's for now.
   - The info block is read once more with each of the next 10 keepalive blocks, until one is answered. Reads only,
     never a write.
-  - CESSB settings that arrive meanwhile are kept and sent when the page is found; `hw_caps()` has `HW_CAP_CESSB`
-    from then on.
+  - Settings that arrive meanwhile (CESSB, the TX filter, the CW peak) are kept and sent when the page is found;
+    `hw_caps()` has the three caps from then on.
 - The read is harmless on Xiegu's firmware: it answers the address with its own map or NAKs. Check this on a 1.0.8
   base before merging (at most 13 reads at a start when it NAKs).
 
@@ -103,17 +110,27 @@ The base's default stays as it is: **on, +2.0 dB**. OpenX6X00 must not switch it
    - Unit-test the block encoding (word 1 value, sentinels, 32 bytes, magic first) against a fake I2C.
    - Test that a Xiegu base (no info block) never gets a write to 0x4000/0x4100.
 
-## 5. Optional, after CESSB
+## 5. TX filter and CW peak (implemented; not yet on the bench)
 
-- **TX filter** (word 0): map `HW_TX_FILTER_LOW/HIGH` and set `HW_CAP_TX_FILTER`. Bench-check the edges first.
-- **CW peak** (word 2): map `HW_CW_PEAK` / `HW_CW_PEAK_Q`. The base default (on, Q 4) applies until the user
-  changes it.
+Both go the way of CESSB's word (`src/hw/x6200/ext_page.c`): the whole block, 0xFFFFFFFF in every word a send does not
+set, `held` respected, sent again after every base start and when the flasher gives the base back, nothing on a Xiegu
+base. Each has X6200 settings of its own, whose defaults are the base's own start: sending them changes nothing until
+the user moves one. No word is sent before both its settings have come in.
+
+- **TX filter** (word 0): `HW_TX_FILTER_LOW/HIGH`, `HW_CAP_TX_FILTER`. Default 180-2900 Hz, the X6100's stays 160-3000.
+  Settings > Audio > TX AUDIO, low edge 50-400 Hz, high edge 2000-4000 Hz. The base takes 50 to 5900 Hz, at least
+  50 Hz apart; edges it would not take are not sent. Bench-check the edges.
+- **CW peak** (word 2): `HW_CW_PEAK` / `HW_CW_PEAK_Q`, `HW_CAP_CW_PEAK`. Default on, Q 2.0; range Q 1.0 to 10.0 in 0.1
+  steps. Settings > Audio > CW PEAK, and the CW 1:2 page.
+- The magic goes before every block with word 0 or 2: a base that restarted unnoticed has its page closed, and these
+  two words have no bits left over for the count CESSB's word carries. Two blocks are at least 20 ms apart: the base
+  looks at a stored block later, and one that follows at once replaces it.
 - **Leave alone:** words 3..7. The GUI's stream reader depends on the default framing and telemetry.
 
 ## 6. Release checklist
 
 - [x] #518 merged (writer, 896 KiB).
-- [ ] gdyuldin releases listed with sums; fetch from GitHub; Xiegu 1.0.8 kept as the way back.
+- [ ] Our releases listed with sums; fetch from GitHub; Xiegu 1.0.8 kept as the way back.
 - [ ] Extended-page detection; nothing changes on a Xiegu base (bench check on 1.0.8: no writes to 0x4000/0x4100,
       same behaviour as before).
 - [ ] CESSB on/level from the GUI. Bench: the TX series of Guru-RF/X6200-Baseband#1 (`tx_series.sh`) with CESSB

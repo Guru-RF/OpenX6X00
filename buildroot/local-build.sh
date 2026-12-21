@@ -313,6 +313,16 @@ fi
 echo "== Boot logo background"
 cp $GUI/boot/kernel_logo.png $BOARD/logo.png
 
+if [ $MODEL = x6200 ]; then
+    # The newest x6200_bb_fw line of rootfs/usr/share/x6100/base_releases.txt: its .xgf from that release of
+    # Guru-RF/X6200-Baseband on GitHub, checked against the line and kept in $HOME/.cache/openx6x00/base. The build stops
+    # here without it. In the card image only (/usr/share/x6100/base, which Settings > Info > Base firmware copies to the
+    # DATA partition): the update bundle has what the GUI's CMake installs, and a radio updated in place has Get
+    echo "== OpenX6X00's own base firmware (tools/base_update/image_base.py)"
+    python3 $GUI/tools/base_update/image_base.py --cache $HOME/.cache/openx6x00/base $BOARD/rootfs-overlay
+    rm -rf $BR/build/target/usr/share/x6100/base    # an earlier build's: buildroot never removes what it put there
+fi
+
 echo "== Configure"
 cd $BR && bash ./br_config.sh
 

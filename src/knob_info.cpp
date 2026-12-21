@@ -135,7 +135,16 @@ static const std::map<int, Knob> knobs = {
     {CTRL_CW_TUNE, on_off("CW tuner", cfg_sm.p_cw_tune)},
     {CTRL_CW_DECODER_SNR, num("CW decoded snr", cfg_sm.p_cw_decoder_snr)},
     {CTRL_CW_PEAK_ON, on_off("CW peak", cfg_sm.p_cw_peak_on)},
+#ifdef BOARD_X6200      /* in tenths there (board.h) */
+    {CTRL_CW_PEAK_Q, {"CW peak Q", &cfg_sm.p_cw_peak_q, [] {
+        char q[16];
+
+        snprintf(q, sizeof(q), "%0.1f", cfg_sm.p_cw_peak_q.get() / (float)BOARD_CW_PEAK_Q_DIV);
+        return std::string(q);
+    }}},
+#else
     {CTRL_CW_PEAK_Q, num("CW peak Q", cfg_sm.p_cw_peak_q)},
+#endif
 };
 
 /* One of the two lines */

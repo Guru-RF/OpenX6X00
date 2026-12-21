@@ -31,7 +31,7 @@ typedef enum {
 } radio_base_kind_t;
 
 /* What the radio's base can do, radio_caps() (hw_caps() of the backend): the GUI sends and
- * shows only what applies. The X6100's depend on its firmware; the X6200's are fixed */
+ * shows only what applies. The X6100's depend on its firmware; the X6200's are fixed, but for those of gdyuldin's base */
 typedef enum {
     HW_CAP_ZOOM     = 1 << 0,   /* the base narrows its stream for the zoom (HW_FFT_DEC) */
     HW_CAP_IF_SHIFT = 1 << 1,   /* HW_IF_SHIFT_ON / HW_IF_SHIFT_HZ */
@@ -63,6 +63,9 @@ typedef enum {
     HW_CAP_TX_SPECTRUM_ON_DIAL = 1 << 18,
     /* A TEST ONLY base, not validated on a radio: the X6100's "tx1a2-test" (hw/x6100/test_base.h), labelled so */
     HW_CAP_TEST_BASE           = 1 << 19,
+    /* HW_CW_PEAK, HW_CW_PEAK_Q: the receiver's CW peak filter. The X6100's bases all have it; on the X6200 only
+     * gdyuldin's, through its extended page */
+    HW_CAP_CW_PEAK             = 1 << 20,
 } hw_cap_t;
 
 /* The hand mic's keys as the base reports them (mic_keys.c): the X6100 mic's codes. The X6200's library has the
