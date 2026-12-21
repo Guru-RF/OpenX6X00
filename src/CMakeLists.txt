@@ -98,9 +98,10 @@ target_link_libraries(${PROJECT_NAME} PRIVATE ${CMAKE_DL_LIBS})
 # Only this target's sources: LVGL's own and the libraries below do not
 target_compile_options(${PROJECT_NAME} PRIVATE -include ${CMAKE_CURRENT_SOURCE_DIR}/i18n_hook.h)
 
-# The X6200's base firmware screen (tools/base_update): built for the X6200 only, never in another radio's GUI
+# The X6200's base firmware screen (tools/base_update), and the start's notice that opens it: built for the X6200 only,
+# never in another radio's GUI
 if(HW_BACKEND STREQUAL "x6200")
-    target_sources(${PROJECT_NAME} PRIVATE dialog_base_update.c)
+    target_sources(${PROJECT_NAME} PRIVATE dialog_base_update.c base_notice.c)
 endif()
 
 # The radio behind src/hw/hw.h (HW_BACKEND, chosen in the top-level CMakeLists.txt)

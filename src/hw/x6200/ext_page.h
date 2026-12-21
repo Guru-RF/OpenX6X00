@@ -42,6 +42,8 @@
 
 #pragma once
 
+#include "../../radio_types.h"
+
 #include <stdatomic.h>
 #include <stdbool.h>
 #include <stdint.h>
@@ -93,6 +95,9 @@ void ext_page_start(ext_page_t *e, uint8_t gen);
 /* What was read at EXT_PAGE_INFO_ADDR (NULL when the read failed): the base has the page, from now on. The settings
  * that came before are kept and go with the next send. True: it has */
 bool ext_page_found(ext_page_t *e, const uint8_t *info, unsigned len);
+/* Whose base it is, as the reads so far tell. left: the reads still to come while none has been answered, 0 once one
+ * has been or the last one was tried */
+radio_base_kind_t ext_page_base(const ext_page_t *e, int left);
 
 /* Word 1 without the count: on in bit 0, the level in 0.1 dB in bits 8-15, kept within 0 to 6 dB */
 uint32_t ext_page_cessb_word(bool on, float db);

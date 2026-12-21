@@ -282,6 +282,10 @@ static bool ext_send(int what, float v) {
 
 static int ext_detect_left;
 
+/* What the reads told so far (hw_base_kind): written after each of them, by the start and then by the radio thread,
+ * and read from any thread */
+static atomic_int ext_base = RADIO_BASE_LOOKING;
+
 static bool ext_detect(int tries) {
     uint8_t info[EXT_PAGE_INFO_LEN];
     int     fd = open(BASE_I2C, O_RDWR), fails = 0;
@@ -305,12 +309,14 @@ static bool ext_detect(int tries) {
 static void ext_start(void) {
     ext_page_start(&ext, (uint8_t)((unsigned)time(NULL) ^ (unsigned)getpid()));
     ext_detect_left = ext_detect(TRIES) ? 0 : EXT_DETECT_AGAIN;
+    atomic_store(&ext_base, ext_page_base(&ext, ext_detect_left));
 }
 
 /* With the keepalive's block: the info block once more while the start's reads were not answered, then what is due */
 static void ext_keepalive(void) {
     if (!ext.present && ext_detect_left > 0) {
         ext_detect_left = ext_detect(1) ? 0 : ext_detect_left - 1;
+        atomic_store(&ext_base, ext_page_base(&ext, ext_detect_left));
     }
     ext_send(EXT_SETTLE, 0);
 }
@@ -672,6 +678,10 @@ radio_base_ver_t hw_base_ver(void) {
 
 const char *hw_base_ver_str(void) {
     return ver_str;
+}
+
+radio_base_kind_t hw_base_kind(void) {
+    return (radio_base_kind_t)atomic_load(&ext_base);
 }
 
 /* The base narrows its spectrum for the zoom, finds the notch's carrier itself, sends the

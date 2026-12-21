@@ -73,6 +73,7 @@
 #include "card_space.h"
 #include "ghostnet.h"
 #ifdef BOARD_X6200
+#include "base_notice.h"
 #include "dialog_base_update.h"
 #endif
 #include "meteo_alerts.h"
@@ -542,6 +543,9 @@ int main(void) {
     dialog_field_qrz_start();
     dialog_field_wrl_start();
     first_start_init();     /* a new card or a settings reset: the guide, once the screen is up */
+#ifdef BOARD_X6200
+    base_notice_init();     /* a base that is not OpenX6X00's: said once a start, after the guide */
+#endif
     /* Spoken feedback (voice.cpp): no window of this GUI announces itself, so the helper that reads focus
      * changes, messages and F-key presses is on everywhere (it says nothing with speech Off, and nothing on the air) */
     voice_auto_set(true);

@@ -1403,6 +1403,14 @@ radio_base_ver_t radio_base_ver(void) {
     return hw_base_ver();
 }
 
+radio_base_kind_t radio_base_kind(void) {
+#ifdef BOARD_X6200
+    return hw_base_kind();
+#else
+    return RADIO_BASE_NA;
+#endif
+}
+
 uint32_t radio_caps(void) {
     return hw_caps();
 }

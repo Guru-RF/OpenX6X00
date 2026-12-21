@@ -160,6 +160,9 @@ void hw_start(void);
 /* The base's calibration block (pa_bias.h) as it was before this run wrote to the base, read by hw_control_init;
  * its length in *len. NULL: not read */
 const uint8_t *hw_cal_block(size_t *len);
+/* Whose firmware the base runs, as the reads since hw_start() told so far (RADIO_BASE_LOOKING: not settled). Nothing
+ * goes to the base for it. Any thread */
+radio_base_kind_t hw_base_kind(void);
 #endif
 
 radio_base_ver_t hw_base_ver(void);

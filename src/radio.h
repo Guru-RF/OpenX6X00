@@ -164,6 +164,9 @@ void radio_set_play_mode(audio_play_mode_t mode);
 /* The base's firmware version, and as the base prints it */
 radio_base_ver_t radio_base_ver(void);
 const char *radio_base_ver_str(void);
+/* Whose firmware it is: on the X6200 settled about ten seconds after the start at the latest (the base's keepalive
+ * runs the reads), RADIO_BASE_NA on the X6100. Any thread, no lock */
+radio_base_kind_t radio_base_kind(void);
 
 #ifdef BOARD_X6200
 /* The base lent to base_flash (dialog_base_update.c), or given back: while lent, the radio thread reads no packet

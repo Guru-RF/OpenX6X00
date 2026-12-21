@@ -123,6 +123,11 @@ const uint8_t *hw_cal_block(size_t *len) {
     *len = 0;
     return NULL;
 }
+
+/* Nobody's firmware */
+radio_base_kind_t hw_base_kind(void) {
+    return RADIO_BASE_NA;
+}
 #endif
 
 radio_base_ver_t hw_base_ver(void) {
