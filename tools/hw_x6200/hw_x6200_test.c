@@ -30,7 +30,10 @@
  *  setting sent once it is given back), the base started again by itself or by its reset line (the magic and the word
  *  again with the keepalive's block, once), started again unnoticed with a setting sent to its closed page (the base
  *  has it once the restart is noticed), a write that fails (again with the keepalive's block); gdyuldin's base not
- *  answering the start's reads: found with a keepalive's block, and the settings kept sent then.
+ *  answering the start's reads: found with a keepalive's block, and the settings kept sent then. With them whose base
+ *  it is (hw_base_kind), and the start's notice of one that is not ours (base_notice_rule.h) asked for all along:
+ *  Xiegu's zeros at once; no answer, looking until the tenth keepalive's block, then the notice, once; gdyuldin's,
+ *  found at the start or later, never; and a base lent while it is looked for: still looked for after.
  *
  *  Copyright (c) 2026 RF.Guru
  */
@@ -52,6 +55,7 @@
 #include <aether_radio/x6200_control/low/flow.h>
 #include <aether_radio/x6200_control/low/gpio.h>
 
+#include "base_notice_rule.h"
 #include "hw/hw.h"
 
 #define LOG         "hw_x6200_test.log"
@@ -544,14 +548,31 @@ static bool ext_base_has(bool on, unsigned tenths, bool open) {
     return ext_cessb_on == on && ext_cessb_tenths == tenths && ext_open == open;
 }
 
+/* The start's notice asked for as base_notice.c asks, with nothing in its way: how often it came up since the start */
+static base_notice_t notice;
+static int           notices;
+
+static void notice_start(void) {
+    notice  = (base_notice_t){0};
+    notices = 0;
+}
+
+static int notice_ask(void) {
+    return notices += base_notice_due(&notice, hw_base_kind(), false, true);
+}
+
 /* A start of the GUI on Xiegu's base: no CESSB, and nothing written to the page by anything. reads: of the info
- * block at the start, more: with the keepalive's blocks after it, however many of those */
+ * block at the start, more: with the keepalive's blocks after it, however many of those; settled as not ours with the
+ * last of them */
 static void ext_xiegu(int kind, const char *what, int reads, int more) {
     int before = ext_info_reads, pins = stand_ins, blocks_before = blocks;
 
     ext_kind = kind;
     ext_base_start();
     hw_start();
+    notice_start();
+    check(notice_ask() == !more && hw_base_kind() == (more ? RADIO_BASE_LOOKING : RADIO_BASE_NOT_OURS),
+          "%s: after the start whose base %d, the notice %d times", what, hw_base_kind(), notices);
     check(!strcmp(hw_base_ver_str(), "V1.0.8") && !(hw_caps() & HW_CAP_CESSB),
           "%s: base %s, hw_caps 0x%x (V1.0.8, no CESSB)", what, hw_base_ver_str(), hw_caps());
     check(ext_info_reads - before == reads, "%s: the info block read %d times (%d)", what, ext_info_reads - before,
@@ -565,8 +586,12 @@ static void ext_xiegu(int kind, const char *what, int reads, int more) {
     check(stand_ins - pins == 5, "%s: %d calls of the pins and the packet line (5)", what, stand_ins - pins);
     stand_ins = pins;
     for (int i = 0; i < 15; i++) {
+        bool settled = i + 1 >= more;
+
         check(hw_resend_all(), "%s: keepalive %d failed", what, i);
         hw_flow_restart();
+        check(notice_ask() == settled && hw_base_kind() == (settled ? RADIO_BASE_NOT_OURS : RADIO_BASE_LOOKING),
+              "%s: after keepalive %d whose base %d, the notice %d times", what, i + 1, hw_base_kind(), notices);
     }
     stand_ins = pins;
     check(blocks - blocks_before == 15 && ext_info_reads - before == reads + more,
@@ -607,6 +632,9 @@ static void ext_cases(void) {
           "(1.2.4, CESSB)", hw_base_ver_str(), hw_caps());
     check(ext_writes == 0 && log_lines(EXT_LINE) == 1, "gdyuldin's base: %d writes by the start (none), its line %d "
           "times (once)", ext_writes, log_lines(EXT_LINE));
+    notice_start();
+    check(hw_base_kind() == RADIO_BASE_OURS && !notice_ask(), "gdyuldin's base: whose base %d, the notice %d times",
+          hw_base_kind(), notices);
 
     /* The settings as radio.c sends them at a start, the owner's off and +3.5 dB: nothing with the first (the base
      * never off at its own +2.0 dB), nor with a keepalive between the two; then the magic and one block with both */
@@ -718,6 +746,10 @@ static void ext_cases(void) {
           "the whole block with CESSB's word alone, %d in all, %d magics, %d blocks", ext_odd, ext_writes, ext_magics,
           ext_blocks);
 
+    /* Lent, started again, a write failed: ours all the same */
+    check(hw_base_kind() == RADIO_BASE_OURS && !notice_ask(), "gdyuldin's base, after all that: whose base %d, the "
+          "notice %d times", hw_base_kind(), notices);
+
     /* gdyuldin's base, the start's reads of the info block not answered (a bus gone wrong): no CESSB at first, the
      * settings refused but kept; found with the second keepalive's block, and they go then */
     magics = ext_magics;
@@ -728,6 +760,18 @@ static void ext_cases(void) {
     check(!(hw_caps() & HW_CAP_CESSB) && !hw_set_i(HW_CESSB, 0) && !hw_set_f(HW_CESSB_POWER_UP_F, 2.5f)
               && hw_resend_all() && ext_writes == writes, "the page not found at the start: CESSB, or %d writes",
           ext_writes - writes);
+    notice_start();
+    check(hw_base_kind() == RADIO_BASE_LOOKING && !notice_ask(), "the page not found at the start: whose base %d, the "
+          "notice %d times", hw_base_kind(), notices);
+    /* Lent meanwhile: no read, and none of those left used up */
+    int asked = ext_info_reads;
+    hw_base_hold(true);
+    for (int i = 0; i < 15; i++) {
+        hw_resend_all();
+    }
+    hw_base_hold(false);
+    check(ext_info_reads == asked && hw_base_kind() == RADIO_BASE_LOOKING && !notice_ask(), "the page not found, the "
+          "base lent: %d reads, whose base %d, the notice %d times", ext_info_reads - asked, hw_base_kind(), notices);
     ext_kind = EXT_GDYULDIN;
     check(hw_resend_all() && (hw_caps() & HW_CAP_CESSB) && ext_magics == magics + 1 && ext_writes == writes + 2
               && ext_base_has(false, 25, true), "the page found later: hw_caps 0x%x, %d writes, the base's CESSB %d, "
@@ -737,6 +781,8 @@ static void ext_cases(void) {
     check(hw_resend_all() && hw_resend_all() && ext_info_reads == reads && ext_writes == writes + 2
               && log_lines(EXT_LINE) == 2, "the page found later: %d more reads, %d writes (none, 2)",
           ext_info_reads - reads, ext_writes - writes);
+    check(hw_base_kind() == RADIO_BASE_OURS && !notice_ask(), "the page found later: whose base %d, the notice %d "
+          "times", hw_base_kind(), notices);
 }
 
 int main(void) {

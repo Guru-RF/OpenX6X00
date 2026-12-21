@@ -39,6 +39,13 @@ bool ext_page_found(ext_page_t *e, const uint8_t *info, unsigned len) {
     return e->present;
 }
 
+radio_base_kind_t ext_page_base(const ext_page_t *e, int left) {
+    if (e->present) {
+        return RADIO_BASE_OURS;
+    }
+    return left > 0 ? RADIO_BASE_LOOKING : RADIO_BASE_NOT_OURS;
+}
+
 static uint8_t tenths(float db) {
     if (!(db > 0.0f)) {             /* 0 and below, or not a number */
         return 0;

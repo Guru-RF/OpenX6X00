@@ -14,6 +14,8 @@
  *    - Flash: base_flash (/usr/sbin/x6x00-base-flash: Xiegu's own app 1.0.8, step for step) as a child, the base lent
  *      to it meanwhile (radio_base_hold: the radio thread off /dev/ttyS1, every write off the base), as Xiegu's app
  *      runs its worker with its own reading of the port paused. An unknown file asks twice.
+ *  The start's notice of a base that is not ours (base_notice.c) opens it too, with our base's file chosen in the list
+ *  when it is here (choose_ours); Flash and its questions are the same.
  *  The log: the children's lines, every kernel message from the moment a write starts (/dev/kmsg), and the base's
  *  serial port: the new firmware's stream starting (it runs once 9 to 12 kB/s come in) and stopping (the base then
  *  switches the radio off, about three minutes after: switch it on again). All of it also in /mnt/base_update.log,
@@ -64,6 +66,9 @@
 #define MAX_ITEMS   16
 #define LIST_ROWS   6
 #define STREAM_BPS  2000                            /* more than this on /dev/ttyS1: the base's firmware is running */
+/* OpenX6X00's base, gdyuldin's x6200_bb_fw: its files by their name's start, and v1.2.4's SHA-256 */
+#define OURS_NAME   "x6200_bb_fw"
+#define OURS_1_2_4  "e0739981755ff97ec9625c4bcc557b6d7d96a5a5faff547052c38a1fad29594b"
 
 extern const lv_font_t codec_18;
 
@@ -125,6 +130,7 @@ static bool             rx_have, streaming, stream_seen;
 static int              last_rc = -1;
 static bool             recover, lent;          /* lent: the base lent (radio_base_hold) from a write to the power-off */
 static char             check_line[200];
+static bool             for_ours;               /* opened for our base's file (base_update_open_ours), until closed */
 
 /* ---- the log: on screen and on the card -------------------------------------------------------------------------- */
 
@@ -590,6 +596,39 @@ static void scan_start(void) {
     }
 }
 
+/* Opened for our base (base_update_open_ours), after each look at the files: its file chosen in the list, or a line
+ * that it is not here, as the first row is then a release of Xiegu's. Of more than one the last by its version, one
+ * base_flash would not write only when there is no other. Nothing further: Flash asks as for any file */
+static void choose_ours(void) {
+    const item_t *it = NULL;
+    int           n  = 0;
+
+    if (!n_items) return;                       /* no writer or no list on this image: said by the look */
+    for (int i = 0; i < n_items; i++) {
+        const item_t *o = &items[i];
+
+        if (strncmp(o->name, OURS_NAME, strlen(OURS_NAME)) && strcmp(o->sha, OURS_1_2_4)) continue;
+        if (!o->path[0] && !o->bad) continue;
+        n += !o->bad;
+        if (!it || (o->bad == it->bad ? strverscmp(o->name, it->name) > 0 : it->bad)) it = o;
+    }
+    say("");
+    if (!it) {
+        say("The OpenX base file (" OURS_NAME "*.xgf) is not in " BASE_DIR ". The releases in this list are Xiegu's.");
+        return;
+    }
+    sel = it - items;
+    if (n > 1) say("%d OpenX base files are here: the last version is chosen, the MFK takes another.", n);
+    if (it->bad) {
+        say("%s can't be written: copy it to " BASE_DIR " again.", it->name);
+    } else if (!strcmp(it->sha, OURS_1_2_4)) {
+        say("Chosen: %s, the OpenX base 1.2.4 (its SHA-256 is right). Flash asks before it writes.", it->name);
+    } else {
+        say("Chosen: %s. Its SHA-256 is not that of 1.2.4, the one known here: another version, or a damaged copy. "
+            "Flash asks before it writes.", it->name);
+    }
+}
+
 /* ---- the buttons as the state is --------------------------------------------------------------------------------- */
 
 static bool idle(void) {
@@ -859,6 +898,7 @@ static void timer_cb(lv_timer_t *t) {
             pthread_join(scan_thread, NULL);
             scan_started = false;
             st = ST_IDLE;
+            if (for_ours) choose_ours();
             check_summary();
             list_show();
             head_show(NULL);
@@ -1115,6 +1155,7 @@ static void destruct_cb(void) {
         st = ST_IDLE;
     }
     if (st == ST_SCAN || st == ST_ARMED || st == ST_ARMED_UNKNOWN) st = ST_IDLE;
+    for_ours = false;
     lv_group_remove_obj(dialog.obj);
     body = head = list = scroll = label = NULL;
     /* A write done or failed keeps the base lent (it switches the radio off, or wants Recover) */
@@ -1122,4 +1163,13 @@ static void destruct_cb(void) {
         say("(the window closed; the base stays lent until the radio is switched off)");
         log_sync();
     }
+}
+
+void base_update_open_ours(void) {
+    main_screen_open_dialog(&dialog);
+    for_ours = true;                            /* its look at the files goes on still (timer_cb) */
+}
+
+bool base_update_flashing(void) {
+    return st == ST_FLASHING || lent;
 }
