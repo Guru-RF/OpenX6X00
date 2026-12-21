@@ -16,9 +16,11 @@ mkdir -p "$W"
 cd "$W" || exit 1
 X8=$TOP/build/base_update/x6200_mcu_20260820141208.xgf
 X7=$TOP/build/base_update/x6200_mcu_20260116092100.xgf
+OURS=$TOP/build/base_update/x6200_bb_fw_1.2.4-rfg0.xgf     # from Guru-RF/X6200-Baseband's releases, put there by hand
 KNOWN=()
 [ -f "$X8" ] && KNOWN+=("$X8")
 [ -f "$X7" ] && KNOWN+=("$X7")
+[ -f "$OURS" ] && KNOWN+=("$OURS")
 
 "$CC" -O1 -w -I "$T/stub" -o units "$T/units.c" || exit 1
 ./units "$TOP/rootfs/usr/share/x6100/base_releases.txt" ${KNOWN[@]+"${KNOWN[@]}"} || fails=1
@@ -116,6 +118,7 @@ for mode in ok silent stream dead noerase nostart nak can garbage eot x6100; do
     pids+=($!)
 done
 [ -f "$X7" ] && { python3 "$T/sim.py" "$CC" "$T/../base_flash.c" "$T/stub" "$W" "$X7" ok ok107 > "$W/result_ok107" 2>&1 & pids+=($!); }
+[ -f "$OURS" ] && { python3 "$T/sim.py" "$CC" "$T/../base_flash.c" "$T/stub" "$W" "$OURS" ok ours > "$W/result_ours" 2>&1 & pids+=($!); }
 
 # The X6100 (sim6100.py): Xiegu's V1.1.8 file when build/base_update has it, else a stand-in of its size let through
 # the same way, in place of V1.1.8's sum

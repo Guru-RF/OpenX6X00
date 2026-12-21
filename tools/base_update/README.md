@@ -4,7 +4,8 @@ The X6200 runs two firmwares: OpenX6X00 on the card (Linux, the GUI), and Xiegu'
 board's own processor (DSP, RF, power, keyer). Xiegu's way to update the base needs Xiegu's own system on the
 radio's internal memory: a card swap, a menu, another card swap ([README.md, The
 baseband](../../README.md#the-baseband)). These tools do it from OpenX6X00, without taking the card out:
-from the radio's own screen, or from a computer over SSH. Any release Xiegu has published, up or down.
+from the radio's own screen, or from a computer over SSH. Any release Xiegu has published, up or down, and
+OpenX6X00's own base.
 
 The X6100's base is written by the same writer, another way into the same kind of bootloader, from a computer over
 SSH only: [The X6100](#the-x6100) below.
@@ -20,16 +21,24 @@ SSH only: [The X6100](#the-x6100) below.
 
 ## The releases
 
-All of Xiegu's X6200 base files, as [base_releases.txt](../../rootfs/usr/share/x6100/base_releases.txt) has them.
-Files are told apart by their SHA-256, never by name or date (the date is the one in Xiegu's own file name):
+OpenX6X00's own X6200 base and all of Xiegu's X6200 base files, as
+[base_releases.txt](../../rootfs/usr/share/x6100/base_releases.txt) has them. Files are told apart by their SHA-256,
+never by name or date (the date is the one in Xiegu's own file name):
 
 | Base | File | Bytes | Where | |
 |---|---|---|---|---|
+| **1.2.4-rfg0** | x6200_bb_fw_1.2.4-rfg0.xgf | 680176 | [Guru-RF/X6200-Baseband](https://github.com/Guru-RF/X6200-Baseband/releases), v1.2.4-rfg0 | OpenX6X00's own: gdyuldin's x6200_bb_fw as RF.Guru builds it |
 | **1.0.8** | x6200_mcu_20260820141208.xgf | 524288 | xiegu.eu, `x6200udimg-260820001.zip` | fixes the S-meter stuck at -255 dBm (S1, -121.0 on screen), the CW keyer's speed; CW macros back |
 | 1.0.7 | x6200_mcu_20260116092100.xgf | 401024 | not on xiegu.eu: the factory build, on the test X6200's internal memory | a later 1.0.7 build than xiegu.eu's: what the test X6200 came with (below) |
 | 1.0.7 | x6200_mcu_20250916150221.xgf | 524288 | xiegu.eu, `x6200 FW 1.0.7 (251012).zip` | |
 | 1.0.6 | x6200_mcu_20250111134652.xgf | 524288 | xiegu.eu, `Xiegu X6200 update V1.0.6 (240115).zip` | |
 | 1.0.3 | x6200_mcu_20240924203603.xgf | 524288 | xiegu.eu, `X6200_UD_Image_1.0.3.zip` | |
+
+**OpenX6X00's own base** is checked as Xiegu's files are, by its size and SHA-256. It is not on xiegu.eu, so Get and
+fetch.sh do not bring it: copy it to `/mnt/base_update` on the radio, or give it to flash.sh with `--file`. For a new
+release of Guru-RF/X6200-Baseband, its .xgf goes into both lists by hand, base_releases.txt and `known[]` in
+[base_flash.c](base_flash.c), newest first: its size, its sum from the release's SHA256SUMS, and the version the base
+reports. The tests compare the two lists.
 
 **Two 1.0.7 builds.** Xiegu published 1.0.7 once, in October 2025, with a base file built on 16 September 2025. Our
 X6200 left the factory in January 2026 with a later build of the same version, which Xiegu never put on its site:
@@ -58,8 +67,10 @@ Settings > Info > Base firmware > Open... (an X6200 only). Its window takes the 
 
 - **The list**: each release, HERE when its file is in `/mnt/base_update` (whatever it is called: its SHA-256 says
   which it is; the files on Xiegu's own system's `/usr/firmware` are copied there first), ON XIEGU.EU when it can be
-  fetched, `<- NOW` on the one the base runs. Any other `.xgf` there is listed as UNKNOWN (one of your own), and a
-  release xiegu.eu has that the list does not (the last check found it) as NEW. The MFK chooses.
+  fetched, `<- NOW` on the one the base runs. OpenX6X00's own base says `OpenX6X00`. Any other `.xgf` there is listed
+  as UNKNOWN (one of your own), and a release xiegu.eu has that the list does not (the last check found it) as NEW. A
+  file named as OpenX6X00's own (`x6200_bb_fw*`) with another SHA-256 is REFUSED: another build, or a damaged copy. The
+  one exception is gdyuldin's own v1.2.4, known by its SHA-256. The MFK chooses.
 - **Get** fetches the chosen release from xiegu.eu: Xiegu's update zip streamed, the base file taken out as it goes
   by (the zip's card image, its FAT partition, rootfs.tar, `./usr/firmware/*.xgf`), nothing else kept: about two
   thirds of the 370 MB come down and none of it is stored, so a radio has room for it. Checked against the list;
@@ -74,6 +85,10 @@ Settings > Info > Base firmware > Open... (an X6200 only). Its window takes the 
   seconds after the transfer), and, about three minutes later, "the base stopped its stream: it is switching the radio
   off". **Then switch the radio on again**: it runs the new base. Everything also goes to `/mnt/base_update.log`,
   flushed to the card every second, and the window shows its end when opened after the power-on.
+- **The version on the boot logo** (BASEBAND, both radios) is what the base last reported, kept in
+  `/var/lib/x6100/base_version` ([base_seen.h](../../src/base_seen.h)): the GUI keeps it at each start; the writer
+  removes it before it writes, and keeps the new one when the base reports it after the write. Without it the logo says
+  "not known".
 
 ### The daily check
 

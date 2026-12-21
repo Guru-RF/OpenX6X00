@@ -7,7 +7,9 @@
  *      /mnt/base_update (Xiegu's own system's /usr/firmware on the internal memory is copied there first), "on
  *      xiegu.eu" when it can be fetched; any other .xgf found there as an unknown file (base_flash --identify
  *      --unknown-ok: a multiple of 16 bytes, 16 KiB to 896 KiB on the X6200 or 512 KiB on the X6100, not a plain
- *      ARM image), and releases xiegu.eu has that the list does not (the last check). The MFK chooses one;
+ *      ARM image), and releases xiegu.eu has that the list does not (the last check). OpenX6X00's own base
+ *      (base_ours.h) is one of the releases known, named so; a file with its name but another SHA-256 is refused.
+ *      The MFK chooses one;
  *    - Get: x6x00-base-fetch streams Xiegu's update zip from xiegu.eu and keeps only the base file, checked;
  *    - Check: xiegu.eu's downloads page against the list and this base, whenever pressed (the same look as the daily
  *      check's, S99basecheck, which is off until the owner turns it on: Settings > Info > Daily base check);
@@ -26,6 +28,7 @@
 
 #include "dialog_base_update.h"
 
+#include "base_ours.h"
 #include "button_bar.h"
 #include "clock.h"
 #include "gui_events.h"
@@ -66,9 +69,6 @@
 #define MAX_ITEMS   16
 #define LIST_ROWS   6
 #define STREAM_BPS  2000                            /* more than this on /dev/ttyS1: the base's firmware is running */
-/* OpenX6X00's base, gdyuldin's x6200_bb_fw: its files by their name's start, and v1.2.4's SHA-256 */
-#define OURS_NAME   "x6200_bb_fw"
-#define OURS_1_2_4  "e0739981755ff97ec9625c4bcc557b6d7d96a5a5faff547052c38a1fad29594b"
 
 extern const lv_font_t codec_18;
 
@@ -99,6 +99,7 @@ dialog_t *dialog_base_update = &dialog;
 typedef struct {
     char ver[16], built[16], name[64], path[200], link[160], sha[65];
     bool on_site, own, unknown, bad;    /* fetchable; a factory build, not on xiegu.eu; not in the list; not an .xgf */
+    bool ours, refused;                 /* OpenX6X00's own base; named as one, but not a release of it: never a path */
 } item_t;
 
 static lv_obj_t   *body, *head, *list, *scroll, *label;
@@ -338,14 +339,19 @@ static void list_show(void) {
     for (int i = first; i < n_items && i < first + LIST_ROWS; i++) {
         const item_t *it = &items[i];
         const char   *where = it->bad       ? "NOT AN .XGF "
+                              : it->refused ? "REFUSED     "
                               : it->path[0] ? "HERE        "
                               : it->on_site ? "ON XIEGU.EU "
                                             : "            ";
+        const char   *whose = it->refused   ? "  not an OpenX6X00 release"
+                              : it->ours    ? "  OpenX6X00"
+                              : it->own     ? "  (factory build)"
+                              : it->unknown ? "  UNKNOWN"
+                                            : "";
         size_t        l     = strlen(s);
 
-        snprintf(s + l, sizeof(s) - l, "%s %-7s %-10s %s %s%s%s%s\n", i == sel ? ">" : " ",
-                 it->ver[0] ? it->ver : "?", it->built, where, it->name[0] ? it->name : "-",
-                 it->own ? "  (factory build)" : "", it->unknown ? "  UNKNOWN" : "",
+        snprintf(s + l, sizeof(s) - l, "%s %-10s %-10s %s %s%s%s\n", i == sel ? ">" : " ",
+                 it->ver[0] ? it->ver : "?", it->built, where, it->name[0] ? it->name : "-", whose,
                  !strcmp(it->ver, radio_base_ver_str()) && !it->unknown ? "  <- NOW" : "");
     }
     if (n_items > LIST_ROWS) {
@@ -507,7 +513,8 @@ static void *scan_main(void *arg) {
             snprintf(it->name, sizeof(it->name), "%s", name);
             snprintf(it->sha, sizeof(it->sha), "%s", sha);
             it->on_site = strcmp(url, "-") != 0;
-            it->own     = !it->on_site;
+            it->ours    = base_file_ours(name, sha);
+            it->own     = !it->on_site && !it->ours;
             for (int i = 0; i < n_here; i++) {
                 if (strcmp(here[i].sha, sha)) continue;
                 if (!it->path[0]) snprintf(it->path, sizeof(it->path), BASE_DIR "/%s", here[i].name);
@@ -518,7 +525,9 @@ static void *scan_main(void *arg) {
     } else {
         scan_say(RELEASES " is not on this image.");
     }
-    /* The rest: unknown files (or ones fetched from xiegu.eu that the list does not have yet), each sum once */
+    /* The rest: unknown files (or ones fetched from xiegu.eu that the list does not have yet), each sum once. One named
+     * as OpenX6X00's is not unknown but refused: its releases are in the list, so it is another build or a damaged
+     * copy. Except gdyuldin's own v1.2.4, known by its sum here */
     for (int i = 0; i < n_here; i++) {
         item_t *it;
         bool    seen = false;
@@ -529,11 +538,19 @@ static void *scan_main(void *arg) {
         if (seen || !(it = add_item())) continue;
         snprintf(it->name, sizeof(it->name), "%s", here[i].name);
         snprintf(it->sha, sizeof(it->sha), "%s", here[i].sha);
-        it->unknown = true;
+        it->ours    = base_file_ours(it->name, it->sha);
+        it->unknown = !it->ours;
+        it->refused = it->ours && strcmp(it->sha, BASE_OURS_1_2_4);
         if (!here[i].ver[0]) {
             it->bad = true;
             continue;
         }
+        if (it->refused) {
+            scan_say("%s: refused. Its SHA-256 (%.8s...) is not that of an OpenX6X00 release in the list: another "
+                     "build, or a damaged copy.", it->name, it->sha);
+            continue;
+        }
+        if (it->ours) snprintf(it->ver, sizeof(it->ver), "1.2.4");
         snprintf(path, sizeof(path), BASE_DIR "/%s", here[i].name);
         snprintf(it->path, sizeof(it->path), "%s", path);
         snprintf(to, sizeof(to), "%s.json", path);      /* fetched from xiegu.eu: its version as it was kept */
@@ -596,37 +613,33 @@ static void scan_start(void) {
     }
 }
 
-/* Opened for our base (base_update_open_ours), after each look at the files: its file chosen in the list, or a line
- * that it is not here, as the first row is then a release of Xiegu's. Of more than one the last by its version, one
- * base_flash would not write only when there is no other. Nothing further: Flash asks as for any file */
+/* Opened for our base (base_update_open_ours), after each look at the files: its file chosen in the list, the newest
+ * release first as the list has them, or its row there and a line that the file is not here. Nothing further: Flash
+ * asks before it writes */
 static void choose_ours(void) {
-    const item_t *it = NULL;
+    const item_t *it = NULL, *release = NULL;
     int           n  = 0;
 
     if (!n_items) return;                       /* no writer or no list on this image: said by the look */
     for (int i = 0; i < n_items; i++) {
         const item_t *o = &items[i];
 
-        if (strncmp(o->name, OURS_NAME, strlen(OURS_NAME)) && strcmp(o->sha, OURS_1_2_4)) continue;
-        if (!o->path[0] && !o->bad) continue;
-        n += !o->bad;
-        if (!it || (o->bad == it->bad ? strverscmp(o->name, it->name) > 0 : it->bad)) it = o;
+        if (!o->ours || o->bad || o->refused) continue;
+        if (!release) release = o;
+        if (!o->path[0]) continue;
+        if (!it) it = o;
+        n++;
     }
     say("");
     if (!it) {
-        say("The OpenX base file (" OURS_NAME "*.xgf) is not in " BASE_DIR ". The releases in this list are Xiegu's.");
+        if (release) sel = release - items;
+        say("No file here is the OpenX6X00 base %s. It is on GitHub, in the releases of Guru-RF/X6200-Baseband: copy "
+            "%s to " BASE_DIR ".", release ? release->ver : "", release ? release->name : BASE_OURS_NAME "*.xgf");
         return;
     }
     sel = it - items;
-    if (n > 1) say("%d OpenX base files are here: the last version is chosen, the MFK takes another.", n);
-    if (it->bad) {
-        say("%s can't be written: copy it to " BASE_DIR " again.", it->name);
-    } else if (!strcmp(it->sha, OURS_1_2_4)) {
-        say("Chosen: %s, the OpenX base 1.2.4 (its SHA-256 is right). Flash asks before it writes.", it->name);
-    } else {
-        say("Chosen: %s. Its SHA-256 is not that of 1.2.4, the one known here: another version, or a damaged copy. "
-            "Flash asks before it writes.", it->name);
-    }
+    if (n > 1) say("%d OpenX6X00 base files are here: the newest is chosen, the MFK takes another.", n);
+    say("Chosen: %s, the OpenX6X00 base %s (its SHA-256 is right). Flash asks before it writes.", it->name, it->ver);
 }
 
 /* ---- the buttons as the state is --------------------------------------------------------------------------------- */
@@ -777,7 +790,8 @@ static void start_flash(void) {
     snprintf(held, sizeof(held), "%d", getpid());
     char *argv[9] = {FLASHER, "--flash", armed.path, "--yes", "--held-by", held};
     int   n       = 6;
-    if (armed.unknown) argv[n++] = "--unknown-ok";
+    /* gdyuldin's v1.2.4 is not in the writer's list either: its sum was compared here */
+    if (armed.unknown || !strcmp(armed.sha, BASE_OURS_1_2_4)) argv[n++] = "--unknown-ok";
     if (recover) argv[n++] = "--recover";
     argv[n] = NULL;
     if (!run(CH_FLASH, argv)) {

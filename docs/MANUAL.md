@@ -886,6 +886,14 @@ Where: Settings > Info > Base firmware > Open.
   there the first time (1.0.7 of January 2026 is Xiegu's factory build, not on
   xiegu.eu). A `.xgf` of your own put there is listed as UNKNOWN, and a release
   xiegu.eu has that the list does not as NEW. The MFK chooses.
+- `OpenX6X00` in the list is OpenX6X00's own base. It is not on xiegu.eu, so Get
+  can't fetch it: copy its `.xgf` from its
+  [releases](https://github.com/Guru-RF/X6200-Baseband/releases) to
+  `/mnt/base_update`. It is checked as Xiegu's files are: a file with its name
+  but another SHA-256 (another build, or a damaged copy) shows REFUSED and
+  can't be written from here. To go back to Xiegu's base, choose 1.0.8 in
+  this list and Flash. Get fetches it from xiegu.eu when the file is not on
+  the card.
 - **Get** (F2): the chosen release from xiegu.eu. Xiegu's update zip is
   streamed and only the base file kept, so the card needs no room for the
   370 MB; about two thirds of it come down, some minutes on WiFi.
@@ -8186,6 +8194,12 @@ card. No SSH needed.
   character, as the logo does. What is transparent in it shows black. The
   callsign of Settings > Display > MAIN SCREEN > Callsign goes on the
   built-in logo only, not on yours.
+- The built-in logo has two versions in its lower corners, not on a picture
+  of yours either: SOFTWARE, the one Settings > Info shows, and BASEBAND, the
+  [base firmware](#the-x6200s-base-firmware)'s as the base last reported it.
+  The base is read after the logo, so a base changed outside OpenX6X00 shows
+  one start later. "not known": no base has reported one yet, as at the first
+  start with a new card, or none has since the last base firmware write.
 - It is kept on the card's DATA partition (`/mnt/bootlogo.png`), so updates,
   which put the built-in logo back with the rest of the system, leave it as
   it is, and so does a new card image that keeps the DATA partition. The

@@ -22,6 +22,10 @@
  *  With Settings > Display > MAIN SCREEN > Callsign on, the callsign is drawn
  *  over the ring, the last thing to fade in (boot_call.c, #292).
  *
+ *  Our logo has the versions in its lower corners (boot_ver.c): the
+ *  software's, this program's own as it is built with the GUI, and the base
+ *  firmware's as the base last reported it. The base itself is not asked.
+ *
  *  Started in the background by /etc/init.d/S00bootanim. Any failure just
  *  skips that part: the boot never waits for it.
  */
@@ -58,6 +62,8 @@
 #include <unistd.h>
 
 #include "boot_call.h"
+#include "boot_ver.h"
+#include "../src/base_seen.h"   /* kept by the GUI and by the base firmware's writer */
 #include "../src/boot_cw.h"     /* the GUI's: Settings shows what it will play */
 
 #define W        800    /* the logo, landscape */
@@ -306,9 +312,11 @@ static void sound_end(pthread_t th) {
 
 /* When a logo pixel starts to fade in, ms from the first frame. The mark is 190 px wide at the
  * top (y 48..238): its ring is gold, the signal through it blue (b > r); then the name (y 258..340),
- * the rule (y 352), the subtitle (y 372..400) and the maintainer's line at the foot (y 424..466). */
+ * the rule (y 352), the subtitle (y 372..400), the maintainer's line at the foot (y 424..466) and
+ * the versions beside it, both at once as that line ends. */
 static int start_ms(int x, int y, const uint8_t *p) {
     if (y < BOOT_CALL_BOTTOM) return 1820 + abs(x - 400) * 120 / 200;   /* the callsign, last, from the centre */
+    if (y >= 415 && (x < BOOT_VER_LEFT || x >= BOOT_VER_RIGHT)) return 1900;    /* the versions */
     if (y >= 415) return 1760 + (x - 230) * 240 / 340;               /* the foot, left to right */
     if (y < 250) {
         double r = hypot(x - CX, y - CY);
@@ -372,6 +380,12 @@ int main(int argc, char **argv) {
 
         saved_text("callsign", call, sizeof(call));
         boot_call_draw(logo, W, H, call);
+    }
+    if (!own) {
+        char base[BASE_SEEN_MAX];
+
+        base_seen_read(BASE_SEEN, base, sizeof(base));      /* "" when it is not known */
+        boot_ver_draw(logo, W, H, BOOT_SOFTWARE, base);
     }
 
     /* The panel is 480x800 portrait: landscape (x, y) is fb (y, 799 - x), as the kernel logo */

@@ -1,6 +1,7 @@
-# Xiegu's X6200 base firmware files known to OpenX6X00: tools/base_update (fetch.sh, flash.sh), base_flash (its own
-# copy of the sums, checked against this file by tools/base_update/test), the radio's E SYSTEM > BASE FIRMWARE screen
-# and its daily check (x6x00-base-fetch). Newest first; the first line with a URL is the latest on xiegu.eu.
+# The X6200 base firmware files known to OpenX6X00, Xiegu's and its own: tools/base_update (fetch.sh, flash.sh),
+# base_flash (its own copy of the sums, checked against this file by tools/base_update/test), the radio's E SYSTEM >
+# BASE FIRMWARE screen and its daily check (x6x00-base-fetch). Newest first; the first line with a URL is the latest on
+# xiegu.eu.
 #
 #   VERSION  BUILT       XGF_NAME                      XGF_SIZE XGF_SHA256  ZIP_SIZE  ZIP_SHA256  ZIP_URL
 #
@@ -10,8 +11,12 @@
 # date: the two 1.0.7 files are two builds. A file not on xiegu.eu has "-" for the zip's three: 1.0.7 of Jan 2026 is
 # Xiegu's factory build, found on an X6200's internal memory (/usr/firmware of Xiegu's own system, written at the
 # factory on 16 Jan 2026) and in its base (it reports 1.0.7, Jan 15 2026), never in an update on xiegu.eu.
+# x6200_bb_fw*: OpenX6X00's own base, not Xiegu's, so not on xiegu.eu either: gdyuldin's x6200_bb_fw as RF.Guru builds
+# it. A line for each release of https://github.com/Guru-RF/X6200-Baseband/releases: its .xgf, the sum in its
+# SHA256SUMS, the release's date, and the version the base reports.
 # A new release: tools/base_update/fetch.sh --discover (or --url URL) downloads it, checks what it can and prints its
 # line for here; base_flash.c's known[] gets the same name, size and sum.
+1.2.4-rfg0 2026-12-21 x6200_bb_fw_1.2.4-rfg0.xgf 680176 9aad3696791e3c12bc6f01f937823468433f186e892065117f31b369104a813c - - -
 1.0.8 2026-08-20 x6200_mcu_20260820141208.xgf 524288 9a19f97a5ad9e141a3663d222f984073bf0b18b38d4662604372a0036f9daa23 371310845 ca0226c7ffbfa38a5655bd9fc4bbe4e7995055cb3e2b35433a2ad5d39b4100a1 https://xiegu.eu/wp-content/uploads/sites/4/2026/10/x6200udimg-260820001.zip
 1.0.7 2026-01-16 x6200_mcu_20260116092100.xgf 401024 9baa46b824d9b20ddb41c6c3b64dde4a3dfbc3bdcd0a0cbc600506cb7a1e2690 - - -
 1.0.7 2025-09-16 x6200_mcu_20250916150221.xgf 524288 d58382c210738fee5261e58819aef9f3829030bf0997d53511dab3355a8fb4e2 373436200 808d3a344c7ef8511993c0b2ace7e0d94eb58c06a9973d39173501de42212b83 https://xiegu.eu/wp-content/uploads/sites/4/2025/10/x6200%20FW%201.0.7%20(251012).zip

@@ -4,12 +4,15 @@
  *  OpenX6X00 - base_flash.c's pieces on their own, on this computer (tools/base_update/test/run.sh builds it with the
  *  stub headers): SHA-256 against FIPS 180-2's test vectors, the packet CRC against CRC-16/XMODEM's check value and
  *  against Xiegu's own Xmodem::crc16 as disassembled from x6200_ui_v100 1.0.8 (2000 random packets), the packet's
- *  frame, and the file check: Xiegu's base files taken (when build/base_update has them), anything else refused.
+ *  frame, and the file check: the base files known here taken (when build/base_update has them), anything else refused;
+ *  and which of them the base screen calls OpenX6X00's own (src/base_ours.h).
  */
 
 #define main base_flash_main
 #include "../base_flash.c"
 #undef main
+
+#include "../../../src/base_ours.h"
 
 /* Xmodem::crc16 (x6200_ui_v100 1.0.8, 0x9adf4): for each data bit, MSB first, the register shifted, the polynomial
  * folded in once if its top bit was set and once if the data bit is */
@@ -92,6 +95,25 @@ int main(int argc, char **argv) {
         fclose(rf);
         expect(all && in_list == n_known, "base_flash's known[] and base_releases.txt: the same files");
     }
+    /* OpenX6X00's own (the base screen's label): its release, an ordinary X6200 file; and no file named as Xiegu names
+     * its files */
+    bool ours = false, xiegus = false;
+    for (size_t k = 0; k < sizeof(known) / sizeof(known[0]); k++) {
+        bool o = base_file_ours(known[k].name, known[k].sha256);
+
+        if (!strncmp(known[k].name, "x6200_bb_fw_1.2.4-rfg0.xgf ", 27))
+            ours = o && known[k].model == MODEL_X6200 && !known[k].test && known[k].size == 680176 &&
+                   !strcmp(known[k].ver, "1.2.4-rfg0") &&
+                   !strcmp(known[k].sha256, "9aad3696791e3c12bc6f01f937823468433f186e892065117f31b369104a813c");
+        if (!strncmp(known[k].name, "x6200_mcu_", 10) || known[k].model == MODEL_X6100)
+            xiegus = xiegus || o;
+    }
+    expect(ours, "OpenX6X00's base 1.2.4-rfg0 is known, and is OpenX6X00's");
+    expect(!xiegus && !base_file_ours("x6200_mcu_20300101000000.xgf", "0"), "Xiegu's files are not OpenX6X00's");
+    expect(base_file_ours("renamed.xgf", BASE_OURS_1_2_4) && !base_file_ours("renamed.xgf", "0") &&
+               !base_file_ours("my_x6200_bb_fw.xgf", "0"),
+           "gdyuldin's v1.2.4 is OpenX6X00's by its SHA-256, another file only by its name's start");
+
     test_ok = true;                             /* each file given is known (a test build too, with --test-ok) */
     for (int i = 2; i < argc; i++) {
         image = NULL;
@@ -133,6 +155,18 @@ int main(int argc, char **argv) {
         image      = NULL;
         expect(load("X6100_BBFW_units_junk.xgf") < 0, "on an X6100, an unknown file is refused without --unknown-ok");
         remove("X6100_BBFW_units_junk.xgf");
+    }
+
+    /* A file with the name and the size of OpenX6X00's own, but another SHA-256: refused as any other unknown one */
+    f = fopen("x6200_bb_fw_1.2.4-rfg0.xgf", "wb");
+    if (f) {
+        for (int i = 0; i < 680176; i++)
+            fputc(rand(), f);
+        fclose(f);
+        model = MODEL_X6200;
+        image = NULL;
+        expect(load("x6200_bb_fw_1.2.4-rfg0.xgf") < 0, "OpenX6X00's file name with another SHA-256 is refused");
+        remove("x6200_bb_fw_1.2.4-rfg0.xgf");
     }
 
     /* Unknown sizes: the X6200's application area is 896 KiB (x6200_bb_fw v1.2.4's .xgf is 679344 bytes), the
