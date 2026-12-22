@@ -231,7 +231,7 @@ static ext_page_t ext;
 static int64_t mono_us(void) {
     struct timespec ts;
 
-    clock_gettime(CLOCK_MONOTONIC, &ts);
+    if (clock_gettime(CLOCK_MONOTONIC, &ts) != 0) return 0;
     return ts.tv_sec * 1000000LL + ts.tv_nsec / 1000;
 }
 
@@ -248,7 +248,7 @@ static bool ext_write(void *ctx, uint16_t reg, const uint8_t *buf, uint16_t len)
     if (block) {
         int64_t left = block_at + EXT_BLOCK_GAP_US - mono_us();
 
-        if (left > 0) {
+        if (left > 0 && left <= EXT_BLOCK_GAP_US) {
             usleep((useconds_t)left);
         }
     }
@@ -713,6 +713,13 @@ void hw_bb_reset(void) {
     ext_page_restarted(&ext);   /* the base starts again: its extended page closed, its words at its own values */
 }
 
+/* On Xiegu 1.0.7 the receiver once stayed on for three minutes with less than 1 ms
+ * between the keepalive and power-off. Allow 100 ms from the end of that block.
+ * hw_resend_all and hw_poweroff both run under the radio lock. */
+#define POWEROFF_GAP_US 100000
+static int64_t refreshed_at;
+static bool    space_poweroff;
+
 /* The base's info block: the library hands back its first 128 bytes; the firmware version is
  * the string at 0x41 (its own init prints it as "BASE fw version"). Kept as major.minor.patch
  * for the GUI, revision 0: the X6200's capabilities do not depend on it, but on whether the base has gdyuldin's
@@ -721,6 +728,8 @@ void hw_start(void) {
     const char *info = x6200_control_get_fw_version();
     const char *s    = info ? info + 0x41 : NULL;
 
+    refreshed_at = 0;
+    space_poweroff = s && !strncmp(s, "1.0.7", 5) && (!s[5] || s[5] == '\r' || s[5] == '\n');
     memset(&ver, 0, sizeof(ver));
     if (s && *s) {
         snprintf(ver_str, sizeof(ver_str), "%s", s);
@@ -984,7 +993,18 @@ void hw_vfo_set_pre(radio_vfo_t vfo, bool on) {
 
 void hw_poweroff(void) {
     if (atomic_load(&held)) return;     /* not in the middle of a firmware write: the base switches itself off after */
-    x6200_control_poweroff();
+    /* Only a plain power-off (register 12 going from 0 to bit 16). The library
+     * keeps the bit set afterwards. Bound the retries if sleep keeps getting interrupted. */
+    if (refreshed_at && !ext.present && x6200_control_get(x6200_sple_atue_trx) == 0) {
+        for (int i = 0; i < 4; i++) {
+            int64_t elapsed = mono_us() - refreshed_at;
+
+            if (elapsed < 0 || elapsed >= POWEROFF_GAP_US) break;
+            if (usleep((useconds_t)(POWEROFF_GAP_US - elapsed)) == 0 || errno != EINTR) break;
+        }
+    }
+    refreshed_at = 0;
+    if (!atomic_load(&held)) x6200_control_poweroff();
 }
 
 /* The library reopens the bus and tries once more on its own, and reports nothing but errno. After its block, what
@@ -1000,6 +1020,7 @@ bool hw_resend_all(void) {
     errno = 0;
     x6200_control_idle();
     ok = errno == 0;
+    refreshed_at = ok && space_poweroff ? mono_us() : 0;
     ext_keepalive();
     return ok;
 }
