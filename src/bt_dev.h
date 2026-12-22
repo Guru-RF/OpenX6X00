@@ -95,8 +95,9 @@ int bt_dev_visible_s(void);
 /* The headset's keys (bt_button.h: play/pause, the call button, fast forward and rewind) since the last call, at most
  * max, in turn; lost: more came than there was room for. Any thread */
 int    bt_dev_keys_take(bt_key_event_t *ev, int max, bool *lost);
-/* The time() of the last key, 0 before any, and which (bt_key_name), whether it keyed or not. Any thread */
-time_t bt_dev_button_last(bt_key_t *key);
+/* The time() of the last key pressed, 0 before any, and which as the headset sent it (bt_heard_name), whether it keyed
+ * or not. Any thread */
+time_t bt_dev_button_last(bt_heard_t *heard);
 
 /* The headset whose hands-free mic is in use (btaudio_mic_source): its address, "AA:BB:CC:DD:EE:FF". False without one.
  * Any thread */

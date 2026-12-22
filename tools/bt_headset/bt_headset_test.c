@@ -2,12 +2,13 @@
  *  SPDX-License-Identifier: LGPL-2.1-or-later
  *
  *  OpenX6X00 - host test of a speaker-microphone on a USB Bluetooth dongle (#526), from what BlueZ, PulseAudio and the
- *  kernel say to the transmitter: its call button keys its mic and the next press unkeys, its PTT button keys while it is
- *  held, not while it says that it is muted; with "PTT on fast-forward / rewind" any headset's fast forward keys until
- *  rewind; gone while it is on the air, whichever way, the radio lets go at once (#506); a music speaker's keys do
- *  nothing with the switches off; on the radio's own Bluetooth, or an adapter that cannot be told, there is no mic. The
- *  real bt_dev.c, audio.c and audio_owner.c, and screen_main.c's PTT functions as they are; see the Makefile for what
- *  is stood in for. No radio, no Bluetooth of the PC's, no PulseAudio.
+ *  kernel say to the transmitter: its call button keys its mic and the next press unkeys, its PTT button (rewind
+ *  pressed and let go, the two packets an X6200's monitor showed) keys while it is held, not while it says that it is
+ *  muted; with "PTT on fast-forward / rewind" any other headset's fast forward keys until rewind; gone while it is on
+ *  the air, whichever way, the radio lets go at once (#506); a music speaker's keys do nothing with the switches off;
+ *  on the radio's own Bluetooth, or an adapter that cannot be told, there is no mic. The real bt_dev.c, audio.c and
+ *  audio_owner.c, and screen_main.c's PTT functions as they are; see the Makefile for what is stood in for. No radio,
+ *  no Bluetooth of the PC's, no PulseAudio.
  */
 
 #include "headset_fakes.h"
@@ -69,14 +70,21 @@ static void adapters(const char *list) {
     fclose(f);
 }
 
-static bool logged(const char *what) {
+/* How often the log has it */
+static int logged_n(const char *what) {
     static char all[65536];
     FILE       *f = fopen("/tmp/bt_pair.log", "r");     /* the test's own (bluez_fake.c) */
     size_t      n = f ? fread(all, 1, sizeof(all) - 1, f) : 0;
+    int         times = 0;
 
     if (f) fclose(f);
     all[n] = '\0';
-    return strstr(all, what) != NULL;
+    for (const char *p = all; (p = strstr(p, what)) != NULL; p++) times++;
+    return times;
+}
+
+static bool logged(const char *what) {
+    return logged_n(what) > 0;
 }
 
 /* btaudio-ctl's part: the headset on the hands-free profile, its mic named in the file */
@@ -187,8 +195,8 @@ static void test_adapter(void) {
 /* ---- The call button and the radio's own PTT ---- */
 
 static void test_call_button(void) {
-    bt_key_t key;
-    char     addr[18];
+    bt_heard_t heard;
+    char       addr[18];
 
     for (int on = 0; on <= 1; on++) {
         fresh(on ? "call button, switch on" : "call button, switch off", on);
@@ -206,7 +214,7 @@ static void test_call_button(void) {
             check(!pulse_recording()[0], "... and its mic is let go");
         }
     }
-    check(bt_dev_button_last(&key) && key == BT_KEY_CALL, "Settings > Last press: the call button");
+    check(bt_dev_button_last(&heard) && heard == BT_HEARD_CALL, "Settings > Last press: the call button");
 
     /* Answered instead of hung up: the same button */
     clock_skip(1);
@@ -253,10 +261,10 @@ static void test_muted(void) {
     call(MIC);
     check(until(strstr(scr.said, "mic is muted")) && !scr.keyed, "the call button does not key");
     clock_skip(1);
-    air_key(MIC, BT_AVKEY_FORWARD);
+    air_press(MIC, BT_AVKEY_REWIND);
     scr.said[0] = '\0';
     check(until(strstr(scr.said, "mic is muted")) && !scr.keyed, "nor does the PTT button");
-    air_key(MIC, BT_AVKEY_REWIND);
+    air_let_go(MIC, BT_AVKEY_REWIND);
     quiet();
     pulse_volume(7);
     call(MIC);
@@ -316,7 +324,7 @@ static void test_drop(void) {
             } else if (by == PRESS) {
                 call(MIC);
             } else {
-                air_key(MIC, BT_AVKEY_FORWARD);
+                air_press(MIC, BT_AVKEY_REWIND);
             }
             check(until(scr.modem) && screen_keyed_by() == by, "on the air");
             quiet();
@@ -330,10 +338,10 @@ static void test_drop(void) {
             /* It comes back, the button still held as it may be: silent until the next press */
             if (i == 2) bluez_start();
             wear(MIC);
-            if (by == HELD) air_key(MIC, BT_AVKEY_FORWARD);
+            if (by == HELD) air_press(MIC, BT_AVKEY_REWIND);
             quiet();
             check(!scr.modem && scr.keyed == 1, "back again: not keyed by itself");
-            if (by == HELD) air_key(MIC, BT_AVKEY_REWIND);
+            if (by == HELD) air_let_go(MIC, BT_AVKEY_REWIND);
             if (by == SIDE) screen_side_key(false);
             quiet();
             call(MIC);
@@ -370,46 +378,57 @@ static void test_drop(void) {
 
 /* ---- The PTT button ---- */
 
+/* A speaker-microphone's: rewind pressed as it goes down, let go as it comes up */
 static void test_ptt_button(void) {
-    bt_key_t key;
+    bt_heard_t heard;
 
     fresh("PTT button", false);
     for (int i = 0; i < 3; i++) {
-        air_key(MIC, BT_AVKEY_FORWARD);
+        air_press(MIC, BT_AVKEY_REWIND);
         check(until(scr.modem) && screen_keyed_by() == HELD, "down: keys");
         check(on_the_headset(MIC) && !scr.ptt, "... its own mic");
         check(!screen_rewind_hint(), "... the banner says: let go to stop");
-        check(bt_dev_button_last(&key) && key == BT_KEY_PTT_DOWN,
-              "... Settings > Last press: fast-forward, as it went down");
+        check(bt_dev_button_last(&heard) && heard == BT_HEARD_REWIND, "... Settings > Last press: rewind");
         clock_skip(0.5);
-        air_key(MIC, BT_AVKEY_FORWARD);
+        air_press(MIC, BT_AVKEY_REWIND);
         quiet();
         check(scr.modem && scr.keyed == i + 1, "... down again while it is held: goes on");
-        air_key(MIC, BT_AVKEY_REWIND);
+        air_let_go(MIC, BT_AVKEY_REWIND);
         check(until(!scr.modem), "up: off");
         clock_skip(1);
     }
-    check(bt_dev_button_last(&key) && key == BT_KEY_PTT_UP, "Settings > Last press: rewind, as it came up");
+    check(bt_dev_button_last(&heard) && heard == BT_HEARD_REWIND, "Settings > Last press: rewind, let go or not");
 
     /* PTT on fast-forward / rewind on as well: the same */
     fresh("PTT button, fast-forward / rewind on", false);
     set.button_ffrew = 1;
-    air_key(MIC, BT_AVKEY_FORWARD);
+    air_press(MIC, BT_AVKEY_REWIND);
     check(until(scr.modem) && screen_keyed_by() == HELD && !screen_rewind_hint(), "down: keys, let go to stop");
-    air_key(MIC, BT_AVKEY_REWIND);
+    air_let_go(MIC, BT_AVKEY_REWIND);
     check(until(!scr.modem), "up: off");
+
+    /* Its fast forward, which it does not send: shown, and it keys nothing, the switch on or off */
+    for (int on = 0; on <= 1; on++) {
+        fresh(on ? "PTT button's fast forward, switch on" : "PTT button's fast forward, switch off", false);
+        set.button_ffrew = on;
+        clock_skip(1);
+        air_key(MIC, BT_AVKEY_FORWARD);
+        quiet();
+        check(!scr.keyed && !scr.said[0], "fast forward: nothing");
+        check(bt_dev_button_last(&heard) && heard == BT_HEARD_FORWARD, "... Last press shows it");
+    }
 
     /* The link that brings it goes while it is held; the kernel ends the monitor */
     fresh("PTT button, its link", false);
-    air_key(MIC, BT_AVKEY_FORWARD);
+    air_press(MIC, BT_AVKEY_REWIND);
     check(until(scr.modem), "down: keys");
     bluez_control(MIC, false);
     check(until(!scr.modem), "its remote control link gone: off");
     bluez_control(MIC, true);
-    air_key(MIC, BT_AVKEY_REWIND);
+    air_let_go(MIC, BT_AVKEY_REWIND);
     clock_skip(1);
     quiet();
-    air_key(MIC, BT_AVKEY_FORWARD);
+    air_press(MIC, BT_AVKEY_REWIND);
     check(until(scr.modem), "there again: keys");
     air_close();
     check(until(!scr.modem), "the monitor gone: off");
@@ -430,7 +449,7 @@ static void test_ptt_button(void) {
     /* What is not a key, or not from the dongle in use */
     fresh("other packets", true);
     static const uint8_t good[BT_AVKEY_LEN] = {5, 0, 1, 0, 16, 0, 0x40, 0x20, 12, 0, 8, 0, 0x41, 0, 0x10, 0x11, 0x0e,
-                                               0x00, 0x48, 0x7c, BT_AVKEY_FORWARD, 0};
+                                               0x00, 0x48, 0x7c, BT_AVKEY_REWIND, 0};
     static const struct {
         int     at;
         uint8_t is;
@@ -440,7 +459,8 @@ static void test_ptt_button(void) {
         {7, 0x10, "a packet's later part"},     {8, 13, "another HCI length"},    {10, 9, "another L2CAP length"},
         {14, 0x12, "an answer"},                {14, 0x14, "the first of several"}, {16, 0x0f, "another profile"},
         {17, 0x01, "a question"},               {18, 0x50, "not to the panel"},   {19, 0x00, "vendor dependent"},
-        {20, 0x41, "volume up"},                {20, 0xc9, "let go only"},        {20, 0x4b, "next"},
+        {20, 0x41, "volume up"},                {20, 0x4b, "next"},               {20, 0x49, "its fast forward"},
+        {20, 0xc9, "its fast forward let go"},  {20, 0xc8, "rewind let go, nothing held"},
     };
     for (size_t i = 0; i < sizeof(other) / sizeof(other[0]); i++) {
         uint8_t p[BT_AVKEY_LEN + 1] = {0};
@@ -461,14 +481,17 @@ static void test_ptt_button(void) {
     check(!scr.keyed, "a byte more, a byte less");
     air_raw(good, BT_AVKEY_LEN);
     check(until(scr.modem), "the key itself: keys");
-    air_key(MIC, BT_AVKEY_REWIND);
-    check(until(!scr.modem), "... and up: off");
-    /* a handle no link has: not known whose */
+    air_let_go(MIC, BT_AVKEY_REWIND);
+    check(until(!scr.modem), "... and let go: off");
+    /* a handle no link has: not known whose, nor what it is, the switch on too */
     fresh("not known whose", true);
+    set.button_ffrew = 1;
     uint8_t p[BT_AVKEY_LEN];
 
     memcpy(p, good, sizeof(p));
     p[6] = 0x77;
+    air_raw(p, sizeof(p));
+    p[20] = BT_AVKEY_FORWARD;
     air_raw(p, sizeof(p));
     quiet();
     check(!scr.keyed, "keys nothing");
@@ -476,35 +499,138 @@ static void test_ptt_button(void) {
     /* More than there is room for, in one look */
     fresh("too many keys", false);
     for (int i = 0; i < 12; i++) {
-        air_key(MIC, BT_AVKEY_FORWARD);
-        air_key(MIC, BT_AVKEY_REWIND);
+        air_press(MIC, BT_AVKEY_REWIND);
+        air_let_go(MIC, BT_AVKEY_REWIND);
         bus_settle();
         clock_skip(4);
     }
-    air_key(MIC, BT_AVKEY_FORWARD);
+    air_press(MIC, BT_AVKEY_REWIND);
     bus_settle();
     quiet();
     check(!scr.keyed, "nothing keyed: what came last is lost");
-    air_key(MIC, BT_AVKEY_REWIND);
+    air_let_go(MIC, BT_AVKEY_REWIND);
     clock_skip(4);
     quiet();
-    air_key(MIC, BT_AVKEY_FORWARD);
+    air_press(MIC, BT_AVKEY_REWIND);
     check(until(scr.modem), "... the next press keys");
-    air_key(MIC, BT_AVKEY_REWIND);
+    air_let_go(MIC, BT_AVKEY_REWIND);
     check(until(!scr.modem), "... and unkeys");
+}
+
+/* The speaker-microphone's PTT button as an X6200's monitor showed it (#526): two presses, the same two packets each
+ * time, and no fast forward. Rewind pressed as it goes down (the AV/C frame's 0x48), let go as it comes up (0xc8).
+ * Sent as they came but for two bytes: there the dongle was hci0 and the link's handle 0x002, here hci1 and 0x040 +
+ * MIC (bluez_fake.c) */
+static const char ptt_down_hex[] = "05000000100002200c000800440090110e00487c4800";
+static const char ptt_up_hex[]   = "05000000100002200c0008004400a0110e00487cc800";
+
+static void captured(const char *hex, uint8_t *p) {
+    for (int i = 0; i < BT_AVKEY_LEN; i++) {
+        unsigned b = 0;
+
+        sscanf(hex + 2 * i, "%2x", &b);
+        p[i] = (uint8_t)b;
+    }
+}
+
+static void air_captured(const char *hex) {
+    uint8_t p[BT_AVKEY_LEN];
+
+    captured(hex, p);
+    p[2] = 1;
+    p[6] = (uint8_t)(0x40 + MIC);
+    air_raw(p, sizeof(p));
+}
+
+static void test_ptt_captured(void) {
+    static const char down_log[] = "button: PTT down (rewind pressed) AA:BB:CC:DD:EE:01";
+    static const char up_log[]   = "button: PTT let go (rewind released) AA:BB:CC:DD:EE:01";
+    uint8_t           p[BT_AVKEY_LEN];
+    bt_avkey_t        k;
+    bt_heard_t        heard;
+    int               downs, ups;
+
+    /* As they came: the parser takes them */
+    fresh("the PTT button as captured", false);
+    check(strlen(ptt_down_hex) == 2 * BT_AVKEY_LEN && strlen(ptt_up_hex) == 2 * BT_AVKEY_LEN, "22 bytes each");
+    captured(ptt_down_hex, p);
+    check(bt_avkey_parse(p, BT_AVKEY_LEN, &k) && k.adapter == 0 && k.handle == 2 && k.key == BT_AVKEY_REWIND &&
+              !k.released,
+          "down: hci0, link 2, rewind pressed");
+    captured(ptt_up_hex, p);
+    check(bt_avkey_parse(p, BT_AVKEY_LEN, &k) && k.adapter == 0 && k.handle == 2 && k.key == BT_AVKEY_REWIND &&
+              k.released,
+          "up: the same link, rewind let go");
+
+    /* Let go with nothing held, after a call button's press and the next: keys nothing, and is no press */
+    call(MIC);
+    check(until(scr.modem), "a call button press keys");
+    call(MIC);
+    check(until(!scr.modem), "... the next unkeys");
+    clock_skip(1);
+    quiet();
+    scr.said[0] = '\0';
+    ups         = logged_n(up_log);
+    air_captured(ptt_up_hex);
+    check(until(logged_n(up_log) == ups + 1), "let go with nothing held: in the log");
+    quiet();
+    check(!scr.modem && scr.keyed == 1 && !scr.said[0], "... keys nothing, says nothing");
+    check(bt_dev_button_last(&heard) && heard == BT_HEARD_CALL, "... Last press still the call button");
+
+    /* Pressed: keys; let go: off. Each in the log */
+    downs = logged_n(down_log);
+    clock_skip(1);
+    air_captured(ptt_down_hex);
+    check(until(scr.modem) && screen_keyed_by() == HELD && scr.keyed == 2, "pressed: keys while it is held");
+    check(on_the_headset(MIC) && !scr.ptt && !screen_rewind_hint(), "... its own mic, let go to stop");
+    check(until(logged_n(down_log) == downs + 1), "... the log has it go down");
+    check(bt_dev_button_last(&heard) && heard == BT_HEARD_REWIND, "... Last press: rewind");
+    clock_skip(1);
+    air_captured(ptt_up_hex);
+    check(until(!scr.modem) && !pulse_recording()[0], "let go: off, the mic let go");
+    check(until(logged_n(up_log) == ups + 2), "... the log has it let go");
+
+    /* Pressed again, and again while it is held: keyed once, until it is let go */
+    clock_skip(1);
+    air_captured(ptt_down_hex);
+    check(until(scr.modem) && scr.keyed == 3, "pressed again: keys");
+    clock_skip(0.5);
+    air_captured(ptt_down_hex);
+    quiet();
+    check(scr.modem && scr.keyed == 3, "a second press while it is held: not keyed again, goes on");
+    check(until(logged_n(down_log) == downs + 3), "... both in the log");
+    clock_skip(1);
+    air_captured(ptt_up_hex);
+    check(until(!scr.modem), "let go: off");
+
+    /* Its link gone while it is held: off at once (#506); let go after that, nothing more */
+    clock_skip(1);
+    air_captured(ptt_down_hex);
+    check(until(scr.modem) && scr.keyed == 4, "pressed: keys");
+    bluez_control(MIC, false);
+    check(until(!scr.modem), "its remote control link gone while it is held: off");
+    bluez_control(MIC, true);
+    air_captured(ptt_up_hex);
+    quiet();
+    check(!scr.modem && scr.keyed == 4, "let go after: nothing more");
+    clock_skip(1);
+    air_captured(ptt_down_hex);
+    check(until(scr.modem) && scr.keyed == 5, "the next press keys");
+    air_captured(ptt_up_hex);
+    check(until(!scr.modem), "... and let go, off");
 }
 
 /* ---- Play/pause, and whose it is ---- */
 
 static void test_play(void) {
-    bt_key_t key;
+    bt_heard_t heard;
 
     fresh("play/pause, switch off", false);
     air_key(MIC, BT_AVKEY_PLAY);
     bluez_play("Play");
     quiet();
     check(!scr.keyed, "keys nothing");
-    check(bt_dev_button_last(&key) && key == BT_KEY_PLAY, "... Settings > Last press still shows it");
+    check(bt_dev_button_last(&heard) && heard == BT_HEARD_PLAY, "... Settings > Last press still shows it");
 
     fresh("play/pause, switch on", true);
     for (int i = 0; i < 2; i++) {
@@ -600,8 +726,8 @@ static void test_play(void) {
 /* Any headset's fast forward and rewind, an ordinary one's here: with the switch off they key nothing and Last press
  * shows them; on, fast forward keys and rewind unkeys, refused and let go as every button is */
 static void test_ffrew(void) {
-    bt_key_t key;
-    int64_t  t;
+    bt_heard_t heard;
+    int64_t    t;
 
     take_off(MIC);
     wear(HEADSET);
@@ -611,12 +737,13 @@ static void test_ffrew(void) {
         air_key(HEADSET, BT_AVKEY_FORWARD);
         quiet();
         check(!scr.keyed && !scr.said[0], "fast forward: nothing");
-        check(bt_dev_button_last(&key) && strcmp(bt_key_name(key), "fast-forward") == 0, "... Last press shows it");
+        check(bt_dev_button_last(&heard) && strcmp(bt_heard_name(heard), "fast-forward") == 0,
+              "... Last press shows it");
         clock_skip(1);
         air_key(HEADSET, BT_AVKEY_REWIND);
         quiet();
         check(!scr.keyed && !scr.said[0], "rewind: nothing");
-        check(bt_dev_button_last(&key) && strcmp(bt_key_name(key), "rewind") == 0, "... Last press shows it");
+        check(bt_dev_button_last(&heard) && strcmp(bt_heard_name(heard), "rewind") == 0, "... Last press shows it");
     }
 
     fresh("fast-forward / rewind on", false);
@@ -635,12 +762,25 @@ static void test_ffrew(void) {
         air_key(HEADSET, BT_AVKEY_REWIND);
         check(until(!scr.modem) && !pulse_recording()[0], "rewind unkeys, the mic let go");
     }
-    check(bt_dev_button_last(&key) && key == BT_KEY_PTT_UP, "Settings > Last press: rewind");
+    check(bt_dev_button_last(&heard) && heard == BT_HEARD_REWIND, "Settings > Last press: rewind");
+
+    /* What is let go is nothing here, rewind's too (a speaker-microphone's PTT button coming up): pressed, it unkeys */
+    clock_skip(1);
+    air_press(HEADSET, BT_AVKEY_FORWARD);
+    check(until(scr.modem) && scr.keyed == 4, "fast forward pressed: keys");
+    air_let_go(HEADSET, BT_AVKEY_FORWARD);
+    clock_skip(1);
+    air_let_go(HEADSET, BT_AVKEY_REWIND);
+    quiet();
+    check(scr.modem && scr.keyed == 4, "... fast forward let go, rewind let go: goes on");
+    air_press(HEADSET, BT_AVKEY_REWIND);
+    check(until(!scr.modem), "... rewind pressed: off");
+    air_let_go(HEADSET, BT_AVKEY_REWIND);
     set.button_ffrew = 0;
     clock_skip(1);
     air_key(HEADSET, BT_AVKEY_FORWARD);
     quiet();
-    check(!scr.modem && scr.keyed == 3, "switched off: fast forward keys nothing again");
+    check(!scr.modem && scr.keyed == 4, "switched off: fast forward keys nothing again");
     air_key(HEADSET, BT_AVKEY_REWIND);
     quiet();
 
@@ -746,7 +886,7 @@ static void test_ffrew(void) {
     air_key(SPEAKER, BT_AVKEY_FORWARD);
     quiet();
     check(!scr.keyed && !scr.said[0], "fast forward: nothing");
-    check(bt_dev_button_last(&key) && key == BT_KEY_PTT_DOWN, "... Last press shows it");
+    check(bt_dev_button_last(&heard) && heard == BT_HEARD_FORWARD, "... Last press shows it");
     air_key(SPEAKER, BT_AVKEY_REWIND);
     quiet();
     fresh("a music speaker's skip keys, switch on", false);
@@ -773,10 +913,10 @@ static void test_refused(void) {
     call(MIC);
     check(until(strstr(scr.said, "voice app is open")) && !scr.keyed && !scr.ptt, "the radio is not keyed");
     clock_skip(1);
-    air_key(MIC, BT_AVKEY_FORWARD);
+    air_press(MIC, BT_AVKEY_REWIND);
     scr.said[0] = '\0';
     check(until(strstr(scr.said, "voice app is open")) && !scr.keyed, "nor with the PTT button");
-    air_key(MIC, BT_AVKEY_REWIND);
+    air_let_go(MIC, BT_AVKEY_REWIND);
     quiet();
 
     fresh("out of the band", true);
@@ -830,7 +970,7 @@ static void test_safety(void) {
         } else if (by == PRESS) {
             call(MIC);
         } else {
-            air_key(MIC, BT_AVKEY_FORWARD);
+            air_press(MIC, BT_AVKEY_REWIND);
         }
         check(until(scr.modem), "on the air");
         clock_skip(89);
@@ -847,11 +987,11 @@ static void test_safety(void) {
         if (by == HELD) {
             for (int i = 0; i < 5; i++) {
                 clock_skip(2);
-                air_key(MIC, BT_AVKEY_FORWARD);
+                air_press(MIC, BT_AVKEY_REWIND);
                 quiet();
             }
             check(!scr.modem && scr.keyed == 1, "the button still down: not keyed again");
-            air_key(MIC, BT_AVKEY_REWIND);
+            air_let_go(MIC, BT_AVKEY_REWIND);
             quiet();
         }
         call(MIC);
@@ -881,9 +1021,9 @@ static void test_music_link(void) {
     look_again(MIC, 60);
     look_again(MIC, 60);
     check(bluez_asked(MIC, A2DP) == 1, "... up: not asked again");
-    air_key(MIC, BT_AVKEY_FORWARD);
+    air_press(MIC, BT_AVKEY_REWIND);
     check(until(scr.modem), "its PTT button keys");
-    air_key(MIC, BT_AVKEY_REWIND);
+    air_let_go(MIC, BT_AVKEY_REWIND);
     check(until(!scr.modem), "... and unkeys");
     bluez_control(MIC, false);
     quiet();
@@ -1001,6 +1141,7 @@ int main(void) {
     test_muted();
     test_drop();
     test_ptt_button();
+    test_ptt_captured();
     test_play();
     test_ffrew();
     test_refused();

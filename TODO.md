@@ -20,10 +20,13 @@ nobody answered: LSB and CW back, also with the Scanner opened and at a power-of
 ## Bluetooth: a speaker-microphone's and a headset's own button as the PTT, on both radios (#526, #506)
 
 With Settings > Bluetooth > USB dongle on, a headset or a speaker-microphone on a USB dongle goes hands-free, now on
-the X6200 too, and its call button or PTT button keys its mic beside the side PTT key. PTT on fast-forward / rewind
-(off by default) makes any headset's fast forward key and its rewind unkey, and Last press shows every key, whether
-it keyed or not. Host tests only: tools/bt_headset (from what BlueZ, PulseAudio and the kernel say to the transmitter,
-and PulseAudio's patched backend with a headset at the end of a socket pair), tools/bt_button and tools/bt_dongle.
+the X6200 too, and its call button or PTT button keys its mic beside the side PTT key. The PTT button keys on rewind
+pressed and unkeys on rewind let go: the two packets the owner's raw HCI monitor showed on an X6200, the same for two
+presses, with no fast forward. PTT on fast-forward / rewind (off by default) makes any other headset's fast forward
+key and its rewind unkey, and Last press shows every key pressed, whether it keyed or not. Host tests only:
+tools/bt_headset (from what BlueZ, PulseAudio and the kernel say to the transmitter, the two captured packets among
+them, and PulseAudio's patched backend with a headset at the end of a socket pair), tools/bt_button and
+tools/bt_dongle.
 
 The owner's first try, on an X6200 with only the GUI bind-mounted, keyed nothing with the speaker-microphone's PTT
 button. That card's own `bt-dongle` never hands Bluetooth to a dongle on an X6200 (its `xiegu,x6200` line sets
@@ -32,12 +35,13 @@ button. That card's own `bt-dongle` never hands Bluetooth to a dongle on an X620
 
 - **Not the GUI alone**: the update bundle, which brings this version's `bt-dongle`, `btaudio-ctl`, `btcat-setup` and
   `btaudio.pa`; the card image of level 5 for the call button and the mute too. Then USB dongle's note says "in use,
-  the radio's own off", and Mic "hands-free". Hold the PTT button and let go: Last press "fast-forward", then
-  "rewind"; `/tmp/bt_pair.log` has `button: PTT keys read on hciN`, `button: <address> is a speaker-microphone`,
-  `button: <device>: opening its music link for its PTT keys`, `button: fast forward <address>` and
-  `button: rewind <address>`. Neither in Last press: the keys do not reach the radio (`no music link for its PTT
-  keys`, or `no PTT keys, the Bluetooth monitor: ...`). There, and still no TX and no message on the screen: PTT on
-  fast-forward / rewind on, and again.
+  the radio's own off", and Mic "hands-free". Hold the PTT button: on the air, "let go to stop", Last press
+  "rewind". Let go: off. `/tmp/bt_pair.log` has `button: PTT keys read on hciN`,
+  `button: <address> is a speaker-microphone`, `button: <device>: opening its music link for its PTT keys`, then
+  `button: PTT down (rewind pressed) <address>` and `button: PTT let go (rewind released) <address>` for each
+  press. Nothing in Last press: the keys do not reach the radio (`no music link for its PTT keys`, or
+  `no PTT keys, the Bluetooth monitor: ...`). "rewind" there and still no TX and no message on the screen: the log
+  has `button: rewind <address>` instead, the device not known as a speaker-microphone (its name).
 
 - **First, on an X6200, nothing keyed**: `bt-dongle list` with WiFi on, without and with a dongle in the HOST port:
   the chip has to say own, the dongle dongle. The rule rests on the kernel's and the board's sources: nobody has read

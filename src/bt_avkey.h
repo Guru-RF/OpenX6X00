@@ -5,7 +5,8 @@
  *  the device that sent it: a speaker-microphone's PTT button, which comes no other way, and whose play/pause it was.
  *
  *  Such a microphone says nothing on the hands-free link when its PTT button is pressed with the audio open: it sends
- *  FAST FORWARD pressed as the button goes down (twice, as a rule) and REWIND pressed as it comes up. bluetoothd 5.65
+ *  REWIND pressed as the button goes down and REWIND let go as it comes up, and no FAST FORWARD (#526: on an X6200's
+ *  monitor, two presses gave the same two packets each time; tools/bt_headset replays them). bluetoothd 5.65
  *  gives a media player only play, stop, pause, next and previous (bt_dev.c, player_call); the other keys it would make
  *  a key of with uinput, which the radios' kernels do not have, and nobody hears of them. The kernel's Bluetooth
  *  monitor, which btmon reads too, gives a copy of every packet: a filter in the kernel leaves only these few, so the

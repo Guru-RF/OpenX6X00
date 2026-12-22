@@ -43,7 +43,9 @@ extern bool bluez_sink_refused;
 
 void pulse_button(int dev, const char *cmd);    /* PulseAudio's signal of the call button (buildroot/pulseaudio, 0101) */
 
-/* A remote control key over the air: pressed and let go, as the kernel's monitor shows them */
+/* A remote control key over the air, as the kernel's monitor shows it: pressed, let go, or both at once */
+void air_press(int dev, uint8_t key);
+void air_let_go(int dev, uint8_t key);
 void air_key(int dev, uint8_t key);
 void air_raw(const uint8_t *p, int n);      /* any packet of the monitor's */
 int  air_open(void);                        /* the GUI reads the monitor */

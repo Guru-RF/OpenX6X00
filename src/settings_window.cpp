@@ -2844,10 +2844,10 @@ static uint8_t make_bt_button(uint8_t row) {
 }
 
 static void bt_button_update() {
-    bt_key_t  key;
-    time_t    t = bt_dev_button_last(&key);
-    struct tm tm;
-    char      when[16];
+    bt_heard_t heard;
+    time_t     t = bt_dev_button_last(&heard);
+    struct tm  tm;
+    char       when[16];
 
     if (!bt.btn_last) {
         return;
@@ -2860,7 +2860,7 @@ static void bt_button_update() {
     localtime_r(&t, &tm);
     strftime(when, sizeof(when), "%H:%M:%S", &tm);
     wl_pill(bt.btn_pill, when, theme_hex(TC_chip), theme_hex(TC_text_value));
-    lv_label_set_text(bt.btn_last, bt_key_name(key));
+    lv_label_set_text(bt.btn_last, bt_heard_name(heard));
 }
 
 /* TCI server (tci_server.c): on/off, the port and the connected client */

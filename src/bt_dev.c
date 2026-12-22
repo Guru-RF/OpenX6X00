@@ -57,8 +57,9 @@
  *    call button  a signal from PulseAudio, which has the hands-free link
  *                 (buildroot/pulseaudio, patch 0101)
  *    fast forward and rewind
- *                 a speaker-microphone's PTT button going down and coming
- *                 up, or any headset's two keys with Settings' switch: AVRCP
+ *                 a speaker-microphone's PTT button, rewind pressed going
+ *                 down and let go coming up (avkey_ready), or any other
+ *                 headset's two keys with Settings' switch: AVRCP
  *                 keys BlueZ passes to nobody, read from the kernel's monitor
  *                 while a dongle is in use (bt_avkey.h). They come only
  *                 while the music link is up, which such a microphone closes
@@ -184,7 +185,7 @@ static struct {
     bt_key_event_t  ev[BT_KEYS_MAX];
     int             n;
     bool            lost;       /* more came than there is room for */
-    bt_key_t        last_key;
+    bt_heard_t      heard;      /* the last press, as the headset sent it */
     time_t          last;
 } B = {
     .lock = PTHREAD_MUTEX_INITIALIZER,
@@ -1365,11 +1366,14 @@ static void key_push(bt_key_t key, const char *addr) {
     } else {
         B.lost = true;
     }
-    /* Settings' Last press: every key, whoever sent it and whatever it did */
-    if (key != BT_KEY_PTT_GONE) {
-        B.last_key = key;
-        B.last     = time(NULL);
-    }
+    pthread_mutex_unlock(&B.lock);
+}
+
+/* Runs on the agent thread. Settings' Last press: every key pressed, whoever sent it and whatever it did */
+static void key_heard(bt_heard_t heard) {
+    pthread_mutex_lock(&B.lock);
+    B.heard = heard;
+    B.last  = time(NULL);
     pthread_mutex_unlock(&B.lock);
 }
 
@@ -1394,6 +1398,7 @@ static void player_call(GDBusConnection *c, const gchar *sender, const gchar *ob
         const char *who = g_get_monotonic_time() - K.play_us < G_USEC_PER_SEC ? K.play_addr : "";
 
         key_push(BT_KEY_PLAY, who);
+        key_heard(BT_HEARD_PLAY);
         plog("button: %s %s", method, who);
     }
     g_dbus_method_invocation_return_value(inv, NULL);
@@ -1457,6 +1462,7 @@ static void call_button(GDBusConnection *c, const gchar *sender, const gchar *pa
     if (path_addr(path, addr, sizeof(addr))) {
         if (g_variant_is_of_type(params, G_VARIANT_TYPE("(s)"))) g_variant_get(params, "(&s)", &cmd);
         key_push(BT_KEY_CALL, addr);
+        key_heard(BT_HEARD_CALL);
         plog("button: call (%s) %s", cmd, addr);
         if (!g_hash_table_contains(K.who, addr)) headset_look(path);
     }
@@ -1471,8 +1477,11 @@ static void avkey_close(const char *why) {
     }
 }
 
-/* Runs on the agent thread. The remote control keys as they come over the air. Pressed only: the PTT button's two
- * keys are each pressed and let go at once, one as it goes down, the other as it comes up */
+/* Runs on the agent thread. The remote control keys as they come over the air, two ways:
+ * - a speaker-microphone's PTT button is its rewind, pressed as the button goes down and let go as it comes up (#526,
+ *   bt_avkey.h). Its fast forward, which it does not send, is shown and keys nothing;
+ * - any other device's fast forward and rewind, for Settings' switch: pressed only, fast forward to key and rewind to
+ *   let go. A device not known yet (headset_seen) is one of these: its rewind lets go */
 static gboolean avkey_ready(gint fd, GIOCondition cond, gpointer user) {
     uint8_t p[BT_AVKEY_LEN + 2];
     ssize_t n;
@@ -1480,15 +1489,27 @@ static gboolean avkey_ready(gint fd, GIOCondition cond, gpointer user) {
     while ((n = recv(fd, p, sizeof(p), 0)) > 0) {
         bt_avkey_t k;
         char       addr[18];
+        bool       mic;
 
-        if (!bt_avkey_parse(p, n, &k) || k.released || k.adapter != K.adapter) {
+        if (!bt_avkey_parse(p, n, &k) || k.adapter != K.adapter) {
             continue;
         }
         bt_avkey_addr(k.adapter, k.handle, addr);
+        mic = GPOINTER_TO_INT(g_hash_table_lookup(K.who, addr)) == BT_WHO_SPEAKER_MIC;
+        if (mic && k.key == BT_AVKEY_REWIND) {
+            key_push(k.released ? BT_KEY_PTT_UP : BT_KEY_PTT_DOWN, addr);
+            if (!k.released) key_heard(BT_HEARD_REWIND);
+            plog("button: PTT %s %s", k.released ? "let go (rewind released)" : "down (rewind pressed)", addr);
+            continue;
+        }
+        if (k.released) {
+            continue;
+        }
         switch (k.key) {
         case BT_AVKEY_FORWARD:
         case BT_AVKEY_REWIND:
-            key_push(k.key == BT_AVKEY_FORWARD ? BT_KEY_PTT_DOWN : BT_KEY_PTT_UP, addr);
+            if (!mic) key_push(k.key == BT_AVKEY_FORWARD ? BT_KEY_PTT_DOWN : BT_KEY_PTT_UP, addr);
+            key_heard(k.key == BT_AVKEY_FORWARD ? BT_HEARD_FORWARD : BT_HEARD_REWIND);
             plog("button: %s %s", k.key == BT_AVKEY_FORWARD ? "fast forward" : "rewind", addr);
             break;
         case BT_AVKEY_PLAY:
@@ -1561,12 +1582,12 @@ int bt_dev_keys_take(bt_key_event_t *ev, int max, bool *lost) {
     return n;
 }
 
-time_t bt_dev_button_last(bt_key_t *key) {
+time_t bt_dev_button_last(bt_heard_t *heard) {
     time_t t;
 
     pthread_mutex_lock(&B.lock);
-    t    = B.last;
-    *key = B.last_key;
+    t      = B.last;
+    *heard = B.heard;
     pthread_mutex_unlock(&B.lock);
     return t;
 }
@@ -1651,8 +1672,8 @@ static void control_state(GObject *o, GAsyncResult *res, gpointer path) {
 }
 
 /* A device as BlueZ knows it: what its buttons may do without the switch (bt_who), and on to the remote control of the
- * one whose mic is in use, where fast forward and rewind come from: a speaker-microphone's always, any other's while
- * PTT on fast-forward / rewind is on */
+ * one whose mic is in use, where its PTT keys come from: a speaker-microphone's rewind always, any other's fast forward
+ * and rewind while PTT on fast-forward / rewind is on */
 static void headset_seen(GObject *o, GAsyncResult *res, gpointer path) {
     static const char *const what[] = {"?", "a music speaker", "a headset", "a speaker-microphone"};
     GVariant                *r      = g_dbus_connection_call_finish(G_DBUS_CONNECTION(o), res, NULL);

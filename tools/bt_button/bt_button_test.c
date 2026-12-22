@@ -386,13 +386,14 @@ static void test_ffrew(void) {
     check(press(BT_KEY_PTT_DOWN, HEADSET) == BT_BUTTON_KEY_FFWD, "... and fast forward after rewind keys at once");
 }
 
-/* What Settings > Bluetooth > Last press calls each key */
+/* What Settings > Bluetooth > Last press calls each key, as the headset sent it: a speaker-microphone's PTT button
+ * going down is rewind, as another headset's rewind is */
 static void test_names(void) {
-    check(strcmp(bt_key_name(BT_KEY_PLAY), "play/pause") == 0, "Last press: play/pause");
-    check(strcmp(bt_key_name(BT_KEY_CALL), "call button") == 0, "Last press: the call button");
-    check(strcmp(bt_key_name(BT_KEY_PTT_DOWN), "fast-forward") == 0, "Last press: fast-forward");
-    check(strcmp(bt_key_name(BT_KEY_PTT_UP), "rewind") == 0, "Last press: rewind");
-    check(bt_key_name(BT_KEY_PTT_GONE)[0] == '\0', "a link gone is no press");
+    check(strcmp(bt_heard_name(BT_HEARD_PLAY), "play/pause") == 0, "Last press: play/pause");
+    check(strcmp(bt_heard_name(BT_HEARD_CALL), "call button") == 0, "Last press: the call button");
+    check(strcmp(bt_heard_name(BT_HEARD_FORWARD), "fast-forward") == 0, "Last press: fast-forward");
+    check(strcmp(bt_heard_name(BT_HEARD_REWIND), "rewind") == 0, "Last press: rewind");
+    check(bt_heard_name(BT_HEARD_NONE)[0] == '\0', "a key let go, or a link gone, is no press");
 }
 
 /* Keys that are not the headset's */

@@ -560,12 +560,23 @@ void air_raw(const uint8_t *p, int n) {
     if (air >= 0 && send(air, p, n, MSG_NOSIGNAL) != n) perror("the monitor");
 }
 
-void air_key(int i, uint8_t key) {
+static void air_key_state(int i, uint8_t key) {
     /* the monitor's header, HCI's (the packet's start, automatically flushable), L2CAP's, AVCTP's, the AV/C frame */
     uint8_t p[BT_AVKEY_LEN] = {5, 0, 1, 0, 16, 0, (uint8_t)(0x40 + i), 0x20, 12, 0, 8, 0, 0x41, 0, 0x10, 0x11, 0x0e,
                                0x00, 0x48, 0x7c, key, 0};
 
     air_raw(p, sizeof(p));
-    p[20] |= 0x80;
-    air_raw(p, sizeof(p));
+}
+
+void air_press(int i, uint8_t key) {
+    air_key_state(i, key);
+}
+
+void air_let_go(int i, uint8_t key) {
+    air_key_state(i, (uint8_t)(key | 0x80));
+}
+
+void air_key(int i, uint8_t key) {
+    air_press(i, key);
+    air_let_go(i, key);
 }
