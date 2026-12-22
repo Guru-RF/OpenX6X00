@@ -348,7 +348,7 @@ static button_data_t btn_key_mode = knob(
     CTRL_KEY_MODE, &cfg_sm.p_key_mode);
 static button_data_t btn_iambic = knob_toggle(
     [] { return text("Iambic:\n%s mode", params_iambic_mode_str_ger((radio_iambic_mode_t)cfg_sm.p_iambic_mode.get())); },
-    controls_toggle_key_iambic_mode, CTRL_IAMBIC_MODE, &cfg_sm.p_iambic_mode);
+    controls_cycle_key_iambic_mode, CTRL_IAMBIC_MODE, &cfg_sm.p_iambic_mode);
 static button_data_t btn_qsk = knob([] { return text("QSK time:\n%i ms", cfg_sm.p_qsk_time.get()); },
                                     CTRL_QSK_TIME, &cfg_sm.p_qsk_time);
 static button_data_t btn_ratio = knob([] { return text("Ratio:\n%0.1f", cfg_sm.p_key_ratio.get()); },

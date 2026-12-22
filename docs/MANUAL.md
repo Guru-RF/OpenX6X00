@@ -5267,6 +5267,10 @@ Iambic is B by default (up to v0.3.9, A).
   and dahs, and when you let go of both, A ends with the element being sent,
   B sends one more of the other contact. If you learned to squeeze on A,
   set A.
+- Ultimatic does not alternate: a squeeze repeats the contact pressed last; the
+  other one, pressed during an element, keys it once. Paddles in the KEY jack
+  do this only on gdyuldin's base firmware, whose keyer has it; USB paddles and
+  the keyboard always follow the setting, the GUI keying them.
 - The update puts a radio that was on A on B, unless its Iambic was set
   to B and back to A before: only a changed setting is saved, and A was
   the default. If you want A, set it again after the update and it stays A.
@@ -5510,7 +5514,7 @@ The N6ARA TinyMIDI paddle works as a Bluetooth keyboard.
   finds it as *keyboard*.
 - In CW or CW-R the dit contact (the `[` key) and the dah contact (`]`) key
   the radio. Out of CW they are the volume keys again.
-- It follows the KEY settings: Speed, Iambic A or B, the dit:dah ratio and
+- It follows the KEY settings: Speed, Iambic A, B or Ultimatic, the dit:dah ratio and
   the key mode: Manual makes the dit contact a straight key, Auto-R swaps
   the contacts. Train keys only the sidetone, as with a wired paddle.
 - A touch of the paddle stops a CW message or line on the air, as a break.
@@ -5536,10 +5540,12 @@ kinds:
   [WR12 receiver](#wr12-receiver-x6200)).
 
 In CW or CW-R the contacts key the radio; out of CW they do nothing. The
-keyer follows the KEY buttons in CW (mode, iambic A/B, speed, ratio).
+keyer follows the KEY buttons in CW (mode, iambic A, B or Ultimatic, speed, ratio).
 
 - Iambic A: letting go of a squeeze (both contacts) ends with the element
   being sent. Iambic B sends one more of the other contact.
+- Ultimatic: a squeeze repeats the contact pressed last; the other one, pressed
+  during an element, keys it once.
 - A contact pressed during an element and still held when the other one is
   let go is a press of its own, sent in both modes. K keyed dah, dit, dah
   with the dit down just before the dah is let go stays a K (Iambic A sent M).

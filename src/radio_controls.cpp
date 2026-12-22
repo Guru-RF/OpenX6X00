@@ -189,6 +189,11 @@ static bool cw_peak_supported() {
     return (radio_caps() & HW_CAP_CW_PEAK) != 0;
 }
 
+/* A and B, plus Ultimatic on gdyuldin's base firmware */
+static int iambic_modes() {
+    return (radio_caps() & HW_CAP_ULTIMATIC) ? radio_iambic_ultimatic + 1 : radio_iambic_b + 1;
+}
+
 bool controls_encoder_update(cfg_ctrl_t ctrl, int32_t diff, std::string &msg) {
     char  *buf  = msg.data();
     size_t size = msg.capacity();
@@ -224,8 +229,8 @@ bool controls_encoder_update(cfg_ctrl_t ctrl, int32_t diff, std::string &msg) {
             snprintf(buf, size, "Key mode: %s", params_key_mode_str_get((radio_key_mode_t)i));
             break;
 
-        case CTRL_IAMBIC_MODE:  /* A, B */
-            i = cycle(cfg_sm.p_iambic_mode, radio_iambic_b + 1, diff);
+        case CTRL_IAMBIC_MODE:  /* A, B, Ultimatic where the base has it */
+            i = cycle(cfg_sm.p_iambic_mode, iambic_modes(), diff);
             snprintf(buf, size, "Iambic mode: %s", params_iambic_mode_str_ger((radio_iambic_mode_t)i));
             break;
 
@@ -378,8 +383,8 @@ void controls_toggle_key_train(button_data_t *data) {
     flip(cfg_sm.p_key_train);
 }
 
-void controls_toggle_key_iambic_mode(button_data_t *data) {
-    cfg_sm.p_iambic_mode.set(cfg_sm.p_iambic_mode.get() == radio_iambic_a ? radio_iambic_b : radio_iambic_a);
+void controls_cycle_key_iambic_mode(button_data_t *data) {
+    cfg_sm.p_iambic_mode.set((cfg_sm.p_iambic_mode.get() + 1) % iambic_modes());
 }
 
 void controls_toggle_cw_decoder(button_data_t *data) {

@@ -26,15 +26,35 @@ static bool other_held(const iambic_t *k, bool dit, bool dah) {
 
 void iambic_paddles(iambic_t *k, bool dit, bool dah) {
     bool o = other_held(k, dit, dah);
+    bool dit_press = dit && !k->dit_down, dah_press = dah && !k->dah_down;
 
+    k->dit_down = dit;
+    k->dah_down = dah;
+    if (k->ultimatic) {
+        /* pressed during an element, a paddle keys once even if let go at once */
+        if (dit_press) {
+            k->ult_last = PADDLE_DIT;
+            if (k->last == PADDLE_DAH) {
+                k->dit_mem = true;
+            }
+        }
+        if (dah_press) {
+            k->ult_last = PADDLE_DAH;
+            if (k->last == PADDLE_DIT) {
+                k->dah_mem = true;
+            }
+        }
+    }
     if (!o) {
         k->other_on = false;    /* let go: pressed again, it is a press of its own */
     }
-    if (k->last == PADDLE_DIT && dah) {
-        k->dah_mem = true;
-    }
-    if (k->last == PADDLE_DAH && dit) {
-        k->dit_mem = true;
+    if (!k->ultimatic) {
+        if (k->last == PADDLE_DIT && dah) {
+            k->dah_mem = true;
+        }
+        if (k->last == PADDLE_DAH && dit) {
+            k->dit_mem = true;
+        }
     }
     if (dit && dah) {
         k->squeeze = true;
@@ -51,18 +71,29 @@ paddle_el_t iambic_next(iambic_t *k, bool dit, bool dah) {
     paddle_el_t next;
 
     iambic_paddles(k, dit, dah);
-    /* A squeeze let go: mode A ends with the element just sent, B sends the other one too */
-    if (!k->mode_b && k->squeeze && !dit && !dah && !k->kept) {
-        k->dit_mem = k->dah_mem = false;
-    }
-    if (k->dit_mem || k->dah_mem) {
-        next = k->dit_mem ? PADDLE_DIT : PADDLE_DAH;
-    } else if (dit) {   /* a squeeze from idle starts with a dit */
-        next = PADDLE_DIT;
-    } else if (dah) {
-        next = PADDLE_DAH;
+    if (k->ultimatic) {
+        /* with both paddles down, the squeeze repeats the one pressed last */
+        bool e_dit = dit || k->dit_mem, e_dah = dah || k->dah_mem;
+
+        if (k->last == PADDLE_NONE) {
+            next = dit ? PADDLE_DIT : dah ? PADDLE_DAH : PADDLE_NONE;
+        } else {
+            next = e_dit && e_dah ? k->ult_last : e_dit ? PADDLE_DIT : e_dah ? PADDLE_DAH : PADDLE_NONE;
+        }
     } else {
-        next = PADDLE_NONE;
+        /* A squeeze let go: mode A ends with the element just sent, B sends the other one too */
+        if (!k->mode_b && k->squeeze && !dit && !dah && !k->kept) {
+            k->dit_mem = k->dah_mem = false;
+        }
+        if (k->dit_mem || k->dah_mem) {
+            next = k->dit_mem ? PADDLE_DIT : PADDLE_DAH;
+        } else if (dit) {   /* a squeeze from idle starts with a dit */
+            next = PADDLE_DIT;
+        } else if (dah) {
+            next = PADDLE_DAH;
+        } else {
+            next = PADDLE_NONE;
+        }
     }
     k->dit_mem = k->dah_mem = k->squeeze = k->kept = false;
     k->last     = next;
@@ -508,7 +539,8 @@ static void * keyer_thread(void *arg) {
             continue;
         }
         key(false);       /* SmartCW's element ended */
-        k = (iambic_t){.mode_b = param_i_get(cfg_iambic_mode) == radio_iambic_b};
+        k = (iambic_t){.mode_b = param_i_get(cfg_iambic_mode) == radio_iambic_b,
+                       .ultimatic = param_i_get(cfg_iambic_mode) == radio_iambic_ultimatic};
         clock_gettime(CLOCK_MONOTONIC, &t);
         sending = true;
         while (!atomic_load(&halt) && (el = iambic_next(&k, dit(), dah())) != PADDLE_NONE) {
