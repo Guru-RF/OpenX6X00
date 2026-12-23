@@ -243,6 +243,9 @@ class SettingsManager {
     // Decoder text: 0 Large (the stock look), 1 Compact (smaller, more lines); from SP2KMO's upstream c2fbe40c
     Parameter<int32_t> p_digi_text_compact{"digi_text_compact", false, 0, 1,
         StorageType::GLOBAL, pending_writes_, &global_params_};
+    // Calling marks replace DX labels only when explicitly selected.
+    Parameter<int32_t> p_call_marks{"call_marks", false, 0, 1,
+        StorageType::GLOBAL, pending_writes_, &global_params_};
     Parameter<int32_t> p_cluster_spots_wf{"cluster_spots_wf", true, 0, 1,
         StorageType::GLOBAL, pending_writes_, &global_params_};
     // Walkie Talkie: a portrait screen instead of the main one (live)

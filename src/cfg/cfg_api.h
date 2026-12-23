@@ -75,6 +75,7 @@ extern ParamInt         *cfg_birdie_marks;       // p_birdie_marks
 extern ParamInt         *cfg_spectrum_show;      // p_spectrum_show
 extern ParamInt         *cfg_spectrum_height;    // p_spectrum_height
 extern ParamInt         *cfg_digi_text_compact;  // p_digi_text_compact
+extern ParamInt         *cfg_call_marks;         // p_call_marks
 extern ParamInt         *cfg_cluster_spots_wf;   // p_cluster_spots_wf
 extern ParamInt         *cfg_walkie;             // p_walkie
 extern ParamInt         *cfg_walkie_mem;         // p_walkie_mem

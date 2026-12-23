@@ -3,6 +3,8 @@
  */
 
 #include "spot_marks.h"
+#include "band_plan.h"
+#include "calling_marks.h"
 #include "birdie.h"
 
 #include "board.h"
@@ -50,6 +52,49 @@ static uint32_t       spots_gen;
 static uint16_t       last_min = 0xFFFF;
 static uint32_t       last_fgen;
 
+static int            last_calling_plan;
+static uint32_t       last_plan_gen;
+
+/* band_plan_now() returns the resolved plan even in Auto. Zero means
+ * the ordinary DX display. Keep the class, not just its region. */
+static int calling_plan(void) {
+    if (!param_i_get(cfg_call_marks)) return 0;
+    int plan = band_plan_now();
+    return plan >= BP_PLAN_R1 && plan < BP_PLAN_COUNT ? plan : 0;
+}
+
+static bool mark_in_plan(const calling_mark_t *mark, int plan) {
+    switch (plan) {
+        case BP_PLAN_R1: return (mark->plans & CM_R1) != 0;
+        case BP_PLAN_R2: return (mark->plans & CM_R2) != 0;
+        case BP_PLAN_R3: return (mark->plans & CM_R3) != 0;
+        case BP_PLAN_US_EXTRA:
+        case BP_PLAN_US_ADVANCED:
+        case BP_PLAN_US_GENERAL:
+        case BP_PLAN_US_TECH: {
+            if (!(mark->plans & CM_US)) return false;
+            /* The active US plan accounts for class and location, including
+             * the additional 40 m phone window. Never infer class from the VFO. */
+            int type = band_plan_type(mark->hz);
+            switch (mark->kind) {
+                case CM_CW:    return type == BP_CW || type == BP_ALL;
+                case CM_PHONE: return type == BP_ALL;
+                case CM_DATA:
+                    if (type == BP_DIG || type == BP_ALL) return true;
+                    /* The strip labels these two FT4 dials CW. US data
+                     * privileges extend past its preferred data windows
+                     * (47 CFR 97.305(c), 97.307(f)(9)). Technician has
+                     * data on 10 m, but only CW on 15 m. */
+                    if (type != BP_CW) return false;
+                    return mark->hz == 28180000 ||
+                           (mark->hz == 21140000 && plan != BP_PLAN_US_TECH);
+                default: return false;
+            }
+        }
+        default: return false;
+    }
+}
+
 static uint16_t utc_now_min(void) {
     time_t    now = time(NULL);
     struct tm tm;
@@ -72,21 +117,29 @@ static void redraw(void) {
 
     last_fgen = flt->gen;
 
-    if (span_half > 0 && param_i_get(cfg_cluster_spots_wf)) {
-        /* Newest first: they win the free places */
-        for (int i = spots_n - 1; i >= 0 && n < POOL; i--) {
-            const cluster_spot_t *s = &spots[i];
-            int64_t   dx = (int64_t)(s->freq_hz - left) * WIDTH / (2 * span_half);
-            lv_coord_t x = dx, lx, w;
-            int       row;
+    int  plan    = calling_plan();
+    bool calling = plan != 0;
+    last_calling_plan = plan;
+    last_plan_gen = band_plan_gen();
+    if (span_half > 0 && (calling || param_i_get(cfg_cluster_spots_wf))) {
+        /* Fixed references in dial order, DX reports newest first. Share
+         * the same two label rows and LVGL objects, never the spot store. */
+        int count = calling ? CALLING_MARK_COUNT : spots_n;
+        for (int i = 0; i < count && n < POOL; i++) {
+            const cluster_spot_t *s = calling ? NULL : &spots[count - i - 1];
+            const calling_mark_t *ref = calling ? &calling_marks[i] : NULL;
+            int32_t     hz   = calling ? ref->hz : s->freq_hz;
+            const char *text = calling ? ref->label : s->dx;
+            int64_t     off  = (int64_t)hz - left;
+            int64_t     span = 2 * (int64_t)span_half;
+            if (off < 0 || off >= span) continue;
+            if (calling ? !mark_in_plan(ref, plan) : !cluster_filter_pass(flt, s, now)) continue;
+            lv_coord_t x = (lv_coord_t)(off * WIDTH / span);
+            lv_coord_t w = lv_txt_get_width(text, strlen(text), &SPOT_FONT, 0, LV_TEXT_FLAG_NONE) + 4;
+            lv_coord_t lx = x + w > WIDTH ? x - w + 1 : x;
+            int        row;
 
-            if (dx < 0 || dx >= WIDTH || !cluster_filter_pass(flt, s, now)) {
-                continue;
-            }
-            w  = lv_txt_get_width(s->dx, strlen(s->dx), &SPOT_FONT, 0, LV_TEXT_FLAG_NONE) + 4;
-            lx = (x + w > WIDTH) ? x - w + 1 : x;  /* right-aligned at the right edge */
-
-            bool     alert = cluster_alert_match(flt, s) >= 0;
+            bool     alert = !calling && cluster_alert_match(flt, s) >= 0;
             uint32_t color = alert ? theme_hex(TC_alert) : SPOT_COLOR;
 
             if (has_col && lx + w > col.x1) {
@@ -97,7 +150,7 @@ static void redraw(void) {
                     mark_t *m = &marks[n++];
 
                     lv_obj_add_flag(m->label, LV_OBJ_FLAG_HIDDEN);
-                    shown_hz[n - 1] = s->freq_hz;
+                    if (!calling) shown_hz[n - 1] = hz;
                     lv_obj_set_pos(m->line, x - LINE_W / 2, line_y0);
                     lv_obj_set_height(m->line, LV_MAX(col.y1 - line_y0, 1));
                     lv_obj_set_style_bg_color(m->line, lv_color_hex(color), 0);
@@ -106,18 +159,31 @@ static void redraw(void) {
                 }
             }
 
-            for (row = 0; row < ROWS; row++) {
-                int k;
-                for (k = 0; k < cnt[row]; k++) {
-                    if (lx < end[row][k] + GAP && lx + w + GAP > start[row][k]) {
-                        break;
+            /* At a crowded reference (e.g. FT8/FT4), try the other
+             * side of the tick as well. Keep clear of the cluster column. */
+            int bound = has_col ? col.x1 : WIDTH;
+            row = ROWS;
+            for (int side = 0; side < (calling ? 2 : 1) && row == ROWS; side++) {
+                if (side) lx = x - w + 1;
+                if (lx < 0 || lx + w > bound) continue;
+                for (row = 0; row < ROWS; row++) {
+                    int k;
+                    for (k = 0; k < cnt[row]; k++) {
+                        if (lx < end[row][k] + GAP && lx + w + GAP > start[row][k]) break;
                     }
-                }
-                if (k == cnt[row]) {
-                    break;
+                    if (k == cnt[row]) break;
                 }
             }
             if (row == ROWS) {
+                if (calling) {
+                    /* Keep the frequency tick if neither label position fits. */
+                    mark_t *m = &marks[n++];
+                    lv_obj_add_flag(m->label, LV_OBJ_FLAG_HIDDEN);
+                    lv_obj_set_pos(m->line, x - LINE_W / 2, line_y0);
+                    lv_obj_set_height(m->line, LV_MAX(tag_y0 - line_y0, 1));
+                    lv_obj_set_style_bg_color(m->line, lv_color_hex(color), 0);
+                    lv_obj_clear_flag(m->line, LV_OBJ_FLAG_HIDDEN);
+                }
                 continue;
             }
             start[row][cnt[row]] = lx;
@@ -126,7 +192,7 @@ static void redraw(void) {
             /* Cyan on the waterfall; an alert call stays pink */
             mark_t  *m     = &marks[n++];
 
-            lv_label_set_text(m->label, s->dx);
+            lv_label_set_text(m->label, text);
             lv_obj_set_pos(m->label, lx, tag_y0 + row * ROW_H);
             lv_obj_set_style_text_color(m->label, lv_color_hex(color), 0);
             if (theme_shape.mono) {     /* 1bit: an alert call inverted, not in its own colour */
@@ -135,7 +201,7 @@ static void redraw(void) {
             }
             lv_obj_clear_flag(m->label, LV_OBJ_FLAG_HIDDEN);
 
-            shown_hz[n - 1] = s->freq_hz;
+            if (!calling) shown_hz[n - 1] = hz;
             /* From the frequency on the top bar down to its call, either row */
             lv_obj_set_pos(m->line, x - LINE_W / 2, line_y0);
             lv_obj_set_height(m->line, tag_y0 + row * ROW_H - line_y0 + 2);
@@ -143,7 +209,7 @@ static void redraw(void) {
             lv_obj_clear_flag(m->line, LV_OBJ_FLAG_HIDDEN);
         }
     }
-    shown_n = n;
+    shown_n = calling ? 0 : n;
     for (; n < POOL; n++) {
         lv_obj_add_flag(marks[n].label, LV_OBJ_FLAG_HIDDEN);
         lv_obj_add_flag(marks[n].line, LV_OBJ_FLAG_HIDDEN);
@@ -168,7 +234,12 @@ static void redraw(void) {
 static void timer_cb(lv_timer_t *t) {
     int      n   = cluster_client_snapshot(spots, CLUSTER_MAX_SPOTS, &spots_gen);
     uint16_t min = utc_now_min();
-    bool     changed = n >= 0 || min != last_min || cluster_filter()->gen != last_fgen;
+    /* Both Auto and the location used by a US preset can change while
+     * the dial is stationary. A filtered-out mark must disappear too. */
+    int      plan = calling_plan();
+    bool     changed = plan != last_calling_plan ||
+                       (plan && band_plan_gen() != last_plan_gen) ||
+                       (!plan && (n >= 0 || min != last_min || cluster_filter()->gen != last_fgen));
 
     if (n >= 0) {
         spots_n = n;
