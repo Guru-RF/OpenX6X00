@@ -68,11 +68,19 @@ lv_res_t lv_async_call_cancel(lv_async_cb_t, void *);
         "static void panel_band(const pcmd_t *p) {\n    switch (p->id) {\n" +
         section(panel, "        case P_BAND:", "        case P_VFO:") + "    }\n}\n" +
         section(screen, "static void band_step(bool up) {", "\n}\n") + "\n}\n")
+    assert "knob_turn(ud.dir, 0, false);" in screen
+    assert all("freq_shift(" + d + "1, 0, false);" in screen for d in "+-")
+    (d / "tuning.inc").write_text(
+        section(screen, "static bool cw_mode(void) {", "\n}\n") + "\n}\n" +
+        section(screen, "static uint16_t freq_accel(uint16_t dt) {", "/* VOL's press with Knob press"))
     settings = (ROOT / "src/settings_window.cpp").read_text()
     (d / "group_picker.inc").write_text(
         section(settings, "static void band_key_group_cb(", "static uint8_t make_station("))
     assert 'param_switch(row++, 1, 1, SMALL_3, cfg_sm.p_band_key_mode);' in settings
     assert '{"band_key_mode", &cfg_sm.p_band_key_mode, 0, 1}' in (ROOT / "src/cfg_socket.cpp").read_text()
+    assert 'wl_row_label(row, "Main dial follows mode");' in settings
+    assert 'param_switch(row++, 1, 1, SMALL_3, cfg_sm.p_dial_follow_mode);' in settings
+    assert '{"dial_follow_mode", &cfg_sm.p_dial_follow_mode, 0, 1}' in (ROOT / "src/cfg_socket.cpp").read_text()
     plan = (ROOT / "src/band_plan.c").read_text()
     # Run the live reload path too, including the strip inferred from edited band names.
     # Only location lookup and the display refresh are supplied by the test.
@@ -115,8 +123,10 @@ def compile_tests(d, board):
         compiler = [*cc, "-std=gnu11"] if str(path).endswith(".c") else [*cxx, "-std=c++20"]
         run(*compiler, *common, *cflags, "-c", path, "-o", obj)
         objects.append(obj)
+    run(*cc, "-std=gnu11", *common, *cflags, "-Werror", "-Wall", "-c", HERE / "dial.c", "-o", d / "dial.o")
     for name, source in [("legacy", AUDIT / "band-keys.cpp"), ("keys", HERE / "test.cpp")]:
-        run(*cxx, "-std=c++20", *common, *cflags, source, *objects, gc, *libs, "-lm", "-o", d / name)
+        extra = [d / "dial.o"] if name == "keys" else []
+        run(*cxx, "-std=c++20", *common, *cflags, source, *objects, *extra, gc, *libs, "-lm", "-o", d / name)
 
 
 def check_legacy(d):
@@ -171,7 +181,7 @@ def check_web():
     db.close()
     stamp("PASS web add, edit, old clients, invalid names, clear, delete and undo")
     run("node", HERE / "editor.js", WEB)
-    stamp("PASS Bands editor serialization and BAND switch")
+    stamp("PASS Bands editor serialization and independent dial and BAND switches")
 
 
 def main():
@@ -185,7 +195,7 @@ def main():
             prepare(d)
             compile_tests(d, board)
             check_legacy(d)
-            for case in ("walk", "groups", "picker", "vfo", "plan", "region", "us_phone", "shift", "save", "reload", "restore"):
+            for case in ("walk", "groups", "picker", "vfo", "plan", "region", "us_phone", "shift", "dial", "dial_regions", "controls", "rows", "dial_plans", "save", "reload", "restore"):
                 run(d / "keys", case, d / "test.db")
                 stamp("PASS " + board + " " + case)
 

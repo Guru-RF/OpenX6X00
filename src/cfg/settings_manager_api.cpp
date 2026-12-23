@@ -303,6 +303,83 @@ void SettingsManager::band_step(bool up, int (*plan_type)(int32_t)) {
     }
 }
 
+// A detent inside the current interval is just a tune. At a gap take the first
+// eligible interval in dial order, regardless of the accelerated event's size.
+// The knob never reads or writes the separate BAND key dial memories.
+bool SettingsManager::dial_step(int32_t here, int32_t proposed, int32_t step, bool allow_jump, cfg_dial_span_fn span) {
+    if (!p_dial_follow_mode.get() || p_band_split.get()) return false;
+    const int32_t mode = cp_cur_mode.get();
+    const bool cw = mode == radio_mode_cw || mode == radio_mode_cwr;
+    if (!cw && mode != radio_mode_lsb && mode != radio_mode_usb) return false;
+    if (!span || step <= 0 || here != cp_fg_freq.get() || proposed == here) return true;
+
+    const bool up = proposed > here;
+    const int type = cw ? BP_CW : BP_ALL;
+    int32_t first, last;
+    if (!span(here, type, up, &first, &last)) return true;
+
+    // The normal path avoids loading the band list, saved settings or group
+    // memberships on every encoder event. The VFO observer reuses the lookup.
+    if (here >= first && here <= last && proposed >= first && proposed <= last &&
+        band_id_ != BAND_UNDEFINED && is_valid_hw_freq(proposed)) {
+        const auto dest = BandsTable::get_by_freq(static_cast<uint32_t>(proposed));
+        if (dest.rc == SUCCESS && dest.value.type == BAND_ACTIVE && dest.value.id == band_id_) {
+            cp_fg_freq.set(proposed);
+            return true;
+        }
+    }
+    if (!allow_jump) return true;
+
+    BandParamsTable::KeyRows rows;
+    if (!BandParamsTable::key_rows(rows)) return true;
+    const auto all = BandsTable::all_bands();
+    const auto group = p_band_key_group.get();
+    for (;;) {
+        int32_t best = 0, id = BAND_UNDEFINED;
+        for (const auto &b : all) {
+            if (b.type != BAND_ACTIVE || b.start_freq > INT32_MAX || b.stop_freq > INT32_MAX) continue;
+            int32_t lo = std::max(first, static_cast<int32_t>(b.start_freq));
+            int32_t hi = std::min(last, static_cast<int32_t>(b.stop_freq));
+            if (lo > hi || (up ? lo < here : hi > here) || band_use(lo, hi) == BAND_USE_NONE) continue;
+
+            // The group filters new bands. A saved split must not come on
+            // just because a tuning detent crossed a band edge.
+            const auto it = rows.find(b.id);
+            const BandParamsTable::KeyRow empty;
+            const auto &row = it == rows.end() ? empty : it->second;
+            if (b.id != band_id_ && (row.split || !row.in_group(group))) continue;
+
+            // SQL band edges are inclusive. At a shared Hz the higher ID wins.
+            // Resolve ownership before testing direction or rounding to a step.
+            if (cfg_band_of(up ? lo : hi) != b.id) {
+                if (lo == hi) continue;
+                if (up) ++lo;
+                else --hi;
+            }
+            if (up ? lo <= here : hi >= here) continue;
+            // Start exactly at the lower edge going up. Going down, take the
+            // last step inside the range. Even a sub-step interval gets a stop.
+            const int32_t hz = up ? lo : std::max(lo, hi - hi % step);
+            if ((best && (up ? hz >= best : hz <= best)) || !is_valid_hw_freq(hz) ||
+                !ham_band_of(hz, nullptr, nullptr) || cfg_band_of(hz) != b.id) continue;
+            best = hz;
+            id = b.id;
+        }
+        if (best) {
+            if (id == band_id_) cp_fg_freq.set(best);
+            else switch_band(id, true, best, cw ? mode : default_mode(best));
+            return true;
+        }
+        if (up ? last == INT32_MAX : first <= 0) return true;
+        const int32_t next = up ? last + 1 : first - 1;
+        if (!span(next, type, up, &first, &last) || (up ? first < next : last > next)) return true;
+    }
+}
+
+bool cfg_main_dial(int32_t here, int32_t proposed, int32_t step, bool allow_jump, cfg_dial_span_fn span) {
+    return cfg_sm.dial_step(here, proposed, step, allow_jump, span);
+}
+
 void cfg_band_load_next(bool up) {
     cfg_sm.band_step(up, nullptr);
 }

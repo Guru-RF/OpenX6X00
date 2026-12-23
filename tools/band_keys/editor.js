@@ -35,6 +35,7 @@ assert.equal(editor.columns[1].edit(editor.blank()).val(), "");
 assert.equal(editor.columns[1].show({group: "Home"}).caption, "Home");
 const display = view("display.html");
 for (const [key, title] of [["band_key_mode", "Band keys follow current mode"],
+                            ["dial_follow_mode", "Main dial follows mode"],
                             ["mode_from_plan", "Mode from band plan"]]) {
     assert.equal(display.split('["' + key + '", "' + title + '"').length, 2);
     assert.ok(display.split('["' + key + '"')[1].split("\n")[0].includes('"sw"'));

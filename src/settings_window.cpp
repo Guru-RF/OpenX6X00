@@ -3698,6 +3698,8 @@ static uint8_t make_station(uint8_t row) {
     row = make_band_key_group(row);
     wl_row_label(row, "Band keys follow current mode");
     param_switch(row++, 1, 1, SMALL_3, cfg_sm.p_band_key_mode);
+    wl_row_label(row, "Main dial follows mode");
+    param_switch(row++, 1, 1, SMALL_3, cfg_sm.p_dial_follow_mode);
     lv_obj_add_event_cb(grid, st_delete_cb, LV_EVENT_DELETE, NULL);
     return row;
 }
