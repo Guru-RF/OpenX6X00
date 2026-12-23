@@ -4,6 +4,7 @@
 #include "ham_bands.h"
 #include "freq_steps.h"
 #include "settings_manager.h"
+#include "../band_plan.h"
 
 #include <algorithm>
 #include <atomic>
@@ -206,27 +207,107 @@ void cfg_api_stop_flush_thread(void) {
     cfg_sm.stop_flush_thread();
 }
 
-/* The next active band above (starting at or above the frequency) or below (ending at or below it) that the radio can
- * use: 4m, and 2m and 70cm without a transverter or the WR12, are stepped over (BandsTable::next asked only for
- * the Active flag). One walk of the list: asking next() again from a band skipped could go round two bands that
- * start together */
+// Initial dial positions, in Hz. Prefer Region 1 QRP activity centres.
+// The 160 m phone and 60 m positions are listening defaults. The 80 m
+// alternate is clear of the Region 2 emergency centre at 3.985 MHz.
+// Alternate listening positions keep a stop when the plan has less CW
+// spectrum (Region 3) or phone starts higher. No phone stop on 30 m.
+static constexpr struct {
+    int32_t cw, phone, cw_alt, phone_alt;
+} key_starts[] = {
+    { 1'836'000,  1'910'000, 1'825'000,         0},
+    { 3'560'000,  3'690'000, 3'530'000, 3'860'000},
+    { 5'353'000,  5'360'000,         0,         0},
+    { 7'030'000,  7'090'000, 7'025'000, 7'285'000},
+    {10'116'000,          0,         0,         0},
+    {14'060'000, 14'285'000,         0,         0},
+    {18'086'000, 18'130'000,         0,         0},
+    {21'060'000, 21'285'000,         0,         0},
+    {24'906'000, 24'950'000,         0,         0},
+    {28'060'000, 28'360'000,         0,         0},
+    {50'090'000, 50'150'000,         0,         0},
+};
+
+// The radio and the browser pass the live plan. No plan means hardware
+// recovery, e.g. when the WR12 is disconnected, never a filtered key step.
+void SettingsManager::band_step(bool up, int (*plan_type)(int32_t)) {
+    const int32_t here = cp_fg_freq.get(), mode = cp_cur_mode.get();
+    const bool enabled = plan_type && p_band_key_mode.get();
+    const bool cw = enabled && (mode == radio_mode_cw || mode == radio_mode_cwr);
+    const bool ssb = enabled && (mode == radio_mode_lsb || mode == radio_mode_usb);
+    const bool on_a = p_band_current_vfo.get() == RADIO_VFO_A;
+    const char *memory = cw ? (on_a ? "key_a_cw" : "key_b_cw")
+                       : ssb ? (on_a ? "key_a_ssb" : "key_b_ssb") : nullptr;
+    const std::string group = plan_type ? p_band_key_group.get() : "";
+    BandParamsTable::KeyRows rows;
+    if ((memory || !group.empty()) && !BandParamsTable::key_rows(rows, memory)) return;
+
+    // A saved dial is useful only if the band still owns it, the hardware
+    // can tune it, and the live plan still marks it for this mode. The strip
+    // can also contain user-defined bands, e.g. CB, outside the amateur plan.
+    auto matches = [&](int32_t hz, int32_t id) {
+        if (hz <= 0 || !is_valid_hw_freq(hz) || !ham_band_of(hz, nullptr, nullptr) ||
+            plan_type(hz) != (cw ? BP_CW : BP_ALL)) return false;
+        const auto band = BandsTable::get_by_freq(static_cast<uint32_t>(hz));
+        return band.rc == SUCCESS && band.value.type == BAND_ACTIVE && band.value.id == id;
+    };
+
+    // One pass in dial order, with the original active, direction and hardware
+    // tests. An empty selection or the end of the list leaves the dial alone.
+    const auto all = BandsTable::all_bands();
+    for (size_t k = 0; k < all.size(); ++k) {
+        const auto &b = all[up ? k : all.size() - 1 - k];
+        const auto lo = static_cast<int32_t>(b.start_freq), hi = static_cast<int32_t>(b.stop_freq);
+        if (b.type != BAND_ACTIVE || b.id == band_id_ || (up ? lo < here : hi > here) ||
+            band_use(lo, hi) == BAND_USE_NONE) continue;
+
+        const auto it = rows.find(b.id);
+        const BandParamsTable::KeyRow empty;
+        const auto &row = it == rows.end() ? empty : it->second;
+        if (!row.in_group(group)) continue;
+        if (!memory) {
+            p_band_id.set(b.id);
+            return;
+        }
+
+        auto fits = [&](int32_t hz) {
+            if (hz < lo || hz > hi || !matches(hz, b.id)) return false;
+            if (!row.split || !row.shift) return true;
+            // TX shift follows the active dial. Even in REV the band belongs
+            // to A. Do not take a stop that would move A into another band.
+            const int64_t shift = row.shift;
+            const int64_t other = hz + (on_a ? shift : -shift);
+            if (other <= 0 || other > INT32_MAX || !is_valid_hw_freq(static_cast<int32_t>(other)))
+                return false;
+            return on_a || (other >= lo && other <= hi && cfg_band_of(static_cast<int32_t>(other)) == b.id);
+        };
+        int32_t target = fits(row.hz) ? row.hz : 0;
+        if (!target) {
+            for (const auto &dial : key_starts) {
+                const int32_t hz = cw ? dial.cw : dial.phone;
+                const int32_t alt = cw ? dial.cw_alt : dial.phone_alt;
+                if (fits(hz)) target = hz;
+                else if (fits(alt)) target = alt;
+                if (target) break;
+            }
+        }
+        if (!target) continue;
+
+        // Capture only a successful key departure. A tune across an edge, a
+        // memory recall or an app's temporary frequency must not write here.
+        if (band_id_ != BAND_UNDEFINED && matches(here, band_id_))
+            pending_writes_.write(StorageKey{StorageType::BAND, band_id_, memory}, here);
+        switch_band(b.id, false, target, cw ? mode : default_mode(target));
+        return;
+    }
+}
+
 void cfg_band_load_next(bool up) {
-    std::vector<BandInfo> all      = BandsTable::all_bands();      /* by start_freq */
-    int32_t               cur_freq = cfg_sm.cp_fg_freq.get();
-    int32_t               cur_id   = cfg_sm.current_band_id();
-    int32_t               id       = BAND_UNDEFINED;
+    cfg_sm.band_step(up, nullptr);
+}
 
-    for (size_t k = 0; k < all.size() && id == BAND_UNDEFINED; k++) {
-        const BandInfo &b = all[up ? k : all.size() - 1 - k];
-
-        if (b.type == BAND_ACTIVE && b.id != cur_id
-            && (up ? (int32_t)b.start_freq >= cur_freq : (int32_t)b.stop_freq <= cur_freq)
-            && cfg_sm.band_use(b.start_freq, b.stop_freq) != BAND_USE_NONE)
-            id = b.id;
-    }
-    if (id != BAND_UNDEFINED) {
-        cfg_sm.p_band_id.set(id);
-    }
+void cfg_band_key(bool up, int (*plan_type)(int32_t)) {
+    cfg_sm.band_step(up, plan_type);
 }
 
 void cfg_pwr_set(float watts) {

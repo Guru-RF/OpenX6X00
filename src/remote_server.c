@@ -1034,7 +1034,7 @@ static void panel_apply(void *arg) {
         case P_ZOOM:   param_i_set(cfg_mode_zoom, LV_CLAMP(1, p->a, 8)); break;
         case P_BAND:
             if (!main_screen_band_locked())
-                cfg_band_load_next(p->a > 0);
+                cfg_band_key(p->a > 0, band_plan_builtin_type);
             else
                 atomic_store(&state_resend, true);
             break;

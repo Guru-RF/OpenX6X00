@@ -42,6 +42,9 @@ void band_plan_update(int32_t center, int32_t half_width);
 /* Segment i of the plan (start, end in Hz, bp_type_t): false past the last one. Any thread */
 bool band_plan_segment(int i, int32_t *start, int32_t *end, int *type);
 
+/* As band_plan_type, excluding segments inferred from active band names. */
+int band_plan_builtin_type(int32_t freq);
+
 /* The setting changed: redraw with the last span */
 void band_plan_refresh(void);
 

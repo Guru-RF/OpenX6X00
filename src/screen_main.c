@@ -641,7 +641,7 @@ static void say_band(void) {
 
 static void band_step(bool up) {
     if (!band_lock) {
-        cfg_band_load_next(up);
+        cfg_band_key(up, band_plan_builtin_type);
         say_band();
     } else {
         voice_say_text_fmt("Band locked by the app");
