@@ -36,6 +36,7 @@
  */
 
 #include "cfg_socket.h"
+#include "custom_markers.h"
 
 #include "cfg/settings_manager.h"
 #include "cfg/settings_manager_api.h"
@@ -74,7 +75,9 @@ extern "C" {
 }
 
 #define SOCK_PATH "/tmp/x6100_cfg.sock"
-#define IN_SIZE   1024
+/* markers_set carries both the original and the edited list (32 rows each,
+ * including JSON-escaped UTF-8). Keep the old limit on other requests. */
+#define IN_SIZE   8192
 #define OUT_SIZE  4096
 
 /* Screen options of Settings > Display, by name: the ranges the page may set */
@@ -99,6 +102,8 @@ static const struct {
     {"wf_speed", &cfg_sm.p_waterfall_speed, 1, 5},
     {"band_plan", &cfg_sm.p_band_plan, 0, 1},
     {"call_marks", &cfg_sm.p_call_marks, 0, 1},
+    {"custom_marks", &cfg_sm.p_custom_marks, 0, 1},
+    {"marker_hold", &cfg_sm.p_marker_hold, 0, 1},
     {"cluster_spots_wf", &cfg_sm.p_cluster_spots_wf, 0, 1},
     {"cluster_column", &cfg_sm.p_cluster_column, 0, 1},
     {"cluster_order", &cfg_sm.p_cluster_order, 0, 1},
@@ -572,6 +577,14 @@ static int handle_line(const char *line, char *out, size_t size) {
 
     if (!cJSON_IsString(name)) {
         err = "Bad request";
+    } else if (!strcmp(name->valuestring, "markers_get") || !strcmp(name->valuestring, "markers_set")) {
+        marker_request_t job = {req, out, size, NULL};
+        if (!scheduler_call(custom_markers_request, &job))
+            err = "Busy, try again";
+        else if (!(err = job.error))
+            l = strlen(out);
+    } else if (strlen(line) > 1022) {
+        err = "Request too long";
     } else if (!strcmp(name->valuestring, "disp_get")) {
         l = disp_get(out, size);
     } else if (!strcmp(name->valuestring, "disp_set")) {

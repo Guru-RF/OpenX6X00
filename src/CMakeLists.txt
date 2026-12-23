@@ -48,7 +48,7 @@ target_sources(${PROJECT_NAME} PUBLIC
     lcd_panel.c
     panel_stripes.c
     freq_scale.c
-    spot_marks.c
+    spot_marks.c custom_markers.cpp
     band_plan.c
     itu_region.c
     cw_field.c

@@ -34,6 +34,25 @@ Two FT4 dials fall in segments that the waterfall labels CW. The 21.140 MHz labe
 * [ARRL band plan](https://www.arrl.org/band-plan), 40 m, 20 m and 6 m.
 * [US frequency allocations by class](https://www.arrl.org/frequency-allocations), [47 CFR § 97.305](https://www.ecfr.gov/current/title-47/section-97.305) and [§ 97.307](https://www.ecfr.gov/current/title-47/section-97.307).
 
-## Host test
+## Custom markers
+
+**Custom markers** controls visibility independently of calling marks and DX spots. The list starts empty. Turn on **Hold VOL to mark** in Settings > Display > Main screen to use the optional shortcut. On the receiving main screen, a 400 ms VOL hold places a marker for the active region and opens the editor. Holding again at the same Hz offers **Edit**, **Delete** and **Cancel**. A second press confirms deletion. A matching entry takes precedence even when hidden or when the list is full. See the [manual](../../docs/MANUAL.md#waterfall).
+
+The web configurator's **Frequencies > Markers** editor can append or replace rows from a UTF-8 CSV of up to 8 KiB. Check the preview and choose **Save changes**. Export reads the saved list.
+
+```csv
+frequency_hz,name,region,colour
+14300000,Maritime Net,All,Yellow
+7090000,Local net,1,Blue
+```
+
+- Use whole Hz, a printable name of 1–24 UTF-8 bytes, region `All`, `1`, `2` or `3`, and Yellow, Green, Orange, Pink, Blue or White. Omit surrounding spaces and avoid `=`, `+`, `-` or `@` at the start of a name.
+- The 32 entries can share a frequency in disjoint regions. US presets follow Region 2 for personal labels. Built-in calling marks keep their class filters.
+- Each editor sends its original list along with the replacement. The GUI checks both before updating the global `marker_list_v1` setting through the settings queue. Reload after a conflict.
+- Personal labels share the existing pool of waterfall objects and take priority over a calling or DX label at the same Hz. Crowded labels can appear as ticks. Only visible DX reports can attract the tuning dial.
+
+## Host tests
+
+Run `python3 -IBS tools/calling_marks/check_custom.py` for both board profiles. It needs C11 and C++20 compilers, pkg-config, SQLite and GLib development files. The test uses a temporary settings database and separate processes to verify dial selection, edits, conflict handling and persistence. It also checks CSV handling and request limits. Run with `SANITIZE=undefined` for undefined behaviour checks.
 
 Run `python3 -IBS tools/calling_marks/check_marks.py` from the source root. The test compiles the renderer with the actual plan tables and a simulated display. It checks all seven selections, both US location variants, stationary plan changes, label geometry, edges, DX fallback, tuning snap and birdie ticks. The test needs Python 3, a C11 compiler and pthreads. Set `SANITIZE=undefined` for additional checks.
