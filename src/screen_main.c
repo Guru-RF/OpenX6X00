@@ -1725,7 +1725,7 @@ static void mic_vol_repeat_cb(lv_timer_t *t) {
     lv_timer_set_period(t, MIC_VOL_REPEAT_MS);
 }
 
-static void knob_turn(int16_t diff, uint16_t dt);     /* the main knob turned (below) */
+static void knob_turn(int16_t diff, uint16_t dt, bool main_dial);     /* the main knob turned (below) */
 
 /* Hand mic keys */
 static void mic_key_cb(lv_event_t *e) {
@@ -1800,7 +1800,7 @@ static void mic_key_cb(lv_event_t *e) {
             if (ud.what == MIC_UD_BAND) {
                 band_step(ud.dir > 0);
             } else if (ud.what == MIC_UD_TUNE) {
-                knob_turn(ud.dir, 0);
+                knob_turn(ud.dir, 0, false);
             } else if (ud.what == MIC_UD_CHANNEL && dialog_channels_recall_relative(ud.dir)) {
                 char f[32];
 
@@ -1959,7 +1959,7 @@ static int     snap_hold;
 /* diff steps of the tuning step, dt ms per detent (0: a key, no acceleration) */
 static void plan_mode(int32_t old, int32_t freq);
 
-static void freq_shift(int16_t diff, uint16_t dt) {
+static void freq_shift(int16_t diff, uint16_t dt, bool main_dial) {
     if (subject_i_get(freq_lock)) {
         return;
     }
@@ -1979,16 +1979,25 @@ static void freq_shift(int16_t diff, uint16_t dt) {
 
     /* Above 5 kHz no acceleration: 100 kHz turned fast on Strong was 1.5 MHz a detent (#234) */
     int32_t step = param_i_get(cfg_mode_freq_step);
-    int32_t df   = diff * step * (step > 5000 ? 1 : freq_accel(dt));
-    int32_t freq = align_int(old + df, abs(df));
+    int64_t df   = (int64_t)diff * step * (step > 5000 ? 1 : freq_accel(dt));
+    if (!df || df < -INT32_MAX || df > INT32_MAX || old + df > INT32_MAX || old + df < INT32_MIN) return;
+    int32_t freq = align_int((int32_t)(old + df), abs((int32_t)df));
+    bool    snap = slow && spot_marks_crossed(old, freq, &spot);
+    if (snap) freq = spot;
 
-    if (slow && spot_marks_crossed(old, freq, &spot)) {
-        freq      = spot;
+    /* Only the physical main dial in ordinary receive. A mic or keyboard
+     * step can have the same timing. Apps and their own knobs keep control. */
+    bool filtered = main_dial && !dialog_is_run() && !walkie_on() && rtty_get_state() == RTTY_OFF &&
+                    !on_air && radio_get_state() == RADIO_RX && !radio_get_ptt() && !radio_no_data() &&
+                    cfg_main_dial(old, freq, step, !band_lock && !mode_lock && !ab_lock, band_plan_dial_span);
+    if (!filtered) {
+        cparam_i_set(cfg_fg_freq, freq);
+        plan_mode(old, freq);
+    }
+    if (snap && (!filtered || cparam_i_get(cfg_fg_freq) == spot)) {
         snap_hz   = spot;
         snap_hold = hold;
     }
-    cparam_i_set(cfg_fg_freq, freq);
-    plan_mode(old, freq);
     voice_say_freq(cparam_i_get(cfg_fg_freq));     /* spoken once the knob rests (voice.cpp) */
 }
 
@@ -2013,15 +2022,15 @@ static void plan_mode(int32_t old, int32_t freq) {
 
 /* diff detents of the main knob, dt ms each (0: a key, one step a detent): the frequency, and the open app's own use
  * of the knob (FT8's TX offset). The hand mic's UP/DOWN on Tune come here too */
-static void knob_turn(int16_t diff, uint16_t dt) {
-    freq_shift(diff, dt);
+static void knob_turn(int16_t diff, uint16_t dt, bool main_dial) {
+    freq_shift(diff, dt, main_dial);
     dialog_rotary(diff);
 }
 
 static void main_knob_cb(lv_event_t *e) {
     rotary_data_t *turn = lv_event_get_param(e);
 
-    knob_turn(turn->diff, turn->dt);
+    knob_turn(turn->diff, turn->dt, true);
     free(turn);     /* rotary.c allocates one per event */
 }
 
@@ -2173,8 +2182,8 @@ static void spectrum_key_cb(lv_event_t *e) {
         return;
     }
     switch (key) {
-        case '-':                   freq_shift(-1, 0); break;
-        case '=':                   freq_shift(+1, 0); break;
+        case '-':                   freq_shift(-1, 0, false); break;
+        case '=':                   freq_shift(+1, 0, false); break;
         case '_':                   step_freq_step(false); break;
         case '+':                   step_freq_step(true); break;
         case '[':  case KEY_VOL_LEFT_EDIT:      vol_update(-1); break;

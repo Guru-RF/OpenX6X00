@@ -654,6 +654,22 @@ int band_plan_builtin_type(int32_t freq) {
     return type;
 }
 
+bool band_plan_dial_span(int32_t probe, int type, bool up, int32_t *lo, int32_t *hi) {
+    bool found = false;
+
+    pthread_mutex_lock(&cur_lock);
+    for (int i = 0; i < nbuiltin; ++i) {
+        const bp_seg_t *p = &builtin[up ? i : nbuiltin - 1 - i];
+        if ((int)p->type != type || (up ? probe >= p->end : probe < p->start)) continue;
+        *lo = p->start;
+        *hi = p->end - 1;   /* the strip uses [start,end) */
+        found = true;
+        break;
+    }
+    pthread_mutex_unlock(&cur_lock);
+    return found;
+}
+
 int band_plan_type(int32_t freq) {
     int type = -1;
 

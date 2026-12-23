@@ -193,6 +193,9 @@ class SettingsManager {
     // sideband of the band in a phone segment (screen_main.c)
     Parameter<int32_t> p_mode_from_plan{"mode_from_plan", true, 0, 1,
         StorageType::GLOBAL, pending_writes_, &global_params_};
+    // The physical tuning dial and BAND keys have independent switches.
+    Parameter<int32_t> p_dial_follow_mode{"dial_follow_mode", false, 0, 1,
+        StorageType::GLOBAL, pending_writes_, &global_params_};
     Parameter<int32_t> p_band_key_mode{"band_key_mode", false, 0, 1,
         StorageType::GLOBAL, pending_writes_, &global_params_};
     // The empty group selects every row and "-" selects only ungrouped rows.
@@ -1118,6 +1121,7 @@ class SettingsManager {
 
     // Explicit BAND step. The hardware recovery path passes no plan and ignores both filters.
     void band_step(bool up, int (*plan_type)(int32_t));
+    bool dial_step(int32_t here, int32_t proposed, int32_t step, bool allow_jump, cfg_dial_span_fn span);
     static std::string band_key_group_validate(const std::string &s);
 
     // -- VFO operations --
