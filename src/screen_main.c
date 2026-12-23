@@ -2563,6 +2563,10 @@ static void on_if_shift_zoom(Subject *subj, void *user_data) {
 #define SPOT_LINE_H 8
 
 static void on_cluster_spots_wf_change(Subject *subj, void *user_data) {
+    /* Release a held DX spot when its label is replaced. Reference marks
+     * never enter the list of frequencies that attract the tuning dial. */
+    if (param_i_get(cfg_call_marks)) snap_hold = 0;
+
     lv_coord_t y = wf_y;
 
     lv_coord_t strip = param_i_get(cfg_band_plan) ? BAND_PLAN_H : 0;
@@ -2570,11 +2574,11 @@ static void on_cluster_spots_wf_change(Subject *subj, void *user_data) {
     lv_obj_set_y(waterfall, y);
     freq_scale_lines_set_y(y);
     band_plan_set_y(y);
-    spot_marks_layout(y, y + strip + SPOT_LINE_H);
     cw_tune_set_floor(param_i_get(cfg_spectrum_show) ? -1 : y + strip + 4);   /* no spectrum to sit on */
     /* The cluster column starts under the band plan strip, not over it */
     y += strip;
     cluster_column_layout(y);
+    spot_marks_layout(y - strip, y + SPOT_LINE_H);
 }
 
 /* Another band: the band list may have changed on the web page since (a band added, renamed, moved) */
@@ -2614,6 +2618,7 @@ static void on_band_plan_change(Subject *subj, void *user_data) {
 static void on_band_region_change(Subject *subj, void *user_data) {
     band_plan_reload();
     band_plan_refresh();
+    spot_marks_refresh();
 }
 
 static void on_cluster_column_change(Subject *subj, void *user_data) {
@@ -2621,6 +2626,7 @@ static void on_cluster_column_change(Subject *subj, void *user_data) {
         mfk_cluster_gone();
     }
     cluster_column_refresh();
+    spot_marks_refresh();
 }
 
 
@@ -2921,6 +2927,7 @@ static void build(void) {
     cluster_column_init(obj, wf_y);
     wf_block_n = lv_obj_get_child_cnt(obj) - wf_block_n;
     subject_subscribe_delayed_and_notify((Subject*)cfg_cluster_spots_wf, on_cluster_spots_wf_change, NULL);
+    subject_subscribe_delayed((Subject*)cfg_call_marks, on_cluster_spots_wf_change, NULL);
     subject_subscribe_delayed((Subject*)cfg_band_plan, on_band_plan_change, NULL);
     subject_subscribe_delayed((Subject*)cfg_band_region, on_band_region_change, NULL);
     subject_subscribe_delayed((Subject*)cfg_band_id, on_band_id_change, NULL);
