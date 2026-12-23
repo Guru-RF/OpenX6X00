@@ -1,0 +1,147 @@
+% rebase("base.html", title="Custom markers")
+<h2><svg class="i"><use href="#i-wave"/></svg>Custom markers</h2>
+<p class="sub">Labels for your own frequencies on the waterfall. Use <a href="/display">Display</a> to show or hide
+them separately from calling marks. They never tune the radio. US presets follow Region 2.</p>
+<style>
+#marker-edit {border:0;min-width:0;padding:0;margin:0}
+#marker-edit .actions {flex-wrap:wrap}
+#marker-edit td input,#marker-edit td select {width:100%;box-sizing:border-box}
+#marker-edit .hz {min-width:9em;font-variant-numeric:tabular-nums}
+#marker-edit .name {min-width:11em}
+#marker-edit select {min-width:8em}
+#marker-edit .colour {border-left:6px solid}
+#marker-edit .tools {display:flex;flex-wrap:wrap;gap:12px;align-items:center;margin-top:12px}
+#marker-edit .status {margin-left:0}
+#marker-status {overflow-wrap:anywhere}
+#marker-status.error {color:var(--err)}
+</style>
+<section class="dp-card">
+<div class="dp-head"><span class="dp-ico"><svg class="i"><use href="#i-bookmark"/></svg></span>
+<div><h3>Waterfall labels</h3><p>Names can use up to 24 UTF-8 bytes. At the same frequency, a personal label
+takes priority over a calling mark or DX spot.</p></div></div>
+<div class="dp-body">
+<div class="actions"><button id="marker-reload">Reload</button><span id="marker-status" role="status" aria-live="polite"></span></div>
+<fieldset id="marker-edit" disabled>
+<div class="table-wrap">
+<table><thead><tr><th>Frequency, Hz</th><th>Name</th><th>Show in</th><th>Colour</th><th></th></tr></thead>
+<tbody id="marker-rows"></tbody></table>
+</div>
+<div class="actions"><button id="marker-add">Add marker</button><button class="save" id="marker-save" disabled>Save changes</button>
+<span class="status" id="marker-count"></span></div>
+<div class="tools">
+<label>CSV import <select id="marker-action"><option value="append">Append rows</option><option value="replace">Replace list</option></select></label>
+<button id="marker-import">Choose CSV</button><input id="marker-file" type="file" accept=".csv,text/csv" hidden>
+<a download="markers.csv" href="/api/markers.csv">Export saved CSV</a>
+</div>
+<p class="sub">CSV header <code>frequency_hz,name,region,colour</code>. Use All, 1, 2 or 3 for region.
+For example, <code>14300000,Maritime Net,All,Yellow</code>. Imports stay in the editor until you save.</p>
+</fieldset>
+</div>
+</section>
+<script>
+(() => {
+  const rows = $("#marker-rows"), editor = $("#marker-edit"), status = $("#marker-status");
+  const save = $("#marker-save"), reload = $("#marker-reload");
+  const colours = ["#ffdf42","#58ed91","#ff983d","#ff83c5","#79baff","#ffffff"];
+  let original = null, dirty = false, busy = false;
+
+  function note(text, error = false) {
+    status.text(text).toggleClass("error", error);
+  }
+  function lock(state) {
+    busy = state;
+    editor.prop("disabled", state || !original);
+    reload.prop("disabled", state);
+  }
+  function update(changed = true) {
+    dirty = changed;
+    const count = rows.children().length;
+    $("#marker-count").text(count + " / " + original.limit);
+    $("#marker-add").prop("disabled", count >= original.limit);
+    save.prop("disabled", !dirty);
+    if (dirty) note("Unsaved changes");
+  }
+  function select(title, values, index) {
+    const field = $("<select>").attr("aria-label", title);
+    values.forEach((v, i) => $("<option>").val(i).text(v).appendTo(field));
+    return field.val(index);
+  }
+  function add(row) {
+    const [hz, name, region, colour] = row;
+    const tr = $("<tr>").appendTo(rows);
+    const freq = $('<input class="hz" type="number" step="1" min="1" max="2147483647" required aria-label="Frequency in Hz">').val(hz);
+    const label = $('<input class="name" maxlength="24" required aria-label="Marker name">').val(name);
+    const area = select("Region", ["All regions", "Region 1", "Region 2", "Region 3"], region);
+    const swatch = select("Colour", original.colours, colour).addClass("colour");
+    const paint = () => swatch.css("border-left-color", colours[swatch.val()]);
+    swatch.on("change", paint);
+    paint();
+    const remove = $('<button class="action remove">Remove</button>').on("click", () => { tr.remove(); update(); });
+    for (const control of [freq, label, area, swatch, remove]) $("<td>").append(control).appendTo(tr);
+    return freq;
+  }
+  function read() {
+    return rows.children().toArray().map(tr => {
+      const [hz, name, region, colour] = tr.querySelectorAll("input,select");
+      return [hz.valueAsNumber, name.value, Number(region.value), Number(colour.value)];
+    });
+  }
+  function request(url, method, data, done) {
+    lock(true);
+    $.ajax({url, method, timeout:X6100_WAIT_MS, dataType:"json", contentType:"application/json",
+            data:JSON.stringify(data), cache:false})
+      .done(done).fail((xhr, why) => note(x6100FailText(xhr, why), true)).always(() => lock(false));
+  }
+  function show(data) {
+    original = data;
+    rows.empty();
+    data.rows.forEach(add);
+    update(false);
+    note(data.rows.length ? "Loaded from radio" : "No markers yet. Add one or import a CSV.");
+  }
+  function load() {
+    if (busy || (dirty && !confirm("Discard unsaved edits and reload from the radio?"))) return;
+    note("Reading markers…");
+    request("/api/markers", "GET", undefined, show);
+  }
+  rows.on("input change", "input,select", () => update());
+  $("#marker-add").on("click", () => { add(["", "", 0, 0]).trigger("focus"); update(); });
+  reload.on("click", load);
+  save.on("click", () => {
+    for (const input of rows.find("input").toArray()) if (!input.reportValidity()) return;
+    const next = read();
+    if (!next.length && original.rows.length && !confirm("Remove all custom markers from the radio?")) return;
+    note("Saving…");
+    request("/api/markers", "PUT", {before:original.rows, rows:next}, data => { show(data); note("Saved"); });
+  });
+  const file = $("#marker-file");
+  $("#marker-import").on("click", () => file.trigger("click"));
+  file.on("change", async function() {
+    const selected = this.files[0];
+    this.value = "";
+    if (!selected) return;
+    if (selected.size > 8192) return note("CSV must be at most 8 KiB", true);
+    const replace = $("#marker-action").val() === "replace";
+    if (replace && dirty && !confirm("Replace unsaved edits with the imported list?")) return;
+    lock(true);
+    try {
+      const text = new TextDecoder("utf-8", {fatal:true}).decode(await selected.arrayBuffer());
+      request("/api/markers/preview", "POST", text, data => {
+        if (!replace && data.rows.length + rows.children().length > original.limit)
+          return note("Too many markers to append", true);
+        if (replace) rows.empty();
+        data.rows.forEach(add);
+        update();
+        note("Imported " + data.rows.length + " rows. Review the list and save to apply.");
+      });
+    } catch (e) {
+      lock(false);
+      note("Could not read the file as UTF-8", true);
+    }
+  });
+  window.addEventListener("beforeunload", e => {
+    if (dirty) { e.preventDefault(); e.returnValue = ""; }
+  });
+  load();
+})();
+</script>

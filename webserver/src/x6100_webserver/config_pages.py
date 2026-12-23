@@ -16,6 +16,7 @@ import urllib.parse
 import bottle
 
 from . import freq_lists
+from . import markers
 from . import settings
 from .apps import PACKAGE_DIR, api_error, app, display_call
 
@@ -54,6 +55,48 @@ def band_tx(lo, hi):
     if reply and reply.get("t") == "band_use":
         return reply.get("use") == 2
     return freq_lists.hf_tx(lo, hi)
+
+
+# The editor stages changes locally. A single save compares both snapshots
+# on the GUI thread. CSV preview has no write path to the radio.
+@app.post('/api/markers/preview')
+def preview_markers():
+    try:
+        return {"rows": markers.from_csv(bottle.request.json)}
+    except ValueError as exc:
+        return api_error(400, str(exc))
+
+
+@app.get('/api/markers.csv')
+@app.get('/api/markers')
+@app.put('/api/markers')
+def marker_list():
+    bottle.response.set_header('Cache-Control', 'no-store')
+    cmd = {"cmd": "markers_get"}
+    if bottle.request.method == 'PUT':
+        try:
+            data = bottle.request.json
+            if not isinstance(data, dict):
+                raise ValueError("Expected the original and edited marker lists")
+            cmd = {"cmd": "markers_set", "before": markers.check(data.get("before")),
+                   "rows": markers.check(data.get("rows"))}
+        except ValueError as exc:
+            return api_error(400, str(exc))
+    reply = display_call(cmd)
+    if not isinstance(reply, dict):
+        return api_error(503, "Radio GUI not reachable")
+    if reply.get("t") != "markers":
+        message = reply.get("err", "Could not read markers")
+        return api_error(409 if message.startswith("Markers changed") else 503, message)
+    try:
+        rows = markers.check(reply.get("rows"))
+        if bottle.request.path.endswith(".csv"):
+            bottle.response.content_type = 'text/csv; charset=UTF-8'
+            bottle.response.set_header('Content-Disposition', 'attachment; filename="markers.csv"')
+            return markers.to_csv(rows)
+        return {"rows": rows, "limit": markers.LIMIT, "colours": markers.COLOURS}
+    except ValueError:
+        return api_error(502, "Invalid marker list from radio")
 
 
 @app.get('/api/bands')
@@ -136,7 +179,7 @@ _gzip_cache = {}
 
 
 @app.get('/')
-@app.get('/<view:re:bands|digital_modes|time>')
+@app.get('/<view:re:bands|digital_modes|markers|time>')
 def plain_page(view='index'):
     """Pages that are only their template: the data comes from the API."""
     return bottle.template(view)

@@ -2124,6 +2124,34 @@ static void mfk_held(void) {
     }
 }
 
+/* A short physical VOL press keeps its ordinary action. Only a hold
+ * started on the receiving main screen can create a marker. Keyboard
+ * Escape and the apps' own VOL actions never enter this watch. */
+static knob_press_watch_t marker_watch;
+
+static bool marker_available(void) {
+    return param_i_get(cfg_marker_hold) && main_screen_has_keys() && radio_get_state() == RADIO_RX &&
+           !cw_field_visible() && rtty_get_state() == RTTY_OFF;
+}
+
+static void marker_poll(uint32_t now) {
+    if (!marker_watch.watching) return;
+    if (!marker_available()) {
+        marker_watch.watching = false;
+        return;
+    }
+    switch (knob_press_look(&marker_watch, now, keypad_vol_down())) {
+        case KNOB_PRESS_SHORT:
+            if (param_i_get(cfg_knob_press_next)) vol_next();
+            else vol_toggle();
+            break;
+        case KNOB_PRESS_HELD:
+            settings_window_marker(obj);
+            break;
+        default: break;
+    }
+}
+
 static void knob_press_cb(lv_timer_t *t) {
     uint32_t now = lv_tick_get();
 
@@ -2137,7 +2165,8 @@ static void knob_press_cb(lv_timer_t *t) {
         case KNOB_PRESS_HELD:   mfk_held(); break;
         default:                break;
     }
-    if (!vol_watch.watching && !mfk_watch.watching) {
+    marker_poll(now);
+    if (!vol_watch.watching && !mfk_watch.watching && !marker_watch.watching) {
         lv_timer_pause(t);
     }
 }
@@ -2192,7 +2221,8 @@ static void spectrum_key_cb(lv_event_t *e) {
     uint32_t key = *(uint32_t *)lv_event_get_param(e);
 
     voice_trace("spectrum key %u", key);
-    if (key == KEY_VOL_PRESS) {
+    bool from_vol = key == KEY_VOL_PRESS;
+    if (from_vol) {
         key = LV_KEY_ESC;   /* on the main screen VOL press does what ESC does */
     }
     /* Hide buttons: the knobs and the keyboard's keys for them leave the buttons hidden, VOL and the MFK keep
@@ -2238,7 +2268,9 @@ static void spectrum_key_cb(lv_event_t *e) {
             break;
 
         case LV_KEY_ESC:
-            if (!dialog_is_run()) {
+            if (from_vol && marker_available()) {
+                if (!marker_watch.watching) knob_press_watch(&marker_watch);
+            } else if (!dialog_is_run()) {
                 main_screen_vol_press();
             }
             break;
@@ -2297,6 +2329,7 @@ void main_screen_keys_enable(bool value) {
         lv_timer_del(keys_timer);
         keys_timer = NULL;
     }
+    marker_watch.watching = false;    /* cancel when a window takes the keys */
     lv_group_remove_obj(spectrum);
     lv_group_set_editing(keyboard_group, false);
 }
@@ -2561,6 +2594,12 @@ static void on_if_shift_zoom(Subject *subj, void *user_data) {
  * its top (across the strip) and the call under it; the waterfall stays where it
  * is (a band of their own for the tags was a tall grey bar that took its room). */
 #define SPOT_LINE_H 8
+
+static void on_custom_marks_change(Subject *subj, void *user_data) {
+    /* A new label can cover a held DX spot at the same frequency. */
+    snap_hold = 0;
+    spot_marks_refresh();
+}
 
 static void on_cluster_spots_wf_change(Subject *subj, void *user_data) {
     /* Release a held DX spot when its label is replaced. Reference marks
@@ -2928,6 +2967,8 @@ static void build(void) {
     wf_block_n = lv_obj_get_child_cnt(obj) - wf_block_n;
     subject_subscribe_delayed_and_notify((Subject*)cfg_cluster_spots_wf, on_cluster_spots_wf_change, NULL);
     subject_subscribe_delayed((Subject*)cfg_call_marks, on_cluster_spots_wf_change, NULL);
+    subject_subscribe_delayed((Subject*)cfg_custom_marks, on_custom_marks_change, NULL);
+    subject_subscribe_delayed((Subject*)cfg_marker_list, on_custom_marks_change, NULL);
     subject_subscribe_delayed((Subject*)cfg_band_plan, on_band_plan_change, NULL);
     subject_subscribe_delayed((Subject*)cfg_band_region, on_band_region_change, NULL);
     subject_subscribe_delayed((Subject*)cfg_band_id, on_band_id_change, NULL);

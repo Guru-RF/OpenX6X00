@@ -71,7 +71,7 @@ with tempfile.TemporaryDirectory() as td:
     (d / "lvgl/lvgl.h").write_text("/* Display stubs are in marks.c */\n")
     tables = plan[plan.index("typedef struct {\n    int32_t   start, end;"):plan.index("static const theme_color_t colors")]
     lookups = ""
-    for signature in ("int band_plan_now(void)", "uint32_t band_plan_gen(void)", "int band_plan_type(int32_t freq)"):
+    for signature in ("int band_plan_now(void)", "int band_plan_region(void)", "uint32_t band_plan_gen(void)", "int band_plan_type(int32_t freq)"):
         start = plan.index(signature+" {")
         lookups += plan[start:plan.index("\n}", start)+2]+"\n"
     (d / "plans.inc").write_text(tables + "static bp_seg_t cur[128];\n" + lookups)

@@ -1658,8 +1658,37 @@ Over the waterfall. Where: Settings > Display > MAIN SCREEN.
 | Option | What it does |
 |---|---|
 | Band plan | the band plan's segments in a strip at the top (which plan: see [Band plan](#band-plan)) |
+| Calling marks | regional calling frequencies in place of DX tags |
+| Custom markers | show your saved labels. **Edit markers** opens the list |
+| Hold VOL to mark | hold the volume knob to mark the dial or manage the marker there (off by default) |
 | Cluster spots | the DX cluster calls at their frequencies (see [DX Cluster](#dx-cluster)) |
 | Cluster column | the spot list in a box on the right |
+
+**Custom markers**
+
+Turn on **Hold VOL to mark** under Settings > Display > MAIN SCREEN. On
+the main screen while receiving, hold VOL for about 0.4 seconds.
+
+- At an unmarked frequency the radio saves a yellow marker for the active
+  region and opens its editor. The frequency is the initial name. Close
+  the editor to keep it, or change the fields and choose **Save**.
+- At the exact frequency of a marker for this region or all regions, choose
+  **Edit**, **Delete** or **Cancel**. Press **Delete** again when it reads
+  **Confirm?** to remove the marker. Tuning alone never opens the editor.
+
+A short VOL press keeps its usual action. The shortcut takes priority over
+the usual long press on the receiving main screen. The MFK is unchanged.
+
+With the shortcut off, use **Edit markers** in the same settings card.
+Choose **New at dial** or a saved marker. Enter the frequency in whole Hz,
+or choose **Use dial** to copy it. Choose a colour and one region or all
+regions. The US presets use Region 2. Choose **Add** or **Save** to apply.
+
+Up to 32 labels are shared with **Frequencies > Markers** in the web
+configurator, which can also import and export CSV. Names can use up to 24
+UTF-8 bytes. If another editor saved changes first, reload before editing
+again. A personal label takes priority at the same frequency. Removing it
+leaves the built-in reference intact. Personal labels never tune the radio.
 
 Zoom and step per mode. Where: Settings > Display > MAIN SCREEN (also on the
 web configurator's Display page).
@@ -2135,7 +2164,7 @@ Per band S-meter cal: see [S-meter](#s-meter). TCI SERVER: see
 | BACKLIGHT | Timeout (0 off), Brightness (see below), buttons brightness (Always Off, Always On, Temporarily On), Screensaver (None, Matrix rain), Screensaver (min) (with a screensaver: 1-120 minutes without use), Rain speed (Normal, Slow, Very slow), Screen off (min) (minutes without use, 0 never; the key that wakes it does nothing else), Screen always off (the screen stays dark for a radio run from the VFO-Knob or a browser, no screensaver; POWER shows it for the blank time, a minute at least); see [Screensaver](#screensaver); Panel stripes fix (off by default; see [Panel stripes fix](#panel-stripes-fix)) |
 | SPECTRUM | Spectrum; with it on Fill, Peaks, Fill gradient, Fill by level, Filter colour, Filter shade, Shaded part, Height (see [Waterfall](#waterfall)) |
 | WATERFALL | see [Waterfall](#waterfall) |
-| MAIN SCREEN | Band plan, Cluster spots, Cluster column, Broadcast names, S-meter type, S-meter colours, Needle lamp, Birdies (see [Birdie Cal](#birdie-cal)), Zoom and step per mode, Step per zoom, Tuning steps from, to (see [Waterfall](#waterfall)), Power display (% + time, Volts, Alternate, % + V; see [battery time](#battery-time)), Callsign (see below), CW tune and WPM (Spectrum, Frequency strip; see [CW decoder](#cw-decoder)) |
+| MAIN SCREEN | Band plan, Calling marks, Custom markers, Edit markers, Hold VOL to mark, Cluster spots, Cluster column, Broadcast names, S-meter type, S-meter colours, Needle lamp, Birdies (see [Birdie Cal](#birdie-cal)), Zoom and step per mode, Step per zoom, Tuning steps from, to (see [Waterfall](#waterfall)), Power display (% + time, Volts, Alternate, % + V; see [battery time](#battery-time)), Callsign (see below), CW tune and WPM (Spectrum, Frequency strip; see [CW decoder](#cw-decoder)) |
 | INTERFACE | Popups Freq/Info/TX, Icon menus, Knob info, Hide buttons (Off, After 3 s, After 5 s, After 10 s), Keep knob lines, Knob press: next control, Theme, Font, Language, Decoder text, FT8/FT4 info |
 
 - Timeout (0 off), Brightness: the seconds without a key or a knob before
@@ -2176,7 +2205,8 @@ Per band S-meter cal: see [S-meter](#s-meter). TCI SERVER: see
   stay on the screen when the buttons hide.
 - Knob press: next control (Off by default): a short press of VOL or the
   MFK takes the next control on its list, a long one chooses or changes
-  (see [Buttons and knobs](#buttons-and-knobs)).
+  (see [Buttons and knobs](#buttons-and-knobs)). **Hold VOL to mark**
+  can reassign the long VOL press on the main screen while receiving.
 - Theme: see [Themes](#themes). A new theme applies at once, without a restart.
 - Font: Sony Sketch, Roboto or DejaVu (default). A new font applies at once.
   Themes with their own font (Classic, Black Metal, Total Black, 1bit,
@@ -8145,6 +8175,7 @@ The menu has General and six groups:
 | | WeFax | the radio's WeFax app: the chart live as it comes in, open and close, RX Auto or Cont, Auto Plan, Save now, Clear, the stations, the last charts (see [WeFax in the browser](#wefax-in-the-browser)) |
 | Frequencies | Bands | band edges, default modes and TX shifts ([TX shift](#tx-shift)); the band plan the radio uses, whose region 160m, 80m, 40m SSB and 6m follow unless edited ([Band plan](#band-plan)). A band may overlap an inactive broadcast band (80m to 4 MHz over Broadcast 75m): the radio takes the band |
 | | Digital modes | add, edit and delete the FT8/FT4, JS8, WSPR and FT2 frequencies, and your own for PSK, Olivia and JTTY in the place of their built-in ones; a card shows what the band keys of those three step through, with the band plan ([Frequencies of PSK, Olivia and JTTY](#frequencies-of-psk-olivia-and-jtty)); WSPR band hopping: Hop and each band's Off, RX or RX+TX, set live (see [Band hopping](#band-hopping)) |
+| | Markers | add, edit and remove personal waterfall labels or import and export CSV (see [Waterfall](#waterfall)) |
 | | Memories | MEM 1-9 slots and the named channel list ([Channels](#channels)), on the frequencies the radio tunes; Opens: the app a channel opens when recalled (RTTY, WeFax, NAVTEX, SSTV) |
 | Operating | Cluster | DX cluster servers, filters and alerts (writes `/mnt/cluster.conf`) |
 | | Field Ops | QRZ Logbook profiles (three callsigns with their API keys, the active one), Upload every QSO ([QRZ Logbook](#qrz-logbook)), [World Radio League](#world-radio-league) automatic upload and history, HOTA key, WWFF key, update the reference lists, download the activation logs |

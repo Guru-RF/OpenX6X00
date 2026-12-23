@@ -248,6 +248,13 @@ class SettingsManager {
     // Calling marks replace DX labels only when explicitly selected.
     Parameter<int32_t> p_call_marks{"call_marks", false, 0, 1,
         StorageType::GLOBAL, pending_writes_, &global_params_};
+    // The empty list has no effect. Keep visibility independent of the built-in marks and DX spots.
+    Parameter<int32_t> p_custom_marks{"custom_marks", true, 0, 1,
+        StorageType::GLOBAL, pending_writes_, &global_params_};
+    Parameter<int32_t> p_marker_hold{"marker_hold", false, 0, 1,
+        StorageType::GLOBAL, pending_writes_, &global_params_};
+    Parameter<std::string> p_marker_list{"marker_list_v1", "[]", {},
+        StorageType::GLOBAL, pending_writes_, {}, &global_params_};
     Parameter<int32_t> p_cluster_spots_wf{"cluster_spots_wf", true, 0, 1,
         StorageType::GLOBAL, pending_writes_, &global_params_};
     // Walkie Talkie: a portrait screen instead of the main one (live)

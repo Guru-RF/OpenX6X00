@@ -7,9 +7,14 @@
 #include <string.h>
 #include <time.h>
 #include "calling_marks.h"
+#include "custom_markers.h"
+
+static custom_marker_list_t own_list;
+const custom_marker_list_t *custom_markers_current(void) { return &own_list; }
+const uint32_t marker_colours[MARKER_COLOURS] = {10,11,12,13,14,15};
 
 enum { BOARD_DISP_W=800, SPOT_MARKS_H=44, CLUSTER_MAX_SPOTS=300,
-       cfg_call_marks=1, cfg_cluster_spots_wf, cfg_birdie_marks,
+       cfg_call_marks=1, cfg_cluster_spots_wf, cfg_birdie_marks, cfg_custom_marks,
        TC_spot=1, TC_alert=2, TC_text=3, TC_err=4, VISION_FONT_STEPS=1,
        LV_OBJ_FLAG_HIDDEN=1, LV_OPA_COVER=255, LV_OPA_TRANSP=0, LV_TEXT_FLAG_NONE=0 };
 typedef int16_t lv_coord_t;
@@ -19,7 +24,7 @@ typedef int lv_timer_t;
 typedef struct { int freq_hz; char dx[16]; } cluster_spot_t;
 typedef struct { uint32_t gen; } cluster_filter_t;
 static cluster_filter_t flt;
-static int settings[4]={0,0,1,1};
+static int settings[5]={0,0,1,1,1};
 static int column, use_filter=1, nfilter;
 static int sony_22=10;
 static struct { int vision,mono; } theme_shape;
@@ -144,6 +149,52 @@ static int check_plan(int plan, bool pacific) {
     return total;
 }
 
+static void check_custom(void) {
+    int32_t tuned = 0;
+    column = 0;
+    settings[cfg_cluster_spots_wf] = 0;
+    settings[cfg_custom_marks] = 1;
+    settings[cfg_call_marks] = 0;
+    own_list = (custom_marker_list_t){2, {{7090000, "Home", 1, 1}, {7090000, "Away", 2, 2}}};
+    select_plan(BP_PLAN_R1, false);
+    spot_marks_refresh();
+    see(7090000, "Home");
+    assert(labels[0].color == marker_colours[1] && ticks[0].color == marker_colours[1]);
+    assert(!shown_n && !spot_marks_crossed(7089000, 7090000, &tuned));
+    select_plan(BP_PLAN_US_TECH, false);
+    see(7090000, "Away");
+    select_plan(BP_PLAN_R3, false);
+    see(7090000, NULL);
+    select_plan(BP_PLAN_R1, false);
+    settings[cfg_call_marks] = 1;
+    see(7090000, "Home");
+    settings[cfg_custom_marks] = 0;
+    spot_marks_refresh();
+    see(7090000, "7.090 SSB QRP");
+    settings[cfg_call_marks] = 0;
+    settings[cfg_custom_marks] = 1;
+    settings[cfg_cluster_spots_wf] = 1;
+    spot_marks_refresh();
+    see(7090000, "Home");
+    assert(!shown_n && !spot_marks_crossed(7089000, 7090000, &tuned));
+    own_list = (custom_marker_list_t){1, {{7089500, "Net", 0, 3}}};
+    spot_marks_refresh();
+    assert(!labels[0].hide && !labels[1].hide && shown_n == 1);
+    assert(spot_marks_crossed(7089000, 7090000, &tuned) && tuned == 7090000);
+    geometry();
+    for (unsigned i = 0; i < MARKER_LIMIT; ++i)
+        own_list.rows[i] = (custom_marker_t){7089600 + (int)i, "Crowded", 0, 3};
+    own_list.count = MARKER_LIMIT;
+    spot_marks_refresh();
+    geometry();
+    assert(!shown_n && !ticks[POOL-1].hide);
+    own_list.count = 0;
+    spot_marks_refresh();
+    see(7090000, "TEST1");
+    assert(shown_n == 1);
+    puts("PASS  custom labels, regions, independent switches, colours, collision priority and snap");
+}
+
 int main(void) {
     for(int i=0;i<POOL;i++){marks[i].label=&labels[i];marks[i].line=&ticks[i];}
     for(int i=0;i<BIRDIE_POOL;i++)bticks[i]=&birds[i];
@@ -232,6 +283,7 @@ int main(void) {
         settings[cfg_call_marks]=1;timer_cb(NULL);
         assert(!shown_n && (labels[0].hide || strcmp(labels[0].text,"TEST1")));
     }
+    check_custom();
     spot_marks_update(21285000,0);assert(ticks[0].hide && birds[0].hide);
     printf("PASS  %d visible marks over 11 plan/location cases, %d layout checks, Auto, DX snap and birdies\n",
            total,total*3*2*9);
