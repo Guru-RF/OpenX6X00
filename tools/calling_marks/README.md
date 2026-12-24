@@ -36,7 +36,7 @@ Two FT4 dials fall in segments that the waterfall labels CW. The 21.140 MHz labe
 
 ## Custom markers
 
-**Custom markers** controls visibility independently of calling marks and DX spots. The list starts empty. Turn on **Hold VOL to mark** in Settings > Display > Main screen to use the optional shortcut. On the receiving main screen, a 400 ms VOL hold opens a name popup over the dial. **OK** saves a yellow marker for that frequency and region. **Cancel** leaves the list unchanged.
+**Custom markers** starts on with an empty list. Personal labels are independent of calling marks and DX spots. Turn on **Hold VOL to mark** in Settings > Display > Main screen to use the optional shortcut. On the receiving main screen, a 400 ms VOL hold opens a name popup over the dial. **OK** saves a yellow marker for that frequency and region. **Cancel** leaves the list unchanged.
 
 At the exact frequency of a saved marker, the popup offers **Edit**, **Delete** and **Cancel**, even when markers are hidden or the list is full. In **Edit**, open the frequency keypad and type or turn the main dial. Each click changes the displayed number by the tuning step shown above it. **OK** accepts the field and **Save** applies the draft. The region, colour and receiver frequency stay unchanged. **Delete** requires confirmation. Both operations check for a change of region or a concurrent web edit before writing. See the [manual](../../docs/MANUAL.md#waterfall).
 
@@ -55,9 +55,11 @@ frequency_hz,name,region,colour
 - Use whole Hz, a printable name of 1–24 UTF-8 bytes, region `All`, `1`, `2` or `3`, and Yellow, Green, Orange, Pink, Blue or White. Omit surrounding spaces and avoid `=`, `+`, `-` or `@` at the start of a name.
 - The 32 entries can share a frequency in disjoint regions. US presets follow Region 2 for personal labels. Built-in calling marks keep their class filters.
 - The server checks the original visible rows, merges the edit with the other regions and sends the full snapshots to the GUI. The GUI checks the region and original list again before updating `marker_list_v1` through the settings queue. Reload after a conflict.
-- Personal labels share the existing pool of waterfall objects and take priority over a calling or DX label at the same Hz. Crowded labels can appear as ticks. Only visible DX reports can attract the tuning dial.
+- Personal labels take priority at the same Hz and leave 24 slots available for calling marks or DX spots. Crowded labels can appear as ticks. Only visible DX reports can attract the tuning dial. Light themes use darker variants of the saved colours.
 
 ## Host tests
+
+Run both suites with `make -C tools/calling_marks test`. They include checks for interrupted VOL holds, Outdoor contrast and DX snap with a full personal list.
 
 Run `python3 -IBS tools/calling_marks/check_custom.py` for both board profiles. It needs C11 and C++20 compilers, pkg-config, SQLite and GLib development files. The test uses a temporary settings database and separate processes to verify dial selection, edits, conflict handling and persistence. It also checks CSV handling and request limits. Run with `SANITIZE=undefined` for undefined behaviour checks.
 

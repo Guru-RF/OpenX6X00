@@ -2147,13 +2147,12 @@ static bool marker_available(void) {
            !cw_field_visible() && rtty_get_state() == RTTY_OFF;
 }
 
-static void marker_poll(uint32_t now) {
+static void marker_poll(uint32_t now, bool allow_hold) {
     if (!marker_watch.watching) return;
-    if (!marker_available()) {
-        marker_watch.watching = false;
-        return;
-    }
-    switch (knob_press_look(&marker_watch, now, keypad_vol_down())) {
+    // Losing the receiving screen ends the hold as a short press. Consume
+    // it once here so the release cannot act on a newly opened window.
+    bool down = allow_hold && marker_available() && keypad_vol_down();
+    switch (knob_press_look(&marker_watch, now, down)) {
         case KNOB_PRESS_SHORT:
             if (param_i_get(cfg_knob_press_next)) vol_next();
             else vol_toggle();
@@ -2178,7 +2177,7 @@ static void knob_press_cb(lv_timer_t *t) {
         case KNOB_PRESS_HELD:   mfk_held(); break;
         default:                break;
     }
-    marker_poll(now);
+    marker_poll(now, true);
     if (!vol_watch.watching && !mfk_watch.watching && !marker_watch.watching) {
         lv_timer_pause(t);
     }
@@ -2342,7 +2341,7 @@ void main_screen_keys_enable(bool value) {
         lv_timer_del(keys_timer);
         keys_timer = NULL;
     }
-    marker_watch.watching = false;    /* cancel when a window takes the keys */
+    marker_poll(lv_tick_get(), false);
     lv_group_remove_obj(spectrum);
     lv_group_set_editing(keyboard_group, false);
 }

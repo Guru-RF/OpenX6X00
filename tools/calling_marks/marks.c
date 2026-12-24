@@ -1,5 +1,6 @@
 /* SPDX-License-Identifier: LGPL-2.1-or-later */
 #include <assert.h>
+#include <math.h>
 #include <stdint.h>
 #include <stdbool.h>
 #include <stdlib.h>
@@ -11,11 +12,11 @@
 
 static custom_marker_list_t own_list;
 const custom_marker_list_t *custom_markers_current(void) { return &own_list; }
-const uint32_t marker_colours[MARKER_COLOURS] = {10,11,12,13,14,15};
+static uint32_t panel;
 
 enum { BOARD_DISP_W=800, SPOT_MARKS_H=44, CLUSTER_MAX_SPOTS=300,
        cfg_call_marks=1, cfg_cluster_spots_wf, cfg_birdie_marks, cfg_custom_marks,
-       TC_spot=1, TC_alert=2, TC_text=3, TC_err=4, VISION_FONT_STEPS=1,
+       TC_spot=1, TC_alert=2, TC_text=3, TC_err=4, TC_panel=5, VISION_FONT_STEPS=1,
        LV_OBJ_FLAG_HIDDEN=1, LV_OPA_COVER=255, LV_OPA_TRANSP=0, LV_TEXT_FLAG_NONE=0 };
 typedef int16_t lv_coord_t;
 typedef struct { int x, y, h, hide, color; char text[32]; } lv_obj_t;
@@ -59,7 +60,7 @@ static int cluster_alert_match(const cluster_filter_t *f,const cluster_spot_t *s
     (void)f;assert(s);return 0;
 }
 #define TC(x) TC_##x
-#define theme_hex(x) (x)
+#define theme_hex(x) ((x) == TC_panel ? panel : (uint32_t)(x))
 #define lv_color_hex(x) (x)
 #define LV_MAX(a,b) ((a)>(b)?(a):(b))
 #define lv_obj_add_flag(o,f) ((o)->hide=1)
@@ -154,6 +155,15 @@ static int check_plan(int plan, bool pacific) {
     return total;
 }
 
+static double linear(unsigned channel) {
+    double v = (channel & 255) / 255.0;
+    return v <= 0.04045 ? v / 12.92 : pow((v + 0.055) / 1.055, 2.4);
+}
+
+static double luminance(uint32_t rgb) {
+    return 0.2126 * linear(rgb >> 16) + 0.7152 * linear(rgb >> 8) + 0.0722 * linear(rgb);
+}
+
 static void check_custom(void) {
     int32_t tuned = 0;
     column = 0;
@@ -170,7 +180,24 @@ static void check_custom(void) {
     const char *label;
     while ((label = spot_marks_next_calling(BP_PLAN_R1, &cursor, &hz)) && hz < 7090000) {}
     assert(label && hz == 7090000 && !strcmp(label, "7.090 SSB QRP"));
-    assert(labels[0].color == marker_colours[1] && ticks[0].color == marker_colours[1]);
+    assert(labels[0].color == 0x58ed91 && ticks[0].color == 0x58ed91);
+    // Outdoor's white outline and its first three weak-signal palette stops.
+    panel = 0xffffff;
+    const uint32_t bg[] = {0xffffff, 0xfafafa, 0xe6e6e6, 0xc8c8c8};
+    for (unsigned i = 0; i < MARKER_COLOURS; ++i) {
+        own_list.rows[0].colour = i;
+        spot_marks_refresh();
+        assert(!labels[0].hide && labels[0].color == ticks[0].color);
+        for (unsigned j = 0; j < LEN(bg); ++j)
+            assert((luminance(bg[j]) + 0.05) / (luminance(labels[0].color) + 0.05) >= 4.5);
+    }
+    theme_shape.mono = 1;
+    spot_marks_refresh();
+    assert(ticks[0].color == TC_spot);
+    theme_shape.mono = 0;
+    panel = 0;
+    spot_marks_refresh();
+    assert(labels[0].color == 0xffffff && ticks[0].color == 0xffffff);
     assert(!shown_n && !spot_marks_crossed(7089000, 7090000, &tuned));
     select_plan(BP_PLAN_US_TECH, false);
     see(7090000, "Away");
@@ -198,7 +225,25 @@ static void check_custom(void) {
     own_list.count = MARKER_LIMIT;
     spot_marks_refresh();
     geometry();
-    assert(!shown_n && !ticks[POOL-1].hide);
+    assert(shown_n == 1 && !ticks[MARKER_LIMIT].hide);
+    assert(spot_marks_crossed(7089000, 7090000, &tuned) && tuned == 7090000);
+    own_list.rows[MARKER_LIMIT-1].hz = 7090000;
+    spot_marks_refresh();
+    assert(!shown_n && !spot_marks_crossed(7089000, 7090000, &tuned));
+    // Every spot under the column gets a tick even when there is no
+    // space for its label. Exercise the full snap list and its cutoff.
+    column = 1;
+    spots_n = SPOT_LIMIT + 2;
+    for (int i = 1; i < spots_n; ++i) {
+        spots[i] = spots[0];
+        spots[i].freq_hz += 300 + i;
+    }
+    spot_marks_refresh();
+    geometry();
+    assert(shown_n == SPOT_LIMIT && !ticks[POOL-1].hide);
+    assert(spot_marks_crossed(7090300, 7090350, &tuned) && tuned == 7090302);
+    column = 0;
+    spots_n = 1;
     own_list.count = 0;
     spot_marks_refresh();
     see(7090000, "TEST1");

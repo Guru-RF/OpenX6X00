@@ -26,7 +26,8 @@
 #define WIDTH    BOARD_DISP_W
 #define ROWS     2
 #define ROW_H    (SPOT_MARKS_H / ROWS)
-#define POOL     24
+#define SPOT_LIMIT 24
+#define POOL     (SPOT_LIMIT + MARKER_LIMIT)
 #define GAP      6      /* between labels of a row */
 #define LINE_W   4      /* the line from a call to its frequency */
 #define SPOT_COLOR theme_hex(TC_spot)
@@ -42,7 +43,7 @@ typedef struct {
 #define BIRDIE_H    9
 static lv_obj_t      *bticks[BIRDIE_POOL];
 static mark_t         marks[POOL];
-static int32_t        shown_hz[POOL];   /* the spots drawn now, for the tuning snap */
+static int32_t        shown_hz[SPOT_LIMIT];   /* the spots drawn now, for the tuning snap */
 static int            shown_n;
 static bool           ready;
 static lv_coord_t     line_y0, tag_y0;
@@ -116,6 +117,21 @@ static uint16_t utc_now_min(void) {
     return (uint16_t)(tm.tm_hour * 60 + tm.tm_min);
 }
 
+/* Match the label outline drawn by outline_cb. Outdoor has a white panel,
+ * Outdoor-Negative a dark one. Keep the saved colour indices in both. */
+static const uint32_t *marker_palette(void) {
+    /* Yellow, green, orange, pink, blue, white. */
+    static const uint32_t on_dark[MARKER_COLOURS] = {
+        0xffdf42, 0x58ed91, 0xff983d, 0xff83c5, 0x79baff, 0xffffff
+    };
+    static const uint32_t on_light[MARKER_COLOURS] = {
+        0x594600, 0x00522a, 0x772e00, 0x7d144c, 0x003e83, 0x1b2530
+    };
+    uint32_t bg = theme_hex(TC_panel);
+    unsigned luma = 299 * ((bg >> 16) & 255) + 587 * ((bg >> 8) & 255) + 114 * (bg & 255);
+    return luma >= 128000 ? on_light : on_dark;
+}
+
 static void redraw(void) {
     int      n = 0;
     lv_coord_t end[ROWS][POOL];
@@ -142,7 +158,8 @@ static void redraw(void) {
     if (span_half > 0) {
         /* Personal labels first. A matching frequency gets one tick. Only
          * DX spots that survive layout can enter the tuning snap list. */
-        int32_t personal[POOL];
+        const uint32_t *colours = marker_palette();
+        int32_t personal[MARKER_LIMIT];
         int used = 0;
         int count = own + other;
         for (int i = 0; i < count && n < POOL; i++) {
@@ -158,6 +175,8 @@ static void redraw(void) {
                 if (user->region && user->region != last_custom_region) continue;
                 personal[used++] = hz;
             } else {
+                /* Personal ticks do not consume the DX/calling mark budget. */
+                if (n - used >= SPOT_LIMIT) break;
                 int k = 0;
                 while (k < used && personal[k] != hz) k++;
                 if (k < used) continue;
@@ -169,7 +188,7 @@ static void redraw(void) {
             int        row;
 
             bool     alert = s && cluster_alert_match(flt, s) >= 0;
-            uint32_t color = user && !theme_shape.mono ? marker_colours[user->colour] :
+            uint32_t color = user && !theme_shape.mono ? colours[user->colour] :
                              alert ? theme_hex(TC_alert) : SPOT_COLOR;
 
             if (has_col && lx + w > col.x1) {

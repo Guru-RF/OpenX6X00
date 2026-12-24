@@ -78,6 +78,9 @@ with tempfile.TemporaryDirectory() as td:
     body = real[real.index("#define WIDTH"):real.index("/* The call drawn")]
     body += real[real.index("bool spot_marks_crossed("):]
     (d / "tested.inc").write_text(body)
+    vol = screen[screen.index("static knob_press_watch_t marker_watch;"):screen.index("static void knob_press_cb(")]
+    assert "marker_poll(lv_tick_get(), false);" in screen
+    (d / "marker_vol.inc").write_text(vol)
     flags = ["-std=c11", "-O1", "-pthread", "-D_POSIX_C_SOURCE=200809L", "-Wall", "-Werror",
              "-I"+str(d), "-I"+str(src)]
     sanitizer = os.environ.get("SANITIZE")
@@ -85,5 +88,7 @@ with tempfile.TemporaryDirectory() as td:
         if sanitizer not in ("address", "undefined", "address,undefined"):
             raise SystemExit("SANITIZE must be address, undefined or address,undefined")
         flags += ["-fsanitize=" + sanitizer, "-fno-sanitize-recover=all", "-fno-omit-frame-pointer"]
-    subprocess.run([*shlex.split(os.environ.get("CC","cc")), *flags, str(here/"marks.c"), "-o", str(d/"marks")], check=True, timeout=90)
+    subprocess.run([*shlex.split(os.environ.get("CC","cc")), *flags, str(here/"marks.c"), "-lm", "-o", str(d/"marks")], check=True, timeout=90)
     subprocess.run([str(d/"marks")], check=True, timeout=90)
+    subprocess.run([*shlex.split(os.environ.get("CC","cc")), *flags, str(here/"vol.c"), "-o", str(d/"vol")], check=True, timeout=90)
+    subprocess.run([str(d/"vol")], check=True, timeout=90)

@@ -22,8 +22,6 @@ typedef struct {
     custom_marker_t rows[MARKER_LIMIT];
 } custom_marker_list_t;
 
-extern const uint32_t marker_colours[MARKER_COLOURS];
-
 /* GUI thread only. Keep a copy while editing. A stale copy must never
  * overwrite the other editor. NULL from current means unreadable data. */
 const custom_marker_list_t *custom_markers_current(void);
