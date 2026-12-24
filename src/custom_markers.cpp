@@ -2,10 +2,13 @@
 // One owner for both editors. The configurator schedules changes on the GUI
 // thread. The waterfall reads a bounded snapshot without parsing or doing I/O.
 #include "custom_markers.h"
+#include "band_plan.h"
+#include "spot_marks.h"
 #include "cfg/settings_manager.h"
 #include "cJSON.h"
 
 #include <cstdio>
+#include <cstdlib>
 #include <cstring>
 #include <glib.h>
 #include <string>
@@ -121,13 +124,13 @@ const char *custom_markers_save(const custom_marker_list_t *before, const custom
     return nullptr;
 }
 
-const char *MarkerSelection::open(int32_t hz, int region, bool place) {
+const char *MarkerSelection::open(int32_t hz, int region, bool shortcut) {
     const auto *list = custom_markers_current();
     if (!list) return unreadable;
     if (hz <= 0 || region < 1 || region > 3) return "Check dial and region";
 
     before = *list;
-    just_added = false;
+    active_region = region;
     selected = 0;
     for (unsigned i = 0; i < before.count; i++) {
         const auto &row = before.rows[i];
@@ -140,38 +143,109 @@ const char *MarkerSelection::open(int32_t hz, int region, bool place) {
 
     draft = {};
     draft.hz = hz;
-    if (!place) return nullptr;
-    if (before.count == MARKER_LIMIT) return "Marker list full";
     draft.region = region;
-    // Preserve every Hz and at least three decimal places in MHz.
-    int places = 6, fraction = hz % 1000000;
-    while (places > 3 && fraction % 10 == 0) {
-        fraction /= 10;
-        places--;
-    }
-    snprintf(draft.name, sizeof draft.name, "%d.%0*d MHz", (int)(hz / 1000000), places, fraction);
+    if (shortcut && before.count == MARKER_LIMIT) return "Marker list full";
+    return nullptr;
+}
+
+int32_t MarkerSelection::field_hz(const char *text, int32_t detents, int32_t step_hz) {
+    if (!text || *text < '0' || *text > '9' || step_hz <= 0) return 0;
+    char *end;
+    int64_t hz = std::strtoll(text, &end, 10);
+    if (*end || hz < 1 || hz > INT32_MAX) return 0;
+
+    // One event may contain many detents. Preserve any offset typed by hand.
+    hz += (int64_t)detents * step_hz;
+    if (hz < 1) return 1;
+    return hz > INT32_MAX ? INT32_MAX : (int32_t)hz;
+}
+
+// Keep the frequency captured on the hold. A web edit or a change of region
+// while the keyboard was open must not silently change the target.
+const char *MarkerSelection::save_name(const char *name, int region) {
+    if (selected) return "Marker already exists";
+    if (!name || !*name || strlen(name) > MARKER_NAME_BYTES) return "Use 1 to 24 UTF-8 bytes";
+    strcpy(draft.name, name);
+    return commit(region, false);
+}
+
+const char *MarkerSelection::commit(int region, bool remove) {
+    if (active_region != region) return "Region changed. Close and try again";
+    if (selected > before.count || (remove && !selected)) return "Select a saved marker";
     custom_marker_list_t next = before;
-    next.rows[next.count++] = draft;
+    unsigned index = selected;
+    if (remove) {
+        for (unsigned i = index; i < next.count; ++i) next.rows[i - 1] = next.rows[i];
+        --next.count;
+        index = 0;
+    } else {
+        if (!index && next.count >= MARKER_LIMIT) return "Marker list full";
+        if (!index) index = ++next.count;
+        next.rows[index - 1] = draft;
+    }
     if (const char *error = custom_markers_save(&before, &next)) return error;
     before = next;
-    selected = next.count;
-    just_added = true;
+    selected = index;
     return nullptr;
+}
+
+// A separate reply keeps references out of the editable list, even if the
+// personal setting is unreadable. Resolve Auto and the US window on the GUI
+// thread, using the waterfall's own filter regardless of overlay visibility.
+static const char *calling_marks_reply(marker_request_t &job) {
+    const int plan = band_plan_now();
+    if (plan < BP_PLAN_R1 || plan >= BP_PLAN_COUNT) return "Band plan unavailable";
+    cJSON *root = cJSON_CreateObject();
+    if (!root) return "No memory";
+    cJSON *rows = cJSON_AddArrayToObject(root, "rows");
+    bool ok = rows && cJSON_AddStringToObject(root, "t", "calling_marks") &&
+              cJSON_AddStringToObject(root, "plan", band_plan_name(plan)) &&
+              cJSON_AddNumberToObject(root, "region", band_plan_region()) &&
+              cJSON_AddBoolToObject(root, "enabled", cfg_sm.p_call_marks.get()) &&
+              cJSON_AddBoolToObject(root, "custom_enabled", cfg_sm.p_custom_marks.get());
+    unsigned cursor = 0;
+    while (ok) {
+        int32_t hz;
+        const char *label = spot_marks_next_calling(plan, &cursor, &hz);
+        if (!label) break;
+        cJSON *row = cJSON_CreateObject();
+        ok = row && cJSON_AddItemToArray(rows, row) &&
+             cJSON_AddNumberToObject(row, "hz", hz) && cJSON_AddStringToObject(row, "label", label);
+    }
+    const char *error = nullptr;
+    if (!ok) error = "No memory";
+    else if (job.size < 2 || !cJSON_PrintPreallocated(root, job.out, job.size - 1, false))
+        error = "Calling marks reply too large";
+    else strcat(job.out, "\n");
+    cJSON_Delete(root);
+    return error;
 }
 
 void custom_markers_request(void *arg) {
     auto &job = *static_cast<marker_request_t *>(arg);
     const auto *req = job.request;
+    const char *cmd = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(req, "cmd"));
+    if (cmd && !strcmp(cmd, "calling_marks_get")) {
+        job.error = calling_marks_reply(job);
+        return;
+    }
     if (!custom_markers_current()) {
         job.error = unreadable;
         return;
     }
-    const char *cmd = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(req, "cmd"));
     if (!cmd || (strcmp(cmd, "markers_get") && strcmp(cmd, "markers_set"))) {
         job.error = "Unknown marker request";
         return;
     }
+    const int region = band_plan_region();
     if (!strcmp(cmd, "markers_set")) {
+        // The web editor replaces only this region's rows. Check again here
+        // in case Auto or a local setting changed after its last read.
+        const cJSON *expected = cJSON_GetObjectItemCaseSensitive(req, "region");
+        if (!integer(expected, 1, 3) || expected->valueint != region) {
+            job.error = "Markers changed region. Reload before saving";
+            return;
+        }
         custom_marker_list_t before{}, after{};
         job.error = decode(cJSON_GetObjectItemCaseSensitive(req, "before"), before);
         if (!job.error) job.error = decode(cJSON_GetObjectItemCaseSensitive(req, "rows"), after);
@@ -183,6 +257,6 @@ void custom_markers_request(void *arg) {
         job.error = "Cannot encode markers";
         return;
     }
-    int n = snprintf(job.out, job.size, "{\"t\":\"markers\",\"rows\":%s}\n", text.c_str());
+    int n = snprintf(job.out, job.size, "{\"t\":\"markers\",\"region\":%d,\"rows\":%s}\n", region, text.c_str());
     if (n < 0 || (size_t)n >= job.size) job.error = "Marker reply too large";
 }

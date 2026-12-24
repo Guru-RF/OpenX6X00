@@ -33,6 +33,26 @@ def check(rows):
     return rows
 
 
+def visible(rows, region):
+    """Region zero on a row means explicitly shared with all regions."""
+    return [row for row in rows if row[2] in (0, region)]
+
+
+def replace_visible(rows, region, edited):
+    """Keep the other regions and preserve the original order on a no-op save."""
+    if any(row[2] not in (0, region) for row in check(edited)):
+        raise ValueError("Choose the active region or All regions")
+    pending = iter(edited)
+    merged = []
+    for row in rows:
+        if row[2] in (0, region):
+            row = next(pending, None)
+        if row is not None:
+            merged.append(row)
+    merged.extend(pending)
+    return check(merged)
+
+
 def from_csv(text):
     if not isinstance(text, str) or len(text.encode()) > 8192:
         raise ValueError("CSV must be at most 8 KiB")

@@ -106,9 +106,13 @@ static int check_plan(int plan, bool pacific) {
     timer_cb(NULL);
     assert(calling_plan() == plan);
     int total=0, tuned=0, last=0;
+    unsigned cursor = 0;
+    int32_t web_hz;
     for (int i=0; i<CALLING_MARK_COUNT; i++) {
         const calling_mark_t *ref = &calling_marks[i];
         if (!mark_in_plan(ref,plan)) continue;
+        const char *web_label = spot_marks_next_calling(plan, &cursor, &web_hz);
+        assert(web_label && web_hz == ref->hz && !strcmp(web_label, ref->label));
         int f=ref->hz;
         assert(f>last);
         last=f;
@@ -136,6 +140,7 @@ static int check_plan(int plan, bool pacific) {
         }
         column=0;sony_22=10;
     }
+    assert(!spot_marks_next_calling(plan, &cursor, &web_hz));
     if (plan >= BP_PLAN_US_EXTRA) {
         // Check each class in both location variants, including transitions
         // while the dial stays put. The two FT4 exceptions leave CW intact.
@@ -159,6 +164,12 @@ static void check_custom(void) {
     select_plan(BP_PLAN_R1, false);
     spot_marks_refresh();
     see(7090000, "Home");
+    // Hidden references are still listed on the web page.
+    unsigned cursor = 0;
+    int32_t hz = 0;
+    const char *label;
+    while ((label = spot_marks_next_calling(BP_PLAN_R1, &cursor, &hz)) && hz < 7090000) {}
+    assert(label && hz == 7090000 && !strcmp(label, "7.090 SSB QRP"));
     assert(labels[0].color == marker_colours[1] && ticks[0].color == marker_colours[1]);
     assert(!shown_n && !spot_marks_crossed(7089000, 7090000, &tuned));
     select_plan(BP_PLAN_US_TECH, false);

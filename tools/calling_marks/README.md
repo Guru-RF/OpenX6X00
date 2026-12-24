@@ -36,9 +36,15 @@ Two FT4 dials fall in segments that the waterfall labels CW. The 21.140 MHz labe
 
 ## Custom markers
 
-**Custom markers** controls visibility independently of calling marks and DX spots. The list starts empty. Turn on **Hold VOL to mark** in Settings > Display > Main screen to use the optional shortcut. On the receiving main screen, a 400 ms VOL hold places a marker for the active region and opens the editor. Holding again at the same Hz offers **Edit**, **Delete** and **Cancel**. A second press confirms deletion. A matching entry takes precedence even when hidden or when the list is full. See the [manual](../../docs/MANUAL.md#waterfall).
+**Custom markers** controls visibility independently of calling marks and DX spots. The list starts empty. Turn on **Hold VOL to mark** in Settings > Display > Main screen to use the optional shortcut. On the receiving main screen, a 400 ms VOL hold opens a name popup over the dial. **OK** saves a yellow marker for that frequency and region. **Cancel** leaves the list unchanged.
 
-The web configurator's **Frequencies > Markers** editor can append or replace rows from a UTF-8 CSV of up to 8 KiB. Check the preview and choose **Save changes**. Export reads the saved list.
+At the exact frequency of a saved marker, the popup offers **Edit**, **Delete** and **Cancel**, even when markers are hidden or the list is full. In **Edit**, open the frequency keypad and type or turn the main dial. Each click changes the displayed number by the tuning step shown above it. **OK** accepts the field and **Save** applies the draft. The region, colour and receiver frequency stay unchanged. **Delete** requires confirmation. Both operations check for a change of region or a concurrent web edit before writing. See the [manual](../../docs/MANUAL.md#waterfall).
+
+The web configurator's **Frequencies > Markers** page lists the resolved plan’s built-in references in frequency order. Search by MHz, Hz or label. The read-only list uses the waterfall’s filter even when the overlay is hidden or a personal label takes priority.
+
+The editor defaults to the current region. It includes shared entries and keeps other regions’ rows out of the editor. A plan change refreshes the list on the open page. Switch back to resume an unsaved draft or use **Reload** to discard it.
+
+Import can append or replace the shown rows from a UTF-8 CSV of up to 8 KiB. Check the preview and choose **Save changes**. Export reads saved personal markers across all regions. Built-in marks use no personal slots and stay out of CSV.
 
 ```csv
 frequency_hz,name,region,colour
@@ -48,7 +54,7 @@ frequency_hz,name,region,colour
 
 - Use whole Hz, a printable name of 1–24 UTF-8 bytes, region `All`, `1`, `2` or `3`, and Yellow, Green, Orange, Pink, Blue or White. Omit surrounding spaces and avoid `=`, `+`, `-` or `@` at the start of a name.
 - The 32 entries can share a frequency in disjoint regions. US presets follow Region 2 for personal labels. Built-in calling marks keep their class filters.
-- Each editor sends its original list along with the replacement. The GUI checks both before updating the global `marker_list_v1` setting through the settings queue. Reload after a conflict.
+- The server checks the original visible rows, merges the edit with the other regions and sends the full snapshots to the GUI. The GUI checks the region and original list again before updating `marker_list_v1` through the settings queue. Reload after a conflict.
 - Personal labels share the existing pool of waterfall objects and take priority over a calling or DX label at the same Hz. Crowded labels can appear as ticks. Only visible DX reports can attract the tuning dial.
 
 ## Host tests

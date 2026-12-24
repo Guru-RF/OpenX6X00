@@ -1,8 +1,15 @@
-% rebase("base.html", title="Custom markers")
-<h2><svg class="i"><use href="#i-wave"/></svg>Custom markers</h2>
-<p class="sub">Labels for your own frequencies on the waterfall. Use <a href="/display">Display</a> to show or hide
-them separately from calling marks. They never tune the radio. US presets follow Region 2.</p>
+% rebase("base.html", title="Markers")
+<h2><svg class="i"><use href="#i-wave"/></svg>Markers</h2>
+<p class="sub">Waterfall labels follow the radio’s band plan. Use <a href="/display">Display</a> to show or hide
+calling marks and personal markers separately. Neither changes the dial.</p>
 <style>
+#calling-filter {flex:1;min-width:9em;max-width:24em}
+#calling-list {max-height:16rem;font-variant-numeric:tabular-nums}
+#calling-list th {position:sticky;top:0;background:var(--panel)}
+#calling-list td:first-child {width:10em;color:var(--dim)}
+#calling-list .rst {color:var(--accent);overflow-wrap:anywhere}
+#calling-status {color:var(--dim);font-size:14px}
+#calling-status.error {color:var(--err)}
 #marker-edit {border:0;min-width:0;padding:0;margin:0}
 #marker-edit .actions {flex-wrap:wrap}
 #marker-edit td input,#marker-edit td select {width:100%;box-sizing:border-box}
@@ -16,9 +23,24 @@ them separately from calling marks. They never tune the radio. US presets follow
 #marker-status.error {color:var(--err)}
 </style>
 <section class="dp-card">
+<div class="dp-head"><span class="dp-ico"><svg class="i"><use href="#i-bands"/></svg></span>
+<div><h3>Built-in calling marks <span class="tag" id="calling-plan"></span></h3>
+<p>Read-only references for the active plan. These use no personal marker slots.</p></div></div>
+<div class="dp-body">
+<div class="actions top">
+<input id="calling-filter" type="search" aria-label="Search calling marks" placeholder="Search frequency or label, e.g. SSB QRP" disabled>
+<span id="calling-status" role="status">Reading calling marks…</span></div>
+<div class="table-wrap" id="calling-list" tabindex="0" role="region" aria-label="Built-in calling marks" hidden>
+<table><thead><tr><th>Frequency, Hz</th><th>Waterfall label</th></tr></thead>
+<tbody id="calling-rows"></tbody></table>
+</div>
+</div>
+</section>
+<section class="dp-card">
 <div class="dp-head"><span class="dp-ico"><svg class="i"><use href="#i-bookmark"/></svg></span>
-<div><h3>Waterfall labels</h3><p>Names can use up to 24 UTF-8 bytes. At the same frequency, a personal label
-takes priority over a calling mark or DX spot.</p></div></div>
+<div><h3>Custom markers <span class="tag" id="marker-region"></span></h3>
+<p>Includes markers shared with all regions. US presets use Region 2. A personal label takes priority
+over a calling mark or DX spot at the same frequency.</p></div></div>
 <div class="dp-body">
 <div class="actions"><button id="marker-reload">Reload</button><span id="marker-status" role="status" aria-live="polite"></span></div>
 <fieldset id="marker-edit" disabled>
@@ -29,12 +51,12 @@ takes priority over a calling mark or DX spot.</p></div></div>
 <div class="actions"><button id="marker-add">Add marker</button><button class="save" id="marker-save" disabled>Save changes</button>
 <span class="status" id="marker-count"></span></div>
 <div class="tools">
-<label>CSV import <select id="marker-action"><option value="append">Append rows</option><option value="replace">Replace list</option></select></label>
+<label>CSV import <select id="marker-action"><option value="append">Append rows</option><option value="replace">Replace shown rows</option></select></label>
 <button id="marker-import">Choose CSV</button><input id="marker-file" type="file" accept=".csv,text/csv" hidden>
-<a download="markers.csv" href="/api/markers.csv">Export saved CSV</a>
+<a download="markers.csv" href="/api/markers.csv">Export personal CSV (all regions)</a>
 </div>
 <p class="sub">CSV header <code>frequency_hz,name,region,colour</code>. Use All, 1, 2 or 3 for region.
-For example, <code>14300000,Maritime Net,All,Yellow</code>. Imports stay in the editor until you save.</p>
+Names can use up to 24 UTF-8 bytes. Import previews only the active region and All rows. Review before saving.</p>
 </fieldset>
 </div>
 </section>
@@ -44,6 +66,61 @@ For example, <code>14300000,Maritime Net,All,Yellow</code>. Imports stay in the 
   const save = $("#marker-save"), reload = $("#marker-reload");
   const colours = ["#ffdf42","#58ed91","#ff983d","#ff83c5","#79baff","#ffffff"];
   let original = null, dirty = false, busy = false;
+  const search = $("#calling-filter"), list = $("#calling-list"), info = $("#calling-status");
+  let calling = null, checking = false, regionChanged = false;
+
+  function drawCalling() {
+    if (!calling) return;
+    const body = $("#calling-rows").empty(), term = search.val().trim().toLowerCase();
+    const own = new Map();
+    if (calling.custom_enabled && original && calling.region === original.region) {
+      for (const [hz, name] of original.rows) own.set(hz, name);
+    }
+    for (const {hz, label} of calling.rows) {
+      if (!String(hz).includes(term) && !label.toLowerCase().includes(term)) continue;
+      const tr = $("<tr>").appendTo(body);
+      $("<td>").text(hz).appendTo(tr);
+      const cell = $("<td>").text(label).appendTo(tr);
+      if (own.has(hz)) $("<span class='rst'>").text("Personal label · " + own.get(hz)).appendTo(cell);
+    }
+    const count = body.children().length;
+    list.prop("hidden", !count);
+    info.removeClass("error").text((count ? count + " of " + calling.rows.length : "No matches") +
+      " · Calling marks " + (calling.enabled ? "on" : "off"));
+  }
+  search.on("input", () => { drawCalling(); list.scrollTop(0); });
+
+  // Follow Auto and physical plan changes even while the dial is still.
+  // Keep unsaved edits in memory until the user returns or confirms a reload.
+  function checkPlan() {
+    if (checking || busy || document.hidden) return;
+    checking = true;
+    $.ajax({url:"/api/markers/calling", dataType:"json", cache:false, timeout:X6100_WAIT_MS})
+      .done(data => {
+        if (busy) return;
+        if (JSON.stringify(data) !== JSON.stringify(calling)) {
+          calling = data;
+          $("#calling-plan").text(data.plan);
+          search.prop("disabled", false);
+          drawCalling();
+        }
+        if (!original) return;
+        const changed = data.region !== original.region;
+        editor.prop("hidden", changed);
+        if (changed && !dirty) load(false);
+        else if (changed) note("Unsaved edits for Region " + original.region +
+          ". Switch back to continue or Reload to discard them.", true);
+        else if (dirty && regionChanged) note("Unsaved changes");
+        regionChanged = changed;
+      }).fail(() => {
+        calling = null;
+        $("#calling-plan").empty();
+        $("#calling-rows").empty();
+        search.prop("disabled", true);
+        list.prop("hidden", true);
+        info.addClass("error").text("Calling marks unavailable. Retrying…");
+      }).always(() => { checking = false; });
+  }
 
   function note(text, error = false) {
     status.text(text).toggleClass("error", error);
@@ -55,8 +132,8 @@ For example, <code>14300000,Maritime Net,All,Yellow</code>. Imports stay in the 
   }
   function update(changed = true) {
     dirty = changed;
-    const count = rows.children().length;
-    $("#marker-count").text(count + " / " + original.limit);
+    const count = rows.children().length + original.hidden;
+    $("#marker-count").text(count + " / " + original.limit + " personal markers across all regions");
     $("#marker-add").prop("disabled", count >= original.limit);
     save.prop("disabled", !dirty);
     if (dirty) note("Unsaved changes");
@@ -71,7 +148,9 @@ For example, <code>14300000,Maritime Net,All,Yellow</code>. Imports stay in the 
     const tr = $("<tr>").appendTo(rows);
     const freq = $('<input class="hz" type="number" step="1" min="1" max="2147483647" required aria-label="Frequency in Hz">').val(hz);
     const label = $('<input class="name" maxlength="24" required aria-label="Marker name">').val(name);
-    const area = select("Region", ["All regions", "Region 1", "Region 2", "Region 3"], region);
+    const area = select("Region", ["All regions"], 0);
+    $("<option>").val(original.region).text("Region " + original.region).appendTo(area);
+    area.val(region);
     const swatch = select("Colour", original.colours, colour).addClass("colour");
     const paint = () => swatch.css("border-left-color", colours[swatch.val()]);
     swatch.on("change", paint);
@@ -88,31 +167,38 @@ For example, <code>14300000,Maritime Net,All,Yellow</code>. Imports stay in the 
   }
   function request(url, method, data, done) {
     lock(true);
-    $.ajax({url, method, timeout:X6100_WAIT_MS, dataType:"json", contentType:"application/json",
+    return $.ajax({url, method, timeout:X6100_WAIT_MS, dataType:"json", contentType:"application/json",
             data:JSON.stringify(data), cache:false})
       .done(done).fail((xhr, why) => note(x6100FailText(xhr, why), true)).always(() => lock(false));
   }
   function show(data) {
     original = data;
+    regionChanged = false;
+    $("#marker-region").text("Region " + data.region);
+    editor.prop("hidden", false);
     rows.empty();
     data.rows.forEach(add);
     update(false);
-    note(data.rows.length ? "Loaded from radio" : "No markers yet. Add one or import a CSV.");
+    drawCalling();
+    note(data.rows.length ? "Loaded from radio" : "No personal markers in this region.");
   }
-  function load() {
+  function load(refreshPlan = true) {
     if (busy || (dirty && !confirm("Discard unsaved edits and reload from the radio?"))) return;
     note("Reading markers…");
-    request("/api/markers", "GET", undefined, show);
+    const read = request("/api/markers", "GET", undefined, show);
+    // A failed automatic read waits for the next poll, without a retry loop.
+    if (refreshPlan) read.always(checkPlan);
   }
   rows.on("input change", "input,select", () => update());
-  $("#marker-add").on("click", () => { add(["", "", 0, 0]).trigger("focus"); update(); });
-  reload.on("click", load);
+  $("#marker-add").on("click", () => { add(["", "", original.region, 0]).trigger("focus"); update(); });
+  reload.on("click", () => load());
   save.on("click", () => {
     for (const input of rows.find("input").toArray()) if (!input.reportValidity()) return;
     const next = read();
-    if (!next.length && original.rows.length && !confirm("Remove all custom markers from the radio?")) return;
+    if (!next.length && original.rows.length && !confirm("Remove all shown personal markers, including any shared with all regions?")) return;
     note("Saving…");
-    request("/api/markers", "PUT", {before:original.rows, rows:next}, data => { show(data); note("Saved"); });
+    request("/api/markers", "PUT", {region:original.region, before:original.rows, rows:next},
+      data => { show(data); note("Saved"); }).always(checkPlan);
   });
   const file = $("#marker-file");
   $("#marker-import").on("click", () => file.trigger("click"));
@@ -127,12 +213,16 @@ For example, <code>14300000,Maritime Net,All,Yellow</code>. Imports stay in the 
     try {
       const text = new TextDecoder("utf-8", {fatal:true}).decode(await selected.arrayBuffer());
       request("/api/markers/preview", "POST", text, data => {
-        if (!replace && data.rows.length + rows.children().length > original.limit)
-          return note("Too many markers to append", true);
+        const visible = data.rows.filter(row => !row[2] || row[2] === original.region);
+        const skipped = data.rows.length - visible.length;
+        if (!visible.length) return note("No rows for this region or All regions", true);
+        if (original.hidden + visible.length + (replace ? 0 : rows.children().length) > original.limit)
+          return note("Too many personal markers across all regions", true);
         if (replace) rows.empty();
-        data.rows.forEach(add);
+        visible.forEach(add);
         update();
-        note("Imported " + data.rows.length + " rows. Review the list and save to apply.");
+        note("Previewing " + visible.length + " rows. " +
+          (skipped ? "Skipped " + skipped + " from other regions. " : "") + "Save to apply.");
       });
     } catch (e) {
       lock(false);
@@ -143,5 +233,7 @@ For example, <code>14300000,Maritime Net,All,Yellow</code>. Imports stay in the 
     if (dirty) { e.preventDefault(); e.returnValue = ""; }
   });
   load();
+  document.addEventListener("visibilitychange", checkPlan);
+  setInterval(checkPlan, 5000);
 })();
 </script>

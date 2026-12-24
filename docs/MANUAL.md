@@ -1669,26 +1669,55 @@ Over the waterfall. Where: Settings > Display > MAIN SCREEN.
 Turn on **Hold VOL to mark** under Settings > Display > MAIN SCREEN. On
 the main screen while receiving, hold VOL for about 0.4 seconds.
 
-- At an unmarked frequency the radio saves a yellow marker for the active
-  region and opens its editor. The frequency is the initial name. Close
-  the editor to keep it, or change the fields and choose **Save**.
-- At the exact frequency of a marker for this region or all regions, choose
-  **Edit**, **Delete** or **Cancel**. Press **Delete** again when it reads
-  **Confirm?** to remove the marker. Tuning alone never opens the editor.
+- At a frequency without a personal marker, enter a name below the
+  frequency. The on-screen keyboard switches to lowercase after the first
+  letter. Tap **ABC** for more capitals or **abc** to start in lowercase.
+  Tap the **check mark** at bottom right to save a yellow marker for the
+  current region. Tap the **keyboard icon** at bottom left to cancel
+  without saving. On a USB keyboard, use **Enter** to save
+  or **Esc** to cancel. A built-in calling mark at that frequency stays intact.
+- At the exact frequency of a personal marker for this region or all
+  regions, a popup over the dial shows its name, frequency and region.
+  Choose **Edit** or **Delete**. **Cancel** returns to the dial unchanged.
+  - **Edit** opens the saved name and frequency. Tap either value to change
+    it. Type a frequency in whole Hz or turn the **main dial** with the
+    numeric keypad open. Each click adds or subtracts the step shown above
+    the field. The step comes from the radio when you open the keypad.
+    The dial changes only the number on screen, without acceleration,
+    snapping or band changes. The **check mark** or **Enter** accepts
+    that field. The **keyboard icon** or **Esc** cancels just that
+    field. On the numeric keypad the keyboard icon is at the top right.
+    Choose **Save** to apply both values or **Cancel** to discard all edits.
+    Moving a marker keeps its region and colour and leaves the radio tuned
+    to the same frequency.
+  - **Delete** opens a confirmation with **Cancel** selected. Check the
+    marker, then choose **Delete** to remove it or **Cancel** to keep it.
 
 A short VOL press keeps its usual action. The shortcut takes priority over
 the usual long press on the receiving main screen. The MFK is unchanged.
 
 With the shortcut off, use **Edit markers** in the same settings card.
+The picker lists markers saved for the active region or all regions.
 Choose **New at dial** or a saved marker. Enter the frequency in whole Hz,
 or choose **Use dial** to copy it. Choose a colour and one region or all
 regions. The US presets use Region 2. Choose **Add** or **Save** to apply.
 
-Up to 32 labels are shared with **Frequencies > Markers** in the web
-configurator, which can also import and export CSV. Names can use up to 24
-UTF-8 bytes. If another editor saved changes first, reload before editing
-again. A personal label takes priority at the same frequency. Removing it
-leaves the built-in reference intact. Personal labels never tune the radio.
+In the web configurator, **Frequencies > Markers** shows the built-in
+calling marks for the current plan. Search by label, MHz or whole Hz.
+The list is read-only and follows Auto and US licence presets even when
+calling marks are hidden on the waterfall.
+
+The editor shows personal markers for the current region and those shared
+with **All regions**. New markers default to the current region. A personal
+label takes priority at the same frequency. Removing it leaves the built-in
+reference intact. Neither kind of marker tunes the radio.
+
+There are 32 personal slots across all regions. Names can use up to 24 UTF-8
+bytes. CSV export includes all saved personal markers. Import previews the
+current region and shared rows. **Replace shown rows** preserves markers
+specific to other regions. If the region changes during an edit, switch
+back to finish or choose **Reload** to discard the draft. Reload after a
+conflict with the other editor.
 
 Zoom and step per mode. Where: Settings > Display > MAIN SCREEN (also on the
 web configurator's Display page).
@@ -8175,7 +8204,7 @@ The menu has General and six groups:
 | | WeFax | the radio's WeFax app: the chart live as it comes in, open and close, RX Auto or Cont, Auto Plan, Save now, Clear, the stations, the last charts (see [WeFax in the browser](#wefax-in-the-browser)) |
 | Frequencies | Bands | band edges, default modes and TX shifts ([TX shift](#tx-shift)); the band plan the radio uses, whose region 160m, 80m, 40m SSB and 6m follow unless edited ([Band plan](#band-plan)). A band may overlap an inactive broadcast band (80m to 4 MHz over Broadcast 75m): the radio takes the band |
 | | Digital modes | add, edit and delete the FT8/FT4, JS8, WSPR and FT2 frequencies, and your own for PSK, Olivia and JTTY in the place of their built-in ones; a card shows what the band keys of those three step through, with the band plan ([Frequencies of PSK, Olivia and JTTY](#frequencies-of-psk-olivia-and-jtty)); WSPR band hopping: Hop and each band's Off, RX or RX+TX, set live (see [Band hopping](#band-hopping)) |
-| | Markers | add, edit and remove personal waterfall labels or import and export CSV (see [Waterfall](#waterfall)) |
+| | Markers | search the current plan’s calling marks, manage personal waterfall labels and import or export CSV (see [Waterfall](#waterfall)) |
 | | Memories | MEM 1-9 slots and the named channel list ([Channels](#channels)), on the frequencies the radio tunes; Opens: the app a channel opens when recalled (RTTY, WeFax, NAVTEX, SSTV) |
 | Operating | Cluster | DX cluster servers, filters and alerts (writes `/mnt/cluster.conf`) |
 | | Field Ops | QRZ Logbook profiles (three callsigns with their API keys, the active one), Upload every QSO ([QRZ Logbook](#qrz-logbook)), [World Radio League](#world-radio-league) automatic upload and history, HOTA key, WWFF key, update the reference lists, download the activation logs |

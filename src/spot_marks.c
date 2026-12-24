@@ -97,6 +97,17 @@ static bool mark_in_plan(const calling_mark_t *mark, int plan) {
     }
 }
 
+const char *spot_marks_next_calling(int plan, unsigned *cursor, int32_t *hz) {
+    while (*cursor < CALLING_MARK_COUNT) {
+        const calling_mark_t *mark = &calling_marks[(*cursor)++];
+        if (mark_in_plan(mark, plan)) {
+            *hz = mark->hz;
+            return mark->label;
+        }
+    }
+    return NULL;
+}
+
 static uint16_t utc_now_min(void) {
     time_t    now = time(NULL);
     struct tm tm;
