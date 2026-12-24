@@ -17,9 +17,6 @@ extern "C" {
 #include "params/db.h"
 }
 
-// Yellow, green, orange, pink, blue, white. Indices persist in marker_list_v1.
-const uint32_t marker_colours[] = {0xffdf42, 0x58ed91, 0xff983d, 0xff83c5, 0x79baff, 0xffffff};
-
 static custom_marker_list_t current;
 static bool loaded, valid;
 static const char unreadable[] = "Cannot read saved markers";

@@ -347,7 +347,9 @@ are the ones with every app shown.
   nothing there, and a keyboard without an Esc key had no way out but OK
   (issue #280).
 
-Knobs. On the main screen the main knob tunes, and VOL and the MFK each turn
+#### Controls
+
+On the main screen the main knob tunes, and VOL and the MFK each turn
 one control of their own list. The two lines over the buttons say which
 control and its value (Settings > Display > INTERFACE > Knob info; with it
 off, or while Hide buttons has hidden them, the value shows on the message
@@ -360,10 +362,12 @@ chooses another control. Behind the value, it means a turn adjusts that value.
   also on the web configurator's Display page): as on the stock firmware, a
   short press of VOL or the MFK takes the next control on its list, round to
   the first after the last, ready to turn: its value lit on the knob line
-  and the mark lit on its button. A long press (from 0.4 s) does what a
-  press does with it off: choose or change; on the cluster column it tunes to
-  the spot, as the long press always did. Volume keeps VOL in walkie mode. A
-  keyboard's Enter and ESC count as short presses, as does the MFK press in
+  and the mark lit on its button. A long press (from 0.4 s) switches between
+  choosing a control and adjusting it. Holding the MFK on the cluster column
+  tunes to the spot. With [Hold VOL to mark](#waterfall) enabled, holding
+  VOL on the receiving main screen opens the marker prompt instead.
+  Volume keeps VOL in walkie mode. A keyboard's Enter and ESC count as
+  short presses, as does the MFK press in
   Field Ops while it tunes (that one comes at the release). Up to v0.3.12 a
   press only switched between choosing and changing (issue #282).
 - X6200: the MFK has an inner ring. The inner ring chooses the MFK's control,
@@ -1677,6 +1681,9 @@ Over the waterfall. Where: Settings > Display > MAIN SCREEN.
 
 **Custom markers**
 
+Personal labels are visible by default. The list starts empty.
+The VOL shortcut is off by default.
+
 Turn on **Hold VOL to mark** under Settings > Display > MAIN SCREEN. On
 the main screen while receiving, hold VOL for about 0.4 seconds.
 
@@ -2245,8 +2252,9 @@ Per band S-meter cal: see [S-meter](#s-meter). TCI SERVER: see
   stay on the screen when the buttons hide.
 - Knob press: next control (Off by default): a short press of VOL or the
   MFK takes the next control on its list, a long one chooses or changes
-  (see [Buttons and knobs](#buttons-and-knobs)). **Hold VOL to mark**
-  can reassign the long VOL press on the main screen while receiving.
+  (see [Controls](#controls)). When [Hold VOL to mark](#waterfall) is
+  enabled, holding VOL on the receiving main screen opens the marker
+  prompt instead. The short press keeps its usual action.
 - Theme: see [Themes](#themes). A new theme applies at once, without a restart.
 - Font: Sony Sketch, Roboto or DejaVu (default). A new font applies at once.
   Themes with their own font (Classic, Black Metal, Total Black, 1bit,
