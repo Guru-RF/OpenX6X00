@@ -8,6 +8,7 @@
 #include <cstdint>
 #include <cstdlib>
 #include <cstring>
+#include <map>
 #include <mutex>
 #include <string>
 #include <type_traits>
@@ -332,6 +333,20 @@ class BandParamsTable {
 
     // The band's row of this param gone: the next load of the band takes its default again
     static bool Remove(int32_t band_id, const char *name);
+
+    // Read groups and split settings for navigation. Only BAND keys request a dial memory.
+    struct KeyRow {
+        std::string group;
+        int32_t     hz = 0;
+        int32_t     shift = 0;
+        bool        split = false;
+
+        bool in_group(const std::string &selection) const {
+            return selection.empty() || (selection == "-" ? group.empty() : group == selection);
+        }
+    };
+    using KeyRows = std::map<int32_t, KeyRow>;
+    static bool key_rows(KeyRows &rows, const char *memory = nullptr);
 
   private:
     // Database handle shared by all statements of this table.

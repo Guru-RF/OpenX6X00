@@ -42,6 +42,13 @@ void band_plan_update(int32_t center, int32_t half_width);
 /* Segment i of the plan (start, end in Hz, bp_type_t): false past the last one. Any thread */
 bool band_plan_segment(int i, int32_t *start, int32_t *end, int *type);
 
+/* The active built-in plan, without filler inferred from a band name. Return the matching
+ * range at probe or the next one in the chosen direction. Both returned Hz limits are in. */
+bool band_plan_dial_span(int32_t probe, int type, bool up, int32_t *lo, int32_t *hi);
+
+/* As band_plan_type, excluding segments inferred from active band names. */
+int band_plan_builtin_type(int32_t freq);
+
 /* The setting changed: redraw with the last span */
 void band_plan_refresh(void);
 

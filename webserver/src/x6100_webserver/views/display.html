@@ -128,6 +128,8 @@ const CARDS = [
   ["text", "Text and info", "What the screen shows bigger", [
     ["indep_vfo", "Independent VFOs", "VFO A and VFO B each keep their own band, frequency and mode; A=B copies everything", "sw"],
     ["birdie_marks", "Birdies", "The radio's own carriers found by Birdie Cal: marked on the waterfall, and notched out of the passband", "seg", ["Off", "Marks", "Marks + notch"]],
+    ["band_key_mode", "Band keys follow current mode", "BAND up/down stays in SSB or CW, recalling a separate dial for each. Choose the band group under General on the radio.", "sw"],
+    ["dial_follow_mode", "Main dial follows mode", "Tune within SSB or CW. At an edge the main dial skips to the next matching segment in the selected band group. This takes priority over Mode from band plan on the main dial.", "sw"],
     ["mode_from_plan", "Mode from band plan", "Turning the knob into another band plan segment sets its mode: CW there, the sideband in the phone part", "sw"],
     ["zoom_step_per_mode", "Zoom and step per mode", "Each mode keeps its own waterfall zoom and tuning step; off: one zoom and one step for every mode, a mode change keeps them", "sw"],
     ["step_per_zoom", "Step per zoom", "Each waterfall zoom keeps its own tuning step: the step last used at that zoom comes back with it. Off: the step stays as it is when the zoom changes", "sw"],

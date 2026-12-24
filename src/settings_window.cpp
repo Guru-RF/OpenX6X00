@@ -24,6 +24,7 @@
 #include <vector>
 #include <thread>
 #include <string>
+#include <set>
 #include <cstdio>
 #include <cctype>
 #include <cstring>
@@ -3630,6 +3631,45 @@ static void guide_cb(lv_event_t *e) {
     lv_async_call(guide_open, NULL);
 }
 
+// The two built-ins are identified by position. The other entries are
+// user text, so they must not go through the translation hook.
+static void band_key_group_cb(lv_event_t *e) {
+    lv_obj_t *dd = lv_event_get_target(e);
+    uint16_t index = lv_dropdown_get_selected(dd);
+    char text[17] = {};
+    if (index > 1) lv_dropdown_get_selected_str(dd, text, sizeof(text));
+    cfg_sm.p_band_key_group.set(index == 0 ? "" : index == 1 ? "-" : text);
+}
+
+static uint8_t make_band_key_group(uint8_t row) {
+    std::string current = cfg_sm.p_band_key_group.get();
+    std::set<std::string> groups;
+    BandParamsTable::KeyRows saved;
+    if (BandParamsTable::key_rows(saved)) {
+        for (const auto &entry : saved) {
+            const auto &s = entry.second.group;
+            if (!s.empty() && s != "-" && SettingsManager::band_key_group_validate(s) == s)
+                groups.insert(s);
+        }
+    }
+    // A group renamed or emptied on the web must not silently select All.
+    if (!current.empty() && current != "-") groups.insert(current);
+    std::string options = "All\nNone";
+    uint16_t index = 2, selected = current == "-" ? 1 : 0;
+    for (const auto &name : groups) {
+        if (current == name) selected = index;
+        options += "\n" + name;
+        ++index;
+    }
+    wl_row_label(row, "Band group");
+    lv_obj_t *dd = row_choice(row, 1, 1, SMALL_6, "-", 0, band_key_group_cb, NULL);
+    lv_obj_set_style_text_font(dd, &sony_22, 0);
+    lv_obj_set_style_text_font(lv_dropdown_get_list(dd), SF(22), 0);
+    (lv_dropdown_set_options)(dd, options.c_str());
+    lv_dropdown_set_selected(dd, selected);
+    return row + 1;
+}
+
 static uint8_t make_station(uint8_t row) {
     wl_row_label(row, "First-start guide");
 
@@ -3650,6 +3690,11 @@ static uint8_t make_station(uint8_t row) {
     /* The knob turned into another band plan segment: CW there, SSB in the phone part */
     wl_row_label(row, "Mode from band plan");
     param_switch(row++, 1, 1, SMALL_3, cfg_sm.p_mode_from_plan);
+    row = make_band_key_group(row);
+    wl_row_label(row, "Band keys follow current mode");
+    param_switch(row++, 1, 1, SMALL_3, cfg_sm.p_band_key_mode);
+    wl_row_label(row, "Main dial follows mode");
+    param_switch(row++, 1, 1, SMALL_3, cfg_sm.p_dial_follow_mode);
     lv_obj_add_event_cb(grid, st_delete_cb, LV_EVENT_DELETE, NULL);
     return row;
 }
