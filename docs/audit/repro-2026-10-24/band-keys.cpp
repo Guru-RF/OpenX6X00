@@ -28,6 +28,7 @@ static void              dialog_send(uint32_t, void *) {}
 enum { P_BAND, P_VFO };
 typedef struct { int id; int32_t a, b; } pcmd_t;
 static void say_band() {}
+static void msg_update_text_fmt(const char *, ...) {}
 static void voice_say_text_fmt(const char *, ...) {}
 static int band_plan_builtin_type(int32_t) { return -1; }  // Mode following is off in the legacy cases.
 #include "band_keys.inc"    /* static void panel_band(const pcmd_t *p), static void band_step(bool up) */

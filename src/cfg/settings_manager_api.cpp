@@ -229,9 +229,36 @@ static constexpr struct {
     {50'090'000, 50'150'000,         0,         0},
 };
 
+// CW transmits on the dial. Leave a key tone on each side of the carrier.
+// For SSB leave room for the transmit filter on the occupied side only.
+// A base without an adjustable filter gets at least 3 kHz of clearance.
+static int32_t dial_margin(SettingsManager &s, bool cw) {
+    if (cw) return s.p_key_tone.get();
+    const int32_t high = s.p_tx_filter_high.get();
+    if (high < 2000 || high > 4000) return 4000;
+    return (s.hw_caps_ & HW_CAP_TX_FILTER) ? high : std::max(3000, high);
+}
+
+struct DialSpan {
+    int32_t lo, hi;
+};
+
+static DialSpan usable_span(int32_t first, int32_t last, int32_t mode, int32_t margin) {
+    return {mode == radio_mode_usb ? first : first + margin,
+            mode == radio_mode_lsb ? last : last - margin};
+}
+
+// Round towards the interior. A narrow interval between grid points
+// still gets a stop at its first usable Hz.
+static int32_t inward_step(int32_t lo, int32_t hi, int32_t step, bool up) {
+    if (!up) return std::max(lo, hi - hi % step);
+    const int64_t grid = ((int64_t(lo) + step - 1) / step) * step;
+    return grid <= hi ? static_cast<int32_t>(grid) : lo;
+}
+
 // The radio and the browser pass the live plan. No plan means hardware
 // recovery, e.g. when the WR12 is disconnected, never a filtered key step.
-void SettingsManager::band_step(bool up, int (*plan_type)(int32_t)) {
+bool SettingsManager::band_step(bool up, int (*plan_type)(int32_t)) {
     const int32_t here = cp_fg_freq.get(), mode = cp_cur_mode.get();
     const bool enabled = plan_type && p_band_key_mode.get();
     const bool cw = enabled && (mode == radio_mode_cw || mode == radio_mode_cwr);
@@ -241,7 +268,7 @@ void SettingsManager::band_step(bool up, int (*plan_type)(int32_t)) {
                        : ssb ? (on_a ? "key_a_ssb" : "key_b_ssb") : nullptr;
     const std::string group = plan_type ? p_band_key_group.get() : "";
     BandParamsTable::KeyRows rows;
-    if ((memory || !group.empty()) && !BandParamsTable::key_rows(rows, memory)) return;
+    if ((memory || !group.empty()) && !BandParamsTable::key_rows(rows, memory)) return false;
 
     // A saved dial is useful only if the band still owns it, the hardware
     // can tune it, and the live plan still marks it for this mode. The strip
@@ -256,24 +283,36 @@ void SettingsManager::band_step(bool up, int (*plan_type)(int32_t)) {
     // One pass in dial order, with the original active, direction and hardware
     // tests. An empty selection or the end of the list leaves the dial alone.
     const auto all = BandsTable::all_bands();
+    const int32_t margin = memory ? dial_margin(*this, cw) : 0;
+    bool group_available = group.empty();
     for (size_t k = 0; k < all.size(); ++k) {
         const auto &b = all[up ? k : all.size() - 1 - k];
         const auto lo = static_cast<int32_t>(b.start_freq), hi = static_cast<int32_t>(b.stop_freq);
-        if (b.type != BAND_ACTIVE || b.id == band_id_ || (up ? lo < here : hi > here) ||
-            band_use(lo, hi) == BAND_USE_NONE) continue;
+        if (b.type != BAND_ACTIVE || band_use(lo, hi) == BAND_USE_NONE) continue;
 
         const auto it = rows.find(b.id);
         const BandParamsTable::KeyRow empty;
         const auto &row = it == rows.end() ? empty : it->second;
         if (!row.in_group(group)) continue;
+        // A group with only the current band is valid. An obsolete name
+        // should be reported without silently widening the selection.
+        group_available = true;
+        if (b.id == band_id_ || (up ? lo < here : hi > here)) continue;
         if (!memory) {
             p_band_id.set(b.id);
-            return;
+            return true;
         }
 
+        // A plain split is a saved pair. Overriding one dial would leave
+        // the other on an unrelated frequency and possibly another mode.
+        if (row.split && !row.shift) continue;
         auto fits = [&](int32_t hz) {
             if (hz < lo || hz > hi || !matches(hz, b.id)) return false;
-            if (!row.split || !row.shift) return true;
+            const auto target_mode = cw ? mode : default_mode(hz);
+            const int type = cw ? BP_CW : BP_ALL;
+            if (target_mode != radio_mode_usb && plan_type(hz - margin) != type) return false;
+            if (target_mode != radio_mode_lsb && plan_type(hz + margin) != type) return false;
+            if (!row.split) return true;
             // TX shift follows the active dial. Even in REV the band belongs
             // to A. Do not take a stop that would move A into another band.
             const int64_t shift = row.shift;
@@ -299,8 +338,9 @@ void SettingsManager::band_step(bool up, int (*plan_type)(int32_t)) {
         if (band_id_ != BAND_UNDEFINED && matches(here, band_id_))
             pending_writes_.write(StorageKey{StorageType::BAND, band_id_, memory}, here);
         switch_band(b.id, false, target, cw ? mode : default_mode(target));
-        return;
+        return true;
     }
+    return group_available;
 }
 
 // A detent inside the current interval is just a tune. At a gap take the first
@@ -316,11 +356,24 @@ bool SettingsManager::dial_step(int32_t here, int32_t proposed, int32_t step, bo
     const bool up = proposed > here;
     const int type = cw ? BP_CW : BP_ALL;
     int32_t first, last;
-    if (!span(here, type, up, &first, &last)) return true;
+    bool covered = false;
+    const bool found = span(here, type, up, &first, &last, &covered);
+    // Outside the built-in plan (e.g. CB, a transverter or WR12), use
+    // ordinary tuning in both directions. A display-only row is not a plan.
+    if (!covered) return false;
+    if (!found) return true;
+    const int32_t margin = dial_margin(*this, cw);
 
     // The normal path avoids loading the band list, saved settings or group
     // memberships on every encoder event. The VFO observer reuses the lookup.
-    if (here >= first && here <= last && proposed >= first && proposed <= last &&
+    const auto current = usable_span(first, last, mode, margin);
+    if (here >= first && here <= last && current.lo <= current.hi) {
+        // A direct dial entry may already lie in the margin. A turn back
+        // into the segment must re-enter it rather than skip a whole band.
+        if ((up && proposed < current.lo) || (!up && proposed > current.hi))
+            proposed = inward_step(current.lo, current.hi, step, up);
+    }
+    if (here >= first && here <= last && proposed >= current.lo && proposed <= current.hi &&
         band_id_ != BAND_UNDEFINED && is_valid_hw_freq(proposed)) {
         const auto dest = BandsTable::get_by_freq(static_cast<uint32_t>(proposed));
         if (dest.rc == SUCCESS && dest.value.type == BAND_ACTIVE && dest.value.id == band_id_) {
@@ -338,8 +391,12 @@ bool SettingsManager::dial_step(int32_t here, int32_t proposed, int32_t step, bo
         int32_t best = 0, id = BAND_UNDEFINED;
         for (const auto &b : all) {
             if (b.type != BAND_ACTIVE || b.start_freq > INT32_MAX || b.stop_freq > INT32_MAX) continue;
-            int32_t lo = std::max(first, static_cast<int32_t>(b.start_freq));
-            int32_t hi = std::min(last, static_cast<int32_t>(b.stop_freq));
+            // Pad the plan segment, not a row boundary inside it. Changing
+            // bands selects the usual sideband, staying on one preserves it.
+            const auto dst_mode = cw || b.id == band_id_ ? mode : default_mode(first);
+            const auto limit = usable_span(first, last, dst_mode, margin);
+            int32_t lo = std::max(limit.lo, static_cast<int32_t>(b.start_freq));
+            int32_t hi = std::min(limit.hi, static_cast<int32_t>(b.stop_freq));
             if (lo > hi || (up ? lo < here : hi > here) || band_use(lo, hi) == BAND_USE_NONE) continue;
 
             // The group filters new bands. A saved split must not come on
@@ -351,15 +408,13 @@ bool SettingsManager::dial_step(int32_t here, int32_t proposed, int32_t step, bo
 
             // SQL band edges are inclusive. At a shared Hz the higher ID wins.
             // Resolve ownership before testing direction or rounding to a step.
-            if (cfg_band_of(up ? lo : hi) != b.id) {
-                if (lo == hi) continue;
-                if (up) ++lo;
-                else --hi;
-            }
+            if (cfg_band_of(lo) != b.id) ++lo;
+            if (cfg_band_of(hi) != b.id) --hi;
+            if (lo > hi) continue;
             if (up ? lo <= here : hi >= here) continue;
-            // Start exactly at the lower edge going up. Going down, take the
-            // last step inside the range. Even a sub-step interval gets a stop.
-            const int32_t hz = up ? lo : std::max(lo, hi - hi % step);
+            // Keep the exact entry frequency at an unguarded lower edge.
+            const int32_t hz = up && (lo != limit.lo || lo == first)
+                             ? lo : inward_step(lo, hi, step, up);
             if ((best && (up ? hz >= best : hz <= best)) || !is_valid_hw_freq(hz) ||
                 !ham_band_of(hz, nullptr, nullptr) || cfg_band_of(hz) != b.id) continue;
             best = hz;
@@ -372,7 +427,7 @@ bool SettingsManager::dial_step(int32_t here, int32_t proposed, int32_t step, bo
         }
         if (up ? last == INT32_MAX : first <= 0) return true;
         const int32_t next = up ? last + 1 : first - 1;
-        if (!span(next, type, up, &first, &last) || (up ? first < next : last > next)) return true;
+        if (!span(next, type, up, &first, &last, nullptr) || (up ? first < next : last > next)) return true;
     }
 }
 
@@ -384,8 +439,8 @@ void cfg_band_load_next(bool up) {
     cfg_sm.band_step(up, nullptr);
 }
 
-void cfg_band_key(bool up, int (*plan_type)(int32_t)) {
-    cfg_sm.band_step(up, plan_type);
+bool cfg_band_key(bool up, int (*plan_type)(int32_t)) {
+    return cfg_sm.band_step(up, plan_type);
 }
 
 void cfg_pwr_set(float watts) {

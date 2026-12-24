@@ -1034,10 +1034,12 @@ static void panel_apply(void *arg) {
         case P_STEP:   param_i_set(cfg_mode_freq_step, LV_CLAMP(1, p->a, CFG_FREQ_STEP_MAX)); break;
         case P_ZOOM:   param_i_set(cfg_mode_zoom, LV_CLAMP(1, p->a, 8)); break;
         case P_BAND:
-            if (!main_screen_band_locked())
-                cfg_band_key(p->a > 0, band_plan_builtin_type);
-            else
+            if (main_screen_band_locked()) {
                 atomic_store(&state_resend, true);
+            } else if (!cfg_band_key(p->a > 0, band_plan_builtin_type)) {
+                msg_update_text_fmt("No bands available. Check Band group");
+                atomic_store(&state_resend, true);
+            }
             break;
         case P_VFO:    cfg_vfo_toggle(); break;
         case P_FILTER:
