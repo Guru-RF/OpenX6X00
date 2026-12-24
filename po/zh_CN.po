@@ -11647,6 +11647,10 @@ msgid "Battery %d%%"
 msgstr "电池 %d%%"
 
 #: src/radio.c
+msgid "Battery level falling on DC"
+msgstr ""
+
+#: src/radio.c
 #, c-format
 msgid "battery: readings count from %llu ms: %.1f V %u%%, external %.1f V"
 msgstr "电池: 读数从 %llu ms 起计: %.1f V %u%%, 外部 %.1f V"

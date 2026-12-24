@@ -47,6 +47,8 @@ typedef struct {
     bool     held;          /* the X6200: on a supply that holds the battery up (bat_watch.c) */
     uint64_t over_since;    /* the X6200: the first of the readings in a row at BOARD_BAT_EXT_MIN and more; 0 none */
     uint8_t  under_reads;   /* the X6200: receive readings in a row under BOARD_BAT_EXT_MIN */
+    uint64_t hold_until;    /* hold the last RX percentage through TX and 30 s afterwards */
+    int8_t   shown_cap;     /* -1 until this pack and supply have a reading */
 #ifdef BOARD_X6200
     uint64_t last_pack_ms;  /* last settled battery reading, to bound a gap on unplug */
     bool     follow_base;   /* continue using the base's percentage after unplugging */
@@ -115,6 +117,10 @@ uint8_t bat_watch_cap(bat_watch_t *w, uint8_t vbat, uint8_t batcap);
  * battery (BAT_CAP_UP_READS); back to the base's once it is within BAT_CAP_MET */
 #define BAT_CAP_TOP     82
 uint8_t bat_watch_cap_ext(bat_watch_t *w, uint8_t vbat, uint8_t batcap);
+
+/* After bat_watch_reading, before the clock and log. Returns -1 while settling.
+ * tx here is the GUI's TX state, independent of the base's supply readings. */
+int bat_watch_display(bat_watch_t *w, uint8_t vbat, uint8_t batcap, bool tx, uint64_t now_ms);
 
 #ifdef BOARD_X6200
 /* The X6200 base can keep its charging flag set while the battery runs down.

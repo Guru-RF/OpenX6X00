@@ -23,14 +23,21 @@ bool bat_watch_reading(bat_watch_t *w, uint8_t vbat, uint8_t vext, bool vext_fla
     /* The voltage's % from the next reading as it is, on battery (bat_watch_cap) and on external power
      * (bat_watch_cap_ext). Plugged in with the voltage's % shown, that one on the supply */
     if (w->ext != was_ext || !w->counts) {
-        w->cap_ext  = w->ext && w->by_volts && w->cap_vbat ? bat_cap_of_volts(w->cap_vbat) : 0;
-        w->cap_vbat = 0;
+        w->cap_ext   = w->ext && w->by_volts && w->cap_vbat ? bat_cap_of_volts(w->cap_vbat) : 0;
+        w->cap_vbat  = 0;
+        w->shown_cap = -1;
     }
 
 #ifdef BOARD_X6200
     /* One all-zero reading as DC disappears does not identify a different pack.
      * An explicit removal, a missing battery on DC, or a longer gap does. */
     if (bat_missing || (vbat < BAT_NONE && vext >= BAT_NONE) || now_ms - w->last_pack_ms > BAT_SAMPLE_GAP_MS) {
+        /* A new pack must not inherit the previous pack's TX hold or
+         * voltage fallback, even if the supply never changed. */
+        w->shown_cap = -1;
+        w->hold_until = 0;
+        w->by_volts = false;
+        w->cap_vbat = w->cap_ext = w->up_reads = 0;
         w->follow_base = false;
         w->last_pack_ms = 0;
     }
@@ -127,8 +134,8 @@ uint8_t bat_watch_cap(bat_watch_t *w, uint8_t vbat, uint8_t batcap) {
 #ifdef BOARD_X6200
     /* Removing DC can leave a charging voltage on the first reading. At 7.6 V the
      * X6100 curve would replace 20% with 65% and the TX hold could keep it there.
-     * Keep following a working gauge. A zero reading still gets the #49 fallback. */
-    if (!batcap || batcap > 100) w->follow_base = false;
+     * Keep following a working gauge. A stuck gauge still gets the #49 fallback. */
+    if (batcap < BAT_DC_BASE_MIN || batcap > 100) w->follow_base = false;
     if (w->follow_base) lift = false;
 #endif
     if (lift || (batcap == 0 && v >= BAT_CAP_AT_ZERO)) w->by_volts = true;
@@ -182,6 +189,32 @@ uint8_t bat_watch_cap_ext(bat_watch_t *w, uint8_t vbat, uint8_t batcap) {
     w->follow_base = w->last_pack_ms && !w->by_volts && batcap >= BAT_DC_BASE_MIN && batcap <= 100;
 #endif
     return w->by_volts ? v : batcap;
+}
+
+int bat_watch_display(bat_watch_t *w, uint8_t vbat, uint8_t batcap, bool tx, uint64_t now_ms) {
+    if (tx) w->hold_until = now_ms + 30000;
+    if (!w->counts) return -1;
+#ifdef BOARD_X6200
+    if (!w->last_pack_ms) {
+        w->hold_until = 0;
+        return 0;    /* the clock shows the supply alone */
+    }
+    if (batcap > 100) {
+        /* Do not narrow a bad gauge byte to int8_t. Ride over one bad
+         * reading with the last percentage, then use the measured voltage.
+         * Never carry a high percentage past the low-voltage caps. */
+        int previous = w->shown_cap;
+
+        w->shown_cap = -1;
+        if (previous >= 0 && vbat > BAT_CAP_END_V) return previous;
+        w->follow_base = false;
+        return bat_cap_of_volts(vbat);
+    }
+#endif
+    if (now_ms >= w->hold_until || w->shown_cap < 0) {
+        w->shown_cap = w->ext ? bat_watch_cap_ext(w, vbat, batcap) : bat_watch_cap(w, vbat, batcap);
+    }
+    return w->shown_cap;
 }
 
 #ifdef BOARD_X6200
