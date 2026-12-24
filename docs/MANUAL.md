@@ -999,6 +999,24 @@ The BAND keys (and the hand mic's long UP/DOWN, a keyboard's CapsLock+Up and
 Down, the Walkie Talkie's Band buttons, the browser panel) step through the
 active bands of the band list, from the frequency up or down.
 
+Under **Settings > General > Station**, **Band keys follow current mode**
+and **Main dial follows mode** are separate options. Both start off.
+Leave **Band group** on **All**, or give bands a group in the web
+configurator under **Frequencies > Bands** and select it on the radio.
+If the group is renamed or emptied, the keys report that no bands are
+available. Select the new group or **All** to resume.
+
+With mode following on, the BAND keys remember separate SSB and CW
+frequencies per band and VFO. They skip a destination saved with split on
+and no TX shift, keeping its two VFOs together. The main dial skips split
+destinations and follows matching segments of the built-in plan. Outside
+that plan the dial tunes normally, including on CB and through a transverter.
+
+At a crossing the dial leaves room for the TX filter on the occupied side
+of an SSB signal and a key tone on both sides of a CW carrier. A segment
+too narrow for that margin is skipped. These are tuning aids. Check the
+occupied bandwidth and local operating limits before transmitting.
+
 - A BAND key steps on the press, as on the stock firmware, and held it goes
   on: the next band half a second later, then one every 0.3 s, until it is
   let go. Up to v0.3.12 the step came on the release, so it felt late, and a

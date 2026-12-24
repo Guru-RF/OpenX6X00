@@ -108,9 +108,10 @@ void cfg_api_stop_flush_thread(void);
 // Hardware recovery moves to a usable band even when the user's selection is empty.
 void cfg_band_load_next(bool up);
 // Physical and browser BAND keys. Use the built-in plan, excluding display-only rows.
-void cfg_band_key(bool up, int (*plan_type)(int32_t));
+// False if the selected group has no available rows or the list could not be read.
+bool cfg_band_key(bool up, int (*plan_type)(int32_t));
 // Closed Hz interval containing the probe or the nearest one in the direction of travel.
-typedef bool (*cfg_dial_span_fn)(int32_t probe, int type, bool up, int32_t *lo, int32_t *hi);
+typedef bool (*cfg_dial_span_fn)(int32_t probe, int type, bool up, int32_t *lo, int32_t *hi, bool *covered);
 // True consumes the detent, including a stop at the end of the plan. False uses ordinary tuning.
 bool cfg_main_dial(int32_t here, int32_t proposed, int32_t step, bool allow_jump, cfg_dial_span_fn span);
 

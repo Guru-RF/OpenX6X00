@@ -22,6 +22,11 @@ static std::atomic<bool> state_resend{false};
 static bool band_lock;
 static bool main_screen_band_locked() { return band_lock; }
 static void say_band() {}
+static int group_notices;
+static void msg_update_text_fmt(const char *msg, ...) {
+    assert(!strcmp(msg, "No bands available. Check Band group"));
+    ++group_notices;
+}
 static void voice_say_text_fmt(const char *, ...) {}
 enum { EVENT_BAND_UP, EVENT_BAND_DOWN, P_BAND, P_VFO };
 static void dialog_send(uint32_t, void *) {}
@@ -148,15 +153,21 @@ static void groups() {
     s.p_band_key_group.set("Missing");
     panel(false);
     expect(9, 21285000, radio_mode_usb);
+    assert(group_notices == 1 && state_resend.load());
     cfg_band_load_next(false); // recovery is unfiltered
     assert(s.current_band_id() == 8);
     s.p_band_key_group.set("Home");
     sql("UPDATE band_params SET val='Renamed' WHERE bands_id=9 AND name='band_group'");
-    panel(true);
-    assert(s.current_band_id() == 8);
+    band_step(true);
+    assert(s.current_band_id() == 8 && group_notices == 2);
     s.p_band_key_group.set("Renamed");
     panel(true);
     expect(9, 21285000, radio_mode_usb);
+    band_step(true);
+    assert(group_notices == 2); // a valid single-band group
+    sql("UPDATE bands SET type=0 WHERE id=9");
+    panel(false);
+    assert(group_notices == 3 && s.p_band_key_group.get() == "Renamed");
     for (const char *bad : {"All", "None", "A\nB", "123", "12345678901234567", "<tag>", "A "})
         assert(SettingsManager::band_key_group_validate(bad).empty());
     assert(SettingsManager::band_key_group_validate("Home 2-X_y") == "Home 2-X_y");
@@ -237,6 +248,39 @@ static void vfo() {
     panel(true);
     expect(9, 21255000, radio_mode_usb);
     assert(s.p_band_vfob_freq.get() == 21267000);
+}
+
+static void plain_split() {
+    auto &s = cfg_sm;
+    s.p_indep_vfo.set(1);
+    s.p_band_key_mode.set(1);
+    // Both 20 m rows have a plain split. Even a valid foreground memory
+    // must not be paired with the old transmit frequency or mode.
+    sql("INSERT OR REPLACE INTO band_params VALUES "
+        "(6,'split',1),(6,'tx_shift',0),(6,'vfob_freq',14025000),"
+        "(7,'split',1),(7,'vfob_freq',14221000),"
+        "(6,'key_a_cw',14052000),(6,'key_b_cw',14053000),"
+        "(7,'key_a_ssb',14253000),(7,'key_b_ssb',14255000)");
+    for (auto vfo : {RADIO_VFO_A, RADIO_VFO_B}) {
+        if (s.p_band_current_vfo.get() != vfo) s.vfo_toggle();
+        for (auto m : {radio_mode_cw, radio_mode_cwr, radio_mode_lsb}) {
+            const bool cw = m != radio_mode_lsb;
+            const int id = cw ? 5 : 4;
+            const int hz = cw ? 10116000 : 7090000;
+            start(id, hz, m);
+            band_step(true);
+            expect(8, cw ? 18086000 : 18130000, cw ? m : radio_mode_usb);
+            assert(!s.p_band_split.get() && s.p_band_current_vfo.get() == vfo);
+            panel(false);
+            expect(id, hz, m);
+            assert(!s.p_band_split.get() && s.p_band_current_vfo.get() == vfo);
+        }
+    }
+    // With mode following off, the stock key still loads the whole pair.
+    s.p_band_key_mode.set(0);
+    start(5, 10116000, radio_mode_cw);
+    panel(true);
+    assert(s.current_band_id() == 6 && s.p_band_split.get() && s.p_band_vfob_freq.get() == 14025000);
 }
 
 static void shifted() {
@@ -412,12 +456,12 @@ static void dial_route() {
     encoder(+1);
     expect(8, 18120000, u);
     encoder(-1);
-    expect(7, 14349000, u);
+    expect(7, 14346000, u);
     start(8, 18167000, u);
     encoder(+1);
     expect(9, 21151000, u);
     encoder(-1);
-    expect(8, 18167000, u);
+    expect(8, 18164000, u);
     // Tuned via a keyboard or CAT into a gap, first turn rejoins the nearest span.
     start(7, 14074000, u);
     encoder(+1);
@@ -441,14 +485,14 @@ static void dial_route() {
     // 60 m uses USB. 6 m has a second eligible interval after digital and beacons.
     start(4, 7050000, l);
     encoder(-1);
-    expect(13, 5365000, u);
+    expect(13, 5362000, u);
     encoder(+1);
-    expect(4, 7050000, l);
+    expect(4, 7053000, l);
     start(12, 50299000, u);
     encoder(+1);
     expect(12, 50500000, u);
     encoder(-1);
-    expect(12, 50299000, u);
+    expect(12, 50296000, u);
     start(12, 51999000, u);
     encoder(+1);
     expect(12, 51999000, u);
@@ -459,12 +503,12 @@ static void dial_route() {
     for (auto m : {radio_mode_cw, radio_mode_cwr}) {
         start(3, 7039000, m);
         encoder(+1);
-        expect(5, 10100000, m);
+        expect(5, 10101000, m);
         encoder(-1);
         expect(3, 7039000, m);
         start(9, 21069000, m);
         encoder(+1);
-        expect(9, 21120000, m);
+        expect(9, 21121000, m);
         encoder(-1);
         expect(9, 21069000, m);
     }
@@ -533,7 +577,7 @@ static void dial_controls() {
     expect(9, 21069000, radio_mode_cw); // ordinary plan_mode still operates on mic
     start(9, 21070000, u);
     encoder(-1);
-    expect(8, 18167000, u);
+    expect(8, 18164000, u);
     s.p_mode_from_plan.set(0);
     start(4, 7199000, l);
     encoder(+1);
@@ -552,7 +596,7 @@ static void dial_controls() {
     encoder(0);
     expect(4, 7198000, l);
     encoder(INT16_MIN, 1, 'x');
-    expect(13, 5365000, u);
+    expect(13, 5362000, u);
     // Oversize packets must not overflow, reverse direction or wrap the plan.
     s.p_mode_freq_step.set(100000);
     start(7, 14112000, u);
@@ -588,7 +632,7 @@ static void dial_rows() {
     expect(8, 18120000, u);
     s.p_band_key_group.set("-");
     encoder(-1);
-    expect(7, 14349000, u);
+    expect(7, 14346000, u);
     s.p_band_key_group.set("");
     start(4, 7199000, l);
     sql("UPDATE bands SET type=0 WHERE id=7");
@@ -620,6 +664,75 @@ static void dial_rows() {
     assert(s.p_band_vfoa_freq.get() == a && s.p_band_current_vfo.get() == RADIO_VFO_B);
 }
 
+static void outside_plan() {
+    dial_setup();
+    auto &s = cfg_sm;
+    s.p_transverter_0_shift.set(116000000);
+    auto ordinary = [&](int id, int hz) {
+        assert(band_plan_builtin_type(hz) == -1);
+        for (int dir : {-1, 1}) {
+            start(id, hz, radio_mode_usb);
+            encoder(dir);
+            expect(id, hz + dir * 1000, radio_mode_usb);
+        }
+    };
+    ordinary(301, 144300000); // 2 m through a transverter
+    ordinary(203, 27185000);  // CB remains tunable despite its active band row
+    sql("INSERT INTO bands VALUES (303,'8m',40000000,41000000,1)");
+    ordinary(303, 40680000);  // in the amateur table, absent from the built-in plan
+#ifdef BOARD_X6200
+    s.p_wr12.set(1);
+    assert(s.wr12_freq(435000000));
+    ordinary(302, 435000000);
+#endif
+}
+
+static void occupied_edges() {
+    dial_setup();
+    auto &s = cfg_sm;
+    s.hw_caps_ |= HW_CAP_TX_FILTER;
+    for (int width : {2000, 2900, 3000, 4000}) {
+        s.p_tx_filter_high.set(width);
+        reload_plan(BP_PLAN_R1);
+        start(8, 18120000, radio_mode_usb);
+        encoder(-1);
+        expect(7, (14349999 - width) / 1000 * 1000, radio_mode_usb);
+        assert(s.cp_fg_freq.get() + width < 14350000);
+        encoder(+1);
+        expect(8, 18120000, radio_mode_usb);
+        // A direct entry in the upper guard must rejoin the tuning grid.
+        start(7, 14349000, radio_mode_usb);
+        encoder(-1);
+        expect(7, (14349999 - width) / 1000 * 1000, radio_mode_usb);
+        reload_plan(BP_PLAN_US_GENERAL);
+        start(13, 5365000, radio_mode_usb);
+        encoder(+1);
+        expect(4, (7175000 + width + 999) / 1000 * 1000, radio_mode_lsb);
+        assert(s.cp_fg_freq.get() - width >= 7175000);
+        encoder(-1);
+        assert(s.cp_fg_freq.get() + width < 5366000);
+        start(4, 7175000, radio_mode_lsb);
+        encoder(+1);
+        expect(4, (7175000 + width + 999) / 1000 * 1000, radio_mode_lsb);
+    }
+    reload_plan(BP_PLAN_R1);
+    s.p_mode_freq_step.set(10);
+    for (int tone : {400, 700, 1200}) {
+        s.p_key_tone.set(tone);
+        start(3, 7039990, radio_mode_cwr);
+        encoder(+1);
+        expect(5, 10100000 + tone, radio_mode_cwr);
+        encoder(-1);
+        expect(3, 7040000 - tone - 10, radio_mode_cwr);
+    }
+    // A BAND memory from an earlier, narrower filter needs the same check.
+    s.p_band_key_mode.set(1);
+    sql("INSERT INTO band_params VALUES (7,'key_a_ssb',14349000)");
+    start(8, 18130000, radio_mode_usb);
+    panel(false);
+    expect(7, 14285000, radio_mode_usb);
+}
+
 // Independent oracle: intersect the plan's display segments with the stock
 // active rows, then test both edges of every resulting interval. Propose a
 // very large turn to ensure even narrow windows get a stop.
@@ -631,7 +744,7 @@ static void dial_plans() {
     for (int p = BP_PLAN_R1; p < BP_PLAN_COUNT; ++p) {
         set_plan(p);
         for (bool cw : {false, true}) {
-            struct Range { int id, lo, hi; };
+            struct Range { int id, lo, hi, start, end, below, above; };
             std::vector<Range> stops;
             int32_t a, b;
             int kind;
@@ -644,7 +757,11 @@ static void dial_plans() {
                     if (lo > hi) continue;
                     if (cfg_band_of(lo) != row.id) ++lo;
                     if (cfg_band_of(hi) != row.id) --hi;
-                    if (lo <= hi) stops.push_back({row.id,lo,hi});
+                    if (lo > hi) continue;
+                    const bool usb = s.default_mode(lo) == radio_mode_usb;
+                    stops.push_back({row.id, lo, hi, a, b,
+                                     cw ? 700 : usb ? 0 : 3000,
+                                     cw ? 700 : usb ? 3000 : 0});
                 }
             }
             assert(!stops.empty());
@@ -658,13 +775,28 @@ static void dial_plans() {
                         assert(cfg_main_dial(hz, hz + dir * 60000000, step, true, band_plan_dial_span));
                         ++turns;
                         int next = i + dir;
+                        // Keep testing departures even from a row too narrow
+                        // to receive a landing (e.g. only 3.800 MHz in common).
+                        while (next >= 0 && next < int(stops.size())) {
+                            const auto &d = stops[next];
+                            if (std::max(d.lo, d.start + d.below) < std::min(d.hi + 1, d.end - d.above)) break;
+                            next += dir;
+                        }
                         if (next < 0 || next >= int(stops.size())) {
                             expect(r.id, hz, mode);
                             continue;
                         }
                         auto dest = stops[next];
-                        int edge = dir > 0 ? dest.lo : std::max(dest.lo, (dest.hi / step) * step);
-                        expect(dest.id, edge, cw ? mode : s.default_mode(edge));
+                        const int side = cw ? mode : s.default_mode(dest.lo);
+                        const int low = std::max(dest.lo, dest.start + dest.below);
+                        const int high = std::min(dest.hi, dest.end - 1 - dest.above);
+                        assert(low <= high);
+                        const int first = low + (step - low % step) % step;
+                        int edge = dir < 0 ? std::max(low, (high / step) * step) :
+                                   low > dest.lo && first <= high ? first : low;
+                        expect(dest.id, edge, side);
+                        const int dial = s.cp_fg_freq.get();
+                        assert(dial - dest.below >= dest.start && dial + dest.above < dest.end);
                         assert(band_plan_type(edge) == (cw ? BP_CW : BP_ALL));
                     }
                 }
@@ -697,6 +829,9 @@ int main(int argc, char **argv) {
     else if (which == "region") changed_region();
     else if (which == "us_phone") us_phone();
     else if (which == "shift") shifted();
+    else if (which == "split") plain_split();
+    else if (which == "outside") outside_plan();
+    else if (which == "occupied") occupied_edges();
     else if (which == "dial") dial_route();
     else if (which == "dial_regions") dial_regions();
     else if (which == "controls") dial_controls();

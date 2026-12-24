@@ -23,15 +23,19 @@ Open **Band group** in Station on the radio. Reopen the page after editing names
 | None | Only active rows with a blank group |
 | Named group | Active rows with that exact name |
 
-The mode switch further filters those rows. A renamed or empty group stays selected until you choose another. To browse a group of broadcast or aviation rows, use the appropriate receive mode or turn off mode following.
+The mode switch further filters those rows. A renamed or empty group stays selected. If it has no active bands the radio can tune, a BAND press shows **No bands available. Check Band group**. Select the new name or **All**. To browse a group of broadcast or aviation rows, use the appropriate receive mode or turn off mode following.
+
+Mode-aware BAND steps skip a destination saved with split on and no TX shift. Its two stored VFOs stay together. Ordinary band selection still recalls that pair.
 
 ## Tune with the main dial
 
 Turn on **Main dial follows mode** under **Settings → General → Station** or on the web **Display** page. It starts off. There is no need to create a group or enable the BAND switch. Leave **Band group** on **All** to include every eligible band.
 
-The physical dial tunes normally inside the current segment. In SSB it follows the selected plan's **ALL MODES / SSB** intervals. In CW and CW-R it follows the CW intervals and retains the CW direction. An upward crossing lands at the next lower edge. A downward crossing lands on the highest tuning step strictly below the previous segment's end. If no grid point fits, it uses the lower edge. Fast turns stop at the first matching interval even when the proposed step would overshoot it. At either end the dial stays put.
+In SSB the main dial follows the selected plan's **ALL MODES / SSB** intervals. In CW and CW-R it follows CW intervals and retains the CW direction. Fast turns stop in the first eligible interval. At either end of the plan the dial stays put. Starting outside the built-in plan, for example on CB, 2 m through a transverter or a WR12 frequency, the dial tunes normally in both directions.
 
-With the stock Region 1 rows and a 1 kHz step, moving up from 7.199 MHz LSB lands on 14.112 MHz USB. One step back returns to 7.199 MHz LSB. Moving up from 14.349 MHz USB lands on 18.120 MHz USB. The dial uses these receive edges independently of the BAND key memories. The plan describes the dial frequency only. It does not account for the occupied width of a transmitted signal or change any TX limit.
+For USB the dial leaves room below the segment end for the TX filter's high edge. For LSB it leaves that room above the start. A base without an adjustable filter reserves at least 3 kHz. CW and CW-R leave a key tone on each side. The dial rounds inward at a guarded edge. If no tuning step fits, it uses the first usable Hz. An interval too narrow for the margin is skipped.
+
+With the stock Region 1 rows and a 1 kHz step, moving up from 7.199 MHz LSB lands on 14.112 MHz USB. One step back returns to 7.199 MHz LSB. With a 3 kHz filter high edge, moving down from 18.120 MHz USB lands on 14.346 MHz USB. These stops are independent of BAND key memories. TX limits remain unchanged.
 
 This takes precedence over **Mode from band plan** while following SSB or CW on the main dial. The dial skips inactive bands, rows outside the chosen group, and destinations with split enabled. An active split, apps, transmit, other modes, microphone keys, keyboard and remote commands retain ordinary behavior. Frequency lock stops tuning, and band, mode or A/B locks prevent automatic jumps. Turn off **Main dial follows mode** to restore ordinary dial tuning.
 
@@ -64,6 +68,6 @@ Select **All** and turn both **Band keys follow current mode** and **Main dial f
 
 ## Offline regression tests
 
-From the source root, run `python3 -B tools/band_keys/run.py`. The runner needs Python 3.9 or later, Node.js 18 or later, C and C++20 compilers, pkg-config and SQLite 3.39 or later with its headers. Set `SANITIZE=undefined` to check undefined behavior. Each run uses temporary data.
+From the source root, run `make -C tools/band_keys test`. The runner needs Python 3.9 or later, Node.js 18 or later, C and C++20 compilers, pkg-config and SQLite 3.39 or later with its headers. Set `SANITIZE=undefined` to check undefined behavior. Each run uses temporary data.
 
 The runner compiles the settings manager and database code for both board configurations. It exercises the production encoder, key handlers, group dropdown, plan tables and reload logic. LVGL events, radio state, spot input, integer alignment and editor fields use host stand-ins. The tests check all seven built-in plans in both directions at nine step sizes. Additional tests change regions while retaining edited and stock rows. Separate processes save, reload and restore settings. These tests do not build an ARM image, render the hardware display or access a radio.
