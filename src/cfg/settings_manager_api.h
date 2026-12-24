@@ -105,8 +105,14 @@ void cfg_api_start_flush_thread(void);
 void cfg_api_stop_flush_thread(void);
 
 // --- Band switching ---
-// Load the next/previous band above/below current frequency.
+// Hardware recovery moves to a usable band even when the user's selection is empty.
 void cfg_band_load_next(bool up);
+// Physical and browser BAND keys. Use the built-in plan, excluding display-only rows.
+void cfg_band_key(bool up, int (*plan_type)(int32_t));
+// Closed Hz interval containing the probe or the nearest one in the direction of travel.
+typedef bool (*cfg_dial_span_fn)(int32_t probe, int type, bool up, int32_t *lo, int32_t *hi);
+// True consumes the detent, including a stop at the end of the plan. False uses ordinary tuning.
+bool cfg_main_dial(int32_t here, int32_t proposed, int32_t step, bool allow_jump, cfg_dial_span_fn span);
 
 /* TX power in W (p_pwr, 0.1..cfg_pwr_max_get()), saved and applied as Settings does it */
 void cfg_pwr_set(float watts);

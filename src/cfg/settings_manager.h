@@ -195,6 +195,14 @@ class SettingsManager {
     // sideband of the band in a phone segment (screen_main.c)
     Parameter<int32_t> p_mode_from_plan{"mode_from_plan", true, 0, 1,
         StorageType::GLOBAL, pending_writes_, &global_params_};
+    // The physical tuning dial and BAND keys have independent switches.
+    Parameter<int32_t> p_dial_follow_mode{"dial_follow_mode", false, 0, 1,
+        StorageType::GLOBAL, pending_writes_, &global_params_};
+    Parameter<int32_t> p_band_key_mode{"band_key_mode", false, 0, 1,
+        StorageType::GLOBAL, pending_writes_, &global_params_};
+    // The empty group selects every row and "-" selects only ungrouped rows.
+    Parameter<std::string> p_band_key_group{"band_key_group", "", band_key_group_validate,
+        StorageType::GLOBAL, pending_writes_, {}, &global_params_};
     // The band plan (band_plan.h bp_plan_t): 0 Auto (the IARU region from where the radio is), 1-3 IARU Region 1,
     // 2 or 3, 4-7 the US sub-bands of the Extra, Advanced, General or Technician licence
     Parameter<int32_t> p_band_region{"band_region", 0, 0, 7,
@@ -1127,6 +1135,11 @@ class SettingsManager {
     // The largest TX shift, Hz (p_band_tx_shift)
     static constexpr int32_t TX_SHIFT_MAX = 10'000'000;
 
+    // Explicit BAND step. The hardware recovery path passes no plan and ignores both filters.
+    void band_step(bool up, int (*plan_type)(int32_t));
+    bool dial_step(int32_t here, int32_t proposed, int32_t step, bool allow_jump, cfg_dial_span_fn span);
+    static std::string band_key_group_validate(const std::string &s);
+
     // -- VFO operations --
     // Copies VFO-related band parameters (freq, mode, agc, att, pre) from the
     // active VFO to the inactive VFO, based on the current p_band_current_vfo.
@@ -1306,7 +1319,7 @@ class SettingsManager {
     // Shared band-switch core: flush, rebind context, switch-time loads and
     // recomputes. `implicit`: the active VFO's frequency is kept, and the other VFO
     // too unless the new band has split on (load_band_vfo).
-    void switch_band(int new_band_id, bool implicit);
+    void switch_band(int new_band_id, bool implicit, int32_t key_hz = 0, int32_t key_mode = 0);
 
     // -- Context switching --
     // Switches mode context: saves pending mode writes and loads mode params

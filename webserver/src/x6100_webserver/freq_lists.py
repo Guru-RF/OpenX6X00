@@ -4,6 +4,7 @@ Same tables the radio GUI reads (sql/params.sql): `bands` with its per-band valu
 `band_params` (vfoa_freq, vfob_freq, vfoa_mode...), and `digital_modes`."""
 
 import math
+import re
 import sqlite3
 
 LSB, USB, AM, NFM, WFM = 0, 2, 6, 7, 9      # x6100_mode_t
@@ -49,6 +50,9 @@ def bands(con):
     for band in out:
         band["params"] = {name: val for name, val in
                           con.execute("SELECT name, val FROM band_params WHERE bands_id = ?", (band["id"],))}
+        # The editor's number-only params can still be sent back verbatim on Undo.
+        if "band_group" in band["params"]:
+            band["group"] = band["params"].pop("band_group")
     return out
 
 
@@ -60,9 +64,19 @@ def _band_input(data):
     params = data.get("params", {})
     if not isinstance(params, dict) or not all(isinstance(k, str) for k in params):
         raise Invalid("Invalid params")
+    if "band_group" in params:
+        raise Invalid("Use the Group field for the band group")
     band = {"name": data["name"], "start_freq": _whole(data["start_freq"], "start freq"),
             "stop_freq": _whole(data["stop_freq"], "stop freq"), "type": _whole(data["type"], "type"),
             "params": {k: _whole(v, k) for k, v in params.items()}}
+    if "group" in data:
+        group = data["group"]
+        if not isinstance(group, str):
+            raise Invalid("Group must be text")
+        group = group.strip(" ")
+        if group and (not re.fullmatch(r"[A-Za-z][A-Za-z0-9 _-]{0,15}", group) or group.lower() in ("all", "none")):
+            raise Invalid("Start Group with a letter and use up to 16 letters, numbers, spaces, - or _. All and None are reserved.")
+        band["group"] = group
     if band["start_freq"] >= band["stop_freq"]:
         raise Invalid("Stop freq should be greater than start freq")
     return band
@@ -144,6 +158,8 @@ def add_band(con, data, band_tx=hf_tx):
     band_id = con.execute("INSERT INTO bands (name, start_freq, stop_freq, type) VALUES (?, ?, ?, ?)",
                           (band["name"], band["start_freq"], band["stop_freq"], band["type"])).lastrowid
     params = band["params"]
+    if band.get("group"):
+        params["band_group"] = band["group"]
     params.setdefault("vfoa_freq", band["start_freq"])
     params.setdefault("vfoa_mode", default_mode(band["start_freq"]))
     if shift:
@@ -171,6 +187,12 @@ def update_band(con, band_id, data, band_tx=hf_tx):
     for vfo in ("vfoa_freq", "vfob_freq"):
         if vfo in old["params"] and not band["start_freq"] <= old["params"][vfo] <= band["stop_freq"]:
             _set_param(con, band_id, vfo, band["start_freq"])
+    # Older pages omit the field. Only an explicit blank clears a group.
+    if "group" in band:
+        if band["group"]:
+            _set_param(con, band_id, "band_group", band["group"])
+        else:
+            con.execute("DELETE FROM band_params WHERE bands_id = ? AND name = 'band_group'", (band_id,))
     if "vfoa_mode" in band["params"]:
         _set_param(con, band_id, "vfoa_mode", band["params"]["vfoa_mode"])
     if shift != old_shift:      # unchanged: a split set by hand stays as it is
