@@ -41,14 +41,19 @@ void custom_markers_request(void *arg);
 #ifdef __cplusplus
 }
 
-// The picker reserves zero for a new draft. A hold also saves a missing
-// marker immediately, so the editor can be closed without losing it.
+// The picker reserves zero for a new draft. Opening the shortcut is read-only.
 struct MarkerSelection {
     custom_marker_list_t before;
     custom_marker_t draft;
     unsigned selected;
-    bool just_added;
+    int active_region;
 
-    const char *open(int32_t hz, int region, bool place);
+    // Parse the current keypad text and optionally step it, without accepting
+    // the field. Zero means the text is incomplete or invalid.
+    static int32_t field_hz(const char *text, int32_t detents = 0, int32_t step_hz = 1);
+    const char *open(int32_t hz, int region, bool shortcut);
+    const char *save_name(const char *name, int region);
+    // Both editors commit the same snapshot. Failed writes leave the draft open.
+    const char *commit(int region, bool remove);
 };
 #endif

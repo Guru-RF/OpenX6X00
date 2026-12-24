@@ -44,6 +44,7 @@ extern "C" {
     #include "params/db.h"
     #include "screen_idle.h"
     #include "screen_light.h"
+    #include "screen_main.h"
     #include "radio.h"
     #include "tune_tx.h"
     #include "gui_events.h"
@@ -4863,7 +4864,9 @@ static void make_txcal_page() {
  * field edits the draft only. A keyboard round trip rebuilds the controls
  * from the same draft, including the snapshot taken before the edit. */
 static struct : MarkerSelection {
-    bool keyboard, editing_hz, confirm, offer;
+    bool keyboard, editing_hz, confirm;
+    int32_t dial_step_hz;
+    unsigned options, row_for_option[MARKER_LIMIT + 1];  // zero is New at dial
     lv_obj_t *view, *picker, *name, *hz, *region, *colour, *save, *remove;
 } marker_editor;
 
@@ -4904,23 +4907,33 @@ static void marker_fields() {
 
 static void marker_choose(unsigned index) {
     auto &m = marker_editor;
-    m.just_added = false;
     m.selected = index;
     m.draft = index ? m.before.rows[index - 1] : custom_marker_t{};
-    if (!index) m.draft.hz = cfg_sm.cp_fg_freq.get();
+    if (!index) {
+        m.draft.hz = cfg_sm.cp_fg_freq.get();
+        m.draft.region = m.active_region;
+    }
     marker_fields();
 }
 
 static void marker_options() {
     auto &m = marker_editor;
     std::string options = "New at dial";
+    // Keep the full snapshot for the conflict check and edits. The picker
+    // indexes only this region's rows and those shared with all regions.
+    unsigned selected = 0;
+    m.options = 1;
     for (unsigned i = 0; i < m.before.count; i++) {
         const auto &r = m.before.rows[i];
+        if (r.region && r.region != m.active_region) continue;
+        if (i + 1 == m.selected) selected = m.options;
+        m.row_for_option[m.options++] = i + 1;
         options += "\n" + std::to_string(r.hz) + "  " + (r.region ? "R" + std::to_string(r.region) : "All") + "  " + r.name;
     }
     (lv_dropdown_set_options)(m.picker, options.c_str());
-    lv_dropdown_set_selected(m.picker, m.selected);
-    marker_fields();
+    lv_dropdown_set_selected(m.picker, selected);
+    if (m.selected && !selected) marker_choose(0);  // saved in a different region
+    else marker_fields();
 }
 
 static bool marker_close_keyboard() {
@@ -4931,26 +4944,28 @@ static bool marker_close_keyboard() {
     return true;
 }
 
-static bool marker_accept_text() {
+static bool marker_read_field() {
     auto &m = marker_editor;
     const char *value = textarea_window_get();
     if (m.editing_hz) {
-        char *end;
-        long long hz = strtoll(value, &end, 10);
-        if (hz <= 0 || hz > INT32_MAX || *end) {
+        int32_t hz = MarkerSelection::field_hz(value);
+        if (!hz) {
             msg_update_text_fmt("Enter a positive frequency in Hz");
             return false;
         }
-        m.draft.hz = (int32_t)hz;
+        m.draft.hz = hz;
     } else {
         if (!*value || strlen(value) > MARKER_NAME_BYTES) {
             msg_update_text_fmt("Use 1 to 24 UTF-8 bytes");
             return false;
         }
         strcpy(m.draft.name, value);
-        m.just_added = false;
     }
-    return marker_close_keyboard();
+    return true;
+}
+
+static bool marker_accept_text() {
+    return marker_read_field() && marker_close_keyboard();
 }
 
 static void marker_text_cb(lv_event_t *e) {
@@ -4965,8 +4980,6 @@ static void marker_text_cb(lv_event_t *e) {
     if (m.editing_hz) {
         lv_textarea_set_accepted_chars(text, "0123456789");
         textarea_window_set(std::to_string(m.draft.hz).c_str());
-    } else if (m.just_added) {
-        lv_textarea_set_placeholder_text(text, m.draft.name);
     } else {
         textarea_window_set(m.draft.name);
     }
@@ -4977,7 +4990,7 @@ static void marker_choice_cb(lv_event_t *e) {
     lv_obj_t *dd = lv_event_get_current_target(e);
     unsigned index = lv_dropdown_get_selected(dd);
     marker_cancel_delete();
-    if (dd == m.picker && index <= m.before.count) marker_choose(index);
+    if (dd == m.picker && index < m.options) marker_choose(m.row_for_option[index]);
     else if (dd == m.region) m.draft.region = index;
     else if (dd == m.colour) m.draft.colour = index;
 }
@@ -4987,50 +5000,28 @@ static void marker_dial_cb(lv_event_t *e) {
     marker_fields();
 }
 
-static void marker_close_cb(lv_event_t *e) {
-    lv_async_call([](void *old) {
-        if (page && page == old && marker_editor.view == old) dialog_destruct();
-    }, page);
-}
-
 static void marker_write_cb(lv_event_t *e) {
     auto &m = marker_editor;
-    custom_marker_list_t next = m.before;
-    unsigned index = m.selected;
-    if (lv_event_get_current_target(e) == m.remove) {
-        if (!index) return;
-        if (!m.confirm) {
-            m.confirm = true;
-            marker_button_text(m.remove, "Confirm?");
-            return;
-        }
-        for (unsigned i = index; i < next.count; i++) next.rows[i - 1] = next.rows[i];
-        next.count--;
-        index = 0;
-    } else {
-        if (!index && next.count == MARKER_LIMIT) {
-            msg_update_text_fmt("All %d markers in use", MARKER_LIMIT);
-            return;
-        }
-        if (!index) index = ++next.count;
-        next.rows[index - 1] = m.draft;
+    if (m.active_region != band_plan_region()) {
+        marker_cancel_delete();
+        msg_update_text_fmt("Region changed. Reopen markers");
+        return;
+    }
+    bool remove = lv_event_get_current_target(e) == m.remove;
+    if (remove && !m.confirm) {
+        if (!m.selected) return;
+        m.confirm = true;
+        marker_button_text(m.remove, "Confirm?");
+        return;
     }
     marker_cancel_delete();
-    if (const char *error = custom_markers_save(&m.before, &next)) {
+    if (const char *error = m.commit(band_plan_region(), remove)) {
         msg_update_text_fmt("%s", error);
         return;
     }
-    m.before = next;
-    m.just_added = false;
-    m.selected = index;
-    if (m.offer) {
-        msg_update_text_fmt("Marker deleted");
-        marker_close_cb(nullptr);
-        return;
-    }
-    if (!index) marker_choose(0);
+    if (remove) marker_choose(0);
     marker_options();
-    msg_update_text_fmt("%s", !index ? "Marker deleted" :
+    msg_update_text_fmt("%s", remove ? "Marker deleted" :
                          cfg_sm.p_custom_marks.get() ? "Marker saved" : "Saved. Custom markers off");
 }
 
@@ -5041,6 +5032,7 @@ static void marker_reload_cb(lv_event_t *e) {
         return;
     }
     marker_editor.before = *list;
+    marker_editor.active_region = band_plan_region();
     marker_choose(0);
     marker_options();
 }
@@ -5061,7 +5053,6 @@ static void marker_page() {
     auto &m = marker_editor;
     grid_create();
     m.view = page;
-    m.offer = false;
     uint8_t row = card_begin("CUSTOM MARKERS");
     lv_obj_add_event_cb(grid, marker_delete_page, LV_EVENT_DELETE, NULL);
     wl_row_label(row, "Marker");
@@ -5090,46 +5081,9 @@ static void marker_page() {
     marker_options();
 }
 
-static void marker_edit_existing(lv_event_t *e) {
-    lv_async_call([](void *old) {
-        if (!page || page != old || marker_editor.view != old) return;
-        marker_page();
-        lv_group_focus_obj(marker_editor.name);
-    }, page);
-}
-
-/* An exact match on a VOL hold is a choice, not another insertion. */
-static lv_obj_t *marker_actions() {
-    auto &m = marker_editor;
-    grid_create();
-    m.view = page;
-    m.offer = true;
-    uint8_t row = card_begin("SAVED MARKER");
-    lv_obj_add_event_cb(grid, marker_delete_page, LV_EVENT_DELETE, NULL);
-    wl_row_label(row, "Name");
-    lv_obj_t *label = lv_label_create(grid);
-    (lv_label_set_text)(label, m.draft.name);
-    lv_obj_set_width(label, SMALL_6);
-    lv_label_set_long_mode(label, LV_LABEL_LONG_DOT);
-    lv_obj_set_grid_cell(label, LV_GRID_ALIGN_START, 1, 6, LV_GRID_ALIGN_CENTER, row++, 1);
-    wl_row_label(row, "Frequency (Hz)");
-    char detail[48];
-    snprintf(detail, sizeof detail, "%d   %s", (int)m.draft.hz,
-             m.draft.region == 0 ? "All regions" : band_plan_name(m.draft.region));
-    label = lv_label_create(grid);
-    (lv_label_set_text)(label, detail);
-    lv_obj_set_grid_cell(label, LV_GRID_ALIGN_START, 1, 6, LV_GRID_ALIGN_CENTER, row++, 1);
-    lv_obj_t *edit = wl_button(row, "Edit", marker_edit_existing);
-    m.remove = wl_button(row, "Delete", marker_write_cb);
-    marker_right(m.remove, row++);
-    wl_button(row++, "Cancel", marker_close_cb);
-    card_end(row);
-    return edit;
-}
-
-static bool marker_prepare(bool place) {
+static bool marker_prepare(bool shortcut) {
     marker_editor = {};
-    if (const char *error = marker_editor.open(cfg_sm.cp_fg_freq.get(), band_plan_region(), place)) {
+    if (const char *error = marker_editor.open(cfg_sm.cp_fg_freq.get(), band_plan_region(), shortcut)) {
         msg_update_text_fmt("%s", error);
         return false;
     }
@@ -5142,14 +5096,227 @@ static void marker_open_cb(lv_event_t *e) {
     }, page);
 }
 
-static bool opening_marker;
+// The VOL shortcut owns a single dialog over the dial. The keyboard edits one
+// field of the draft at a time. Only Save or a confirmed deletion changes a row.
+static void marker_prompt_open(lv_obj_t *parent);
+static void marker_prompt_close();
+static void marker_popup_edit(bool focus_hz);
+static void marker_popup_actions(bool confirm);
+static dialog_t marker_prompt = {
+    .construct_cb = marker_prompt_open, .destruct_cb = marker_prompt_close, .key_cb = key_cb,
+};
+
+bool settings_window_marker_dial(int32_t detents) {
+    auto &m = marker_editor;
+    if (!dialog_type_is_run(&marker_prompt) || !m.keyboard || !m.editing_hz) return false;
+
+    // Consume every turn here, even with an empty field. Falling through
+    // would tune the receiver. Only OK copies the text into the draft.
+    if (detents && textarea_window_is_open() && !main_screen_freq_locked() && radio_get_state() == RADIO_RX) {
+        int32_t hz = MarkerSelection::field_hz(textarea_window_get(), detents, m.dial_step_hz);
+        if (hz) textarea_window_set(std::to_string(hz).c_str());
+    }
+    return true;
+}
+
+static std::string marker_mhz(int hz) {
+    int places = 6, fraction = hz % 1000000;
+    while (places > 3 && fraction % 10 == 0) {
+        fraction /= 10;
+        places--;
+    }
+    char mhz[24];
+    snprintf(mhz, sizeof mhz, "%d.%0*d MHz", hz / 1000000, places, fraction);
+    return mhz;
+}
+
+static void marker_prompt_close() {
+    if (marker_editor.keyboard) textarea_window_close();
+    marker_editor.keyboard = false;
+}
+
+static void marker_close_cb(lv_event_t *) {
+    dialog_destruct();
+}
+
+static bool marker_finish(const char *error, bool deleted) {
+    if (error) {
+        msg_update_text_fmt("%s", error);
+        return false;
+    }
+    dialog_destruct();
+    msg_update_text_fmt("%s", deleted ? "Marker deleted" :
+                        cfg_sm.p_custom_marks.get() ? "Marker saved" : "Marker saved. Custom markers off");
+    return true;
+}
+
+static bool marker_keyboard_back() {
+    auto &m = marker_editor;
+    if (!m.selected) {
+        dialog_destruct();
+    } else {
+        marker_prompt_close();
+        marker_popup_edit(m.editing_hz);
+    }
+    return true;
+}
+
+static bool marker_keyboard_ok() {
+    auto &m = marker_editor;
+    if (!m.selected) return marker_finish(m.save_name(textarea_window_get(), band_plan_region()), false);
+    return marker_read_field() && marker_keyboard_back();
+}
+
+static void marker_keyboard(bool hz) {
+    auto &m = marker_editor;
+    m.editing_hz = hz;
+    m.keyboard = true;
+    lv_obj_clean(marker_prompt.obj);
+    lv_obj_t *window = textarea_window_open(marker_keyboard_ok, marker_keyboard_back);
+    lv_obj_t *text = textarea_window_text();
+    lv_textarea_set_max_length(text, hz ? 10 : MARKER_NAME_BYTES);
+    lv_obj_set_style_bg_color(text, TC(panel), 0);
+    lv_obj_set_style_bg_opa(text, LV_OPA_COVER, 0);
+    lv_obj_set_style_pad_hor(text, 6, 0);
+    if (hz) {
+        m.dial_step_hz = cfg_sm.p_mode_freq_step.get();
+        textarea_window_digits();
+        textarea_window_set(std::to_string(m.draft.hz).c_str());
+    } else {
+        textarea_window_initial_capital();
+        if (m.selected) textarea_window_set(m.draft.name);
+    }
+
+    // Leave the bottom padding for the external keyboard hint.
+    lv_coord_t line = lv_font_get_line_height(&sony_26);
+    lv_obj_set_style_pad_top(window, line + 18, 0);
+    lv_obj_t *heading = lv_label_create(window);
+    lv_obj_set_style_text_font(heading, &sony_26, 0);
+    lv_obj_set_style_text_color(heading, TC(accent), 0);
+    if (hz) {
+        char step[16];
+        lv_label_set_text_fmt(heading, "Frequency (Hz)    Dial step %s", cfg_freq_step_text(m.dial_step_hz, step, sizeof step));
+    } else {
+        (lv_label_set_text)(heading, marker_mhz(m.draft.hz).c_str());
+    }
+    lv_obj_align(heading, LV_ALIGN_TOP_MID, 0, -line - 5);
+}
+
+// A 560 px content area, matching the keyboard popup. Only the controls on
+// the current panel belong to the encoder group.
+static lv_obj_t *marker_panel(int height) {
+    lv_obj_clean(marker_prompt.obj);
+    lv_group_set_editing(keyboard_group, false);
+    lv_obj_t *box = lv_obj_create(marker_prompt.obj);
+    lv_obj_remove_style_all(box);
+    lv_obj_add_style(box, &msg_style, 0);
+    lv_obj_clear_flag(box, LV_OBJ_FLAG_SCROLLABLE);
+    lv_obj_set_size(box, 604, height + 44);
+    lv_obj_set_style_pad_all(box, 20, 0);
+    lv_obj_set_style_border_width(box, 2, 0);
+    lv_obj_center(box);
+    return box;
+}
+
+static lv_obj_t *marker_label(lv_obj_t *parent, const char *text, const lv_font_t *font, int width) {
+    lv_obj_t *label = lv_label_create(parent);
+    lv_obj_set_style_text_font(label, font, 0);
+    lv_obj_set_width(label, width);
+    lv_label_set_long_mode(label, LV_LABEL_LONG_SCROLL_CIRCULAR);
+    lv_obj_set_style_text_align(label, LV_TEXT_ALIGN_CENTER, 0);
+    (lv_label_set_text)(label, text);  // translate captions at the call site, never the saved name
+    return label;
+}
+
+static lv_obj_t *marker_button(lv_obj_t *box, const char *text, int x, int y, int width, lv_event_cb_t cb) {
+    lv_obj_t *button = lv_btn_create(box);
+    lv_obj_remove_style_all(button);
+    dialog_item(&marker_prompt, button);
+    lv_obj_set_pos(button, x, y);
+    lv_obj_set_size(button, width, 54);
+    lv_obj_set_style_radius(button, 8, 0);
+    lv_obj_set_style_border_width(button, 2, 0);
+    lv_obj_set_style_border_color(button, TC(control_border), 0);
+    lv_obj_set_style_bg_color(button, TC(btn), 0);
+    lv_obj_set_style_bg_opa(button, LV_OPA_COVER, 0);
+    lv_obj_set_style_bg_color(button, TC(focus), LV_STATE_FOCUSED);
+    lv_obj_set_style_text_color(button, TC(focus_text), LV_STATE_FOCUSED);
+    lv_obj_add_event_cb(button, cb, LV_EVENT_CLICKED, nullptr);
+    lv_obj_center(marker_label(button, text, &sony_26, width - 18));
+    return button;
+}
+
+static void marker_popup_edit(bool focus_hz) {
+    auto &m = marker_editor;
+    lv_obj_t *box = marker_panel(224);
+    lv_obj_t *heading = marker_label(box, _("Edit marker"), &sony_26, 560);
+    lv_obj_set_style_text_color(heading, TC(accent), 0);
+    auto field = [](lv_event_t *e) {
+        marker_keyboard(lv_event_get_current_target(e) == marker_editor.hz);
+    };
+    lv_obj_t *name = marker_label(box, _("Name"), &sony_22, 184);
+    lv_obj_set_style_text_align(name, LV_TEXT_ALIGN_LEFT, 0);
+    lv_obj_align(name, LV_ALIGN_LEFT_MID, 0, -45);
+    m.name = marker_button(box, m.draft.name, 192, 40, 368, field);
+    lv_obj_t *hz = marker_label(box, _("Frequency (Hz)"), &sony_22, 184);
+    lv_obj_set_style_text_align(hz, LV_TEXT_ALIGN_LEFT, 0);
+    lv_obj_align(hz, LV_ALIGN_LEFT_MID, 0, 19);
+    m.hz = marker_button(box, std::to_string(m.draft.hz).c_str(), 192, 104, 368, field);
+    marker_button(box, _("Save"), 0, 170, 274, [](lv_event_t *) {
+        marker_finish(marker_editor.commit(band_plan_region(), false), false);
+    });
+    marker_button(box, _("Cancel"), 286, 170, 274, marker_close_cb);
+    lv_group_focus_obj(focus_hz ? m.hz : m.name);
+}
+
+static void marker_popup_actions(bool confirm) {
+    const auto &row = marker_editor.draft;
+    lv_obj_t *box = marker_panel(confirm ? 186 : 146);
+    if (confirm) {
+        lv_obj_t *warning = marker_label(box, _("Delete marker?"), &sony_26, 560);
+        lv_obj_set_style_text_color(warning, TC(err), 0);
+    }
+    lv_obj_t *name = marker_label(box, row.name, &sony_32, 560);
+    lv_obj_set_y(name, confirm ? 40 : 0);
+    std::string detail = marker_mhz(row.hz) + "     " +
+                         (row.region ? i18n_tr(band_plan_name(row.region)) : _("All regions"));
+    lv_obj_t *hint = marker_label(box, detail.c_str(), &sony_24, 560);
+    lv_obj_set_y(hint, confirm ? 86 : 46);
+    lv_obj_set_style_text_color(hint, TC(accent), 0);
+    if (confirm) {
+        // A second tap at the same position cannot confirm a deletion.
+        lv_obj_t *cancel = marker_button(box, _("Cancel"), 0, 132, 368, marker_close_cb);
+        marker_button(box, _("Delete"), 380, 132, 180, [](lv_event_t *) {
+            marker_finish(marker_editor.commit(band_plan_region(), true), true);
+        });
+        lv_group_focus_obj(cancel);
+    } else {
+        lv_obj_t *edit = marker_button(box, _("Edit"), 0, 92, 180, [](lv_event_t *) {
+            marker_popup_edit(false);
+        });
+        marker_button(box, _("Delete"), 190, 92, 180, [](lv_event_t *) {
+            marker_popup_actions(true);
+        });
+        marker_button(box, _("Cancel"), 380, 92, 180, marker_close_cb);
+        lv_group_focus_obj(edit);
+    }
+}
+
+static void marker_prompt_open(lv_obj_t *parent) {
+    // Capture touches outside the panel so they cannot tune the waterfall.
+    marker_prompt.obj = lv_obj_create(lv_scr_act());
+    lv_obj_remove_style_all(marker_prompt.obj);
+    lv_obj_set_size(marker_prompt.obj, LV_PCT(100), LV_PCT(100));
+    lv_obj_clear_flag(marker_prompt.obj, LV_OBJ_FLAG_SCROLLABLE);
+    lv_obj_add_flag(marker_prompt.obj, LV_OBJ_FLAG_CLICKABLE);
+    if (marker_editor.selected) marker_popup_actions(false);
+    else marker_keyboard(false);
+}
 
 void settings_window_marker(lv_obj_t *parent) {
-    if (dialog_is_run() || !marker_prepare(true)) return;
-    opening_marker = true;
-    dialog_construct(dialog_settings, parent);
-    opening_marker = false;
-    if (!cfg_sm.p_custom_marks.get()) msg_update_text_fmt("Custom markers hidden");
+    if (dialog_is_run() || textarea_window_is_open() || !marker_prepare(true)) return;
+    dialog_construct(&marker_prompt, parent);
+    if (marker_editor.selected && !cfg_sm.p_custom_marks.get()) msg_update_text_fmt("Custom markers hidden");
 }
 
 static void make_display_page() {
@@ -6719,8 +6886,7 @@ static void place_restore() {
 static void construct_cb(lv_obj_t *parent) {
     int t = RAIL_N - 1;
 
-    button_data_t *initial = opening_marker ? &btn_display : last_tab;
-    while (t > 0 && tabs[t].btn != initial) t--;     /* General when not found */
+    while (t > 0 && tabs[t].btn != last_tab) t--;     /* General when not found */
 
     buttons_page_t *pg = btn_pages[t / 4];
 
@@ -6736,23 +6902,9 @@ static void construct_cb(lv_obj_t *parent) {
     tabs_hint("Settings. Tabs on the F-keys", pg, t / 4 + 1, tabs[t].btn);
     /* Built with no focus callback: the first row is not said, or scrolled to, on its way to the row kept */
     lv_group_set_focus_cb(keyboard_group, NULL);
-    if (opening_marker) {
-        cur_tab = &btn_display;
-        mark_tab(cur_tab);
-        lv_obj_t *first;
-        if (marker_editor.just_added) {
-            marker_page();
-            first = marker_editor.name;
-        } else {
-            first = marker_actions();
-        }
-        lv_group_set_focus_cb(keyboard_group, focus_cb);
-        lv_group_focus_obj(first);
-    } else {
-        tab_press(tabs[t].btn);
-        lv_group_set_focus_cb(keyboard_group, focus_cb);
-        place_restore();
-    }
+    tab_press(tabs[t].btn);
+    lv_group_set_focus_cb(keyboard_group, focus_cb);
+    place_restore();
 }
 
 /* The tab and the row kept before the page goes: the knob's row, or the tab's top while something over the page (the

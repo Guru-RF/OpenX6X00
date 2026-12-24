@@ -24,6 +24,20 @@ def web():
     sample = [[14300000, 'Net, "East"', 0, 2], [7090000, 'Grænn', 1, 4], [7090000, "West", 2, 1]]
     assert markers.from_csv("\ufeff" + markers.to_csv(sample)) == sample
     assert markers.check([]) == []
+    assert markers.visible(sample, 1) == sample[:2]
+    assert markers.visible(sample, 2) == [sample[0], sample[2]]
+    assert markers.visible(sample, 3) == sample[:1]
+    for region in (1, 2, 3):
+        assert markers.replace_visible(sample, region, markers.visible(sample, region)) == sample
+    assert markers.replace_visible(sample, 2, []) == [sample[1]]
+    assert markers.replace_visible(sample, 1, [[7090000, "New", 1, 0]]) == [[7090000, "New", 1, 0], sample[2]]
+    for edited in ([sample[2]], [[7090000, "Conflicts with Region 2", 0, 0]],
+                   [[k, "New", 1, 0] for k in range(1, markers.LIMIT + 1)]):
+        try:
+            markers.replace_visible(sample, 1, edited)
+        except ValueError:
+            continue
+        raise AssertionError(edited)
     for value in (None, {}, [[True, "X", 0, 1]], [[1, "X", False, 2]], [[1, "X", 3, 6]],
                   [[1, "X", 0, 2], [1, "Y", 1, 4]], [[1, "X", 1, 0], [1, "Y", 1, 4]],
                   [[k, "X", 0, 0] for k in range(1, 34)]):
@@ -42,7 +56,7 @@ def web():
         raise AssertionError(value)
     # Each two-byte letter expands to six bytes in the socket JSON.
     maximum = [[2_147_483_647 - i, "æ" * 12, 3, 5] for i in range(markers.LIMIT)]
-    packet = json.dumps(dict(cmd="markers_set", before=maximum, rows=maximum))
+    packet = json.dumps(dict(cmd="markers_set", region=3, before=maximum, rows=maximum))
     assert len(packet.encode()) + 1 < 8192
     print("PASS  web fields, CSV round trip, invalid rows and overlapping regions")
 

@@ -2020,6 +2020,10 @@ static void knob_turn(int16_t diff, uint16_t dt) {
 
 static void main_knob_cb(lv_event_t *e) {
     rotary_data_t *turn = lv_event_get_param(e);
+    if (settings_window_marker_dial(turn->diff)) {
+        free(turn);
+        return;
+    }
 
     knob_turn(turn->diff, turn->dt);
     free(turn);     /* rotary.c allocates one per event */

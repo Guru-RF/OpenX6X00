@@ -18,6 +18,7 @@
 #include "key_input.h"
 #include "gui_styles.h"
 #include "theme.h"
+#include <string.h>
 
 static lv_obj_t *window, *title, *field, *kbd;
 
@@ -130,6 +131,42 @@ static void kbd_cb(lv_event_t *e) {
 
         default:
             break;
+    }
+}
+
+/* LVGL has already inserted the letter or switched layouts. Leave an explicit
+ * choice of layout alone, so ABC can still be used to type a callsign. */
+static void initial_capital_cb(lv_event_t *e) {
+    lv_obj_t *keys = lv_event_get_target(e);
+
+    if (lv_keyboard_get_mode(keys) == LV_KEYBOARD_MODE_TEXT_UPPER) {
+        const char *key = lv_btnmatrix_get_btn_text(keys, lv_btnmatrix_get_selected_btn(keys));
+        if (!key || key[0] < 'A' || key[0] > 'Z' || key[1]) {
+            return;
+        }
+        lv_keyboard_set_mode(keys, LV_KEYBOARD_MODE_TEXT_LOWER);
+    }
+    lv_obj_remove_event_cb(keys, initial_capital_cb);
+}
+
+void textarea_window_initial_capital(void) {
+    if (kbd) {
+        lv_obj_add_event_cb(kbd, initial_capital_cb, LV_EVENT_VALUE_CHANGED, NULL);
+    }
+}
+
+void textarea_window_digits(void) {
+    if (!window) return;
+    lv_textarea_set_accepted_chars(field, "0123456789");
+    if (!kbd) return;
+    lv_keyboard_set_mode(kbd, LV_KEYBOARD_MODE_NUMBER);
+    /* Keep the shared LVGL maps untouched. Neither sign nor decimal belongs in Hz. */
+    for (uint16_t i = 0; ; ++i) {
+        const char *key = lv_btnmatrix_get_btn_text(kbd, i);
+        if (!key || !*key) break;
+        if (!strcmp(key, "+/-") || !strcmp(key, ".")) {
+            lv_btnmatrix_set_btn_ctrl(kbd, i, LV_BTNMATRIX_CTRL_HIDDEN | LV_BTNMATRIX_CTRL_DISABLED);
+        }
     }
 }
 

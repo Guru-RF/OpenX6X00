@@ -13,6 +13,7 @@
  *    {"cmd":"eth_set","dhcp":0|1,"ip":..,"mask":..,"gw":..,"dns":..}
  *    {"cmd":"band_use","lo":hz,"hi":hz}               -> {"t":"band_use","use":0|1|2} (none, receive, transmit)
  *    {"cmd":"digi_lists"}                             -> {"t":"digi_lists","plan":p,"region":r,"lists":{"6":[[hz,own]...],..}}
+ *    {"cmd":"calling_marks_get"}                      -> {"t":"calling_marks","plan":name,"region":r,"rows":[{"hz":hz,"label":text},...],...}
  *    {"cmd":"tx_ranges_read"}                         -> {"t":"tx_ranges", "tx_own_count":n, ...} after the own TX list
  *                                                        is read again (the web server wrote its file)
  *    {"cmd":"radio_get"}                              -> {"t":"radio","hz":..,"tx_hz":..,"mode":"USB-D",...}: what the
@@ -577,14 +578,15 @@ static int handle_line(const char *line, char *out, size_t size) {
 
     if (!cJSON_IsString(name)) {
         err = "Bad request";
-    } else if (!strcmp(name->valuestring, "markers_get") || !strcmp(name->valuestring, "markers_set")) {
+    } else if (strlen(line) > 1022 && strcmp(name->valuestring, "markers_set")) {
+        err = "Request too long";
+    } else if (!strcmp(name->valuestring, "markers_get") || !strcmp(name->valuestring, "markers_set") ||
+               !strcmp(name->valuestring, "calling_marks_get")) {
         marker_request_t job = {req, out, size, NULL};
         if (!scheduler_call(custom_markers_request, &job))
             err = "Busy, try again";
         else if (!(err = job.error))
             l = strlen(out);
-    } else if (strlen(line) > 1022) {
-        err = "Request too long";
     } else if (!strcmp(name->valuestring, "disp_get")) {
         l = disp_get(out, size);
     } else if (!strcmp(name->valuestring, "disp_set")) {

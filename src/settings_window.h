@@ -20,8 +20,11 @@ extern "C" {
 
 extern dialog_t *dialog_settings;
 
-/* The marker shortcut opens Settings directly at the current dial. GUI thread only. */
+/* Open the VOL popup to name, edit or delete a marker over the dial. GUI thread only. */
 void settings_window_marker(lv_obj_t *parent);
+
+/* True when the VOL marker's frequency keypad consumed the main knob. */
+bool settings_window_marker_dial(int32_t detents);
 
 /* Before the settings are saved at power off: a Measure under way (TX Cal > S-METER) puts PRE, ATT and the RF gain back */
 void settings_window_poweroff(void);

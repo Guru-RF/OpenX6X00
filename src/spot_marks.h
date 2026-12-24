@@ -26,6 +26,10 @@ void spot_marks_layout(lv_coord_t line_y, lv_coord_t tag_y);
 /* Span shown: center - half_width .. center + half_width */
 void spot_marks_update(int32_t center, int32_t half_width);
 
+/* Built-in labels for the resolved plan, including those outside the current
+ * span or hidden by a personal label. Start at cursor zero. GUI thread only. */
+const char *spot_marks_next_calling(int plan, unsigned *cursor, int32_t *hz);
+
 /* Drawn again (the birdies changed, or their setting) */
 void spot_marks_refresh(void);
 

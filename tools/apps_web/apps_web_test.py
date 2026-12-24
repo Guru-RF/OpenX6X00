@@ -92,12 +92,12 @@ def write_channels(path, channels):
 
 
 def wsgi_request(path, headers=None, data=None):
-    """GET or JSON POST through Bottle's WSGI app: (status, body, headers)."""
-    env = {"REQUEST_METHOD": "GET", "PATH_INFO": path, "HTTP_HOST": "127.0.0.1"}
+    """GET or JSON request through Bottle's WSGI app: (status, body, headers)."""
+    env = {"REQUEST_METHOD": "GET" if data is None else "POST", "PATH_INFO": path, "HTTP_HOST": "127.0.0.1"}
     env.update(headers or {})
     if data is not None:
         payload = json.dumps(data).encode()
-        env.update(REQUEST_METHOD="POST", CONTENT_TYPE="application/json", CONTENT_LENGTH=str(len(payload)))
+        env.update(CONTENT_TYPE="application/json", CONTENT_LENGTH=str(len(payload)))
         env["wsgi.input"] = io.BytesIO(payload)
     setup_testing_defaults(env)
     got = {}
@@ -108,6 +108,58 @@ def wsgi_request(path, headers=None, data=None):
 
     out = b"".join(apps.app(env, start))
     return got["status"], out, got["headers"]
+
+
+@unittest.skipIf(apps is None, "no bottle: give BOTTLE=<a folder with bottle.py>")
+class MarkerPage(unittest.TestCase):
+    def setUp(self):
+        self.addCleanup(setattr, config_pages, "display_call", config_pages.display_call)
+        config_pages.display_call = self.gui
+        self.region = 1
+        self.east = [14285000, "East", 1, 0]
+        self.west = [14285000, "West", 2, 1]
+        self.shared = [7090000, "Shared", 0, 2]
+        self.rows = [self.east, self.west, self.shared]
+        self.writes = 0
+
+    def gui(self, cmd):
+        if cmd["cmd"] == "calling_marks_get":
+            return dict(t="calling_marks", plan="Region 1", region=1, enabled=True, custom_enabled=True,
+                        rows=[dict(hz=14285000, label="14.285 SSB QRP")])
+        if cmd["cmd"] == "markers_set":
+            self.writes += 1
+            if cmd["before"] != self.rows or cmd["region"] != self.region:
+                return dict(t="err", err="Markers changed. Reload before saving")
+            self.rows = cmd["rows"]
+        else:
+            self.assertEqual(cmd["cmd"], "markers_get")
+        return dict(t="markers", region=self.region, rows=self.rows)
+
+    def test_references_are_read_only(self):
+        url = "/api/markers/calling"
+        self.assertIn(b"14.285 SSB QRP", wsgi_request(url)[1])
+        self.assertEqual(wsgi_request(url, {"REQUEST_METHOD": "PUT"}, {})[0], 405)
+        backup = wsgi_request("/api/markers.csv")[1]
+        self.assertIn(b"West", backup)
+        self.assertNotIn(b"SSB QRP", backup)
+        self.assertEqual(self.writes, 0)
+
+    def test_regional_snapshot(self):
+        url = "/api/markers"
+        put = {"REQUEST_METHOD": "PUT"}
+        first = json.loads(wsgi_request(url)[1])
+        self.assertEqual(first["rows"], [self.east, self.shared])
+        self.assertEqual(first["hidden"], 1)
+        change = dict(before=first["rows"], region=first["region"], rows=[])
+        self.region = 2
+        self.assertEqual(json.loads(wsgi_request(url)[1])["rows"], [self.west, self.shared])
+        self.assertEqual(wsgi_request(url, put, change)[0], 409)
+        self.region = 1
+        self.assertEqual(wsgi_request(url, put, dict(change, rows=[self.west]))[0], 400)
+        self.assertEqual(wsgi_request(url, put, change)[0], 200)
+        self.assertEqual(self.rows, [self.west])
+        self.assertEqual(wsgi_request(url, put, change)[0], 409)
+        self.assertEqual(self.writes, 1)
 
 
 @unittest.skipIf(apps is None, "no bottle: give BOTTLE=<a folder with bottle.py>")
