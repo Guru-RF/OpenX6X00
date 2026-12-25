@@ -53,7 +53,7 @@ bool rtty_mark_high(int side, bool reverse);
 /* The two tones, shift apart around the centre */
 void rtty_tones(uint16_t center, uint16_t shift, bool mark_high, float *mark_hz, float *space_hz);
 
-/* The Preset button's (RTTY 5:5): rate, shift and Reverse at once, for the decoder and the transmitter. Weather is
+/* The Preset button's (RTTY 5:6): rate, shift and Reverse at once, for the decoder and the transmitter. Weather is
  * the app's defaults (params.c), the weather stations' 50 baud and 450 Hz; Ham the usual amateur RTTY */
 typedef enum {
     RTTY_PRESET_WEATHER,

@@ -5040,8 +5040,10 @@ Frequency and mode come back when the app closes.
   about 8 s at 8/250).
 - Dial (page 2): the MFK moves the VFO in 1 kHz steps, up to 50 kHz either
   side; hold goes back to the standard frequency.
-- DX call and RST (page 2): the DX call is taken from "DE <call>" in the
-  received text, or typed in; hold clears it.
+- On page 2, type the DX call or let the decoder pick it up. A callsign
+  on its own fills an empty DX call. A call after `DE` updates it even
+  during a contact. Hold DX call to clear the call and both reports.
+  Press RST snt to step the middle digit (signal strength).
 - TX: Free Text, or the macros (pages 3-5: press sends, hold edits; an empty
   text deletes). Page 6: Ext tune, a carrier at the TX frequency for an
   external tuner. Tokens `<MYCALL>`, `<CALL>`, `<RST>`, `<RSTR>`. Stop TX ends
@@ -5053,10 +5055,13 @@ Frequency and mode come back when the app closes.
 - The macros can also be edited on the web configurator's Macros page.
 - What is received and sent is kept on the card, a file a day (see
   [Text log of the keyboard modes](#text-log-of-the-keyboard-modes)).
-- The apps don't log QSOs themselves yet. A QSO logged from the browser
-  panel's Log tab while one is open goes into the log in its mode: PSK31 or
-  PSK63 (ADIF mode PSK with that submode), OLIVIA or CONTESTI (see
-  [Browser panel](#browser-panel)).
+- In PSK, press RST rcv on page 6 to step the received strength. Hold
+  either report button to reset that report to 599. Check DX call and
+  press Log QSO on page 6 to save the contact as PSK31 or PSK63. Both
+  your station callsign and DX call are required. The contact goes into
+  the active Field Ops log or the day's log, and the worked list.
+- The [browser panel](#browser-panel) Log tab also records the mode of
+  the open app, including Olivia and Contestia.
 
 ### JTTY
 
@@ -5162,8 +5167,8 @@ the text.
   while the card's DATA partition is not mounted.
 - The web configurator's Logs page lists the days under the QSOs: read one
   in the browser, download it, or delete it.
-- These lines are not QSOs: to log a QSO in these modes, use the Log tab of
-  the [browser panel](#browser-panel).
+- To log a contact, press Log QSO on page 6 in RTTY or PSK, or use the
+  [browser panel](#browser-panel) Log tab in any of these modes.
 
 ### RTTY
 
@@ -5183,6 +5188,7 @@ under [Waterfall](#waterfall)).
 | 3 macros | CQ, Answer, Report, Stop TX |
 | 4 macros | TNX, 73, QRZ, Stop TX |
 | 5 | Power, Ext tune, Clear, Preset |
+| 6 logging | DX call, RST snt, RST rcv, Log QSO |
 
 Up to v0.3.13 RTTY had two pages: the decoder's and Power.
 
@@ -5191,7 +5197,7 @@ Up to v0.3.13 RTTY had two pages: the decoder's and Power.
   mark is the higher radio frequency in either. The transmitter takes mark
   and space as the decoder does, Reverse too: what you copy right goes out
   right.
-- Preset (page 5; held F1 on page 1 goes there): RTTY starts on 50 baud,
+- Preset (page 5): RTTY starts on 50 baud,
   Shift 450 and Reverse On, for the weather stations, and the button shows
   Weather. A press sets Rate, Shift and Reverse for ham RTTY at once (Ham,
   "45.45 Bd, 170 Hz, Reverse Off" in the message); a press on Ham goes back
@@ -5219,13 +5225,22 @@ Up to v0.3.13 RTTY had two pages: the decoder's and Power.
 - Macros (pages 3 and 4; CapsLock+1 to CapsLock+6 on a keyboard): press
   sends, hold edits the name and then the text (an empty text deletes, the
   ones after move up). `<MYCALL>` is your callsign (Settings > General >
-  STATION), `<CALL>` the DX call, `<RST>` the report you send (RST snt:
-  press steps the strength, hold goes back to 599), `<RSTR>` the one you
-  got. The DX call is taken from "DE <call>" in what RTTY decodes, or typed
-  in with DX call (hold clears it and the reports); a macro with `<CALL>`
-  and no DX call is not sent. PSK and Olivia have the same DX call and
-  reports. The macros are kept in `/mnt/rtty_macros.txt`, also on the web
-  configurator's Macros page, and read each time RTTY opens.
+  STATION), `<CALL>` the DX call, `<RST>` the report you send and `<RSTR>`
+  the report you receive. A macro with `<CALL>` needs a DX call. PSK and
+  Olivia share the same call and reports. RTTY reads `/mnt/rtty_macros.txt`
+  each time it opens. You can also edit it on the web configurator's
+  Macros page.
+- DX call on pages 2 and 6 opens a box for typing the call. A decoded
+  call such as `9A7B` in `CQ TEST 9A7B 9A7B` fills an empty box. A call
+  after `DE` replaces the current call. Hold DX call to clear the call
+  and reset both reports.
+- Press RST snt or RST rcv to edit all three digits with the on-screen
+  or external keyboard. For example, enter `579` for strength 7. Hold
+  the button to reset that report to `599`.
+- Hold F1 on page 1 to reach page 6. Check DX call and both reports,
+  then press Log QSO. Both your station callsign and DX call are
+  required. The contact goes into the active Field Ops log or the day's
+  log, and the worked list.
 - TX goes through the same path as FT8 and PSK: power capped at 7 W (Power,
   page 5), the ALC levelling (see
   [Digital-mode TX level](#digital-mode-tx-level)), the SWR protection,

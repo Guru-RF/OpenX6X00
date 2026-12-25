@@ -103,7 +103,7 @@ class Producer(unittest.TestCase):
         self.assertIn("qso_file_add(st.log, q, &sta)", activation)
         self.assertEqual(gui.count("qso_file_add("), 3)  # declaration, day and activation
         self.assertEqual(gui.count("field_log_add_wrl("), 1)
-        digital = body("void dialog_field_day_log(const qso_log_record_t *r) {")
+        digital = body("bool dialog_field_day_log(const qso_log_record_t *r) {")
         self.assertIn("activation_log_add(&q, udp)", digital)
         self.assertIn("day_log_add(&q, r->local_call, udp)", digital)
         self.assertIn("return activation_log_add(&q, true)", gui)  # Field Ops manual entry

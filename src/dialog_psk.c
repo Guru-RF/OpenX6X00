@@ -276,6 +276,8 @@ static const char *mode_label_getter(void);
 static void mode_press_cb(button_data_t *b);
 static void dx_press_cb(button_data_t *b);
 static void dx_hold_cb(button_data_t *b);
+static const char *rcvd_label_getter(void);
+static void log_press_cb(button_data_t *b);
 static void rst_press_cb(button_data_t *b);
 static void rst_hold_cb(button_data_t *b);
 
@@ -326,6 +328,14 @@ static button_data_t btn_dx = {
 static button_data_t btn_rst = {
     .type = BTN_TEXT_FN, .label_fn = rst_label_getter,
     .press = rst_press_cb, .hold = rst_hold_cb,
+};
+
+static button_data_t btn_rcvd = {
+    .type = BTN_TEXT_FN, .label_fn = rcvd_label_getter,
+    .press = rst_press_cb, .hold = rst_hold_cb,
+};
+static button_data_t btn_log = {
+    .type = BTN_TEXT, .label = "Log QSO", .press = log_press_cb,
 };
 
 /* Macro buttons: press sends, hold edits (or creates, on an empty slot).
@@ -399,7 +409,7 @@ static buttons_page_t page_5 = {
     {&btn_p5, &btn_macro8, &btn_macro9, &btn_macro10, &btn_macro11}
 };
 static buttons_page_t page_6 = {
-    {&btn_p6, &btn_ext_tune}
+    {&btn_p6, &btn_ext_tune, &btn_dx, &btn_rcvd, &btn_log}
 };
 
 static dialog_t dialog = {
@@ -590,7 +600,7 @@ static void rx_char_ui(void *data)
     txt_put(c, false);
     digi_textlog_rx(mode_name(), sig_freq(), DIGI_TEXTLOG_SIG_Q, psk_rx_quality(), one);   /* as shown: past the squelch */
 
-    /* Catch the correspondent's call from "DE <call>". */
+    /* Only DE calls are returned for PSK Reporter. */
     snprintf(before, sizeof(before), "%s", digi_qso_dx());
     const char *de = digi_qso_feed_rx(c);
     if (de && param_i_get(cfg_pskreporter))     /* no S/N figure in these modes: 0 dB */
@@ -1574,20 +1584,37 @@ static void dx_hold_cb(button_data_t *b)
     msg_update_text_fmt("QSO cleared");
     buttons_refresh(b);
     refresh_btn(&btn_rst);
+    refresh_btn(&btn_rcvd);
 }
 
-/* Only the strength digit changes; readability and tone stay 5 and 9. */
+static const char *rcvd_label_getter(void)
+{
+    static char buf[24];
+
+    snprintf(buf, sizeof(buf), "RST rcv\n%s", digi_qso_rst_rcvd());
+    return buf;
+}
+
 static void rst_press_cb(button_data_t *b)
 {
-    digi_qso_change_rst_sent(1);
+    if (b == &btn_rcvd)
+        digi_qso_change_rst_rcvd(1);
+    else
+        digi_qso_change_rst_sent(1);
     buttons_refresh(b);
 }
 
 static void rst_hold_cb(button_data_t *b)
 {
-    for (int i = 0; i < 9 && digi_qso_change_rst_sent(0) != 9; i++)
-        digi_qso_change_rst_sent(1);
+    digi_qso_set_rst(b == &btn_rcvd, "599");
     buttons_refresh(b);
+}
+
+static void log_press_cb(button_data_t *b)
+{
+    (void)b;
+    if (!input_active)
+        digi_qso_log(dialog_psk_is_63() ? MODE_PSK63 : MODE_PSK31);
 }
 
 /* ---- Dialog callbacks ------------------------------------------------- */

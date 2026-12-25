@@ -20,11 +20,14 @@ extern "C" {
 /* The RTTY pages after the first (button_bar.cpp's Rate, Shift, Center and Reverse): the first and the last of
  * them, for its page button's press and hold */
 extern buttons_page_t rtty_page_send;
-extern buttons_page_t rtty_page_power;
+extern buttons_page_t rtty_page_log;
 
 /* RTTY opens: the macros read again (the web configurator may have changed them), the buttons' labels with them.
  * LVGL thread */
 void rtty_send_open(void);
+
+/* One decoded character from the audio thread, for DX call pickup. */
+void rtty_send_rx(char c);
 
 /* A main screen key: with a keyboard in RTTY, a letter or digit opens the line to send with it typed; true then */
 bool rtty_send_key(uint32_t key);

@@ -26,8 +26,8 @@ bool dialog_field_qso_log(const char *text);
 /* ... with the other station's reference (a spot's park, summit, bunker...; NULL or "" none): their_ref of the QSO,
  * SIG/SIG_INFO, POTA_REF or SOTA_REF in the log, when its shape names a programme (field_ref_prog, #245) */
 bool dialog_field_qso_log_ref(const char *text, const char *their_ref);
-/* A QSO of FT8, FT4 or JS8 into the day's log */
-void dialog_field_day_log(const qso_log_record_t *r);
+/* A digital QSO into the day or activation log. False on write failure. */
+bool dialog_field_day_log(const qso_log_record_t *r);
 
 /* The phone's Field Operations page chose ref (remote_server.c "field ref"): it becomes the reference, in its own
  * programme, as Ref... takes it, and Field Ops shows it when open; refused during an activation or when the lists do

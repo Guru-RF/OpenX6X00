@@ -3287,8 +3287,8 @@ bool dialog_field_qso_log_ref(const char *text, const char *their_ref) {
     return true;
 }
 
-/* FT8, FT4, FT2 and JS8 QSOs into the day's log too, next to the phone's: the QSO as ft_log.adi has it (adif.c) */
-void dialog_field_day_log(const qso_log_record_t *r) {
+/* Digital QSOs go through the same formatter as ft_log.adi (adif.c). */
+bool dialog_field_day_log(const qso_log_record_t *r) {
     field_qso_t q = adif_field_qso(r);
     /* The FT8 window sends its FT8, FT4 and FT2 QSOs over UDP itself */
     bool        udp = r->mode != MODE_FT8 && r->mode != MODE_FT4 && r->mode != MODE_FT2;
@@ -3296,9 +3296,8 @@ void dialog_field_day_log(const qso_log_record_t *r) {
     /* An activation going on: the QSO counts for it and goes in its log, as the voice QSOs
      * logged here do; otherwise in the day's log. Not both: the web page lists every log */
     if (st.active)
-        activation_log_add(&q, udp);
-    else
-        day_log_add(&q, r->local_call, udp);
+        return activation_log_add(&q, udp);
+    return day_log_add(&q, r->local_call, udp);
 }
 
 /* A QSO in the log: false when the call is not a callsign */

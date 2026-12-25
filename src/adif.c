@@ -59,6 +59,7 @@ field_qso_t adif_field_qso(const qso_log_record_t *r) {
     static const char *const names[] = {
         [MODE_SSB] = "SSB", [MODE_AM] = "AM",   [MODE_FM] = "FM",     [MODE_CW] = "CW",   [MODE_FT8] = "FT8",
         [MODE_FT4] = "FT4", [MODE_RTTY] = "RTTY", [MODE_JS8] = "JS8", [MODE_FT2] = "FT2",
+        [MODE_PSK31] = "PSK31", [MODE_PSK63] = "PSK63",
     };
     /* The dial in Hz as the day's log always took it: float arithmetic, which gives the dial frequencies back
      * whole (7074000, 28074000) */
@@ -342,6 +343,8 @@ static qso_log_mode_t create_mode(const char * mode, const char * submode) {
     if (strcmp(mode, "FT8") == 0) return MODE_FT8;
     if (strcmp(mode, "RTTY") == 0) return MODE_RTTY;
     if (!submode) return MODE_OTHER;
+    if (!strcmp(mode, "PSK") && !strcmp(submode, "PSK31")) return MODE_PSK31;
+    if (!strcmp(mode, "PSK") && !strcmp(submode, "PSK63")) return MODE_PSK63;
     if ((strcmp(mode, "MFSK") == 0) && (strcmp(submode, "FT4") == 0)) return MODE_FT4;
     if (!strcmp(mode, "MFSK") && !strcmp(submode, "JS8")) return MODE_JS8;
     if ((strcmp(mode, "MFSK") == 0) && (strcmp(submode, "FT2") == 0)) return MODE_FT2;
