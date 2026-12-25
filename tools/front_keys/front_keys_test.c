@@ -208,15 +208,17 @@ lv_obj_t *lv_scr_act(void) {
 
 int lv_event_send(lv_obj_t *obj, lv_event_code_t code, void *param) {
     static const char *names[] = {"PRESS", "RELEASE", "LONG", "LONG_RELEASE", "REPEAT"};
+    static const char *keys[KEYPAD_FST + 1] = {
+        [KEYPAD_BAND_UP] = "",     [KEYPAD_F1]  = "F1:",  [KEYPAD_POWER] = "POWER:", [KEYPAD_PTT] = "PTT:",
+        [KEYPAD_APP]     = "APP:", [KEYPAD_KEY] = "KEY:", [KEYPAD_MSG]   = "MSG:",   [KEYPAD_DFN] = "DFN:",
+    };
     event_keypad_t    *ev      = param;
     size_t             n       = strlen(got);
 
     (void)obj;
     if (code != EVENT_KEYPAD)
         return 0;
-    snprintf(got + n, sizeof(got) - n, "%s%s%s@%u", n ? " " : "",
-             ev->key == KEYPAD_BAND_UP ? "" : ev->key == KEYPAD_F1 ? "F1:" : ev->key == KEYPAD_POWER ? "POWER:"
-                                         : ev->key == KEYPAD_PTT ? "PTT:" : "?:",
+    snprintf(got + n, sizeof(got) - n, "%s%s%s@%u", n ? " " : "", keys[ev->key] ? keys[ev->key] : "?:",
              names[ev->state], now);
     if (ev->key == KEYPAD_BAND_UP && (ev->state == KEYPAD_PRESS || ev->state == KEYPAD_REPEAT))
         now += step_ms;     /* the step's own work, the GUI busy meanwhile */
@@ -352,7 +354,39 @@ static void dropped(int code, int value) {
     ev(EV_SYN, SYN_REPORT, 0);
 }
 
-/* Through the device, the X6100's codes: BAND UP is BTN_TRIGGER_HAPPY6, F1 BTN_TRIGGER_HAPPY13 */
+/* Use the device, not keypad_button(): HAPPY7 is MSG on the X6200 but APP on the X6100 (#502). */
+static void app_and_msg(void) {
+#ifdef BOARD_X6200
+    const uint16_t app = BTN_TRIGGER_HAPPY2, msg = BTN_TRIGGER_HAPPY7;
+#else
+    const uint16_t app = BTN_TRIGGER_HAPPY7, msg = BTN_TRIGGER_HAPPY8;
+#endif
+
+    start();
+    key(msg, 1);
+    run_to(100);
+    key(msg, 0);
+    run_to(200);
+    key(app, 1);
+    run_to(300);
+    key(app, 0);
+    run_to(400);
+    check("MSG:PRESS@10 MSG:RELEASE@110 APP:PRESS@210 APP:RELEASE@310", "MSG and APP tapped on the front panel");
+
+    start();
+    key(msg, 1);
+    run_to(1100);
+    key(msg, 0);
+    run_to(1200);
+    key(app, 1);
+    run_to(2300);
+    key(app, 0);
+    run_to(2400);
+    check("MSG:PRESS@10 MSG:LONG@1010 MSG:LONG_RELEASE@1110 APP:PRESS@1210 APP:LONG@2210 APP:LONG_RELEASE@2310",
+          "MSG and APP held: each sends its own long press and no tap");
+}
+
+/* Through the device, both boards: BAND UP is BTN_TRIGGER_HAPPY6, F1 BTN_TRIGGER_HAPPY13 */
 static void device(void) {
     start();
     key(BTN_TRIGGER_HAPPY6, 1);
@@ -514,6 +548,7 @@ int main(void) {
         return 1;
     }
     fifo = pad->fd;     /* O_RDWR: the test writes the events the GUI reads */
+    app_and_msg();
     device();
     lost();
     unlink(path);
