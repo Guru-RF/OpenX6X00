@@ -14,12 +14,14 @@ counted as a key ends is that key's, one counted seconds later another transmiss
 file the Winlink page reads: Winlink's cap of 7 W, 5 W with the X6200 on its battery. APP > Mail's Connect, step
 by step (#322), and its Listen (#357): the listen file Pat reads, kept fresh while the app looks each second, gone
 when listening ends, what ends it and what refuses it, a call answered only where it listens, none as it ends, and
-a file a GUI before left behind gone as the GUI starts.
+a file a GUI before left behind gone as the GUI starts. And the mode a connection leaves the radio in (#466): the one
+from before it, not the USB-D it was made in, however it began and ended.
 Prints PROTO OK at the end; exits 1 at the first failure.
 Run from `make` (make test).
 """
 
 import array
+import atexit
 import os
 import socket
 import struct
@@ -365,8 +367,100 @@ def listen_steps(tmp):
           "stops at the app's next look")
 
 
+def mode_start(tmp, shm, steps, name, rig_port):
+    """winlink_host with WL_MODE_BACK=steps, its lines on its stdout (stubs.c), beside the other tests: in a folder of
+    its own, so its radio and listen files (stub_env.h) are not theirs. Pat's session lock in shm, a tmpfs"""
+    cwd = os.path.join(tmp, name)
+    os.makedirs(os.path.join(cwd, "build"))
+    env = dict(os.environ, WL_MODE_BACK=steps, WL_SOCK=os.path.join(tmp, name + ".sock"), WL_RIG_PORT=str(rig_port),
+               WL_APP=os.path.join(tmp, name + ".app"), WL_LOCK=os.path.join(shm, name + ".lock"))
+    p = subprocess.Popen([os.path.join(HERE, "winlink_host")], env=env, cwd=cwd, stdout=subprocess.PIPE,
+                         stderr=subprocess.DEVNULL, text=True)
+    atexit.register(p.kill)     # a check that fails ends the test before it
+    return p
+
+
+def mode_checks(p, count):
+    """Its lines once it ended, count of them; the check of one: the dial and its mode after that step, and more of
+    the line (the modes kept for the bands, b80, b40 and b20, and the last key's)"""
+    out = p.communicate(timeout=240)[0]
+    step = {}
+    for line in out.splitlines():
+        name, _, rest = line.partition(" ")
+        step[name] = dict(f.split("=", 1) for f in rest.split())
+
+    def at(name, freq, mode, msg, **more):
+        want = {"freq": str(freq), "mode": mode, **more}
+        got = {k: step.get(name, {}).get(k) for k in want}
+        check(got == want, f"{msg} ({got})")
+
+    check(p.returncode == 0 and len(step) == count, f"every step ran ({len(step)} lines)")
+    return at
+
+
+def mode_steps(p, chosen):
+    """The mode from before Winlink back once a connection is over (#466), from 7.100 MHz in LSB with the gateway on
+    80 m unless said; a line a step (stubs.c, mode_steps and mode_chosen)"""
+    at = mode_checks(p, 37)
+
+    at("web", 3598500, "USB-D", "a connection from the web mailbox, in LSB before it: USB-D on the gateway's 80 m")
+    at("web-over", 7100000, "LSB", "it is over, Pat tuned back: LSB, as before it, and 80 m in its own LSB", b80="LSB")
+    at("own-usb-d", 14060000, "CW", "from CW on 20 m, 80 m in USB-D before: CW again, and 80 m still in USB-D",
+       b80="USB-D")
+    at("usb", 14110000, "USB", "from USB: the connection is made in USB")
+    at("usb-over", 14105000, "USB", "and USB it stays")
+    at("usb-d-over", 14105000, "USB-D", "from USB-D: USB-D it stays")
+    at("dialog", 3598500, "USB-D", "the gateway chosen in the mailbox's dialog first, which tunes there")
+    at("dialog-over", 3598500, "LSB", "Pat tunes back to where that put the radio: there, in 80 m's LSB")
+
+    at("band-key", 14105000, "USB", "a band key during the connection: 20 m as it was, 80 m left in its LSB", b80="LSB")
+    at("vfo-key", 3598500, "CW", "VFO B, in CW, during the connection: CW, and VFO A left in its LSB", b80="LSB")
+    at("cw-key", 3598500, "CW", "CW chosen during the connection: it stays")
+    at("ssb-key", 3598500, "LSB", "the SSB key during the connection, USB-D to LSB-D: LSB after it, no data mode")
+    at("app", 3598500, "USB-D", "FT8 opened as the connection ends: its mode is left alone")
+    at("app-closed", 3598500, "LSB", "FT8 closed: LSB")
+    at("locked", 3598500, "USB-D", "an app that holds the mode: left alone too")
+    at("unlocked", 3598500, "LSB", "and LSB once it lets go")
+
+    at("set-freq", 7101500, "USB-D", "APP > Mail's Set freq from CW on 20 m: USB-D as long as it stands")
+    at("set-other", 3598500, "USB-D", "another gateway, on 80 m: 40 m left in its LSB", b40="LSB")
+    at("set-back", 14060000, "CW", "no call after all: back on 20 m in CW, 80 m in its LSB", b80="LSB", b40="LSB")
+    at("lsb-d", 7101500, "USB-D", "Set freq from LSB-D: USB-D")
+    at("lsb-d-back", 7100000, "LSB-D", "and LSB-D again, the mode from before")
+    at("turned", 7050000, "LSB", "the dial turned away after Set freq: LSB")
+    at("listen", 7101500, "USB-D", "Listen from LSB: USB-D while it is on")
+    at("listen-off", 7101500, "LSB", "Listen off: LSB")
+    at("scanner", 7101500, "USB-D", "the Scanner opened while it listens: the mode left to it, which it noted")
+    at("scanner-closed", 7101500, "LSB", "the Scanner closed, the mode it noted set again: then LSB")
+    at("scanner-call", 7100000, "USB-D", "the Scanner opened during a call, Pat tunes back under it: left to it too")
+    at("scanner-call-closed", 3598500, "LSB", "closed, it puts the radio back on 80 m in USB-D: then LSB, on 40 m too",
+       b40="LSB")
+    at("power-off", 7101500, "LSB", "the radio switched off while it listens: LSB for the next start")
+    at("go-back", 7100000, "LSB", "a call from the app, After call on Go back: the frequency and the mode from before")
+    at("stay", 7101500, "LSB", "After call on Stay, from CW on 20 m: on the gateway's frequency, in 40 m's LSB",
+       b20="CW")
+
+    at("typed", 7101500, "USB-D", "a call with no frequency: USB-D from the modem's first key on", key="USB-D")
+    at("typed-over", 7101500, "LSB", "and LSB after it")
+    at("late-key", 7101500, "LSB", "a key of the modem's just after the connection: in USB-D, then LSB again",
+       key="USB-D")
+    at("air", 3598500, "USB-D", "Pat tunes back and ends during the modem's last frame: that goes out whole",
+       key="USB-D")
+    at("air-over", 7100000, "LSB", "then back on 40 m in LSB, 80 m in its LSB", b80="LSB")
+    at("other-program", 7100000, "USB-D", "a key with no connection of Pat's, another program's: USB-D stays for it",
+       key="USB-D")
+
+    at = mode_checks(chosen, 3)
+    at("chosen", 3598500, "USB-D", "a gateway chosen in the web mailbox's dialog, no connection yet: USB-D there")
+    at("chosen-57s", 3598500, "USB-D", "for a minute, in which the connection may begin")
+    at("chosen-over", 3598500, "LSB", "none began: 80 m's LSB")
+
+
 def main():
-    with tempfile.TemporaryDirectory(prefix="winlink-test-") as tmp:
+    with tempfile.TemporaryDirectory(prefix="winlink-test-") as tmp, \
+         tempfile.TemporaryDirectory(prefix="winlink-test-", dir="/dev/shm") as shm:
+        modes = mode_start(tmp, shm, "steps", "m", 14544)       # a minute each: beside the rest
+        chosen = mode_start(tmp, shm, "chosen", "n", 14545)
         host = Host(tmp)
         tx = 0      # transmissions so far
         gone = 0    # clients gone so far
@@ -720,6 +814,9 @@ def main():
             check(not os.path.exists(LISTEN_FILE), "a listen file a GUI before left behind: gone as the GUI starts")
         finally:
             host.stop()
+
+        print("the mode from before Winlink, once a connection is over (#466)")
+        mode_steps(modes, chosen)
     print("PROTO OK")
 
 

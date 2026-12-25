@@ -3,7 +3,9 @@
 #include <stdbool.h>
 #include <stdint.h>
 typedef enum { RADIO_RX = 0, RADIO_TX } radio_state_t;
-enum { radio_mode_lsb = 1, radio_mode_usb = 2, radio_mode_usb_dig = 3, radio_mode_cw = 4 };   /* as src/radio_types.h */
+/* the numbers of src/radio_types.h */
+enum { radio_mode_lsb = 0, radio_mode_lsb_dig = 1, radio_mode_usb = 2, radio_mode_usb_dig = 3, radio_mode_cw = 4 };
+typedef enum { RADIO_VFO_A = 0, RADIO_VFO_B } radio_vfo_t;
 radio_state_t radio_get_state(void);
 bool     radio_no_data(void);
 bool     radio_get_modem(void);

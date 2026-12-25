@@ -25,6 +25,10 @@
  *                 (preset_steps), then the end
  *    WL_LISTEN    set: APP > Mail's Listen (#357) step by step, with a modem of its own on the socket that keys as
  *                 a call is answered (listen_steps), a line on stdout each, then the end
+ *    WL_MODE_BACK set: the mode Winlink leaves the dial and the bands in (#466), a line on stdout for each step, then
+ *                 the end: "steps" a connection each way it begins (mode_steps), "chosen" a gateway chosen in the web
+ *                 mailbox and no call, a minute of it (mode_chosen)
+ *    WL_LOCK      Pat's session lock (tools/pat, 0013), which those steps hold as Pat does; a file on a tmpfs
  *  The receiver has a little noise under what it hears. The player keeps time as the low-latency stream does
  *  (100 ms queued), keys the radio for the whole of it and unkeys once the last sample is out.
  *
@@ -33,9 +37,11 @@
 
 #define _GNU_SOURCE
 
+#include "app_window.h"
 #include "audio.h"
 #include "cfg/cfg_api.h"
 #include "channel_list.h"
+#include "cluster/spots.h"
 #include "msg.h"
 #include "radio.h"
 #include "scheduler.h"
@@ -47,6 +53,7 @@
 
 #include <liquid/liquid.h>
 
+#include <fcntl.h>
 #include <math.h>
 #include <netinet/in.h>
 #include <pthread.h>
@@ -57,6 +64,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/file.h>
 #include <sys/socket.h>
 #include <sys/un.h>
 #include <time.h>
@@ -92,6 +100,11 @@ int stub_rig_port(void) {
     return s && *s ? atoi(s) : 14532;
 }
 
+const char *stub_lock(void) {
+    const char *s = getenv("WL_LOCK");
+    return s && *s ? s : "build/session.lock";
+}
+
 /* ---- settings: a value behind each opaque pointer ---- */
 
 struct ParamInt { int32_t v; };
@@ -99,17 +112,66 @@ struct ComputedParamInt { int32_t v; };
 struct ParamFloat { float v; };
 
 static struct ParamInt         xit, rit, tx_shift, split, tx_low = {100}, tx_high = {2900};
-static struct ComputedParamInt freq = {14105000}, mode = {radio_mode_usb_dig}, low = {100}, high = {2900};
+static struct ComputedParamInt freq = {14105000}, mode, low = {100}, high = {2900};
 static struct ParamFloat       pwr = {5.0f};
 ParamInt         *cfg_xit = &xit, *cfg_rit = &rit, *cfg_band_tx_shift = &tx_shift, *cfg_band_split = &split;
 ParamInt         *cfg_tx_filter_low = &tx_low, *cfg_tx_filter_high = &tx_high;
 ComputedParamInt *cfg_fg_freq = &freq, *cfg_cur_mode = &mode, *cfg_cur_filter_low = &low, *cfg_cur_filter_high = &high;
 ParamFloat       *cfg_pwr = &pwr;
 
-int32_t param_i_get(const ParamInt *p) { return p->v; }
-int32_t cparam_i_get(const ComputedParamInt *p) { return p->v; }
+/* The dial's mode (mode, above) is the one kept for its band and VFO, as src/cfg keeps it: a tune into another band
+ * brings that band's. The bands are cluster/spots.c's; the first row is between them */
+static int32_t         modes[17][2];
+static struct ParamInt vfo, vfoa_mode, vfob_mode;
+ParamInt *cfg_band_current_vfo = &vfo, *cfg_band_vfoa_mode = &vfoa_mode, *cfg_band_vfob_mode = &vfob_mode;
+
+static int32_t *mode_on(int32_t hz, int32_t v) { return &modes[cluster_band_of(hz) + 1][v]; }
+
+static void modes_all(int32_t m) {
+    for (size_t i = 0; i < sizeof(modes) / sizeof(modes[0]); i++)
+        modes[i][RADIO_VFO_A] = modes[i][RADIO_VFO_B] = m;
+}
+
+static int32_t *param_at(const ParamInt *p) {
+    return p == &vfoa_mode   ? mode_on(freq.v, RADIO_VFO_A)
+           : p == &vfob_mode ? mode_on(freq.v, RADIO_VFO_B)
+                             : (int32_t *)&p->v;
+}
+
+static int32_t *cparam_at(const ComputedParamInt *p) {
+    return p == &mode ? mode_on(freq.v, vfo.v) : (int32_t *)&p->v;
+}
+
+int32_t param_i_get(const ParamInt *p) { return *param_at(p); }
+void    param_i_set(ParamInt *p, int32_t v) { *param_at(p) = v; }
+int32_t cparam_i_get(const ComputedParamInt *p) { return *cparam_at(p); }
 float   param_f_get(const ParamFloat *p) { return p->v; }
-void    cparam_i_set(ComputedParamInt *p, int32_t v) { p->v = v; }
+void    cparam_i_set(ComputedParamInt *p, int32_t v) { *cparam_at(p) = v; }
+
+int32_t cfg_band_of(int32_t f) { return cluster_band_of(f); }
+int32_t cfg_band_current(void) { return cluster_band_of(freq.v); }
+
+bool cfg_band_dial_get(int32_t f, cfg_band_dial_t *d) {
+    int32_t id = cluster_band_of(f);
+
+    if (id < 0)
+        return false;
+    *d = (cfg_band_dial_t){.band_id = id};
+    for (int v = 0; v < 2; v++) {
+        d->val[CFG_BAND_DIAL_MODE + v]    = modes[id + 1][v];
+        d->stored[CFG_BAND_DIAL_MODE + v] = true;
+    }
+    return true;
+}
+
+bool cfg_band_dial_put(const cfg_band_dial_t *d) {
+    if (d->band_id < 0 || d->band_id == cfg_band_current())
+        return false;
+    for (int v = 0; v < 2; v++)
+        modes[d->band_id + 1][v] = d->val[CFG_BAND_DIAL_MODE + v];
+    return true;
+}
+
 bool    cfg_is_valid_hw_freq(int32_t f) { return f >= 100000 && f <= 55000000; }
 /* Why the radio may not transmit (#121): WL_TX_NO's words anywhere, none without it */
 const char *cfg_tx_refusal(int32_t f) { (void)f; return getenv("WL_TX_NO"); }
@@ -119,6 +181,7 @@ float   cfg_pwr_xvtr_get(void) { return getenv("WL_PWR_XVTR") ? (float)atof(gete
 /* ---- the radio, the screen, the scheduler (the work done at once: no LVGL thread here) ---- */
 
 static atomic_bool   keyed;
+static atomic_int    keyed_mode = -1;   /* the dial's mode as the last key began, -1 none since mode_line */
 static atomic_uint   plays;         /* transmissions played to their end or stopped, for listen_steps */
 static atomic_uint   swr_trips;
 static atomic_ullong swr_trip_at;
@@ -146,7 +209,9 @@ uint64_t      radio_swr_trip_at(void) { return atomic_load(&swr_trip_at); }
 uint32_t      radio_caps(void) { return HW_CAP_TX_FILTER; }
 
 const char *channels_mode_name(int m) {
-    return m == radio_mode_usb_dig ? "USB-D" : m == radio_mode_usb ? "USB" : m == radio_mode_cw ? "CW" : "other";
+    static const char *const names[] = {"LSB", "LSB-D", "USB", "USB-D", "CW"};
+
+    return m >= 0 && m <= radio_mode_cw ? names[m] : "other";
 }
 
 bool backlight_tick(void) { return true; }
@@ -170,13 +235,22 @@ const char *main_screen_digital_app(void) {
 }
 
 bool main_screen_freq_locked(void) { return false; }
-/* WL_MODE_LOCKED: an app holds the mode (the CW Trainer, an SSTV transmission) */
-bool main_screen_mode_locked(void) { return getenv("WL_MODE_LOCKED") != NULL; }
+/* WL_MODE_LOCKED: an app holds the mode (the CW Trainer, an SSTV transmission); mode_steps sets the other */
+static atomic_bool mode_locked;
+bool main_screen_mode_locked(void) { return atomic_load(&mode_locked) || getenv("WL_MODE_LOCKED") != NULL; }
+/* The Scanner or another app open that puts the radio back as it closes; mode_steps sets it */
+static atomic_bool app_restores;
+bool dialog_restores_radio(void) { return atomic_load(&app_restores); }
 void main_screen_set_freq(uint64_t f) { freq.v = (int32_t)f; fprintf(stderr, "[stub] freq %d\n", freq.v); }
+
+/* One at a time, as on the LVGL thread; mode_steps takes the same lock for what the app calls there (ON_GUI) */
+static pthread_mutex_t gui_lock = PTHREAD_RECURSIVE_MUTEX_INITIALIZER_NP;
 
 bool scheduler_put(scheduler_fn_t fn, void *arg, size_t arg_size) {
     (void)arg_size;
+    pthread_mutex_lock(&gui_lock);
     fn(arg);
+    pthread_mutex_unlock(&gui_lock);
     return true;
 }
 
@@ -376,6 +450,7 @@ bool tx_player_stream(tx_fill_fn_t fill, void *fill_ctx, int32_t offset_hz, floa
 
     (void)offset_hz;
     (void)base_gain;
+    atomic_store(&keyed_mode, cparam_i_get(&mode));
     atomic_store(&keyed, true);
     fprintf(stderr, "[stub] keyed\n");
     for (;;) {
@@ -411,8 +486,8 @@ bool tx_player_stream(tx_fill_fn_t fill, void *fill_ctx, int32_t offset_hz, floa
  * first press tunes and keys nothing, the second finds the radio there, and the way back is to where the radio was */
 static void preset_line(const char *step, bool ok, const char *why, int32_t asked) {
     printf("%s ok=%d freq=%d mode=%s at=%d keyed=%d busy=%d why=%s\n", step, ok, (int)freq.v,
-           channels_mode_name(mode.v), winlink_preset_at(asked), atomic_load(&keyed) ? 1 : 0, winlink_busy() ? 1 : 0,
-           why);
+           channels_mode_name(cparam_i_get(&mode)), winlink_preset_at(asked), atomic_load(&keyed) ? 1 : 0,
+           winlink_busy() ? 1 : 0, why);
 }
 
 /* Pat's \set_freq through the rigctld, its answer in reply */
@@ -452,8 +527,8 @@ static int preset_steps(void) {
 
     setvbuf(stdout, NULL, _IOLBF, 0);
     freq.v = 14105000;
-    mode.v = radio_mode_cw;
-    ok     = winlink_preset(7101500, why, sizeof(why));
+    modes_all(radio_mode_cw);       /* the gateway's band too: USB-D there is what the first press set */
+    ok = winlink_preset(7101500, why, sizeof(why));
     preset_line("first", ok, why, 7101500);
     ok = winlink_preset(10145000, why, sizeof(why));        /* another gateway chosen: the way back stays */
     preset_line("other", ok, why, 10145000);
@@ -532,11 +607,12 @@ static int preset_steps(void) {
     preset_line("air-first", ok, why, 7101500);
     atomic_store(&keyed, false);
 
-    /* After call: Stay (#336), from 14.105 MHz in CW: the radio is left on the gateway's frequency in USB-D, a way
-     * back asked later moves nothing, and a press there is a first one again, from the frequency it now is on */
+    /* After call: Stay (#336), from 14.105 MHz in CW: the radio is left on the gateway's frequency, a way back asked
+     * later moves nothing, and a press there is a first one again, from the frequency it now is on. Still in USB-D:
+     * Pat tuned less than a minute ago with no lock held (mode_steps has the mode's way back, #466) */
     usleep(4100000);                                        /* Pat's tune of the web mailbox's connection: over */
     freq.v = 14105000;
-    mode.v = radio_mode_cw;
+    modes_all(radio_mode_cw);
     why[0] = 0;
     ok     = winlink_preset(7101500, why, sizeof(why));
     winlink_preset_stay();
@@ -593,7 +669,7 @@ static void listen_line(const char *step, bool ok, const char *why, int key) {
 
     listen_file(transport, sizeof(transport), &fresh);
     printf("%s ok=%d hz=%d freq=%d mode=%s file=%s fresh=%d key=%d why=%s\n", step, ok, (int)winlink_listen_hz(),
-           (int)freq.v, channels_mode_name(mode.v), transport, fresh, key, why);
+           (int)freq.v, channels_mode_name(cparam_i_get(&mode)), transport, fresh, key, why);
 }
 
 /* The radio file's last refusal and its number (radio_file_body); connected, whether it says the modem is */
@@ -661,8 +737,37 @@ static int modem_key(char *why, size_t n) {
     return -1;
 }
 
-static int listen_steps(void) {
+/* The modem on the socket. The radio file of a run before goes first: its refusals are not this one's; then until it is
+ * this run's, with the modem in it: its refusals are counted from there */
+static bool modem_connect(void) {
     struct sockaddr_un a = {.sun_family = AF_UNIX};
+    char               why[96];
+
+    unlink(WINLINK_RADIO_FILE);
+    snprintf(a.sun_path, sizeof(a.sun_path), "%s", stub_sock());
+    for (int i = 0; i < 50 && listen_fd < 0; i++) {
+        listen_fd = socket(AF_UNIX, SOCK_SEQPACKET | SOCK_CLOEXEC, 0);
+        if (connect(listen_fd, (struct sockaddr *)&a, sizeof(a)) != 0) {
+            close(listen_fd);
+            listen_fd = -1;
+            usleep(100000);
+        }
+    }
+    if (listen_fd < 0)
+        return false;
+    modem_send('H', 1, NULL, 0);
+    for (int ms = 0; ms < 5000; ms += 50) {
+        bool up;
+
+        radio_refused(why, sizeof(why), &up);
+        if (up)
+            break;
+        usleep(50000);
+    }
+    return true;
+}
+
+static int listen_steps(void) {
     char               why[96] = "", kwhy[96];
     const char        *app = getenv("WL_APP");
     bool               ok;
@@ -671,7 +776,7 @@ static int listen_steps(void) {
 
     setvbuf(stdout, NULL, _IOLBF, 0);
     freq.v = 7101500;
-    mode.v = radio_mode_cw;
+    cparam_i_set(&mode, radio_mode_cw);
 
     /* Listen pressed in CW: USB-D, the file for Pat, kept fresh by each second's keep */
     ok = winlink_listen_start("ardop", "N0BBB", why, sizeof(why));
@@ -695,7 +800,7 @@ static int listen_steps(void) {
     ok     = winlink_listen_keep(why, sizeof(why));
     listen_line("dial", ok, why, -1);
     ok     = winlink_listen_start("varahf", "N0BBB", why, sizeof(why));
-    mode.v = radio_mode_cw;
+    cparam_i_set(&mode, radio_mode_cw);
     ok     = winlink_listen_keep(why, sizeof(why));
     listen_line("mode", ok, why, -1);
     ok = winlink_listen_start("varahf", "N0BBB", why, sizeof(why));
@@ -726,7 +831,7 @@ static int listen_steps(void) {
     listen_line("tx-no", ok, why, -1);
     unsetenv("WL_TX_NO");
     setenv("WL_MODE_LOCKED", "1", 1);
-    mode.v = radio_mode_cw;
+    cparam_i_set(&mode, radio_mode_cw);
     ok     = winlink_listen_start("ardop", "N0BBB", why, sizeof(why));
     listen_line("locked", ok, why, -1);
     unsetenv("WL_MODE_LOCKED");
@@ -741,30 +846,9 @@ static int listen_steps(void) {
     listen_line("pat-soon", ok, why, -1);
     usleep(4100000);
 
-    /* The modem on the socket, and its keys as calls come in. The radio file of a run before goes first: its
-     * refusals are not this one's */
-    unlink(WINLINK_RADIO_FILE);
-    snprintf(a.sun_path, sizeof(a.sun_path), "%s", stub_sock());
-    for (int i = 0; i < 50 && listen_fd < 0; i++) {
-        listen_fd = socket(AF_UNIX, SOCK_SEQPACKET | SOCK_CLOEXEC, 0);
-        if (connect(listen_fd, (struct sockaddr *)&a, sizeof(a)) != 0) {
-            close(listen_fd);
-            listen_fd = -1;
-            usleep(100000);
-        }
-    }
-    if (listen_fd < 0)
+    /* The modem on the socket, and its keys as calls come in */
+    if (!modem_connect())
         return 1;
-    modem_send('H', 1, NULL, 0);
-    /* until the radio file is this run's, with the modem in it: its refusals are counted from there */
-    for (int ms = 0; ms < 5000; ms += 50) {
-        bool up;
-
-        radio_refused(kwhy, sizeof(kwhy), &up);
-        if (up)
-            break;
-        usleep(50000);
-    }
     freq.v = 7101500;
     ok     = winlink_listen_start("ardop", "N0BBB", why, sizeof(why));
     k      = modem_key(kwhy, sizeof(kwhy));
@@ -801,16 +885,297 @@ static int listen_steps(void) {
     return 0;
 }
 
+/* WL_MODE_BACK: the mode Winlink leaves the radio in (#466), for each way a connection begins and ends. After each step
+ * a line on stdout: the dial and its mode, the modes kept for 80, 40 and 20 m (VFO A), and the one the modem's key
+ * since the last line went out in */
+#define HZ_80M 3598500      /* a gateway's, on each */
+#define HZ_40M 7101500
+
+/* What the app and the radio's keys do on the LVGL thread, where the look for the mode's way back runs too */
+#define ON_GUI(...)                         \
+    do {                                    \
+        pthread_mutex_lock(&gui_lock);      \
+        __VA_ARGS__;                        \
+        pthread_mutex_unlock(&gui_lock);    \
+    } while (0)
+
+/* The radio switched off (screen_main.c). Weak: these steps also run on a winlink.c without it, and fail there */
+void winlink_mode_back(void) __attribute__((weak));
+
+static int pat_lock = -1;
+
+/* A connection of Pat's from its start to its end: the session lock, shared (tools/pat, 0013) */
+static void pat_begins(void) {
+    pat_lock = open(stub_lock(), O_RDONLY | O_CREAT | O_CLOEXEC, 0644);
+    if (pat_lock < 0 || flock(pat_lock, LOCK_SH | LOCK_NB) != 0) {
+        perror("[stub] the session lock");
+        exit(1);
+    }
+}
+
+static void pat_ends(void) {
+    close(pat_lock);
+    pat_lock = -1;
+}
+
+static void pat_qsy(int32_t hz) {
+    char reply[96];
+
+    if (strcmp(pat_tunes(hz, reply, sizeof(reply)), "RPRT 0"))
+        fprintf(stderr, "[stub] Pat's QSY to %d: %s\n", (int)hz, reply);
+}
+
+/* The operator's radio: 80 and 40 m in LSB, 20 m in USB, the dial on hz in the mode m */
+static void dial(int32_t hz, int32_t m) {
+    ON_GUI(*mode_on(HZ_80M, RADIO_VFO_A) = *mode_on(HZ_40M, RADIO_VFO_A) = radio_mode_lsb;
+           *mode_on(14105000, RADIO_VFO_A) = radio_mode_usb; vfo.v = RADIO_VFO_A; freq.v = hz; cparam_i_set(&mode, m));
+}
+
+static void mode_line(const char *step) {
+    ON_GUI(printf("%s freq=%d mode=%s b80=%s b40=%s b20=%s key=%s\n", step, (int)freq.v,
+                  channels_mode_name(cparam_i_get(&mode)), channels_mode_name(*mode_on(HZ_80M, RADIO_VFO_A)),
+                  channels_mode_name(*mode_on(HZ_40M, RADIO_VFO_A)),
+                  channels_mode_name(*mode_on(14105000, RADIO_VFO_A)), channels_mode_name(atomic_load(&keyed_mode)));
+           atomic_store(&keyed_mode, -1));
+}
+
+/* The line after two of winlink.c's looks, one a second: what it leaves alone is as it was */
+static void mode_holds(const char *step) {
+    usleep(2200000);
+    mode_line(step);
+}
+
+/* The line once the dial is on `at` and hz's band in the mode `want`, 5 s at most */
+static void mode_comes(const char *step, int32_t at, int32_t hz, int32_t want) {
+    bool there = false;
+
+    for (int i = 0; i < 100 && !there; i++) {
+        usleep(50000);
+        ON_GUI(there = freq.v == at && *mode_on(hz, RADIO_VFO_A) == want);
+    }
+    mode_line(step);
+}
+
+/* A connection to the gateway on 80 m begins, from LSB on 40 m */
+static void pat_calls_80m(void) {
+    dial(7100000, radio_mode_lsb);
+    pat_begins();
+    pat_qsy(HZ_80M);
+}
+
+static int mode_steps(void) {
+    static int16_t tone[1200];
+    const char    *app = getenv("WL_APP");
+    char           why[96];
+    int32_t        noted;
+    FILE          *f;
+
+    setvbuf(stdout, NULL, _IOLBF, 0);
+
+    /* From the web mailbox: Pat's QSY, its tune back a second after the session, the connection's end */
+    pat_calls_80m();
+    mode_holds("web");
+    pat_qsy(7100000);
+    pat_ends();
+    mode_comes("web-over", 7100000, 7100000, radio_mode_lsb);
+    /* the same from CW on 20 m, and 80 m in USB-D as the operator keeps it */
+    dial(14060000, radio_mode_cw);
+    ON_GUI(*mode_on(HZ_80M, RADIO_VFO_A) = radio_mode_usb_dig);
+    pat_begins();
+    pat_qsy(HZ_80M);
+    pat_qsy(14060000);
+    pat_ends();
+    mode_comes("own-usb-d", 14060000, 14060000, radio_mode_cw);
+    /* from USB, and from USB-D: what the modem sends goes out in either */
+    dial(14105000, radio_mode_usb);
+    pat_begins();
+    pat_qsy(14110000);
+    mode_line("usb");
+    pat_qsy(14105000);
+    pat_ends();
+    mode_holds("usb-over");
+    dial(14105000, radio_mode_usb_dig);
+    pat_begins();
+    pat_qsy(14110000);
+    pat_qsy(14105000);
+    pat_ends();
+    mode_holds("usb-d-over");
+    /* the mailbox's dialog tunes as a gateway is chosen in it: Pat's connection then finds the radio there, and its
+     * tune back leaves it there */
+    dial(7100000, radio_mode_lsb);
+    pat_qsy(HZ_80M);
+    pat_begins();
+    pat_qsy(HZ_80M);
+    pat_qsy(HZ_80M);
+    mode_line("dialog");
+    pat_ends();
+    mode_comes("dialog-over", HZ_80M, HZ_80M, radio_mode_lsb);
+
+    /* What the operator does during the connection: a band key, the other VFO, CW, the SSB key (USB-D to LSB-D) */
+    pat_calls_80m();
+    ON_GUI(main_screen_set_freq(14105000));
+    pat_ends();
+    mode_comes("band-key", 14105000, HZ_80M, radio_mode_lsb);
+    pat_calls_80m();
+    ON_GUI(*mode_on(HZ_80M, RADIO_VFO_B) = radio_mode_cw; vfo.v = RADIO_VFO_B);
+    pat_ends();
+    mode_comes("vfo-key", HZ_80M, HZ_80M, radio_mode_lsb);
+    pat_calls_80m();
+    ON_GUI(cparam_i_set(&mode, radio_mode_cw));
+    pat_ends();
+    mode_holds("cw-key");
+    pat_calls_80m();
+    ON_GUI(cparam_i_set(&mode, radio_mode_lsb_dig));
+    pat_ends();
+    mode_comes("ssb-key", HZ_80M, HZ_80M, radio_mode_lsb);
+    /* and an app opened, or one that holds the mode, as it ends: once that is closed */
+    pat_calls_80m();
+    if (app && (f = fopen(app, "w"))) {
+        fputs("FT8", f);
+        fclose(f);
+    }
+    pat_ends();
+    mode_holds("app");
+    if (app)
+        unlink(app);
+    mode_comes("app-closed", HZ_80M, HZ_80M, radio_mode_lsb);
+    pat_calls_80m();
+    atomic_store(&mode_locked, true);
+    pat_ends();
+    mode_holds("locked");
+    atomic_store(&mode_locked, false);
+    mode_comes("unlocked", HZ_80M, HZ_80M, radio_mode_lsb);
+
+    /* APP > Mail's Set freq from CW on 20 m, then another gateway, then no call after all */
+    usleep(4100000);        /* Pat's last tune is over: a first press is taken */
+    dial(14060000, radio_mode_cw);
+    ON_GUI(winlink_preset(HZ_40M, why, sizeof(why)));
+    mode_holds("set-freq");
+    ON_GUI(winlink_preset(HZ_80M, why, sizeof(why)));
+    mode_line("set-other");
+    ON_GUI(winlink_preset_back(false));
+    mode_line("set-back");
+    dial(7100000, radio_mode_lsb_dig);
+    ON_GUI(winlink_preset(HZ_40M, why, sizeof(why)));
+    mode_line("lsb-d");
+    ON_GUI(winlink_preset_back(false));
+    mode_line("lsb-d-back");
+    /* the dial turned away from the gateway */
+    dial(7100000, radio_mode_lsb);
+    ON_GUI(winlink_preset(HZ_40M, why, sizeof(why)));
+    ON_GUI(main_screen_set_freq(7050000));
+    mode_comes("turned", 7050000, 7050000, radio_mode_lsb);
+    ON_GUI(winlink_preset_back(false));
+
+    /* Its Listen, and the radio switched off with it on */
+    dial(HZ_40M, radio_mode_lsb);
+    ON_GUI(winlink_listen_start("ardop", "N0BBB", why, sizeof(why)));
+    mode_holds("listen");
+    ON_GUI(winlink_listen_stop());
+    mode_comes("listen-off", HZ_40M, HZ_40M, radio_mode_lsb);
+    /* the Scanner opened over it, which ends it: the Scanner notes the dial's mode as it opens, sets it as it closes */
+    ON_GUI(winlink_listen_start("ardop", "N0BBB", why, sizeof(why)));
+    ON_GUI(winlink_listen_stop(); noted = cparam_i_get(&mode); atomic_store(&app_restores, true));
+    mode_holds("scanner");
+    ON_GUI(cparam_i_set(&mode, noted); atomic_store(&app_restores, false));
+    mode_comes("scanner-closed", HZ_40M, HZ_40M, radio_mode_lsb);
+    /* and opened during a call: Pat tunes back under it, and as it closes the radio is on the gateway's frequency
+     * again, in the USB-D it noted there */
+    pat_calls_80m();
+    ON_GUI(atomic_store(&app_restores, true));
+    pat_qsy(7100000);
+    pat_ends();
+    mode_holds("scanner-call");
+    ON_GUI(main_screen_set_freq(HZ_80M); cparam_i_set(&mode, radio_mode_usb_dig); atomic_store(&app_restores, false));
+    mode_comes("scanner-call-closed", HZ_80M, HZ_80M, radio_mode_lsb);
+    dial(HZ_40M, radio_mode_lsb);
+    usleep(4100000);        /* Pat's last tune is over: Listen is taken */
+    ON_GUI(winlink_listen_start("ardop", "N0BBB", why, sizeof(why)));
+    ON_GUI(if (winlink_mode_back) winlink_mode_back());
+    mode_line("power-off");
+    ON_GUI(winlink_listen_stop());
+
+    /* Its call: Set freq, then Pat's connection there; After call: Go back, and Stay */
+    dial(7100000, radio_mode_lsb);
+    ON_GUI(winlink_preset(HZ_40M, why, sizeof(why)));
+    pat_begins();
+    pat_qsy(HZ_40M);
+    pat_qsy(HZ_40M);
+    pat_ends();
+    ON_GUI(winlink_preset_back(true));
+    mode_line("go-back");
+    usleep(4100000);
+    dial(14060000, radio_mode_cw);
+    ON_GUI(winlink_preset(HZ_40M, why, sizeof(why)));
+    pat_begins();
+    pat_qsy(HZ_40M);
+    pat_qsy(HZ_40M);
+    pat_ends();
+    ON_GUI(winlink_preset_stay());
+    mode_comes("stay", HZ_40M, HZ_40M, radio_mode_lsb);
+
+    /* A call typed in without a frequency: no QSY, the modem's first key sets USB-D. Then a key of the modem's just
+     * after the connection, its ID */
+    if (!modem_connect())
+        return 1;
+    dial(HZ_40M, radio_mode_lsb);
+    pat_begins();
+    modem_key(why, sizeof(why));
+    mode_holds("typed");
+    pat_ends();
+    mode_comes("typed-over", HZ_40M, HZ_40M, radio_mode_lsb);
+    modem_key(why, sizeof(why));
+    mode_comes("late-key", HZ_40M, HZ_40M, radio_mode_lsb);
+
+    /* Pat's tune back, and the connection's end, while the modem's last frame is on the air: tuned after it */
+    pat_calls_80m();
+    for (int i = 0; i < 1200; i++)
+        tone[i] = (int16_t)(8000 * sin(2 * M_PI * 1000 * i / 12000.0));
+    modem_send('P', 1, NULL, 0);
+    for (int i = 0; i < 20; i++)
+        modem_send('T', 0, tone, 1200);
+    modem_send('P', 0, NULL, 0);
+    for (int i = 0; i < 100 && !atomic_load(&keyed); i++)
+        usleep(20000);
+    pat_qsy(7100000);
+    pat_ends();
+    mode_line("air");
+    mode_comes("air-over", 7100000, 7100000, radio_mode_lsb);
+
+    /* Another program's connection through the modem (ardopcf's port), which knows no session lock, long after Pat's:
+     * USB-D stays for it, it receives in it too */
+    usleep(11000000);
+    dial(7100000, radio_mode_lsb);
+    modem_key(why, sizeof(why));
+    mode_holds("other-program");
+    close(listen_fd);
+    return 0;
+}
+
+/* A gateway chosen in the web mailbox's dialog, and no call: a minute for the call to begin */
+static int mode_chosen(void) {
+    setvbuf(stdout, NULL, _IOLBF, 0);
+    dial(7100000, radio_mode_lsb);
+    pat_qsy(HZ_80M);
+    mode_holds("chosen");
+    usleep(55000000);
+    mode_line("chosen-57s");
+    mode_comes("chosen-over", HZ_80M, HZ_80M, radio_mode_lsb);
+    return 0;
+}
+
 int main(void) {
     setvbuf(stderr, NULL, _IOLBF, 0);
-    if (getenv("WL_MODE"))      /* the dial's mode as it starts, radio_mode_t; USB-D otherwise */
-        mode.v = atoi(getenv("WL_MODE"));
+    /* the dial's mode as it starts, radio_mode_t; USB-D otherwise. On every band */
+    modes_all(getenv("WL_MODE") ? atoi(getenv("WL_MODE")) : radio_mode_usb_dig);
     air_init();
     winlink_init();
     if (getenv("WL_PRESET"))
         return preset_steps();
     if (getenv("WL_LISTEN"))
         return listen_steps();
+    if (getenv("WL_MODE_BACK"))
+        return strcmp(getenv("WL_MODE_BACK"), "chosen") ? mode_steps() : mode_chosen();
     for (;;)
         pause();
 }

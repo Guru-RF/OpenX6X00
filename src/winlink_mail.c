@@ -536,7 +536,7 @@ static bool gw_tuned(const cJSON *g) {
 }
 
 /* The radio after Set freq, with no call or (after_call) once the connection is over: back where it was, or left on
- * the gateway's frequency in USB-D when After call is Stay (#336) */
+ * the gateway's frequency when After call is Stay (#336). The mode from before comes back either way (#466) */
 static void radio_after(bool after_call) {
     if (stay_after) {
         winlink_preset_stay();
@@ -2333,7 +2333,7 @@ static void after_done(int rc, cJSON *out) {
         return;
     }
     stay_after = !strcmp(jstr(out, "after_call"), "stay");
-    say(stay_after ? "After call: the radio stays on the gateway's frequency, in USB-D"
+    say(stay_after ? "After call: the radio stays on the gateway's frequency"
                    : "After call: the radio goes back to where it was before Set freq");
     load_page();
 }

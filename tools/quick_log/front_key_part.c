@@ -91,6 +91,7 @@ static void buttons_press(int n, bool hold) {
 #define radio_get_state()         0
 #define RADIO_RX                  0
 #define band_keep_end()           ((void)0)
+#define winlink_mode_back()       ((void)0)
 #define radio_poweroff()          other()
 #define say_lock(v)               ((void)(v), other())
 #define toggle_freq_lock()        0

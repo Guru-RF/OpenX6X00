@@ -1,5 +1,22 @@
 # To do
 
+## Winlink: the mode from before a connection, back after it, on a radio (#466)
+
+Winlink set USB-D for a connection and left it there, on the gateway's band and on the one Pat tuned back to. Now the
+mode it replaced comes back a second or two after the connection (src/winlink.c, `mode_look`); After call: Stay keeps
+the gateway's frequency only. Whether a connection is over goes by Pat's session lock in `/proc/locks`. Host test:
+tools/winlink (winlink_proto_test.py, the `WL_MODE_BACK` steps); the PC build with the real Pat and ardopcf, a call
+nobody answered: LSB and CW back, also with the Scanner opened and at a power-off. Nothing has run on a radio.
+
+- **On an X6100 and an X6200, a dummy load, the dial in LSB on 40 m**: Connect from the web mailbox to a gateway on 80 m
+  that does not answer: USB-D there while it calls, then 40 m in LSB, and 80 m in LSB with the band key. The same with
+  CW as the mode before; with APP > Mail's Set freq and Connect, After call on Go back and on Stay; Abort during the
+  call; the Scanner opened during it and closed after it; Listen on and off; POWER held during a call while it
+  receives, and the mode at the next start (nothing is changed on the air: held during a frame, USB-D stays). Then a
+  voice PTT gives power.
+- **A session that carries mail**, ARDOP and VARA HF: USB-D from the QSY to the modem's last ID frame, no change of mode
+  in it.
+
 ## Winlink: Mercury Legacy (1.9.25) and Current (1.9.27), the version choice on a radio (#432)
 
 Operating > Winlink's Mercury version and `x6100-winlink mercury legacy|current`: Legacy stays the default; Current is

@@ -53,6 +53,15 @@ extern "C" {
 #endif
 #endif
 
+/* Held shared (flock) by Pat while a connection is under way (tools/pat, 0013; x6100-winlink's SESSION_LOCK) */
+#ifndef WINLINK_SESSION_LOCK
+#ifdef HOST_BUILD
+#define WINLINK_SESSION_LOCK BOARD_DATA "/run/winlink/session.lock"
+#else
+#define WINLINK_SESSION_LOCK "/run/winlink/session.lock"
+#endif
+#endif
+
 /* Pat's hamlib rig: TCP on 127.0.0.1 */
 #ifndef WINLINK_RIG_PORT
 #define WINLINK_RIG_PORT    4532
@@ -65,6 +74,10 @@ void winlink_init(void);
  * than a minute ago (a connection under way, as the keys go by it). Any thread: TUNE for an external tuner asks */
 bool winlink_busy(void);
 
+/* Winlink sets USB-D to connect or to listen, and once it is done the band has the mode from before again (#466). This
+ * does it now, done or not: the radio is switched off. Nothing when there is none to go back to. The LVGL thread */
+void winlink_mode_back(void);
+
 /* APP > Mail's Connect (#322), the LVGL thread. The first press: the radio on a gateway's dial frequency hz, in USB-D
  * as for Pat's QSY, nothing transmitted, so the antenna tuner can be run there before the call. False, and why (n
  * bytes), when the radio may not go there: on the air, an app or LOCK holds the frequency, not one it can tune, or Pat
@@ -75,14 +88,14 @@ bool winlink_preset(int32_t hz, char *why, size_t n);
 bool winlink_preset_at(int32_t hz);
 
 /* No call after all, or (after_call) the connection the second press began is over: back to where the radio was
- * before the first press, unless the dial was turned since. On the air (the modem's last frame), once that is over.
- * With no call from the app, not when Pat tuned there since the first press: a connection from the web mailbox has
- * the radio */
+ * before the first press, frequency and mode, unless the dial was turned since. On the air (the modem's last frame),
+ * once that is over. With no call from the app, not when Pat tuned there since the first press: a connection from the
+ * web mailbox has the radio */
 void winlink_preset_back(bool after_call);
 
-/* In its place when APP > Mail's "After call" is Stay (#336): the radio stays on the gateway's frequency, in the mode
- * the first press gave it (USB-D), and no later winlink_preset_back() moves it. The next press there is a first one
- * again. Nothing while a way back asked earlier waits for the radio to be off the air */
+/* In its place when APP > Mail's "After call" is Stay (#336): the radio stays on the gateway's frequency, and no later
+ * winlink_preset_back() moves it; the mode from before goes back there within a second or two (#466). The next press
+ * there is a first one again. Nothing while a way back asked earlier waits for the radio to be off the air */
 void winlink_preset_stay(void);
 
 /* APP > Mail's Listen (#357), the LVGL thread. Pat answers P2P calls only while the app is open with Listen on, with

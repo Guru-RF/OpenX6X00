@@ -17327,8 +17327,8 @@ msgid "#%06x After call:# %s"
 msgstr "#%06x Tras llamada:# %s"
 
 #: src/winlink_mail.c
-msgid "After call: the radio stays on the gateway's frequency, in USB-D"
-msgstr "Tras llamada: la radio se queda en la frecuencia de la pasarela, en USB-D"
+msgid "After call: the radio stays on the gateway's frequency"
+msgstr "Tras llamada: la radio se queda en la frecuencia de la pasarela"
 
 #: src/winlink_mail.c
 msgid "After call: the radio goes back to where it was before Set freq"

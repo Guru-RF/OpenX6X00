@@ -16843,7 +16843,7 @@ msgid "#%06x After call:# %s"
 msgstr ""
 
 #: src/winlink_mail.c
-msgid "After call: the radio stays on the gateway's frequency, in USB-D"
+msgid "After call: the radio stays on the gateway's frequency"
 msgstr ""
 
 #: src/winlink_mail.c

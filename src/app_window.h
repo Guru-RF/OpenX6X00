@@ -46,6 +46,8 @@ void dialog_destruct();
 void dialog_restore_mode_on_close(int32_t mode, int32_t forced);
 /* The app just opened (one without restore_radio) gives back frequency and mode when it closes */
 void dialog_restore_radio_on_close(void);
+/* The window open now does so: a mode set meanwhile does not stay (the digital apps too, main_screen_digital_app) */
+bool dialog_restores_radio(void);
 
 /* Each digital app opens where it was last used (frequency and mode, /mnt/app_freqs):
  * the next dialog_construct() tunes to name's after saving the radio, its close keeps

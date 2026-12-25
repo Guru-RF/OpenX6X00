@@ -144,6 +144,7 @@ void cfg_vfo_toggle(void);
  * app that tunes across the bands (band_keep.h): taken before it first tunes into a band, put back once the radio is
  * off that band. A tune into a band stores its frequency and mode there, and the band key then went to the app's */
 #define CFG_BAND_DIAL_N 11
+#define CFG_BAND_DIAL_MODE 3     /* the mode of VFO A in it, VFO B's the next */
 typedef struct {
     int32_t band_id;
     int32_t val[CFG_BAND_DIAL_N];

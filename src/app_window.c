@@ -99,6 +99,10 @@ void dialog_restore_radio_on_close(void) {
     }
 }
 
+bool dialog_restores_radio(void) {
+    return dialog_is_run() && (shown->restore_radio || radio_back);
+}
+
 static void open_window(dialog_t *d, lv_obj_t *parent) {
     int32_t freq, mode;
 

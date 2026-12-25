@@ -17342,8 +17342,8 @@ msgid "#%06x After call:# %s"
 msgstr "#%06x 呼叫后:# %s"
 
 #: src/winlink_mail.c
-msgid "After call: the radio stays on the gateway's frequency, in USB-D"
-msgstr "呼叫后: 电台停留在网关的频率, USB-D 模式"
+msgid "After call: the radio stays on the gateway's frequency"
+msgstr "呼叫后: 电台停留在网关的频率"
 
 #: src/winlink_mail.c
 msgid "After call: the radio goes back to where it was before Set freq"
