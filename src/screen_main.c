@@ -54,6 +54,7 @@
 #include "charger_step.h"
 #include "dial_lock.h"
 #include "dialog_cw_kbd.h"
+#include "winlink.h"
 #include "winlink_mail.h"
 #include "voice_messages.h"
 #include "audio.h"
@@ -1644,8 +1645,10 @@ static void front_key_cb(lv_event_t *e) {
             } else if (hold) {
                 msg_update_text_fmt("Power off");
                 cluster_client_stop();      /* the cluster link closed, not left to time out at the node */
-                if (radio_get_state() == RADIO_RX)
+                if (radio_get_state() == RADIO_RX) {
                     band_keep_end();        /* the Scanner or Propagation open: the dials back first, never on the air */
+                    winlink_mode_back();    /* Winlink under way: not in its USB-D at the next start */
+                }
                 radio_poweroff();
             }
             break;
@@ -2994,8 +2997,10 @@ static void power_off_cb(lv_timer_t *t) {
     msg_update_text_fmt("Power off");
     radio_set_charger(true);
     cluster_client_stop();
-    if (radio_get_state() == RADIO_RX)
+    if (radio_get_state() == RADIO_RX) {
         band_keep_end();
+        winlink_mode_back();
+    }
     radio_poweroff();
 }
 

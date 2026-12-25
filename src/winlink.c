@@ -35,9 +35,13 @@
  *  screen goes dark, and as the GUI starts. A key while listening goes out only on that frequency, and one the
  *  modem makes for a call it took as listening ended is not taken (listen_refused).
  *
+ *  The mode: what the modems send and hear is USB. Pat's QSY, a key of the modem's, APP > Mail's Set freq and its
+ *  Listen set USB-D unless the radio is in USB or USB-D (mode_usb_d), and once none of them needs it any more the
+ *  band has the mode from before again (mode_look, #466).
+ *
  *  The rigctld server, for Pat's hamlib rig on 127.0.0.1:WINLINK_RIG_PORT: one command a line
  *  (CR LF or LF), at most one line back. \get_freq (f), \set_freq (F: tunes as TCI does and sets
- *  USB-D unless the mode is USB or USB-D), \get_ptt (t), \set_ptt (T: answered only, the modem keys
+ *  USB-D as above), \get_ptt (t), \set_ptt (T: answered only, the modem keys
  *  through the socket; Pat runs with ptt_ctrl false), \chk_vfo, \quit (q); anything else RPRT -11.
  *
  *  Copyright (c) 2026 Joeri Van Dooren ON6URE / Guru-RF
@@ -47,6 +51,7 @@
 
 #include "winlink.h"
 
+#include "app_window.h"
 #include "audio.h"
 #include "cfg/cfg_api.h"
 #include "channel_list.h"
@@ -78,6 +83,7 @@
 #include <string.h>
 #include <sys/socket.h>
 #include <sys/stat.h>
+#include <sys/sysmacros.h>
 #include <sys/un.h>
 #include <time.h>
 #include <unistd.h>
@@ -108,6 +114,7 @@
 #define REF_MS          (60 * 1000)     /* Pat's tune or the modem's key this recent: a connection under way */
 #define PRESET_QSY_MS   4000            /* no first press of APP > Mail's Connect this soon after a tune of Pat's */
 #define LISTEN_END_MS   10000           /* after P2P listening ended, keys of no session are refused until this quiet */
+#define PAT_LATE_MS     10000           /* a key this soon after a connection of Pat's is its last, the modem's ID */
 
 typedef struct {
     uint8_t  type;
@@ -183,6 +190,7 @@ static atomic_int    missed_hz;     /* a QSY Pat was told was done and that coul
 static atomic_int    ref_hz;
 static atomic_ullong ref_ms;
 static atomic_ullong pat_tune_ms;   /* Pat's last \set_freq, made or kept for later; 0 none (winlink_preset) */
+static atomic_ullong pat_held_ms;   /* when a connection of Pat's was last seen under way (pat_connected); 0 never */
 /* APP > Mail's P2P listening (#357): set on the LVGL thread, read by the worker */
 static atomic_int    listen_hz;     /* the radio listens for P2P calls there; 0 not */
 static atomic_ullong listen_start_ms;   /* when the last listening began */
@@ -575,26 +583,166 @@ static const char *tx_refused(void) {
     return NULL;
 }
 
-bool winlink_busy(void) {
+/* Pat's QSY or the modem's key less than REF_MS ago: a connection under way, as the keys go by it */
+static bool ref_recent(void) {
     uint64_t at = atomic_load(&ref_ms);
 
+    return atomic_load(&ref_hz) && at && now_ms() - at < REF_MS;
+}
+
+bool winlink_busy(void) {
     if (ses.fd < 0)     /* the socket thread's: an int read */
         return false;
-    return atomic_load(&keying) || (atomic_load(&ref_hz) && at && now_ms() - at < REF_MS);
+    return atomic_load(&keying) || ref_recent();
+}
+
+/* ---- USB-D while Winlink needs it, then the mode from before (#466) ------------------ */
+
+/* The settings keep a mode for each band and VFO. Set and never taken back, USB-D was what the gateway's band opened in
+ * from then on, and the band Pat tuned back to with it: a microphone's PTT gives no power there, and the SSB key only
+ * goes to LSB-D. So each one USB-D was set on is owed the mode from before. The LVGL thread's; mode_look reads how many
+ * there are */
+typedef struct {
+    int32_t band, vfo;  /* where: cfg_band_current(), -1 between the bands */
+    int32_t hz;         /* the dial there */
+    int32_t mode;       /* the mode from before */
+} mode_was_t;
+
+#define MODES_OWED_MAX 8        /* one or two, but under the Scanner, with one gateway after another chosen */
+static mode_was_t mode_was[MODES_OWED_MAX];
+static atomic_int modes_owed;
+
+static bool mode_is_data(int32_t mode) {
+    return mode == radio_mode_usb_dig || mode == radio_mode_lsb_dig;
+}
+
+/* A mode the operator chose there since stays, but LSB-D goes too: it is what the SSB key makes of USB-D. The frequency
+ * is left alone */
+static void mode_back(const mode_was_t *was) {
+    cfg_band_dial_t d;
+    ParamInt       *p  = was->vfo == RADIO_VFO_A ? cfg_band_vfoa_mode : cfg_band_vfob_mode;
+    int             at = CFG_BAND_DIAL_MODE + was->vfo;
+
+    if (cfg_band_current() == was->band) {
+        if (!mode_is_data(param_i_get(p)))
+            return;
+        param_i_set(p, was->mode);
+    } else {
+        /* the radio is on another band: this one's as the settings keep it */
+        if (!cfg_band_dial_get(was->hz, &d) || !d.stored[at] || !mode_is_data(d.val[at]))
+            return;
+        d.val[at] = was->mode;
+        cfg_band_dial_put(&d);
+    }
+    LV_LOG_USER("winlink: back to %s, on %d Hz", channels_mode_name(was->mode), (int)was->hz);
+}
+
+void winlink_mode_back(void) {
+    int n = atomic_load(&modes_owed);
+
+    if (main_screen_mode_locked())      /* an app holds the mode: they stay owed */
+        return;
+    for (int i = 0; i < n; i++)
+        mode_back(&mode_was[i]);
+    atomic_store(&modes_owed, 0);
+}
+
+/* USB-D on the dial for Winlink, unless it is in USB or USB-D already. False: an app holds it in another mode. The LVGL
+ * thread */
+static bool mode_usb_d(void) {
+    int32_t mode = cparam_i_get(cfg_cur_mode), band = cfg_band_current(), vfo = param_i_get(cfg_band_current_vfo);
+    int     n, i = 0;
+
+    if (mode == radio_mode_usb || mode == radio_mode_usb_dig)
+        return true;
+    if (main_screen_mode_locked())
+        return false;
+    if (atomic_load(&modes_owed) == MODES_OWED_MAX)
+        winlink_mode_back();
+    n = atomic_load(&modes_owed);
+    while (i < n && (mode_was[i].band != band || mode_was[i].vfo != vfo))
+        i++;
+    if (i == n) {       /* else changed by hand meanwhile: owed is still the one before Winlink */
+        mode_was[i] = (mode_was_t){.band = band, .vfo = vfo, .hz = cparam_i_get(cfg_fg_freq), .mode = mode};
+        atomic_store(&modes_owed, n + 1);
+    }
+    cparam_i_set(cfg_cur_mode, radio_mode_usb_dig);
+    LV_LOG_USER("winlink: %s to USB-D%s", channels_mode_name(mode),
+                atomic_load(&keying) ? " for the modem's key" : "");
+    return true;
+}
+
+/* An app is open that puts the radio back as it closes, in the mode it found it in: USB-D, when it was opened during a
+ * connection. What is owed is given back after that */
+static bool app_puts_back(void) {
+    return main_screen_digital_app() || dialog_restores_radio();
+}
+
+/* The dial to hz for Winlink. A band it leaves gets its mode back first, while it is the one in use. The LVGL thread */
+static void dial_to(int32_t hz) {
+    if (cfg_band_of(hz) != cfg_band_current() && !app_puts_back())
+        winlink_mode_back();
+    main_screen_set_freq((uint64_t)hz);
+}
+
+/* A connection of Pat's is under way: Pat holds WINLINK_SESSION_LOCK shared from Connect's start to its end, after its
+ * tune back, and while a call that came in runs (tools/pat, 0013); one that was killed holds nothing. Read in the
+ * kernel's list of locks: trying the lock here could have Pat refuse a connection that begins. The kernel may take its
+ * time over the list: not on the LVGL thread, nor the worker's */
+static bool pat_connected(void) {
+    struct stat st;
+    char        line[128];
+    bool        held = false;
+    FILE       *f;
+
+    if (stat(WINLINK_SESSION_LOCK, &st) != 0 || !(f = fopen("/proc/locks", "re")))
+        return false;
+    while (!held && fgets(line, sizeof(line), f)) {
+        unsigned           maj, min;
+        unsigned long long ino;
+
+        held = sscanf(line, "%*d: FLOCK ADVISORY READ %*d %x:%x:%llu", &maj, &min, &ino) == 3 &&
+               maj == major(st.st_dev) && min == minor(st.st_dev) && ino == st.st_ino;
+    }
+    fclose(f);
+    if (held)
+        atomic_store(&pat_held_ms, now_ms());
+    return held;
+}
+
+/* Whether USB-D is still needed: the radio is on the air or about to be, APP > Mail listens or has it on a gateway's
+ * frequency (Set freq), or a QSY or a key came in the last minute that was none of Pat's connection, over by now: a
+ * gateway chosen in the web mailbox, before Connect, or another program that uses the modem. The LVGL thread */
+static bool mode_needed(void) {
+    if (on_air() || atomic_load(&keying) || atomic_load(&pending_hz) || atomic_load(&listen_hz) ||
+        winlink_preset_at(cparam_i_get(cfg_fg_freq)))
+        return true;
+    return ref_recent() && atomic_load(&ref_ms) > atomic_load(&pat_held_ms) + PAT_LATE_MS;
+}
+
+/* A connection that began since mode_look saw none sets USB-D again, at its first key if not before */
+static void mode_look_cb(void *arg) {
+    (void)arg;
+    if (!app_puts_back() && !mode_needed())
+        winlink_mode_back();
+}
+
+/* Each second (radio_file_thread) */
+static void mode_look(void) {
+    if (!atomic_load(&modes_owed) || pat_connected())
+        return;
+    if (!on_air() && !atomic_load(&keying) && !atomic_load(&pending_hz))
+        scheduler_put(mode_look_cb, NULL, 0);
+    else if (now_ms() - atomic_load(&pat_held_ms) < PAT_LATE_MS)
+        atomic_store(&pat_held_ms, now_ms());   /* a connection's last frame, and the tune back that waits for it */
 }
 
 static atomic_uint mode_done;   /* the last key_mode() request mode_cb went through */
 
-/* LVGL thread: USB-D for the modem's key, as Pat's QSY sets it (tune_cb), unless an app has the mode locked */
+/* LVGL thread: USB-D for the modem's key, as Pat's QSY sets it (tune_cb) */
 static void mode_cb(void *arg) {
-    unsigned id   = *(unsigned *)arg;
-    int32_t  mode = cparam_i_get(cfg_cur_mode);
-
-    if (mode != radio_mode_usb && mode != radio_mode_usb_dig && !main_screen_mode_locked()) {
-        cparam_i_set(cfg_cur_mode, radio_mode_usb_dig);
-        LV_LOG_USER("winlink: %s to USB-D for the modem's key", channels_mode_name(mode));
-    }
-    atomic_store(&mode_done, id);
+    mode_usb_d();
+    atomic_store(&mode_done, *(unsigned *)arg);
 }
 
 /* Why the key would not go out in a mode the modem's audio goes out in; NULL: USB or USB-D, as it was or as set now.
@@ -1024,14 +1172,10 @@ static void tune_cb(void *arg) {
     if (tune_refused(f, why, sizeof(why))) {
         qsy_refused(f, why);
     } else {
-        int32_t mode;
-
         backlight_tick();   /* tuned from a program: the screen wakes as for a key */
         if (f != cparam_i_get(cfg_fg_freq))
-            main_screen_set_freq((uint64_t)f);
-        mode = cparam_i_get(cfg_cur_mode);
-        if (mode != radio_mode_usb && mode != radio_mode_usb_dig && !main_screen_mode_locked())
-            cparam_i_set(cfg_cur_mode, radio_mode_usb_dig);
+            dial_to(f);
+        mode_usb_d();   /* on Pat's tune back too, which looks no different here: mode_look sees to it a moment later */
     }
     atomic_store(&tune_done, t->id);
 }
@@ -1096,6 +1240,7 @@ static int rig_tune(double hz) {
         qsy_refused(f, "not a frequency the radio can tune");
         return -1;
     }
+    pat_connected();                    /* noted: its tune back comes just before its connection's end (mode_needed) */
     pthread_mutex_lock(&tune_lock);     /* kept or made with no tune of the worker's in between */
     atomic_store(&missed_hz, 0);    /* Pat's QSY before this one is not where Pat waits any more */
     atomic_store(&pat_tune_ms, now_ms());
@@ -1129,7 +1274,7 @@ static uint64_t    preset_ms;       /* when it was put there */
 static atomic_bool preset_waits;    /* a way back asked on the air: made once it is over (preset_back_thread) */
 
 bool winlink_preset(int32_t hz, char *why, size_t n) {
-    int32_t now = cparam_i_get(cfg_fg_freq), mode;
+    int32_t  now = cparam_i_get(cfg_fg_freq);
     uint64_t pat = atomic_load(&pat_tune_ms);
 
     if (tune_refused(hz, why, n))
@@ -1147,14 +1292,12 @@ bool winlink_preset(int32_t hz, char *why, size_t n) {
         preset_from_hz = now;
     backlight_tick();
     if (hz != now)
-        main_screen_set_freq((uint64_t)hz);
+        dial_to(hz);
     if (cparam_i_get(cfg_fg_freq) != hz) {
         snprintf(why, n, "the radio did not tune there");
         return false;
     }
-    mode = cparam_i_get(cfg_cur_mode);      /* as Pat's QSY (tune_cb): what the tuner is run in is what is sent in */
-    if (mode != radio_mode_usb && mode != radio_mode_usb_dig && !main_screen_mode_locked())
-        cparam_i_set(cfg_cur_mode, radio_mode_usb_dig);
+    mode_usb_d();       /* as Pat's QSY (tune_cb): what the tuner is run in is what is sent in */
     preset_hz = hz;
     preset_ms = now_ms();
     LV_LOG_USER("winlink: on %d Hz for a gateway, from %d Hz, nothing sent", (int)hz, (int)preset_from_hz);
@@ -1179,6 +1322,7 @@ static void preset_back_cb(void *arg) {
         LV_LOG_WARN("winlink: not back to %d Hz after the gateway's %d Hz, %s", (int)back, (int)hz, why);
         return;
     }
+    winlink_mode_back();    /* with the frequency; what cannot go back here, mode_look does */
     main_screen_set_freq((uint64_t)back);
 }
 
@@ -1586,6 +1730,7 @@ static void *radio_file_thread(void *arg) {
 
     for (;;) {
         usleep(RADIO_POLL_MS * 1000);
+        mode_look();                /* also with no modem connected */
         bool up = ses.fd >= 0;      /* the socket thread's: an int read */
 
         if (!up && !was)
@@ -1674,13 +1819,9 @@ bool winlink_listen_start(const char *transport, const char *call, char *why, si
     if (listen_issue(rx, why, n))
         return false;
     /* USB-D as for a connection (Pat's QSY, tune_cb): what the modem's answer goes out in */
-    if (mode != radio_mode_usb && mode != radio_mode_usb_dig) {
-        if (main_screen_mode_locked()) {
-            snprintf(why, n, "the radio is in %s and an app holds the mode", channels_mode_name(mode));
-            return false;
-        }
-        cparam_i_set(cfg_cur_mode, radio_mode_usb_dig);
-        LV_LOG_USER("winlink: %s to USB-D for listening", channels_mode_name(mode));
+    if (!mode_usb_d()) {
+        snprintf(why, n, "the radio is in %s and an app holds the mode", channels_mode_name(mode));
+        return false;
     }
     snprintf(listen_transport, sizeof(listen_transport), "%s", transport);
     snprintf(listen_call, sizeof(listen_call), "%s", call ? call : "");

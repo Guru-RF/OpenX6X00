@@ -39,8 +39,8 @@ the radio was, also once the modem's last frame is out; and the second press, wh
 Pat's QSY finds the radio there and its tune back leaves it there; no first press
 within 4 s of a tune of Pat's (a connection that begins, also from the web mailbox,
 before Pat says it is dialing); and After call: Stay (#336, `winlink_preset_stay()`):
-the radio left on the gateway's frequency in USB-D, a way back asked later moving
-nothing, also as the modem's last frame is on the air. Then APP > Mail's Listen (#357;
+the radio left on the gateway's frequency (its mode: below), a way back asked later
+moving nothing, also as the modem's last frame is on the air. Then APP > Mail's Listen (#357;
 `WL_LISTEN`, the steps in `stubs.c`): Listen on in CW sets USB-D and writes the listen
 file (`build/listen` here), each keep stamps it again, and with no keep for 3.6 s (a GUI
 that hangs) it is stale as Pat reads it; it stops, the file gone, when XIT is set, the
@@ -51,8 +51,22 @@ modem's answer to a call keys while listening, on that frequency only; a session
 came in keys on after Listen off; a key that belongs to no connection is refused for
 10 s after Listen goes off ("P2P listening was just turned off"), each refused one
 starting that wait again, and keys once the modem was quiet that long; Pat's QSY for a
-connection from the web mailbox keys there, and the next keep ends listening. Last, a
-listen file left by a GUI before goes as the GUI starts. It prints `PROTO OK`. What Pat
+connection from the web mailbox keys there, and the next keep ends listening. Then a
+listen file left by a GUI before goes as the GUI starts. Last, the mode Winlink leaves
+the radio in (#466; `WL_MODE_BACK`, the steps in `stubs.c`): the one from before it, on
+the gateway's band and on the one the radio goes back to, never the USB-D the
+connection was made in unless it was in that before. For a connection from the web
+mailbox, with and without the gateway chosen in its dialog first; from LSB, CW, USB,
+USB-D and LSB-D; a band key, VFO B, CW or the SSB key (LSB-D) pressed during it; FT8, the
+Scanner (which puts the radio back as it closes, in the mode it found) or an app that
+holds the mode open as it ends; Set freq, Listen, and the call from the app with Go back
+and with Stay; the radio switched off; a call with no frequency; a key of the modem's
+just after the connection, and Pat's tune back during its last frame.
+Another program's key through the modem keeps USB-D, and a gateway chosen in the
+mailbox with no call keeps it for a minute. The steps hold Pat's session lock as Pat
+does (`tools/pat`, 0013), a file in `/dev/shm` (`WL_LOCK`): the GUI finds it in
+`/proc/locks`, which names the file's own device on a tmpfs only, as `/run` is on the
+radio. They take a minute and run beside the rest. It prints `PROTO OK`. What Pat
 itself says of a connection under way is `x6100-winlink-mail busy`, asked by the app
 before that press: in `winlink_test.py` (`MailBusy`, a stand-in for Pat's
 `/api/status`, and the switch lock). The After call setting itself (`after_call=` in

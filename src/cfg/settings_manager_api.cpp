@@ -9,6 +9,7 @@
 #include <atomic>
 #include <cstdio>
 #include <iterator>
+#include <string_view>
 
 // SettingsManager-level operations exposed to C. cfg_api_init lives in
 // cfg_api.cpp (it also fills the extern parameter pointers); these are the
@@ -352,9 +353,11 @@ const char *cfg_freq_step_text(int32_t step, char *buf, size_t size) {
 
 // --- A band's dial (cfg_band_dial_t) ---
 
-static const char *const band_dial_names[CFG_BAND_DIAL_N] = {
+static constexpr const char *band_dial_names[CFG_BAND_DIAL_N] = {
     "vfo", "vfoa_freq", "vfob_freq", "vfoa_mode", "vfob_mode", "vfoa_att", "vfob_att", "vfoa_pre", "vfob_pre",
     "vfoa_agc", "vfob_agc"};
+static_assert(std::string_view(band_dial_names[CFG_BAND_DIAL_MODE]) == "vfoa_mode" &&
+              std::string_view(band_dial_names[CFG_BAND_DIAL_MODE + 1]) == "vfob_mode");
 
 int32_t cfg_band_current(void) {
     return cfg_sm.current_band_id();

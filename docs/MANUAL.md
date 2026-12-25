@@ -8513,7 +8513,8 @@ Setting it up:
    - Mode: Pat's QSY to a gateway sets USB-D (USB is kept), and so does the
      modem's first key in any other mode, for a connection with no
      frequency in it (a call typed in): up to v0.3.12 it keyed in the
-     dial's mode, in CW with almost no power. While an app holds the mode
+     dial's mode, in CW with almost no power. After the connection the mode
+     from before is back (below). While an app holds the mode
      (the CW Trainer, an SSTV transmission) it does not key: "Winlink: no
      TX, the radio is in CW, not USB-D (an app holds the mode)".
    - Filter: whether the RX filter (and the TX filter, on a base that has
@@ -8653,6 +8654,16 @@ Connecting to a gateway:
   the radio's other digital modes. To tune the antenna on the gateway's
   frequency before the call, connect from [APP > Mail](#mail-on-the-radio):
   its first press puts the radio there and transmits nothing.
+- A second or two after the connection the mode from before is back: LSB
+  where the radio was in LSB, on the gateway's band and on the one Pat tunes
+  back to, however the connection began or ended. USB-D stays only where it
+  was the mode before. A mode you choose yourself during the connection stays
+  too, but not LSB-D, which the SSB button makes of USB-D. With FT8, the
+  Scanner or another app open that puts the radio back when it closes, the
+  mode comes back after that; after a gateway chosen in the mailbox with no
+  connection made, in a minute. Up to v0.3.15 the radio was left in USB-D
+  (issue #466): a microphone's PTT gives no power in it, and a press of the
+  SSB button only goes to LSB-D (hold the button for LSB or USB).
 - ARDOP keys the radio the way the radio's own digital modes do, and
   identifies with your callsign in CW. Its call carries your callsign too
   and counts as an ID: no ID frame keys the radio by itself about 9 minutes
@@ -8946,21 +8957,22 @@ web mailbox.
   connection", or "Pat just tuned the radio for a connection, try again in a
   moment" in the 4 seconds after Pat tuned). Back, another band or closing the app
   without calling takes the radio back to where it was before the first
-  press, and so does the end of the connection, as Pat's own tune back does
-  for a connection from the web mailbox; a dial you turned yourself in
-  between stays where you put it. After Set freq you can also connect from
-  the web mailbox: the radio is then left on the gateway's frequency, where
-  Pat found it. The mode stays USB-D, as after any
-  Winlink connection.
+  press, in the mode it was in, and so does the end of the connection, as
+  Pat's own tune back does for a connection from the web mailbox; a dial you
+  turned yourself in between stays where you put it. After Set freq you can
+  also connect from the web mailbox: the radio is then left on the gateway's
+  frequency, where Pat found it, in the mode from before.
 - After call (the list's second button page, CONNECT 2:2; or After a call
   from the radio on the Winlink page; issue #336) says what the radio does
   once that connection is over. Go back, the default, is the above. Stay:
-  the radio is left on the gateway's frequency, in USB-D, after the
-  connection, and also when you leave the list or close the app after Set
-  freq without calling; the frequency it was on before is not brought back,
-  the VFO simply stays where the gateway was. The next press on that gateway
-  is a Set freq again, which moves nothing. It is for connections from this
-  list only: one from the web mailbox ends as Pat ends it.
+  the radio is left on the gateway's frequency after the connection, and
+  also when you leave the list or close the app after Set freq without
+  calling; the frequency it was on before is not brought back, the VFO
+  simply stays where the gateway was. The mode does come back, to the one
+  this band was in before Set freq (up to v0.3.15 it stayed USB-D). The next
+  press on that gateway is a Set freq again, which moves nothing. It is for
+  connections from this list only: one from the web mailbox ends as Pat ends
+  it.
 - A gateway with no frequency in Pat's list is called
   where the radio is: Connect, twice within 5 seconds. Up to v0.3.13 the
   radio changed frequency only as it began to transmit.
@@ -9037,7 +9049,8 @@ on**, as you would during a connection you made.
   (P2P) on 7101.5 kHz, ARDOP, and the radio transmits for it"). Tune there and
   set the power first, and run the antenna tuner then if it needs one.
 - Listen: Off/On turns it on. The radio stays where the dial is, in USB-D
-  unless it is in USB already (as for a connection), and Pat listens with
+  unless it is in USB already (as for a connection; the mode from before is
+  back once Listen is off and no call is under way), and Pat listens with
   the modem chosen (Modem, page 2): ARDOP, or VARA HF with Mercury or XARA.
   The page says "Listening for calls to N0BBB on 7101.5 kHz, ARDOP", the top
   right of every page of the app "Listening 7101.5", and the Winlink page's
