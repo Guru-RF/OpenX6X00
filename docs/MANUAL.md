@@ -4323,7 +4323,9 @@ First steps:
    tells them you are here; those that hear you answer and come first,
    "heard you" with their report. A card turns red only for a message to you. Turn the MFK onto a card and press:
    the conversations open on that station.
-5. ESC or the top knob stops sending; the next ESC leaves the app.
+5. While a message is queued or transmitting, F4 becomes Stop TX on every
+   JS8 page, including chat. Tap Stop TX, press F4 or press the MFK to stop
+   sending. ESC also stops sending from the board or chat.
 
 Nothing sends by itself: AUTO (automatic replies), HB (heartbeats) and HB ACK
 are off every time the app opens.

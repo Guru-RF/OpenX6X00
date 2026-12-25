@@ -1825,6 +1825,43 @@ static void audio_cb(unsigned int count, float *buf)
 
 /* ---- Sending ----------------------------------------------------------- */
 
+/* F4 is Send... on page 2 and Write... in chat. Keep Stop TX in that slot
+ * even when the operator changes pages while a message is pending. */
+static void update_tx_button(void)
+{
+    enum { F4 = 3 };
+    static button_data_t stop = {.type = BTN_TEXT, .label = "Stop TX", .press = stop_tx_cb};
+    static struct {
+        buttons_page_t *page;
+        button_data_t  *idle;
+    } slots[] = {{&page_1, NULL}, {&page_2, NULL}, {&page_3, NULL}, {&page_4, NULL}, {&page_conv, NULL}};
+    bool busy = js8_tx_busy(tx);
+
+    for (size_t i = 0; i < sizeof(slots) / sizeof(slots[0]); i++) {
+        buttons_page_t *page = slots[i].page;
+        if (busy == (page->items[F4] == &stop)) continue;
+        if (busy) slots[i].idle = page->items[F4];
+        page->items[F4] = busy ? &stop : slots[i].idle;
+        if (page == buttons_get_cur_page()) buttons_load(F4, page->items[F4]);
+    }
+}
+
+/* Take the MFK before the focused widget handles the press. Its release
+ * would otherwise click the chat or a list item after TX has stopped. */
+static void mfk_stop_cb(lv_event_t *ev)
+{
+    lv_indev_t *in = lv_event_get_indev(ev);
+    if (!in || lv_indev_get_type(in) != LV_INDEV_TYPE_ENCODER || !js8_tx_busy(tx)) return;
+    lv_event_stop_processing(ev);
+    lv_indev_wait_release(in);
+    stop_tx_cb(NULL);
+}
+
+static void bind_mfk_stop(lv_obj_t *obj)
+{
+    lv_obj_add_event_cb(obj, mfk_stop_cb, LV_EVENT_PRESSED | LV_EVENT_PREPROCESS, NULL);
+}
+
 static bool tx_abort_check(void *unused)
 {
     LV_UNUSED(unused);
@@ -1944,6 +1981,7 @@ static void tx_stop_all(void)
     js8_tx_destroy(tx); /* stops sending, returns once the frame on the air is over */
     keyed = false;
     tx    = NULL;
+    update_tx_button();
 }
 
 /* Once a second from tx_timer_cb. The status line's clock also moves on
@@ -1986,6 +2024,7 @@ static void update_tx_bar(void)
 {
     lv_obj_t *bar = tx_bar;
     if (bar == NULL) return;
+    update_tx_button();
     char       line[JS8_RX_TEXT_LEN + 64];
     lv_color_t bg   = TC(warn_bg);
     bool       idle = tx_status.state == JS8_TX_IDLE;
@@ -2075,6 +2114,7 @@ static bool tx_queue_at(const char *message, int offset_hz, bool automatic)
     char why[JS8_TX_ERR_LEN];
     if (!js8_tx_send(tx, params.callsign.x, station_qth(), message, (float)offset_hz, speed, why, sizeof(why)))
         return REFUSE("JS8: %s", why);
+    update_tx_button();
     msg_update_text_fmt("%sQueued: %d frame%s, %.0f s", automatic ? "Auto: " : "", plan.frames,
                         plan.frames != 1 ? "s" : "", plan.seconds);
     snprintf(last_tx_text, sizeof(last_tx_text), "%s", message);
@@ -2533,6 +2573,9 @@ static void compose_open(const char *prefill)
 
     bool      digits_only = edit_target == EDIT_FREQ || edit_target == EDIT_SPOT_FREQ;
     lv_obj_t *box         = textarea_window_text();
+    lv_obj_t *focused     = lv_group_get_focused(keyboard_group);
+    bind_mfk_stop(box);
+    if (focused && focused != box) bind_mfk_stop(focused); /* on-screen keyboard */
     lv_textarea_set_accepted_chars(box, digits_only ? "0123456789."
                                                     : "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz"
                                                       "0123456789 .-+?!\"/@:<>{}_#&'(),=;*");
@@ -3273,6 +3316,7 @@ static void build_list(void) {
     lv_obj_t *t = table = lv_table_create(dialog.obj);
 
     lv_obj_remove_style(t, NULL, LV_PART_MAIN | LV_STATE_ANY);
+    bind_mfk_stop(t);
     lv_obj_add_event_cb(t, table_press_cb, LV_EVENT_PRESSED, NULL);
     lv_obj_add_event_cb(t, table_select_cb, LV_EVENT_VALUE_CHANGED, NULL);
     lv_obj_add_event_cb(t, key_cb, LV_EVENT_KEY, NULL);
@@ -3922,6 +3966,7 @@ static lv_obj_t *list_add_item(lv_obj_t *parent, const char *text) {
     lv_obj_set_style_text_color(item, TC(text), LV_PART_MAIN);
     lv_obj_set_style_pad_ver(item, 6, LV_PART_MAIN);
     lv_obj_clear_flag(item, LV_OBJ_FLAG_SCROLL_ON_FOCUS);
+    bind_mfk_stop(item);
     lv_obj_add_event_cb(item, item_into_view_cb, LV_EVENT_FOCUSED, NULL);
     return item;
 }
@@ -4554,6 +4599,7 @@ static void conv_open(void)
     lv_obj_set_scrollbar_mode(b, LV_SCROLLBAR_MODE_AUTO);
     lv_obj_clear_flag(b, LV_OBJ_FLAG_CLICKABLE);
 
+    bind_mfk_stop(r);
     lv_obj_add_event_cb(r, conv_key_cb, LV_EVENT_KEY, NULL);
     lv_obj_add_event_cb(r, conv_click_cb, LV_EVENT_CLICKED, NULL);
     keys_leave_main();
@@ -6387,6 +6433,7 @@ static void alert_show(const js8_stored_t *s, const char *by)
 
     alert_id        = s->id;
     alert_opened_ms = now_mono_ms();
+    bind_mfk_stop(b);
     lv_obj_add_event_cb(b, alert_key_cb, LV_EVENT_KEY, NULL);
     lv_obj_add_event_cb(b, alert_click_cb, LV_EVENT_CLICKED, NULL);
     keys_leave_main();
@@ -7476,6 +7523,7 @@ static void map_cb(button_data_t *btn) {
     }
     lv_obj_set_pos(map_obj, 13, 13);
     keys_leave_main();
+    bind_mfk_stop(map_obj);
     lv_obj_add_event_cb(map_obj, map_key_cb, LV_EVENT_KEY, NULL);
     lv_group_add_obj(keyboard_group, map_obj);
     lv_group_focus_obj(map_obj);
