@@ -95,6 +95,8 @@ static int      blocks, block_at;   /* the whole register block: how many, the l
 static uint32_t block_reg32;        /* register 32 in the last block */
 static int      reg32s, reg32_at;   /* register 32 written alone: how many, the last one's number */
 static int      host_at;            /* the last host command (0xfffe) */
+static int      block_fails;        /* whole-block writes to fail, including the library's retry */
+static const char *stock_version = "V1.0.8";
 static int      info_fails;         /* reads of the base's info to fail: the library's init fails then */
 static int      unknown;            /* transfers or files the base has nothing for */
 
@@ -254,7 +256,23 @@ int __wrap_close(int fd) {
     return fd == FD ? 0 : __real_close(fd);
 }
 
+static bool lend_during_wait, clock_failed;
+static int  interrupt_wait;
+static int  poweroffs;
+
+/* Stand in for the library here: the real power-off signals PID 1. */
+void x6200_control_poweroff(void) {
+    poweroffs++;
+}
+
 int __wrap_usleep(useconds_t us) {
+    if (lend_during_wait) hw_base_hold(true);
+    if (interrupt_wait) {
+        interrupt_wait--;
+        clock_us += us / 2;
+        errno = EINTR;
+        return -1;
+    }
     clock_us += us;
     return 0;
 }
@@ -264,6 +282,10 @@ int __real_clock_gettime(clockid_t id, struct timespec *ts);
 int __wrap_clock_gettime(clockid_t id, struct timespec *ts) {
     if (id != CLOCK_MONOTONIC) {
         return __real_clock_gettime(id, ts);
+    }
+    if (clock_failed) {
+        errno = EIO;
+        return -1;
     }
     *ts = (struct timespec){.tv_sec = clock_us / 1000000, .tv_nsec = clock_us % 1000000 * 1000};
     return 0;
@@ -279,7 +301,7 @@ static int base_read(unsigned addr, uint8_t *buf, unsigned len) {
             errno = EIO;
             return -1;
         }
-        strcpy((char *)buf + 0x41, ext_kind == EXT_GDYULDIN ? "1.2.4" : "V1.0.8");
+        strcpy((char *)buf + 0x41, ext_kind == EXT_GDYULDIN ? "1.2.4" : stock_version);
     } else if (addr == 0x4008 && len == 12) {
         ext_info_reads++;
         if (ext_kind == EXT_NAK) {
@@ -342,6 +364,11 @@ int __wrap_ioctl(int fd, unsigned long req, ...) {
     memcpy(sent + addr, m[0].buf + 2, len);
     xfers++;
     if (addr == 0 && m[0].len == BLOCK_LEN) {
+        if (block_fails > 0) {
+            block_fails--;
+            errno = EIO;
+            return -1;
+        }
         blocks++;
         block_at    = xfers;
         block_reg32 = reg_sent(REG32_ADDR);
@@ -1020,6 +1047,128 @@ static void ext_cases2(void) {
           ext_blocks);
 }
 
+/* The interval starts at the return of the whole block, not when its transfer started. */
+static void poweroff_after(int elapsed, int wait, const char *what) {
+    int64_t start = clock_us;
+    int     calls = poweroffs, writes = xfers;
+
+    clock_us += elapsed;
+    hw_poweroff();
+    check(clock_us - start == elapsed + wait && poweroffs == calls + 1 && xfers == writes,
+          "%s: waited %lld us (expected %d), %d power-offs, %d extra writes", what,
+          (long long)(clock_us - start - elapsed), wait, poweroffs - calls, xfers - writes);
+}
+
+static void poweroff_cases(void) {
+    ext_kind = EXT_ZEROS;
+    stock_version = "1.0.7";
+    hw_start();
+    x6200_control_cmd(x6200_sple_atue_trx, 0);
+    poweroff_after(0, 0, "before first keepalive");
+    hw_resend_all();
+    poweroff_after(902, 99098, "short interval");
+    hw_resend_all();
+    poweroff_after(99999, 1, "just short");
+    hw_resend_all();
+    poweroff_after(100000, 0, "at the boundary");
+    hw_resend_all();
+    poweroff_after(214677, 0, "already spaced");
+    hw_resend_all();
+    clock_us += 99000;
+    hw_resend_all();
+    poweroff_after(902, 99098, "only the latest keepalive counts");
+    hw_resend_all();
+    int sent_before = blocks;
+    block_fails = 1;
+    hw_resend_all();
+    check(blocks == sent_before + 1, "the library's retry did not deliver the block");
+    poweroff_after(902, 99098, "retry delivered the keepalive");
+    block_fails = 2;
+    check(!hw_resend_all(), "failed keepalive reported as sent");
+    poweroff_after(0, 100000, "indeterminate delivery still gets the gap");
+    hw_resend_all();
+    interrupt_wait = 1;
+    poweroff_after(0, 100000, "interrupted sleep");
+    hw_resend_all();
+    interrupt_wait = 5;
+    poweroff_after(0, 93750, "bounded interruptions");
+    check(interrupt_wait == 1, "unexpected sleep retries: %d interrupts left", interrupt_wait);
+    interrupt_wait = 0;
+    hw_resend_all();
+    poweroff_after(-1, 0, "clock moved backwards");
+    hw_resend_all();
+    clock_failed = true;
+    poweroff_after(0, 0, "missing clock");
+    hw_resend_all();
+    clock_failed = false;
+    poweroff_after(0, 0, "missing keepalive timestamp");
+    hw_resend_all();
+    x6200_control_cmd(x6200_sple_atue_trx, x6200_sple);
+    poweroff_after(0, 0, "other flags set");
+    x6200_control_cmd(x6200_sple_atue_trx, x6200_power_off);
+    hw_resend_all();
+    poweroff_after(0, 0, "power-off bit already set");
+    x6200_control_cmd(x6200_sple_atue_trx, 0);
+    hw_resend_all();
+    int before = poweroffs;
+    lend_during_wait = true;
+    hw_poweroff();
+    lend_during_wait = false;
+    hw_poweroff();
+    check(poweroffs == before, "power-off while the base was lent");
+    hw_base_hold(false);
+    hw_resend_all();
+    lend_during_wait = true;
+    interrupt_wait = 1;
+    int64_t start = clock_us;
+    hw_poweroff();
+    check(poweroffs == before && clock_us - start == 50000, "retry after base hold");
+    lend_during_wait = false;
+    hw_base_hold(false);
+
+    stock_version = "V1.0.7";
+    hw_start();
+    hw_resend_all();
+    poweroff_after(902, 99098, "stock version with V prefix");
+    stock_version = "v1.0.7 \r\n";
+    hw_start();
+    hw_resend_all();
+    poweroff_after(902, 99098, "stock version with field padding");
+    /* A fully padded 32-byte field need not end in a NUL before the date. */
+    stock_version = "1.0.7                           " "20260116";
+    hw_start();
+    check(strlen(hw_base_ver_str()) == 32, "version crossed the date boundary: %s", hw_base_ver_str());
+    hw_resend_all();
+    poweroff_after(902, 99098, "full version field followed by date");
+    hw_resend_all();
+    info_fails = 1;
+    hw_start();
+    check(!strcmp(hw_base_ver_str(), "?"), "version after info read failed: %s", hw_base_ver_str());
+    hw_resend_all();
+    poweroff_after(0, 0, "unreadable version");
+    stock_version = "1.0.7-dev";
+    hw_start();
+    hw_resend_all();
+    poweroff_after(902, 0, "development suffix");
+    stock_version = "1.0.70";
+    hw_start();
+    hw_resend_all();
+    poweroff_after(902, 0, "version with same prefix");
+    stock_version = "V1.0.8";
+    hw_start();
+    hw_resend_all();
+    poweroff_after(902, 0, "other firmware");
+
+    /* A delayed answer from the extended page takes precedence over the version. */
+    ext_kind = EXT_NAK;
+    stock_version = "1.0.7";
+    hw_start();
+    ext_kind = EXT_GDYULDIN;
+    hw_resend_all();
+    check((hw_caps() & EXT_CAPS) == EXT_CAPS, "extended page not detected on retry");
+    poweroff_after(0, 0, "extended page found after startup");
+}
+
 int main(void) {
     /* The results on stdout; what the code under test prints (the library on stdout, ours on stderr) in the log */
     out = fdopen(dup(STDOUT_FILENO), "w");
@@ -1077,6 +1226,7 @@ int main(void) {
     open_tx_cases();
     ext_cases();
     ext_cases2();
+    poweroff_cases();
 
     check(!unknown && !stand_ins, "%d transfers the base has nothing for, %d calls of the pins or the packet line",
           unknown, stand_ins);

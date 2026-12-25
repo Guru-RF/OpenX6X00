@@ -92,7 +92,7 @@ static x6200_mode_t lib_mode(radio_mode_t m) {
 static x6200_flow_t *pack;
 static float         psd_db[PSD_BINS];
 static uint8_t       fft_dec;       /* the base's spectrum decimation as last set */
-static char          ver_str[32] = "?";
+static char          ver_str[32 + 1] = "?";  /* firmware field, 0x41 up to the date at 0x61 */
 static radio_base_ver_t ver;
 
 /* The notch: the GUI sets on/off and auto apart, the base takes one mode */
@@ -231,25 +231,25 @@ static ext_page_t ext;
 static int64_t mono_us(void) {
     struct timespec ts;
 
-    clock_gettime(CLOCK_MONOTONIC, &ts);
+    if (clock_gettime(CLOCK_MONOTONIC, &ts) != 0) return -1;
     return ts.tv_sec * 1000000LL + ts.tv_nsec / 1000;
 }
 
 /* A write with the tries of the others. No bus (it did not open, or the base is lent): failed, so that ext_page.h
  * keeps it as due */
 static bool ext_write(void *ctx, uint16_t reg, const uint8_t *buf, uint16_t len) {
-    static int64_t block_at = -EXT_BLOCK_GAP_US;    /* when the last command block went */
+    static int64_t block_at = -1;    /* when the last command block went */
     bool           block    = reg == EXT_PAGE_CMD_ADDR;
     int            fd = *(int *)ctx, fails = 0;
 
     if (fd < 0) {
         return false;
     }
-    if (block) {
-        int64_t left = block_at + EXT_BLOCK_GAP_US - mono_us();
+    if (block && block_at >= 0) {
+        int64_t elapsed = mono_us() - block_at;
 
-        if (left > 0) {
-            usleep((useconds_t)left);
+        if (elapsed >= 0 && elapsed < EXT_BLOCK_GAP_US) {
+            usleep((useconds_t)(EXT_BLOCK_GAP_US - elapsed));
         }
     }
     while (!base_write(fd, reg, buf, len) && ++fails < TRIES) {
@@ -713,6 +713,22 @@ void hw_bb_reset(void) {
     ext_page_restarted(&ext);   /* the base starts again: its extended page closed, its words at its own values */
 }
 
+/* On Xiegu 1.0.7 the receiver once stayed on for three minutes with less than 1 ms
+ * between the keepalive and power-off. Allow 100 ms from the end of that block.
+ * hw_resend_all and hw_poweroff both run under the radio lock. */
+#define POWEROFF_GAP_US 100000
+static int64_t refresh_end_us = -1;
+static bool    space_poweroff;
+
+/* Stock version fields can have a V prefix and trailing padding. A numeric
+ * prefix of another release or a development build must not opt in. */
+static bool stock_107(const char *s) {
+    if (*s == 'V' || *s == 'v') s++;
+    if (strncmp(s, "1.0.7", 5)) return false;
+    s += 5;
+    return s[strspn(s, " \t\r\n")] == '\0';
+}
+
 /* The base's info block: the library hands back its first 128 bytes; the firmware version is
  * the string at 0x41 (its own init prints it as "BASE fw version"). Kept as major.minor.patch
  * for the GUI, revision 0: the X6200's capabilities do not depend on it, but on whether the base has gdyuldin's
@@ -721,9 +737,12 @@ void hw_start(void) {
     const char *info = x6200_control_get_fw_version();
     const char *s    = info ? info + 0x41 : NULL;
 
+    refresh_end_us = -1;
+    snprintf(ver_str, sizeof(ver_str), "%.32s", s && *s ? s : "?");
+    space_poweroff = stock_107(ver_str);
     memset(&ver, 0, sizeof(ver));
     if (s && *s) {
-        snprintf(ver_str, sizeof(ver_str), "%s", s);
+        s = ver_str;
         while (*s && !isdigit((unsigned char)*s)) {
             s++;
         }
@@ -984,7 +1003,20 @@ void hw_vfo_set_pre(radio_vfo_t vfo, bool on) {
 
 void hw_poweroff(void) {
     if (atomic_load(&held)) return;     /* not in the middle of a firmware write: the base switches itself off after */
-    x6200_control_poweroff();
+    /* Only a plain power-off (register 12 going from 0 to bit 16). The library
+     * keeps the bit set afterwards. Bound the retries if sleep keeps getting interrupted. */
+    if (refresh_end_us >= 0 && !ext.present && x6200_control_get(x6200_sple_atue_trx) == 0) {
+        int64_t previous = 0;
+        for (int i = 0; i < 4; i++) {
+            int64_t elapsed = mono_us() - refresh_end_us;
+
+            if (elapsed < previous || elapsed >= POWEROFF_GAP_US || atomic_load(&held)) break;
+            previous = elapsed;
+            if (usleep((useconds_t)(POWEROFF_GAP_US - elapsed)) == 0 || errno != EINTR) break;
+        }
+    }
+    refresh_end_us = -1;
+    if (!atomic_load(&held)) x6200_control_poweroff();
 }
 
 /* The library reopens the bus and tries once more on its own, and reports nothing but errno. After its block, what
@@ -1000,6 +1032,10 @@ bool hw_resend_all(void) {
     errno = 0;
     x6200_control_idle();
     ok = errno == 0;
+    /* idle returns void. Its first write can leave errno set even if its
+     * retry reached the base. Space from either outcome, but keep the
+     * original error indication for radio.c's resync. */
+    refresh_end_us = space_poweroff ? mono_us() : -1;
     ext_keepalive();
     return ok;
 }
