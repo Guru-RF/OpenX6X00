@@ -1,0 +1,241 @@
+Subject: [PATCH] Pat: verify sandboxed HTML form posts without Referer (#505)
+
+Chromium sends Origin: null without Referer when submitting an ICS 213.
+Sign the HTML form action for the host and composer query at render time.
+Only use this proof on POST /api/form when the sandbox omitted Referer.
+Keep checking any supplied Referer and rejecting foreign origins.
+
+diff --git a/api/form_guard_test.go b/api/form_guard_test.go
+new file mode 100644
+index 0000000..6c6a8ad
+--- /dev/null
++++ b/api/form_guard_test.go
+@@ -0,0 +1,103 @@
++package api
++
++import (
++	"bytes"
++	"mime/multipart"
++	"net/http"
++	"net/http/httptest"
++	"os"
++	"path/filepath"
++	"strings"
++	"testing"
++
++	"github.com/la5nta/pat/internal/forms"
++)
++
++// Form rendering checks internet availability for the InternetAvailable tag.
++type offlineTransport struct{}
++
++func (offlineTransport) RoundTrip(*http.Request) (*http.Response, error) {
++	return nil, http.ErrNotSupported
++}
++
++type formLocator struct{}
++
++func (formLocator) Locator() string { return "JO20AB" }
++
++// Chromium submits the sandboxed ICS 213 with Origin: null and no Referer.
++// Exercise the action that Pat actually renders through both HTTP guards.
++func TestGuardGeneralMessage(t *testing.T) {
++	guardFiles(t)
++	old := http.DefaultClient
++	http.DefaultClient = &http.Client{Transport: offlineTransport{}}
++	defer func() { http.DefaultClient = old }()
++
++	dir := t.TempDir()
++	for file, data := range map[string]string{
++		"ICS213 General Message.txt": "Form: ICS213.html\nMsg:\nHello\n",
++		"ICS213.html":                `<form method="post" action="http://{FormServer}:{FormPort}"></form>`,
++	} {
++		if err := os.WriteFile(filepath.Join(dir, file), []byte(data), 0o644); err != nil {
++			t.Fatal(err)
++		}
++	}
++	m := forms.NewManager(forms.Config{
++		FormsPath: dir, SequencePath: filepath.Join(dir, "sequence"),
++		MyCall: "N0CALL", LocatorProvider: formLocator{},
++	})
++	defer m.Close()
++	render := sandboxHandler(m.GetFormTemplateHandler(dir))
++	post := guard(newTestCrossOriginProtection().Handler(m.PostFormDataHandler(dir)))
++	var body bytes.Buffer
++	writer := multipart.NewWriter(&body)
++	if err := writer.WriteField("Message", "Hello"); err != nil {
++		t.Fatal(err)
++	}
++	if err := writer.Close(); err != nil {
++		t.Fatal(err)
++	}
++
++	for _, address := range []struct{ host, site string }{
++		{"192.168.1.20:8080", ""},
++		{"x6200.tail1234.ts.net:8080", "cross-site"},
++	} {
++		host := address.host
++		get := httptest.NewRequest("GET", "http://"+host+"/api/forms?template=ICS213+General+Message.txt&forminstance=42", nil)
++		page := httptest.NewRecorder()
++		render(page, get)
++		_, rest, found := strings.Cut(page.Body.String(), `action="`)
++		action, _, _ := strings.Cut(rest, `"`)
++		if !found || !strings.HasPrefix(action, "/api/form?") {
++			t.Fatalf("missing form action: %s", page.Body)
++		}
++		for _, tc := range []struct {
++			host, target, origin, referer string
++			want                          int
++		}{
++			{host, action, "null", "", 200},
++			{host, action, "http://" + host, "", 200},
++			{host, action, "https://foreign.example", "", 403},
++			{host, action, "null", "https://foreign.example/", 403},
++			{"localhost:8080", action, "null", "", 403},
++			{host, strings.Replace(action, "forminstance=42", "forminstance=43", 1), "null", "", 403},
++			{host, strings.Replace(action, "ICS213", "ICS214", 1), "null", "", 403},
++			{host, strings.Replace(action, "/api/form?", "/api/connect?", 1), "null", "", 403},
++			{host, "/api/form?template=ICS213+General+Message.txt&forminstance=42", "null", "", 403},
++		} {
++			r := httptest.NewRequest("POST", "http://"+tc.host+tc.target, bytes.NewReader(body.Bytes()))
++			r.Header.Set("Content-Type", writer.FormDataContentType())
++			r.Header.Set("Origin", tc.origin)
++			if tc.referer != "" {
++				r.Header.Set("Referer", tc.referer)
++			}
++			if tc.origin == "null" && address.site != "" {
++				r.Header.Set("Sec-Fetch-Site", address.site)
++			}
++			rec := httptest.NewRecorder()
++			post.ServeHTTP(rec, r)
++			if rec.Code != tc.want {
++				t.Errorf("%s Origin=%q Referer=%q: got %d, want %d", r.URL, tc.origin, tc.referer, rec.Code, tc.want)
++			}
++		}
++	}
++}
+diff --git a/api/guard.go b/api/guard.go
+index c68a547..ea2299e 100644
+--- a/api/guard.go
++++ b/api/guard.go
+@@ -15,6 +15,8 @@ import (
+ 	"path"
+ 	"slices"
+ 	"strings"
++
++	"github.com/la5nta/pat/internal/forms"
+ )
+ 
+ // guard refuses the requests that a web page on another site can make a browser send to
+@@ -262,15 +264,19 @@ func sameOrigin(r *http.Request) bool {
+ // for it: a received form's reply page (the attachment handler, rendertohtml and in-reply-to) or,
+ // since v1.0.1, a new form or the text-only template editor (/api/forms), all in a CSP sandbox
+ // (sandboxHandler). The browser sends it as from no site: Origin: null (and Sec-Fetch-Site:
+-// cross-site, but not to a plain http:// LAN address). Its Referer still names Pat's own origin,
+-// and no page can set that header: another site's page, sandboxed or not, sends its own or none.
++// cross-site, but not to a plain http:// LAN address). Firefox sends Pat's origin as Referer.
++// Chromium can omit Referer. Only in that case accept a signed action from Pat.
++// A foreign Referer or an explicit foreign Origin still fails.
+ // Only the POST of /api/form, which keeps the message for Pat's composer and sends nothing; any
+ // other request with Origin: null stays refused. (fromOwnPage takes its Origin, null, as checked.)
+ func formReply(r *http.Request) bool {
+ 	if r.Method != http.MethodPost || path.Clean("/"+r.URL.Path) != "/api/form" || r.Header.Get("Origin") != "null" {
+ 		return false
+ 	}
+-	u, err := url.Parse(r.Header.Get("Referer"))
++	if r.Referer() == "" {
++		return forms.ValidFormAction(r)
++	}
++	u, err := url.Parse(r.Referer())
+ 	return err == nil && (u.Scheme == "http" || u.Scheme == "https") && strings.EqualFold(u.Host, r.Host)
+ }
+ 
+diff --git a/api/mailbox.go b/api/mailbox.go
+index 552a0c9..5b6fb3b 100644
+--- a/api/mailbox.go
++++ b/api/mailbox.go
+@@ -192,7 +192,7 @@ func (h Handler) attachmentHandler(w http.ResponseWriter, r *http.Request) {
+ 		// TODO: Reply forms are rendered here rather than through
+ 		// GetFormTemplateHandler. Unify the two form-serving paths so the
+ 		// submit URL and form instance key handling live in one place.
+-		formRendered, err := h.FormsManager().RenderForm(f.Data(), inReplyToMsg, inReplyTo, formInstanceKey)
++		formRendered, err := h.FormsManager().RenderForm(f.Data(), inReplyToMsg, inReplyTo, formInstanceKey, r.Host)
+ 		if err != nil {
+ 			log.Println(err)
+ 			http.Error(w, err.Error(), http.StatusInternalServerError)
+diff --git a/internal/forms/forms.go b/internal/forms/forms.go
+index 6b14977..a986ec1 100644
+--- a/internal/forms/forms.go
++++ b/internal/forms/forms.go
+@@ -397,7 +397,7 @@ func (m *Manager) GetFormTemplateHandler(mboxRoot string) http.HandlerFunc {
+ 		if key := FormInstanceKey(r); key != "" {
+ 			query.Set("forminstance", key)
+ 		}
+-		responseText, err := m.fillFormTemplate(formPath, nil, "/api/form?"+query.Encode(), formVars)
++		responseText, err := m.fillFormTemplate(formPath, nil, formAction(r.Host, query), formVars)
+ 		if err != nil {
+ 			http.Error(w, err.Error(), http.StatusBadRequest)
+ 			log.Printf("problem filling form template file %s %s: can't open template %s. Err: %s", r.Method, r.URL.Path, formPath, err)
+@@ -495,7 +495,7 @@ func (m *Manager) downloadAndUnzipForms(ctx context.Context, downloadLink string
+ }
+ 
+ // RenderForm finds the associated form and returns the filled-in form in HTML given the contents of a form attachment
+-func (m *Manager) RenderForm(data []byte, inReplyToMsg *fbb.Message, inReplyToPath, formInstanceKey string) (string, error) {
++func (m *Manager) RenderForm(data []byte, inReplyToMsg *fbb.Message, inReplyToPath, formInstanceKey, host string) (string, error) {
+ 	type Node struct {
+ 		XMLName xml.Name
+ 		Content []byte `xml:",innerxml"`
+@@ -556,7 +556,7 @@ func (m *Manager) RenderForm(data []byte, inReplyToMsg *fbb.Message, inReplyToPa
+ 		if formInstanceKey != "" {
+ 			submitQuery.Set("forminstance", formInstanceKey)
+ 		}
+-		submitURL := "/api/form?" + submitQuery.Encode()
++		submitURL := formAction(host, submitQuery)
+ 		return m.fillFormTemplate(template.InputFormPath, inReplyToMsg, submitURL, formVars)
+ 	default:
+ 		displayForm := formParams["display_form"]
+diff --git a/internal/forms/submit.go b/internal/forms/submit.go
+new file mode 100644
+index 0000000..00e61dd
+--- /dev/null
++++ b/internal/forms/submit.go
+@@ -0,0 +1,39 @@
++package forms
++
++import (
++	"crypto/hmac"
++	"crypto/rand"
++	"crypto/sha256"
++	"encoding/hex"
++	"net/http"
++	"net/url"
++	"strings"
++)
++
++// Chromium omits Referer on a sandboxed form POST. Bind the action to the
++// host (including port) and query Pat rendered, including the template,
++// composer instance and any reply target. The key lasts one Pat process.
++var formKey = []byte(rand.Text())
++
++func formMAC(host string, query url.Values) []byte {
++	mac := hmac.New(sha256.New, formKey)
++	mac.Write([]byte(strings.ToLower(host) + "\n" + query.Encode()))
++	return mac.Sum(nil)
++}
++
++func formAction(host string, query url.Values) string {
++	query.Del("formtoken")
++	query.Set("formtoken", hex.EncodeToString(formMAC(host, query)))
++	return "/api/form?" + query.Encode()
++}
++
++// ValidFormAction reports whether Pat issued this form action on this host.
++func ValidFormAction(r *http.Request) bool {
++	query := r.URL.Query()
++	token, err := hex.DecodeString(query.Get("formtoken"))
++	if err != nil || len(token) != sha256.Size || query.Get("forminstance") == "" {
++		return false
++	}
++	query.Del("formtoken")
++	return hmac.Equal(token, formMAC(r.Host, query))
++}

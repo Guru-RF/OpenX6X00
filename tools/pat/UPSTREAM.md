@@ -80,6 +80,15 @@ downstream patches identify the radio build.
 | 0014 | Add | Preserve the portable PUBLIC-only profile and its rmslist.json cache. Match VARA gateways by URL transport after upstream relabels Mercury. Return an unknown distance and bearing when position is unavailable. The mailbox displays a dash. |
 | 0015 | Add | A Pat Configure save keeps the saved locator when its runtime override is unchanged. |
 | 0016 | OpenX serial PACTOR build | Remove the optional PTB driver and module, keep the serial driver and reject unsupported engines before saving the profile. |
+| 0017 | Add | Accept sandboxed HTML form submissions when Chromium omits the Referer (#505). |
+
+For ICS 213 General Message and other HTML forms, Pat signs the submit URL with a
+per-process key. The signature covers the host, port and form query, including the
+composer instance. The guard checks it only for `POST /api/form` with `Origin: null`
+and no `Referer`. A supplied Referer must still match Pat, and a foreign Origin
+still gets 403. Run `CGO_ENABLED=0 go test -mod=readonly -count=1 ./api ./internal/forms`
+in the patched Pat source tree. `TestGuardGeneralMessage` exercises the rendered
+action on LAN and Tailscale hosts.
 
 Winlink still selects ARDOP by default, keeps the operator's extra service codes, disables
 prediction and version reports, and sets rig and modem endpoints on loopback. The web mailbox
