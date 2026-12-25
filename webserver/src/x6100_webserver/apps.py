@@ -4824,13 +4824,15 @@ def read_text(path):
 
 
 def memory_rows(path):
-    """[[id, name, val]] of the MEM slots, from memory_slots.json or from a params.db."""
+    """[[id, name, val]] of the MEM slots, from memory_slots.json or from a params.db. The table can have other rows
+    too: older firmware kept the FT8 and FT4 dial frequencies there, with a text label (#462)"""
     if path.endswith(".json"):
         with open(path) as f:
-            return json.load(f)["rows"]
+            return [r for r in json.load(f)["rows"] if r[0] in MEM_SLOTS]
     con = sqlite3.connect(f"file:{path}?mode=ro", uri=True)
     try:
-        return [list(r) for r in con.execute("SELECT id, name, val FROM memory")]
+        return [list(r) for r in con.execute("SELECT id, name, val FROM memory WHERE id BETWEEN ? AND ?",
+                                             (MEM_SLOTS[0], MEM_SLOTS[-1]))]
     finally:
         con.close()
 
@@ -4852,7 +4854,7 @@ def describe_backup(files, date=None):
         if "params.db" in files:
             out["settings"] = when("params.db")
         if "channels.json" in files or "memory_slots.json" in files:
-            slots = len({r[0] for r in memory_rows(files["memory_slots.json"]) if r[1] == "vfoa_freq" and r[0] in MEM_SLOTS}) \
+            slots = len({r[0] for r in memory_rows(files["memory_slots.json"]) if r[1] == "vfoa_freq"}) \
                 if "memory_slots.json" in files else 0
             try:   # the channels the radio takes from it, as the Memories page lists them
                 with open(files["channels.json"], "rb") as f:
@@ -4927,9 +4929,13 @@ def check_member(name, path):
         elif name == "memory_slots.json":
             with open(path) as f:
                 rows = json.load(f)["rows"]
-            if not isinstance(rows, list) or len(rows) > 1000 or not all(
-                    isinstance(r, list) and len(r) == 3 and isinstance(r[0], int) and isinstance(r[1], str) and len(r[1]) <= 32
-                    and isinstance(r[2], (int, float)) and not isinstance(r[2], bool) for r in rows):
+            if not isinstance(rows, list) or not all(isinstance(r, list) and len(r) == 3 and isinstance(r[0], int)
+                                                     for r in rows):
+                raise ValueError
+            # Only the slots are restored: a backup made up to v0.3.15 can have older firmware's rows too (memory_rows)
+            rows = [r for r in rows if r[0] in MEM_SLOTS]
+            if len(rows) > 1000 or not all(isinstance(r[1], str) and len(r[1]) <= 32 and isinstance(r[2], (int, float))
+                                           and not isinstance(r[2], bool) for r in rows):
                 raise ValueError
         elif name == "channels.json":   # one the radio reads, as the Memories page reads it
             with open(path, "rb") as f:
@@ -5180,7 +5186,7 @@ def save_safety_copy(member, path):
 
 
 def apply_memory_slots(path):
-    rows = [r for r in memory_rows(path) if r[0] in MEM_SLOTS]
+    rows = memory_rows(path)
     con = sqlite3.connect(settings.DB_PATH)
     try:
         with con:
