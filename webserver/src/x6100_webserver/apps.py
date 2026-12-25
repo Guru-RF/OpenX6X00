@@ -2529,7 +2529,8 @@ def ok_noted(notes, **more):
 # decode and the files at each map: nothing to restart. A QSO in qso_log.db alone (imported from incoming_log.adi,
 # or deleted here before) is in no log here: worked_extra() counts those, forget_worked() takes them out.
 
-QSO_DB_MODES = {"SSB": 1, "AM": 2, "FM": 3, "CW": 4, "FT8": 5, "FT4": 6, "RTTY": 7, "JS8": 8, "FT2": 9}  # qso_log.h
+QSO_DB_MODES = {"SSB": 1, "AM": 2, "FM": 3, "CW": 4, "FT8": 5, "FT4": 6, "RTTY": 7, "JS8": 8, "FT2": 9,
+                "PSK31": 10, "PSK63": 11}  # qso_log.h
 # The bands as qso_log.db numbers them, edges in kHz (src/qso_log.c); 0 any other
 QSO_DB_BANDS = ((1800, 2000, 160), (3500, 4000, 80), (5351, 5367, 60), (7000, 7300, 40), (10100, 10150, 30),
                 (14000, 14350, 20), (18068, 18168, 17), (21000, 21450, 15), (24890, 24990, 12), (28000, 29700, 10),

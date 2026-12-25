@@ -437,8 +437,8 @@ static button_data_t btn_rtty_center = {.type = BTN_TEXT, .label = "Center", .pr
                                         .ctrl = CTRL_RTTY_CENTER, .encoder_allowed = true};
 static button_data_t btn_rtty_reverse = {.type = BTN_TEXT, .label = "Reverse", .press = knob_press,
                                          .ctrl = CTRL_RTTY_REVERSE, .encoder_allowed = true};
-static button_data_t btn_rtty_p1 = {.type = BTN_TEXT, .label = "(RTTY 1:5)", .press = button_next_page_cb,
-                                    .hold = button_prev_page_cb, .next = &rtty_page_send, .prev = &rtty_page_power};
+static button_data_t btn_rtty_p1 = {.type = BTN_TEXT, .label = "(RTTY 1:6)", .press = button_next_page_cb,
+                                    .hold = button_prev_page_cb, .next = &rtty_page_send, .prev = &rtty_page_log};
 buttons_page_t buttons_page_rtty = {{&btn_rtty_p1, &btn_rtty_rate, &btn_rtty_shift, &btn_rtty_center, &btn_rtty_reverse}};
 
 /* ---- pages and groups; buttons_init() links the page buttons of a group in a ring ---- */

@@ -17,7 +17,7 @@
 #include "theme.h"
 #include "tx_player.h"
 #include "digi_textlog.h"
-#include "digi_qso.h"           /* the DX call from "DE <call>", for the macros */
+#include "rtty_send.h"
 #include "rtty_tx.h"            /* the ITA2 table and the transmitter */
 
 #include "lvgl/lvgl.h"
@@ -308,7 +308,7 @@ static void add_symbol(float pwr) {
 
                         panel_add_text(str);
                         digi_textlog_rx("RTTY", log_freq(), DIGI_TEXTLOG_SIG_NONE, 0, str);   /* the card (#55) */
-                        digi_qso_feed_rx(c);    /* "DE <call>": the DX call the macros send to (#312) */
+                        rtty_send_rx(c);
                     }
                 }
                 rx_state = RX_STATE_IDLE;

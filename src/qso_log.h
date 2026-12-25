@@ -39,6 +39,8 @@ typedef enum {
     MODE_RTTY,
     MODE_JS8,   /* ADIF MFSK / JS8 */
     MODE_FT2,   /* ADIF MFSK / FT2 */
+    MODE_PSK31, /* ADIF PSK / PSK31 */
+    MODE_PSK63, /* ADIF PSK / PSK63 */
 } qso_log_mode_t;
 
 typedef struct {

@@ -506,7 +506,7 @@ static void rx_text_ui(void *data)
 
     for (; *s; s++) {
         txt_put(*s, false);
-        /* Catch the correspondent's call from "DE <call>". */
+        /* Only DE calls are returned for PSK Reporter. */
         const char *de = digi_qso_feed_rx(*s);
         if (de && param_i_get(cfg_pskreporter))     /* no S/N figure in these modes: 0 dB */
             pskr_spot(params.callsign.x, station_qth(), VERSION, de, "",
@@ -1294,7 +1294,7 @@ static void dx_hold_cb(button_data_t *b)
     refresh_btn(&btn_rst);
 }
 
-/* Only the strength digit changes; readability and tone stay 5 and 9. */
+/* Step the strength, preserving the other digits set in RTTY. */
 static void rst_press_cb(button_data_t *b)
 {
     digi_qso_change_rst_sent(1);
@@ -1303,8 +1303,7 @@ static void rst_press_cb(button_data_t *b)
 
 static void rst_hold_cb(button_data_t *b)
 {
-    for (int i = 0; i < 9 && digi_qso_change_rst_sent(0) != 9; i++)
-        digi_qso_change_rst_sent(1);
+    digi_qso_set_rst(false, "599");
     buttons_refresh(b);
 }
 

@@ -1,0 +1,271 @@
+/* SPDX-License-Identifier: LGPL-2.1-or-later
+ * Exercise the real RTTY buttons, macro expansion, SQLite log and ADIF conversion.
+ * Stand in for the radio and screen, direct day and activation logs to build/. */
+#include <stdarg.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <sqlite3.h>
+#include <unistd.h>
+
+#include "../../src/adif.h"
+#include "cw_parse.h"
+#include "digi_qso.h"
+#include "params/params.h"
+#include "psk_macro.h"
+#include "qth/qth.h"
+#include "rtty_macro.h"
+#include "rtty_tx.h"
+
+params_t params = {.callsign.x = "DL1EJD"};
+static char message[128];
+void msg_update_text_fmt(const char *fmt, ...) {
+    va_list args;
+    va_start(args, fmt);
+    vsnprintf(message, sizeof(message), fmt, args);
+    va_end(args);
+}
+
+static const char *station_qth(void) { return "JO31JG"; }
+#define cparam_i_get(p) 14087330
+static struct { bool active; } st;
+
+static bool day_log_add(const field_qso_t *q, const char *me, bool udp) {
+    field_station_t sta = {0};
+    snprintf(sta.call, sizeof(sta.call), "%s", me);
+    snprintf(sta.grid, sizeof(sta.grid), "%s", station_qth());
+    return udp && field_log_add("build/day.adi", q, &sta);
+}
+
+static bool activation_log_add(const field_qso_t *q, bool udp) {
+    field_station_t sta = {.call = "DL1EJD"};
+    return udp && field_log_add("build/activation.adi", q, &sta);
+}
+
+#include "build/day.inc"
+#include "build/digi_qso.inc"
+
+typedef struct buttons_page_t buttons_page_t;
+typedef struct button_data_t {
+    enum { BTN_TEXT, BTN_TEXT_FN } type;
+    const char *label;
+    const char *(*label_fn)(void);
+    void (*press)(struct button_data_t *), (*hold)(struct button_data_t *);
+    buttons_page_t *next, *prev;
+    void *disp_btn;
+} button_data_t;
+struct buttons_page_t { button_data_t *items[5]; };
+static buttons_page_t buttons_page_rtty;
+extern buttons_page_t rtty_page_send, rtty_page_power, rtty_page_log;
+static button_data_t btn_dig_pwr, btn_ext_tune;
+static void button_next_page_cb(button_data_t *b) { (void)b; }
+static void button_prev_page_cb(button_data_t *b) { (void)b; }
+typedef void lv_timer_t;
+#define lv_timer_create(cb, ms, data) NULL
+#define lv_timer_set_repeat_count(t, n) ((void)0)
+#define buttons_refresh(b) ((void)(b))
+#define main_screen_keys_enable(on) ((void)0)
+#define panel_clear() ((void)0)
+#define keyboard_ready() true
+#define scheduler_put(fn, arg, size) fn(arg)
+#define _(s) (s)
+#define theme_hex(c) 0u
+#define RTTY_OFF 0
+#define rtty_get_state() 1
+#define rtty_preset_now() 0
+#define rtty_preset_set(i) ((void)0)
+#define rtty_tx_stop() ((void)0)
+static char sent[600];
+static bool rtty_tx_send(const char *s) {
+    snprintf(sent, sizeof(sent), "%s", s);
+    return true;
+}
+
+static bool (*accept_text)(void), (*cancel_text)(void);
+static const char *typed;
+#define textarea_window_is_open() (accept_text != NULL)
+#define textarea_window_set(s) (typed = (s))
+#define textarea_window_get() typed
+#define textarea_window_type(c) ((void)0)
+#define lv_textarea_set_max_length(t, n) ((void)0)
+#define lv_textarea_set_accepted_chars(t, s) ((void)0)
+static void textarea_window_open_w_label(bool (*ok)(void), bool (*cancel)(void), const char *label) {
+    (void)label;
+    accept_text = ok;
+    cancel_text = cancel;
+    typed = "";
+}
+
+#include "build/rtty_send.inc"
+
+static bool input_active, psk63;
+static bool dialog_psk_is_63(void) { return psk63; }
+static button_data_t psk_p6;
+#define btn_p6 psk_p6
+#define btn_log psk_log
+#define page_6 psk_page_6
+#include "build/psk.inc"
+#undef page_6
+#undef btn_log
+#undef btn_p6
+
+#define CHECK(cond) do { if (!(cond)) { fprintf(stderr, "  line %d: %s\n", __LINE__, #cond); return false; } } while (0)
+
+static const char *receive(const char *s) {
+    const char *spot = NULL;
+    while (*s) {
+        const char *de = digi_qso_feed_rx(*s++);
+        if (de) spot = de;
+    }
+    return spot;
+}
+
+static bool pickup(void) {
+    digi_qso_clear();
+    CHECK(!receive("CQ TEST 9A7B 9A7B "));
+    CHECK(!strcmp(digi_qso_dx(), "9A7B"));
+    CHECK(!strcmp(rtty_page_send.items[3]->label_fn(), "DX call\n9A7B"));
+    CHECK(rtty_macro_add("Answer", "<CALL> DE <MYCALL> K") == 0);
+    CHECK(rtty_send_macro(1) && !strcmp(sent, "9A7B DE DL1EJD K"));
+    digi_qso_clear();
+    CHECK(!receive("dl1ejd 599 5NN 73 JO31JG ") && !*digi_qso_dx());
+    CHECK(!receive("k1abc/p") && !*digi_qso_dx());
+    CHECK(!receive("\r") && !strcmp(digi_qso_dx(), "K1ABC/P"));
+    digi_qso_set_dx("ON6URE");
+    receive("W1AW W1AW ");
+    CHECK(!strcmp(digi_qso_dx(), "ON6URE"));
+    CHECK(receive("de G4ABC ") && !strcmp(digi_qso_dx(), "G4ABC"));
+    digi_qso_clear();
+    digi_qso_toggle_autograb();
+    CHECK(!receive("9A7B 9A7B ") && receive("DE K1ABC ") && !*digi_qso_dx());
+    digi_qso_toggle_autograb();
+    return true;
+}
+
+static bool report(void) {
+    digi_qso_clear();
+    CHECK(digi_qso_change_rst_sent(-1) == 8 && !strcmp(digi_qso_rst_sent(), "589"));
+    CHECK(digi_qso_change_rst_rcvd(1) == 1 && !strcmp(digi_qso_rst_rcvd(), "519"));
+    digi_qso_clear();
+    button_data_t *b = rtty_page_send.items[4];
+    b->press(b);
+    CHECK(accept_text && !strcmp(typed, "599"));
+    typed = "69";
+    CHECK(!accept_text() && !strcmp(digi_qso_rst_sent(), "599"));
+    typed = "699";
+    CHECK(!accept_text() && !strcmp(digi_qso_rst_sent(), "599"));
+    typed = "509";
+    CHECK(!accept_text() && !strcmp(digi_qso_rst_sent(), "599"));
+    typed = "579";
+    CHECK(accept_text());
+    accept_text = NULL;
+    CHECK(!strcmp(b->label_fn(), "RST snt\n579"));
+    CHECK(rtty_macro_add("Report", "UR RST <RST> <RSTR>") >= 0);
+    CHECK(rtty_send_macro(rtty_macros_count()) && !strcmp(sent, "UR RST 579 599"));
+    b->press(b);
+    typed = "459";
+    CHECK(cancel_text() && !strcmp(digi_qso_rst_sent(), "579"));
+    accept_text = NULL;
+    b->hold(b);
+    CHECK(!strcmp(digi_qso_rst_sent(), "599"));
+    return true;
+}
+
+static button_data_t *find_button(const char *label) {
+    buttons_page_t *p = &rtty_page_send;
+    for (int i = 0; i < 8 && p && p != &buttons_page_rtty; i++, p = p->items[0]->next) {
+        for (int j = 1; j < 5; j++) {
+            button_data_t *b = p->items[j];
+            if (!b) continue;
+            const char *s = b->type == BTN_TEXT_FN ? b->label_fn() : b->label;
+            if (s && !strncmp(s, label, strlen(label))) return b;
+        }
+    }
+    return NULL;
+}
+
+static int rows(void) {
+    sqlite3 *db;
+    sqlite3_stmt *st;
+    if (sqlite3_open("build/qso_log.db", &db) != SQLITE_OK ||
+        sqlite3_prepare_v2(db, "SELECT count(*) FROM qso_log", -1, &st, NULL) != SQLITE_OK ||
+        sqlite3_step(st) != SQLITE_ROW) abort();
+    int n = sqlite3_column_int(st, 0);
+    sqlite3_finalize(st);
+    sqlite3_close(db);
+    return n;
+}
+
+static bool logging(void) {
+    digi_qso_clear();
+    button_data_t *log = find_button("Log QSO");
+    CHECK(log && log->press);
+    CHECK(find_button("DX call") && find_button("RST snt"));
+    log->press(log);
+    CHECK(rows() == 0 && access("build/day.adi", F_OK) != 0 && strstr(message, "DX"));
+    digi_qso_set_dx("   ");
+    log->press(log);
+    CHECK(rows() == 0 && access("build/day.adi", F_OK) != 0);
+    digi_qso_set_dx("g4abc/p");
+    params.callsign.x[0] = 0;
+    log->press(log);
+    CHECK(rows() == 0 && access("build/day.adi", F_OK) != 0);
+    strcpy(params.callsign.x, "DL1EJD");
+    digi_qso_change_rst_sent(-1);
+    digi_qso_change_rst_sent(-1);
+    button_data_t *rx = find_button("RST rcv");
+    CHECK(rx && rx->press);
+    rx->press(rx);
+    CHECK(accept_text);
+    typed = "459";
+    CHECK(accept_text());
+    accept_text = NULL;
+    log->press(log);
+    CHECK(rows() == 1);
+    CHECK(qso_log_search_worked("G4ABC", MODE_RTTY, BAND_20M) == SEARCH_WORKED_SAME_MODE);
+    qso_log_record_t *r = NULL;
+    int skipped;
+    CHECK(adif_read("build/day.adi", &r, &skipped) == 1);
+    CHECK(!strcmp(r->remote_call, "G4ABC/P") && !strcmp(r->local_call, "DL1EJD"));
+    CHECK(r->mode == MODE_RTTY && r->rsts == 579 && r->rstr == 459);
+    CHECK(r->freq_mhz == 14087330 / 1e6f && !strcmp(r->local_grid, "JO31JG"));
+    free(r);
+    return true;
+}
+
+static bool psk_logging(void) {
+    button_data_t *log = psk_page_6.items[4];
+    CHECK(log && log->press && !strcmp(log->label, "Log QSO"));
+    st.active = true;
+    digi_qso_clear();
+    int before = rows();
+    log->press(log);
+    CHECK(rows() == before && access("build/activation.adi", F_OK) != 0);
+    digi_qso_set_dx("ON6URE");
+    input_active = true;
+    log->press(log);
+    CHECK(rows() == before);
+    input_active = false;
+    log->press(log);
+    psk63 = true;
+    digi_qso_set_dx("W1AW");
+    log->press(log);
+    CHECK(rows() == before + 2);
+    qso_log_record_t *r = NULL;
+    int skipped;
+    CHECK(adif_read("build/activation.adi", &r, &skipped) == 2);
+    CHECK(!strcmp(adif_field_qso(&r[0]).mode, "PSK31") && !strcmp(r[0].remote_call, "ON6URE"));
+    CHECK(!strcmp(adif_field_qso(&r[1]).mode, "PSK63") && !strcmp(r[1].remote_call, "W1AW"));
+    CHECK(qso_log_search_worked("ON6URE", r[0].mode, BAND_20M) == SEARCH_WORKED_SAME_MODE);
+    CHECK(qso_log_search_worked("W1AW", r[1].mode, BAND_20M) == SEARCH_WORKED_SAME_MODE);
+    free(r);
+    return true;
+}
+
+int main(void) {
+    if (!qso_log_init()) return 2;
+    bool a = pickup(), b = report(), c = logging(), d = psk_logging();
+    printf("#489 DX pickup %s\n#490 RST %s\n#491 RTTY Log QSO %s\n#491 PSK Log QSO %s\n",
+           a ? "PASS" : "FAIL", b ? "PASS" : "FAIL", c ? "PASS" : "FAIL", d ? "PASS" : "FAIL");
+    return !(a && b && c && d);
+}

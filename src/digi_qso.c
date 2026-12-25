@@ -7,16 +7,24 @@
 #include "digi_qso.h"
 
 #include <ctype.h>
-#include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
+#include <strings.h>
 
+#include "cfg/cfg_api.h"
+#include "cw_parse.h"
+#include "dialog_field.h"
 #include "msg.h"
+#include "params/params.h"
+#include "qth/qth.h"
+#include "station.h"
 
 static char    qso_dx[16];
-static uint8_t rst_s = 9;          /* the strength digit, 1..9 */
-static uint8_t rst_r = 9;
-static char    rst_s_str[8] = "599";
-static char    rst_r_str[8] = "599";
+static char    rst_s[4] = "599";
+static char    rst_r[4] = "599";
+static char    word[16];
+static size_t  wl;
+static bool    after_de;
 static bool    autograb = true;
 
 const char *digi_qso_dx(void) { return qso_dx; }
@@ -36,32 +44,38 @@ void digi_qso_set_dx(const char *call) {
 
 void digi_qso_clear(void) {
     qso_dx[0] = '\0';
-    rst_s = rst_r = 9;
-    snprintf(rst_s_str, sizeof(rst_s_str), "59%u", rst_s);
-    snprintf(rst_r_str, sizeof(rst_r_str), "59%u", rst_r);
+    strcpy(rst_s, "599");
+    strcpy(rst_r, "599");
+    wl = 0;
+    after_de = false;
 }
 
-const char *digi_qso_rst_sent(void) { return rst_s_str; }
-const char *digi_qso_rst_rcvd(void) { return rst_r_str; }
+const char *digi_qso_rst_sent(void) { return rst_s; }
+const char *digi_qso_rst_rcvd(void) { return rst_r; }
 
-static uint8_t rst_change(uint8_t *v, char *str, size_t sz, int16_t df) {
+bool digi_qso_set_rst(bool received, const char *rst) {
+    if (!rst || strlen(rst) != 3 || rst[0] < '1' || rst[0] > '5' ||
+        rst[1] < '1' || rst[1] > '9' || rst[2] < '1' || rst[2] > '9')
+        return false;
+    strcpy(received ? rst_r : rst_s, rst);
+    return true;
+}
+
+static uint8_t rst_change(char *rst, int16_t df) {
     if (df) {
-        int n = (int)*v + (df > 0 ? 1 : -1);
-
-        if (n < 1) n = 9;
-        if (n > 9) n = 1;
-        *v = (uint8_t)n;
-        snprintf(str, sz, "59%u", *v);
+        rst[1] += df > 0 ? 1 : -1;
+        if (rst[1] < '1') rst[1] = '9';
+        if (rst[1] > '9') rst[1] = '1';
     }
-    return *v;
+    return rst[1] - '0';
 }
 
 uint8_t digi_qso_change_rst_sent(int16_t df) {
-    return rst_change(&rst_s, rst_s_str, sizeof(rst_s_str), df);
+    return rst_change(rst_s, df);
 }
 
 uint8_t digi_qso_change_rst_rcvd(int16_t df) {
-    return rst_change(&rst_r, rst_r_str, sizeof(rst_r_str), df);
+    return rst_change(rst_r, df);
 }
 
 bool digi_qso_autograb(void) { return autograb; }
@@ -94,15 +108,11 @@ static bool looks_like_call(const char *w) {
     return has_digit && letter_after_digit;
 }
 
-/* Assemble words from the decoded stream and capture the one that
- * follows "DE". Calls are almost always sent as "MYCALL DE HISCALL", so
- * this catches the correspondent without the operator typing. Called
- * from a decoder, i.e. on the DSP audio thread. */
+/* Only an explicit DE identifies the sender for PSK Reporter. A bare
+ * call can fill an empty DX field, but must not displace a selected QSO.
+ * Use the panel's callsign shape for it, not the looser DE check. */
 const char *digi_qso_feed_rx(char c) {
-    static char   word[16];
-    static size_t wl = 0;
-    static bool   after_de = false;
-    bool          is_word;
+    bool is_word;
 
     if (c >= 'a' && c <= 'z') c = (char)(c - 'a' + 'A');
 
@@ -120,17 +130,36 @@ const char *digi_qso_feed_rx(char c) {
         after_de = true;
         return NULL;
     }
-    if (after_de) {
-        after_de = false;
-        if (looks_like_call(word)) {
-            if (autograb) {
-                digi_qso_set_dx(word);
-                /* msg_update_text_fmt() only queues an event, so it is safe
-                 * from the audio thread. */
-                msg_update_text_fmt("DX: %s", qso_dx);
-            }
-            return word;
-        }
+    bool sender = after_de && looks_like_call(word);
+    after_de = false;
+    if (autograb && strcasecmp(word, params.callsign.x) &&
+        (sender || (!qso_dx[0] && cw_parse_is_call(word, strlen(word)) && !qth_grid_check(word)))) {
+        digi_qso_set_dx(word);
+        msg_update_text_fmt("DX: %s", qso_dx);
     }
-    return NULL;
+    return sender ? word : NULL;
+}
+
+/* On the GUI thread, as for a manually logged JS8 QSO. Keep the DX
+ * field intact, including /P etc. SQLite indexes the base call itself. */
+void digi_qso_log(qso_log_mode_t mode) {
+    if (!params.callsign.x[0] || strpbrk(params.callsign.x, " \t\r\n")) {
+        msg_update_text_fmt("No callsign: Settings > General > STATION");
+        return;
+    }
+    if (!strpbrk(qso_dx, "ABCDEFGHIJKLMNOPQRSTUVWXYZ") || !strpbrk(qso_dx, "0123456789") ||
+        strspn(qso_dx, "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789/") != strlen(qso_dx) ||
+        !strcasecmp(qso_dx, params.callsign.x)) {
+        msg_update_text_fmt("Set the DX call before logging");
+        return;
+    }
+    qso_log_record_t rec = qso_log_record_create(params.callsign.x, qso_dx, time(NULL), mode, atoi(rst_s),
+                                                 atoi(rst_r), cparam_i_get(cfg_fg_freq), NULL, NULL, station_qth(), NULL);
+    int saved = qso_log_record_save(rec);
+    if (saved <= 0) {
+        msg_update_text_fmt(saved ? "QSO not saved" : "QSO already logged");
+        return;
+    }
+    if (dialog_field_day_log(&rec))
+        msg_update_text_fmt("Logged %s %s %s", rec.remote_call, rst_s, rst_r);
 }

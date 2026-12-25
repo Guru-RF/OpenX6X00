@@ -7,7 +7,7 @@
  *    figures (a receiver that unshifts on space is in letters by then), CR LF for a line end, lower case as capitals,
  *    what ITA2 lacks left out; what is sent read back by a receiver that unshifts on space and by one that doesn't
  *  - the tones: the mark on the higher radio frequency in USB and LSB with Reverse off, the other way with it on
- *  - the presets (RTTY 5:5's Preset): Ham 45.45/170/Reverse off and Weather 50/450/Reverse on found, a setting off by
+ *  - the presets (RTTY 5:6's Preset): Ham 45.45/170/Reverse off and Weather 50/450/Reverse on found, a setting off by
  *    one of the three none, a press Ham from Weather or none and Weather from Ham; Weather the defaults of params.c
  *  - the waveform: the mark idle at the start, the LTRS diddles, CR LF, the text framed as 1 start bit, 5 data bits
  *    (the first in bit 0) and 1.5 stop bits, then CR LF and the tail, each bit checked with a Goertzel filter at the

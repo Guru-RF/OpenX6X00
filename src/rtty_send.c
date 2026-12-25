@@ -11,10 +11,11 @@
  *    3 and 4 the six macros (press sends, hold edits), Stop TX next to them
  *    5 Power, Ext tune, Clear, Preset (Ham: 45.45 baud, 170 Hz, Reverse off; Weather: the defaults, 50 baud, 450 Hz,
  *      Reverse on, for the weather stations)
+ *    6 DX call, sent and received RST, Log QSO
  *
  *  With a USB or Bluetooth keyboard a letter or digit typed on the main screen opens the line with it in, as CW's
  *  line does in CW (cw_field.c), and CapsLock+1 to 6 send the macros. The macros' tokens are the PSK and Olivia
- *  ones: <MYCALL> the station's callsign (Settings), <CALL> the DX call (typed in, or taken from "DE <call>" in what
+ *  ones: <MYCALL> the station's callsign (Settings), <CALL> the DX call (typed in, or taken from what
  *  RTTY decodes), <RST> and <RSTR> the reports.
  *
  *  What is sent goes through rtty.c and tx_player, as the other digital apps send; the panel shows it in the TX
@@ -34,6 +35,7 @@
 #include "rtty.h"
 #include "rtty_macro.h"
 #include "rtty_tx.h"            /* the presets */
+#include "scheduler.h"
 #include "screen_main.h"        /* main_screen_keys_enable */
 #include "textarea_window.h"
 #include "theme.h"
@@ -56,6 +58,8 @@ static const char *dx_label(void);
 static void dx_press(button_data_t *b);
 static void dx_hold(button_data_t *b);
 static const char *rst_label(void);
+static const char *rcvd_label(void);
+static void log_press(button_data_t *b);
 static void rst_press(button_data_t *b);
 static void rst_hold(button_data_t *b);
 static void clear_press(button_data_t *b);
@@ -66,23 +70,26 @@ static void macro_hold(int idx);
 
 /* ---- the pages ---- */
 
-static buttons_page_t page_3, page_4;
+static buttons_page_t page_3, page_4, page_5;
 
-static button_data_t btn_p2 = {.type = BTN_TEXT, .label = "(RTTY 2:5)", .press = button_next_page_cb,
+static button_data_t btn_p2 = {.type = BTN_TEXT, .label = "(RTTY 2:6)", .press = button_next_page_cb,
                                .hold = button_prev_page_cb, .next = &page_3, .prev = &buttons_page_rtty};
-static button_data_t btn_p3 = {.type = BTN_TEXT, .label = "(RTTY 3:5)", .press = button_next_page_cb,
+static button_data_t btn_p3 = {.type = BTN_TEXT, .label = "(RTTY 3:6)", .press = button_next_page_cb,
                                .hold = button_prev_page_cb, .next = &page_4, .prev = &rtty_page_send};
-static button_data_t btn_p4 = {.type = BTN_TEXT, .label = "(RTTY 4:5)", .press = button_next_page_cb,
-                               .hold = button_prev_page_cb, .next = &rtty_page_power, .prev = &page_3};
-static button_data_t btn_p5 = {.type = BTN_TEXT, .label = "(RTTY 5:5)", .press = button_next_page_cb,
-                               .hold = button_prev_page_cb, .next = &buttons_page_rtty, .prev = &page_4};
+static button_data_t btn_p4 = {.type = BTN_TEXT, .label = "(RTTY 4:6)", .press = button_next_page_cb,
+                               .hold = button_prev_page_cb, .next = &page_5, .prev = &page_3};
+static button_data_t btn_p5 = {.type = BTN_TEXT, .label = "(RTTY 5:6)", .press = button_next_page_cb,
+                               .hold = button_prev_page_cb, .next = &rtty_page_log, .prev = &page_4};
+static button_data_t btn_p6 = {.type = BTN_TEXT, .label = "(RTTY 6:6)", .press = button_next_page_cb,
+                               .hold = button_prev_page_cb, .next = &buttons_page_rtty, .prev = &page_5};
 
 static button_data_t btn_send  = {.type = BTN_TEXT, .label = "Send...", .press = send_press};
 static button_data_t btn_stop  = {.type = BTN_TEXT, .label = "Stop\nTX", .press = stop_press};
 static button_data_t btn_dx    = {.type = BTN_TEXT_FN, .label_fn = dx_label, .press = dx_press, .hold = dx_hold};
 static button_data_t btn_rst   = {.type = BTN_TEXT_FN, .label_fn = rst_label, .press = rst_press, .hold = rst_hold};
+static button_data_t btn_rcvd  = {.type = BTN_TEXT_FN, .label_fn = rcvd_label, .press = rst_press, .hold = rst_hold};
+static button_data_t btn_log   = {.type = BTN_TEXT, .label = "Log QSO", .press = log_press};
 static button_data_t btn_clear = {.type = BTN_TEXT, .label = "Clear", .press = clear_press};
-/* On page 5, the one with a free place: page 1 (the decoder's) has none, and held F1 there goes to page 5 */
 static button_data_t btn_preset = {.type = BTN_TEXT_FN, .label_fn = preset_label, .press = preset_press};
 
 /* button_data_t has no user pointer: a press and a hold for each */
@@ -108,7 +115,8 @@ static button_data_t *const macro_btns[RTTY_MACRO_MAX] = {&btn_macro0, &btn_macr
 buttons_page_t        rtty_page_send = {{&btn_p2, &btn_send, &btn_stop, &btn_dx, &btn_rst}};
 static buttons_page_t page_3 = {{&btn_p3, &btn_macro0, &btn_macro1, &btn_macro2, &btn_stop}};
 static buttons_page_t page_4 = {{&btn_p4, &btn_macro3, &btn_macro4, &btn_macro5, &btn_stop}};
-buttons_page_t        rtty_page_power = {{&btn_p5, &btn_dig_pwr, &btn_ext_tune, &btn_clear, &btn_preset}};
+static buttons_page_t page_5 = {{&btn_p5, &btn_dig_pwr, &btn_ext_tune, &btn_clear, &btn_preset}};
+buttons_page_t        rtty_page_log = {{&btn_p6, &btn_dx, &btn_rst, &btn_rcvd, &btn_log}};
 
 /* A BTN_TEXT_FN without a subject never repaints by itself; one not on the page shown has nothing to repaint */
 static void refresh(button_data_t *b) {
@@ -365,6 +373,7 @@ static void dx_hold(button_data_t *b) {
     msg_update_text_fmt("QSO cleared");
     refresh(&btn_dx);
     refresh(&btn_rst);
+    refresh(&btn_rcvd);
 }
 
 static const char *rst_label(void) {
@@ -374,29 +383,62 @@ static const char *rst_label(void) {
     return buf;
 }
 
-/* The strength digit; readability and tone stay 5 and 9 */
+static const char *rcvd_label(void) {
+    static char buf[24];
+
+    snprintf(buf, sizeof(buf), "RST rcv\n%s", digi_qso_rst_rcvd());
+    return buf;
+}
+
+static button_data_t *editing_rst;
+
+static bool rst_ok(void) {
+    if (!digi_qso_set_rst(editing_rst == &btn_rcvd, textarea_window_get())) {
+        msg_update_text_fmt("RST: 1-5, 1-9, 1-9");
+        return false;
+    }
+    refresh(editing_rst);
+    input_end();
+    return true;
+}
+
 static void rst_press(button_data_t *b) {
-    digi_qso_change_rst_sent(1);
-    refresh(b);
+    if (input || textarea_window_is_open()) return;
+    input_begin();
+    editing_rst = b;
+    textarea_window_open_w_label(rst_ok, input_cancel, b == &btn_rcvd ? "RST received:" : "RST sent:");
+    lv_textarea_set_max_length(textarea_window_text(), 3);
+    lv_textarea_set_accepted_chars(textarea_window_text(), "123456789");
+    set_copy(b == &btn_rcvd ? digi_qso_rst_rcvd() : digi_qso_rst_sent());
 }
 
 static void rst_hold(button_data_t *b) {
-    for (int i = 0; i < 9 && digi_qso_change_rst_sent(0) != 9; i++) {
-        digi_qso_change_rst_sent(1);
-    }
+    digi_qso_set_rst(b == &btn_rcvd, "599");
     refresh(b);
 }
 
-/* The DX call taken from what RTTY decodes ("DE <call>", on the DSP thread): onto its button. The preset's label
- * too when a knob turned Rate, Shift or Reverse while page 5 shows */
-static void watch_cb(lv_timer_t *t) {
-    static char shown[16];
+static void log_press(button_data_t *b) {
+    (void)b;
+    if (!input && !textarea_window_is_open()) digi_qso_log(MODE_RTTY);
+}
 
+/* Pick up a call and repaint it together on the GUI thread. Log QSO
+ * and the macros then see the same DX call as the operator. */
+static void rx_char_ui(void *data) {
+    char before[16];
+
+    if (rtty_get_state() == RTTY_OFF) return;
+    snprintf(before, sizeof(before), "%s", digi_qso_dx());
+    digi_qso_feed_rx(*(char *)data);
+    if (strcmp(before, digi_qso_dx())) refresh(&btn_dx);
+}
+
+void rtty_send_rx(char c) {
+    scheduler_put(rx_char_ui, &c, sizeof(c));
+}
+
+static void watch_cb(lv_timer_t *t) {
     (void)t;
-    if (strcmp(shown, digi_qso_dx()) != 0) {
-        snprintf(shown, sizeof(shown), "%s", digi_qso_dx());
-        refresh(&btn_dx);
-    }
     if (rtty_preset_now() != preset_shown) refresh(&btn_preset);
 }
 
