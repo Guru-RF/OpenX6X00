@@ -32,10 +32,42 @@
 
 #include <stdarg.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 
 #define W 800
 #define H 480
+
+/* ---- LVGL's memory: malloc and free (lv_conf.h), which the Makefile sends here ---- */
+
+/* A block kept when it is freed, for the next one of an object's size asked for. Left to malloc, whether a window ever
+ * gets the memory of the one before it depends on glibc's version and on all the window allocates */
+static void *keep;
+static bool  kept;
+
+void *__real_malloc(size_t size);
+void  __real_free(void *p);
+void *__wrap_malloc(size_t size);
+void  __wrap_free(void *p);
+
+void *__wrap_malloc(size_t size) {
+    void *p = keep;
+
+    if (!kept || size != sizeof(lv_obj_t)) {
+        return __real_malloc(size);
+    }
+    keep = NULL;
+    kept = false;
+    return p;
+}
+
+void __wrap_free(void *p) {
+    if (p && p == keep) {
+        kept = true;
+    } else {
+        __real_free(p);
+    }
+}
 
 /* ---- What cw_field.c and text_popup.c call, stood in for ---- */
 
@@ -379,8 +411,6 @@ int main(void) {
     /* the same, then another text window before any front key: LVGL can give it the memory the log's box had */
     main_screen_keys_enable(true);
     cw_field_log_open();
-    lv_obj_t *was = window_now();
-
     textarea_window_close();
 
     lv_obj_t *other = textarea_window_open(NULL, other_cancel);
@@ -388,10 +418,14 @@ int main(void) {
 
     check(passed && other_cancels == 0 && textarea_window_is_open(),
           "replaced after an outside close: GEN does its work, the new window stays (%d cancel)", other_cancels);
-    for (int i = 0; i < 200 && other != was; i++) {     /* until one has the log box's address */
-        textarea_window_close();
-        other = textarea_window_open(NULL, other_cancel);
-    }
+    textarea_window_close();
+    cw_field_log_open();
+
+    lv_obj_t *was = window_now();
+
+    keep = was;     /* its memory for the next window */
+    textarea_window_close();
+    other  = textarea_window_open(NULL, other_cancel);
     passed = gen_as_ever();
     check(other == was && passed && other_cancels == 0 && textarea_window_is_open(),
           "replaced by a window at the log box's old address (%s): GEN does its work (%d cancel)",

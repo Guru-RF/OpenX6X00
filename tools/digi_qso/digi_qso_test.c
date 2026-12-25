@@ -63,6 +63,7 @@ static void button_prev_page_cb(button_data_t *b) { (void)b; }
 typedef void lv_timer_t;
 #define lv_timer_create(cb, ms, data) NULL
 #define lv_timer_set_repeat_count(t, n) ((void)0)
+#define lv_timer_del(t) ((void)(t))
 #define buttons_refresh(b) ((void)(b))
 #define main_screen_keys_enable(on) ((void)0)
 #define panel_clear() ((void)0)
@@ -75,6 +76,14 @@ typedef void lv_timer_t;
 #define rtty_preset_now() 0
 #define rtty_preset_set(i) ((void)0)
 #define rtty_tx_stop() ((void)0)
+#define rtty_tx_on() false
+/* The front keys that close a text box: tools/rtty_keyboard has them */
+typedef enum {
+    KEYPAD_GEN, KEYPAD_APP, KEYPAD_KEY, KEYPAD_MSG, KEYPAD_DFN, KEYPAD_DFL, KEYPAD_VM,
+    KEYPAD_F1, KEYPAD_F2, KEYPAD_F3, KEYPAD_F4, KEYPAD_F5
+} keypad_key_t;
+#define buttons_get_cur_page() (&rtty_page_send)
+#define dialog_is_run() false
 static char sent[600];
 static bool rtty_tx_send(const char *s) {
     snprintf(sent, sizeof(sent), "%s", s);
@@ -84,8 +93,10 @@ static bool rtty_tx_send(const char *s) {
 static bool (*accept_text)(void), (*cancel_text)(void);
 static const char *typed;
 #define textarea_window_is_open() (accept_text != NULL)
+#define textarea_window_on_screen_keys() false
 #define textarea_window_set(s) (typed = (s))
 #define textarea_window_get() typed
+#define textarea_window_cancel() ((void)(cancel_text && cancel_text()))
 #define textarea_window_type(c) ((void)0)
 #define lv_textarea_set_max_length(t, n) ((void)0)
 #define lv_textarea_set_accepted_chars(t, s) ((void)0)

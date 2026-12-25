@@ -63,7 +63,7 @@ static void volume_key(uint32_t key) {
 static void field_key_cb(lv_event_t *e) {
     uint32_t key = *(uint32_t *)lv_event_get_param(e);
 
-    if (key == LV_KEY_ENTER || key == HKEY_FINP) {
+    if (key == HKEY_FINP) {     /* Enter comes as READY (field_ready_cb) */
         accept();
     } else if (key == LV_KEY_ESC) {
         dismiss();
@@ -74,6 +74,14 @@ static void field_key_cb(lv_event_t *e) {
     if (textarea_key_writes_nothing(key)) {
         lv_event_stop_processing(e);
     }
+}
+
+/* A USB keyboard's Enter, the on-screen keyboard's Enter and its tick: for each LVGL sends READY to a one-line text
+ * box, once a press. The on-screen keyboard has a READY of its own for the tick only: taken from there, its Enter did
+ * nothing (#498) */
+static void field_ready_cb(lv_event_t *e) {
+    (void)e;
+    accept();
 }
 
 /* The MFK held on the text box, when no on-screen keyboard has it: the window closes as with ESC. LVGL's text box is
@@ -107,22 +115,24 @@ static void kbd_cb(lv_event_t *e) {
 
             if (key == LV_KEY_ESC) {    /* the keys have the focus: ESC leaves as well */
                 dismiss();
+            } else if (key == HKEY_FINP) {      /* and the hand mic's F-INP is OK as well */
+                accept();
             } else {
                 volume_key(key);
             }
             break;
         }
-        case LV_EVENT_READY:
-            accept();
-            break;
-
         case LV_EVENT_CANCEL:
             dismiss();
             break;
 
         case LV_EVENT_FOCUSED:
-            /* a long knob press leaves edit mode: the knob then moved the focus to the text
-             * box instead of along the keys and the keyboard looked stuck */
+            /* a USB keyboard plugged in meanwhile: its Tab leads to the text box, which takes its letters */
+            if (keyboard_ready() && !lv_obj_get_group(field)) {
+                lv_group_add_obj(keyboard_group, field);
+            }
+            /* a long knob press leaves edit mode: the knob then moved the focus off the keys and the keyboard looked
+             * stuck */
             if (!lv_group_get_editing(keyboard_group)) {
                 lv_group_set_editing(keyboard_group, true);
             }
@@ -134,7 +144,7 @@ static void kbd_cb(lv_event_t *e) {
 }
 
 static void make_kbd(void) {
-    static const lv_event_code_t codes[] = {LV_EVENT_READY, LV_EVENT_CANCEL, LV_EVENT_KEY, LV_EVENT_FOCUSED};
+    static const lv_event_code_t codes[] = {LV_EVENT_CANCEL, LV_EVENT_KEY, LV_EVENT_FOCUSED};
 
     kbd = lv_keyboard_create(lv_scr_act());
     lv_keyboard_set_textarea(kbd, field);
@@ -192,6 +202,7 @@ lv_obj_t *textarea_window_open(textarea_window_cb_t ok_cb, textarea_window_cb_t 
     lv_obj_set_flex_grow(field, 1);
     if (ok_cb || cancel_cb) {
         lv_obj_add_event_cb(field, field_key_cb, LV_EVENT_KEY | LV_EVENT_PREPROCESS, NULL);
+        lv_obj_add_event_cb(field, field_ready_cb, LV_EVENT_READY, NULL);
     }
 
     kbd = NULL;
@@ -201,7 +212,12 @@ lv_obj_t *textarea_window_open(textarea_window_cb_t ok_cb, textarea_window_cb_t 
         lv_obj_add_event_cb(field, field_hold_cb, LV_EVENT_LONG_PRESSED, NULL);
         make_hint();
     }
-    lv_group_add_obj(keyboard_group, field);
+    /* The on-screen keys are the knob's, the text box is not in the group beside them. There it got the knob when a
+     * window over them closed, and no key could be reached; and with two in the group LVGL takes a press of 0.4 s for
+     * a way to the other one, so the tick and the keyboard key, which act on the release, did nothing (#498) */
+    if (!kbd) {
+        lv_group_add_obj(keyboard_group, field);
+    }
     /* the focus here: opened from a list (JS8 APRS, status, saved messages) it stayed on the
      * list under the window and nothing could be typed */
     lv_group_focus_obj(kbd ? kbd : field);
@@ -235,6 +251,10 @@ void textarea_window_cancel(void) {
 
 bool textarea_window_is_open(void) {
     return window != NULL;
+}
+
+bool textarea_window_on_screen_keys(void) {
+    return kbd != NULL;
 }
 
 bool textarea_window_is(const lv_obj_t *w) {

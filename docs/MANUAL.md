@@ -340,12 +340,13 @@ are the ones with every app shown.
   nothing; on the main screen it still works as ESC. Held, it is still one
   press.
 - A text box (a call, a message, a password) takes Enter as OK. Without a
-  keyboard the on-screen keyboard is under it: its tick is OK, its keyboard
-  key (bottom left) closes the box and nothing is taken or sent. With a
-  keyboard a line under the text says it: Enter OK, Esc or the MFK held
-  closes the box, nothing taken or sent. Up to v0.3.12 the MFK's hold did
-  nothing there, and a keyboard without an Esc key had no way out but OK
-  (issue #280).
+  keyboard the on-screen keyboard is under it: its Enter, its tick and the
+  hand mic's F-INP are OK, its keyboard key (bottom left) closes the box and
+  nothing is taken or sent. Up to v0.3.15 the on-screen Enter and F-INP did
+  nothing (issue #498). With a keyboard a line under the text says it: Enter
+  OK, Esc or the MFK held closes the box, nothing taken or sent. Up to
+  v0.3.12 the MFK's hold did nothing there, and a keyboard without an Esc
+  key had no way out but OK (issue #280).
 
 Knobs. On the main screen the main knob tunes, and VOL and the MFK each turn
 one control of their own list. The two lines over the buttons say which
@@ -5214,9 +5215,20 @@ Up to v0.3.13 RTTY had two pages: the decoder's and Power.
   transmitter from the next transmission, and the three are kept as when
   turned with the knob.
 - Send... (page 2) opens a line to type, up to 199 characters; Enter (or
-  the on-screen keyboard's tick) sends it, Esc closes it unsent (with a
-  keyboard the MFK held too). With a USB or Bluetooth keyboard, a letter or
-  digit typed on the main screen opens the line with it in.
+  the on-screen keyboard's tick) sends it and, with nothing typed, only
+  closes it. Esc, or the on-screen keyboard's keyboard key (bottom left),
+  closes it unsent (with a keyboard the MFK held too). With a USB or
+  Bluetooth keyboard, a letter or digit typed on the main screen opens the
+  line with it in.
+- Without a keyboard the on-screen one lies over the buttons while you type
+  the line, the DX call, a report or a macro. A key of those buttons (F1 to
+  F5, GEN, APP, KEY, MSG, DFN, DFL and VM) closes it as Esc does, nothing
+  sent or kept, and does nothing else; the next press is the button's again.
+  Stop TX still stops a transmission, and the line stays. PTT and the band
+  and mode keys work with it up. Up to v0.3.15 its Enter did nothing, nor
+  did a slow press of the MFK on its tick or keyboard key, and a key of the
+  buttons acted under it, so it could stay over them until the radio was
+  turned off (issue #498).
 - A transmission starts with half a second of mark, three LTRS (the diddle
   a receiver finds the characters on) and CR LF, so your text starts on a
   line of its own at the other end, and each line ends with CR LF. A line
@@ -5492,8 +5504,9 @@ open it too (Settings > Keys > FRONT KEYS, LONG PRESS: APP CW Keyboard).
   app.
 - Without a keyboard: a press of the MFK, or Send, with the line empty opens
   the on-screen keyboard. Turn the MFK to a key and press to type it; OK (the
-  tick) keys the line, the keyboard key at the bottom left closes it without
-  sending. With a line typed on a keyboard, the MFK press or Send keys it.
+  tick or Enter) keys the line, the keyboard key at the bottom left closes it
+  without sending. With a line typed on a keyboard, the MFK press or Send
+  keys it.
 - Turning the MFK (or the arrow keys) sets the speed, 5 to 60 WPM, the same
   as KEY > Speed; the head of the window shows it.
 - The log: what was sent dim, the line on the air bright up to the key and
