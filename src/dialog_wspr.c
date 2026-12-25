@@ -7,8 +7,8 @@
  *  recorded (wspr/wspr.c) and decoded at 114 s, after the 110.6 s signal;
  *  the spots go to the table and, when Upload is on, to WSPRnet. A TX cycle
  *  (chosen at random with the TX % chance, or "TX next") sends the beacon
- *  from 1 s: call, 4-character locator and power. The power is WSPR's own
- *  (0.1 to 5 W, 0.2 W at first): the radio's power setting is left alone.
+ *  from 1 s. Compound calls alternate with their locator on each band.
+ *  WSPR has its own power setting (0.1 to 5 W, 0.2 W at first).
  *
  *  Threads: the cycle thread keeps the time and transmits (tx_player blocks
  *  for the whole beacon); each decode runs in a thread of its own, with a
@@ -418,34 +418,36 @@ static void tx_off_cb(void *arg) {
     tx_next_look_cb(NULL);
 }
 
-/* The beacon for the next cycle, or NULL for RX. Its power goes with it (tx_w): a Power press before it goes out
- * cannot make it report one and send another */
-static int16_t *prepare_tx(uint32_t *n) {
-    uint8_t sym[WSPR_SYMBOLS];
-    int     pct = param_i_get(cfg_wspr_tx_pct);
-    int     dbm = param_i_get(cfg_wspr_dbm);
+static bool choose_tx(void) {
+    int pct = param_i_get(cfg_wspr_tx_pct);
 
     tx_by_next = atomic_load(&tx_next);
     /* Hop: a band that receives only gets no beacon, nor one whose band is not settled yet. TX next stays armed for
      * the next band that may carry one */
-    if (!band_allows_tx()) {
-        return NULL;
-    }
-    if (!tx_by_next && (pct == 0 || rand() % 100 >= pct)) {
-        return NULL;
-    }
+    return band_allows_tx() && (tx_by_next || (pct > 0 && rand() % 100 < pct));
+}
+
+/* The beacon's power goes with it (tx_w): a Power press before it goes out
+ * cannot make it report one and send another */
+static int16_t *prepare_tx(uint32_t *n, bool locator) {
+    uint8_t sym[WSPR_SYMBOLS];
+    int     dbm = param_i_get(cfg_wspr_dbm);
+
     tx_w = wspr_w(dbm);
-    if (!wspr_encode(my_call, my_grid, dbm, sym)) {
-        if (strlen(my_grid) < 4) {
-            msg_schedule_text_fmt("WSPR TX: set the QTH locator in Settings");
-        } else {
-            msg_schedule_text_fmt("WSPR TX: \"%s %.4s\" can't be sent (plain call and locator only)", my_call, my_grid);
-        }
+    bool ok = locator ? wspr_encode_locator(my_call, my_grid, dbm, sym) : wspr_encode(my_call, my_grid, dbm, sym);
+    if (!ok) {
+        msg_schedule_text_fmt("WSPR TX: can't encode %s %s at %d dBm", my_call, my_grid, dbm);
         atomic_store(&tx_next, false);
         scheduler_put_noargs(tx_off_cb);
         return NULL;
     }
     return wspr_synth(sym, TX_PLAYER_AUDIO_HZ, AUDIO_PLAY_RATE, n);
+}
+
+/* Index 0 covers frequencies outside the hop list. Each band's listeners
+ * need the full call before they can identify its Type 3 locator. */
+static int tx_band_index(int32_t hz) {
+    return 1 + wspr_hop_band_of(hz);
 }
 
 static void *cycle_thread_cb(void *arg) {
@@ -455,6 +457,9 @@ static void *cycle_thread_cb(void *arg) {
     uint32_t tx_n = 0;
     bool     prepared = false;
     bool     hop_asked = false;
+    bool     paired = strchr(my_call, '/') && strlen(my_grid) >= 6;
+    bool     locator_due[WSPR_HOP_BANDS + 1] = {false};
+    int      tx_band = 0;
 
     while (atomic_load(&state) != ST_STOP) {
         double now = now_s();
@@ -464,9 +469,11 @@ static void *cycle_thread_cb(void *arg) {
         if (c != cycle) {
             /* New cycle: a beacon if one was prepared, else record */
             cycle = c;
+            dial_hz = cparam_i_get(cfg_fg_freq);
+            int band = tx_band_index(dial_hz);
             if (!prepared) {
                 free(tx);
-                tx = prepare_tx(&tx_n);
+                tx = choose_tx() ? prepare_tx(&tx_n, locator_due[band]) : NULL;
             } else if (tx && (!band_allows_tx() ||
                               (tx_by_next ? !atomic_load(&tx_next) : param_i_get(cfg_wspr_tx_pct) == 0))) {
                 /* Prepared at 116 s, then what it was for turned off (TX next, TX % to 0, Stop TX), or with Hop on
@@ -474,10 +481,14 @@ static void *cycle_thread_cb(void *arg) {
                  * One the TX % had chosen used to go out all the same */
                 free(tx);
                 tx = NULL;
+            } else if (tx && locator_due[tx_band] != locator_due[band]) {
+                /* The operator changed band after preparation. */
+                free(tx);
+                tx = prepare_tx(&tx_n, locator_due[band]);
             }
+            tx_band   = band;
             prepared  = false;
             hop_asked = false;
-            dial_hz   = cparam_i_get(cfg_fg_freq);
             wspr_bb_reset(bb);
 
             int old = atomic_load(&state);
@@ -501,9 +512,12 @@ static void *cycle_thread_cb(void *arg) {
                 tx_info_set_length(CYCLE_S);    /* the strip counts the cycle */
                 /* WSPR's own power, on this thread: the radio's setting back after the beacon */
                 tx_player_set_pwr(tx_w);
-                tx_player_play(tx, tx_n, param_i_get(cfg_wspr_tx_freq), tx_player_base_gain_offset(), tx_abort_cb,
-                               NULL);
+                bool sent = tx_player_play(tx, tx_n, param_i_get(cfg_wspr_tx_freq), tx_player_base_gain_offset(),
+                                           tx_abort_cb, NULL);
                 tx_player_set_pwr(0.0f);
+                if (sent && paired) {
+                    locator_due[tx_band] = !locator_due[tx_band];
+                }
             }
             free(tx);
             tx = NULL;
@@ -529,7 +543,8 @@ static void *cycle_thread_cb(void *arg) {
         }
         if (!prepared && t >= PREPARE_S && atomic_load(&state) != ST_STOP) {
             free(tx);
-            tx       = prepare_tx(&tx_n);
+            tx_band  = tx_band_index(cparam_i_get(cfg_fg_freq));
+            tx       = choose_tx() ? prepare_tx(&tx_n, locator_due[tx_band]) : NULL;
             prepared = true;
         }
         usleep(100000);
@@ -882,7 +897,11 @@ static bool tx_possible(void) {
         msg_update_text_fmt("WSPR TX: set the callsign in Settings");
         return false;
     }
-    if (strlen(my_grid) < 4) {
+    if (!wspr_call_valid(my_call)) {
+        msg_update_text_fmt("WSPR TX: can't encode callsign \"%s\"", my_call);
+        return false;
+    }
+    if (strlen(my_grid) < 4 || !qth_grid_check(my_grid)) {
         msg_update_text_fmt("WSPR TX: set the QTH locator in Settings");
         return false;
     }
@@ -1242,7 +1261,7 @@ static void construct_cb(lv_obj_t *parent) {
     main_screen_lock_band(true);
     freq_strip_set_offset(param_i_get(cfg_wspr_tx_freq));
 
-    /* Uppercase call, 6-character locator (WSPRnet), 4 of them go on the air */
+    /* Keep all six locator characters for WSPRnet and Type 3 beacons. */
     snprintf(my_call, sizeof(my_call), "%s", call ? call : "");
     for (char *p = my_call; *p; p++) {
         *p = toupper((unsigned char)*p);

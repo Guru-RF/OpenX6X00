@@ -20,3 +20,6 @@ Each one is its own commit on top of the pristine import.
   recording instead of reading before the start of the spectrum rows.
 - `wsprd.c`: DT is 0 for a signal starting 1 s into the recording, as in
   WSJT-X (rtlsdr-wsprd subtracts 2 s for the delay of its own pipeline).
+- `wsprsim_utils.c`: split compound calls in place and use per-message
+  tokenizer state so TX preparation can overlap RX subtraction. Prefix
+  code 32768 needs the Type 2 extension bit too.

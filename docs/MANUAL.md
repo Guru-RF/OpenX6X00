@@ -4597,10 +4597,16 @@ or NTP).
 - After the update WSPR beacons go out at 0.2 W until you choose another
   power. Before, WSPR used the radio's power, and its Power button changed
   it for SSB and the other apps too.
-- The message is the callsign, the first 4 characters of the locator and
-  that power. Compound calls with a `/` can't be sent. Without a callsign or
-  a locator (Settings > General > STATION, or a GPS fix when WSPR opens) TX
-  next and TX % say which one is missing and stay off.
+- A standard beacon sends the callsign, the first 4 characters of the
+  locator and the power. For a compound call such as `XX0/XX0XXX`, the
+  first beacon on each band sends the full call and power (Type 2). With
+  a 6-character locator, the next beacon on that band sends the locator,
+  a hash of the full call and the power (Type 3). The two alternate.
+  TX next still sends one beacon per press. With a 4-character locator,
+  each compound beacon sends the full call and power only.
+- If WSPR cannot encode the callsign or locator, TX next and TX % show
+  an error and stay off. Check Settings > General > STATION. A GPS fix
+  when WSPR opens also supplies the locator.
 - The main knob moves the TX audio offset (1410-1590 Hz).
 - Upload: the spots of each cycle go to WSPRnet (plain HTTP over WiFi). The
   status line counts what was sent and what failed. Each cycle's spots go

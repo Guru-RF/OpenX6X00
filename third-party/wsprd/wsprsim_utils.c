@@ -82,16 +82,12 @@ long unsigned int pack_call(char const *callsign) {
 
 void pack_prefix(char *callsign, int32_t *n, int32_t *m, int32_t *nadd) {
     size_t i;
-    char *call6 = calloc(7, sizeof(char));
     size_t i1 = strcspn(callsign, "/");
 
+    callsign[i1] = '\0';
     if (callsign[i1 + 2] == 0) {
         // single char suffix
-        for (i = 0; i < i1; i++) {
-            call6[i] = callsign[i];
-        }
-        call6[i] = '\0';
-        *n = pack_call(call6);
+        *n = pack_call(callsign);
         *nadd = 1;
         int nc = callsign[i1 + 1];
         if (nc >= 48 && nc <= 57) {
@@ -104,18 +100,13 @@ void pack_prefix(char *callsign, int32_t *n, int32_t *m, int32_t *nadd) {
         *m = 60000 - 32768 + *m;
     } else if (callsign[i1 + 3] == 0) {
         // two char suffix
-        for (i = 0; i < i1; i++) {
-            call6[i] = callsign[i];
-        }
-        *n = pack_call(call6);
+        *n = pack_call(callsign);
         *nadd = 1;
         *m = 10 * (callsign[i1 + 1] - 48) + (callsign[i1 + 2] - 48);
         *m = 60000 + 26 + *m;
     } else {
-        char const *pfx = strtok(callsign, "/");
-        char const *call = strtok(NULL, " ");
-        *n = pack_call(call);
-        size_t plen = strlen(pfx);
+        *n = pack_call(callsign + i1 + 1);
+        size_t plen = i1;
         if (plen == 1) {
             *m = 36;
             *m = 37 * (*m) + 36;
@@ -136,12 +127,11 @@ void pack_prefix(char *callsign, int32_t *n, int32_t *m, int32_t *nadd) {
             *m = 37 * (*m) + nc;
         }
         *nadd = 0;
-        if (*m > 32768) {
+        if (*m >= 32768) {
             *m = *m - 32768;
             *nadd = 1;
         }
     }
-    free(call6);
 }
 
 void interleave(unsigned char *sym) {
@@ -179,7 +169,7 @@ int get_wspr_channel_symbols(char *rawmessage, char *hashtab, char *loctab, unsi
         0, 0 };
 
     int nu[10] = {0, -1, 1, 0, -1, 2, 1, 0, -1, 1};
-    char *callsign, *grid, *powstr;
+    char *callsign, *grid, *powstr, *save;
     char grid4[5], message[23];
 
     memset(message, 0, sizeof(char) * 23);
@@ -201,9 +191,9 @@ int get_wspr_channel_symbols(char *rawmessage, char *hashtab, char *loctab, unsi
     if (i1 > 3 && i1 < 7 && i2 == mlen && i3 == mlen) {
         // Type 1 message: K9AN EN50 33
         //                 xxnxxxx xxnn nn
-        callsign = strtok(message, " ");
-        grid = strtok(NULL, " ");
-        powstr = strtok(NULL, " ");
+        callsign = strtok_r(message, " ", &save);
+        grid = strtok_r(NULL, " ", &save);
+        powstr = strtok_r(NULL, " ", &save);
         int power = atoi(powstr);
         n = pack_call(callsign);
 
@@ -217,9 +207,9 @@ int get_wspr_channel_symbols(char *rawmessage, char *hashtab, char *loctab, unsi
         //          <PJ4/K1ABC> FK52UD 37
         // send hash instead of callsign to make room for 6 char grid.
         // if 4-digit locator is specified, 2 spaces are added to the end.
-        callsign = strtok(message, "<> ");
-        grid = strtok(NULL, " ");
-        powstr = strtok(NULL, " ");
+        callsign = strtok_r(message, "<> ", &save);
+        grid = strtok_r(NULL, " ", &save);
+        powstr = strtok_r(NULL, " ", &save);
         int power = atoi(powstr);
         if (power < 0) power = 0;
         if (power > 60) power = 60;
@@ -238,9 +228,9 @@ int get_wspr_channel_symbols(char *rawmessage, char *hashtab, char *loctab, unsi
         n = pack_call(grid6);
     } else if (i2 < mlen) {  // just looks for a right slash
         // Type 2: PJ4/K1ABC 37
-        callsign = strtok(message, " ");
-        if (i2 == 0 || i2 > strlen(callsign)) return 0;  // guards against pathological case
-        powstr = strtok(NULL, " ");
+        callsign = strtok_r(message, " ", &save);
+        if (i2 == 0 || i2 + 1 >= strlen(callsign)) return 0;
+        powstr = strtok_r(NULL, " ", &save);
         int power = atoi(powstr);
         if (power < 0) power = 0;
         if (power > 60) power = 60;
