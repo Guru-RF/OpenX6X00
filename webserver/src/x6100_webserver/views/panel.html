@@ -777,7 +777,7 @@ body.app h2, body.app #intro, body.app #intro-away { display:none; }
     el.addEventListener("click", function() { if (state) popSlider(el.querySelector("small").textContent, L.min, L.max, L.step, cur(name), L.fmt, function(v) { lvlSend(name, v); }); });
     el.addEventListener("contextmenu", function(e) { e.preventDefault(); });
   });
-  document.querySelectorAll(".b.tg").forEach(function(el) { el.addEventListener("click", function() { if (state) set(el.dataset.set, state[el.dataset.set] ? 0 : 1); }); });
+  document.querySelectorAll(".b.tg[data-set]").forEach(function(el) { el.addEventListener("click", function() { if (state) set(el.dataset.set, state[el.dataset.set] ? 0 : 1); }); });
   $("#b-mode").on("click", function() { if (state) popList("Mode", MODES.slice(0, nModes).map(function(m, i) { return {t: m, v: i}; }), state.mode, function(v) { set("mode", v); }); });
   $("#b-step").on("click", function() { if (state) popList("Tuning step", STEPS.map(function(s) { return {t: fmtStep(s), v: s}; }), state.step, function(v) { set("step", v); }); });
   $("#b-zoom").on("click", function() { if (state) zoomTo(state.zoom >= 8 ? 1 : state.zoom * 2); });
