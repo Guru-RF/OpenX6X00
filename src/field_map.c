@@ -64,7 +64,7 @@ static double    t_lat, t_lon, m_lat, m_lon;
 static int       m_acc;
 static char      t_name[48];
 static char      ov1[64], ov2[64];
-static field_map_pt_t pts[40];
+static field_map_pt_t pts[FIELD_MAP_PTS];
 static int       npts;
 static int       manual_level = -1;
 static time_t    manual_until;
