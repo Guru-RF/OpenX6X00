@@ -35,14 +35,16 @@ build/front_key_cb.inc: FORCE
 	  /^static void front_key_cb\(/,/^}$$/' $(SCREEN_MAIN) > $@
 
 PART := front_key_part.c front_key_part.h build/front_key_cb.inc
+# LVGL's malloc and free through the test, which gives a window the log box's old memory
+WRAP := -Wl,--wrap=malloc,--wrap=free
 
 quick_log_x6100: quick_log_test.c $(PART) $(FILES:%=build/x6100/%.o) $(LVGL_LIB)
 	$(CC) $(CFLAGS) -I build -o $@ quick_log_test.c front_key_part.c $(FILES:%=build/x6100/%.o) $(LVGL_LIB) \
-	  -Wl,--gc-sections -lm -pthread
+	  $(WRAP) -Wl,--gc-sections -lm -pthread
 
 quick_log_x6200: quick_log_test.c $(PART) $(FILES:%=build/x6200/%.o) $(LVGL_LIB)
 	$(CC) $(CFLAGS) -I build -DBOARD_X6200=1 -o $@ quick_log_test.c front_key_part.c $(FILES:%=build/x6200/%.o) \
-	  $(LVGL_LIB) -Wl,--gc-sections -lm -pthread
+	  $(LVGL_LIB) $(WRAP) -Wl,--gc-sections -lm -pthread
 
 # Cluster lookup and log handoff with the real parser and ADIF formatter (#277).
 QSO_SRC := $(SRC)/cw_field.c $(SRC)/dialog_cluster.c $(SRC)/cluster/client.c $(SRC)/cluster/spots.c \

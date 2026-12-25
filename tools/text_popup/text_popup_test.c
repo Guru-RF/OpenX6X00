@@ -21,6 +21,12 @@
  *  press on the text box does neither, its hold on the on-screen keyboard still repeats the key under it (CW Live),
  *  and with a keyboard a line under the text says that Esc and the MFK's hold close.
  *
+ *  The on-screen keys by the MFK (#498): Enter is OK as the tick is, the hand mic's F-INP too; Enter, the tick and the
+ *  close key do their work pressed short or for a second; an OK that refuses the text is asked once a press; a window
+ *  over them that closes leaves the knob on them. A USB keyboard plugged in with them up: Esc closes, Tab leads to the
+ *  text box. Up to v0.3.15 Enter did nothing, a press of 0.4 s or more on the other two neither, and the knob was left
+ *  on the text box, where it reached no key.
+ *
  *  The CW decoder's letters (#265): Å Ä Ö Ü É Ñ in each family and VISION's sizes, in the fonts the decoder's text is
  *  drawn in (the panel's sony_24 and sony_18, the CW trainer's sony_44), found through font_select.c's fallbacks in a
  *  font that has them, not LVGL's empty box: a latin1_N whose capitals (dejavu_N's A, the same face and size) are as
@@ -413,6 +419,111 @@ static void ways_out_on_screen(void) {
     textarea_window_close();
 }
 
+/* OK on a text that is not right, as a report or a callsign can be: the window stays */
+static bool refuse_cb(void) {
+    oks++;
+    return false;
+}
+
+/* The MFK on the on-screen key with this text, pressed for ms; false: the knob is not on the keys */
+static bool mfk_key(const char *txt, uint32_t ms) {
+    lv_obj_t *kbd = lv_group_get_focused(keyboard_group);
+
+    if (!kbd || !lv_obj_check_type(kbd, &lv_keyboard_class)) {
+        return false;
+    }
+    for (uint16_t i = 0; i < ((lv_btnmatrix_t *)kbd)->btn_cnt; i++) {
+        if (!strcmp(lv_btnmatrix_get_btn_text(kbd, i), txt)) {
+            lv_btnmatrix_set_selected_btn(kbd, i);
+            mfk(false, 50);     /* read let go first, as between two presses: a window just closed waits for that */
+            mfk_hold(ms);
+            return true;
+        }
+    }
+    return false;
+}
+
+static void on_screen_by_mfk(void) {
+    static const struct {
+        const char *key, *name;
+        int         ok;
+    } keys[] = {{LV_SYMBOL_NEW_LINE, "Enter", 1}, {LV_SYMBOL_OK, "the tick", 1},
+                {LV_SYMBOL_KEYBOARD, "the close key", 0}};
+    static const uint32_t held[] = {100, 1000};
+
+    for (size_t i = 0; i < sizeof(keys) / sizeof(keys[0]); i++) {
+        for (size_t h = 0; h < sizeof(held) / sizeof(held[0]); h++) {
+            open_counted();
+            mfk_key(keys[i].key, held[h]);
+            check(!textarea_window_is_open() && oks == keys[i].ok && cancels == !keys[i].ok,
+                  "on-screen keyboard: %s pressed for %u ms %s (%s)", keys[i].name, (unsigned)held[h],
+                  keys[i].ok ? "is OK" : "closes the window unsent", state());
+            textarea_window_close();
+        }
+        if (keys[i].ok) {
+            open_counted();
+            textarea_window_close();
+            textarea_window_open(refuse_cb, cancel_cb);
+            mfk_key(keys[i].key, 1000);
+            check(textarea_window_is_open() && oks == 1 && cancels == 0,
+                  "on-screen keyboard: %s on a text refused asks once, the window stays (%s)", keys[i].name, state());
+            textarea_window_close();
+        }
+    }
+
+    uint32_t finp = HKEY_FINP;
+
+    open_counted();
+    lv_event_send(lv_group_get_focused(keyboard_group), LV_EVENT_KEY, &finp);
+    check(!textarea_window_is_open() && oks == 1 && cancels == 0, "on-screen keyboard: the hand mic's F-INP is OK (%s)",
+          state());
+    textarea_window_close();
+
+    /* a window over it, as CHANNELS by the hand mic's V/M */
+    open_counted();
+    lv_obj_t *over = lv_obj_create(lv_scr_act());
+
+    lv_group_add_obj(keyboard_group, over);
+    lv_group_focus_obj(over);
+    lv_obj_del(over);
+
+    bool on_keys = mfk_key(LV_SYMBOL_KEYBOARD, 100);
+
+    check(on_keys && closed_unsent(), "on-screen keyboard: a window over it closed, the MFK is on its keys again (%s)",
+          state());
+    textarea_window_close();
+}
+
+/* A USB keyboard plugged in while the on-screen keys are up */
+static void late_keyboard(void) {
+    for (int esc = 1; esc >= 0; esc--) {
+        open_counted();
+        if (ftruncate(keys_fd, 0) || lseek(keys_fd, 0, SEEK_SET)) {    /* read from the start when plugged in */
+            perror("the key events");
+            exit(1);
+        }
+        plug(true);
+        if (esc) {
+            tap(KEY_ESC);
+            read_keyboard();
+            check(closed_unsent(), "USB keyboard plugged in late: Esc closes the window unsent (%s)", state());
+        } else {
+            tap(KEY_TAB);
+            tap(KEY_J);
+            read_keyboard();
+
+            bool typed = textarea_window_is_open() && !strcmp(textarea_window_get(), "CQ DXj");
+
+            tap(KEY_ENTER);
+            read_keyboard();
+            check(typed && !textarea_window_is_open() && oks == 1 && cancels == 0,
+                  "USB keyboard plugged in late: Tab to the text box, j types, Enter is OK (%s)", state());
+        }
+        textarea_window_close();
+        plug(false);
+    }
+}
+
 static void ways_out_keyboard(void) {
     lv_obj_t *other = lv_obj_create(lv_scr_act());
 
@@ -426,6 +537,15 @@ static void ways_out_keyboard(void) {
     tap(KEY_ENTER);
     read_keyboard();
     check(!textarea_window_is_open() && oks == 1 && cancels == 0, "USB keyboard: Enter is OK (%s)", state());
+
+    open_counted();
+    textarea_window_close();
+    textarea_window_open(refuse_cb, cancel_cb);
+    tap(KEY_ENTER);
+    read_keyboard();
+    check(textarea_window_is_open() && oks == 1 && cancels == 0,
+          "USB keyboard: Enter on a text refused asks once, the window stays (%s)", state());
+    textarea_window_close();
 
     /* the MFK: the text box alone in the group, as JS8's message window has it */
     open_counted();
@@ -490,6 +610,7 @@ static void keys(void) {
     textarea_window_close();
 
     ways_out_on_screen();
+    on_screen_by_mfk();
 
     /* A USB keyboard: no on-screen one, the text box focused. Shift+J, J, then J with Caps Lock on (CapsLock tapped
      * alone, kbd_hyper.c) */
@@ -520,6 +641,7 @@ static void keys(void) {
 
     ways_out_keyboard();
     plug(false);
+    late_keyboard();
 }
 
 /* ---- The picture ---- */

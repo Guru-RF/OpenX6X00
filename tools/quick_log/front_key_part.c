@@ -96,6 +96,7 @@ static void buttons_press(int n, bool hold) {
 #define toggle_freq_lock()        0
 #define lock_reset_start()        ((void)0)
 #define lock_reset_stop()         ((void)0)
+#define rtty_send_front_key(key)  ((void)(key), false)     /* none of RTTY's boxes up: tools/rtty_keyboard has them */
 #define vnet_ptt_key(state)       false
 #define side_ptt_key(state)       ((void)(state), other())
 

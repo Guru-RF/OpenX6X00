@@ -26,6 +26,7 @@
 
 #include "rtty_send.h"
 
+#include "app_window.h"         /* dialog_is_run */
 #include "digi_qso.h"           /* the DX call and the reports the macros fill in */
 #include "i18n.h"
 #include "key_input.h"          /* keyboard_ready */
@@ -142,12 +143,47 @@ static void input_begin(void) {
 
 static void input_end(void) {
     input = false;
-    main_screen_keys_enable(true);
+    if (!dialog_is_run()) main_screen_keys_enable(true);    /* a window over ours does it when it closes */
 }
 
 static bool input_cancel(void) {
     input_end();
     return true;
+}
+
+/* Our text box closed as with Esc; false: there is none. Between the macro editor's two there is only the timer */
+static bool input_close(void) {
+    if (!input) return false;
+    if (editor_timer) {
+        lv_timer_del(editor_timer);
+        editor_timer = NULL;
+    } else {
+        textarea_window_cancel();
+    }
+    if (input) input_end();
+    return true;
+}
+
+void rtty_send_close(void) {
+    input_close();
+}
+
+bool rtty_send_front_key(keypad_key_t key) {
+    /* With a USB keyboard nothing lies over the buttons: they work with the box up, the line typed is not lost */
+    if (!input || !(textarea_window_on_screen_keys() || editor_timer)) return false;
+    switch (key) {
+        case KEYPAD_F1: case KEYPAD_F2: case KEYPAD_F3: case KEYPAD_F4: case KEYPAD_F5: {
+            buttons_page_t *page = buttons_get_cur_page();
+
+            if (rtty_tx_on() && page && page->items[key - KEYPAD_F1] == &btn_stop) return false;
+            return input_close();
+        }
+        case KEYPAD_GEN: case KEYPAD_APP: case KEYPAD_KEY: case KEYPAD_MSG: case KEYPAD_DFN: case KEYPAD_DFL:
+        case KEYPAD_VM:
+            return input_close();
+        default:    /* PTT, band, mode and the like work with the box up */
+            return false;
+    }
 }
 
 /* textarea_window_set() takes a plain pointer: a copy, so a macro is never written through it */
