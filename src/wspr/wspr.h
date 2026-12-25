@@ -6,8 +6,7 @@
  *  RX: the audio (USB, dial on the WSPR frequency) is mixed down from
  *  WSPR_AUDIO_HZ to complex baseband at WSPR_RATE and kept for one 2-minute
  *  cycle; wspr_decode_iq() runs wsprd (third-party/wsprd) on it.
- *  TX: wspr_encode() gives the 162 channel symbols of a type 1 message
- *  (call, 4-character locator, dBm) and wspr_synth() the 4-FSK audio.
+ *  TX: wspr_tx.c encodes one beacon at a time and synthesises 4-FSK audio.
  */
 
 #pragma once
@@ -51,9 +50,14 @@ unsigned   wspr_bb_take(wspr_bb_t *bb, float *i, float *q);
  * Returns the number of spots written to out (strongest first). */
 int wspr_decode_iq(float *i, float *q, unsigned n, uint32_t dial_hz, wspr_spot_t *out, int max);
 
-/* Type 1 message. false when the call or the locator can't be sent that way
- * (compound calls with a '/'). */
+/* Check the same callsign rules before arming TX and before packing. */
+bool wspr_call_valid(const char *call);
+
+/* Type 1 (plain call, grid4, power) or Type 2 (compound call, power). */
 bool wspr_encode(const char *call, const char *grid, int dbm, uint8_t symbols[WSPR_SYMBOLS]);
+
+/* Type 3 companion (hash of the full compound call, grid6, power). */
+bool wspr_encode_locator(const char *call, const char *grid, int dbm, uint8_t symbols[WSPR_SYMBOLS]);
 
 /* 4-FSK audio, tone 0 at f0 - 1.5 spacings so the signal is centred on f0.
  * malloc'd, *n samples. */
