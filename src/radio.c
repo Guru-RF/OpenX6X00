@@ -2508,8 +2508,14 @@ static void battery_model_load(void) {
             (unsigned long long)(get_time() - t0));
 }
 
-/* volts_ext: on external power the % shown is the voltage's, the base has lost count (#223) */
-static void battery_log(const hw_pack_t *p, bool volts_ext) {
+#ifdef BOARD_X6200
+static void battery_falling_cb(void *arg) {
+    (void)arg;
+    msg_schedule_long_text_fmt("Battery level falling on DC");
+}
+#endif
+
+static void battery_log(const hw_pack_t *p, bool hide_estimate) {
     static time_t   last;
     static uint64_t prev_ms;
     static float    tx_s, tx_ws;
@@ -2528,6 +2534,11 @@ static void battery_log(const hw_pack_t *p, bool volts_ext) {
         tx_ws += p->tx_power * 0.1f * dt;
     }
     prev_ms = now_time;
+#ifdef BOARD_X6200
+    /* Count TX time, but do not feed a bad gauge byte or a stale pack
+     * reading to the model. Leave this minute due for the next sample. */
+    if (p->batcap > 100 || (p->bat_missing && p->vbat >= BAT_NONE)) return;
+#endif
     if (t - last < 60) {
         return;
     }
@@ -2551,21 +2562,26 @@ static void battery_log(const hw_pack_t *p, bool volts_ext) {
         .bt = bt_adapter_sys(NULL, 0, NULL),     /* the radio's own or a USB dongle (bt-dongle) */
         .hp = access("/tmp/btaudio-hp", F_OK) == 0,
     };
-    bool chg, approx;
+    bool chg, approx = false;
 
     tx_s = tx_ws = 0;
     bat_est_feed(&s);
     int min = bat_est_minutes(0, &chg, &approx);
+    bool warn = s.vext < 3.0f && s.vbat >= 3.0f && s.cap <= 10;
 
-    if (volts_ext || (s.vext >= 3.0f && !charge_flag_counts())) {
-        /* The charger is off: no time to full. Nor from the base's % next to the voltage's: #223's full pack on
-         * the supply, the base at 2 %, would have shown 98 % and 8 h to full */
+    if (hide_estimate || (s.vext >= 3.0f && !charge_flag_counts())) {
+        /* No time to full with the charger off, a falling gauge or a voltage-based percentage (#223). */
         min = -1;
     }
+#ifdef BOARD_X6200
+    /* A low reading may be capped at 10% by 7.2 V while the median still
+     * suggests hours. Keep the warning, without a conflicting time estimate. */
+    if (warn) min = -1;
+#endif
     clock_update_estimate(min, approx);
 
     /* On battery at 10% or less: a warning every minute (the 30 s power-off comes at BAT_LOW, bat_watch.h) */
-    if (s.vext < 3.0f && s.vbat >= 3.0f && s.cap <= 10) {
+    if (warn) {
         int w[2] = { s.cap, min };
 
         scheduler_put(battery_warn_cb, w, sizeof(w));
@@ -2885,7 +2901,8 @@ static bool radio_tick() {
              * flat). bat_watch above still takes the flag as a sign of external power; from here on
              * it counts only if charging was asked for, as in Xiegu's app: the top bar, the time to
              * full and the battery log (charge_flag_counts: the X6100's as its base gives it) */
-            pack->charging = pack->charging && charge_flag_counts();
+            bool charge_enabled = charge_flag_counts();
+            pack->charging = pack->charging && charge_enabled;
             clock_update_no_battery(pack->bat_missing);
 
             /* The % sags under the TX current and comes back slowly: the last RX reading holds
@@ -2897,26 +2914,42 @@ static bool radio_tick() {
              * base's or the voltage's where the base has lost count (#223): a supply that does not hold the
              * battery up lets it sag as well. Held only on the supply it was taken on: the base's 2 % from a
              * supply, held on battery, would have said "connect power" */
-            static uint64_t hold_until;
-            static int8_t   held_cap = -1;
-            static bool     held_ext;
-            int8_t          cap = bat_watch.counts ? pack->batcap : -1;
-
-            if (radio_get_state() == RADIO_TX) hold_until = now_time + 30000;
-            if (now_time < hold_until && held_cap >= 0 && cap >= 0 && held_ext == bat_watch.ext) {
-                cap = held_cap;
-            } else {
-                if (cap >= 0) {     /* on receive only */
-                    cap = bat_watch.ext ? bat_watch_cap_ext(&bat_watch, pack->vbat, pack->batcap)
-                                        : bat_watch_cap(&bat_watch, pack->vbat, pack->batcap);
+#ifdef BOARD_X6200
+            bool fresh = bat_watch.shown_cap < 0;
+#endif
+            int cap = bat_watch_display(&bat_watch, pack->vbat, pack->batcap, radio_get_state() == RADIO_TX, now_time);
+            bool falling = false;
+            bool hide_estimate = bat_watch.ext && bat_watch.by_volts;
+#ifdef BOARD_X6200
+            /* The charging flag does not measure current. Track the raw gauge even
+             * during the TX hold. Keep the original flag in the log and estimator. */
+            static bat_dc_t dc;
+            static bool     notified;
+            bool valid = bat_watch.counts && !pack->bat_missing && pack->vbat >= BAT_NONE &&
+                         pack->vext >= BAT_EXT && !bat_watch.by_volts && charge_enabled;
+            falling = bat_dc_falling(&dc, now_time, pack->batcap, valid);
+            if (bat_watch.counts && !bat_watch.ext) notified = false;
+            if (falling) {
+                /* Repeated FT8 transmissions can renew the 30 s hold indefinitely. */
+                if (now_time < bat_watch.hold_until && cap >= 0 && bat_watch.follow_base) {
+                    cap = bat_dc_held_cap(&dc, cap);
+                    bat_watch.shown_cap = cap;
                 }
-                held_cap = cap;
-                held_ext = bat_watch.ext;
+                /* One notice per DC connection. */
+                if (!notified && !bat_watch.low) notified = scheduler_put_coalesced(battery_falling_cb);
             }
-            bat_pct = bat_watch.ext ? -1 : cap;   /* the % on the screen on battery (clock.c) */
+            /* The clock keeps the last estimate between minute samples.
+             * Invalidate it on the reading that changed the display, even
+             * if the log's outlier filter would hold the previous row. */
+            hide_estimate |= falling || !bat_watch.last_pack_ms || pack->batcap > 100 ||
+                             (pack->vext >= BAT_NONE && !charge_enabled) ||
+                             (pack->vext < BAT_NONE && cap <= BAT_CAP_END_MAX);
+            if (fresh || hide_estimate) clock_update_estimate(-1, false);
+#endif
+            bat_pct = bat_watch.ext || pack->bat_missing ? -1 : cap;
             if (bat_watch.counts) {
-                clock_update_power(pack->vext * 0.1f, pack->vbat * 0.1f, cap, pack->charging);
-                battery_log(pack, bat_watch.ext && bat_watch.by_volts);
+                clock_update_power(pack->vext * 0.1f, pack->vbat * 0.1f, cap, pack->charging && !falling);
+                battery_log(pack, hide_estimate);
             }
 
             /* The base's warnings, once its readings count (bat_watch.h): shown when one comes on, and again

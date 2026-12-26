@@ -23,9 +23,26 @@ bool bat_watch_reading(bat_watch_t *w, uint8_t vbat, uint8_t vext, bool vext_fla
     /* The voltage's % from the next reading as it is, on battery (bat_watch_cap) and on external power
      * (bat_watch_cap_ext). Plugged in with the voltage's % shown, that one on the supply */
     if (w->ext != was_ext || !w->counts) {
-        w->cap_ext  = w->ext && w->by_volts && w->cap_vbat ? bat_cap_of_volts(w->cap_vbat) : 0;
-        w->cap_vbat = 0;
+        w->cap_ext   = w->ext && w->by_volts && w->cap_vbat ? bat_cap_of_volts(w->cap_vbat) : 0;
+        w->cap_vbat  = 0;
+        w->shown_cap = -1;
     }
+
+#ifdef BOARD_X6200
+    /* One all-zero reading as DC disappears does not identify a different pack.
+     * An explicit removal, a missing battery on DC, or a longer gap does. */
+    if (bat_missing || (vbat < BAT_NONE && vext >= BAT_NONE) || now_ms - w->last_pack_ms > BAT_SAMPLE_GAP_MS) {
+        /* A new pack must not inherit the previous pack's TX hold or
+         * voltage fallback, even if the supply never changed. */
+        w->shown_cap = -1;
+        w->hold_until = 0;
+        w->by_volts = false;
+        w->cap_vbat = w->cap_ext = w->up_reads = 0;
+        w->follow_base = false;
+        w->last_pack_ms = 0;
+    }
+    if (w->counts && !bat_missing && vbat >= BAT_NONE) w->last_pack_ms = now_ms;
+#endif
 
     /* External power that holds the battery up: on the X6200 only DC IN at BOARD_BAT_EXT_MIN and more (board.h),
      * under it the battery ran the radio down to the base's cut with the flags saying external power. With
@@ -113,7 +130,15 @@ uint8_t bat_watch_cap(bat_watch_t *w, uint8_t vbat, uint8_t batcap) {
      * load: his was at once 0.7 V under the 8.3 V it rests at, at 7.2 V after 17 of the 66 minutes it lasted, and
      * the voltage's said 0 % 39 minutes before the end with the base's at 70 %. There the base's, under
      * BAT_CAP_END_V's caps near the end */
-    if ((v > batcap && apart > BAT_CAP_APART) || (batcap == 0 && v >= BAT_CAP_AT_ZERO)) w->by_volts = true;
+    bool lift = v > batcap && apart > BAT_CAP_APART;
+#ifdef BOARD_X6200
+    /* Removing DC can leave a charging voltage on the first reading. At 7.6 V the
+     * X6100 curve would replace 20% with 65% and the TX hold could keep it there.
+     * Keep following a working gauge. A stuck gauge still gets the #49 fallback. */
+    if (batcap < BAT_DC_BASE_MIN || batcap > 100) w->follow_base = false;
+    if (w->follow_base) lift = false;
+#endif
+    if (lift || (batcap == 0 && v >= BAT_CAP_AT_ZERO)) w->by_volts = true;
     else if (apart <= BAT_CAP_MET && v >= BAT_CAP_STEEP) w->by_volts = false;
     else if (v < batcap) w->by_volts = false;
     if (w->by_volts) return v;
@@ -148,9 +173,82 @@ uint8_t bat_watch_cap_ext(bat_watch_t *w, uint8_t vbat, uint8_t batcap) {
     bool    top = cap_volts(w, vbat) >= BAT_CAP_TOP;
     uint8_t v   = bat_cap_of_volts(w->cap_vbat);
 
+    bool lift = top && v > batcap + BAT_CAP_APART;
+#ifdef BOARD_X6200
+    /* A high terminal voltage during charging alone does not establish a full
+     * pack. Once following a working gauge, do not switch on a 0.1 V step. */
+    if (w->follow_base && batcap >= BAT_DC_BASE_MIN) lift = false;
+#endif
     if (top) w->cap_ext = v;
-    if (top && v > batcap + BAT_CAP_APART) w->by_volts = true;
+    if (lift) w->by_volts = true;
     v = v < w->cap_ext ? v : w->cap_ext;
     if (w->by_volts && batcap + BAT_CAP_MET >= v) w->by_volts = false;
+#ifdef BOARD_X6200
+    /* A stuck gauge at 0-3% (#49) or a pack already using voltage (#223) still
+     * needs the fallback on battery. */
+    w->follow_base = w->last_pack_ms && !w->by_volts && batcap >= BAT_DC_BASE_MIN && batcap <= 100;
+#endif
     return w->by_volts ? v : batcap;
 }
+
+int bat_watch_display(bat_watch_t *w, uint8_t vbat, uint8_t batcap, bool tx, uint64_t now_ms) {
+    if (tx) w->hold_until = now_ms + 30000;
+    if (!w->counts) return -1;
+#ifdef BOARD_X6200
+    if (!w->last_pack_ms) {
+        w->hold_until = 0;
+        return 0;    /* the clock shows the supply alone */
+    }
+    if (batcap > 100) {
+        /* Do not narrow a bad gauge byte to int8_t. Ride over one bad
+         * reading with the last percentage, then use the measured voltage.
+         * Never carry a high percentage past the low-voltage caps. */
+        int previous = w->shown_cap;
+
+        w->shown_cap = -1;
+        if (previous >= 0 && vbat > BAT_CAP_END_V) return previous;
+        w->follow_base = false;
+        return bat_cap_of_volts(vbat);
+    }
+#endif
+    if (now_ms >= w->hold_until || w->shown_cap < 0) {
+        w->shown_cap = w->ext ? bat_watch_cap_ext(w, vbat, batcap) : bat_watch_cap(w, vbat, batcap);
+    }
+    return w->shown_cap;
+}
+
+#ifdef BOARD_X6200
+/* Look for a loss of three points over ten minutes, at least two steps.
+ * Ignore single large jumps, including a gauge reset. Clear the indication
+ * after a net rise. Use monotonic time so clock sync is harmless. */
+bool bat_dc_falling(bat_dc_t *d, uint64_t now_ms, uint8_t cap, bool valid) {
+    if (!valid || cap < BAT_DC_BASE_MIN || cap > 100) {
+        *d = (bat_dc_t){0};
+        return false;
+    }
+    if (d->count && now_ms - d->last_ms > BAT_SAMPLE_GAP_MS) *d = (bat_dc_t){0};
+    d->last_ms = now_ms;
+    if (d->count && now_ms - d->sampled_ms < 60000) return d->falling;
+    if (d->count && abs((int)cap - d->cap[d->count - 1]) >= BAT_DC_DROP) {
+        *d = (bat_dc_t){.last_ms = now_ms};
+    }
+    d->sampled_ms = now_ms;
+    if (d->count == BAT_DC_MINUTES) {
+        int loss = d->cap[0] - cap;
+        if (loss >= BAT_DC_DROP) d->falling = true;
+        if (loss < 0) d->falling = false;
+        for (int i = 1; i < BAT_DC_MINUTES; i++) d->cap[i - 1] = d->cap[i];
+        d->count--;
+    }
+    d->cap[d->count++] = cap;
+    return d->falling;
+}
+
+/* The higher of the last two minute samples rejects a single low TX reading. */
+uint8_t bat_dc_held_cap(const bat_dc_t *d, uint8_t held) {
+    if (!d->falling || d->count < 2) return held;
+    uint8_t a = d->cap[d->count - 2], b = d->cap[d->count - 1];
+    uint8_t recent = a > b ? a : b;
+    return recent < held ? recent : held;
+}
+#endif
