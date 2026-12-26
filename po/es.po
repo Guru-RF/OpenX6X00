@@ -13376,6 +13376,14 @@ msgid "Zone"
 msgstr "Zona horaria"
 
 #: src/settings_window.cpp
+msgid "Only for a modified battery pack"
+msgstr ""
+
+#: src/settings_window.cpp
+msgid "Enable 10 W"
+msgstr ""
+
+#: src/settings_window.cpp
 msgid "STATION"
 msgstr "ESTACIÓN"
 
@@ -13398,6 +13406,10 @@ msgstr "CONTROLES"
 #: src/settings_window.cpp
 msgid "Accel. onset"
 msgstr "Inicio acelerac."
+
+#: src/settings_window.cpp
+msgid "10 W - modified pack only"
+msgstr ""
 
 #: src/settings_window.cpp
 msgid "Per band S-meter cal"

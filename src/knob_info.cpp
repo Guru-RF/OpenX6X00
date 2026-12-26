@@ -227,7 +227,7 @@ class KnobLine {
         /* the settings' ranges (settings_manager.h) */
         float max = ctrl == CTRL_VOL                                            ? BOARD_VOL_MAX
                   : ctrl == CTRL_SQL || ctrl == CTRL_RFG || ctrl == CTRL_MONI ? 100
-                  : ctrl == CTRL_PWR                                            ? BOARD_PWR_MAX
+                  : ctrl == CTRL_PWR                                            ? cfg_pwr_scale_max()
                   : ctrl == CTRL_BRIGHTNESS                                     ? SCREEN_BRIGHT_MAX
                                                                                 : 0;
 

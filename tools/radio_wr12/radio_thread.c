@@ -35,6 +35,7 @@ void base_keys_itself(bool tx) {
     atomic_store(&state, tx ? RADIO_TX : RADIO_RX);
 }
 
+#ifdef BOARD_X6200
 /* A write of the open TX on its way, as open_tx_send has one on the radio thread: under the lock, open_tx_busy set */
 void open_tx_write_begin(void) {
     radio_lock();
@@ -45,3 +46,4 @@ void open_tx_write_end(void) {
     atomic_store(&open_tx_busy, false);
     radio_unlock();
 }
+#endif

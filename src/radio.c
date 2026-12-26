@@ -168,7 +168,7 @@ typedef enum { TX_BY_GUI, TX_BY_PTT, TX_BY_MORSE } tx_by_t;
 static bool tx_refused(tx_by_t by);
 static bool tx_refused_at(int32_t freq, tx_by_t by);
 #ifdef BOARD_PWR_MAX_BAT
-static void tune_cap_top(float top);
+static void apply_supply_cap(void);
 #endif
 static bool radio_tick();
 static void * radio_thread(void *arg);
@@ -218,24 +218,20 @@ static void hkey_sched_cb(void *arg) {
 }
 
 #ifdef BOARD_PWR_MAX_BAT
-/* The supply changed (true: external power), on the LVGL thread. On battery the cap drops and a
- * power set above it comes down to it; back on external power only the cap goes up, the power
- * stays where it was, as in Xiegu's app. And on the X6200 the S-meter takes the attenuator figure
- * for it: its attenuator takes off more on battery alone (#125) */
+/* Both callbacks run on the LVGL thread. Keep the last steady supply separate from the
+ * cap: 10 W can mean either supply, and a transverter can lower the effective top. */
+static bool on_battery;
+
+static void on_bat_10w_change(Subject *subj, void *user_data) {
+    if (on_battery) apply_supply_cap();
+}
+
 static void supply_cb(void *arg) {
+    on_battery = !*(bool *)arg;
 #ifdef BOARD_X6200
-    meter_set_battery(!*(bool *)arg);
+    meter_set_battery(on_battery);    /* the attenuator takes off more on battery alone (#125) */
 #endif
-    if (*(bool *)arg) {
-        cfg_pwr_max_set(BOARD_PWR_MAX);
-    } else {
-        cfg_pwr_max_set(BOARD_PWR_MAX_BAT);
-        tune_cap_top(BOARD_PWR_MAX_BAT);
-        if (param_f_get(cfg_pwr) > BOARD_PWR_MAX_BAT) {
-            cfg_pwr_set(BOARD_PWR_MAX_BAT);
-            msg_schedule_text_fmt("TX power %0.0f W on battery", BOARD_PWR_MAX_BAT);
-        }
-    }
+    apply_supply_cap();
 }
 #endif
 
@@ -514,6 +510,9 @@ void radio_start() {
     subject_subscribe((Subject*)cfg_speaker_off, on_volume_change, NULL);   /* Speaker always off */
     subject_subscribe_and_notify((Subject*)cfg_squelch, on_change_i, (void*)HW_SQL);
     subject_subscribe_and_notify((Subject*)cfg_pwr, on_pwr_change, NULL);
+#ifdef BOARD_PWR_MAX_BAT
+    subject_subscribe((Subject*)cfg_bat_10w, on_bat_10w_change, NULL);
+#endif
     subject_subscribe_and_notify((Subject*)cfg_output_gain, on_change_f, (void*)HW_ADC_DAC_GAIN_F);
     subject_subscribe_and_notify((Subject*)cfg_band_dac_offset, on_change_f, (void*)HW_DAC_GAIN_F);
     subject_subscribe_and_notify((Subject*)cfg_atu_enabled, on_change_i, (void*)HW_ATU_ENABLED);
@@ -1029,7 +1028,11 @@ void radio_stop_swrscan() {
 }
 
 void radio_set_pwr(float d) {
-    WITH_RADIO_LOCK(set_txpwr(d));
+    /* An app may have chosen its own power just before the supply changed. */
+    radio_lock();
+    float top = cfg_pwr_max_get();
+    set_txpwr(d > top ? top : d);
+    radio_unlock();
 }
 
 void radio_set_digi_cap(bool on) {
@@ -1052,15 +1055,22 @@ void radio_set_tune(float w, uint32_t limit_ms) {
 }
 
 #ifdef BOARD_PWR_MAX_BAT
-/* The radio went onto its battery, its top down to `top`: a tune on the air above that is held to it now. The tune's
- * own power (up to 8 W on external power, #87) went to the base as it keyed, and with PWR at the battery's top or
- * under it nothing set the power again: the tune went on at 8 W on the battery, up to its 30 s */
-static void tune_cap_top(float top) {
-    radio_lock();
-    if (tune_cap > top) {
-        tune_cap = top;
-        set_txpwr(txpwr_asked);
+static void apply_supply_cap(void) {
+    float top = BOARD_PWR_MAX;
+
+    if (on_battery) top = param_i_get(cfg_bat_10w) ? BOARD_PWR_MAX_BAT_MOD : BOARD_PWR_MAX_BAT;
+    cfg_pwr_max_set(top);
+
+    /* Never turn PWR up. Plugging in can now lower it too (X6200, 10 W to 8 W). */
+    if (param_f_get(cfg_pwr) > top) {
+        cfg_pwr_set(top);
+        if (on_battery) msg_schedule_text_fmt("TX power %0.0f W on battery", top);
     }
+
+    /* A tune or an app can be above the new limit even when PWR itself did not change. */
+    radio_lock();
+    if (tune_cap > top) tune_cap = top;
+    if (txpwr_asked > top) set_txpwr(top);
     radio_unlock();
 }
 #endif

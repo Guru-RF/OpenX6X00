@@ -572,6 +572,7 @@ static void update_cb(lv_timer_t *t) {
     lv_bar_set_value(sql_bar, param_i_get(cfg_squelch), LV_ANIM_OFF);
     snprintf(buf, sizeof(buf), "%i", (int)param_i_get(cfg_squelch));
     set_text(sql_val, buf);
+    lv_bar_set_range(pwr_bar, 0, (int32_t)(cfg_pwr_scale_max() * 10));
     lv_bar_set_value(pwr_bar, (int32_t)(param_f_get(cfg_pwr) * 10.0f + 0.5f), LV_ANIM_OFF);
     snprintf(buf, sizeof(buf), "%.1f W", param_f_get(cfg_pwr));
     set_text(pwr_val, buf);

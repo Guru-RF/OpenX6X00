@@ -3275,8 +3275,6 @@ static void wl_delete_cb(lv_event_t *e) {
     ts_forget();
     lv_timer_del(wl_timer);
     wl_timer = NULL;
-    wl_menu_back = NULL;
-    wl_menu_close();
     if (wl_kbd) {
         wl_kbd = false;
         textarea_window_close();
@@ -3414,6 +3412,8 @@ static void grid_delete() {
         /* Not while the rows go: the focus steps back over them and focus_cb() would colour
          * a row label already deleted (Settings opened again on the theme, then a tab) */
         lv_group_set_focus_cb(keyboard_group, NULL);
+        wl_menu_back = NULL;   /* the menu belongs to this page, including any pending confirmation */
+        wl_menu_close();
         lv_obj_del(page);
         lv_group_set_focus_cb(keyboard_group, cb);
         page = NULL;
@@ -3839,6 +3839,25 @@ static uint8_t make_zone(uint8_t row) {
     return row + 1;
 }
 
+static void bat_10w_cb(lv_event_t *e) {
+    lv_obj_t *sw = lv_event_get_target(e);
+
+    if (!lv_obj_has_state(sw, LV_STATE_CHECKED)) {
+        cfg_sm.p_bat_10w.set(false);
+        return;
+    }
+    /* Leave both the switch and the saved value off until explicitly confirmed. */
+    lv_obj_clear_state(sw, LV_STATE_CHECKED);
+    wl_tab = "General";
+    wl_menu_open("Only for a modified battery pack", {
+        {"Cancel", "", nullptr},
+        {"Enable 10 W", "", [sw] {
+            cfg_sm.p_bat_10w.set(true);
+            lv_obj_add_state(sw, LV_STATE_CHECKED);
+        }},
+    });
+}
+
 static void make_general_page() {
     time_t  now = time(NULL);
     uint8_t row;
@@ -3862,6 +3881,8 @@ static void make_general_page() {
     row = make_freq_accel(row);
     row = make_param_slider(row, "Accel. onset", &accel_onset_slider);
     row = make_charger(row);
+    wl_row_label(row, "10 W - modified pack only");
+    row_switch(row++, 4, 3, SMALL_3, cfg_sm.p_bat_10w.get(), bat_10w_cb, NULL);
     row = make_param_slider(row, "Per band S-meter cal", &smeter_cal_slider);
     row = make_tx_shift(row);
     /* The Walkie Talkie portrait screen: on at once (walkie.c follows the setting), Settings closes */
@@ -4404,8 +4425,9 @@ static param_slider_t tune_time_slider = {&cfg_sm.p_tune_time, TUNE_TIME_MIN_S, 
 
 static uint8_t make_ext_tune(uint8_t row) {
     wl_row_label(row, "TUNE power, W");
-    float_slider(row_cell(row, 4, 3, SMALL_3), cfg_sm.p_tune_pwr.get(), TUNE_PWR_MIN_W, TUNE_PWR_MAX_W, SMALL_3 - 120,
-                 &tune_pwr_fs);
+    float top = cfg_pwr_scale_max();
+    float_slider(row_cell(row, 4, 3, SMALL_3), std::min(cfg_sm.p_tune_pwr.get(), top), TUNE_PWR_MIN_W, top,
+                 SMALL_3 - 120, &tune_pwr_fs);
     row++;
     wl_row_label(row, "TUNE time limit, s");
     param_slider(row_cell(row, 4, 3, SMALL_3), SMALL_3 - 120, &tune_time_slider);   /* as wide as the power's */
@@ -5673,8 +5695,6 @@ static void bt_page_delete_cb(lv_event_t *e) {
     bt_forget_objs();
     lv_timer_del(bt_timer);
     bt_timer = NULL;
-    wl_menu_back = NULL;
-    wl_menu_close();
 }
 
 /* A value after a row label, as WiFi's Status: a pill and a text, or a text */

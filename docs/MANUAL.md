@@ -2979,24 +2979,32 @@ its Apps card; a change there shows on the radio at once.
 
 ## Transmitting
 
-TX power (PWR) goes from 0.1 W to 10 W on the X6100, and to 8 W on the X6200:
-its rating on an external supply. The Power knob control, TX power on WLK 1,
+On an external supply, TX power (PWR) goes from 0.1 W to 10 W on the X6100
+and to 8 W on the X6200. The Power knob control, TX power on WLK 1,
 the browser panel's PWR, TCI's `drive` (100 % is the radio's top: 10 W, or 8 W on the X6200) and CAT stop there.
 Up to v0.3.6 the X6200 also went up to 10 W and asked its base for that
 (issue #53). A setting saved above 8 W comes back as 8 W. The TX meter keeps
 its 0-10 W scale on both radios, so it shows what the radio measures.
 
-On battery both radios stop at 5 W: the X6200 as Xiegu's own firmware (1.0.8)
-does, the X6100 as Xiegu rates it on its battery (up to v0.3.12 the X6100 had
-no battery limit and went up to 10 W on its pack, #258). The radio follows
+By default both radios stop at 5 W on battery. This matches Xiegu's firmware
+(1.0.8) on the X6200 and the X6100's battery rating. Up to v0.3.12 the X6100
+had no battery limit and went up to 10 W on its pack (#258). The radio follows
 the supply once it has been steady for 5 seconds (and once the battery
 readings count after power-on, see [low battery](#low-battery)). With
 PWR above 5 W when the supply goes, PWR comes down to 5 W and the radio says
 "TX power 5 W on battery". When the supply comes back PWR stays at 5 W: the
 top goes back to 10 W on the X6100 and 8 W on the X6200, turn it up yourself.
-On battery every way of setting PWR stops at 5 W: TCI's `drive` gives 5 W from
+The 5 W battery limit applies to every control. TCI's `drive` gives 5 W from
 50 % up on the X6100 and from 62 % up on the X6200, and the browser panel's PWR
 goes back to 5 W.
+
+**Only use this setting with a modified battery pack.** In Settings >
+General > CONTROLS, **10 W - modified pack only** lets you set PWR up to
+10 W on battery on either radio. The switch is off by default. Choose
+**Enable 10 W** at the warning to save the setting, or **Cancel** to leave
+it off. Turning it off on battery brings PWR above 5 W back to 5 W with
+the same message. External limits stay the same. If PWR is above 8 W
+when you plug in the X6200, it comes down to 8 W.
 
 ### Amateur bands only
 
@@ -3489,8 +3497,8 @@ second), under the transverter's from, to and shift: Off, the default, or
   tune" action): its carrier is the base's own, at a power the radio does
   not set. It says "No tuner: 0.5 W transverter". TUNE for an external
   tuner tunes, at its TUNE power or the limit, whichever is lower.
-- On battery the 5 W top stays: off the transverter PWR comes back to 5 W
-  at most.
+- When you leave a transverter band, the [supply limit](#transmitting)
+  still applies to the restored PWR (5 W by default on battery).
 - The Winlink page's Power row says when the limit is what holds Winlink.
 
 Not tried on a radio with a transverter yet: checked on the PC build.
@@ -3685,13 +3693,12 @@ What goes on the air:
 - At the TUNE power, 1.0 W by default, whatever PWR is set to, higher or
   lower; while it tunes the power never goes above it, PWR turned up
   meanwhile included. Where: Settings > TX Cal > EXTERNAL TUNER > TUNE power,
-  W: 0.1 W up to the radio's PWR top, 10 W on the X6100 and 8 W on the X6200,
-  for a tuner that needs about 9 W to match (#87). In a digital app too:
-  the apps' 7 W cap is for their own transmissions, not for the tune. On
-  battery either radio stops at its 5 W as always, a tune under way too once the
-  radio has gone onto its battery (unplugged, after the 5 s it waits for the
-  supply to settle), and on a transverter's band at its
-  [TX power limit](#transverter-tx-power-limit).
+  W, from 0.1 W up to the radio's PWR top, for a tuner that needs about
+  9 W to match (#87). The apps' 7 W cap applies only to their own
+  transmissions. A tune already under way follows the
+  [supply limit](#transmitting) once the supply has been steady for
+  5 seconds. On a transverter's band its
+  [TX power limit](#transverter-tx-power-limit) also applies.
 - Above 1 W the radio's own ATU goes off first, on both radios, so the tuner
   at the antenna matches alone. The screen says so ("TUNE 5.0 W, 15 s, ATU
   off"), and the ATU stays off after the tune: a press of the ATU key (or the
@@ -10227,8 +10234,9 @@ the radio, hears it, keys it and sends CW with it.
   many are kept and as many of them as fit on its two lines.
 - What it carries: `vfo`, `modulation` (lsb, usb, cw, cwr, am, nfm, digl,
   digu), `rx_filter_band`, `agc_mode`, `rit_enable` / `rit_offset`,
-  `drive` (TX power, 0-100 %: 0.1 W up to 10 W, 8 W on the X6200; on
-  battery 5 W, from 50 % up on the X6100 and 62 % up on the X6200),
+  `drive` ([TX power](#transmitting), 0-100 % from 0.1 W to 10 W or 8 W
+  on the X6200 with external power, capped on a stock battery at 5 W
+  from 50 % up on the X6100 and 62 % up on the X6200),
   `trx` (PTT; `trx:0,true,tci;` keys with the client's
   audio as the microphone), `cw_macros`, `cw_macros_stop`,
   `cw_macros_speed` and `cw_keyer_speed` (CW, below), `rx_smeter` and `rx_channel_sensors` (the
@@ -11428,7 +11436,7 @@ of QSOs not on the page stay as they are.
 | `14` | `02` | RF gain (0-255) | yes | yes |
 | `14` | `03` | Squelch (0-255) | yes | yes |
 | `14` | `09` | CW pitch (0-255 = 300-900 Hz) | yes | yes |
-| `14` | `0A` | TX power (0-255 = 0-10 W; the X6200 stops at 8 W) | yes | yes |
+| `14` | `0A` | TX power (0-255 = 0-10 W, subject to the [supply limit](#transmitting)) | yes | yes |
 | `14` | `15` | Monitor level | yes | - |
 | `15` | `02` | S-meter (the CI-V scale, 120 = S9, for network clients) | yes | - |
 | `15` | `11` | TX power meter (0 in receive, and in a transmission until its first reading) | yes | - |

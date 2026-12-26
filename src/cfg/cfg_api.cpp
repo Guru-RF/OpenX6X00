@@ -21,6 +21,7 @@ ParamInt         *cfg_rfgain              = nullptr;
 ParamInt         *cfg_rit                 = nullptr;
 ParamInt         *cfg_xit                 = nullptr;
 ParamFloat       *cfg_pwr                 = nullptr;
+ParamInt         *cfg_bat_10w             = nullptr;
 ParamInt         *cfg_band_id             = nullptr;
 ParamInt         *cfg_mic                 = nullptr;
 ParamInt         *cfg_hmic                = nullptr;
@@ -295,6 +296,7 @@ void cfg_api_init(void (*on_db_error)(const char *)) {
     cfg_rit              = &cfg_sm.p_rit;
     cfg_xit              = &cfg_sm.p_xit;
     cfg_pwr              = &cfg_sm.p_pwr;
+    cfg_bat_10w          = &cfg_sm.p_bat_10w;
     cfg_band_id          = &cfg_sm.p_band_id;
     cfg_mic              = &cfg_sm.p_mic;
     cfg_wefax_tilt       = &cfg_sm.p_wefax_tilt;

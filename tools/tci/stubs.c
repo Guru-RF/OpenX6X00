@@ -59,6 +59,8 @@ float   param_f_get(const ParamFloat *p) { return p->v; }
 int32_t cparam_i_get(const ComputedParamInt *p) { return p->v; }
 void    cparam_i_set(ComputedParamInt *p, int32_t v) { p->v = v; }
 bool    cfg_is_valid_hw_freq(int32_t f) { return f >= 100000 && f <= 55000000; }
+float   stub_pwr_scale = BOARD_PWR_MAX;
+float   cfg_pwr_scale_max(void) { return stub_pwr_scale; }
 void    cfg_pwr_set(float w) { pwr.v = w; fprintf(stderr, "[stub] power %.1f W\n", w); }
 
 /* ---- the radio's keyer (cw_encoder.c): each text it was given kept in stub_cw_text, a line each, and for

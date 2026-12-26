@@ -23,6 +23,7 @@
 enum { A = 0, B = 1 };
 
 extern bool     stub_defer, stub_tx_refused;
+extern float    stub_pwr_scale;
 extern void (*stub_modem_on)(void);
 int             stub_run(int n);
 extern char     stub_cw_text[4096], stub_said[128];
@@ -683,6 +684,21 @@ static void control_given_back(void) {
     say(A, "trx:0,false;");
     gui(-1);
     check(!on_air() && ctl_holds(CTL_TCI, A), "A had control before its start: A keeps it");
+}
+
+/* On the X6200, changing supply can change the scale even when PWR stays put. */
+static void drive_scale(void) {
+    client_open(A);
+    stub_pwr_scale = 8.0f;
+    say(A, "drive:0,100;");
+    gui(-1);
+    check(param_f_get(cfg_pwr) == 8.0f && last.drive == 100, "100% on external power is 8 W");
+    stub_pwr_scale = 10.0f;
+    follow();
+    check(last.drive == 80, "8 W on a modified battery is 80%, even after a drive command");
+    say(A, "drive:0,100;");
+    gui(-1);
+    check(param_f_get(cfg_pwr) == 10.0f && last.drive == 100, "100% on a modified battery is 10 W");
 }
 
 /* Listen only: tuning, the mode, filter, AGC, RIT, drive and a key are answered with the state as it is; nothing goes
@@ -1705,6 +1721,7 @@ int main(void) {
         {"A TCI audio start sets the modem bit before it counts as keyed; refused where the radio does not transmit",
          tci_modem_first},
         {"A browser's TCI audio start gives the browser its control back at the end", control_given_back},
+        {"Drive follows the X6200 supply", drive_scale},
         {"Listen only: a client's tuning and key answered with the state", listen_only},
         {"dds answered with the frequency, an unknown command with nothing", dds_and_unknown},
         {"A question (Hamlib's poll) takes no control, a set does", questions_take_no_control},

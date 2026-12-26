@@ -15,29 +15,37 @@ TOP    := ../..
 SRC    := $(TOP)/src
 DEPS   ?= $(TOP)/build-host/deps
 LVGL   ?= $(TOP)/lvgl
-DEFS   := -DBOARD_X6200=1 -DHOST_BUILD=1 -DLV_CONF_INCLUDE_SIMPLE -DLV_LVGL_H_INCLUDE_SIMPLE -DUSE_SDL=1 -DUSE_DRM=0 \
+DEFS   := -DHOST_BUILD=1 -DLV_CONF_INCLUDE_SIMPLE -DLV_LVGL_H_INCLUDE_SIMPLE -DUSE_SDL=1 -DUSE_DRM=0 \
           -DUSE_FBDEV=0 -DBOARD_DATA='"$(CURDIR)/build"' -DBOARD_SHARE='"$(CURDIR)/build"' \
           -DBASE_GUARD_LOG='"$(CURDIR)/build/base_i2c.log"'
 INC    := -I $(TOP) -I $(SRC) -I $(SRC)/cfg -I $(DEPS)/include -isystem $(LVGL) $(shell pkg-config --cflags libnm)
 # radio.c as the PC build has it, without its warnings; the test's own files with them (but params/types.h's comment)
-GUI    := -std=gnu11 -O1 -g -pthread $(DEFS) $(INC)
-CFLAGS := $(GUI) -Wall -Wextra -Wno-comment
+GUI    = -std=gnu11 -O1 -g -pthread $(DEFS) $(INC)
+CFLAGS = $(GUI) -Wall -Wextra -Wno-comment
 WRAPS  := -Wl,--wrap=hw_vfo_set_freq -Wl,--wrap=hw_set_i -Wl,--wrap=hw_set_f -Wl,--wrap=pthread_create \
           -Wl,--wrap=pthread_detach -Wl,--wrap=base_no_data -Wl,--wrap=base_guard_log_free -Wl,--wrap=hw_pin_set \
           -Wl,--wrap=hw_flow_read
 
 all: test
 
-build/radio.o: radio_thread.c $(SRC)/radio.c $(wildcard $(SRC)/*.h $(SRC)/hw/*.h $(SRC)/cfg/*.h)
+# Exercise the same supply transitions through radio.c on both boards.
+COMMON := fakes.c ../speech/silent.c $(SRC)/hw/stub/hw_stub.c $(SRC)/base_guard.c $(SRC)/pa_bias.c \
+          $(SRC)/cfg/ham_bands.c $(SRC)/cfg/tx_ranges.c $(SRC)/bat_watch.c
+
+build/radio.o radio_wr12_test build/power_x6200: private DEFS += -DBOARD_X6200=1
+build/radio.o build/radio_x6100.o: radio_thread.c $(SRC)/radio.c $(wildcard $(SRC)/*.h $(SRC)/hw/*.h $(SRC)/cfg/*.h)
 	mkdir -p build && $(CC) $(GUI) -c -o $@ radio_thread.c
 
-radio_wr12_test: radio_wr12_test.c fakes.c fakes.h build/radio.o $(SRC)/hw/stub/hw_stub.c $(SRC)/base_guard.c \
-                 $(SRC)/pa_bias.c $(SRC)/cfg/ham_bands.c $(SRC)/cfg/tx_ranges.c $(SRC)/bat_watch.c
-	$(CC) $(CFLAGS) -o $@ radio_wr12_test.c fakes.c ../speech/silent.c build/radio.o $(SRC)/hw/stub/hw_stub.c $(SRC)/base_guard.c \
-	    $(SRC)/pa_bias.c $(SRC)/cfg/ham_bands.c $(SRC)/cfg/tx_ranges.c $(SRC)/bat_watch.c -lm $(WRAPS)
+radio_wr12_test: radio_wr12_test.c build/radio.o
+build/power_x6200: power_test.c build/radio.o
+build/power_x6100: power_test.c build/radio_x6100.o
+radio_wr12_test build/power_x6200 build/power_x6100: $(COMMON) fakes.h
+	$(CC) $(CFLAGS) -o $@ $(filter %.c %.o,$^) -lm $(WRAPS)
 
-test: radio_wr12_test
+test: radio_wr12_test build/power_x6100 build/power_x6200
 	./radio_wr12_test
+	./build/power_x6100
+	./build/power_x6200
 
 clean:
 	rm -rf radio_wr12_test radio_wr12_test.log build
