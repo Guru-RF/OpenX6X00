@@ -1,579 +1,237 @@
 % rebase('base.html', title='FT8')
+<!-- FT8, FT4 and FT2 on the radio. Adapted from OlivLoze's app wall.
+     SPDX-License-Identifier: LGPL-2.1-or-later -->
 <link href="/static/css/apps.css?v=2" rel="stylesheet">
-<style>
-/* The FT8 page: the radio's FT8 app from the browser, as a wall of four screens and a desk: the app's waterfall,
- * the stations on a map, the band's decodes, what concerns our QSO, and the app's buttons. The radio decodes,
- * answers and logs on its own; the page shows and commands. Everything comes from the radio, nothing from the
- * internet. From OlivLoze's fork. SPDX-License-Identifier: LGPL-2.1-or-later */
-.t-cq .m{color:var(--c-cq)} .t-pota .m{color:var(--c-pota)} .t-dx .m{color:var(--c-dx)}
-.t-me{background:rgba(255,107,107,.13);border-left-color:var(--c-me)} .t-me .m{color:#fff}
-.t-me.go:hover{background:rgba(255,107,107,.2)}
-.t-wk{opacity:.55} .t-wk .m{font-weight:400}
-.t-wk .m svg{width:12px;height:12px;stroke:var(--c-cq);fill:none;stroke-width:2.4;vertical-align:-1px;margin-right:4px}
-.t-tx{background:rgba(255,107,107,.08);border-left-color:var(--c-me)} .t-tx .m,.t-tx .u{color:var(--c-me)}
-.t-start{border-left:2px dashed var(--c-mine);background:rgba(255,176,32,.06)} .t-start .m{color:var(--c-mine)}
-.logged{display:flex;align-items:center;gap:8px;margin:4px 12px;padding:3px 8px;border:1px solid #2f6b45;border-radius:6px;font-size:12px;font-weight:600;color:var(--ok)}
-.qsoinfo{position:absolute;right:8px;top:8px;background:rgba(11,19,32,.88);border:1px solid #7a5a16;border-radius:8px;padding:4px 9px;font:12px var(--mono)}
-.qsoinfo b{color:var(--c-mine)}
-.steps{display:flex;align-items:center;flex-wrap:wrap;row-gap:4px}
-.st{display:flex;align-items:center;gap:6px;font-size:12.5px;font-weight:600;color:var(--dim);white-space:nowrap}
-.st i{width:8px;height:8px;border-radius:50%;border:1.5px solid currentColor;flex:none}
-.st small{font:11.5px var(--mono);color:var(--dim)}
-.st.done{color:var(--ok)} .st.done i{background:var(--ok)}
-.st.cur{color:var(--c-mine)} .st.cur i{background:var(--c-mine)}
-.st.tx{color:var(--c-me)} .st.tx i{background:var(--c-me)}
-.st.off{opacity:.45}
-.steps b{flex:1;height:1px;background:var(--line2);margin:0 8px;min-width:10px}
-.txgrid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:4px}
-.tx{display:flex;align-items:center;gap:6px;height:28px;padding:0 8px;border:1px solid var(--line);border-radius:6px;background:var(--well);font:12px var(--mono);color:var(--dim);min-width:0}
-.tx b{font:600 11.5px system-ui,sans-serif;flex:none}
-.tx span{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.tx.done{opacity:.55} .tx.done span{text-decoration:line-through}
-.tx.next{border-color:var(--c-mine);background:rgba(255,176,32,.12);color:var(--text)}
-.tx.next b{color:var(--c-mine)}
-.tx.next.live{border-color:var(--c-me);background:rgba(255,107,107,.18)} .tx.next.live b{color:var(--c-me)}
-@media (max-width:760px){.txgrid{grid-template-columns:1fr 1fr}}
-#slots{display:flex;gap:4px}
-#slots span{flex:1;text-align:center;border-bottom:3px solid currentColor;font:600 12px var(--mono);opacity:.45}
-#slots .active{opacity:1}
-.slot-a{color:var(--c-oth);background:rgba(92,184,255,.07)}
-.slot-b{color:var(--c-mine);background:rgba(255,176,32,.07)}
-.sep.slot-a::after,.sep.slot-b::after{background:currentColor;opacity:.65}
-#map{touch-action:none;cursor:grab;user-select:none}
-#map.locked{cursor:default;touch-action:pan-y}
-#dots [data-call]{cursor:pointer;stroke:transparent;stroke-width:9;pointer-events:all}
-#dots .pulse,#dots text,.mapkey,.qsoinfo{pointer-events:none}
-.map-tools,#pick{position:absolute;top:6px;left:6px;display:flex;gap:4px;align-items:center}
-.map-tools .chip,#pick .chip,.app-top .chip{min-height:32px;min-width:32px}
-#pick{flex-wrap:wrap;max-width:calc(100% - 12px);background:var(--well);padding:6px;border:1px solid var(--accent);border-radius:8px;font:13px var(--mono)}
-#pick[hidden]{display:none}
-#answer{color:var(--c-mine)}
-</style>
+<link href="/static/css/ft8_mobile.css?v=2" rel="stylesheet">
+<div class="app-page ft" id="console">
+  <svg width="0" height="0" style="position:absolute" aria-hidden="true">
+    <symbol id="ft-up" viewBox="0 0 24 24"><path d="m9 5 7 7-7 7"/></symbol>
+    <symbol id="ft-sun" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M12 2v2m0 16v2M2 12h2m16 0h2M5 5l1.5 1.5m11 11L19 19M5 19l1.5-1.5m11-11L19 5"/></symbol>
+    <symbol id="ft-moon" viewBox="0 0 24 24"><path d="M20 14A9 9 0 0 1 10 3a9 9 0 1 0 10 11Z"/></symbol>
+    <symbol id="ft-stop" viewBox="0 0 24 24"><rect x="4" y="4" width="16" height="16" rx="2" fill="currentColor"/></symbol>
+    <symbol id="ft-close" viewBox="0 0 24 24"><path d="m6 6 12 12M6 18 18 6"/></symbol>
+    <symbol id="ft-link" viewBox="0 0 24 24"><path d="M4 20v-3m5 3v-8m5 8V7m5 13V3" stroke-width="3"/></symbol>
+    <symbol id="ft-wave" viewBox="0 0 24 24"><path d="M2 12h3l3-7 4 14 4-11 2 4h4"/></symbol>
+    <symbol id="ft-globe" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><ellipse cx="12" cy="12" rx="4" ry="9"/><path d="M3 12h18"/></symbol>
+    <symbol id="ft-list" viewBox="0 0 24 24"><path d="M3 5h1m4 0h13M3 12h1m4 0h13M3 19h1m4 0h13"/></symbol>
+    <symbol id="ft-pause" viewBox="0 0 24 24"><path d="M8 5v14m8-14v14" stroke-width="4"/></symbol>
+    <symbol id="ft-play" viewBox="0 0 24 24"><path d="M6 4v16l13-8Z" fill="currentColor"/></symbol>
+  </svg>
 
-<div class="app-page">
-<h2><svg class="i"><use href="#i-pulse"/></svg>FT8</h2>
-<div class="app-top">
-  <button type="button" class="chip" id="b-band-down" disabled>Band −</button>
-  <button type="button" class="chip" id="b-band-up" disabled>Band +</button>
-  <span class="lbl"><span id="where">-</span> · <span class="num" id="utc" style="color:var(--text)">--:--:--</span> UTC</span>
-  <span id="ses" class="health"></span><span class="grow"></span><span id="health" class="health"></span>
-</div>
-
-<section class="app-wall" id="wall">
-  <div class="tabs" role="tablist" data-g="top">
-    <button type="button" role="tab" data-t="m-wf" aria-selected="true">Waterfall</button>
-    <button type="button" role="tab" data-t="m-map" aria-selected="false">Map <span class="n" id="n-map">0</span></button>
+  <div id="strip">
+    <div class="dial">
+      <button id="band-dn" aria-label="Previous band preset" disabled><svg class="fi back"><use href="#ft-up"/></svg></button>
+      <button id="bands" aria-label="Select band and frequency" aria-haspopup="dialog">
+        <span id="band">—</span><strong id="freq">—</strong><small>MHz</small><svg class="fi down"><use href="#ft-up"/></svg>
+      </button>
+      <button id="band-up" aria-label="Next band preset" disabled><svg class="fi"><use href="#ft-up"/></svg></button>
+    </div>
+    <div class="air">
+      <div class="air-mode"><i></i><strong id="air" role="status">CONNECTING</strong></div>
+      <span class="num" id="air-detail">Waiting for the radio</span>
+    </div>
+    <div class="meters" aria-label="Radio measurements">
+      <span id="meter-label">TX</span>
+      <div id="power-cell"><small>PWR<span id="power-label"></span><span id="power-abbr" aria-hidden="true"></span><svg aria-hidden="true" viewBox="0 0 16 14"><path d="M1 4h13l-3-3M15 10H2l3 3"/></svg></small><b id="watts">—</b><i id="power-bar"></i><button type="button" id="power-mode" aria-label="Last TX power" disabled></button></div>
+      <div id="swr-cell"><small>SWR<span id="swr-label"></span><span id="swr-abbr" aria-hidden="true"></span><svg aria-hidden="true" viewBox="0 0 16 14"><path d="M1 4h13l-3-3M15 10H2l3 3"/></svg></small><b id="swr">—</b><i id="swr-bar"></i><button type="button" id="swr-mode" aria-label="Last TX SWR" disabled></button></div>
+      <button id="rx-stats" class="phone" aria-haspopup="dialog" aria-label="Reception in the past five minutes and band conditions">
+        <span>Heard<b id="rx-count">0</b></span><span>CQ<b id="rx-cq">0</b></span><span title="Median SNR in dB">SNR<b id="rx-snr">—</b></span>
+      </button>
+      <button id="quick-atu" type="button" aria-label="Antenna tuner" disabled><small>ATU</small><b id="atu-value">—</b></button>
+    </div>
+    <button id="settings" class="gear" aria-label="Radio controls and tuner" title="Radio controls and tuner" aria-haspopup="dialog"><svg class="fi"><use href="#i-sliders"/></svg><span><b id="mode">FT8</b><small id="config">Radio</small></span></button>
   </div>
 
-  <article class="mon pane show" data-g="top" id="m-wf">
-    <div class="mh"><span class="led off" id="led-wf"></span><h3>Waterfall</h3>
-      <span class="lbl wfx">the app's audio</span>
-      <div class="meta"><span class="lbl wfx">A click: our TX there</span></div></div>
-    <div class="mb"><div class="wf">
-      <div class="scale" id="scale"></div>
-      <div class="wfb" id="wfb"><canvas id="wfc" width="480" height="256"></canvas><canvas id="wfo"></canvas>
-        <div class="empty" id="wf-empty">The app is closed: Open starts it on the radio, and its waterfall shows here.</div></div>
-    </div></div>
-  </article>
+  <div class="readouts">
+    <button id="conditions" aria-haspopup="dialog" aria-label="Band conditions and five-minute activity">
+      <b class="wide">Conditions</b>
+      <span id="ratings"><svg class="fi"><use href="#ft-sun"/></svg><b id="day">—</b><svg class="fi"><use href="#ft-moon"/></svg><b id="night">—</b></span>
+      <span id="age"></span><span class="wide" id="solar"></span>
+      <span class="heard"><b id="heard">0</b> heard <span id="cq-count"></span><span class="wide"> · 5 min</span></span>
+      <svg class="fi end"><use href="#ft-up"/></svg>
+    </button>
+    <button id="display-btn" class="phone" aria-haspopup="dialog" aria-label="Change display and text size"><svg class="fi"><use id="view-symbol" href="#ft-wave"/></svg><span id="view-name">Waterfall</span><svg class="fi down"><use href="#ft-up"/></svg></button>
+    <button id="connection" aria-label="Connection and pairing" aria-haspopup="dialog"><svg class="fi"><use href="#ft-link"/></svg><span id="role">Link</span></button>
+    <span id="clock"><b id="utc" class="num">--:--:--</b> UTC</span>
+  </div>
 
+  <section class="app-wall" id="wall" aria-label="Radio activity">
+    <div id="phone-nav" class="phone" role="group" aria-label="Messages">
+      <button id="feed-all" data-feed="all" aria-pressed="true" aria-controls="dec" aria-haspopup="dialog"><span class="all-tag">All<i id="filter-dot" aria-hidden="true"></i></span><span id="feed-total">0</span></button>
+      <button id="feed-qso" data-feed="qso" aria-pressed="false" aria-controls="rx">QSO <span id="feed-replies">0</span></button>
+      <button id="feed-finished" data-feed="finished" aria-pressed="false" aria-label="Finished QSOs today UTC" aria-controls="finished">Finished <span id="feed-finished-count">—</span></button>
+      <button id="pause-list" aria-pressed="false" aria-label="Pause incoming rows"><svg class="fi"><use id="pause-mark" href="#ft-pause"/></svg></button>
+    </div>
+    <button class="phone" id="latest" hidden>Latest</button>
+    <div class="tabs" role="tablist" data-g="top" aria-label="Visual display">
+      <button role="tab" data-t="m-wf" aria-controls="m-wf" aria-selected="true">Waterfall</button>
+      <button role="tab" data-t="m-map" aria-controls="m-map" aria-selected="false">Map <span class="n" id="n-map">0</span></button>
+      <button role="tab" data-t="m-none" aria-controls="m-none" aria-selected="false">List only</button>
+    </div>
+    <article class="mon pane show" data-g="top" id="m-wf">
+      <div class="mh"><span class="led off" id="led-wf"></span><h3>Waterfall</h3><span class="lbl">Tap to set TX tone</span>
+        <div class="meta"><span class="lbl num" id="tone"></span></div></div>
+      <div class="mb"><div class="wf"><div class="scale" id="scale"></div>
+        <div class="wfb" id="wfb"><canvas id="wfc" width="480" height="256"></canvas><canvas id="wfo"></canvas>
+          <div class="empty" id="wf-empty">Waiting for audio from the radio</div></div>
+      </div></div>
+    </article>
+    <div class="pane" data-g="top" id="m-none"></div>
   <article class="mon pane" data-g="top" id="m-map">
-    <div class="mh"><span class="led" style="--c:var(--c-oth)"></span><h3>Map</h3>
-      <span class="lbl"><span id="mygrid">-</span> · <span class="num" id="nst">0</span> stations</span>
-      <div class="meta"><button type="button" class="chip" id="z-near" aria-pressed="true">Near</button><button type="button" class="chip" id="z-world" aria-pressed="false">World</button><button type="button" class="chip gap" id="z-sat" aria-pressed="false" title="NASA's Blue Marble under the stations, or the plain map">Sat</button></div></div>
+    <div class="mh"><span class="led" style="--c:var(--c-oth)"></span><h3>Heard stations</h3>
+      <span class="lbl"><span id="mygrid">-</span> · <span class="num" id="nst">0</span></span>
+      <div class="meta map-tools">
+        <button type="button" class="chip" id="z-in" aria-label="Zoom in">+</button>
+        <button type="button" class="chip" id="z-out" aria-label="Zoom out">−</button>
+        <button type="button" class="chip" id="z-reset">Reset</button>
+        <button type="button" class="chip" id="z-lock" aria-pressed="false">Lock</button>
+        <button type="button" class="chip" id="z-near" aria-pressed="true">Near</button><button type="button" class="chip" id="z-world" aria-pressed="false">World</button><button type="button" class="chip gap" id="z-sat" aria-pressed="false" title="Show satellite imagery">Sat</button></div></div>
     <div class="mb">
-      <svg id="map" viewBox="150 15 75 46" preserveAspectRatio="xMidYMid slice" aria-label="Stations heard, at their locator">
+      <svg id="map" viewBox="150 15 75 46" preserveAspectRatio="xMidYMid meet" aria-label="Stations heard, at their locator">
         <defs><pattern id="gr" width="10" height="10" patternUnits="userSpaceOnUse"><path d="M10 0H0V10" fill="none" stroke="rgba(143,163,184,.12)" stroke-width=".15"/></pattern></defs>
         <rect x="-360" y="0" width="1080" height="180" fill="url(#gr)"/>
         <image id="sat" x="0" y="0" width="360" height="180" preserveAspectRatio="none" display="none"/>
         <path id="land" vector-effect="non-scaling-stroke" d=""/>
         <g id="gc"></g><g id="dots"></g>
       </svg>
-      <div class="map-tools">
-        <button type="button" class="chip" id="z-in" aria-label="Zoom in">+</button>
-        <button type="button" class="chip" id="z-out" aria-label="Zoom out">−</button>
-        <button type="button" class="chip" id="z-reset">Reset</button>
-        <button type="button" class="chip" id="z-lock" aria-pressed="false">Lock</button>
-      </div>
       <div class="qsoinfo" id="qsoinfo" hidden>QSO <b id="q-call"></b> <span id="q-more"></span></div>
-      <div id="pick" hidden>
-        <span id="pick-call"></span>
-        <button type="button" class="chip" id="answer">Confirm reply</button>
-        <button type="button" class="chip" id="cancel-answer">Cancel</button>
-      </div>
       <div class="mapkey">
         <span style="--c:var(--c-cq)"><i></i>CQ</span><span style="--c:var(--c-pota)"><i></i>POTA</span><span style="--c:var(--c-dx)"><i></i>CQ DX</span><span style="--c:var(--c-me)"><i></i>Calling me</span><span style="--c:var(--c-oth)"><i></i>Other</span><span style="--c:var(--c-mine)"><i></i>Me</span>
       </div>
     </div>
   </article>
 
-  <div class="tabs" role="tablist" data-g="bot">
-    <button type="button" role="tab" data-t="m-dec" aria-selected="true">Band activity <span class="n" id="n-dec">0</span></button>
-    <button type="button" role="tab" data-t="m-rx" aria-selected="false">QSO <span class="n" id="n-rx">0</span></button>
-  </div>
 
-  <article class="mon pane show" data-g="bot" id="m-dec">
-    <div class="mh"><span class="led" style="--c:var(--c-pota)"></span><h3>Band activity</h3>
-      <span class="lbl"><span class="num" id="slotn">0</span> in the last slot</span>
-      <div class="meta"><button type="button" class="chip" id="b-clear">Clear</button></div></div>
-    <div class="mb"><div class="list" id="dec">
-      <div class="row thead"><span>UTC</span><span class="r">dB</span><span class="r">Hz</span><span>Message</span><span class="k">Country · km</span></div>
-      <div class="empty" id="dec-empty">No decodes yet. A tap on a CQ or a call answers it in our next slot.</div>
-    </div></div>
-  </article>
+    <div class="tabs" role="tablist" data-g="bot" aria-label="Messages">
+      <button role="tab" data-t="m-dec" aria-controls="m-dec" aria-selected="true">Activity <span class="n" id="n-dec">0</span></button>
+      <button role="tab" data-t="m-rx" aria-controls="m-rx" aria-selected="false">QSO <span class="n" id="n-rx">0</span></button>
+    </div>
+    <article class="mon pane show" data-g="bot" id="m-dec">
+      <div class="mh"><h3>Band activity</h3><span class="lbl" id="slotn">Listening</span>
+        <div class="meta filters" role="group" aria-label="Filter decodes">
+          <button data-filter="all" aria-pressed="true">All</button><button data-filter="cq" aria-pressed="false">CQ</button>
+          <button data-filter="new" aria-pressed="false" title="CQ from stations not marked worked">New CQ</button>
+        </div><button id="b-clear" class="quiet">Clear</button></div>
+      <div class="mb"><div class="list" id="dec" data-filter="all">
+        <div class="empty" id="dec-empty">Waiting for decodes on this frequency</div>
+      </div>
+      <section id="finished" hidden aria-label="Finished QSOs today UTC">
+        <div id="saved-list">
+          <div class="empty" role="status" id="log-empty"></div>
+          <div id="saved-rows" role="list"></div>
+        </div>
+      </section></div>
+    </article>
+    <article class="mon pane" data-g="bot" id="m-rx">
+      <div class="mh"><h3>QSO</h3><span id="rx-dx" class="num">—</span>
+        <div class="meta"><button class="quiet" id="sequence" aria-haspopup="dialog">Sequence <svg class="fi"><use href="#ft-up"/></svg></button></div></div>
+      <div class="mb"><div class="list" id="rx">
+        <div class="empty" id="rx-empty">Your messages, replies and logged contacts appear here.</div>
+      </div></div>
+    </article>
+  </section>
 
-  <article class="mon pane" data-g="bot" id="m-rx">
-    <div class="mh"><span class="led" style="--c:var(--c-me)"></span><h3>QSO</h3>
-      <span class="lbl">to me, from me, with <span id="rx-dx">-</span></span></div>
-    <div class="mb"><div class="list" id="rx">
-      <div class="row thead"><span>UTC</span><span class="r">dB</span><span class="r">Hz</span><span>Message</span><span class="k">Country · km</span></div>
-      <div class="empty" id="rx-empty">Nothing for us yet: our transmissions and the stations calling us show here.</div>
-    </div></div>
-  </article>
-</section>
+  <section class="desk" id="desk" aria-label="Transmit controls">
+    <div class="slot"><div id="progress"></div></div>
+    <div class="queue">
+      <div id="slots" role="group" aria-label="Current slot"><span class="slot-a">A</span><span class="slot-b">B</span></div>
+      <div class="tick"><b id="seconds">—</b><small id="timer">Slot</small></div>
+      <div class="payload"><span id="stage">Waiting for status</span><strong id="next">—</strong></div>
+      <button id="b-tone" aria-label="Adjust TX audio frequency" aria-haspopup="dialog"><span class="tone-label">TX</span><span class="tone-val"><b id="v-txf">—</b> Hz</span></button>
+    </div>
+    <div class="actions-ft">
+      <button id="b-tx" class="btn" disabled>Arm TX</button>
+      <button id="b-cq" class="btn cq" disabled>Call CQ</button>
+      <button id="b-auto" class="btn auto" disabled>Auto</button>
+      <button id="b-stop" class="btn stop" disabled><svg aria-hidden="true" class="fi"><use href="#ft-stop"/></svg><span id="stop-label">Stop</span></button>
+    </div>
+    <span role="status" id="st" class="status"></span>
+  </section>
 
-<section class="desk" id="desk" aria-label="The app's buttons">
-  <div class="grp">
-    <div class="line">
-      <button type="button" class="btn dup" id="b-open">Open</button>
-      <button type="button" class="btn" id="b-mode" title="FT8, FT4, FT2: the app's protocol">Mode <small id="v-mode">FT8</small></button>
-    </div>
-    <div class="line">
-      <span class="lbl">TX Hz</span>
-      <span class="txhz"><button type="button" id="b-dn" aria-label="TX 10 Hz down">−</button><span id="v-txf">----</span><button type="button" id="b-up" aria-label="TX 10 Hz up">+</button></span>
-    </div>
-  </div>
-  <div class="grp">
-    <div class="steps" id="steps">
-      <span class="st" data-s="listen"><i></i>Listening</span><b></b>
-      <span class="st" data-s="queued"><i></i>Queued <small></small></span><b></b>
-      <span class="st" data-s="slot"><i></i>Next slot <small></small></span><b></b>
-      <span class="st" data-s="sending"><i></i>Sending</span><b></b>
-      <span class="st" data-s="logged"><i></i>Logged <small></small></span>
-    </div>
-    <div class="txgrid" id="txgrid" title="The QSO's messages, as the app sends them one after the other: it picks the next itself"></div>
-    <div class="nextline" id="next">The app is closed: Open starts it on the radio.</div>
-  </div>
-  <div class="cd">
-    <div class="ringcd" title="Seconds to our next slot"><svg viewBox="0 0 64 64"><circle cx="32" cy="32" r="28" stroke="rgba(255,255,255,.08)"/><circle id="cd-arc" cx="32" cy="32" r="28" stroke="var(--c-mine)" stroke-dasharray="176" stroke-dashoffset="176" stroke-linecap="round"/></svg><div><strong id="cd-n">--</strong></div></div>
-    <div>
-    <div id="slots" aria-label="Current receive or transmit slot"><span class="slot-a">A</span><span class="slot-b">B</span></div>
-    <div class="acts">
-      <button type="button" class="btn dup" id="b-tx" title="TX: armed, the queued message goes out in its slot; off, the app only listens and decodes">TX off</button>
-      <button type="button" class="btn cq dup" id="b-cq" title="Call CQ every slot of ours until a station answers">CQ</button>
-      <button type="button" class="btn auto dup" id="b-auto" title="Answer by itself a station that calls us, and carry the QSO through; it never calls CQ on its own">Auto</button>
-      <button type="button" class="btn hold" id="b-hold" title="Hold the TX frequency: do not move onto the station answered">Hold</button>
-      <button type="button" class="btn stop dup" id="b-stop" title="Stop the transmission, drop the queued message, CQ off, TX off">Stop</button>
-    </div>
-    </div>
-  </div>
-  <span class="status" id="st"></span>
-</section>
-
-<div class="mbar" id="mbar">
-  <div class="top"><div class="nx"><span class="lbl">Next</span><span id="m-next">-</span></div><div class="cds" id="m-cd">--</div></div>
-  <div class="acts2">
-    <button type="button" class="btn" id="m-open">Open</button>
-    <button type="button" class="btn" id="m-tx">TX off</button>
-    <button type="button" class="btn cq" id="m-cq">CQ</button>
-    <button type="button" class="btn auto" id="m-auto">Auto</button>
-    <button type="button" class="btn stop" id="m-stop">Stop</button>
-  </div>
-</div>
-
-<p class="sub app-help">All of it runs on the radio: it decodes, calls and answers with or without this page, and CQ and
-Auto go on when the page closes or loses its link. A tap on a CQ or a call queues one reply for our next slot and arms
-TX. Tap a dot on the map to review the station, then confirm the reply to arm TX. Drag to pan.
-Band − and Band + step through the radio’s presets. A click on the waterfall moves our TX frequency there. TX off makes a dry run: the app listens, decodes and queues,
-and nothing keys the transmitter. The buttons work from a paired browser in control, as on the Panel. With no other
-app open on the radio, the page opens FT8 there by itself.</p>
+  <dialog id="sheet" aria-labelledby="heading">
+    <div class="sheet-head"><div><h2 id="heading"></h2><strong id="sheet-tx" hidden></strong></div><button id="dismiss" aria-label="Close dialog" autofocus><svg class="fi"><use href="#ft-close"/></svg></button></div>
+    <section id="report-filters" hidden>
+      <div class="setting"><span>Hide worked stations</span><button id="omit-worked" aria-label="Hide worked stations" aria-pressed="false">Off</button></div>
+      <div class="setting"><span>CQ only</span><button id="only-cq" aria-label="CQ only" aria-pressed="false">Off</button></div>
+      <div class="setting"><span>Minimum signal</span><button id="filter-snr" aria-label="Minimum signal" aria-pressed="false">Off</button></div>
+      <div id="limit-controls">
+        <button id="limit-minus" aria-label="Lower minimum by 1 dB">−</button>
+        <div><output for="limit-snr" id="limit-value">−15 dB</output>
+        <input type="range" id="limit-snr" min="-30" max="20" step="1" value="-15" aria-label="Minimum signal in dB"></div>
+        <button id="limit-plus" aria-label="Raise minimum by 1 dB">+</button>
+      </div>
+      <div id="filter-count" role="status"></div>
+      <div class="take-actions"><button id="clear-filters">Reset filters</button><button class="primary" id="filters-done">Done</button></div>
+    </section>
+    <section id="display-settings" hidden>
+      <div id="view-choices" role="group" aria-label="Chart above the messages">
+        <button data-chart="m-wf" aria-pressed="true"><svg class="fi"><use href="#ft-wave"/></svg>Waterfall</button>
+        <button data-chart="m-map" aria-pressed="false"><svg class="fi"><use href="#ft-globe"/></svg>Map</button>
+        <button data-chart="m-none" aria-pressed="false"><svg class="fi"><use href="#ft-list"/></svg>List only</button>
+      </div>
+      <div class="setting"><span>Taller waterfall</span><button id="tall-wf" aria-pressed="false">Off</button></div>
+      <div class="setting"><span>Larger message text</span><button id="text-size" aria-pressed="false">Off</button></div>
+      <div class="setting"><span>Tap waterfall to set TX tone</span><button id="tap-tone" aria-pressed="true">On</button></div>
+      <div class="setting"><span>Activity list</span><button id="clear-phone">Clear list</button></div>
+      <p>These display choices apply to this browser. Pausing the list keeps the receiver, meters and TX controls live.</p>
+    </section>
+    <section id="takeover" hidden>
+      <p id="take-info"></p><p>After taking control, tap your action again.</p>
+      <div class="take-actions"><button id="take-cancel">Cancel</button>
+      <button id="take-action" class="primary">Take control</button></div>
+    </section>
+    <section id="choose" hidden>
+      <p id="preset-note"></p><div id="presets"></div>
+      <p>Each step waits for the dial to change and restarts the decoder. A preset replaces a custom dial.</p>
+    </section>
+    <section id="propagation" hidden>
+      <h3 id="local-title">Heard in the past 5 min</h3>
+      <div class="facts"><div>Stations<b id="calls">—</b></div><div>Calling CQ<b id="cqs">—</b></div><div>Median SNR<b id="median">—</b></div></div>
+      <p id="furthest"></p>
+      <h3>HF forecast <span id="fresh"></span></h3>
+      <button id="reload">Refresh forecast</button>
+      <p id="cache-state" role="status"></p>
+      <table id="forecast"><thead><tr><th>Bands</th><th>Day</th><th>Night</th></tr></thead><tbody></tbody></table>
+      <div id="indices"></div><p id="source"></p>
+      <p id="refresh-info">Refresh uses this device’s internet connection. HF estimates from <a target="_blank" rel="noopener noreferrer" href="https://www.mapforham.com/hf-propagation/">Map for HAM</a> using NOAA SWPC data. One request every 5 minutes.</p>
+    </section>
+    <section id="options" hidden>
+      <div class="setting"><span>Digital app</span><button id="b-open">Open</button><button id="b-mode" title="Cycle through the radio's modes">FT8</button></div>
+      <div class="setting"><span>TX tone</span><button id="b-dn" aria-label="TX tone down 10 Hz">−</button><b id="v-tone">—</b><button id="b-up" aria-label="TX tone up 10 Hz">+</button></div>
+      <div class="setting"><span>Hold TX tone</span><button id="b-hold" aria-describedby="hold-info" aria-pressed="false">Off</button></div>
+      <p id="hold-info">On keeps your TX tone when replying. Off follows the other station’s tone. You can still change yours manually.</p>
+      <div class="setting"><span>Set power</span><button id="less" aria-label="Decrease set power">−</button><b id="set-power">—</b><button id="more" aria-label="Increase set power">+</button></div>
+      <p id="limit"></p><p id="last-readout" hidden></p>
+      <div class="setting"><span>Antenna tuner</span><span id="atu-tip" role="status"></span><button id="b-atu" aria-pressed="false">ATU</button><button id="b-tune">Run ATU…</button></div>
+      <p id="lock-reason"></p>
+      <button id="access">Pairing and control <svg class="fi"><use href="#ft-up"/></svg></button>
+    </section>
+    <section id="match" hidden>
+      <h3 id="match-freq"></h3>
+      <p>This enables ATU and transmits RF. Check the antenna and make sure the frequency is clear. FT8 Stop does not cancel the radio’s internal tuning cycle.</p>
+      <button id="start-tune" class="risk">Transmit to tune</button>
+    </section>
+    <section id="pairing" hidden>
+      <div id="health" class="health"></div><div id="ses" class="health"></div>
+      <p id="rights"></p>
+      <h3>Operating remotely</h3>
+      <p>Drag the map to pan. Choose a decode or tap a station on the map and confirm the reply to arm TX. Call CQ also arms TX. Auto answers callers. Hold keeps your TX tone when replying.</p>
+      <p>Closing this page or losing Wi-Fi can leave the radio transmitting. Press Stop and check the radio reports RX before leaving.</p>
+    </section>
+    <section id="reply" hidden>
+      <strong id="reply-text" class="num"></strong><p id="reply-info"></p><p id="reply-hint">Replying arms TX for the next available slot.</p>
+      <button id="answer" class="primary">Reply</button>
+    </section>
+    <section id="steps" hidden><div id="txgrid"></div><p id="repeats"></p><p>Only the highlighted message is queued by the radio. Other steps illustrate the exchange.</p></section>
+    <div class="sheet-status" id="notice" role="status"></div>
+  </dialog>
 </div>
 
 <script src="/static/js/radio_link.js?v=2"></script>
 <script src="/static/js/radio_session.js?v=9"></script>
-<script src="/static/js/app_wall.js?v=4"></script>
+<script src="/static/js/app_wall.js?v=5"></script>
+<script src="/static/js/ft8_desk.js?v=3"></script>
+<script src="/static/js/ft8_mobile.js?v=3"></script>
 <script>
-(function() {
-  "use strict";
-  const MYCALL = {{!me}}.toUpperCase(), MYGRID = {{!grid}}.toUpperCase();
-  const MYBASE = MYCALL.split("/").reduce(function(a, b) { return b.length > a.length ? b : a; }, "");
-  const PROTOS = ["FT4", "FT8", "FT2"], WIDTHS = [83, 50, 42];   /* a signal's width, Hz */
-  let radio = null, ft8 = null, ft8At = 0, state = null, stopped = false;
-  let openedAt = 0, skew = 0;      /* the radio's clock minus ours, from its slot rows */
-  function status(text, error) { if (radio) radio.status(text, error); }
-  /* The app opened on the radio by the page itself when nothing else is open there (RadioSession.autoOpen) */
-  const autoOpen = RadioSession.autoOpen({cmd: "ft8", names: PROTOS, label: "FT8", app: function() { return ft8; },
-    radio: function() { return state; }, can: function() { return radio ? radio.can() : "not connected"; },
-    send: function(s) { return !!radio && radio.send(s); }, status: status,
-    shown: function() { return radio ? radio.shown() : ""; }});
-  function act(s) { return !!radio && radio.act(s); }
-  const pad = AppWall.pad, hms = AppWall.hms;
-  function radioNow() { return Date.now() + skew; }
-  /* "12:00:15" today on the radio's clock, ms */
-  function slotMs(t) {
-    const now = radioNow(), d = new Date(now);
-    let ms = Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate(), +t.slice(0, 2), +t.slice(3, 5), +t.slice(6, 8));
-    if (ms > now + 60000) ms -= 86400000;
-    return ms;
-  }
-  function snr(n) { return (n >= 0 ? "+" : "-") + pad(Math.abs(n)); }
-
-  const ME = AppWall.loc2ll(MYGRID);
-  $("#mygrid").text(MYGRID || "no locator");
-
-  /* ================= the map ================= */
-  /* the kinds' colours, apps.css's */
-  const css = getComputedStyle(document.querySelector(".app-page"));
-  function cvar(n) { return css.getPropertyValue(n).trim(); }
-  const COL = {me: cvar("--c-me"), pota: cvar("--c-pota"), dx: cvar("--c-dx"), cq: cvar("--c-cq"), oth: cvar("--c-oth"), wk: "#6b7a8f", mine: cvar("--c-mine")};
-  let dx = "";
-  const map = AppWall.map({me: ME, meCall: MYBASE, colors: COL, focus: function() { return dx; },
-                           key: "ft8", interactive: true, count: function(n) { $("#nst").text(n); $("#n-map").text(n); }});
-  const stations = map.stations;
-  const svg = document.getElementById("map");
-  let drag = null, locked = false, picked = null;
-
-  function reply(row) {
-    if (!ft8 || !ft8.open || ft8.sending || ft8.nocall || !row.c) return status("Cannot reply now", true);
-    if (act("ft8 reply " + row.id)) status("Answering " + row.c);
-  }
-  function pick(row) {
-    picked = row;
-    $("#pick-call").text(row ? row.c + " · " + row.f + " Hz" : "");
-    $("#pick").prop("hidden", !row);
-  }
-  $("#cancel-answer").on("click", function() { pick(null); });
-  $("#answer").on("click", function() {
-    const row = picked;
-    pick(null);
-    if (!row || stations[row.c]?.row !== row) return status("Station updated. Select it again.", true);
-    reply(row);
-  });
-
-  function view(x, y, w, h) {
-    /* Keep at least half the view on the world. The SVG uses a uniform scale, including when cropped. */
-    x = Math.max(-w/2, Math.min(360 - w/2, x));
-    y = Math.max(-h/2, Math.min(180 - h/2, y));
-    svg.setAttribute("viewBox", [x, y, w, h].join(" "));
-    $("#z-near,#z-world").attr("aria-pressed", "false");
-  }
-  $("#z-in,#z-out").on("click", function() {
-    const b = svg.viewBox.baseVal;
-    const w = Math.max(2, Math.min(360, b.width * (this.id === "z-in" ? 0.65 : 1/0.65)));
-    const h = b.height * w / b.width;
-    view(b.x + (b.width - w)/2, b.y + (b.height - h)/2, w, h);
-    map.draw();
-  });
-  $("#z-reset").on("click", function() { $("#z-near").trigger("click"); });
-  $("#z-lock").on("click", function() {
-    locked = !locked;
-    $(this).attr("aria-pressed", String(locked)).text(locked ? "Unlock" : "Lock");
-    $("#z-in,#z-out,#z-reset,#z-world,#z-near").prop("disabled", locked);
-    svg.classList.toggle("locked", locked);
-  });
-  svg.addEventListener("pointerdown", function(e) {
-    if (!e.isPrimary || e.button !== 0) return;
-    const b = svg.viewBox.baseVal;
-    drag = {id:e.pointerId, x:e.clientX, y:e.clientY, left:b.x, top:b.y, scale:svg.getScreenCTM().a,
-            row:stations[e.target.dataset.call]?.row};
-    svg.setPointerCapture(e.pointerId);
-  });
-  svg.addEventListener("pointermove", function(e) {
-    if (!drag || drag.id !== e.pointerId) return;
-    const x = e.clientX - drag.x, y = e.clientY - drag.y;
-    if (Math.hypot(x, y) > 5) drag.moved = true;
-    if (!drag.moved || locked) return;
-    const b = svg.viewBox.baseVal;
-    view(drag.left - x/drag.scale, drag.top - y/drag.scale, b.width, b.height);
-  });
-  svg.addEventListener("pointerup", function(e) {
-    if (!drag || drag.id !== e.pointerId) return;
-    if (!drag.moved && drag.row) pick(drag.row);
-    drag = null;
-  });
-  svg.addEventListener("lostpointercapture", function() { drag = null; });
-
-  /* ================= the waterfall ================= */
-  /* Over the picture: the slots' edges and times, the calls decoded in each at their frequency, our TX */
-  const slotCalls = {};      /* slot ms: [{c, f, col}] */
-  const wf = AppWall.waterfall({now: radioNow, draw: marks, click: function(hz) {
-    hz = Math.round((hz - 25) / 5) * 5;
-    if (act("ft8 txfreq " + hz)) status("TX " + hz + " Hz");
-  }});
-  function overlay() { wf.redraw(); }
-  function marks(c, W, H) {
-    const rowT = wf.rowT, rh = H / wf.rows, slot = ft8 && ft8.slot ? ft8.slot : 15000;
-    /* each slot seen: from its newest row (top) to its first (bottom) */
-    let i = 0;
-    while (i < rowT.length) {
-      const s = Math.floor(rowT[i] / slot) * slot;
-      let j = i; while (j + 1 < rowT.length && rowT[j + 1] >= s) j++;
-      const yTop = i * rh, yBot = (j + 1) * rh;
-      if (j + 1 < rowT.length) {
-        c.strokeStyle = "rgba(230,237,245,.3)"; c.setLineDash([4, 4]); c.beginPath(); c.moveTo(0, yBot + .5); c.lineTo(W, yBot + .5); c.stroke(); c.setLineDash([]);
-        const ty = Math.max(1, yBot - 15); c.fillStyle = "rgba(11,19,32,.75)"; c.fillRect(W - 62, ty, 58, 14);
-        c.fillStyle = "#8fa3b8"; c.font = "11px " + AppWall.MONO; c.textBaseline = "top"; c.fillText(hms(s), W - 59, ty + 1);
-      }
-      if (slotCalls[s] && yBot - yTop > 18) wf.labels(c, W, slotCalls[s], yTop, yBot, 50);
-      i = j + 1;
-    }
-    if (ft8 && ft8.open) wf.mark(c, W, H, ft8.txf, WIDTHS[ft8.proto] || 50, COL.me, "rgba(255,107,107,.12)", "TX");
-  }
-
-  /* ================= the decodes ================= */
-  const $dec = $("#dec"), $rx = $("#rx"), decEl = $dec[0], rxEl = $rx[0];
-  const CHECK = '<svg viewBox="0 0 24 24"><path d="M4 12l5 5L20 6"/></svg>';
-  let lastSlot = {dec: "", rx: ""}, pendingSep = "", slotCount = 0, curSlotT = "", nDec = 0, nRx = 0;
-  /* the row's kind: t is the radio's (src/ft8/decode_list.h): 0 a note, 1 a QSO started, 2 a message, 3 a CQ,
-   * 4 to me, 5 ours */
-  function kind(r, msg) {
-    if (r.t === 4) return "me";
-    if (r.t === 3) return r.w ? "wk" : r.p || /^CQ POTA /.test(msg) ? "pota" : /^CQ DX /.test(msg) ? "dx" : "cq";
-    return "oth";
-  }
-  function where(r) {
-    const dist = r.d ? (r.mi ? Math.round(r.d * 0.621371) + " mi" : r.d + " km") : "";
-    return [r.k, dist].filter(Boolean).join(" · ");
-  }
-  function follow(el, fn) {
-    const atEnd = el.scrollHeight - el.scrollTop - el.clientHeight < 40;
-    fn();
-    if (atEnd) el.scrollTop = el.scrollHeight;
-  }
-  function trim($l, max) { const rows = $l.children(".row:not(.thead),.sep,.note,.logged"); if (rows.length > max) rows.slice(0, rows.length - max).remove(); }
-  function makeRow(r, t, msg, cls) {
-    const go = r.t >= 2 && r.t <= 4 && !!r.c;
-    const $r = $("<div class='row'>").addClass("t-" + cls).toggleClass("go", go).attr("data-c", r.c || "");
-    const $m = $("<span class='m'>").text(msg);
-    if (cls === "wk") $m.prepend(CHECK);
-    $r.append($("<span class='u'>").text(t), $("<span class='r'>").text(go ? snr(r.snr) : ""), $("<span class='r'>").text(go ? r.f : ""), $m,
-              kCell(go ? r.c : "", go ? where(r) : ""));
-    if (go) {
-      $r.attr("title", "Answer " + (r.c || "") + " in our next slot");
-      $r.on("click", function() { reply(r); });
-      $r.on("mouseenter", function() { map.hl = r.c; map.draw(); }).on("mouseleave", function() { map.hl = ""; map.draw(); });
-    }
-    return $r;
-  }
-  /* The country and the distance (the radio's), the sender's flag first: once the countries are loaded, the rows
-   * already shown get theirs */
-  function kCell(call, text) {
-    const $k = $("<span class='k'>"), f = AppWall.flag(call);
-    if (f) $k.append(f);
-    return $k.append(document.createTextNode(text));
-  }
-  AppWall.ready(function() {
-    $(".row[data-c]").each(function() {
-      const k = this.querySelector(".k"), f = this.dataset.c && AppWall.flag(this.dataset.c);
-      if (k && f && !k.querySelector(".flag")) k.prepend(f);
-    });
-  });
-  function addTo(which, $l, el, $row, t, odd) {
-    follow(el, function() {
-      if (t && lastSlot[which] !== t) {
-        lastSlot[which] = t;
-        const sep = $("<div class='sep'>");
-        if (which === "dec") sep.addClass(odd ? "slot-b" : "slot-a").text(odd ? "B · " : "A · ");
-        $l.append(sep.append(document.createTextNode(t + (which === "dec" && pendingSep ? " · " + pendingSep : ""))));
-      }
-      $l.append($row);
-      trim($l, which === "dec" ? 400 : 150);
-    });
-    $("#" + which + "-empty").remove();
-  }
-  function isMine(r, msg) {
-    if (r.t === 1 || r.t === 4 || r.t === 5) return true;
-    if (!dx) return false;
-    const w = msg.split(" ");
-    return r.c === dx || w[0] === dx || w[1] === dx;
-  }
-  function addRow(r) {
-    const live = Date.now() - openedAt > 2500;     /* not one of the rows kept, sent at the connection */
-    const m = /^(\d\d:\d\d:\d\d) ?(.*)$/.exec(r.x), t = m ? m[1] : "", msg = m ? m[2] : r.x;
-    if (r.t === 0) {
-      const rx = /^RX (.*) (\d\d:\d\d:\d\d)/.exec(r.x);
-      if (rx) {
-        pendingSep = rx[1]; curSlotT = rx[2]; slotCount = 0;
-        /* posted as the slot starts: a radio clock more than 2 s off ours moves the waterfall's times with it */
-        if (live) { const off = slotMs(rx[2]) - Date.now(); skew = Math.abs(off) > 2000 && Math.abs(off) < 3600000 ? off : 0; }
-        return;
-      }
-      $("#dec-empty").remove();
-      follow(decEl, function() { $dec.append($("<div class='note'>").text(r.x)); });
-      return;
-    }
-    if (r.t === 1) { const w = /with (\S+)/i.exec(r.x); if (w) setDx(w[1]); }
-    const cls = r.t === 5 ? "tx" : r.t === 1 ? "start" : kind(r, msg);
-    if (r.t >= 2 && r.t <= 4) {
-      addTo("dec", $dec, decEl, makeRow(r, t, msg, cls), t, r.odd);
-      $("#n-dec").text(++nDec); if (t === curSlotT) $("#slotn").text(++slotCount);
-      map.heard(r.c, r.g, cls, {k: r.k, d: r.d, snr: r.snr, row: r});
-      if (t) {
-        const s = slotMs(t), col = COL[cls];
-        (slotCalls[s] = slotCalls[s] || []).push({c: r.c || msg.split(" ")[1] || msg, f: r.f, col: col});
-        Object.keys(slotCalls).forEach(function(k) { if (k < s - 600000) delete slotCalls[k]; });
-      }
-    }
-    if (isMine(r, msg)) { addTo("rx", $rx, rxEl, makeRow(r, t, msg, cls), t, r.odd); $("#n-rx").text(++nRx); }
-    overlay();
-  }
-  function setDx(c) {
-    c = (c || "").replace(/^<(.*)>$/, "$1");
-    if (c === dx) return;
-    dx = c; $("#rx-dx").text(dx || "-");
-    showQso(); map.soon();
-  }
-  function showQso() {
-    const s = stations[dx];
-    $("#qsoinfo").prop("hidden", !dx);
-    $("#q-call").text(dx);
-    $("#q-more").text(s ? "· " + s.g.slice(0, 4) + (s.d ? " · " + s.d + " km" : "") : "");
-  }
-  $("#b-clear").on("click", function() {
-    $dec.children(":not(.thead)").remove(); lastSlot.dec = ""; nDec = 0; $("#n-dec").text(0);
-  });
-
-  /* ================= the app's state and the desk ================= */
-  function slotIn() { return ft8 && ft8.in >= 0 ? Math.max(0, ft8.in - (Date.now() - ft8At)) : -1; }
-  /* The QSO's six messages, the next one lit; the app sends them itself in this order */
-  function qsoKind(m) {
-    if (/^CQ[ _]/.test(m)) return 6;
-    if (/ (RR73|RRR)$/.test(m)) return 4;
-    if (/ 73$/.test(m)) return 5;
-    if (/ R[+-]\d\d$/.test(m)) return 3;
-    if (/ [+-]\d\d$/.test(m)) return 2;
-    if (/ [A-R]{2}\d\d$/.test(m)) return 1;
-    return 0;
-  }
-  function showTx(f) {
-    const msg = f && f.next ? f.next.replace(/^CQ_/, "CQ ") : "", k = qsoKind(msg);
-    const g4 = MYGRID.slice(0, 4), me = MYCALL || "MYCALL", s = stations[dx];
-    const rep = snr(s && typeof s.snr === "number" ? s.snr : -10);
-    const d = dx || "…";
-    const msgs = [d + " " + me + " " + g4, d + " " + me + " " + rep, d + " " + me + " R" + rep, d + " " + me + " RR73", d + " " + me + " 73", "CQ " + me + " " + g4];
-    if (k) msgs[k - 1] = msg;
-    const $g = $("#txgrid").empty();
-    msgs.forEach(function(m, i) {
-      const n = i + 1, $t = $("<div class='tx'>").append($("<b>").text("Tx" + n), $("<span>").text(m));
-      if (n === k) $t.addClass("next").toggleClass("live", !!(f && f.sending));
-      else if (f && f.qso && k && k < 6 && n < k) $t.addClass("done");
-      $g.append($t);
-    });
-  }
-  function showFt8(previous) {
-    if (previous && (previous.proto !== ft8.proto || previous.open !== ft8.open)) resetActivity();
-    const f = ft8; if (!f) return;
-    const odd = Math.floor(radioNow() / (f.slot || 15000)) % 2;
-    $("#slots .slot-a").toggleClass("active", !!f.open && !odd);
-    $("#slots .slot-b").toggleClass("active", !!f.open && !!odd);
-    $("#b-band-up,#b-band-down").prop("disabled", !f.open || !!f.sending);
-    $("#answer").prop("disabled", !f.open || !!f.sending || !!f.nocall);
-    const msg = f.next ? f.next.replace(/^CQ_/, "CQ ") : "", queued = !!msg, armed = !!f.tx, cq = /^CQ /.test(msg);
-    if (f.sending || f.cq || (msg && f.tx)) stopped = false;
-    if (queued && !cq) setDx(msg.split(" ")[0]);
-    const slotS = (f.slot || 15000) / 1000, ms = slotIn(), inS = ms >= 0 ? Math.ceil(ms / 1000) : -1;
-    $("#b-open, #m-open").text(f.open ? "Close" : "Open").toggleClass("open", !!f.open);
-    $("#v-mode").text(PROTOS[f.proto] || "FT8");
-    $("#v-txf").text(f.txf);
-    $("#b-tx, #m-tx").text(armed ? "TX armed" : "TX off").toggleClass("armed", armed && !!f.open);
-    $("#b-cq, #m-cq").toggleClass("on", !!f.cq);
-    $("#b-auto, #m-auto").toggleClass("on", !!f.auto);
-    $("#b-hold").toggleClass("on", !!f.hold);
-    $("#b-stop, #m-stop").toggleClass("down", !!f.sending);
-    $("#desk .btn:not(#b-open), #mbar .btn:not(#m-open)").prop("disabled", !f.open);
-    $("#b-stop, #m-stop").prop("disabled", false);
-    $("#led-wf").toggleClass("off", !f.open || Date.now() - wf.last > 5000);
-    if (!f.open) wf.closed("The app is closed: Open starts it on the radio, and its waterfall shows here.");
-    else if (!wf.n) wf.closed("Waiting for the app's waterfall.");
-    /* the steps */
-    const stage = !f.open ? "" : f.sending ? "sending" : queued && armed ? "slot" : queued ? "queued" : f.logged_s >= 0 && f.logged_s < 90 ? "logged" : "listen";
-    const order = ["listen", "queued", "slot", "sending", "logged"], at = order.indexOf(stage);
-    const sub = {queued: queued ? (cq ? "CQ" : "to " + dx) : "", slot: queued && armed && inS >= 0 ? inS + " s" : "",
-                 logged: f.logged && f.logged_s >= 0 ? f.logged : ""};
-    $("#steps .st").each(function() {
-      const k = this.dataset.s, i = order.indexOf(k);
-      this.className = "st " + (k === stage ? (k === "sending" ? "tx" : "cur") : at > i && stage !== "listen" && stage !== "logged" ? "done" : "") + (!f.open || (k === "slot" && queued && !armed) ? " off" : "");
-      const s = this.querySelector("small"); if (s) s.textContent = sub[k] || "";
-    });
-    /* the line: what happens next, in words */
-    const $n = $("#next").empty().removeClass("stop");
-    let mtext = "-", mtx = false;     /* the phone bar's line: the message and whether it is on the air */
-    if (!f.open) $n.text("The app is closed: Open starts it on the radio.");
-    else if (f.nocall) $n.text("No callsign on the radio (Settings > General > STATION): the app decodes but never transmits.");
-    else if (f.sending) { $n.append("On the air now: ", $("<b>").text(msg), f.rep > 0 ? " (" + f.rep + " more without an answer)" : ""); mtext = msg; mtx = true; }
-    else if (stopped) $n.addClass("stop").text("Stopped: nothing transmits until CQ, a tap on a call or TX arms it again.");
-    else if (queued && armed) { $n.append("Next: ", $("<b>").text(msg), " in " + inS + " s, every " + (2 * slotS) + " s", cq ? " until a station answers" : f.rep > 0 ? ", " + f.rep + " more tries" : "", f.hound ? " (Hound)" : "", "."); mtext = msg; }
-    else if (queued) { $n.append("Queued, not armed: ", $("<b>").text(msg), ". TX off: a dry run."); mtext = msg + " (TX off)"; }
-    else if (f.qso) $n.text("In a QSO, nothing due: waiting for the other station" + (f.auto ? ", Auto answers it." : "; tap its message to answer."));
-    else $n.text("Listening. " + (f.auto ? "Auto answers a station calling us. " : "") + (armed ? "CQ calls; a tap on a CQ answers it." : "TX off: CQ or a tap arms it."));
-    $("#m-next").text(mtext).toggleClass("tx", mtx);
-    /* the countdown */
-    const frac = ms >= 0 ? ms / (2 * slotS * 1000) : 0;
-    document.getElementById("cd-arc").setAttribute("stroke-dashoffset", (176 * (1 - frac)).toFixed(1));
-    document.getElementById("cd-arc").setAttribute("stroke", f.sending ? COL.me : COL.mine);
-    $("#cd-n, #m-cd").text(f.sending ? "TX" : inS >= 0 && f.open ? inS : "--");
-    showTx(f);
-    if (f.logged && f.logged_s >= 0 && f.logged_s < 3 && f.logged !== showFt8.logged) {
-      showFt8.logged = f.logged;
-      follow(rxEl, function() { $rx.append($("<div class='logged'>").text("QSO logged · " + f.logged)); });
-    }
-    overlay();
-  }
-  setInterval(function() {
-    $("#utc").text(hms(radioNow()));
-    if (ft8 && ft8.open) showFt8();
-  }, 1000);
-  showTx(null);
-
-  /* the buttons, the same on the desk and on the phone's bar */
-  $("#b-open, #m-open").on("click", function() { act("ft8 " + (ft8 && ft8.open ? "close" : "open")); });
-  $("#b-band-up").on("click", function() { act("ft8 bandup"); });
-  $("#b-band-down").on("click", function() { act("ft8 banddown"); });
-  $("#b-mode").on("click", function() { act("ft8 mode"); });
-  $("#b-tx, #m-tx").on("click", function() { act("ft8 txcall"); });
-  $("#b-cq, #m-cq").on("click", function() { act("ft8 cq"); });
-  $("#b-auto, #m-auto").on("click", function() { act("ft8 auto"); });
-  $("#b-hold").on("click", function() { act("ft8 hold"); });
-  $("#b-stop, #m-stop").on("click", function() { if (act("ft8 stop")) { stopped = true; showFt8(); } });
-  $("#b-dn").on("click", function() { if (ft8) act("ft8 txfreq " + (ft8.txf - 10)); });
-  $("#b-up").on("click", function() { if (ft8) act("ft8 txfreq " + (ft8.txf + 10)); });
-
-  AppWall.tabs("ft8", function(id) { if (id === "m-map") map.draw(); if (id === "m-wf") wf.redraw(); });
-
-  function resetActivity() {
-    pick(null);
-    setDx("");
-    Object.keys(stations).forEach(function(c) { delete stations[c]; });
-    Object.keys(slotCalls).forEach(function(k) { delete slotCalls[k]; });
-    map.draw();
-    $dec.children(":not(.thead,.empty)").remove(); $rx.children(":not(.thead,.empty)").remove();
-    lastSlot = {dec: "", rx: ""}; pendingSep = curSlotT = ""; nDec = nRx = slotCount = 0;
-    $("#n-dec, #n-rx, #slotn").text(0);
-  }
-  function updateState(changes) {
-    if (state && changes.freq && state.freq !== changes.freq) resetActivity();
-    state = Object.assign(state || {}, changes);
-  }
-  radio = AppWall.connect({
-    hello: ["ft8 wf 1"],
-    onOpen: function() {
-      /* the radio sends the rows it kept again: the lists start over */
-      openedAt = Date.now();
-      state = ft8 = null;
-      resetActivity();
-    },
-    onText: function(head, body) {
-      const previous = ft8;
-      if (head === "ft8") { ft8 = JSON.parse(body); ft8At = Date.now(); showFt8(previous); autoOpen(); }
-      else if (head === "ft8r") addRow(JSON.parse(body));
-      else if (head === "state") {
-        updateState(JSON.parse(body));
-        autoOpen();
-        const b = AppWall.band(state.freq);
-        $("#where").text((state.freq / 1e6).toFixed(3) + " MHz" + (b ? " · " + b : ""));
-      }
-    },
-    onBinary: function(buf) { wf.row(buf); },
-  });
-  AppWall.fit();
-})();
+  startFt8Mobile({{!me}}, {{!grid}});
 </script>

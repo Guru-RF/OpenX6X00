@@ -8140,7 +8140,7 @@ The menu has General and six groups:
 | Remote | Panel | the radio's own controls in the browser, for a touch screen (see [Browser panel](#browser-panel)) |
 | | Screen | the radio's screen live, its keys and knobs, the audio both ways (see [Browser remote](#browser-remote)) |
 | | Tailscale | Enabled, status, Log in to Tailscale, the radio on your tailnet, Log out, and Funnel (see [Tailscale](#tailscale) and [Tailscale Funnel](#tailscale-funnel)) |
-| Apps | FT8 | the radio's FT8 app: its own waterfall with the calls of each slot, the stations on a map, the band's decodes, the QSO under way, the app's buttons and its next message (see [FT8 in the browser](#ft8-in-the-browser)); each Apps page opens its app on the radio by itself when no other digital app is open there and the browser may operate (see [Browser apps](#browser-apps)) |
+| Apps | FT8 | the radio's FT8 app: its own waterfall with the calls of each slot, the stations on a map, the band's decodes, the QSO under way, the app's buttons and its next message (see [FT8 in the browser](#ft8-in-the-browser)). Select **Open** to start FT8 (see [Browser apps](#browser-apps)) |
 | | JS8 | the radio's JS8 app: its own waterfall with the calls heard, the stations on a map, the band's messages or the stations heard, the conversation with a box to write, the app's buttons (see [JS8 in the browser](#js8-in-the-browser)) |
 | | WeFax | the radio's WeFax app: the chart live as it comes in, open and close, RX Auto or Cont, Auto Plan, Save now, Clear, the stations, the last charts (see [WeFax in the browser](#wefax-in-the-browser)) |
 | Frequencies | Bands | band edges, default modes and TX shifts ([TX shift](#tx-shift)); the band plan the radio uses, whose region 160m, 80m, 40m SSB and 6m follow unless edited ([Band plan](#band-plan)). A band may overlap an inactive broadcast band (80m to 4 MHz over Broadcast 75m): the radio takes the band |
@@ -10027,59 +10027,55 @@ is open, and a page that closes or drops leaves it as it was. Anyone on the
 network sees the pages; a change needs a paired browser in control, as on
 the Panel. These pages came from OlivLoze's fork (f4oli-apps).
 
-A page opens its app on the radio by itself, once, when the radio has no
-digital app open and the browser may operate (paired, in control): "Opening
-FT8 on the radio...", then "FT8 is open on the radio". It waits a moment
-for the pairing to be known, and it never takes the radio from another app:
-with JS8 open there (an operator at the radio, say) the FT8 page says "JS8
-is open on the radio: Open switches it to FT8" and leaves it. What stops it
-otherwise (not paired, the radio operated at the radio) is said on the
-status line, without a dialog. Closed from the page (Close), the app stays
-closed until Open or the page is opened again.
+The JS8 and WeFax pages try to open their app once when the browser is
+paired and in control and the radio has no digital app open. They leave
+any other running app alone. After you select Close, select Open or load
+the page again to restart the app. FT8 waits for you to select Open.
 
 ### FT8 in the browser
 
-Apps > FT8 (`http://x6100.local/ft8`) shows the radio's [FT8](#ft8-and-ft4)
-app (FT4 and FT2 too) as four screens over the app's buttons:
+Choose **Apps > FT8** (`/ft8`) for FT8, FT4 or FT2 on the radio. The page
+uses the configured callsign and locator each time it opens. The browser
+shows the waterfall, map, band activity and current exchange. A phone has
+tabs for the reports and a choice of waterfall, map or list only. The map
+shows stations heard in the last half hour. A tap on the waterfall sets
+the TX tone unless you turn that off in Display.
 
-- Waterfall: the app's own, the audio it decodes from its filter's low edge
-  to its high one, the newest row on top, each slot's start and time, the
-  calls decoded in it at their frequency, and our TX frequency in red. A
-  click moves our TX frequency there.
-- Map: the stations heard in the last half hour at their locator (CQ, POTA,
-  CQ DX, calling me, the others, each its colour, the older ones paler), us
-  at the radio's locator (Settings > General > STATION), and the path to the station
-  worked. Near shows our part of the world, World all of it. Sat puts NASA's
-  Blue Marble (public domain) under the stations: on by default on a computer,
-  off on a phone, where its 280 kB are the most of the page's weight; the
-  browser keeps the choice. Everything comes from the radio: the page needs no
-  internet.
-- Band activity: the decodes slot by slot with the dB, the audio Hz, the
-  sender's flag, its country and the distance; a tap on a CQ or a call answers it in our next
-  slot and arms TX, as a tap on the radio's list does. Clear empties the
-  page's list only.
-- QSO: our messages, the stations calling us and the station worked.
-- The buttons: Open or Close, Mode (FT8, FT4, FT2), TX Hz with - and + (10 Hz),
-  TX armed or off, CQ, Auto, Hold and Stop, as on the radio. Under them the
-  steps (listening, queued, next slot, sending, logged), the QSO's six
-  messages with the next one lit, what the app does next in words, and the
-  seconds to our next slot.
+Opening the page leaves the radio as it is. Tap the mode button, then **Open** to
+start FT8 if the radio is idle. If another device has control, tap an action
+to bring up **Take control**. Tap it separately, then repeat the action
+once control changes.
 
-The country of a call is the radio's own answer: the pages read the radio's
-cty.dat (a newer one put on the card as `/mnt/cty.dat` counts there too)
-and look a call up as the FT8 list does, and the flags are the radio's,
-drawn larger. Both load once an hour at most (about 100 kB).
-
-The radio's own list and its rules decide: CQ and Auto go on when the page
-closes or drops, a reply waits for its slot, and Stop ends the transmission,
-drops the queued message and turns CQ and TX off. TX off makes a dry run:
-the app listens, decodes and queues, and nothing keys the transmitter. A
-page that opens later gets the last 48 rows the radio kept.
-
-On a phone the page has two pairs of tabs, Waterfall or Map on top and Band
-activity or QSO under them (the browser keeps the choice), and a bar under
-the thumb with the next message, the seconds to our slot, Open, TX, CQ, Auto
-and Stop; Mode, TX Hz, Hold and the steps are under the lists.
+- Use the arrows beside the dial to step through presets, or tap the dial to
+  select a preset for FT8, FT4 or FT2. The page waits for the radio to confirm
+  each step. Losing control or the connection cancels the remaining steps.
+  Check the frequency before transmitting.
+- **A** and **B** mark even and odd slots on each decode. The indicator
+  beside the countdown highlights the current slot.
+- Drag the map to pan, use **+** and **−** to zoom, **Reset** to return to
+  the near view and **Lock** to keep the view in place. **Sat** toggles the
+  satellite image.
+- Tap a fresh report or a station on the map to review a reply. Confirming
+  the reply arms TX.
+  **Stop** ends FT8 TX and clears the queue. Closing the page, pausing
+  reports or losing Wi-Fi leaves the radio running.
+- On a phone, tap the selected **All** tab to hide worked stations, show
+  CQ only or set a minimum SNR. Its dot is yellow while filtering and green
+  otherwise. **QSO** shows the exchange. **Finished** lists contacts logged
+  since midnight UTC in the current mode, across bands, including earlier
+  sessions. The browser remembers display and filter choices.
+- During TX the page shows the power and SWR reported by the radio. In RX,
+  tap each reading to switch its last transmission between peak and median.
+  The mode button shows the power setting.
+- Tap **ATU** to switch the tuner on or off. With TX and Auto off, hold
+  **ATU** for one second and release to enable it and start tuning.
+  **Tuning transmits RF.** Check the antenna and frequency first. Move
+  your finger off the button before releasing to cancel. Once tuning starts,
+  FT8 Stop cannot stop the internal tuner.
+- Tap the day and night ratings for local activity and the radio's cached
+  forecast. Only **Refresh forecast** requests an online update from Map for
+  HAM using the browser's internet connection. Reception and control use the
+  connection to the radio.
 
 ### JS8 in the browser
 

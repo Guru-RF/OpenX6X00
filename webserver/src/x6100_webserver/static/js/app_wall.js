@@ -125,9 +125,9 @@ const AppWall = (function() {
       }
       const db = new Int8Array(buf, 8, n);
       ctx.drawImage(cv, 0, 1);
-      const img = ctx.createImageData(n, 1), d = img.data;
+      const img = ctx.createImageData(n, 1), d = img.data, range=(o.mobile && o.mobile())?24:30;
       for (let i = 0; i < n; i++) {
-        const v = Math.max(0, Math.min(255, Math.round(db[i] * 255 / 30)));   /* 0..30 dB over the floor, as the radio */
+        const v = Math.max(0, Math.min(255, Math.round(db[i] * 255 / range)));   /* brighter weak traces on phones */
         d[i * 4] = palette[v * 3]; d[i * 4 + 1] = palette[v * 3 + 1]; d[i * 4 + 2] = palette[v * 3 + 2]; d[i * 4 + 3] = 255;
       }
       ctx.putImageData(img, 0, 0);
@@ -177,6 +177,11 @@ const AppWall = (function() {
       });
     };
     wf.closed = function(text) { empty.hidden = false; empty.textContent = text; };
+    wf.reset = function(text) {
+      wf.n = wf.last = 0; wf.rowT = [];
+      ctx.clearRect(0, 0, cv.width, ROWS);
+      wf.closed(text); wf.redraw();
+    };
     box.addEventListener("click", function(e) {
       if (!wf.n) return;
       const r = box.getBoundingClientRect();
@@ -192,9 +197,16 @@ const AppWall = (function() {
    * map.stations[call] = {c, g, ll, cls, t (ms), k, d, snr} */
   function map(o) {
     const svgNS = "http://www.w3.org/2000/svg", svg = document.getElementById("map"), m = {stations: {}, hl: ""};
-    fetch("/static/img/world.svg?v=1").then(function(r) { return r.text(); }).then(function(t) {
-      const d = /\sd="([^"]+)"/.exec(t); if (d) document.getElementById("land").setAttribute("d", d[1]);
-    }).catch(function() {});
+    // On compact pages defer the map assets and SVG work until the map is visible.
+    const visible = () => !o.visible || o.visible();
+    let landStarted = false;
+    function loadLand() {
+      if (landStarted) return;
+      landStarted = true;
+      fetch("/static/img/world.svg?v=1").then(function(r) { return r.text(); }).then(function(t) {
+        const d = /\sd="([^"]+)"/.exec(t); if (d) document.getElementById("land").setAttribute("d", d[1]);
+      }).catch(function() {});
+    }
     function xy(ll) { return [ll[1] + 180, 90 - ll[0]]; }
     function setView(v) {
       $("#z-near").attr("aria-pressed", String(v === "near")); $("#z-world").attr("aria-pressed", String(v === "world"));
@@ -209,7 +221,7 @@ const AppWall = (function() {
      * the most of the page's weight; this browser keeps the choice */
     function setSat(on) {
       const img = document.getElementById("sat");
-      if (on && !img.getAttribute("href")) img.setAttribute("href", "/static/img/world_sat.jpg?v=1");
+      if (on && visible() && !img.getAttribute("href")) img.setAttribute("href", "/static/img/world_sat.jpg?v=1");
       img.setAttribute("display", on ? "inline" : "none");
       svg.classList.toggle("sat", on);
       $("#z-sat").attr("aria-pressed", String(on));
@@ -242,9 +254,20 @@ const AppWall = (function() {
                   "font-weight": 600, "paint-order": "stroke", stroke: "#0b1320", "stroke-width": 0.8 * u}, g).textContent = text;
     }
     m.draw = function() {
+      if (!visible()) {
+        const now = Date.now();
+        for (const s of Object.values(m.stations)) if (now - s.t > 1800000) delete m.stations[s.c];
+        return;
+      }
+      loadLand();
+      if (svg.classList.contains("sat") && !document.getElementById("sat").getAttribute("href")) setSat(true);
       const g = document.getElementById("dots"), gc = document.getElementById("gc");
       g.textContent = ""; gc.textContent = "";
-      const u = svg.viewBox.baseVal.width / 160, now = Date.now(), focus = o.focus(), target = m.stations[focus];
+      // On a very short phone map keep station markers legible even with the whole world in view.
+      const box = svg.viewBox.baseVal;
+      const u = Math.max(box.width / 160, o.visible ? Math.min(box.width / 45,
+        3 * Math.max(box.width / (svg.clientWidth || 1), box.height / (svg.clientHeight || 1))) : 0);
+      const now = Date.now(), focus = o.focus(), target = m.stations[focus];
       let n = 0;
       if (o.me && target && target.ll)
         el("path", {d: greatCircle(o.me, target.ll), fill: "none", stroke: o.colors.mine, "stroke-width": 1.6, "stroke-dasharray": "5 4",
@@ -271,7 +294,7 @@ const AppWall = (function() {
       o.count(n);
     };
     let timer = 0;
-    m.soon = function() { if (!timer) timer = setTimeout(function() { timer = 0; m.draw(); }, 300); };
+    m.soon = function() { if (!timer && visible()) timer = setTimeout(function() { timer = 0; m.draw(); }, 300); };
     /* A station heard: placed at its locator, or only freshened when it gave none */
     m.heard = function(call, grid, cls, extra) {
       if (!call) return;
@@ -330,7 +353,10 @@ const AppWall = (function() {
       if (why) { status(why, true); ses.explain(); return false; }
       return send(s);
     }
-    function health() { RadioLink.health(document.getElementById("health"), ses.chips()); }
+    function health() {
+      RadioLink.health(document.getElementById("health"), ses.chips());
+      if (o.onAccess) o.onAccess(ses.pending ? "view" : ses.role, !ses.pending && ses.tx, ses.ctl);
+    }
     function wsUrl() { return secure ? "wss://" + location.host + "/ws/remote" : "ws://" + location.hostname + ":" + conf.port + "/"; }
     link = RadioLink.create({
       url: function() { return $.get("/api/remote").then(function(c) { conf = c; return c.enabled ? wsUrl() : null; }, function() { return null; }); },
@@ -339,18 +365,33 @@ const AppWall = (function() {
       onText: function(t) {
         const sp = t.indexOf(" "), head = sp < 0 ? t : t.slice(0, sp), body = sp < 0 ? "" : t.slice(sp + 1);
         try {
+          if (head === "err" && o.onError) o.onError(body);
           if (ses.onText(head, body)) { health(); return; }
           if (head === "err") status(body, true, ses.holds(body));
           else o.onText(head, body);
         } catch (e) { status("Bad message: " + e, true); }
       },
       onBinary: o.onBinary,
-      onClose: function() { status(conf && !conf.enabled ? "The browser remote is off on the radio: the Panel page turns it on" : "Not connected: trying again...", true); },
-      onStall: function(on) { if (on) status("The radio does not answer", true); else status("Connected"); },
+      onClose: function() {
+        if (o.onClose) o.onClose();
+        status(conf && !conf.enabled ? "The browser remote is off on the radio: the Panel page turns it on" : "Not connected: trying again...", true);
+      },
+      onStall: function(on) {
+        if (o.onStall) o.onStall(on);
+        if (on) status("The radio does not answer", true); else status("Connected");
+      },
     });
     ses = RadioSession.create({send: send, status: status, el: document.getElementById("ses"), onChange: health});
     link.connect();
     return {send: send, act: act, status: status, can: function() { return ses ? ses.can() : "not connected"; },
+            pair:function(){
+              if(ses && !ses.pending && ses.role==="view" && link.up && !link.stalled) ses.pairOpen();
+            },
+            take:function(){
+              if(!ses || ses.pending || ses.role==="view" || !link.up || link.stalled || ses.radioTx ||
+                 !ses.ctl || ses.ctl.mine || ses.ctl.who==="none") return false;
+              ses.ctlClick(); return true;
+            },
             shown: function() { return $st.text(); }};
   }
 
