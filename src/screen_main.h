@@ -66,6 +66,7 @@ void main_screen_action(press_action_t action);
 void main_screen_vol_press(void);
 void main_screen_mfk(int dir);
 void main_screen_agc_next();
+void main_screen_toggle_split(void);
 
 /* Locks set by the apps, checked by the web remote. The frequency is locked while an app holds it or the user
  * locked it (main_screen_freq_locked); the app's hold leaves the user's lock as it was */

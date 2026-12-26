@@ -32,6 +32,10 @@ def section(src, begin, end):
     return src[i:src.index(end, i)]
 
 
+def function(src, begin):
+    return section(src, begin, "\n}\n") + "\n}\n"
+
+
 def prepare(d):
     # Only the async GUI calls, logging and unrelated FT8 constant need stubs.
     (d / "ft8lib").mkdir()
@@ -67,13 +71,25 @@ lv_res_t lv_async_call_cancel(lv_async_cb_t, void *);
     (d / "band_keys.inc").write_text(
         "static void panel_band(const pcmd_t *p) {\n    switch (p->id) {\n" +
         section(panel, "        case P_BAND:", "        case P_VFO:") + "    }\n}\n" +
-        section(screen, "static void band_step(bool up) {", "\n}\n") + "\n}\n")
+        function(screen, "static void band_step(bool up) {"))
     assert "knob_turn(ud.dir, 0, false);" in screen
     assert all("freq_shift(" + d + "1, 0, false);" in screen for d in "+-")
     (d / "tuning.inc").write_text(
-        section(screen, "static bool cw_mode(void) {", "\n}\n") + "\n}\n" +
+        function(screen, "static bool cw_mode(void) {") +
         section(screen, "static uint16_t freq_accel(uint16_t dt) {", "/* VOL's press with Knob press"))
     settings = (ROOT / "src/settings_window.cpp").read_text()
+    buttons = (ROOT / "src/button_bar.cpp").read_text()
+    radio = (ROOT / "src/radio.c").read_text()
+    # Use the GUI callbacks and the radio's TX choice with the same live band parameters.
+    assert ".hold = agc_hold" in section(buttons, "static button_data_t btn_agc =", ";\n")
+    (d / "tx_shift.inc").write_text(
+        section(settings, "static void tx_shift_cb(", "static uint8_t make_tx_shift(") +
+        function(settings, "static uint8_t make_tx_shift(") +
+        function(screen, "static bool toggle_param(") +
+        function(screen, "void main_screen_toggle_split(") +
+        function(buttons, "static void agc_hold(") +
+        function(radio, "static int32_t vfo_freq(bool in_use) {") +
+        function(radio, "int32_t radio_tx_freq(void) {"))
     (d / "group_picker.inc").write_text(
         section(settings, "static void band_key_group_cb(", "static uint8_t make_station("))
     assert 'param_switch(row++, 1, 1, SMALL_3, cfg_sm.p_band_key_mode);' in settings
@@ -118,7 +134,7 @@ def compile_tests(d, board):
     for path in [d / "plan.c", "src/cfg/ham_bands.c", "src/cfg/tx_ranges.c", "src/cfg/smeter_att.c",
                  "src/cfg/lo_offset.c", "src/cfg/apps_list.c", "src/cfg/kbd_devices.c", "src/boot_cw.c", "src/cw_decoder/morse_code.c",
                  "src/cfg/db.cpp", "src/cfg/storage_policy.cpp", "src/cfg/pending_writes.cpp",
-                 "src/cfg/subject.cpp", "src/cfg/settings_manager.cpp", "src/cfg/settings_manager_api.cpp"]:
+                 "src/cfg/subject.cpp", "src/cfg/parameter_api.cpp", "src/cfg/settings_manager.cpp", "src/cfg/settings_manager_api.cpp"]:
         obj = d / (Path(path).stem + ".o")
         compiler = [*cc, "-std=gnu11"] if str(path).endswith(".c") else [*cxx, "-std=c++20"]
         run(*compiler, *common, *cflags, "-c", path, "-o", obj)
@@ -195,7 +211,7 @@ def main():
             prepare(d)
             compile_tests(d, board)
             check_legacy(d)
-            for case in ("walk", "groups", "picker", "vfo", "plan", "region", "us_phone", "split", "shift",
+            for case in ("walk", "groups", "picker", "vfo", "plan", "region", "us_phone", "split", "shift", "tx_shift",
                          "outside", "occupied", "dial", "dial_regions", "controls", "rows", "dial_plans",
                          "save", "reload", "restore"):
                 run(d / "keys", case, d / "test.db")

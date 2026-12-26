@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: LGPL-2.1-or-later
 // Production settings, SQLite, band plan and button handlers. No radio, LVGL or network.
 #include "src/cfg/settings_manager.h"
+#include "src/cfg/parameter_api.h"
 #include "src/band_plan.h"
 #include "src/scheduler.h"
 #include <cassert>
@@ -175,7 +176,13 @@ static void groups() {
 
 // Exercise the real Settings dropdown construction and event callback. This
 // small stand-in records LVGL's list and selected index without rendering it.
-struct _lv_obj_t { std::string options; uint16_t selected; };
+struct _lv_obj_t {
+    std::string options;
+    uint16_t selected;
+    int32_t value;
+    int state;
+    void (*changed)(lv_obj_t *);
+};
 static lv_obj_t picker;
 using lv_event_t = lv_obj_t;
 static lv_obj_t *lv_event_get_target(lv_event_t *e) { return e; }
@@ -303,6 +310,106 @@ static void shifted() {
     assert(s.p_band_vfoa_freq.get() == 28400000 && s.p_band_tx_shift.get() == 500000);
     assert(s.p_band_split.get() && !s.p_tx_outside_bands.get());
 }
+
+namespace tx_shift {
+// The two controls on the Settings row and the MFK AGC button.
+static lv_obj_t spin, sw;
+static std::vector<Subscription> observers;
+enum { SMALL_3 = 180, LV_EVENT_VALUE_CHANGED, LV_STATE_DISABLED = 1, LV_STATE_CHECKED = 2 };
+static lv_obj_t *row_spin(int, int, int, int, int v, int, int, int) {
+    spin.value = v;
+    return &spin;
+}
+static void lv_obj_add_event_cb(lv_obj_t *o, void (*cb)(lv_event_t *), int, void *) { o->changed = cb; }
+static lv_obj_t *row_switch(int, int, int, int, bool on, void (*cb)(lv_event_t *), void *) {
+    sw.state = on ? LV_STATE_CHECKED : 0;
+    sw.changed = cb;
+    return &sw;
+}
+static int lv_spinbox_get_value(lv_obj_t *o) { return o->value; }
+static bool lv_obj_has_state(lv_obj_t *o, int state) { return o->state & state; }
+static void lv_obj_add_state(lv_obj_t *o, int state) { o->state |= state; }
+static void lv_obj_clear_state(lv_obj_t *o, int state) { o->state &= ~state; }
+struct button_data_t {};
+static int binds;
+static void knob_bind_hold(button_data_t *) { ++binds; }
+static void spectrum_clear() {}
+static void tiny_vfo() {}
+static auto *cfg_band_split = &cfg_sm.p_band_split;
+static auto *cfg_band_tx_shift = &cfg_sm.p_band_tx_shift;
+static auto *cfg_band_current_vfo = &cfg_sm.p_band_current_vfo;
+static auto *cfg_band_vfoa_freq = &cfg_sm.p_band_vfoa_freq;
+static auto *cfg_band_vfob_freq = &cfg_sm.p_band_vfob_freq;
+#include "tx_shift.inc"
+
+static void test() {
+    auto &s = cfg_sm;
+    start(11, 29500000, radio_mode_nfm);
+    s.p_band_vfob_freq.set(29450000);
+    s.p_band_split.set(1);
+    assert(make_tx_shift(0) == 1);
+    assert(sw.state == LV_STATE_DISABLED && radio_tx_freq() == 29450000);
+    agc_hold(nullptr);
+    assert(binds == 1 && radio_tx_freq() == 29450000);
+
+    int cases = 0;
+    for (int khz : {-100, 100}) {
+        spin.value = khz;
+        spin.changed(&spin);
+        const int a = 29500000, b = a + khz * 1000;
+        for (bool reverse : {false, true}) {
+            if (reverse) s.vfo_toggle();
+            auto check = [&](bool on) {
+                assert(sw.state == (on ? LV_STATE_CHECKED : 0));
+                assert(s.p_band_tx_shift.get() == khz * 1000);
+                assert(s.p_band_vfoa_freq.get() == a && s.p_band_vfob_freq.get() == b);
+                assert(s.cp_fg_freq.get() == (reverse ? b : a));
+                assert(radio_tx_freq() == (on ? (reverse ? a : b) : s.cp_fg_freq.get()));
+            };
+            check(true);
+            sw.state = 0;
+            sw.changed(&sw);
+            spin.changed(&spin); // cursor movement with no edit
+            check(false);
+            sw.state = LV_STATE_CHECKED;
+            sw.changed(&sw);
+            check(true);
+            binds = 0;
+            agc_hold(nullptr);
+#ifdef BOARD_X6200
+            assert(!binds);
+            check(false);
+            agc_hold(nullptr);
+            assert(!binds);
+#else
+            assert(binds == 1);
+            check(true);
+            main_screen_toggle_split(); // X6100 physical AGC
+            check(false);
+            main_screen_toggle_split();
+#endif
+            check(true);
+            ++cases;
+            if (reverse) s.vfo_toggle();
+        }
+    }
+    // A paused offset must survive saving the band and coming back to it.
+    sw.state = 0;
+    sw.changed(&sw);
+    observers.clear();
+    s.flush_all();
+    s.p_band_id.set(7);
+    assert(!s.p_band_tx_shift.get());
+    s.p_band_id.set(11);
+    assert(make_tx_shift(0) == 1);
+    assert(spin.value == 100 && !sw.state && radio_tx_freq() == 29500000);
+    spin.value = 0;
+    spin.changed(&spin);
+    assert(!s.p_band_tx_shift.get() && !s.p_band_split.get() && sw.state == LV_STATE_DISABLED);
+    observers.clear();
+    std::cout << cases << " TX shift cases passed (switch off/on, AGC pause/resume, both VFOs and signs)\n";
+}
+} // namespace tx_shift
 
 static void plans() {
     auto &s = cfg_sm;
@@ -829,6 +936,7 @@ int main(int argc, char **argv) {
     else if (which == "region") changed_region();
     else if (which == "us_phone") us_phone();
     else if (which == "shift") shifted();
+    else if (which == "tx_shift") tx_shift::test();
     else if (which == "split") plain_split();
     else if (which == "outside") outside_plan();
     else if (which == "occupied") occupied_edges();
