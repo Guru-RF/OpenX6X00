@@ -96,6 +96,7 @@ The form asks for each of these, and labels the issue **enhancement**. One
 feature per issue lets each be answered, built and closed on its own.
 New features go into the Friday releases one or two at a time, after the bug
 fixes, so a request may wait a few weeks even when it's a clear yes.
+[SCOPE.md](SCOPE.md) says what the project is, and what it is not.
 
 ## The baseband
 
