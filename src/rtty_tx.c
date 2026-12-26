@@ -33,6 +33,16 @@ void rtty_tones(uint16_t center, uint16_t shift, bool mark_high, float *mark_hz,
     *space_hz = center + (mark_high ? -half : half);
 }
 
+int32_t rtty_carrier_offset(int side, uint16_t center, uint16_t shift, bool reverse) {
+    float   mark_hz, space_hz;
+    int32_t hz;
+
+    if (side == 0) return 0;
+    rtty_tones(center, shift, rtty_mark_high(side, reverse), &mark_hz, &space_hz);
+    hz = (int32_t)lroundf(mark_hz);
+    return side > 0 ? -hz : hz;
+}
+
 /* ---- the presets ---- */
 
 const rtty_preset_t rtty_presets[RTTY_PRESETS] = {

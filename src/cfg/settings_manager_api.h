@@ -97,6 +97,13 @@ bool cfg_band_usable(void);
  * from them. None until then */
 void cfg_hw_caps_set(uint32_t caps);
 
+/* The carrier's distance from the dial, Hz, in USB and USB-D and in LSB and LSB-D (#495): RTTY with its dial on the
+ * mark. Not saved, 0 from the start; cfg_carrier_offset and the LO offsets are computed again from it. It moves no
+ * oscillator by itself: radio_set_carrier_offset does both, and is what to call. GUI thread */
+void cfg_carrier_offset_set(int32_t usb, int32_t lsb);
+/* The same in a mode, 0 out of the sidebands: the carrier is at the dial plus this. Any thread */
+int32_t cfg_carrier_offset_for(int32_t mode);
+
 // Persist all pending deferred writes immediately.
 void cfg_api_flush_all(void);
 

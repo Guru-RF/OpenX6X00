@@ -239,7 +239,11 @@ static void recall_open_app(const char *app) {
         }
 }
 
-static void recall_freq(uint32_t hz) { cparam_i_set(cfg_fg_freq, hz); }
+/* A channel holds its carrier's frequency. With RTTY open on it and its dial on the mark (#495) the dial is the mark's:
+ * the carrier's distance from it taken off, so that the radio is tuned where it is without that setting */
+static radio_mode_t recall_to;     /* the channel's mode, which comes after its frequency */
+
+static void recall_freq(uint32_t hz) { cparam_i_set(cfg_fg_freq, (int32_t)hz - cfg_carrier_offset_for(recall_to)); }
 static void recall_mode(radio_mode_t mode) { cparam_i_set(cfg_cur_mode, mode); }
 static void recall_agc(radio_agc_t agc) { cparam_i_set(cfg_cur_agc, agc); }
 static void recall_pre(bool on) { cparam_i_set(cfg_cur_pre, on ? radio_pre_on : radio_pre_off); }
@@ -271,6 +275,7 @@ static bool tune(int16_t row, bool close, bool open_app) {
     channel_t ch = *c;      /* a copy: an app that opens may read the file again (WeFax lists the WEFAX channels) */
 
     recalled = row;
+    recall_to = ch.mode;
     /* The app first, then the channel: an app opens where it was last used, and tuned first the radio ended there.
      * The app's own close brings the radio back to where it was before the recall, as for an app opened by hand */
     if (!channel_recall(&ch, open_app, &recall_ops) && close) dialog_destruct();

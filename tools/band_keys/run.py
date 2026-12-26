@@ -211,7 +211,7 @@ def main():
             prepare(d)
             compile_tests(d, board)
             check_legacy(d)
-            for case in ("walk", "groups", "picker", "vfo", "plan", "region", "us_phone", "split", "shift", "tx_shift",
+            for case in ("walk", "groups", "picker", "vfo", "plan", "region", "us_phone", "split", "shift", "tx_shift", "carrier",
                          "outside", "occupied", "dial", "dial_regions", "controls", "rows", "dial_plans",
                          "save", "reload", "restore"):
                 run(d / "keys", case, d / "test.db")

@@ -454,6 +454,18 @@ void cfg_hw_caps_set(uint32_t caps) {
     cfg_sm.cp_iambic_mode.recompute();
 }
 
+void cfg_carrier_offset_set(int32_t usb, int32_t lsb) {
+    cfg_sm.carrier_usb_.store(usb);
+    cfg_sm.carrier_lsb_.store(lsb);
+    cfg_sm.cp_mode_lo_offset.recompute();
+    cfg_sm.cp_mode_tx_lo_offset.recompute();
+    cfg_sm.cp_carrier_offset.recompute();
+}
+
+int32_t cfg_carrier_offset_for(int32_t mode) {
+    return cfg_sm.carrier_offset(mode);
+}
+
 void cfg_pwr_max_set(float watts) {
     cfg_sm.pwr_max_.store(watts);
 }

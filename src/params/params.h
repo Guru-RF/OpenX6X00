@@ -177,6 +177,8 @@ typedef struct {
     bool                rtty_reverse;
     uint8_t             rtty_bits;
     float               rtty_snr;
+    params_bool_t       rtty_mark;          /* the dial is the mark's frequency while RTTY is open (#495), else the
+                                             * carrier's */
 
     /* FT8 */
 

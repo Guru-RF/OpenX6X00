@@ -284,6 +284,7 @@ ComputedParamInt *cfg_bg_freq             = nullptr;
 ComputedParamInt *cfg_cur_filter_low      = nullptr;
 ComputedParamInt *cfg_cur_filter_high     = nullptr;
 ComputedParamInt *cfg_cur_filter_bw       = nullptr;
+ComputedParamInt *cfg_carrier_offset      = nullptr;
 ComputedParamInt *cfg_mode_lo_offset      = nullptr;
 ComputedParamInt *cfg_mode_tx_lo_offset   = nullptr;
 ComputedParamInt *cfg_cur_iambic_mode     = nullptr;
@@ -572,6 +573,7 @@ void cfg_api_init(void (*on_db_error)(const char *)) {
     cfg_cur_filter_low   = &cfg_sm.cp_cur_filter_low;
     cfg_cur_filter_high  = &cfg_sm.cp_cur_filter_high;
     cfg_cur_filter_bw    = &cfg_sm.cp_cur_filter_bw;
+    cfg_carrier_offset   = &cfg_sm.cp_carrier_offset;
     cfg_mode_lo_offset   = &cfg_sm.cp_mode_lo_offset;
     cfg_mode_tx_lo_offset = &cfg_sm.cp_mode_tx_lo_offset;
     cfg_cur_iambic_mode  = &cfg_sm.cp_iambic_mode;

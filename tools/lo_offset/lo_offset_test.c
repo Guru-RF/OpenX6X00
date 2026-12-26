@@ -8,6 +8,8 @@
  *    the X6200
  *  - TX on Xiegu's 1.1.8, a patched base and the X6200: the receive offset at every zoom, as up to v0.3.13
  *  - TX on Xiegu's 1.1.9: the receive offset over the zoom, at zoom 1 that of 1.1.8
+ *  - RTTY with its dial on the mark (#495), its carrier off the dial as CW's oscillator is: on TX the same offset, on
+ *    1.1.9 over the zoom, from any receive offset; lo_offset_tx's from lo_offset_rx's
  *  - TX on 1.1.9 against the reporter's screen (21 Nov, zoom 8, an IF shift of -3000 Hz): where the carrier was drawn
  *    with the TX frames placed on the dial (v0.3.13), from 500 to 1200 Hz in CW and CW-R, and on 6 Nov with them
  *    placed as in receive (v0.3.8), moved by the new offset: on the line to under a pixel; with v0.3.13's 3 pixels and
@@ -127,6 +129,23 @@ int main(void) {
     check(lo_offset_tx(radio_mode_cw, 1200, v119, 8) == -150, "1.1.9, CW, 1200 Hz, zoom 8", 0, 0);
     check(lo_offset_tx(radio_mode_cwr, 1200, v119, 8) == 150, "1.1.9, CW-R, 1200 Hz, zoom 8", 0, 0);
     check(lo_offset_tx(radio_mode_usb, 1200, v119, 8) == 0, "1.1.9, USB: on the dial", 0, 0);
+
+    printf("A carrier off the dial (RTTY on the mark, #495): on TX as on receive, on 1.1.9 over the zoom\n");
+    for (int b = 0; b < BASES; b++) {
+        int over = (bases[b].caps & HW_CAP_TX_SPECTRUM_ON_DIAL) != 0;
+
+        for (int32_t zoom = 0; zoom <= 8; zoom++) {
+            for (int32_t rx = -2900; rx <= 2900; rx += 5) {
+                check(lo_offset_tx_from(rx, bases[b].caps, zoom) == (over && zoom > 1 ? rx / zoom : rx), bases[b].name, rx,
+                      zoom);
+            }
+            for (int32_t mode = 0; mode <= radio_mode_last; mode++) {
+                check(lo_offset_tx(mode, 700, bases[b].caps, zoom) ==
+                      lo_offset_tx_from(lo_offset_rx(mode, 700, bases[b].caps), bases[b].caps, zoom), bases[b].name, mode,
+                      zoom);
+            }
+        }
+    }
 
     printf("TX on 1.1.9, the reporter's screen: the carrier on the line with the new offset, off it before\n");
     for (int i = 0; i < SEEN_N; i++) {

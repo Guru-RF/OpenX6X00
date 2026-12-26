@@ -347,7 +347,7 @@ void waterfall_data(float *db, uint16_t size, bool tx, uint32_t base_freq, uint3
     if (base_freq == 0) {
         base_freq = radio_center_freq + lo;     /* no frequency with the data: the one set */
     } else if (tx) {
-        base_freq += tx_lo_offset;
+        base_freq += tx_lo_offset - cparam_i_get(cfg_carrier_offset);   /* CW's alone: it is tuned to the carrier */
     }
 
     wf_row_t *row = &rows[next];
@@ -1995,6 +1995,9 @@ static void line_passband(int32_t *from, int32_t *to) {
             *to = high;
             break;
     }
+    /* RTTY with its dial on the mark (#495): the line is the mark's, the band is from the carrier; 0 otherwise */
+    *from += cparam_i_get(cfg_carrier_offset);
+    *to += cparam_i_get(cfg_carrier_offset);
 }
 
 /* Fixed mode, Settings > Display > WATERFALL (#10): Jump at, and Jump to */
@@ -2235,6 +2238,14 @@ static void on_fg_freq_change(Subject *subj, void *user_data) {
     radio_center_freq = subject_i_get((SubjectInt *)subj) - if_shift;
 }
 
+/* The carrier off the dial or back on it (RTTY with its dial on the mark, #495): the base is tuned elsewhere with the
+ * dial still, and the passband is with it */
+static void on_carrier_offset_change(Subject *subj, void *user_data) {
+    skip_rows = 2;
+    retuned = true;
+    update_middle_line();
+}
+
 static void on_mode_lo_offset_change(Subject *subj, void *user_data) {
     mode_lo_offset = subject_i_get((SubjectInt *)subj);
 }
@@ -2341,6 +2352,7 @@ lv_obj_t * waterfall_init(lv_obj_t * parent) {
     subject_subscribe_delayed((Subject *)cfg_cur_mode, on_filter_change, NULL);
     /* CW: a new key tone moves the band, the edges changed or not (the low one at 0 stays) */
     subject_subscribe_delayed((Subject *)cfg_key_tone, on_filter_change, NULL);
+    subject_subscribe_delayed((Subject *)cfg_carrier_offset, on_carrier_offset_change, NULL);
     subject_subscribe_delayed((Subject *)cfg_fg_freq, on_view_changed, NULL);
     subject_subscribe_delayed((Subject *)cfg_wf_mode, on_view_changed, NULL);
     subject_subscribe_delayed((Subject *)cfg_wf_3d, on_view_changed, NULL);

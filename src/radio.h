@@ -87,6 +87,12 @@ bool radio_say_no_data(const char *what, bool now);
  * moves; in split the base's split bit is off until 0, which puts both VFOs back on their own frequency, IF shift
  * and all, and split back on */
 void radio_set_tx_freq(int32_t freq);
+/* The carrier this far from the dial, Hz, in USB and USB-D and in LSB and LSB-D: RTTY with its dial on the mark (#495);
+ * 0, 0 on the dial again. The base's oscillator goes there, in receive and for what transmits (radio_set_tx_freq), and
+ * so do the waterfall and the spectrum (cfg_carrier_offset_set); the dial, what CAT, TCI and the log get and where the
+ * radio may transmit stay on the frequency tuned. A VFO on another mode has none, and one an app or a TUNE is
+ * transmitting on goes when that ends. Not saved. GUI thread */
+void radio_set_carrier_offset(int32_t usb, int32_t lsb);
 
 radio_vfo_t radio_toggle_vfo();
 

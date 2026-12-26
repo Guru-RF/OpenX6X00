@@ -76,7 +76,8 @@ static int32_t          vfo_hz;
 static int32_t          rit_hz;
 static int32_t          lo_offset;          /* where the base's spectrum is centred, Hz from the dial */
 static int32_t          tx_lo_offset;       /* the same while it transmits (#191) */
-static int32_t          bfo;                /* CW and CW-R: the oscillator the tone is heard from, Hz from the dial */
+static int32_t          bfo;                /* CW and CW-R: the oscillator the tone is heard from, Hz from the dial;
+                                             * RTTY with its dial on the mark: the carrier (#495) */
 static int32_t          if_shift;
 static int32_t          notch_on;
 static int32_t          notch_hz;           /* with the sideband's sign */
@@ -90,7 +91,7 @@ static bool             vfo_line_on = true;
 static bool             direct;
 static uint32_t        *strip;
 static int32_t          strip_h;
-static int32_t          drawn_markers[16];
+static int32_t          drawn_markers[17];
 
 /* Pixels from the centre of a view w wide for hz, rounded either way from 0 (half up, a VFO
  * tuned below the centre of the Fixed view had its trace a pixel to the right) */
@@ -102,9 +103,15 @@ static lv_coord_t hz_px(int32_t hz, lv_coord_t w) {
 
 /* Where the VFO is: the markers follow it (and the fixed waterfall view). In CW and CW-R from the oscillator the
  * tone is heard from: the passband's edges and the notch are tones. The X6100's spectrum is centred on it, the
- * X6200's on the dial (#115) */
+ * X6200's on the dial (#115). In RTTY with the dial on the mark from the carrier, so that the mark's line is on the
+ * dial (#495) */
 static lv_coord_t markers_px(lv_coord_t w) {
     return hz_px(bfo + if_shift + waterfall_view_shift(), w);
+}
+
+/* Where the dial is: the VFO line (CW and CW-R have none) */
+static lv_coord_t dial_px(lv_coord_t w) {
+    return hz_px(if_shift + waterfall_view_shift(), w);
 }
 
 /* Where the base's spectrum is centred, with no lag; tx: where it is drawn centred while the base transmits, the key
@@ -424,6 +431,7 @@ void spectrum_draw_cb(lv_event_t *e) {
     lv_coord_t         w = lv_obj_get_width(o), h = lv_obj_get_height(o);
     lv_coord_t         shift = trace_px(w);
     lv_coord_t         vfo_x = o->coords.x1 + markers_px(w) + w / 2;
+    lv_coord_t         dial_x = o->coords.x1 + dial_px(w) + w / 2;
     int32_t            span = SPAN_HZ / zoom;
     lv_draw_line_dsc_t line;
     lv_draw_rect_dsc_t band;
@@ -506,12 +514,12 @@ void spectrum_draw_cb(lv_event_t *e) {
     line.color = recorder_is_on() ? TC(err_strong) : TC(vfo_line);
     if (vfo_line_on && theme_shape.mono) {     /* 1bit: 1 px ink in a paper halo, readable over the bars */
         line.color = TC(panel);
-        vline(ctx, &line, vfo_x, top, h);
+        vline(ctx, &line, dial_x, top, h);
         line.width = 1;
         line.color = TC(vfo_line);
-        vline(ctx, &line, vfo_x, top, h);
+        vline(ctx, &line, dial_x, top, h);
     } else if (vfo_line_on) {
-        vline(ctx, &line, vfo_x, top, h);
+        vline(ctx, &line, dial_x, top, h);
     }
 }
 
@@ -621,7 +629,8 @@ static void markers_check(void) {
         markers_px(POINTS), pass_lo, pass_hi, notch_on, notch_hz, notch_half,
         rtty_get_state(), params.rtty_center, params.rtty_shift,
         dialog_navtex_is_active() | dialog_wefax_is_active() << 1, vfo_line_on, recorder_is_on(),
-        zoom, param_i_get(cfg_filter_shade), param_i_get(cfg_filter_color), param_i_get(cfg_filter_shade_where)
+        zoom, param_i_get(cfg_filter_shade), param_i_get(cfg_filter_color), param_i_get(cfg_filter_shade_where),
+        dial_px(POINTS)
     };
 
     if (memcmp(now, drawn_markers, sizeof(now))) {
@@ -787,7 +796,8 @@ static void on_tx_lo_offset_change(Subject *subj, void *user_data) {
 }
 
 static void on_bfo_change(Subject *subj, void *user_data) {
-    bfo = radio_cw_tone_dir(subject_i_get((SubjectInt *)cfg_cur_mode)) * param_i_get(cfg_key_tone);
+    bfo = radio_cw_tone_dir(subject_i_get((SubjectInt *)cfg_cur_mode)) * param_i_get(cfg_key_tone) +
+          cparam_i_get(cfg_carrier_offset);
 }
 
 static void on_if_shift_change(Subject *subj, void *user_data) {
@@ -836,6 +846,7 @@ lv_obj_t *spectrum_init(lv_obj_t *parent) {
     subject_subscribe_and_notify((Subject *)cfg_mode_lo_offset, on_lo_offset_change, NULL);
     subject_subscribe_and_notify((Subject *)cfg_mode_tx_lo_offset, on_tx_lo_offset_change, NULL);
     subject_subscribe((Subject *)cfg_cur_mode, on_bfo_change, NULL);
+    subject_subscribe((Subject *)cfg_carrier_offset, on_bfo_change, NULL);
     subject_subscribe_and_notify((Subject *)cfg_key_tone, on_bfo_change, NULL);
     subject_subscribe_and_notify((Subject *)cfg_band_if_shift, on_if_shift_change, NULL);
     subject_subscribe((Subject *)cfg_auto_level_enabled, on_levels_change, NULL);

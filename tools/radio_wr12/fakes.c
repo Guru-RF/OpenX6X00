@@ -358,6 +358,22 @@ int32_t cfg_transverter_shift_for(int32_t f) {
     return shift_for(f);
 }
 
+/* The carrier's distance from the dial (#495), by sideband as settings_manager.h has it */
+static int32_t carrier_usb, carrier_lsb;
+
+void cfg_carrier_offset_set(int32_t usb, int32_t lsb) {
+    carrier_usb = usb;
+    carrier_lsb = lsb;
+}
+
+int32_t cfg_carrier_offset_for(int32_t mode) {
+    switch (mode) {
+        case radio_mode_usb: case radio_mode_usb_dig: return carrier_usb;
+        case radio_mode_lsb: case radio_mode_lsb_dig: return carrier_lsb;
+        default:                                      return 0;
+    }
+}
+
 /* settings_manager_api.cpp's */
 static const char *(*tx_block)(void);
 

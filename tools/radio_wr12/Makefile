@@ -29,24 +29,29 @@ WRAPS  := -Wl,--wrap=hw_vfo_set_freq -Wl,--wrap=hw_set_i -Wl,--wrap=hw_set_f -Wl
 
 all: test
 
-# Exercise the same supply transitions through radio.c on both boards.
+# Exercise the same supply transitions (power_test.c), and RTTY's carrier off the dial (carrier_test.c, #495), through
+# radio.c on both boards.
 COMMON := fakes.c ../speech/silent.c $(SRC)/hw/stub/hw_stub.c $(SRC)/base_guard.c $(SRC)/pa_bias.c \
           $(SRC)/cfg/ham_bands.c $(SRC)/cfg/tx_ranges.c $(SRC)/bat_watch.c
 
-build/radio.o radio_wr12_test build/power_x6200: private DEFS += -DBOARD_X6200=1
+build/radio.o radio_wr12_test build/power_x6200 build/carrier_x6200: private DEFS += -DBOARD_X6200=1
 build/radio.o build/radio_x6100.o: radio_thread.c $(SRC)/radio.c $(wildcard $(SRC)/*.h $(SRC)/hw/*.h $(SRC)/cfg/*.h)
 	mkdir -p build && $(CC) $(GUI) -c -o $@ radio_thread.c
 
 radio_wr12_test: radio_wr12_test.c build/radio.o
 build/power_x6200: power_test.c build/radio.o
 build/power_x6100: power_test.c build/radio_x6100.o
-radio_wr12_test build/power_x6200 build/power_x6100: $(COMMON) fakes.h
+build/carrier_x6200: carrier_test.c build/radio.o
+build/carrier_x6100: carrier_test.c build/radio_x6100.o
+radio_wr12_test build/power_x6200 build/power_x6100 build/carrier_x6200 build/carrier_x6100: $(COMMON) fakes.h
 	$(CC) $(CFLAGS) -o $@ $(filter %.c %.o,$^) -lm $(WRAPS)
 
-test: radio_wr12_test build/power_x6100 build/power_x6200
+test: radio_wr12_test build/power_x6100 build/power_x6200 build/carrier_x6100 build/carrier_x6200
 	./radio_wr12_test
 	./build/power_x6100
 	./build/power_x6200
+	./build/carrier_x6100
+	./build/carrier_x6200
 
 clean:
 	rm -rf radio_wr12_test radio_wr12_test.log build

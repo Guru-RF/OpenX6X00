@@ -53,7 +53,18 @@ bool rtty_mark_high(int side, bool reverse);
 /* The two tones, shift apart around the centre */
 void rtty_tones(uint16_t center, uint16_t shift, bool mark_high, float *mark_hz, float *space_hz);
 
-/* The Preset button's (RTTY 5:6): rate, shift and Reverse at once, for the decoder and the transmitter. Weather is
+/* Center's range, Hz, in steps of 10 (#495). The top keeps both tones of the widest shift, 850 Hz, in the audio that
+ * the transmitter sends: up to its TX filter's high edge, 2900 Hz on the X6200 (x6200_tx_filter_high) and 3000 on the
+ * X6100 (tx_filter_high), so 2900 - 425. The old LSB pair, mark 2125 and space 2295, has its centre on 2210 */
+#define RTTY_CENTER_MIN     800
+#define RTTY_CENTER_MAX     2470
+
+/* Dial on the mark (#495): the carrier's distance from the dial, Hz, for the mark to be on the dial. side as in
+ * rtty_mark_high, by which the mark's tone is taken: in USB the carrier is that tone below the dial, in LSB above it;
+ * 0 in another mode. In whole Hz, as the VFO: the 425 Hz shift has its tones on a half */
+int32_t rtty_carrier_offset(int side, uint16_t center, uint16_t shift, bool reverse);
+
+/* The Preset button's (RTTY 5:7): rate, shift and Reverse at once, for the decoder and the transmitter. Weather is
  * the app's defaults (params.c), the weather stations' 50 baud and 450 Hz; Ham the usual amateur RTTY */
 typedef enum {
     RTTY_PRESET_WEATHER,

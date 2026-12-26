@@ -113,6 +113,7 @@ static void radio_lock();
 static void radio_unlock();
 
 static void on_vfo_freq_change(Subject *subj, void *user_data);
+static void vfo_send(radio_vfo_t vfo, bool leave_tx);
 static void on_transverter_change(Subject *subj, void *user_data);
 static void on_xvtr_pwr_change(Subject *subj, void *user_data);
 static void xvtr_settle_cb(void *arg);
@@ -709,6 +710,24 @@ static int32_t vfo_freq(bool in_use) {
     return param_i_get(a == in_use ? cfg_band_vfoa_freq : cfg_band_vfob_freq);
 }
 
+/* The carrier's distance from a VFO's frequency, Hz: RTTY with its dial on the mark (radio_set_carrier_offset, #495),
+ * else 0. By the VFO's own mode: the one an app transmits in (radio_set_tx_mode) is of the same sideband */
+static int32_t vfo_carrier(radio_vfo_t vfo) {
+    return cfg_carrier_offset_for(param_i_get(vfo == RADIO_VFO_A ? cfg_band_vfoa_mode : cfg_band_vfob_mode));
+}
+
+/* Both VFOs at once, each by its mode; one an app, a TUNE or PTT has on the TX frequency goes at its end. The tuner's
+ * carrier goes with it: looked at again (atu_carrier_refused) */
+void radio_set_carrier_offset(int32_t usb, int32_t lsb) {
+    if (cfg_carrier_offset_for(radio_mode_usb) == usb && cfg_carrier_offset_for(radio_mode_lsb) == lsb) {
+        return;
+    }
+    cfg_carrier_offset_set(usb, lsb);
+    vfo_send(RADIO_VFO_A, true);
+    vfo_send(RADIO_VFO_B, true);
+    band_look(false);
+}
+
 /* With a TX shift the frequency the shift asks for, not the other VFO's: that VFO is held to 100 kHz and up, so a
  * shift below 0 Hz left it at 100 kHz, which can transmit and keyed there. This one is refused (tx_refused) and red
  * on the screen instead */
@@ -828,7 +847,7 @@ void radio_set_tx_freq(int32_t freq) {
         on_train_hold_change(NULL, NULL);   /* this VFO transmits now: the other one's CW holds nothing */
     }
     radio_lock();
-    hw_vfo_set_freq(vfo, freq - cfg_transverter_shift_for(freq));
+    hw_vfo_set_freq(vfo, freq - cfg_transverter_shift_for(freq) + vfo_carrier(vfo));
     atomic_store(&cur_on_tx, true);
     radio_unlock();
     if (held) {
@@ -917,8 +936,26 @@ bool radio_change_spmode(int16_t df) {
     return params.spmode.x;
 }
 
+/* The tuner's carrier goes out on the base's oscillator: with RTTY's dial on the mark (#495) that is the mark's tone off
+ * the dial. Whether the radio may not transmit there, in split on either VFO (radio_start_atu); *freq: where */
+static bool atu_carrier_refused(int32_t *freq) {
+    radio_vfo_t cur = param_i_get(cfg_band_current_vfo);
+
+    for (int i = 0; i < (param_i_get(cfg_band_split) ? 2 : 1); i++) {
+        int32_t off = vfo_carrier(i ? !cur : cur);
+        int32_t f   = (i ? radio_tx_freq() : vfo_freq(true)) + off;
+
+        if (off && cfg_tx_refusal(f)) {
+            *freq = f;
+            return true;
+        }
+    }
+    return false;
+}
+
 void radio_start_atu() {
-    float xvtr;
+    float   xvtr;
+    int32_t carrier;
 
     if (tx_refused(TX_BY_GUI)) {
         return;
@@ -926,6 +963,9 @@ void radio_start_atu() {
     /* In split the dial too (#121): the X6200's tuner went out on VFO A with A in use and B the TX VFO (#201, base
      * 1.0.8); which one the X6100's keys is not known */
     if (param_i_get(cfg_band_split) && tx_refused_at(cparam_i_get(cfg_fg_freq), TX_BY_GUI)) {
+        return;
+    }
+    if (atu_carrier_refused(&carrier) && tx_refused_at(carrier, TX_BY_GUI)) {
         return;
     }
     /* The tuner's carrier is the base's own, at a power the GUI does not set: not into a transverter with a TX power
@@ -1714,14 +1754,14 @@ static bool gui_keys(void) {
 
 /* The radio's tuner on, in split, with the dial where the radio may not transmit: which VFO its carrier goes out on
  * the GUI cannot tell (radio_start_atu), so the dial counts on both radios, where radio_key_refused counts it on the
- * X6200 only. Its carrier is the base's own, which the hold does not hold: not held, given up. *freq (may be NULL):
- * the dial */
+ * X6200 only. Its carrier is the base's own, which the hold does not hold: not held, given up. So too where that
+ * carrier is off the dial (atu_carrier_refused). *freq (may be NULL): the dial, or the carrier */
 static bool atu_dial_refused(int32_t *freq) {
     radio_state_t s = atomic_load(&state);
     int32_t       f = vfo_freq(true);
 
-    if ((s != RADIO_ATU_START && s != RADIO_ATU_WAIT && s != RADIO_ATU_RUN) || !param_i_get(cfg_band_split) ||
-        !cfg_tx_refusal(f)) {
+    if ((s != RADIO_ATU_START && s != RADIO_ATU_WAIT && s != RADIO_ATU_RUN) ||
+        (!(param_i_get(cfg_band_split) && cfg_tx_refusal(f)) && !atu_carrier_refused(&f))) {
         return false;
     }
     if (freq) {
@@ -2115,7 +2155,12 @@ static bool xvtr_hold(radio_vfo_t vfo, int32_t freq) {
 }
 
 static void on_vfo_freq_change(Subject *subj, void *user_data) {
-    radio_vfo_t vfo = (radio_vfo_t )user_data;
+    vfo_send((radio_vfo_t )user_data, false);
+}
+
+/* A VFO to the base on its own frequency. leave_tx: not the VFO in use while an app, a TUNE or PTT in split has it on
+ * the TX frequency (cur_on_tx): it goes at the end of that (radio_set_tx_freq) */
+static void vfo_send(radio_vfo_t vfo, bool leave_tx) {
     int32_t new_val;
     if (vfo == RADIO_VFO_A) {
         new_val = param_i_get(cfg_band_vfoa_freq);
@@ -2124,9 +2169,14 @@ static void on_vfo_freq_change(Subject *subj, void *user_data) {
     }
     int32_t shift = cfg_transverter_shift_for(new_val);
     shift += param_i_get(cfg_band_if_shift);
+    int32_t carrier = vfo_carrier(vfo);
     radio_lock();
     bool cur = vfo == param_i_get(cfg_band_current_vfo);
     bool ptt = atomic_load(&ptt_moved);
+    if (cur && leave_tx && atomic_load(&cur_on_tx)) {
+        radio_unlock();
+        return;
+    }
     if (cur) {
         atomic_store(&cur_on_tx, ptt);      /* on the dial, not an app's TX frequency: it keys here (band_hold_early) */
     }
@@ -2137,12 +2187,12 @@ static void on_vfo_freq_change(Subject *subj, void *user_data) {
      * round this VFO hears first, the other one is told after). Where it may not transmit it does not go: at 0 W alone
      * RF came out on 2 m (#176). It stays where it was until the look that change brings holds and stops the key */
     bool    wr12 = cur && !ptt && wr12_takes(new_val);
-    int32_t base = wr12 ? WR12_IF_HZ : new_val - shift;
+    int32_t base = wr12 ? WR12_IF_HZ : new_val - shift + carrier;
     int32_t look = new_val;
     bool    stay = false;
     if (cur && ptt) {
         look = radio_tx_freq();
-        base = look - cfg_transverter_shift_for(look);
+        base = look - cfg_transverter_shift_for(look) + carrier;
         stay = cfg_tx_refusal(look) != NULL;
     }
     if (wr12) {
@@ -2152,7 +2202,7 @@ static void on_vfo_freq_change(Subject *subj, void *user_data) {
     bool band = band_hold_early(vfo, new_val);
     bool changed = !stay && hw_vfo_set_freq(vfo, base);
     if (cur) {
-        wr12_follow(wr12, new_val);
+        wr12_follow(wr12, new_val + carrier);
     }
     radio_unlock();
     if (held && !scheduler_put_coalesced(xvtr_settle_cb)) {
@@ -2164,7 +2214,7 @@ static void on_vfo_freq_change(Subject *subj, void *user_data) {
     if (changed) {
         LV_LOG_USER("Radio set vfo %i freq=%i (%i)", vfo, new_val, base);
     }
-    if (ptt && !cur) {
+    if (ptt && !cur && !leave_tx) {
         on_vfo_freq_change(NULL, (void *)(intptr_t)param_i_get(cfg_band_current_vfo));    /* the TX frequency moved */
     }
 }
@@ -2274,6 +2324,12 @@ static void on_vfo_mode_change(Subject *subj, void *user_data) {
     radio_unlock();
     if (changed) {
         LV_LOG_USER("Radio set vfo %i mode=%i", vfo, new_val);
+    }
+    /* RTTY with its dial on the mark (#495): the carrier the other side of the dial in the other sideband, on the dial
+     * in any other mode */
+    if (cfg_carrier_offset_for(radio_mode_usb) || cfg_carrier_offset_for(radio_mode_lsb)) {
+        vfo_send(vfo, true);
+        band_look(false);
     }
 }
 

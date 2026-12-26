@@ -7,7 +7,11 @@
  *    figures (a receiver that unshifts on space is in letters by then), CR LF for a line end, lower case as capitals,
  *    what ITA2 lacks left out; what is sent read back by a receiver that unshifts on space and by one that doesn't
  *  - the tones: the mark on the higher radio frequency in USB and LSB with Reverse off, the other way with it on
- *  - the presets (RTTY 5:6's Preset): Ham 45.45/170/Reverse off and Weather 50/450/Reverse on found, a setting off by
+ *  - Center's range (#495): 2210 Hz in it, and its top the last step whose tones, at the widest shift, are still in
+ *    the TX filter of either radio (settings_manager.h's defaults)
+ *  - the dial on the mark (#495): in USB and LSB, with Reverse, at every shift and every step of Center the carrier
+ *    where the mark goes out on the dial, the space the shift below it, above with Reverse; in another mode on the dial
+ *  - the presets (RTTY 5:7's Preset): Ham 45.45/170/Reverse off and Weather 50/450/Reverse on found, a setting off by
  *    one of the three none, a press Ham from Weather or none and Weather from Ham; Weather the defaults of params.c
  *  - the waveform: the mark idle at the start, the LTRS diddles, CR LF, the text framed as 1 start bit, 5 data bits
  *    (the first in bit 0) and 1.5 stop bits, then CR LF and the tail, each bit checked with a Goertzel filter at the
@@ -177,6 +181,79 @@ static void test_tones(void) {
     CHECK(mark == 715.0f && space == 885.0f, "mark low: %.1f %.1f", mark, space);
     rtty_tones(1500, 850, true, &mark, &space);
     CHECK(mark == 1925.0f && space == 1075.0f, "850 Hz: %.1f %.1f", mark, space);
+}
+
+/* ---- Center's range and the carrier with the dial on the mark (#495) ---- */
+
+#define SHIFT_MAX   850     /* the Shift knob's widest */
+
+/* The default of a setting of settings_manager.h: the number after its name, -1 none */
+static long setting_default(const char *name) {
+    static char src[1 << 20];
+    char        key[64];
+    const char *p;
+    FILE       *f = fopen(SETTINGS_H, "r");
+    size_t      n = f ? fread(src, 1, sizeof(src) - 1, f) : 0;
+
+    if (f) fclose(f);
+    src[n] = '\0';
+    snprintf(key, sizeof(key), "{\"%s\", ", name);
+    p = strstr(src, key);
+    return p ? strtol(p + strlen(key), NULL, 10) : -1;
+}
+
+static void test_center(void) {
+    long  x6100 = setting_default("tx_filter_high"), x6200 = setting_default("x6200_tx_filter_high");
+    long  high = x6100 < x6200 ? x6100 : x6200;
+    float mark, space;
+
+    CHECK(RTTY_CENTER_MIN == 800 && RTTY_CENTER_MAX >= 2210, "Center %d to %d", RTTY_CENTER_MIN, RTTY_CENTER_MAX);
+    CHECK((RTTY_CENTER_MAX - RTTY_CENTER_MIN) % 10 == 0, "the top %d is no step of the knob", RTTY_CENTER_MAX);
+    CHECK(x6100 > 0 && x6200 > 0, "the TX filter's defaults not read from %s: %ld, %ld", SETTINGS_H, x6100, x6200);
+    rtty_tones(2210, SHIFT_MAX, true, &mark, &space);
+    CHECK(mark <= high, "2210 Hz, %d Hz shift: %.0f Hz, the TX filter ends at %ld", SHIFT_MAX, mark, high);
+    rtty_tones(RTTY_CENTER_MAX, SHIFT_MAX, true, &mark, &space);
+    CHECK(mark <= high, "the top, %d Hz shift: %.0f Hz, the TX filter ends at %ld", SHIFT_MAX, mark, high);
+    rtty_tones(RTTY_CENTER_MAX + 10, SHIFT_MAX, true, &mark, &space);
+    CHECK(mark > high, "a step past the top is still in the TX filter: %.0f Hz, it ends at %ld", mark, high);
+
+    /* The old LSB pair */
+    rtty_tones(2210, SHIFT, rtty_mark_high(-1, false), &mark, &space);
+    CHECK(mark == 2125.0f && space == 2295.0f, "LSB on 2210: mark %.1f, space %.1f", mark, space);
+}
+
+/* Where a tone goes out, Hz from the dial, with the carrier that far from it */
+static float on_air(int side, int32_t carrier, float tone) {
+    return side > 0 ? carrier + tone : carrier - tone;
+}
+
+static void test_carrier(void) {
+    static const int shifts[] = {170, 425, 450, SHIFT_MAX};
+
+    CHECK(rtty_carrier_offset(-1, 2210, 170, false) == 2125, "LSB, 2210/170: the carrier 2125 Hz above the mark");
+    CHECK(rtty_carrier_offset(1, 2210, 170, false) == -2295, "USB, 2210/170: 2295 Hz below it");
+    CHECK(rtty_carrier_offset(1, 800, 450, true) == -575, "USB, the defaults (Reverse on): 575 Hz below");
+    CHECK(rtty_carrier_offset(-1, 800, 450, true) == 1025, "LSB, the defaults: 1025 Hz above");
+    CHECK(rtty_carrier_offset(0, 800, 450, true) == 0 && rtty_carrier_offset(0, 2210, 170, false) == 0,
+          "another mode: on the dial");
+
+    for (int side = -1; side <= 1; side += 2) {
+        for (int reverse = 0; reverse <= 1; reverse++) {
+            for (int i = 0; i < 4; i++) {
+                for (int center = RTTY_CENTER_MIN; center <= RTTY_CENTER_MAX; center += 10) {
+                    int32_t off = rtty_carrier_offset(side, center, shifts[i], reverse);
+                    float   mark, space, m, s;
+
+                    rtty_tones(center, shifts[i], rtty_mark_high(side, reverse), &mark, &space);
+                    m = on_air(side, off, mark);
+                    s = on_air(side, off, space);
+                    CHECK(fabsf(m) <= 0.5f && s - m == (reverse ? shifts[i] : -shifts[i]),
+                          "%s, %d/%d, Reverse %d: the mark %.1f Hz from the dial, the space %.1f from the mark",
+                          side > 0 ? "USB" : "LSB", center, shifts[i], reverse, m, s - m);
+                }
+            }
+        }
+    }
 }
 
 /* ---- the presets ---- */
@@ -486,6 +563,8 @@ static void test_macros(void) {
 int main(void) {
     test_ita2();
     test_tones();
+    test_center();
+    test_carrier();
     test_presets();
     test_wave(false);
     test_wave(true);

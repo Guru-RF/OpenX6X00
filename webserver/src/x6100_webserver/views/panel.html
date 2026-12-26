@@ -548,14 +548,15 @@ body.app h2, body.app #intro, body.app #intro-away { display:none; }
    * tone is on the dial: the band is around it in both, as on the radio (#34: it was beside it, a pitch off).
    * Where the tone rises as the dial goes up (CWR; CW too on the X6200, "cwrise", #115) it is the other way
    * round: a low edge at 0 leaves it off centre on the other side.
-   * AM, NFM, SAM and WFM: both sides of the high edge, as the radio draws it (#91: SAM and WFM had one) */
+   * AM, NFM, SAM and WFM: both sides of the high edge, as the radio draws it (#91: SAM and WFM had one).
+   * RTTY with its dial on the mark (#495): the sidebands' edges from the carrier, "carrier" Hz from the dial */
   function passband(s) {
-    const kt = keyTone(s);
-    if (s.mode === 0 || s.mode === 1) return [-s.fhi, -s.flo];      /* LSB */
+    const kt = keyTone(s), c = s.carrier || 0;
+    if (s.mode === 0 || s.mode === 1) return [c - s.fhi, c - s.flo];      /* LSB */
     if (s.mode === 4 && !s.cwrise) return [s.flo - kt, s.fhi - kt];  /* CW */
     if (s.mode === 4 || s.mode === 5) return [kt - s.fhi, kt - s.flo];   /* CWR, the X6200's CW */
     if (filterKind(s.mode) === "am") return [-s.fhi, s.fhi];
-    return [s.flo, s.fhi];
+    return [c + s.flo, c + s.fhi];
   }
   function hzToX(hz) { const v = visSpan(); return (hz - (center - v / 2)) * W / v; }
   function xToHz(x) { const v = visSpan(); return center - v / 2 + x * v / W; }

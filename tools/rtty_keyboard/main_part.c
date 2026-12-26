@@ -182,6 +182,8 @@ bool cw_field_log_front_key(keypad_key_t key) {
 #define lock_reset_stop()          ((void)0)
 #define vnet_ptt_key(state)        false
 #define side_ptt_key(state)        ((void)(state), other())
+#define main_screen_toggle_split() other()
+#define marker_poll(now, hold)     ((void)(now), (void)(hold))     /* a hold of VOL for a marker: tools/calling_marks */
 
 #pragma GCC diagnostic push
 #pragma GCC diagnostic ignored "-Wunused-parameter"     /* the GUI is built without -Wextra */

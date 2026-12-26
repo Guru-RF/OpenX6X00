@@ -11,10 +11,10 @@ test: build/digi_qso_test
 	rm -f build/qso_log.db build/day.adi build/activation.adi
 	./build/digi_qso_test
 
-# RTTY centre frequency, PSK save callback and Field Ops log selection.
+# RTTY's logged frequency and the sideband it takes, PSK save callback and Field Ops log selection.
 build/rtty_freq.inc: $(SRC)/rtty.c
 	mkdir -p build
-	awk '/^(static )?uint32_t rtty_(signal|log)_freq\(/,/^}$$/' $< > $@
+	awk '/^static int side\(/,/^}$$/; /^(static )?uint32_t rtty_(signal|log)_freq\(/,/^}$$/' $< > $@
 
 build/psk.inc: $(SRC)/dialog_psk.c
 	mkdir -p build

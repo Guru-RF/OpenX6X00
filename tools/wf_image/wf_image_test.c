@@ -41,6 +41,10 @@
  *    carrier in TX on the line in USB, CW and CW-R, with +1.5 kHz and with the reporter's -3 kHz; placed from where
  *    the base was tuned the TX rows were the IF shift off the line (#191). At Speed 1 a line holds frames of TX or
  *    of receive there too
+ *  - RTTY with its dial on the mark (#495), the carrier the mark's tone off it: on USB and on LSB, for each base, a
+ *    station's mark on the dial is on the line in receive and on TX, and the passband is the filter's from the
+ *    carrier, shaded there; with the dial still, two rows of where the base was are dropped, as at a tune; the carrier
+ *    back on the dial, the passband where it was
  *  - another height (waterfall_set_height(): the full-screen waterfall and back, the spectrum's height, #302) keeps
  *    the rows that fit: taller, the rows it had are the top lines, newest first, and nothing is under them; lower,
  *    its newest rows stay; a new row comes in at the top each time. It emptied the waterfall before
@@ -100,7 +104,8 @@ ParamInt         *cfg_wf_mode = P(0), *cfg_wf_3d = P(1), *cfg_waterfall_speed = 
                  *cfg_wf_3d_range = P(20), *cfg_filter_shade = P(21), *cfg_filter_shade_where = P(22),
                  *cfg_wf_closeup = P(23);
 ComputedParamInt *cfg_fg_freq = P(30), *cfg_cur_filter_low = P(31), *cfg_cur_filter_high = P(32),
-                 *cfg_cur_mode = P(33), *cfg_mode_lo_offset = P(34), *cfg_mode_tx_lo_offset = P(35);
+                 *cfg_cur_mode = P(33), *cfg_mode_lo_offset = P(34), *cfg_mode_tx_lo_offset = P(35),
+                 *cfg_carrier_offset = P(36);
 
 static int     speed = 3;           /* Settings > Waterfall > Speed */
 static int32_t want_3d;             /* Settings > Display > WATERFALL, 3D */
@@ -109,6 +114,7 @@ static int32_t where = FILTER_SHADE_PASSBAND;  /* Shaded part (#250) */
 static int32_t filter_high = 2700, cur_mode = radio_mode_lsb, cur_zoom = 1;
 static int32_t lo_rx, lo_tx;        /* the LO offsets, in receive and in TX (lo_offsets()) */
 static int32_t if_shift_hz;         /* the band's IF shift (if_shift_to()) */
+static int32_t carrier_hz;          /* the carrier off the dial (carrier_to()) */
 
 int32_t param_i_get(const ParamInt *p) {
     if (p == cfg_waterfall_speed) return speed;
@@ -131,7 +137,7 @@ float param_f_get(const ParamFloat *p) {
 }
 
 int32_t cparam_i_get(const ComputedParamInt *p) {
-    return p == cfg_fg_freq ? fg_freq : 0;
+    return p == cfg_fg_freq ? fg_freq : p == cfg_carrier_offset ? carrier_hz : 0;
 }
 
 int32_t subject_i_get(SubjectInt *subj) {
@@ -141,6 +147,7 @@ int32_t subject_i_get(SubjectInt *subj) {
     if (subj == (SubjectInt *)cfg_mode_zoom) return cur_zoom;
     if (subj == (SubjectInt *)cfg_mode_lo_offset) return lo_rx;
     if (subj == (SubjectInt *)cfg_mode_tx_lo_offset) return lo_tx;
+    if (subj == (SubjectInt *)cfg_carrier_offset) return carrier_hz;
     if (subj == (SubjectInt *)cfg_band_if_shift) return if_shift_hz;
     return 0;
 }
@@ -384,6 +391,14 @@ static void if_shift_to(int32_t hz) {
     on_if_shift_changed((Subject *)cfg_band_if_shift, NULL);
     skip_rows = 0;
     retuned = false;
+}
+
+/* The carrier hz off the dial, RTTY's on its mark (#495), as its parameter and those that count it in tell it: the LO
+ * offsets of the base caps at the zoom z (settings_manager.cpp) */
+static void carrier_to(int32_t hz, uint32_t caps, int32_t z) {
+    carrier_hz = hz;
+    lo_offsets(hz, lo_offset_tx_from(hz, caps, z));
+    on_carrier_offset_change((Subject *)cfg_carrier_offset, NULL);
 }
 
 /* A frame of the X6100's base at the zoom z, its spectrum centred `centre` Hz from the dial as the base centres it,
@@ -979,6 +994,86 @@ int main(void) {
     check(rows[newest].center_freq == (uint32_t)fg_freq - 700,
           "TX, the IF shift on: the row centred the key tone below the dial it sent");
     if_shift_to(0);
+
+    printf("RTTY with its dial on the mark (#495): the carrier the mark's tone off the dial\n");
+    const struct {
+        const char *what;
+        int32_t     mode_id, carrier;
+    } marks[] = {
+        {"USB, mark 575 Hz", radio_mode_usb, -575},
+        {"LSB, mark 1025 Hz", radio_mode_lsb, 1025},
+        {"USB, mark 2295 Hz", radio_mode_usb, -2295},
+        {"LSB, mark 2125 Hz", radio_mode_lsb, 2125},
+    };
+    const struct {
+        const char *what;
+        uint32_t    caps;
+        int32_t     z;
+        bool        sends;      /* the frequency it is tuned to with its data */
+    } its[] = {
+        {"Xiegu's 1.1.8", HW_CAP_TX_IQ_OFFSET, 1, false},
+        {"Xiegu's 1.1.9 at zoom 8", HW_CAP_TX_IQ_OFFSET | HW_CAP_ZOOM | HW_CAP_IF_SHIFT | HW_CAP_TX_SPECTRUM_ON_DIAL, 8,
+         false},
+        {"a patched base", HW_CAP_TX_IQ_OFFSET, 1, true},
+    };
+    const int32_t band_was = filter_band->coords.x1;
+
+    params.waterfall_zoom.x = true;
+    for (size_t i = 0; i < sizeof(marks) / sizeof(marks[0]); i++) {
+        for (size_t b = 0; b < sizeof(its) / sizeof(its[0]); b++) {
+            int32_t  off = marks[i].carrier, near = SPAN_HZ / its[b].z / WATERFALL_NFFT, at, tx_at;
+            uint32_t sent = its[b].sends ? fg_freq + off : 0;
+
+            cur_mode = marks[i].mode_id;
+            cur_zoom = its[b].z;
+            on_zoom_changed((Subject *)cfg_mode_zoom, NULL);
+            for (int r = 0; r < 5; r++) row();      /* the dial at rest: its rows are dropped after the next move */
+            carrier_to(off, its[b].caps, its[b].z);
+
+            uint16_t was = newest;
+
+            x6100_frame_z(false, off, 0, its[b].z);
+            x6100_frame_z(false, off, 0, its[b].z);
+            check(newest == was, "%s, %s: two rows of the frequency before dropped", its[b].what, marks[i].what);
+            x6100_frame_z(false, off, sent, its[b].z);
+            at = carrier_at();
+            if (its[b].caps & HW_CAP_TX_SPECTRUM_ON_DIAL) {
+                x6100_119_tx_frame(off, its[b].z);
+            } else {
+                x6100_frame_z(true, off, sent, its[b].z);
+            }
+            tx_at = carrier_at();
+            check(LV_ABS(at) < near && LV_ABS(tx_at) < near,
+                  "%s, %s: the mark on the line in receive (%+d Hz) and on TX (%+d Hz)", its[b].what, marks[i].what, at,
+                  tx_at);
+
+            /* USB's passband from the carrier up, LSB's from it down: the filter's, 0 to 2.7 kHz */
+            int32_t from = off - (cur_mode == radio_mode_lsb ? filter_high : 0), to = from + filter_high;
+            int32_t x1 = WIDTH / 2 + from * its[b].z * WIDTH / SPAN_HZ, x2 = WIDTH / 2 + to * its[b].z * WIDTH / SPAN_HZ;
+
+            lv_obj_update_layout(obj);
+            check(LV_ABS(filter_band->coords.x1 - x1) <= 1 && LV_ABS(filter_band->coords.x2 + 1 - x2) <= 1,
+                  "%s, %s: the passband %+d to %+d Hz from the line, columns %d-%d", its[b].what, marks[i].what, from, to,
+                  filter_band->coords.x1, filter_band->coords.x2);
+        }
+    }
+    cur_zoom = 1;
+    cur_mode = radio_mode_lsb;
+    on_zoom_changed((Subject *)cfg_mode_zoom, NULL);
+    carrier_to(1025, 0, 1);
+    params.waterfall_center_line.x = false;
+    lv_obj_add_flag(vfo_line, LV_OBJ_FLAG_HIDDEN);
+    theme_shape.mono = false;
+    on_palette_change(NULL, NULL);
+    shade_is("LSB, mark 1025 Hz, shaded there");
+    carrier_to(0, 0, 1);
+    shade_is("the carrier on the dial again");
+    check(filter_band->coords.x1 == band_was, "the passband where it was (column %d)", filter_band->coords.x1);
+    params.waterfall_center_line.x = true;
+    lv_obj_clear_flag(vfo_line, LV_OBJ_FLAG_HIDDEN);
+    params.waterfall_zoom.x = false;
+    skip_rows = 0;
+    retuned = false;
 
     printf("Another height keeps the rows that fit (#302): %d lines to %d, a row more, then to %d\n", WF_H, TALL, LOW);
     static uint8_t had[TALL];
