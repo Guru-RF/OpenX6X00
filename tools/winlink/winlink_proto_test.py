@@ -401,14 +401,14 @@ def mode_checks(p, count):
 def mode_steps(p, chosen):
     """The mode from before Winlink back once a connection is over (#466), from 7.100 MHz in LSB with the gateway on
     80 m unless said; a line a step (stubs.c, mode_steps and mode_chosen)"""
-    at = mode_checks(p, 37)
+    at = mode_checks(p, 39)
 
     at("web", 3598500, "USB-D", "a connection from the web mailbox, in LSB before it: USB-D on the gateway's 80 m")
     at("web-over", 7100000, "LSB", "it is over, Pat tuned back: LSB, as before it, and 80 m in its own LSB", b80="LSB")
     at("own-usb-d", 14060000, "CW", "from CW on 20 m, 80 m in USB-D before: CW again, and 80 m still in USB-D",
        b80="USB-D")
-    at("usb", 14110000, "USB", "from USB: the connection is made in USB")
-    at("usb-over", 14105000, "USB", "and USB it stays")
+    at("usb", 14110000, "USB-D", "from USB on 20 m: USB-D during the call")
+    at("usb-over", 14105000, "USB", "back on 20 m in USB after the call")
     at("usb-d-over", 14105000, "USB-D", "from USB-D: USB-D it stays")
     at("dialog", 3598500, "USB-D", "the gateway chosen in the mailbox's dialog first, which tunes there")
     at("dialog-over", 3598500, "LSB", "Pat tunes back to where that put the radio: there, in 80 m's LSB")
@@ -444,6 +444,8 @@ def mode_steps(p, chosen):
     at("typed-over", 7101500, "LSB", "and LSB after it")
     at("late-key", 7101500, "LSB", "a key of the modem's just after the connection: in USB-D, then LSB again",
        key="USB-D")
+    at("typed-usb", 7101500, "USB-D", "from USB on 40 m without a QSY: USB-D from the first key", key="USB-D")
+    at("typed-usb-over", 7101500, "USB", "USB again on 40 m after the call")
     at("air", 3598500, "USB-D", "Pat tunes back and ends during the modem's last frame: that goes out whole",
        key="USB-D")
     at("air-over", 7100000, "LSB", "then back on 40 m in LSB, 80 m in its LSB", b80="LSB")
