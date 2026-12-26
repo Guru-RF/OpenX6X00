@@ -25,6 +25,8 @@ typedef struct {
     bool   own;
 } field_map_pt_t;
 
+#define FIELD_MAP_PTS   60      /* the most field_map_points() draws: Field Ops lists as many (MAX_NEAR) */
+
 /* The card has the tiles' directory: false, no map anywhere */
 bool field_map_available(void);
 

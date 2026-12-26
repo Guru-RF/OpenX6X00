@@ -105,7 +105,9 @@
 #define W           BOARD_DISP_W
 #define HEAD_H      46
 #define STATUS_H    34
-#define MAX_NEAR    30
+/* As many as the map draws. The distance is to a place's middle: 30 left out a large WWFF area with many small ones
+ * around it (Brdy, OKFF-0038, 15 km from its middle; #434, #479) */
+#define MAX_NEAR    FIELD_MAP_PTS
 #define MAX_QSO     200
 #define GPS_MAX_AGE 600     /* s; the phone's position too */
 #define PHONE_MAX_ACC 1000  /* m: coarser than that (a phone placed by its cell), the locator does as well */
