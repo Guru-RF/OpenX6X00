@@ -36,10 +36,16 @@ typedef struct {
     int  repeats;
 } ftx_tx_msg_t;
 
+/* Keep the TX settings with our signal report, including while its QSO is aside. */
+typedef struct {
+    int   freq_hz;
+    float watts;
+} ftx_tx_settings_t;
+
 /* aside: a QSO the sequence had put aside (another one is current), ended late by its station; in
  * Hound mode also one from before Hound on that its station took up again (Hound's is in progress) */
 typedef void (*save_qso_cb_t)(const char *remote_callsign, const char *remote_grid, const int r_snr, const int s_snr,
-                              bool aside);
+                              bool aside, ftx_tx_settings_t tx);
 typedef bool (*is_pota_cb_t)(const char *callsign);
 
 #ifdef __cplusplus
@@ -64,7 +70,7 @@ class Candidate {
     bool can_be_saved();
     bool is_saved();
     bool sent_report();
-    void sent(std::string text);
+    void sent(std::string text, ftx_tx_settings_t tx);
     bool quiet_slot(int max_repeats);
     void set_aside();
     bool aside_slot();
@@ -85,6 +91,7 @@ class Candidate {
     int            _quiet_slots=0;  /* slots since its last message (put aside: since then too) */
     std::string    _report_text;    /* our report (or R-report) as made last */
     bool           _report_out=false;   /* a report of ours went out */
+    ftx_tx_settings_t _tx{};
     int            _out_snr;        /* the report in it, the one logged: one made since may never go */
     float          _freq_hz=0.0f;   /* the audio frequency its station was last heard on, 0 not known */
 };
@@ -116,7 +123,7 @@ class FTxQsoProcessor {
     void set_max_repeats(int);
     void set_is_pota(is_pota_cb_t);
     void set_hound(bool on);
-    void sent(std::string text);
+    void sent(std::string text, ftx_tx_settings_t tx);
     void start_new_slot();
     void reset();
     void clear();
@@ -179,7 +186,7 @@ extern void ftx_qso_processor_set_local_standard(FTxQsoProcessor *p, bool);
 extern void ftx_qso_processor_set_max_repeats(FTxQsoProcessor *p, int max_repeats);
 extern void ftx_qso_processor_set_is_pota(FTxQsoProcessor *p, is_pota_cb_t is_pota);
 /* A message of ours goes out (transmit()): a QSO is kept aside only once its report went out */
-extern void ftx_qso_processor_sent(FTxQsoProcessor *p, const char *text);
+extern void ftx_qso_processor_sent(FTxQsoProcessor *p, const char *text, ftx_tx_settings_t tx);
 extern void ftx_qso_processor_start_new_slot(FTxQsoProcessor *p);
 /* No current QSO: put aside, its station's late message still logs it (TX CQ) */
 extern void ftx_qso_processor_reset(FTxQsoProcessor *p);

@@ -112,6 +112,8 @@ static int  sent, stops;
 static char sent_text[256];
 static bool on_air;
 
+uint32_t rtty_log_freq(void) { return 14088000; }
+
 bool rtty_tx_send(const char *text) {
     sent++;
     snprintf(sent_text, sizeof(sent_text), "%s", text);

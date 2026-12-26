@@ -777,7 +777,7 @@ typedef struct {
     char     grid[16];
     int      rcvd, sent;
     bool     aside;     /* a QSO the sequence had put aside: the cursor is the current one's */
-    int64_t  dial;      /* the dial and the mode its decodes were of */
+    ftx_tx_settings_t tx;
     int      proto;
     uint32_t tx_gen;    /* of the step that completed it */
 } done_qso_t;
@@ -806,11 +806,12 @@ static void save_qso(const done_qso_t *d) {
     const char *call = d->call, *grid = d->grid;
     const int   rcvd = d->rcvd, sent = d->sent;
     time_t now = time(NULL);
-    int64_t dial = d->dial;
+    int freq = d->tx.freq_hz;
     char  *canon = util_canonize_callsign(call, false);
 
     qso_log_record_t rec = qso_log_record_create(params.callsign.x, canon, now, proto_of(d->proto)->log_mode, sent,
-                                                 rcvd, dial, NULL, NULL, station_qth(), grid);
+                                                 rcvd, freq, NULL, NULL, station_qth(), grid);
+    rec.tx_pwr = d->tx.watts;
     free(canon);
 
     pthread_mutex_lock(&save_mux);
@@ -823,8 +824,8 @@ static void save_qso(const done_qso_t *d) {
     saved_job_t job = {.rec = rec, .ui = {.cursor_off = !d->aside, .tx_gen = d->tx_gen, .win_gen = win_gen}};
 
     gui_post(save_qso_apply, &job, sizeof(job));
-    ft8_udp_log_qso(now, rec.remote_call, grid, (uint64_t)dial, ftx_protocol_name(d->proto), sent, rcvd,
-                    (int)param_f_get(cfg_pwr), params.callsign.x, station_qth());
+    ft8_udp_log_qso(now, rec.remote_call, grid, (uint64_t)freq, ftx_protocol_name(d->proto), sent, rcvd,
+                    rec.tx_pwr, params.callsign.x, station_qth());
 
     if (strlen(grid) >= 4) {
         double lat, lon;
@@ -844,9 +845,17 @@ static void save_qso(const done_qso_t *d) {
 static done_qso_t done_qsos[2];
 static int        done_n;
 
+static ftx_tx_settings_t hound_tx;
+
+static ftx_tx_settings_t tx_settings(void) {
+    int dial = rx_held ? rx_dial : cparam_i_get(cfg_fg_freq);
+    return (ftx_tx_settings_t){dial + params.ft8_tx_freq.x, tx_player_power()};
+}
+
 /* The processor's save callback, and Hound's RR73: under qso_mux, so noted only. The candidate
  * that called it may be gone once the lock is free */
-static void qso_completed(const char *call, const char *grid, const int rcvd, const int sent, bool aside) {
+static void qso_completed(const char *call, const char *grid, const int rcvd, const int sent, bool aside,
+                          ftx_tx_settings_t tx) {
     if (done_n == (int)ARRAY_SIZE(done_qsos)) {
         LV_LOG_ERROR("FT8: a QSO with %s completed, no room to save it", call);
         return;
@@ -858,7 +867,7 @@ static void qso_completed(const char *call, const char *grid, const int rcvd, co
     d->rcvd   = rcvd;
     d->sent   = sent;
     d->aside  = aside;
-    d->dial   = rx_held ? rx_dial : cparam_i_get(cfg_fg_freq);
+    d->tx     = tx.freq_hz ? tx : tx_settings();    /* Force save before a report */
     d->proto  = rx_held ? rx_proto : cur_proto();
     d->tx_gen = tx_gen;
 }
@@ -1933,6 +1942,7 @@ static void list_pressed(const cell_data_t *cd) {
             return;
         }
         qso_lock();
+        hound_tx = (ftx_tx_settings_t){0};
         hound_call(&hound, params.callsign.x, station_qth(), cd->meta.call_de, cd->meta.grid,
                    time(NULL), tx_msg.msg);
         tx_msg.repeats = -1;    /* until the Fox answers or the 2 minutes are over */
@@ -2044,7 +2054,7 @@ static void hound_rx_text(const char *text, int snr, float freq_hz, bool odd, ui
         msg_schedule_text_fmt("Next TX: %s", tx_msg.msg);
     } else if (ev == HOUND_LOGGED) {
         tx_msg.msg[0] = '\0';
-        qso_completed(hound.fox, hound.fox_grid, hound.rcvd, hound.sent, false);
+        qso_completed(hound.fox, hound.fox_grid, hound.rcvd, hound.sent, false, hound_tx);
         add_info("Hound: QSO with %s logged", hound.fox);
     } else if (was != HOUND_IDLE && hound.stage == HOUND_IDLE) {
         tx_msg.msg[0] = '\0';
@@ -2270,7 +2280,8 @@ static bool transmit(const slot_info_t *slot, float sec, bool first) {
     out     = tx_msg;
     gen     = tx_gen;
     sending = true;     /* a stop from now on clears it */
-    if (!hound_on) ftx_qso_processor_sent(qso, out.msg);   /* our report out: its QSO may be kept aside */
+    if (hound_on) hound_tx = tx_settings();
+    else ftx_qso_processor_sent(qso, out.msg, tx_settings());
     qso_unlock();
     if (overran)
         fprintf(stderr, "ft8: the slot's first look at %.2f s, the decoder's pass before it ran past the slot's start\n",

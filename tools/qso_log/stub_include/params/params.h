@@ -4,5 +4,6 @@ typedef struct {
     struct {
         char x[16];
     } callsign;
+    struct { int x; } ft8_tx_freq;
 } params_t;
 extern params_t params;

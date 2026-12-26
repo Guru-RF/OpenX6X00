@@ -257,7 +257,8 @@ typedef struct {
 
 static radio_t *saving;             /* the radio whose sequence is being fed */
 
-static void on_saved(const char *call, const char *grid, const int rcvd, const int sent, bool aside) {
+static void on_saved(const char *call, const char *grid, const int rcvd, const int sent, bool aside, ftx_tx_settings_t tx) {
+    (void)tx;
     (void)grid, (void)aside;
     saving->logs++;
     saving->rcvd = rcvd;
@@ -356,7 +357,7 @@ static void on_the_air(int proto) {
 
             quiet = 0;
             snprintf(text, sizeof(text), "%s", from->tx.msg);
-            ftx_qso_processor_sent(from->qso, text);   /* transmit() */
+            ftx_qso_processor_sent(from->qso, text, (ftx_tx_settings_t){0});   /* transmit() */
             if (--from->tx.repeats <= 0) from->tx.msg[0] = '\0';
             if (n_said < 8) snprintf(said[n_said++], sizeof(said[0]), "%s", text);
 

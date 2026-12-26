@@ -76,7 +76,7 @@ void ft8_udp_send_clear(void);
  * empty fields omitted rather than emitted with zero length). */
 void ft8_udp_log_qso(time_t when, const char *dx_call, const char *dx_grid,
                      uint64_t freq_hz, const char *mode,
-                     int snr_sent, int snr_rcvd, int tx_power_w,
+                     int snr_sent, int snr_rcvd, float tx_power_w,
                      const char *my_call, const char *my_grid);
 
 /* Exposed for testing: ADIF band name for a frequency, "" if unknown. */
@@ -86,7 +86,7 @@ const char *ft8_udp_band_name(uint64_t freq_hz);
 size_t ft8_udp_build_adif(char *out, size_t out_sz, time_t when,
                           const char *dx_call, const char *dx_grid,
                           uint64_t freq_hz, const char *mode,
-                          int snr_sent, int snr_rcvd, int tx_power_w,
+                          int snr_sent, int snr_rcvd, float tx_power_w,
                           const char *my_call, const char *my_grid);
 
 /* QSO logged (structured, WSJT-X type 5). This is what most loggers and

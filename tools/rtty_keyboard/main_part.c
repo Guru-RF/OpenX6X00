@@ -185,6 +185,7 @@ bool cw_field_log_front_key(keypad_key_t key) {
 
 #pragma GCC diagnostic push
 #pragma GCC diagnostic ignored "-Wunused-parameter"     /* the GUI is built without -Wextra */
+static void winlink_mode_back(void) {}
 #include "main_screen.inc"
 #pragma GCC diagnostic pop
 

@@ -1614,7 +1614,7 @@ static void log_press_cb(button_data_t *b)
 {
     (void)b;
     if (!input_active)
-        digi_qso_log(dialog_psk_is_63() ? MODE_PSK63 : MODE_PSK31);
+        digi_qso_log(dialog_psk_is_63() ? MODE_PSK63 : MODE_PSK31, sig_freq());
 }
 
 /* ---- Dialog callbacks ------------------------------------------------- */

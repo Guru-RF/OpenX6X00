@@ -33,6 +33,10 @@
 #include "field/rbn.h"
 #include "field/refs.h"
 #include "ft8_udp.h"
+#include "jtty_tx.h"
+#include "olivia_tx.h"
+#include "psk_tx.h"
+#include "rtty.h"
 #include "clock.h"
 #include "gps.h"
 #include "cJSON.h"
@@ -450,6 +454,22 @@ static bool is_cw(void) {
     int m = cparam_i_get(cfg_cur_mode);
     return m == radio_mode_cw || m == radio_mode_cwr;
 }
+
+/* Manual log from the panel or an activation. Only an open app knows its offset.
+ * A mode inferred from a familiar dial frequency has no known offset. */
+static int32_t log_frequency(void) {
+    const char *app = main_screen_digital_app();
+    int32_t dial = cparam_i_get(cfg_fg_freq);
+
+    if (!app || is_cw()) return dial;
+    if (!strcmp(app, "RTTY")) return rtty_log_freq();
+    if (!strcmp(app, "PSK31") || !strcmp(app, "PSK63")) return dial + psk_tx_get_center();
+    if (!strcmp(app, "Olivia") || !strcmp(app, "Contestia")) return dial + olivia_tx_get_center();
+    if (!strcmp(app, "JTTY")) return dial + jtty_tx_get_freq();
+    if (!strcmp(app, "FT8") || !strcmp(app, "FT4") || !strcmp(app, "FT2")) return dial + params.ft8_tx_freq.x;
+    return dial;
+}
+
 
 /* The best position: radio GPS, else the phone's (the Panel page's GPS button), else the QTH locator. src: "GPS",
  * "PHONE", "QTH" */
@@ -3261,7 +3281,7 @@ bool dialog_field_qso_log(const char *text) {
 }
 
 bool dialog_field_qso_log_ref(const char *text, const char *their_ref) {
-    field_qso_t     q   = {.t = time(NULL), .freq_hz = cparam_i_get(cfg_fg_freq)};
+    field_qso_t     q   = {.t = time(NULL), .freq_hz = log_frequency()};
     const char     *rst = is_cw() ? "599" : "59";
     char            call[32] = "", rs[8] = "", rr[8] = "";
 
@@ -3305,7 +3325,7 @@ bool dialog_field_day_log(const qso_log_record_t *r) {
 /* A QSO in the log: false when the call is not a callsign */
 /* more: name, QTH, grid and country of the other station (the phone's QRZ lookup), or NULL */
 static bool log_add(const char *call_in, const char *rst_s, const char *rst_r, const field_qso_t *more) {
-    field_qso_t     q   = {.t = time(NULL), .freq_hz = cparam_i_get(cfg_fg_freq)};
+    field_qso_t     q   = {.t = time(NULL), .freq_hz = log_frequency()};
     field_station_t sta;
     const char     *rst = is_cw() ? "599" : "59";
     char            call[32];

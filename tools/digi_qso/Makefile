@@ -14,12 +14,12 @@ test: build/digi_qso_test
 # PSK's last page and save callback, and Field Ops' choice of log.
 build/psk.inc: $(SRC)/dialog_psk.c
 	mkdir -p build
-	awk '/^static void log_press_cb\(.*;$$/; /^static button_data_t btn_log =/,/^};$$/; \
+	awk '/^static uint32_t sig_freq\(void\)/,/^}$$/; /^static void log_press_cb\(.*;$$/; /^static button_data_t btn_log =/,/^};$$/; \
 	     /^static buttons_page_t page_6 =/,/^};$$/; /^static void log_press_cb\(.*\)$$/,/^}$$/' $< > $@
 
 build/day.inc: $(SRC)/dialog_field.c
 	mkdir -p build
-	awk '/^(void|bool) dialog_field_day_log\(/,/^}$$/' $< > $@
+	awk '/^static int32_t log_frequency\(/,/^}$$/; /^bool dialog_field_qso_log_ref\(/,/^}$$/; /^(void|bool) dialog_field_day_log\(/,/^}$$/' $< > $@
 
 # The screen and radio headers pull in LVGL, liquid and ft8lib.
 build/%.inc: $(SRC)/%.c

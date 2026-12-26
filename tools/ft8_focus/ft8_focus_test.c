@@ -9,6 +9,20 @@
 
 #include <assert.h>
 #include <fcntl.h>
+#include <sqlite3.h>
+#include "cfg/settings_manager_api.h"
+
+static int simulated_tx;
+tx_worker_rc_t __wrap_tx_worker_run(const char *text, int32_t rate, float gain, tx_abort_fn_t abort, void *ctx) {
+    simulated_tx++;
+    return TX_WORKER_SENT;
+}
+
+bool __wrap_dialog_field_day_log(const qso_log_record_t *r) {
+    field_qso_t q = adif_field_qso(r);
+    field_station_t st = {0};
+    return field_log_add("day.adi", &q, &st);
+}
 #include <linux/input.h>
 #include <sys/ioctl.h>
 #include <sys/stat.h>
@@ -139,6 +153,47 @@ static void traffic(void) {
     expect(traffic_row() == 1, "one reverse detent returns one row");
     volume(2);
     volume(-1);
+}
+
+static void contact(void) {
+    scenario = "FT8 contact";
+    strcpy(params.callsign.x, "ON6URE");
+    open_ft8();
+    cparam_i_set(cfg_fg_freq, 21074000);
+    cfg_pwr_set(2.5f);
+    set_tx_freq(1235);
+    param_i_set(cfg_ft8_hold_freq, 1);
+    cell_data_t row = {.cell_type = CELL_RX_TO_ME, .meta = {.call_de = "W1AW", .to_me = true,
+        .type = FTX_MSG_TYPE_REPORT, .local_snr = -6, .remote_snr = -9, .freq_hz = 1700}};
+    assert(ft8_window_remote(FT8_RC_REPLY, 0, &row));
+    slot_info_t slot = {.odd = true};
+    assert(transmit(&slot, 0, true) && simulated_tx == 1);
+    /* The operator has moved the cursor and changed power before the RR73 arrives. */
+    set_tx_freq(1800);
+    cfg_pwr_set(4);
+    slot.odd = false;
+    add_rx_text(-7, "ON6URE W1AW RR73", &slot, 1700, 0);
+    step();
+    expect(cparam_i_get(cfg_fg_freq) == 21074000, "dial unchanged");
+    const char *logs[] = {"ft_log.adi", "day.adi"};
+    for (int i = 0; i < 2; i++) {
+        char buf[2048] = {0};
+        FILE *f = fopen(logs[i], "r");
+        assert(f && fread(buf, 1, sizeof(buf)-1, f));
+        fclose(f);
+        expect(strstr(buf, "<TX_PWR:3>2.5") != NULL, "fractional report power in ADIF");
+        expect(strstr(buf, "<BAND:3>15m <FREQ:9>21.075235") != NULL, "TX offset in ADIF to 1 Hz");
+    }
+    sqlite3 *db;
+    sqlite3_stmt *st;
+    assert(sqlite3_open("qso_log.db", &db) == SQLITE_OK);
+    expect(sqlite3_prepare_v2(db, "SELECT freq, tx_pwr FROM qso_log WHERE remote_callsign='W1AW'", -1, &st, NULL)
+           == SQLITE_OK && sqlite3_step(st) == SQLITE_ROW && sqlite3_column_double(st, 0) == 21.075235 &&
+           sqlite3_column_double(st, 1) == 2.5, "TX frequency and power in SQLite");
+    sqlite3_finalize(st);
+    sqlite3_close(db);
+    ft8_window_remote(FT8_RC_STOP, 0, NULL);
+    close_ft8();
 }
 
 static void reopen_tiles(void) {
@@ -289,6 +344,8 @@ int __wrap_main(void) {
     assert(main_screen_has_keys());
     lv_obj_add_event_cb(lv_group_get_focused(keyboard_group), count_spectrum_key, LV_EVENT_KEY, NULL);
 
+    assert(qso_log_init());
+    contact();
     scenario = "fresh Traffic";
     open_ft8();
     traffic();

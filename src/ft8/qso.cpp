@@ -114,8 +114,9 @@ bool Candidate::sent_report() {
 }
 
 /* A message of ours went out: our report, when it is the one made last for this QSO */
-void Candidate::sent(std::string text) {
+void Candidate::sent(std::string text, ftx_tx_settings_t tx) {
     if (!_report_text.empty() && (text == _report_text)) {
+        _tx = tx;
         _report_out = true;
         _out_snr    = _sent_snr;
     }
@@ -144,7 +145,7 @@ std::string Candidate::get_tx_text(std::string local_callsign, std::string local
  * its end again (an R+report, RR73, RRR or 73 repeated) ends it again */
 void Candidate::save_qso(save_qso_cb_t save_qso_cb, bool aside) {
     if (save_qso_cb && can_be_saved()) {
-        save_qso_cb(_remote_callsign.c_str(), _grid.c_str(), _rcvd_snr, _report_out ? _out_snr : _sent_snr, aside);
+        save_qso_cb(_remote_callsign.c_str(), _grid.c_str(), _rcvd_snr, _report_out ? _out_snr : _sent_snr, aside, _tx);
         _saved = true;
     }
     if (_saved) _ended = true;
@@ -450,10 +451,10 @@ void FTxQsoProcessor::set_hound(bool on) {
 }
 
 /* A message of ours went out: the QSO whose report it is has it out */
-void FTxQsoProcessor::sent(std::string text) {
-    if (_cur_candidate) _cur_candidate->sent(text);
-    if (_next_candidate) _next_candidate->sent(text);
-    for (auto candidate : _aside) candidate->sent(text);
+void FTxQsoProcessor::sent(std::string text, ftx_tx_settings_t tx) {
+    if (_cur_candidate) _cur_candidate->sent(text, tx);
+    if (_next_candidate) _next_candidate->sent(text, tx);
+    for (auto candidate : _aside) candidate->sent(text, tx);
 }
 
 void FTxQsoProcessor::start_new_slot() {
@@ -784,8 +785,8 @@ void ftx_qso_processor_set_is_pota(FTxQsoProcessor *p, is_pota_cb_t is_pota) {
     p->set_is_pota(is_pota);
 }
 
-void ftx_qso_processor_sent(FTxQsoProcessor *p, const char *text) {
-    if (p) p->sent(text);
+void ftx_qso_processor_sent(FTxQsoProcessor *p, const char *text, ftx_tx_settings_t tx) {
+    if (p) p->sent(text, tx);
 }
 
 void ftx_qso_processor_start_new_slot(FTxQsoProcessor *p) {

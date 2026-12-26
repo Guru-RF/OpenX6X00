@@ -197,6 +197,9 @@ int main(int argc, char **argv) {
     /* The FT8 window open: its socket, kept */
     conf(1);
     fds = open_fds();
+    char adif[1024];
+    ft8_udp_build_adif(adif, sizeof(adif), 1, "W1AW", "", 21075235, "FT8", -6, -9, 2.5, "ON6URE", "");
+    CHECK(strstr(adif, "<tx_pwr:3>2.5") && strstr(adif, "<freq:9>21.075235"), "FT8 TX settings");
     ft8_udp_init();
     int open_fd = open_fds();
     CHECK(open_fd == fds + 1, "the window's socket");
