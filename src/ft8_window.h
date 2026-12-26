@@ -29,6 +29,7 @@ typedef struct {
     /* What the automation will do next (the panel's timeline, U10) */
     int32_t in_ms;          /* ms until the start of the slot the next transmission goes in, -1 none */
     int32_t slot_ms;        /* the slot's length */
+    int     max_repeats;    /* configured send limit for future messages */
     int     repeats;        /* times the queued message still goes out without an answer, -1 no limit */
     bool    qso;            /* a QSO is under way (a station answered, or was answered) */
     bool    hound;          /* Hound mode */
@@ -41,7 +42,9 @@ void ft8_window_status(ft8_status_t *s);
 
 /* What the panel asks: the buttons' own handlers. LVGL thread; false when the app is not open */
 typedef enum { FT8_RC_CQ, FT8_RC_STOP, FT8_RC_AUTO, FT8_RC_HOLD, FT8_RC_MODE, FT8_RC_TXFREQ, FT8_RC_REPLY, FT8_RC_TXCALL,
-               FT8_RC_BAND_UP, FT8_RC_BAND_DOWN } ft8_rc_t;
+               FT8_RC_BAND_UP, FT8_RC_BAND_DOWN, FT8_RC_RETRIES } ft8_rc_t;
+
+bool ft8_retries_valid(int value);
 
 bool ft8_window_remote(ft8_rc_t what, int32_t arg, const cell_data_t *cell);
 

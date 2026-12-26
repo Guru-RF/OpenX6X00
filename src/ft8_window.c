@@ -1829,21 +1829,32 @@ static void hound_cb(button_data_t *btn) {
     }
 }
 
-/* How many times a message goes out before the QSO is given up: the next step, round */
+/* A limit for new messages. Never rewrite the counter of a transmission already queued. */
+static const int retry_steps[] = {3, 4, 5, 6, 8, 10, 12, 15};
+
+bool ft8_retries_valid(int value) {
+    for (size_t i = 0; i < ARRAY_SIZE(retry_steps); i++)
+        if (retry_steps[i] == value) return true;
+    return false;
+}
+
+static void set_retries(int value) {
+    param_i_set(cfg_ft8_max_repeats, value);
+    qso_lock();
+    if (qso) ftx_qso_processor_set_max_repeats(qso, value);
+    qso_unlock();
+}
+
 static void retries_cb(button_data_t *btn) {
-    static const int steps[] = {3, 4, 5, 6, 8, 10, 12, 15};
-    int              cur = param_i_get(cfg_ft8_max_repeats), next = steps[0];
+    int cur = param_i_get(cfg_ft8_max_repeats), next = retry_steps[0];
 
     if (kb_open) return;
-    for (size_t i = 0; i < ARRAY_SIZE(steps); i++)
-        if (steps[i] > cur) {
-            next = steps[i];
+    for (size_t i = 0; i < ARRAY_SIZE(retry_steps); i++)
+        if (retry_steps[i] > cur) {
+            next = retry_steps[i];
             break;
         }
-    param_i_set(cfg_ft8_max_repeats, next);
-    qso_lock();
-    ftx_qso_processor_set_max_repeats(qso, next);
-    qso_unlock();
+    set_retries(next);
 }
 
 static void foryou_cb(button_data_t *btn) {
@@ -2598,6 +2609,7 @@ void ft8_window_status(ft8_status_t *s) {
     s->in_ms    = -1;       /* no countdown, no log: nothing ticks while the app is closed */
     s->logged_s = -1;
     s->slot_ms  = (int32_t)(ftx_slot_time(cur_proto()) * 1000);
+    s->max_repeats = param_i_get(cfg_ft8_max_repeats);
     if (!s->open || !tx_enabled)
         return;
     s->cq      = subject_i_get(cq_enabled);
@@ -2665,6 +2677,12 @@ bool ft8_window_remote(ft8_rc_t what, int32_t arg, const cell_data_t *cell) {
         case FT8_RC_BAND_DOWN:
             if (kb_open || freq_list || !freq_allowed()) return false;
             lv_event_send(dialog.obj, what == FT8_RC_BAND_UP ? EVENT_BAND_UP : EVENT_BAND_DOWN, NULL);
+            break;
+        case FT8_RC_RETRIES:
+            if (kb_open || sending || hound_on || radio_get_state() != RADIO_RX || radio_get_modem() ||
+                !ft8_retries_valid(arg))
+                return false;
+            set_retries(arg);
             break;
         case FT8_RC_TXFREQ: set_tx_freq_in_filter(arg); break;
         case FT8_RC_REPLY:

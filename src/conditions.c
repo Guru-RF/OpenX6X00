@@ -32,6 +32,7 @@ static pthread_mutex_t lock = PTHREAD_MUTEX_INITIALIZER;
 static conditions_t    cur;
 static bool            loaded, running, failed;
 static time_t          tried;
+static unsigned        revision;
 
 void conditions_clear(conditions_t *c) {
     memset(c, 0, sizeof(*c));
@@ -125,6 +126,7 @@ static void *fetch_thread(void *arg) {
     }
 
     pthread_mutex_lock(&lock);
+    revision++;
     running = false;
     failed  = !c.have;
     if (c.have) {
@@ -149,21 +151,40 @@ void conditions_get(conditions_t *c) {
     pthread_mutex_unlock(&lock);
 }
 
+/* Called with lock held. Share the radio's clock and throttle across all clients. */
+static int wait_seconds(time_t now, bool force) {
+    time_t last = cur.fetched > tried ? cur.fetched : tried;
+    int    interval = force ? FORCE_S : EVERY_S;
+
+    if (now < last || now - last >= interval) return 0;
+    return interval - (int)(now - last);
+}
+
+void conditions_status(conditions_status_t *s) {
+    pthread_mutex_lock(&lock);
+    if (!loaded) load_cache();
+    s->data     = cur;
+    s->revision = revision;
+    s->fetching = running;
+    s->failed   = failed && !running;
+    s->wait_s   = wait_seconds(time(NULL), true);
+    pthread_mutex_unlock(&lock);
+}
+
 void conditions_refresh(bool force) {
     time_t now = time(NULL);
 
     pthread_mutex_lock(&lock);
     if (!loaded) load_cache();
 
-    time_t last = cur.fetched > tried ? cur.fetched : tried;
-    bool   due  = !running && (now - last >= (force ? FORCE_S : EVERY_S) || now < last);
-
-    if (due) {
+    if (!running && !wait_seconds(now, force)) {
         pthread_t t;
 
         tried   = now;
         running = pthread_create(&t, NULL, fetch_thread, NULL) == 0;
+        revision++;
         if (running) pthread_detach(t);
+        else failed = true;
     }
     pthread_mutex_unlock(&lock);
 }
