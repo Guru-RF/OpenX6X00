@@ -7735,7 +7735,11 @@ msgstr "http://%s.local, 在同一网络的浏览器中打开"
 msgid "Web configurator"
 msgstr "网页配置"
 
-#: src/first_start.c src/knob_info.cpp
+#: src/first_start.c
+msgid "User manual"
+msgstr "手册"
+
+#: src/knob_info.cpp
 msgid "Manual"
 msgstr "手动"
 

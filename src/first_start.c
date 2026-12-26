@@ -1153,7 +1153,7 @@ static void build_done(void) {
         snprintf(s, sizeof(s), _("http://%s.local, in a browser on the same network"), name);
     }
     summary("Web configurator", TC(text_value), s);
-    summary("Manual", TC(text_value), "github.com/Guru-RF/OpenX6X00, and a PDF with each release");
+    summary("User manual", TC(text_value), "github.com/Guru-RF/OpenX6X00, and a PDF with each release");
     summary("This guide", TC(text_dim), "Settings > General > STATION runs it again");
 }
 

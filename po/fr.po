@@ -7702,7 +7702,11 @@ msgstr "http://%s.local, dans un navigateur sur le même réseau"
 msgid "Web configurator"
 msgstr "Configurateur web"
 
-#: src/first_start.c src/knob_info.cpp
+#: src/first_start.c
+msgid "User manual"
+msgstr "Manuel"
+
+#: src/knob_info.cpp
 msgid "Manual"
 msgstr "Manuel"
 
