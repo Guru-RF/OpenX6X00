@@ -3295,8 +3295,8 @@ static void guard_events() {
 }
 
 /* What the base can do, to the settings again when it changed: an X6200's extended page found late, with the block
- * below (hw_x6200.c, ext_keepalive), and KEY > Iambic shows Ultimatic from then on where it said B (cp_iambic_mode).
- * A full queue: with a later block */
+ * below (hw_x6200.c, ext_keepalive), and KEY > Iambic and the GUI's own keyer go from B to the Ultimatic set
+ * (cp_iambic_mode). A full queue: with a later block */
 static void caps_cb(void *arg) {
     cfg_hw_caps_set(radio_caps());
 }

@@ -38,7 +38,7 @@
 #include <time.h>
 #include <unistd.h>
 
-_Atomic int cfg_cur_mode = radio_mode_cw, cfg_key_mode = radio_key_auto_left, cfg_paddle_swap, cfg_iambic_mode,
+_Atomic int cfg_cur_mode = radio_mode_cw, cfg_key_mode = radio_key_auto_left, cfg_paddle_swap, cfg_cur_iambic_mode,
             cfg_key_speed = 20, cfg_paddle_serial;
 _Atomic int cfg_paddle_map[4] = {0, 0, 1 | 2 << 16, 0};   /* MIDI: the default map, notes 1 and 2 */
 float       cfg_key_ratio = 3.0f;

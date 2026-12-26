@@ -514,6 +514,7 @@ static void * keyer_thread(void *arg) {
     for (;;) {
         struct timespec t;
         paddle_el_t     el;
+        int32_t         mode;
 
         wait_until(NULL);
         if (!paddle_keyer_active() || cw_encoder_state() != CW_ENCODER_IDLE) {
@@ -539,8 +540,8 @@ static void * keyer_thread(void *arg) {
             continue;
         }
         key(false);       /* SmartCW's element ended */
-        k = (iambic_t){.mode_b = param_i_get(cfg_iambic_mode) == radio_iambic_b,
-                       .ultimatic = param_i_get(cfg_iambic_mode) == radio_iambic_ultimatic};
+        mode = cparam_i_get(cfg_cur_iambic_mode);   /* as the base keys: B for an Ultimatic it lacks (#530) */
+        k = (iambic_t){.mode_b = mode == radio_iambic_b, .ultimatic = mode == radio_iambic_ultimatic};
         clock_gettime(CLOCK_MONOTONIC, &t);
         sending = true;
         while (!atomic_load(&halt) && (el = iambic_next(&k, dit(), dah())) != PADDLE_NONE) {
