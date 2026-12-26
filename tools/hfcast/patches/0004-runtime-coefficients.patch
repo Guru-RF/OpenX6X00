@@ -1,0 +1,430 @@
+From 7ce6acaf004973eda15dca8a141afd1dfd49d54c Mon Sep 17 00:00:00 2001
+From: jacob <km4gkd@gmail.com>
+Date: Sun, 20 Dec 2026 19:14:19 +0000
+Subject: [PATCH] feat(predict): load the CCIR coefficients at run time, ship
+ none
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+The radio firmware built here must not embed the CCIR Report 322 and
+Report 340 maps while their redistribution status is open. hfcast-predict
+now takes --coeffs (or HFCAST_COEFFS, or /hfcast and /mnt/hfcast), names
+every file that is missing, wrong-sized or not the pinned set, and exits
+before serving anything: the supervisor starts it only when a usable set
+is there, so a radio without the data keeps a gateway list with no
+predicted quality and nothing else changes. The set is verified by name,
+size and SHA-256 — a std hash, the binary's dependency set stays the
+standard library — before the first answer. NOTICE and docs/licence.md
+say the firmware ships none of the data.
+
+The PC test build keeps the embedded-coefficients feature: it runs from
+the source checkout, which carries the files, and does not leave the
+machine. Answers from a staged directory are byte-identical to the
+compiled-in ones (x86_64, Pat's own fixture deck, 47098 bytes, cmp clean).
+
+Co-authored-by: Hermes <hermes@km4gkd.xyz>
+---
+ NOTICE                    |  12 ++
+ docs/licence.md           |  12 ++
+ src/bin/hfcast-predict.rs | 279 ++++++++++++++++++++++++++++++++++++--
+ 3 files changed, 294 insertions(+), 9 deletions(-)
+
+diff --git a/NOTICE b/NOTICE
+index da0a7f0..faf9eed 100644
+--- a/NOTICE
++++ b/NOTICE
+@@ -74,6 +74,18 @@ The published crate on crates.io carries none of `embedded/coeffs/`.
+ Those files are behind the `embedded-coefficients` feature, which is
+ off by default and excluded from the package.
+ 
++The OpenX6X00 radio firmware applies the same rule to itself. The
++`hfcast-predict` binary it ships is built WITHOUT that feature and
++carries no `embedded/coeffs/` bytes at all: at start-up it reads the
++thirteen files from a directory the operator supplies (`--coeffs`, or
++`/hfcast` / `/mnt/hfcast`), verifies each against the pinned SHA-256
++above, and refuses to serve predictions — with a message naming the
++files and how to fetch them — when the set is missing or does not
++match. The firmware distribution therefore contains none of the CCIR
++Report 322 and Report 340 data; obtaining it remains the operator's
++step, from the ITU repository above or from this repository's pinned
++commit.
++
+ 
+ OTHER SOFTWARE THIS PRODUCT DOES NOT INCLUDE
+ 
+diff --git a/docs/licence.md b/docs/licence.md
+index 7cf06b7..6b4c836 100644
+--- a/docs/licence.md
++++ b/docs/licence.md
+@@ -122,6 +122,18 @@ Two things this does not settle, stated plainly:
+ 
+ ## What ships, and what does not
+ 
++**The OpenX6X00 firmware ships without them too.** The radio's
++`hfcast-predict` is built without `embedded-coefficients`; it loads the
++thirteen CCIR files at run time from an operator-supplied directory,
++verifies every one against the SHA-256 of the pinned set before serving
++a prediction, and stays off — gateway list without the quality column,
++everything else unchanged — while the set is missing or mismatched.
++`NOTICE` says so where the data status is recorded, and the operator's
++fetch step (`tools/hfcast/fetch_ccir_data.py` in OpenX6X00) downloads
++from this repository's pinned commit and checks the same hashes, so the
++firmware repository never holds, mirrors or builds the data into
++anything.
++
+ **The crate is published without the coefficients.** What goes to
+ crates.io is the engine, the 30 antenna files and the version file, all
+ NTIA/ITS work, all US Government work, none of it in question.
+diff --git a/src/bin/hfcast-predict.rs b/src/bin/hfcast-predict.rs
+index 1a2b375..1d83542 100644
+--- a/src/bin/hfcast-predict.rs
++++ b/src/bin/hfcast-predict.rs
+@@ -4,9 +4,18 @@
+ //! Pat's gateway list asks for a prediction per gateway frequency: it writes
+ //! a method-30 card deck and, with the `voacap-api` engine, POSTs it to
+ //! `<address>/predict` and parses the listing back exactly as it parses the
+-//! one the Fortran `voacapl` prints. This answers that call from the library,
+-//! with the CCIR coefficients compiled in (the `embedded-coefficients`
+-//! feature), so the radio needs no `itshfbc` tree and no Fortran.
++//! one the Fortran `voacapl` prints. This answers that call from the
++//! library, from a coefficient directory given with `--coeffs` (or the
++//! environment), so the radio needs no Fortran and the firmware ships no
++//! ionospheric coefficient data: the CCIR maps are the work of CCIR Report
++//! 322 and Report 340, and the radio asks its operator to supply them (see
++//! `tools/hfcast/fetch_ccir_data.py` in OpenX6X00 and NOTICE in this
++//! repository). Without a usable set this program says what is missing and
++//! exits; the supervisor starts it only when the set is there, so a radio
++//! without the data keeps a gateway list with no predicted quality and
++//! nothing else changes. A build with the `embedded-coefficients` feature
++//! (the PC tests, whose source checkout holds the files) answers from the
++//! compiled-in bytes instead.
+ //!
+ //! The listing it prints is the canonical one of `hfcast::api::listing` with
+ //! one difference: the echoed `TIME` card is the one the request carried. The
+@@ -31,14 +40,15 @@
+ use std::io::{Read, Write};
+ use std::net::{TcpListener, TcpStream};
+ use std::panic::{self, AssertUnwindSafe};
+-use std::path::Path;
++use std::path::{Path, PathBuf};
+ use std::process::ExitCode;
+ use std::sync::mpsc;
++use std::sync::OnceLock;
+ use std::thread;
+ use std::time::Duration;
+ 
+ use hfcast::api::{AntennaChoice, FoF2Model, Model, Numerics, Request, Site, Task};
+-use hfcast::voacap::data::EMBEDDED;
++use hfcast::voacap::data::{embedded_root, overlay_root};
+ 
+ const VERSION: &str = concat!("hfcast ", env!("CARGO_PKG_VERSION"));
+ 
+@@ -50,8 +60,132 @@ const DEFAULT_PORT: u16 = 8310;
+ /// request of a few hundred bytes.
+ const MAX_DECK_BYTES: usize = 16 * 1024;
+ 
++/// What a CCIR method-30 run reads, by name under the root's `coeffs/`, with
++/// the file's fixed size. The twelve monthly maps and the foF2 map, 544 KB
++/// together; the sizes are the CCIR set's and change only with its edition.
++const COEFF_FILES: [(&str, u64, &str); 13] = [
++    ("coeff01w.bin", 38552, "ac032273a96d3c6d70b9df85162d8b59519a8b2a653349062509b68ce51067fc"),
++    ("coeff02w.bin", 38552, "c9fc358e9870299fc2ab7f1bc5151c15f0f2e98e94a7e1895abba67d48059a57"),
++    ("coeff03w.bin", 38552, "1993d8d6fd42cefba4cd5d2bb6a7c5df28f29551b0cbb4dd8002d0e5ff023070"),
++    ("coeff04w.bin", 38552, "c65322e7302a7b52015233ea05e39c88f0e6efddade679a25926d3b8609710d3"),
++    ("coeff05w.bin", 38552, "165d025bcd7345de6b954c3eeacb5aa5aadffcf02105b4dbbb15ba64f992818f"),
++    ("coeff06w.bin", 38552, "5f8b6439b5e0db94437817da06895cbe45cefa346461d4b9d3db8a9749d9aa85"),
++    ("coeff07w.bin", 38552, "5b69867018897ed9be26ec48615174cfd0c76dc8927d5ebc868273537a7b0da3"),
++    ("coeff08w.bin", 38552, "104ea8c5707f281afceec169d08bf4b804fdbbba8b2b44cdae1b63a350ec2e60"),
++    ("coeff09w.bin", 38552, "97ea78f802896bd033c0b563c11cc550b304c498a8689d351e824e5033db9801"),
++    ("coeff10w.bin", 38552, "7a7557c1c8100c2842c8c30dd83844d80ea958cf4cd080ccbbe56eadbfb91abc"),
++    ("coeff11w.bin", 38552, "144e0e4fbdeff474ce1feb65fffebe48b639435c99db939421814a1c9a4354ab"),
++    ("coeff12w.bin", 38552, "b78e44b1b13c557f7f43d48d48a24a13a6f05388a81647890857ff632d1e4d7c"),
++    ("fof2CCIR.daw", 94848, "bd78d04018c07996b0427b2da60b5a95471f74c832862fed93ebddee10437f7f"),
++];
++
++/// Directories searched, in order, for a coefficient root when none was
++/// given. A root holds the files under its `coeffs/`: `/hfcast` with the
++/// maps in `/hfcast/coeffs/`, as the OpenX6X00 docs say, and the SD card
++/// root `/mnt/hfcast` for a radio whose operator stages the set on a card.
++const COEFF_SEARCH: [&str; 2] = ["/hfcast", "/mnt/hfcast"];
++
++/// The data root the listings run against and the words `GET /version`
++/// answers with. `main` sets both; the PC tests answer straight from the
++/// compiled-in bytes.
++static ROOT: OnceLock<PathBuf> = OnceLock::new();
++static MODE: OnceLock<String> = OnceLock::new();
++
++fn root() -> PathBuf {
++    ROOT.get().cloned().unwrap_or_else(embedded_root)
++}
++
++fn mode() -> String {
++    MODE.get().cloned()
++        .unwrap_or_else(|| "CCIR coefficients compiled in".to_string())
++}
++
++/// One coefficient root: what a CCIR run needs is there, at its exact size,
++/// and is the pinned set byte for byte — the 544 KB hash a blink on this
++/// hardware, and a stale or half-copied SD card answered by a named line
++/// instead of by wrong predictions. `Ok(())` or the words naming every file
++/// that is not, each with the path looked in.
++fn check_coeffs(dir: &Path) -> Result<(), Vec<String>> {
++    let mut bad = Vec::new();
++    for (name, size, sha) in COEFF_FILES {
++        let path = dir.join("coeffs").join(name);
++        match std::fs::metadata(&path) {
++            Ok(m) if m.len() != size => {
++                bad.push(format!("{}: {} bytes, expected {}", path.display(), m.len(), size));
++            }
++            Ok(_) => match std::fs::read(&path) {
++                Ok(data) if sha256_hex(&data) == sha => {}
++                Ok(data) => bad.push(format!(
++                    "{}: sha256 {}, the pinned CCIR set is {} — not the same file",
++                    path.display(), &sha256_hex(&data)[..16], &sha[..16]
++                )),
++                Err(e) => bad.push(format!("{}: cannot read ({e})", path.display())),
++            },
++            Err(_) => bad.push(format!("{}: not there ({} bytes)", path.display(), size)),
++        }
++    }
++    if bad.is_empty() { Ok(()) } else { Err(bad) }
++}
++
++/// SHA-256, the whole of it: this binary's dependency set stays the standard
++/// library, and the check below is the only thing that needs a hash. FIPS
++/// 180-4; `sha256_hex(b"abc")` is its book value for the empty message with
++/// "abc", and the unit test below pins that.
++fn sha256_hex(data: &[u8]) -> String {
++    const K: [u32; 64] = [
++        0x428a2f98, 0x71374491, 0xb5c0fbcf, 0xe9b5dba5, 0x3956c25b, 0x59f111f1, 0x923f82a4, 0xab1c5ed5,
++        0xd807aa98, 0x12835b01, 0x243185be, 0x550c7dc3, 0x72be5d74, 0x80deb1fe, 0x9bdc06a7, 0xc19bf174,
++        0xe49b69c1, 0xefbe4786, 0x0fc19dc6, 0x240ca1cc, 0x2de92c6f, 0x4a7484aa, 0x5cb0a9dc, 0x76f988da,
++        0x983e5152, 0xa831c66d, 0xb00327c8, 0xbf597fc7, 0xc6e00bf3, 0xd5a79147, 0x06ca6351, 0x14292967,
++        0x27b70a85, 0x2e1b2138, 0x4d2c6dfc, 0x53380d13, 0x650a7354, 0x766a0abb, 0x81c2c92e, 0x92722c85,
++        0xa2bfe8a1, 0xa81a664b, 0xc24b8b70, 0xc76c51a3, 0xd192e819, 0xd6990624, 0xf40e3585, 0x106aa070,
++        0x19a4c116, 0x1e376c08, 0x2748774c, 0x34b0bcb5, 0x391c0cb3, 0x4ed8aa4a, 0x5b9cca4f, 0x682e6ff3,
++        0x748f82ee, 0x78a5636f, 0x84c87814, 0x8cc70208, 0x90befffa, 0xa4506ceb, 0xbef9a3f7, 0xc67178f2,
++    ];
++    let mut h: [u32; 8] = [0x6a09e667, 0xbb67ae85, 0x3c6ef372, 0xa54ff53a, 0x510e527f, 0x9b05688c, 0x1f83d9ab, 0x5be0cd19];
++    let bits = (data.len() as u64).wrapping_mul(8);
++    let mut msg = data.to_vec();
++    msg.push(0x80);
++    while msg.len() % 64 != 56 {
++        msg.push(0);
++    }
++    msg.extend_from_slice(&bits.to_be_bytes());
++    for block in msg.chunks(64) {
++        let mut w = [0u32; 64];
++        for (i, chunk) in block.chunks_exact(4).enumerate() {
++            w[i] = u32::from_be_bytes([chunk[0], chunk[1], chunk[2], chunk[3]]);
++        }
++        for i in 16..64 {
++            let s0 = w[i - 15].rotate_right(7) ^ w[i - 15].rotate_right(18) ^ (w[i - 15] >> 3);
++            let s1 = w[i - 2].rotate_right(17) ^ w[i - 2].rotate_right(19) ^ (w[i - 2] >> 10);
++            w[i] = w[i - 16]
++                .wrapping_add(s0)
++                .wrapping_add(w[i - 7])
++                .wrapping_add(s1);
++        }
++        let mut v = h;
++        for i in 0..64 {
++            let s1 = v[4].rotate_right(6) ^ v[4].rotate_right(11) ^ v[4].rotate_right(25);
++            let ch = (v[4] & v[5]) ^ ((!v[4]) & v[6]);
++            let t1 = v[7].wrapping_add(s1).wrapping_add(ch).wrapping_add(K[i]).wrapping_add(w[i]);
++            let s0 = v[0].rotate_right(2) ^ v[0].rotate_right(13) ^ v[0].rotate_right(22);
++            let maj = (v[0] & v[1]) ^ (v[0] & v[2]) ^ (v[1] & v[2]);
++            let t2 = s0.wrapping_add(maj);
++            v = [
++                t1.wrapping_add(t2), v[0], v[1], v[2],
++                v[3].wrapping_add(t1), v[4], v[5], v[6],
++            ];
++        }
++        for (i, word) in v.iter().enumerate() {
++            h[i] = h[i].wrapping_add(*word);
++        }
++    }
++    h.iter().map(|w| format!("{w:08x}")).collect()
++}
++
+ fn main() -> ExitCode {
+     let mut port = DEFAULT_PORT;
++    let mut coeffs_arg: Option<PathBuf> = None;
+     let args: Vec<String> = std::env::args().collect();
+     let mut i = 1;
+     while i < args.len() {
+@@ -64,11 +198,63 @@ fn main() -> ExitCode {
+                 Some(_) => return fail(&format!("--port: {} is not a port", args[i + 1])),
+                 None => return fail("--port needs a value"),
+             },
+-            v => return fail(&format!("unknown argument {v} (try: hfcast-predict [--port N])")),
++            "--coeffs" => match args.get(i + 1) {
++                Some(v) => { coeffs_arg = Some(PathBuf::from(v)); i += 1; }
++                None => return fail("--coeffs needs a value"),
++            },
++            v => return fail(&format!(
++                "unknown argument {v} (try: hfcast-predict [--port N] [--coeffs DIR])"
++            )),
+         }
+         i += 1;
+     }
+ 
++    // The coefficient set: given, or the first searched directory that is
++    // there at all (its problems are then reported as they are, not passed
++    // over for the next candidate). A build with the coefficients compiled
++    // in answers without one, and says so.
++    let explicit = coeffs_arg.or_else(|| std::env::var_os("HFCAST_COEFFS").map(PathBuf::from));
++    let searched: Vec<PathBuf> = explicit
++        .clone()
++        .into_iter()
++        .chain(COEFF_SEARCH.iter().map(PathBuf::from).filter(|d| d.exists()))
++        .collect();
++    match searched.first() {
++        Some(dir) => match check_coeffs(dir) {
++            Ok(()) => {
++                let _ = ROOT.set(overlay_root(dir));
++                let _ = MODE.set(format!("CCIR coefficients from {}", dir.display()));
++            }
++            Err(missing) => {
++                let mut message = format!(
++                    "no usable CCIR coefficient set in {}:\n  ",
++                    dir.display()
++                );
++                message.push_str(&missing.join("\n  "));
++                message.push_str(
++                    "\nThese ionospheric maps are not shipped with the radio. Fetch them on a\n\
++                     PC with tools/hfcast/fetch_ccir_data.py and copy the folder to the SD card\n\
++                     (hfcast/coeffs/) or to /hfcast/coeffs. Until then the gateway list shows\n\
++                     no predicted quality; nothing else on the radio changes.",
++                );
++                return fail(&message);
++            }
++        },
++        None => {
++            #[cfg(feature = "embedded-coefficients")]
++            let _ = MODE.set("CCIR coefficients compiled in".to_string());
++            #[cfg(not(feature = "embedded-coefficients"))]
++            return fail(&format!(
++                "no coefficient directory: {} is not there. A PC build with the\n\
++                 embedded-coefficients feature answers without one; the radio's build\n\
++                 does not ship the CCIR maps. Fetch them with tools/hfcast/\n\
++                 fetch_ccir_data.py and point --coeffs at the root, or run the\n\
++                 server with no predictions until then.",
++                COEFF_SEARCH.join(", ")
++            ));
++        }
++    }
++
+     let listener = match TcpListener::bind(("127.0.0.1", port)) {
+         Ok(l) => l,
+         Err(e) => return fail(&format!("could not listen on 127.0.0.1:{port}: {e}")),
+@@ -118,7 +304,7 @@ fn serve(mut stream: TcpStream, tx: &mpsc::Sender<(String, usize)>, id: usize) {
+     let (status, body_out) = match (method.as_str(), path.as_str()) {
+         ("GET", "/version") => (
+             200,
+-            format!("{VERSION} (OpenX6X00 hfcast-predict, VOACAP method 30, CCIR coefficients embedded)\n"),
++            format!("{VERSION} (OpenX6X00 hfcast-predict, VOACAP method 30, {})\n", mode()),
+         ),
+         ("POST", "/predict") if body.len() <= MAX_DECK_BYTES => {
+             match ask_worker(tx, id, body) {
+@@ -254,7 +440,7 @@ fn run_deck(deck: &str) -> Result<String, String> {
+         model: Model::Compatible,
+         numerics: Numerics::reference(),
+     };
+-    let listing = hfcast::api::listing(Path::new(EMBEDDED), &req, Task::Systems)?;
++    let listing = hfcast::api::listing(&root(), &req, Task::Systems)?;
+     // Echo the request's TIME card, not the canonical 1 to 24: Pat reads
+     // its hour back out of the echoed card (parse.go's TIME regex) and
+     // takes that hour's row out of the tables.
+@@ -425,7 +611,7 @@ fn parse_deck(deck: &str) -> Result<DeckParams, String> {
+     }
+     if coeffs != "CCIR" {
+         return Err(format!(
+-            "COEFFS {coeffs}: only the CCIR maps are embedded; URSI88 or IRTAM runs need an itshfbc tree, which the radio does not carry"
++            "COEFFS {coeffs}: only the CCIR maps are supported; URSI88 and IRTAM decks are refused, as the supplied coefficient set holds only CCIR"
+         ));
+     }
+     if d.tx_name.is_empty() {
+@@ -1079,4 +1265,79 @@ QUIT
+         let (status, _) = answer_predict(&deck);
+         assert_eq!(status, 400);
+     }
++
++    // The coefficient set the operator supplies: checked by name and size
++    // before the server starts, so a radio without it says what is missing
++    // instead of answering predictions wrong or not at all.
++
++    fn stage_coeffs(dir: &Path) {
++        // The pinned files themselves, from the source checkout the tests run
++        // in: the check hashes them, so zeros would not do.
++        std::fs::create_dir_all(dir.join("coeffs")).unwrap();
++        for (name, _, _) in COEFF_FILES {
++            std::fs::copy(
++                Path::new(env!("CARGO_MANIFEST_DIR")).join("embedded").join("coeffs").join(name),
++                dir.join("coeffs").join(name),
++            ).unwrap();
++        }
++    }
++
++    #[test]
++    fn sha256_matches_the_book_value() {
++        assert_eq!(
++            sha256_hex(b"abc"),
++            "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"
++        );
++        assert_eq!(
++            sha256_hex(b""),
++            "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
++        );
++    }
++
++    #[test]
++    fn a_staged_coefficient_directory_passes_the_check() {
++        let dir = std::env::temp_dir().join(format!("hfcast-coeffs-ok-{}", std::process::id()));
++        stage_coeffs(&dir);
++        assert_eq!(check_coeffs(&dir), Ok(()));
++        std::fs::remove_dir_all(&dir).ok();
++    }
++
++    #[test]
++    fn a_missing_coefficient_file_is_named_with_the_directory() {
++        let dir = std::env::temp_dir().join(format!("hfcast-coeffs-part-{}", std::process::id()));
++        stage_coeffs(&dir);
++        std::fs::remove_file(dir.join("coeffs").join("coeff07w.bin")).unwrap();
++        let bad = check_coeffs(&dir).unwrap_err();
++        assert_eq!(bad.len(), 1);
++        assert!(bad[0].contains("coeff07w.bin"), "{bad:?}");
++        assert!(bad[0].contains("38552"), "{bad:?}");
++        std::fs::remove_dir_all(&dir).ok();
++    }
++
++    #[test]
++    fn a_file_of_the_right_size_but_not_the_pinned_set_is_named_by_its_hash() {
++        let dir = std::env::temp_dir().join(format!("hfcast-coeffs-mis-{}", std::process::id()));
++        stage_coeffs(&dir);
++        let file = dir.join("coeffs").join("coeff03w.bin");
++        let mut data = std::fs::read(&file).unwrap();
++        data[4000] ^= 0xFF;
++        std::fs::write(&file, &data).unwrap();
++        let bad = check_coeffs(&dir).unwrap_err();
++        assert_eq!(bad.len(), 1);
++        assert!(bad[0].contains("coeff03w.bin") && bad[0].contains("sha256"), "{bad:?}");
++        std::fs::remove_dir_all(&dir).ok();
++    }
++
++    #[test]
++    fn a_truncated_coefficient_file_is_named_with_its_sizes() {
++        let dir = std::env::temp_dir().join(format!("hfcast-coeffs-cut-{}", std::process::id()));
++        stage_coeffs(&dir);
++        std::fs::write(dir.join("coeffs").join("fof2CCIR.daw"), vec![0u8; 100]).unwrap();
++        // truncated: the size line speaks before any hash
++        let bad = check_coeffs(&dir).unwrap_err();
++        assert_eq!(bad.len(), 1);
++        assert!(bad[0].contains("fof2CCIR.daw") && bad[0].contains("100 bytes") && bad[0].contains("expected 94848"),
++                "{bad:?}");
++        std::fs::remove_dir_all(&dir).ok();
++    }
+ }
+-- 
+2.47.3
+

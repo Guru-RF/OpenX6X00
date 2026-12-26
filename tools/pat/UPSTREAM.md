@@ -43,6 +43,12 @@ are ours.
   v1.0.0, two builds with Go's build cache wiped in between gave the same SHA-256; with v1.0.1,
   `build.sh` and a build with nothing cached did: a fresh clone in another directory, the Go
   toolchain downloaded again (its SHA-256 checked) and empty module and build caches.
+- The previous v1.1.0 builds for PR #418 predate the sandboxed form patch (0017).
+  With 0001 to 0016 and prediction power (now 0018), `build.sh` produced 14155900 bytes
+  on 11 Dec with SHA-256 `00d62d89cdd2f64b3d4a25ef7f8255de9d89fcb3fda7c19ef703c9cb26b8473d`.
+  Adding slim rmslist (now 0019) gave 14155900 bytes on 20 Dec with SHA-256
+  `48aa26251ad2d3b8bd6c606a3fe98caf9b4d8f0b951f7c01155e68c6543b8a39`.
+  The ARM binary's size and SHA-256 have not been remeasured for the combined 0001 to 0019 set.
 - The binary is kept as `$HOME/.cache/openx6x00/pat/pat-<tag>-go<version>-<hash>/pat`, the
   hash being that of the patches and of `build.sh`; a second run prints that path and
   downloads nothing. Go's module cache (`gopath/`) is read-only, as Go makes it:
@@ -81,6 +87,8 @@ downstream patches identify the radio build.
 | 0015 | Add | A Pat Configure save keeps the saved locator when its runtime override is unchanged. |
 | 0016 | OpenX serial PACTOR build | Remove the optional PTB driver and module, keep the serial driver and reject unsupported engines before saving the profile. |
 | 0017 | Add | Accept sandboxed HTML form submissions when Chromium omits the Referer (#505). |
+| 0018 | Add | Predict the gateway list at `prediction.transmit_power` when the host sets it. The default remains 50 W (#153). |
+| 0019 | Add | `rmslist?slim=1` omits `prediction.output_raw` and keeps the link quality (#153). The web mailbox requests the full listing for its Prediction Details modal. |
 
 For ICS 213 General Message and other HTML forms, Pat signs the submit URL with a
 per-process key. The signature covers the host, port and form query, including the
@@ -91,7 +99,8 @@ in the patched Pat source tree. `TestGuardGeneralMessage` exercises the rendered
 action on LAN and Tailscale hosts.
 
 Winlink still selects ARDOP by default, keeps the operator's extra service codes, disables
-prediction and version reports, and sets rig and modem endpoints on loopback. The web mailbox
+version reports, and sets rig and modem endpoints on loopback. The supervisor enables
+prediction only when `hfcast-predict` and the operator's CCIR maps are available. The web mailbox
 keeps its existing LAN bind. OpenX uses the serial PACTOR driver for both `pactor` and
 `pactor+serial`. An explicit unsupported engine or PACTOR listener in a saved profile produces
 a configuration error before the supervisor writes its managed fields. Serial PACTOR supports outbound calls.
@@ -102,6 +111,16 @@ precedence over the saved station QTH. A short or invalid selection starts Pat w
 runtime locator. The supervisor leaves an existing on-disk locator intact until a full grid is
 available. Missing distances remain unknown. The global station QTH and other radio modes keep
 their existing grid formats.
+
+- `0018-prediction-power.patch` uses `prediction.transmit_power` for the VOACAP antenna
+  cards. The supervisor reads the radio's power setting and cap, falling back to 5 W when
+  the radio file is absent. Pat defaults to 50 W when the host supplies no power.
+- `0019-rmslist-slim.patch` lets the gateway list request `slim=1`. Each raw VOACAP listing
+  adds about 47 KB per row. On an X6100 the full VARA HF list measured 60.4 MB and parsing
+  it used up to 275 MB of RAM. Omitting `prediction.output_raw` reduced the response to
+  0.81 MB for VARA HF and 0.29 MB for ARDOP. Pat keeps `link_quality` and `output_values`
+  and omits the listing only when writing a slim response. The cache, `ReadRMSList`, the
+  CLI and clients that request the full response are unchanged.
 
 ## Historical patch notes through v1.0.1
 

@@ -1,0 +1,76 @@
+From 887ae43abf3fb8e5f95e1936876247ef4d5795dd Mon Sep 17 00:00:00 2001
+From: jacob <km4gkd@gmail.com>
+Date: Mon, 30 Nov 2026 02:15:00 +0000
+Subject: [PATCH] fix(predict): read the MONTH card by columns
+
+Pat writes MONTH as "MONTH     %5d%5.2f". Months under 10 start with
+their field space and tokenize; Oct through Dec pack against the year
+("202611.00") and answered 400, so the gateway list's quality column
+died for most of the year. Columns 11-15 and 16-20 carry both, with the
+number scan kept as fallback.
+---
+ src/bin/hfcast-predict.rs | 40 ++++++++++++++++++++++++++++++++++-----
+ 1 file changed, 35 insertions(+), 5 deletions(-)
+
+diff --git a/src/bin/hfcast-predict.rs b/src/bin/hfcast-predict.rs
+index d8f1957..d3e83a7 100644
+--- a/src/bin/hfcast-predict.rs
++++ b/src/bin/hfcast-predict.rs
+@@ -309,12 +309,28 @@ fn parse_deck(deck: &str) -> Result<DeckParams, String> {
+                 d.time_echo = format!(" {card}");
+             }
+             "MONTH" => {
+-                let n = numbers(body);
+-                if n.len() != 2 {
+-                    return Err("MONTH: year and month expected".to_string());
++                // Columns, not whitespace tokens: Pat writes this card as
++                // "MONTH     %5d%5.2f", so a month of 10 or more fills its
++                // field with no leading space and packs against the year:
++                // "MONTH      202611.00". The year is columns 11-15 and the
++                // month 16-20, packed or not.
++                let cols: String = card.chars().skip(10).take(10).collect();
++                let (yr, mo) = cols.split_at(5);
++                match (yr.trim().parse::<u32>(), mo.trim().parse::<f64>()) {
++                    (Ok(y), Ok(m)) if y > 0 && m.is_finite() => {
++                        d.year = y;
++                        d.month = m.round() as u32;
++                    }
++                    _ => {
++                        // A card that is not columnar: fall back to the scan.
++                        let n = numbers(body);
++                        if n.len() != 2 {
++                            return Err("MONTH: year and month expected".to_string());
++                        }
++                        d.year = n[0] as u32;
++                        d.month = n[1].round() as u32;
++                    }
+                 }
+-                d.year = n[0] as u32;
+-                d.month = n[1].round() as u32;
+             }
+             "SUNSPOT" => d.ssn = one(body, "SUNSPOT")?,
+             "FREQUENCY" => d.freq_mhz = one(body, "FREQUENCY")?,
+@@ -572,6 +588,20 @@ mod tests {
+         assert_eq!(d.required_snr_db, -20.0);
+     }
+ 
++    #[test]
++    fn a_two_digit_month_packed_against_the_year_still_runs() {
++        // Pat's live November card: "MONTH     %5d%5.2f" packs the month onto
++        // the year ("202511.00"), where a single-digit month looks separated.
++        // Columns 11-15 and 16-20 carry both. Before this, October through
++        // December answered 400 and the gateway list lost its quality column.
++        let deck = pat_deck().replace("MONTH     2025 8.00", "MONTH      202511.00");
++        let d = parse_deck(&deck).unwrap();
++        assert_eq!((d.year, d.month), (2025, 11));
++        let (status, body) = answer_predict(&deck);
++        assert_eq!(status, 200);
++        assert!(body.contains("Nov    2025"));
++    }
++
+     #[test]
+     fn a_prediction_answers_and_echoes_the_hour() {
+         let (status, body) = answer_predict(&pat_deck());
+-- 
+2.47.3
+

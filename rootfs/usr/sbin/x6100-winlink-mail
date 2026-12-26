@@ -95,12 +95,18 @@ class Fail(Exception):
 # ---- Pat's API --------------------------------------------------------------------------------------------------
 
 def request(method, path, body=None, headers=None, timeout=10):
-    """(status, bytes) of Pat's answer; Fail when Pat does not answer"""
+    """(status, bytes) of Pat's answer; Fail when Pat does not answer.
+    Pat's rmslist carries a whole VOACAP listing per gateway once a
+    prediction engine answers, and Pat ignores the band it is asked for: the
+    VARA HF list measured 60 MB on the X6100 (1 Dec), which the 32 MB read
+    truncated and the connect screen showed as "Pat's answer could not be
+    read" with only ARDOP's 21 MB list fitting. The read is capped at
+    128 MB now, not 4 or 32."""
     con = http.client.HTTPConnection(HOST, PORT, timeout=timeout)
     try:
         con.request(method, path, body=body, headers={**HEADERS, **(headers or {})})
         r = con.getresponse()
-        return r.status, r.read(4 * 1024 * 1024)
+        return r.status, r.read(128 * 1024 * 1024)
     except (OSError, http.client.HTTPException) as e:
         raise Fail("Pat does not answer: Winlink is off or still starting") from e
     finally:
@@ -389,12 +395,19 @@ def cmd_gateways(band=""):
     if band and not BAND_RE.fullmatch(band):
         raise Fail(f"not a band: {band}")
     mode = transport()
-    q = urllib.parse.urlencode({"mode": mode, **({"band": band} if band else {})})
+    # Pat patch 0019 keeps link_quality while omitting the raw VOACAP listing.
+    q = urllib.parse.urlencode({"mode": mode, "slim": "1", **({"band": band} if band else {})})
     # Pat reads its list from the card (/mnt/winlink/pat, one for each set of service codes). With none there, or one
     # a download cut short (tools/pat 0012, #439), it downloads it when the internet is there, and takes the one built
     # into Pat when it is not or the download does not finish. It never downloads it again by itself: the web
     # mailbox's Update cache does
-    rms = get_json(f"/api/rmslist?{q}", timeout=60)
+    # The timeout is the cold hour, not the read: with a live prediction engine the first
+    # list of each hour waits for Pat to predict every gateway (measured on an X6100, Dec
+    # 2026: ARDOP ~22 s; VARA HF ~70-80 s for Pat's answer, on top of which an unslimmed
+    # 60 MB transfer pushed the old 60 s read past its limit — "Pat does not answer" on the
+    # connect screen at the start of the hour). slim=1 keeps the answer ~1 MB; 240 s leaves
+    # the radio's slowest hour room on a cold hour and is invisible at any later one.
+    rms = get_json(f"/api/rmslist?{q}", timeout=240)
     if not isinstance(rms, list):
         raise Fail("Pat's answer could not be read")
     out = []
@@ -402,10 +415,12 @@ def cmd_gateways(band=""):
         if not isinstance(r, dict) or not isinstance(r.get("url"), str):
             continue
         dist = r.get("distance")
+        pred = r.get("prediction") if isinstance(r.get("prediction"), dict) else {}
+        lqi  = pred.get("link_quality")
         out.append({"call": one_line(r.get("callsign"), 16), "grid": one_line(r.get("gridsquare"), 8),
                     "dist": int(dist) if isinstance(dist, (int, float)) else -1, "khz": khz(r.get("freq")),
                     "dial": khz(r.get("dial")), "modes": one_line(r.get("modes"), 24), "url": r["url"][:200],
-                    "recent": False})
+                    "lqi": int(lqi) if isinstance(lqi, (int, float)) else -1, "recent": False})
         if len(out) >= GATEWAYS_MAX:
             break
     known = {g["url"]: g for g in out}

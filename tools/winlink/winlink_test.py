@@ -153,6 +153,119 @@ WANT = {"mycall": "ON6URE", "locator": "JO20ab", "bandwidth": 500, "modem": "ard
         "xara_bandwidth": 2300, "vara_licence": False, "xara_path_ms": ""}
 
 
+class Predictions(Root):
+    """#153: hfcast-predict answers Pat's voacap-api engine; without the program the column stays off"""
+
+    def test_engine_off_without_the_program(self):
+        self.conf(enabled=1, mycall="ON6URE")
+        self.wl.write_config(self.wl.wanted(), "")
+        self.assertEqual(self.pat_config()["prediction"], {"engine": "disabled"})
+
+    def test_engine_on_with_the_program(self):
+        self.hfcast_here()
+        self.stage_coeffs()
+        self.conf(enabled=1, mycall="ON6URE")
+        self.wl.write_config(self.wl.wanted(), "")
+        self.assertEqual(self.pat_config()["prediction"],
+                         {"engine": "voacap-api",
+                          "voacap_api": {"base_url": f"http://127.0.0.1:{self.wl.HFCAST_PORT}"},
+                          "transmit_power": self.wl.PREDICTION_POWER_W})
+
+    def hfcast_here(self):
+        os.makedirs(os.path.dirname(self.wl.HFCAST), exist_ok=True)
+        with open(self.wl.HFCAST, "w") as f:
+            f.write("#!/bin/sh\n")
+        os.chmod(self.wl.HFCAST, 0o755)
+        self.stage_coeffs()
+
+    def stage_coeffs(self, skip=(), truncate=()):
+        """A coefficient set in the first searched root: sizes as pinned, contents whatever the
+        supervisor looks at (the server itself hashes them, which its own tests cover)"""
+        d = os.path.join(self.wl.HFCAST_COEFF_SEARCH[0], "coeffs")
+        os.makedirs(d, exist_ok=True)
+        for name, size in self.wl.HFCAST_COEFF_SIZES.items():
+            if name in skip:
+                continue
+            with open(os.path.join(d, name), "wb") as f:
+                f.write(b"\0" * (size - 1 if name in truncate else size))
+
+    def radio(self, pwr, cap):
+        """The GUI's radio file with just its power and its cap"""
+        with open(self.wl.RADIO, "w") as f:
+            f.write(f"pwr={pwr}\ncap={cap}\n")
+
+    def test_power_follows_the_radio(self):
+        self.hfcast_here()
+        self.radio("10.0", "10.0")
+        self.conf(enabled=1, mycall="ON6URE")
+        self.wl.write_config(self.wl.wanted(), "")
+        self.assertEqual(self.pat_config()["prediction"]["transmit_power"], 10)
+
+    def test_power_at_most_the_radio_cap(self):
+        self.hfcast_here()
+        self.radio("10.0", "5.0")
+        self.conf(enabled=1, mycall="ON6URE")
+        self.wl.write_config(self.wl.wanted(), "")
+        self.assertEqual(self.pat_config()["prediction"]["transmit_power"], 5)
+
+    def test_a_power_change_alone_leaves_pat_alone(self):
+        """Pat restarts when its config is rewritten, so power alone never rewrites it: the watts
+        follow the radio at the next start, on some real change's back"""
+        self.hfcast_here()
+        self.radio("5.0", "5.0")
+        self.conf(enabled=1, mycall="ON6URE")
+        self.wl.write_config(self.wl.wanted(), "")
+        self.assertEqual(self.pat_config()["prediction"]["transmit_power"], 5)
+        self.radio("10.0", "10.0")
+        self.assertFalse(self.wl.write_config(self.wl.wanted(), ""))
+        self.assertEqual(self.pat_config()["prediction"]["transmit_power"], 5)
+        self.conf(enabled=1, mycall="ON6URE", bandwidth=1000)
+        self.assertTrue(self.wl.write_config(self.wl.wanted(), ""))
+        self.assertEqual(self.pat_config()["prediction"]["transmit_power"], 10)
+
+    # The set is not shipped with the radio (hfcast patch 0004): no directory, or a
+    # half-staged one, and the engine stays off with the column hidden.
+
+    def test_engine_off_without_the_coefficient_data(self):
+        self.hfcast_here()
+        shutil.rmtree(os.path.join(self.wl.HFCAST_COEFF_SEARCH[0], "coeffs"))
+        self.conf(enabled=1, mycall="ON6URE")
+        self.wl.write_config(self.wl.wanted(), "")
+        self.assertEqual(self.pat_config()["prediction"], {"engine": "disabled"})
+
+    def test_a_partial_or_truncated_set_leaves_the_engine_off(self):
+        for skip, truncate in ((("fof2CCIR.daw"), ()), ((), ("coeff05w.bin",))):
+            with self.subTest(skip=skip, truncate=truncate):
+                self.stage_coeffs(skip=skip, truncate=truncate)
+                self.assertIsNone(self.wl.hfcast_coeffs())
+                self.conf(enabled=1, mycall="ON6URE")
+                self.wl.write_config(self.wl.wanted(), "")
+                self.assertEqual(self.pat_config()["prediction"], {"engine": "disabled"})
+
+    def test_the_first_present_root_wins_whole(self):
+        # a chosen root with gaps is reported, not searched past onto the SD card
+        self.stage_coeffs(skip=("coeff12w.bin",))
+        sd = os.path.join(self.wl.HFCAST_COEFF_SEARCH[1], "coeffs")
+        os.makedirs(sd)
+        for name, size in self.wl.HFCAST_COEFF_SIZES.items():
+            with open(os.path.join(sd, name), "wb") as f:
+                f.write(b"\0" * size)
+        self.assertIsNone(self.wl.hfcast_coeffs())
+
+    def test_a_set_on_the_sd_card_counts_when_the_internal_root_is_absent(self):
+        self.hfcast_here()
+        shutil.rmtree(self.wl.HFCAST_COEFF_SEARCH[0])
+        sd = os.path.join(self.wl.HFCAST_COEFF_SEARCH[1], "coeffs")
+        os.makedirs(sd)
+        for name, size in self.wl.HFCAST_COEFF_SIZES.items():
+            with open(os.path.join(sd, name), "wb") as f:
+                f.write(b"\0" * size)
+        self.assertEqual(self.wl.hfcast_coeffs(), self.wl.HFCAST_COEFF_SEARCH[1])
+        self.conf(enabled=1, mycall="ON6URE")
+        self.wl.write_config(self.wl.wanted(), "")
+        self.assertEqual(self.pat_config()["prediction"]["engine"], "voacap-api")
+
+
 class Modem(Root):
     """modem=ardop|mercury and mercury_bandwidth: Pat's varahf, Mercury's settings and its start"""
 

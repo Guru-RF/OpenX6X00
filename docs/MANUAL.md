@@ -9080,7 +9080,18 @@ web mailbox.
   4, the Modem button on page 2, or the
   Winlink page: ARDOP, or the VARA HF gateways for Mercury and XARA), the
   nearest first, the ones called from the radio lately on top (`+`, on the
-  band chosen). Band goes through the bands; the MFK, the arrows or a touch
+  band chosen). The rows read the distance (km, or mi with US units,
+  Settings > Units), the predicted link quality of the radio's own path as
+  a % (issue #153: worked out on the radio by the prediction server that
+  answers Pat's VOACAP engine, at the radio's own transmit power, and left
+  out until it has an answer for that gateway). The server reads the
+  ionospheric coefficient maps from an operator-supplied folder — the
+  firmware ships none: run tools/hfcast/fetch_ccir_data.py on a PC and
+  put its hfcast/ folder on the SD card (it then reads hfcast/coeffs
+  there) or into /hfcast on the radio. Until that is done the column
+  stays hidden, and the Winlink predictions log says so once.
+  and the modes: `1150 km  42%  ARDOP200`. Band
+  goes through the bands; the MFK, the arrows or a touch
   choose a gateway. The list comes from the card: without internet Pat takes
   the one it last downloaded, or the one it comes with.
   - While Pat reads the list, the page says "Reading Pat's gateway list...".
