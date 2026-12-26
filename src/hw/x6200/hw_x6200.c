@@ -50,6 +50,7 @@ SAME(radio_pre_off, x6200_pre_off);      SAME(radio_pre_on, x6200_pre_on);
 SAME(radio_key_manual, x6200_key_manual); SAME(radio_key_auto_left, x6200_key_auto_left);
 SAME(radio_key_auto_right, x6200_key_auto_right);
 SAME(radio_iambic_a, x6200_iambic_a);    SAME(radio_iambic_b, x6200_iambic_b);
+SAME(radio_iambic_ultimatic, x6200_ultimatic);
 SAME(radio_mic_builtin, x6200_mic_builtin); SAME(radio_mic_handle, x6200_mic_handle);
 SAME(radio_mic_auto, x6200_mic_auto);
 SAME(RADIO_HKEY_SPCH, X6200_HKEY_SPCH);  SAME(RADIO_HKEY_TUNER, X6200_HKEY_TUNER);
@@ -776,7 +777,7 @@ radio_base_kind_t hw_base_kind(void) {
 uint32_t hw_caps(void) {
     return HW_CAP_ZOOM | HW_CAP_DNF_AUTO | HW_CAP_PSD | HW_CAP_COMP | HW_CAP_TX_LEVEL | HW_CAP_SAM_WFM | HW_CAP_KEEPALIVE
          | HW_CAP_TX_NO_ALC | HW_CAP_CW_SPECTRUM_ON_DIAL | HW_CAP_CW_TONE_RISES
-         | (ext.present ? HW_CAP_CESSB | HW_CAP_TX_FILTER | HW_CAP_CW_PEAK : 0);
+         | (ext.present ? HW_CAP_CESSB | HW_CAP_TX_FILTER | HW_CAP_CW_PEAK | HW_CAP_ULTIMATIC : 0);
 }
 
 /* ---- Settings ------------------------------------------------------------------------- */
@@ -884,7 +885,9 @@ bool hw_set_i(hw_param_t p, int32_t v) {
         case HW_KEY_TONE:       x6200_control_key_tone_set(v); break;
         case HW_KEY_SPEED:      x6200_control_key_speed_set(v); break;
         case HW_KEY_MODE:       x6200_control_key_mode_set((x6200_key_mode_t)v); break;
-        case HW_IAMBIC_MODE:    x6200_control_iambic_mode_set((x6200_iambic_mode_t)v); break;
+        case HW_IAMBIC_MODE:    /* Ultimatic needs gdyuldin's keyer; on a stock base fall back to B */
+                                if (v == radio_iambic_ultimatic && !ext.present) v = radio_iambic_b;
+                                x6200_control_iambic_mode_set((x6200_iambic_mode_t)v); break;
         case HW_KEY_VOL:        x6200_control_key_vol_set(v); break;
         case HW_KEY_TRAIN:      x6200_control_key_train_set(v); break;
         case HW_QSK_TIME:       x6200_control_qsk_time_set(v); break;

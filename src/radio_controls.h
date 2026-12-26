@@ -29,7 +29,7 @@ void controls_set_band_m(int32_t m);
 
 /* Button actions */
 void controls_toggle_key_train(button_data_t *data);
-void controls_toggle_key_iambic_mode(button_data_t *data);
+void controls_cycle_key_iambic_mode(button_data_t *data);
 void controls_toggle_cw_decoder(button_data_t *data);
 void controls_toggle_cw_tuner(button_data_t *data);
 void controls_toggle_cw_peak(button_data_t *data);
