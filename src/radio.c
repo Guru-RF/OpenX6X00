@@ -309,6 +309,7 @@ static tx_watch_t       tx_watch;
 static bool             resync_due;     /* resend the whole register block (base_guard.h) */
 static uint64_t         resync_time;
 static uint64_t         block_time;     /* the whole register block last sent (resend_all), radio thread only */
+static uint32_t         caps_told;      /* what the base can do as the settings have it (caps_follow) */
 static volatile bool    morse_on;
 static volatile uint32_t morse_ms;      /* the GUI's CW key last changed */
 static atomic_uint      morse_down_ms;  /* when the GUI's CW key went down (get_time, never 0), 0: up */
@@ -414,7 +415,8 @@ void radio_start() {
     if (base_ver.major || base_ver.minor || base_ver.patch) {
         base_seen_save(BASE_SEEN, hw_base_ver_str());
     }
-    cfg_hw_caps_set(hw_caps());     /* the LO offset from them, before the first frame */
+    caps_told = hw_caps();
+    cfg_hw_caps_set(caps_told);     /* the LO offset from them, before the first frame */
     start_trace("base: version %s", hw_base_ver_str());
 #ifdef BOARD_X6200
     /* The WR12 on the HOST port (wr12.c, #134): its thread, and WR12 on HOST, before the VFOs go to the base. While
@@ -3292,6 +3294,21 @@ static void guard_events() {
     }
 }
 
+/* What the base can do, to the settings again when it changed: an X6200's extended page found late, with the block
+ * below (hw_x6200.c, ext_keepalive), and KEY > Iambic shows Ultimatic from then on where it said B (cp_iambic_mode).
+ * A full queue: with a later block */
+static void caps_cb(void *arg) {
+    cfg_hw_caps_set(radio_caps());
+}
+
+static void caps_follow() {
+    uint32_t caps = radio_caps();
+
+    if (caps != caps_told && scheduler_put_coalesced(caps_cb)) {
+        caps_told = caps;
+    }
+}
+
 /* The whole register block (the library's copy) to the base; false: it didn't get through.
  * The library reopens the bus and tries once more on its own, and reports nothing but errno */
 static bool resend_all() {
@@ -3299,6 +3316,7 @@ static bool resend_all() {
     bool ok = hw_resend_all();
     radio_unlock();
     block_time = now_time;
+    caps_follow();
     return ok;
 }
 

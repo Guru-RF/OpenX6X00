@@ -7,8 +7,9 @@
 # free (--wrap of base_guard_log_free: its one line a second is base_guard's), the CW key's pin caught too (--wrap of
 # hw_pin_set). radio.c is compiled inside radio_thread.c, which hands the test the radio thread's turn at the base's
 # open TX (#176), and its readings of the base's supply (radio_tick, the packets the test's: --wrap of hw_flow_read)
-# through the real bat_watch.c to the top bar and the battery model (#223). See radio_wr12_test.c for the cases,
-# fakes.h for the stand-ins; radio.c's log goes to radio_wr12_test.log here, removed after a run that passed.
+# through the real bat_watch.c to the top bar and the battery model (#223), and the keepalive's block with what the
+# base can do changed (#530: --wrap of hw_caps). See radio_wr12_test.c for the cases, fakes.h for the stand-ins;
+# radio.c's log goes to radio_wr12_test.log here, removed after a run that passed.
 # radio.c's headers want what the PC build has (host/README.md): LVGL beside src/ (LVGL), liquid-dsp's headers
 # (DEPS, as host/build.sh puts them in build-host/deps), and libnm's (pkg-config).
 TOP    := ../..
@@ -24,7 +25,7 @@ GUI    = -std=gnu11 -O1 -g -pthread $(DEFS) $(INC)
 CFLAGS = $(GUI) -Wall -Wextra -Wno-comment
 WRAPS  := -Wl,--wrap=hw_vfo_set_freq -Wl,--wrap=hw_set_i -Wl,--wrap=hw_set_f -Wl,--wrap=pthread_create \
           -Wl,--wrap=pthread_detach -Wl,--wrap=base_no_data -Wl,--wrap=base_guard_log_free -Wl,--wrap=hw_pin_set \
-          -Wl,--wrap=hw_flow_read
+          -Wl,--wrap=hw_flow_read -Wl,--wrap=hw_caps
 
 all: test
 

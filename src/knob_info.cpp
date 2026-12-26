@@ -126,7 +126,7 @@ static const std::map<int, Knob> knobs = {
     {CTRL_KEY_SPEED, num("Key speed", cfg_sm.p_key_speed)},
     {CTRL_KEY_TRAIN, on_off("Key train", cfg_sm.p_key_train)},
     {CTRL_KEY_MODE, pick("Key mode", cfg_sm.p_key_mode, {"Manual", "Auto-L", "Auto-R"})},
-    {CTRL_IAMBIC_MODE, pick("Iambic mode", cfg_sm.p_iambic_mode, {"A", "B", "Ultimatic"})},
+    {CTRL_IAMBIC_MODE, pick("Iambic mode", cfg_sm.cp_iambic_mode, {"A", "B", "Ultimatic"})},
     {CTRL_KEY_TONE, num("Key tone", cfg_sm.p_key_tone)},
     {CTRL_KEY_VOL, num("Key vol", cfg_sm.p_key_vol)},
     {CTRL_QSK_TIME, num("QSK time", cfg_sm.p_qsk_time)},

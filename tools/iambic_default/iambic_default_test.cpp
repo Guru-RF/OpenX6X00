@@ -7,14 +7,22 @@
  *  - a radio that never changed Iambic, new or updated (no row): B, and a start writes no row;
  *  - a radio set to A, or to B, on an earlier version (its row): keeps it;
  *  - Iambic changed as the KEY button does: the row, and the next start has it, A too;
- *  - Ultimatic (#530), in the row or set: kept on an X6200, B on an X6100, whose base is never to get it.
+ *  - Ultimatic (#530), in the row or set: kept on an X6200, B on an X6100, whose base is never to get it;
+ *  - the KEY button itself (src/button_bar.cpp) with its press, and the knob's line (src/radio_controls.cpp), on a
+ *    base without Ultimatic and on one that has it: B for a stored Ultimatic from the start, and Ultimatic, on the
+ *    screen too, once an X6200's extended page is found late.
  *    iambic_default_x6100 / iambic_default_x6200 <params.sql>
  */
 
 #include "cfg/settings_manager.h"
+#include "cfg/settings_manager_api.h"
+#include "i18n.h"
+#include "radio_controls.h"
 
 #include <sqlite3.h>
 
+#include <algorithm>
+#include <cstdarg>
 #include <cstdio>
 #include <cstdlib>
 #include <fstream>
@@ -64,9 +72,111 @@ static std::unique_ptr<SettingsManager> start() {
     return sm;
 }
 
-/* The KEY button (controls_toggle_key_iambic_mode) */
+/* The KEY button (controls_cycle_key_iambic_mode) */
 static void toggle(SettingsManager &sm) {
     sm.p_iambic_mode.set(sm.p_iambic_mode.get() == radio_iambic_a ? radio_iambic_b : radio_iambic_a);
+}
+
+/* ---- What KEY > Iambic shows and chooses on the base in the radio (#530) ---- */
+
+/* The KEY button itself and what makes it, cut from src/button_bar.cpp (see the Makefile) */
+using label_fn_t = const char *(*)();
+using action_t   = void (*)(button_data_t *);
+
+static void knob_press(button_data_t *) {}
+static void knob_bind_hold(button_data_t *) {}
+
+#include "build/key_button.inc"
+
+/* What the base can do, as radio.c has it (radio_caps) and tells the settings (cfg_hw_caps_set) */
+static uint32_t caps;
+
+extern "C" uint32_t radio_caps(void) {
+    return caps;
+}
+
+static void base(uint32_t now) {
+    caps = now;
+    cfg_hw_caps_set(now);
+}
+
+/* The key's label, its two lines as one */
+static std::string label() {
+    std::string s = btn_iambic.label_fn();
+
+    std::replace(s.begin(), s.end(), '\n', ' ');
+    return s;
+}
+
+/* The key on the screen, as the bar draws it: its label as its page comes up, and again each time what it follows
+ * changes (slot_refresh, label_changed_cb) */
+static std::string on_screen;
+
+static void draw(Subject *, void *) {
+    on_screen = label();
+}
+
+/* The knob on Iambic turned by diff: its line */
+static std::string knob_line(int diff) {
+    std::string line(64, '\0');
+
+    controls_encoder_update(CTRL_IAMBIC_MODE, diff, line);
+    return line.c_str();
+}
+
+static void reads(const std::string &got, const std::string &want, const char *what) {
+    checks++;
+    if (got != want) {
+        fails++;
+        printf("FAIL %s: \"%s\", not \"%s\"\n", what, got.c_str(), want.c_str());
+    }
+}
+
+static const std::string A = "Iambic: A mode", B = "Iambic: B mode", U = "Iambic: Ultimatic mode";
+
+static void pressed(const std::string &want, const char *what) {
+    btn_iambic.press(&btn_iambic);
+    reads(label(), want, what);
+}
+
+/* ultimatic: what a stored Ultimatic is on this radio */
+static void key_button(int32_t ultimatic) {
+    exec("UPDATE params SET val = 2 WHERE name = 'iambic_mode'");
+    cfg_sm.init_load(nullptr);
+
+    /* An X6100, or an X6200 whose base lacks it: Xiegu's, gdyuldin's before 1.1.0, or one whose page is not found yet */
+    base(0);
+    draw(nullptr, nullptr);
+    reads(on_screen, B, "Ultimatic stored, a base without it: the key from the start");
+    reads(knob_line(0), "Iambic mode: B", "Ultimatic stored, a base without it: the knob's line");
+    check(cfg_sm.p_iambic_mode.get() == ultimatic, "shown as B: the setting as it was", cfg_sm.p_iambic_mode.get());
+
+    /* The page found late, the key on the screen */
+    if (ultimatic == radio_iambic_ultimatic) {
+        Subscription shown(btn_iambic.subj->subscribe(draw));
+
+        base(HW_CAP_ULTIMATIC);
+        reads(on_screen, U, "the page found late: the key on the screen");
+        reads(knob_line(0), "Iambic mode: Ultimatic", "the page found late: the knob's line");
+        pressed(A, "a base with Ultimatic: a press");
+        reads(on_screen, A, "a base with Ultimatic: a press, on the screen");
+        pressed(B, "a base with Ultimatic: a second press");
+        pressed(U, "a base with Ultimatic: a third press");
+        reads(knob_line(-1), "Iambic mode: B", "a base with Ultimatic: the knob a step back");
+        reads(knob_line(1), "Iambic mode: Ultimatic", "a base with Ultimatic: the knob a step on");
+        base(0);
+    }
+
+    /* A press and a step of the knob go on from the B shown, over A and B alone */
+    pressed(A, "Ultimatic stored, a base without it: a press");
+    pressed(B, "a base without Ultimatic: a second press");
+    pressed(A, "a base without Ultimatic: a third press");
+    for (int diff : {1, -1}) {
+        cfg_sm.p_iambic_mode.set(radio_iambic_ultimatic);
+        reads(knob_line(diff), "Iambic mode: A", "Ultimatic stored, a base without it: the knob a step");
+        reads(knob_line(diff), "Iambic mode: B", "a base without Ultimatic: the knob a second step");
+        check(cfg_sm.p_iambic_mode.get() == radio_iambic_b, "the knob's B: stored", cfg_sm.p_iambic_mode.get());
+    }
 }
 
 int main(int argc, char **argv) {
@@ -140,6 +250,7 @@ int main(int argc, char **argv) {
         check(sm->p_iambic_mode.get() == ultimatic, "set to Ultimatic", sm->p_iambic_mode.get());
         check(row(*sm) == ultimatic, "set to Ultimatic: its row", row(*sm));
     }
+    key_button(ultimatic);
 
     printf("iambic_default (%s): %d checks, %d failed\n",
 #ifdef BOARD_X6200

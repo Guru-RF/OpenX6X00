@@ -127,7 +127,7 @@ static int32_t filter_bw_step() {
 }
 
 /* One step round a setting of n values (0 .. n-1) */
-static int32_t cycle(Parameter<int32_t> &p, int32_t n, int32_t diff) {
+template <class P> static int32_t cycle(P &p, int32_t n, int32_t diff) {
     int32_t v = p.get();
 
     if (diff) {
@@ -230,7 +230,7 @@ bool controls_encoder_update(cfg_ctrl_t ctrl, int32_t diff, std::string &msg) {
             break;
 
         case CTRL_IAMBIC_MODE:  /* A, B, Ultimatic where the base has it */
-            i = cycle(cfg_sm.p_iambic_mode, iambic_modes(), diff);
+            i = cycle(cfg_sm.cp_iambic_mode, iambic_modes(), diff);
             snprintf(buf, size, "Iambic mode: %s", params_iambic_mode_str_ger((radio_iambic_mode_t)i));
             break;
 
@@ -384,7 +384,7 @@ void controls_toggle_key_train(button_data_t *data) {
 }
 
 void controls_cycle_key_iambic_mode(button_data_t *data) {
-    cfg_sm.p_iambic_mode.set((cfg_sm.p_iambic_mode.get() + 1) % iambic_modes());
+    cfg_sm.cp_iambic_mode.set((cfg_sm.cp_iambic_mode.get() + 1) % iambic_modes());
 }
 
 void controls_toggle_cw_decoder(button_data_t *data) {

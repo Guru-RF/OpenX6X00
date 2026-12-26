@@ -90,8 +90,9 @@ class SettingsManager {
     // The TX power limit of the transverter the radio is tuned through, W, 0 none (#104, pwr_xvtr_set): p_pwr is
     // held to it too, whichever of the two is lower (pwr_top)
     std::atomic<float> pwr_xvtr_{0.0f};
-    // The base's HW_CAP_* bits (radio_types.h), told once hw_start() ran (cfg_hw_caps_set), none before: the LO
-    // offset is computed from them. Declared before cp_mode_lo_offset, whose compute fn reads it
+    // The base's HW_CAP_* bits (radio_types.h), told once hw_start() ran (cfg_hw_caps_set), none before, and again
+    // when they changed: the LO offset and the Iambic mode shown are computed from them. Declared before
+    // cp_mode_lo_offset and cp_iambic_mode, whose compute fns read it
     uint32_t hw_caps_ = 0;
 
     // -- Parameters (public for C-API / UI access; live for the whole program) --
@@ -1067,6 +1068,11 @@ class SettingsManager {
     // HW_CAP_TX_SPECTRUM_ON_DIAL, Xiegu's X6100 base from 1.1.9 on (lo_offset.h, #191).
     ComputedParameter<int32_t> cp_mode_tx_lo_offset;
 
+    // KEY > Iambic as the base keys it, what the KEY button and the knob show and step from: p_iambic_mode, but B
+    // for an Ultimatic the base lacks (no HW_CAP_ULTIMATIC, #530). The setting itself stays Ultimatic, for a base that
+    // has it. A set goes to the setting. Driven by p_iambic_mode and hw_caps_.
+    ComputedParameter<int32_t> cp_iambic_mode;
+
     // Computed current filter params for the active MODE category. The compute
     // fns map the MODE-scoped filter_low/filter_high (and key_tone for CW)
     // through the mode category (SSB/AM/FM/CW); the reverse fns write back into
@@ -1422,6 +1428,7 @@ class SettingsManager {
 
     int32_t lo_offset_compute();
     int32_t tx_lo_offset_compute();
+    int32_t iambic_mode_compute();
 
     // reverse fns for cp_cur_filter_{low,high,bw}: map back into
     // p_mode_filter_low/high per the current mode category.
