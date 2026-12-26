@@ -212,6 +212,7 @@ bool smartcw_down(const smartcw_key_t *s) {
 
 #ifndef PADDLE_IAMBIC_ONLY   /* tests/test_paddle_keyer.cpp, tools/smartcw: the logic alone */
 
+#include "base_wait.h"
 #include "cfg/cfg_api.h"
 #include "cw_encoder.h"
 #include "evdev_sync.h"
@@ -331,6 +332,8 @@ static void press(int side, bool on) {
 
 /* A press or release from a source: a paddle, or with Learn on what was pressed */
 static void got(paddle_src_t src, int code, bool on) {
+    /* The paddle thread reads its own copy of the keyboard events. Always let go. */
+    if (src == PADDLE_SRC_KBD && on && base_update_waiting()) return;
     if (atomic_load(&learning)) {
         int none = -1;
 

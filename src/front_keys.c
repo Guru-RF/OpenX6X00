@@ -15,6 +15,7 @@
 
 #include "front_keys.h"
 
+#include "base_wait.h"
 #include "screen_light.h"
 #include "control_owner.h"
 #include "key_input.h"
@@ -135,6 +136,13 @@ static bool queued(const keypad_t *pad) {
 static void held_cb(lv_timer_t *t) {
     keypad_key_t key = (keypad_key_t)(intptr_t)t->user_data;
 
+    /* A physical key may already have been down when the write ended. */
+    if (base_update_waiting() && (key_st[key].pad || key == KEYPAD_POWER)) {
+        lv_timer_del(t);
+        key_st[key].hold_timer = NULL;
+        key_st[key].down = false;
+        return;
+    }
     if (queued(key_st[key].pad)) {
         lv_timer_set_period(t, QUEUED_MS);  /* read first: a release lets go of this timer */
         return;
@@ -252,6 +260,14 @@ static void keypad_read(lv_indev_drv_t *drv, lv_indev_data_t *data) {
     keypad_t          *pad = drv->user_data;
     struct input_event in;
 
+    /* Drain the device before F5 and the on-screen Close share key_event(). */
+    if (base_update_waiting()) {
+        vol_down = false;
+        if (mfk) mfk->pressed = false;
+        data->state = LV_INDEV_STATE_RELEASED;
+        data->continue_reading = read(pad->fd, &in, sizeof(in)) > 0;
+        return;
+    }
     if (read(pad->fd, &in, sizeof(in)) > 0) {
         /* All the queued events in one pass: one per pass took 4 GUI loops for a key
          * (press, sync, release, sync), 100 ms and more while the screen is busy */
@@ -283,6 +299,7 @@ static void keypad_read(lv_indev_drv_t *drv, lv_indev_data_t *data) {
 void keypad_power_set(bool down) {
     struct input_event in = {.type = EV_KEY, .code = KEY_POWER, .value = down ? 1 : 0};
 
+    if (base_update_waiting()) return;
     if (down) {
         ctl_local_input();
     }

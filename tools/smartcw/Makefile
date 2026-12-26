@@ -37,13 +37,13 @@ smartcw_key_test: smartcw_key_test.c $(SRC)/paddle_keyer.c $(SRC)/paddle_keyer.h
 
 # Copied first: a quoted #include looks beside the including file before the -I paths, and the shims in stub_include
 # must win over src/ (as in tools/beacon)
-build/src/.copied: $(SRC)/paddle_keyer.c $(SRC)/paddle_keyer.h $(SRC)/evdev_sync.c $(SRC)/evdev_sync.h
+build/src/.copied: $(SRC)/paddle_keyer.c $(SRC)/paddle_keyer.h $(SRC)/evdev_sync.c $(SRC)/evdev_sync.h $(SRC)/base_wait.h
 	mkdir -p build/src
 	cp $^ build/src/
 	touch $@
 
 smartcw_thread_test: smartcw_thread_test.c build/src/.copied $(SHIMS)
-	$(CC) $(CFLAGS) -pthread -I build/src -I stub_include -o $@ smartcw_thread_test.c build/src/paddle_keyer.c \
+	$(CC) $(CFLAGS) -DBOARD_X6200=1 -pthread -I build/src -I stub_include -o $@ smartcw_thread_test.c build/src/paddle_keyer.c \
 		build/src/evdev_sync.c -Wl,--wrap=glob,--wrap=realpath,--wrap=ioctl
 
 test: smartcw_key_test smartcw_thread_test

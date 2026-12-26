@@ -17,6 +17,7 @@
 #define _GNU_SOURCE
 
 #include "cfg/cfg_api.h"
+#include "base_wait.h"
 #include "cw_encoder.h"
 #include "evdev_sync.h"
 #include "input_caps.h"
@@ -45,9 +46,14 @@ float       cfg_key_ratio = 3.0f;
 
 static _Atomic int  encoder = CW_ENCODER_IDLE;
 static atomic_bool  key_on;
+static atomic_bool  waiting;
 static _Atomic int  downs;
 static char         root[512];
 static int          cases, good;
+
+bool base_update_waiting(void) {
+    return atomic_load(&waiting);
+}
 
 void radio_set_morse_key(bool on) {
     atomic_store(&key_on, on);
@@ -306,6 +312,17 @@ static void boot_keyboard(void) {
     check(el >= 40 && el <= 90, "the keyboard from before the scan: [ held gives dits (%ld ms)", el);
     kbd_event(EV_KEY, KEY_LEFTBRACE, 0);
     check(key_within(false, 200) && key_stays(false, 200), "[ let go: the keyer stops");
+
+    atomic_store(&waiting, true);
+    kbd_event(EV_KEY, KEY_LEFTBRACE, 1);
+    check(key_stays(false, 400), "X6200 base countdown: [ held sends no dits");
+    kbd_event(EV_KEY, KEY_LEFTBRACE, 0);
+    atomic_store(&cfg_key_mode, radio_key_manual);
+    kbd_event(EV_KEY, KEY_LEFTBRACE, 1);
+    check(key_stays(false, 400), "X6200 base countdown: [ held in KEY Manual never keys the carrier");
+    kbd_event(EV_KEY, KEY_LEFTBRACE, 0);
+    atomic_store(&cfg_key_mode, radio_key_auto_left);
+    atomic_store(&waiting, false);
 }
 
 /* The keys down as EVIOCGKEY reads them back: the one code, -1 none (--wrap=ioctl) */
