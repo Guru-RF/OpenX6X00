@@ -108,14 +108,18 @@ void cfg_api_stop_flush_thread(void);
 // Load the next/previous band above/below current frequency.
 void cfg_band_load_next(bool up);
 
-/* TX power in W (p_pwr, 0.1..BOARD_PWR_MAX), saved and applied as Settings does it */
+/* TX power in W (p_pwr, 0.1..cfg_pwr_max_get()), saved and applied as Settings does it */
 void cfg_pwr_set(float watts);
 
-/* The highest TX power in W that can be set (BOARD_PWR_MAX; on battery BOARD_PWR_MAX_BAT).
+/* The supply limit in W (external, stock battery or modified battery).
  * Only later settings are clipped to it: the power already set is left as it is. The get is the top in force: a
  * transverter's TX power limit under it too (cfg_pwr_xvtr_set) */
 void cfg_pwr_max_set(float watts);
 float cfg_pwr_max_get(void);
+
+/* Full scale of the PWR controls. Keep the usual drive percentages on a stock battery,
+ * extending the scale only when the supply permits more than the external rating. */
+float cfg_pwr_scale_max(void);
 
 /* What cfg_pwr_xvtr_set did to PWR */
 typedef enum {

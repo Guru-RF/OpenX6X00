@@ -49,6 +49,7 @@ extern ParamInt         *cfg_rfgain;            // p_rfgain
 extern ParamInt         *cfg_rit;               // p_rit
 extern ParamInt         *cfg_xit;               // p_xit
 extern ParamFloat       *cfg_pwr;               // p_pwr
+extern ParamInt         *cfg_bat_10w;           // p_bat_10w
 extern ParamInt         *cfg_band_id;           // p_band_id (persisted current band)
 extern ParamInt         *cfg_mic;               // p_mic
 extern ParamInt         *cfg_wefax_align;       // p_wefax_align, WEFAX picture shift

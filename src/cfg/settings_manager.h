@@ -82,8 +82,8 @@ class SettingsManager {
     std::vector<ParamBase *> band_params_;
     std::vector<ParamBase *> mode_params_;
 
-    // The highest TX power p_pwr accepts: BOARD_PWR_MAX, lowered on the X6200's
-    // battery (cfg_pwr_max_set). Declared before p_pwr, whose validator reads it.
+    // The supply's TX power limit (cfg_pwr_max_set). Start at the external rating
+    // until the battery readings settle. Declared before p_pwr, whose validator reads it.
     // CAT, TCI and the web remote hand their sets to the LVGL thread, which also
     // changes the cap; atomic all the same, as any thread may read a parameter.
     std::atomic<float> pwr_max_{BOARD_PWR_MAX};
@@ -107,7 +107,9 @@ class SettingsManager {
     // clang-format off
     Parameter<int32_t> p_volume{"vol", 30, 0, BOARD_VOL_MAX,
         StorageType::GLOBAL, pending_writes_, &global_params_};
-    // On the step first, then clipped: the top in force (10 W or 8 W, 5 W on the battery, a transverter's limit) and
+    Parameter<int32_t> p_bat_10w{"bat_10w", false, 0, 1,
+        StorageType::GLOBAL, pending_writes_, &global_params_};
+    // On the step first, then clipped: the top in force (supply or transverter limit) and
     // 0.1 W always win, whatever BOARD_PWR_STEP is
     Parameter<float, int32_t, 10> p_pwr{"pwr", 5.0f, [this](float v) {
             return clip(align(v, BOARD_PWR_STEP), BOARD_PWR_MIN, pwr_top());
@@ -115,7 +117,7 @@ class SettingsManager {
         StorageType::GLOBAL, pending_writes_, {}, &global_params_};
     // The PWR a transverter's limit took down (pwr_xvtr_set), W, 0 none: it comes back off the transverter, after a
     // restart on it too
-    Parameter<float, int32_t, 10> p_pwr_xvtr_held{"pwr_xvtr_held", 0.0f, 0.0f, BOARD_PWR_MAX,
+    Parameter<float, int32_t, 10> p_pwr_xvtr_held{"pwr_xvtr_held", 0.0f, 0.0f, BOARD_PWR_MAX_BAT_MOD,
         StorageType::GLOBAL, pending_writes_, &global_params_};
     Parameter<int32_t> p_squelch{"sql", 0, 0, BOARD_SQL_MAX,
         StorageType::GLOBAL, pending_writes_, &global_params_};
@@ -646,7 +648,7 @@ class SettingsManager {
     // TUNE for an external tuner (ext_tune.h): its power, W (tune_tx.h's range: up to the PWR top, #87), and its time
     // limit, s
     Parameter<float, int32_t, 10> p_tune_pwr{"tune_pwr", 1.0f,
-        [](float v) { return clip(align(v, BOARD_PWR_STEP), BOARD_PWR_MIN, BOARD_PWR_MAX); },
+        [](float v) { return clip(align(v, BOARD_PWR_STEP), BOARD_PWR_MIN, BOARD_PWR_MAX_BAT_MOD); },
         StorageType::GLOBAL, pending_writes_, {}, &global_params_};
     Parameter<int32_t> p_tune_time{"tune_time", 15, 5, 30,
         StorageType::GLOBAL, pending_writes_, &global_params_};

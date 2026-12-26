@@ -248,6 +248,10 @@ float cfg_pwr_max_get(void) {
     return cfg_sm.pwr_top();
 }
 
+float cfg_pwr_scale_max(void) {
+    return std::max(BOARD_PWR_MAX, cfg_sm.pwr_max_.load());
+}
+
 float cfg_transverter_pwr_for(int32_t freq) {
     return cfg_sm.transverter_pwr_for(freq);
 }

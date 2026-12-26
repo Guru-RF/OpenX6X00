@@ -134,7 +134,6 @@
                                        link's own timeout (20 s by default) is too long for a knob carried out of range
                                        with the PTT down; keyed with its audio, TX_SILENCE_MS ends it sooner */
 #define BT_QUEUE      4             /* Bluetooth connections handed over, not taken by the socket thread yet */
-#define DRIVE_SPAN    (BOARD_PWR_MAX - BOARD_PWR_MIN)   /* drive 0..100 %: BOARD_PWR_MIN to BOARD_PWR_MAX */
 #define CW_QUEUE      1024          /* a client's CW text waiting for the keyer, as the keyer takes it */
 #define CW_STOP_MS    300           /* the keyer asked to stop a client's text and not seen stopped: asked again */
 #define CW_SAY_MS     5000          /* a note on the screen about a client's CW at most this often */
@@ -241,27 +240,30 @@ static float           speech_ring[SPEECH_RING];
 static atomic_uint     speech_head, speech_tail;
 static pthread_mutex_t speech_wlock = PTHREAD_MUTEX_INITIALIZER;
 /* The drive a client set, with the power the setting took from it: reported as long as the
- * setting still holds that power. A change from the front panel or another client then shows
+ * setting still holds that power on the same scale. A change of scale or power then shows
  * as the conversion of the actual power again (audit A17). One word: written on the GUI
  * thread, read on the socket thread */
-static atomic_uint_fast64_t drive_set;   /* drive + 1 in the high half (0: none), the power's float bits low */
+static atomic_uint_fast64_t drive_set;   /* full scale in W, drive %, power's float bits */
 
 static void drive_set_store(int drive, float pwr) {
     uint32_t bits;
 
     memcpy(&bits, &pwr, sizeof(bits));
-    atomic_store(&drive_set, ((uint64_t)(drive + 1) << 32) | bits);
+    atomic_store(&drive_set, ((uint64_t)cfg_pwr_scale_max() << 48) | ((uint64_t)drive << 32) | bits);
 }
 
 /* The drive to report for the actual power */
 static int drive_of(float pwr) {
     uint64_t v = atomic_load(&drive_set);
     uint32_t bits;
+    float    top = cfg_pwr_scale_max();
 
+    /* The socket thread can see the new scale just before PWR comes down to it. */
+    if (pwr > top) return 100;
     memcpy(&bits, &pwr, sizeof(bits));
-    if ((v >> 32) && (uint32_t)v == bits)
-        return (int)(v >> 32) - 1;
-    return (int)lroundf((pwr - BOARD_PWR_MIN) * 100.0f / DRIVE_SPAN);
+    if ((v >> 48) == (uint64_t)top && (uint32_t)v == bits)
+        return (uint16_t)(v >> 32);
+    return (int)lroundf((pwr - BOARD_PWR_MIN) * 100.0f / (top - BOARD_PWR_MIN));
 }
 /* A start is its client's from the moment its key is queued, and a second start is refused until
  * the first is over: a second one taking the owner while the first key was on its way to the LVGL
@@ -849,7 +851,7 @@ static void apply_cmd(void *arg) {
             param_i_set(cfg_rit, c->a);
             break;
         case C_DRIVE:
-            cfg_pwr_set(BOARD_PWR_MIN + c->a * DRIVE_SPAN / 100.0f);   /* saved, the radio follows the setting */
+            cfg_pwr_set(BOARD_PWR_MIN + c->a * (cfg_pwr_scale_max() - BOARD_PWR_MIN) / 100.0f);
             drive_set_store(c->a, param_f_get(cfg_pwr)); /* as the setting kept it */
             break;
         case C_WPM:

@@ -134,6 +134,7 @@ typedef struct fake_subj {
     X(ParamInt, cfg_nr) \
     X(ParamInt, cfg_nr_level) \
     X(ParamFloat, cfg_output_gain) \
+    X(ParamInt, cfg_bat_10w) \
     X(ParamFloat, cfg_pwr) \
     X(ParamInt, cfg_qsk_time) \
     X(ParamInt, cfg_rfgain) \
@@ -416,12 +417,18 @@ pwr_xvtr_t cfg_pwr_xvtr_set(float watts, bool on_xvtr) {
     return PWR_XVTR_SAME;
 }
 
+static float pwr_max = BOARD_PWR_MAX;
+
 void cfg_pwr_set(float watts) {
-    set_f(cfg_pwr, watts);
+    set_f(cfg_pwr, watts > pwr_max ? pwr_max : watts);
 }
 
 void cfg_pwr_max_set(float watts) {
-    (void)watts;
+    pwr_max = watts;
+}
+
+float cfg_pwr_max_get(void) {
+    return pwr_max;
 }
 
 void cfg_hw_caps_set(uint32_t caps) {

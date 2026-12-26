@@ -13391,6 +13391,14 @@ msgid "Zone"
 msgstr "时区"
 
 #: src/settings_window.cpp
+msgid "Only for a modified battery pack"
+msgstr ""
+
+#: src/settings_window.cpp
+msgid "Enable 10 W"
+msgstr ""
+
+#: src/settings_window.cpp
 msgid "STATION"
 msgstr "电台"
 
@@ -13413,6 +13421,10 @@ msgstr "控制"
 #: src/settings_window.cpp
 msgid "Accel. onset"
 msgstr "加速起点"
+
+#: src/settings_window.cpp
+msgid "10 W - modified pack only"
+msgstr ""
 
 #: src/settings_window.cpp
 msgid "Per band S-meter cal"

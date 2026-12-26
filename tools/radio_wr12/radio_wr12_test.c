@@ -651,14 +651,14 @@ static void swrscan_power_cap(void) {
     check(base.pwr == 1.0f, "power cap: 50 W asked, still 1 W (%.2f W)", base.pwr);
     cfg_pwr_set(10.0f);
     gui_run();
-    check(base.pwr == 1.0f, "power cap: PWR turned to 10 W during the scan, still 1 W (%.2f W)", base.pwr);
+    check(base.pwr == 1.0f, "power cap: 10 W requested during the scan, still 1 W (%.2f W)", base.pwr);
     radio_stop_swrscan();
-    check(!base.modem && !base.swrscan && base.pwr == 10.0f, "power cap: Stop unkeys, PWR back (%.2f W)", base.pwr);
+    check(!base.modem && !base.swrscan && base.pwr == 8.0f, "power cap: Stop unkeys, PWR back (%.2f W)", base.pwr);
     radio_swrscan_power(1.0f);      /* as the window does when it closes */
     radio_set_tx_freq(0);
     gui_run();
     settle();
-    check(base.pwr == 10.0f && !base.modem && !base.swrscan, "power cap: the window closed, PWR as set (%.2f W)",
+    check(base.pwr == 8.0f && !base.modem && !base.swrscan, "power cap: the window closed, PWR as set (%.2f W)",
           base.pwr);
 }
 

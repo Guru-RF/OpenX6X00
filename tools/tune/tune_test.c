@@ -523,8 +523,9 @@ static void pure_rules(void) {
     }
     check(all, "USB, CW, CW-R, AM, NFM, LSB-D, SAM, WFM: USB-D for the tune, the mode back after");
     tune_plan(&p, radio_mode_usb, 0, 12.0f, 12.0f, 15);
-    check(p.pwr_w == TUNE_PWR_MAX_W && TUNE_PWR_MAX_W == BOARD_PWR_MAX,
-          "12 W asked: %.1f W, the setting's top, the radio's PWR top (#87)", p.pwr_w);
+    check(p.pwr_w == 10.0f, "12 W asked: %.1f W, the absolute top", p.pwr_w);
+    tune_plan(&p, radio_mode_usb, 0, 10.0f, BOARD_PWR_MAX_BAT_MOD, 15);
+    check(p.pwr_w == 10.0f, "10 W on a modified battery pack: %.1f W", p.pwr_w);
     tune_plan(&p, radio_mode_usb, 0, 9.0f, BOARD_PWR_MAX, 15);
     check(p.pwr_w == (BOARD_PWR_MAX < 9.0f ? BOARD_PWR_MAX : 9.0f), "9 W asked, for a tuner that needs it (#87): %.1f W",
           p.pwr_w);

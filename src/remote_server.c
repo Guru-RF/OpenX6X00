@@ -282,7 +282,7 @@ static atomic_bool     forget_all_due;       /* Settings: every session revoked 
 
 /* What the panel clients are told; read from the radio every PANEL_MS */
 typedef struct {
-    int32_t freq, mode, flo, fhi, kt, agc, pre, att, nb, nr, sql, rfg, vol, pwr10, step, zoom, vfo, atu, bat;
+    int32_t freq, mode, flo, fhi, kt, agc, pre, att, nb, nr, sql, rfg, vol, pwr10, pwrmax10, step, zoom, vfo, atu, bat;
     int32_t tune, tune_s;   /* TUNE for an external tuner on, its time limit */
     bool    tx, lock;
     bool    ulock;          /* the user's lock alone (LOCK), not an app's hold: the page's LOCK button */
@@ -1029,7 +1029,7 @@ static void panel_apply(void *arg) {
         case P_SQL:    param_i_set(cfg_squelch, LV_CLAMP(0, p->a, BOARD_SQL_MAX)); break;
         case P_RFG:    param_i_set(cfg_rfgain, LV_CLAMP(0, p->a, BOARD_RFG_MAX)); break;
         case P_VOL:    param_i_set(cfg_volume, LV_CLAMP(0, p->a, BOARD_VOL_MAX)); break;
-        case P_PWR:    cfg_pwr_set(LV_CLAMP((int)(BOARD_PWR_MIN * 10), p->a, (int)(BOARD_PWR_MAX * 10)) / 10.0f); break;
+        case P_PWR:    cfg_pwr_set(p->a / 10.0f); break;    /* PWR clips to the current supply and transverter */
         case P_STEP:   param_i_set(cfg_mode_freq_step, LV_CLAMP(1, p->a, CFG_FREQ_STEP_MAX)); break;
         case P_ZOOM:   param_i_set(cfg_mode_zoom, LV_CLAMP(1, p->a, 8)); break;
         case P_BAND:
@@ -1121,6 +1121,7 @@ static void pstate_read(pstate_t *s) {
     s->rfg   = param_i_get(cfg_rfgain);
     s->vol   = param_i_get(cfg_volume);
     s->pwr10 = (int32_t)lroundf(param_f_get(cfg_pwr) * 10.0f);
+    s->pwrmax10 = (int32_t)lroundf(cfg_pwr_scale_max() * 10.0f);
     s->step  = param_i_get(cfg_mode_freq_step);
     s->zoom  = param_i_get(cfg_mode_zoom);
     s->vfo   = param_i_get(cfg_band_current_vfo);
@@ -1239,7 +1240,6 @@ static void panel_hello(client_t *c) {
 
     client_textf(c, "modes %d", radio_caps() & HW_CAP_SAM_WFM ? radio_mode_last + 1 : radio_mode_sam);
     client_textf(c, "volmax %d", BOARD_VOL_MAX);
-    client_textf(c, "pwrmax %d", (int)(BOARD_PWR_MAX * 10));   /* in tenths of a watt, as set pwr */
     int n = cfg_bands_active(start, stop, names, 32);
     k += snprintf(buf + k, sizeof(buf) - k, "bands [");
     for (int i = 0; i < n && k < sizeof(buf) - 64; i++) {
@@ -1965,6 +1965,7 @@ static void *panel_thread(void *arg) {
             state_ms = now;
             pstate_t s;
             pstate_read(&s);
+            bool scale_changed = !have_last || s.pwrmax10 != last.pwrmax10;
             bool changed = !have_last || memcmp(&s, &last, sizeof(s)) != 0;
             if (changed) {
                 pstate_line(line, sizeof(line), &s);
@@ -1977,6 +1978,7 @@ static void *panel_thread(void *arg) {
                 if (c->fd < 0 || !c->up || !c->panel)
                     continue;
                 bool due = atomic_exchange(&c->state_due, false) || all_due;
+                if (c->panel_fresh || scale_changed) client_textf(c, "pwrmax %d", s.pwrmax10);
                 if (c->panel_fresh) {
                     c->panel_fresh = false;
                     panel_hello(c);
