@@ -852,6 +852,9 @@ supply_t supply;
 shown_t  shown = {.cap = -1, .fed = -1, .est = -1};
 
 bool __wrap_hw_flow_read(hw_pack_t *p) {
+    if (supply.silent) {
+        return false;
+    }
     memset(p, 0, sizeof(*p));
     p->tx        = supply.tx;
     p->vbat      = supply.vbat;

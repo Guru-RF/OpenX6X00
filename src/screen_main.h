@@ -27,6 +27,7 @@ void mem_save(uint16_t id);
 lv_obj_t * main_screen();
 void main_screen_notify_rx_tx(bool tx);
 void main_screen_notify_low_power(bool is_low);
+void main_screen_warn_low_power(void);      /* its warning, once due (bat_warn_reading) */
 
 /* Another theme, live (Settings, the remote) */
 void main_screen_set_theme(const char *name);

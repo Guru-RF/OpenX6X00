@@ -12014,12 +12014,13 @@ msgstr ""
 
 #: src/screen_main.c
 #, c-format
-msgid "Low battery, DC IN under %d V! Turning off in 30s."
-msgstr "Batteria scarica, DC IN sotto %d V! Spegnimento tra 30 s."
+msgid "Low battery, DC IN under %d V! Turning off in %ds."
+msgstr "Batteria scarica, DC IN sotto %d V! Spegnimento tra %d s."
 
 #: src/screen_main.c
-msgid "Low battery! Turning off in 30s."
-msgstr "Batteria scarica! Si spegne fra 30 s."
+#, c-format
+msgid "Low battery! Turning off in %ds."
+msgstr "Batteria scarica! Si spegne fra %d s."
 
 #: src/screen_rec.c
 #, c-format

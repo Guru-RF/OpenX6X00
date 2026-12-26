@@ -3089,7 +3089,8 @@ void main_screen_notify_rx_tx(bool tx) {
     event_send(obj, tx ? EVENT_RADIO_TX : EVENT_RADIO_RX, NULL);
 }
 
-/* Low battery: a warning, and the radio off 30 s later unless the battery is back by then */
+/* Low battery: the radio off 30 s later unless the battery is back by then. The warning of it comes apart
+ * (main_screen_warn_low_power): with it, or after the TX that sagged the battery */
 static lv_timer_t *power_off_timer;
 
 static void power_off_cb(lv_timer_t *t) {
@@ -3112,19 +3113,29 @@ void main_screen_notify_low_power(bool is_low) {
         }
     } else if (!power_off_timer) {
         power_off_timer = timer_once(power_off_cb, 30000);
-        backlight_notice();     /* the warning seen, not under the screensaver */
-#ifdef BOARD_BAT_EXT_MIN
-        /* On a supply too low to hold the battery up (board.h): the radio is plugged in, say why */
-        float   ext, bat;
-        uint8_t cap;
-        bool    chg;
-
-        clock_power_get(&ext, &bat, &cap, &chg);
-        if (ext >= 3.0f) {
-            msg_schedule_long_text_fmt("Low battery, DC IN under %d V! Turning off in 30s.", BOARD_BAT_EXT_MIN / 10);
-            return;
-        }
-#endif
-        msg_schedule_long_text_fmt("Low battery! Turning off in 30s.");
     }
+}
+
+void main_screen_warn_low_power(void) {
+    if (!power_off_timer) {
+        return;     /* called off meanwhile */
+    }
+    /* What is left of the 30 s: a TX may have held the warning back (bat_watch.h) */
+    uint32_t gone = lv_tick_elaps(power_off_timer->last_run), all = power_off_timer->period;
+    int      left = gone < all ? (all - gone + 500) / 1000 : 0;
+
+    backlight_notice();     /* the warning seen, not under the screensaver */
+#ifdef BOARD_BAT_EXT_MIN
+    /* On a supply too low to hold the battery up (board.h): the radio is plugged in, say why */
+    float   ext, bat;
+    uint8_t cap;
+    bool    chg;
+
+    clock_power_get(&ext, &bat, &cap, &chg);
+    if (ext >= 3.0f) {
+        msg_schedule_long_text_fmt("Low battery, DC IN under %d V! Turning off in %ds.", BOARD_BAT_EXT_MIN / 10, left);
+        return;
+    }
+#endif
+    msg_schedule_long_text_fmt("Low battery! Turning off in %ds.", left);
 }
