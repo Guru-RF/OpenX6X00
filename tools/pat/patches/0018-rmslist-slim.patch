@@ -1,0 +1,51 @@
+From: jacob <km4gkd@gmail.com>
+Date: Sun, 20 Dec 2026 00:00:00 +0000
+Subject: [PATCH] api: rmslist slim=1 drops the raw VOACAP listing
+
+With a prediction engine answering, every rmslist row carries Pat's
+full VOACAP listing: the VARA HF list measured 60.4 MB on an X6100
+(ARDOP 21.7 MB), and 98.7% of those bytes are prediction.output_raw.
+A radio cannot comfortably read and parse that to show one number
+per row.
+
+slim=1 keeps the answer complete except the raw listing: link_quality
+and output_values stay, so list-only clients (the radios' gateway list)
+fit under a megabyte (0.81 MB / 0.29 MB measured). The web UI asks
+without the flag and keeps its Prediction Details modal.
+
+The list is already in memory when it is answered; this only leaves the
+listing out of the bytes on the wire. ReadRMSList and the CLI are
+untouched.
+
+diff --git a/api/api.go b/api/api.go
+index 9f45b97..693da1e 100644
+--- a/api/api.go
++++ b/api/api.go
+@@ -291,6 +291,7 @@ func (h Handler) rmslistHandler(w http.ResponseWriter, req *http.Request) {
+ 		mode             = strings.ToLower(req.FormValue("mode"))
+ 		prefix           = strings.ToUpper(req.FormValue("prefix"))
+ 	)
++	slim, _ := strconv.ParseBool(req.FormValue("slim"))
+ 	list, err := h.ReadRMSList(req.Context(), forceDownload, func(r app.RMS) bool {
+ 		switch {
+ 		case r.URL == nil:
+@@ -311,6 +312,17 @@ func (h Handler) rmslistHandler(w http.ResponseWriter, req *http.Request) {
+ 		return
+ 	}
+ 
++	// OpenX6X00: slim=1 for list-only clients (the radios' gateway list shows just the quality %; the raw
++	// VOACAP listing is 98.7% of the answer's bytes and does not fit a small machine). The web UI asks
++	// without it and keeps its Prediction Details modal.
++	if slim {
++		for i := range list {
++			if list[i].Prediction != nil {
++				list[i].Prediction.OutputRaw = ""
++			}
++		}
++	}
++
+ 	// Sort by predictions if we have more than 1/3 entries with predictions,
+ 	// otherwise sort by distance.
+ 	nPredictions := 0
+-- 
+2.47.3

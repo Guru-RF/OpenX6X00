@@ -1,0 +1,60 @@
+From 6bacadd0c24b057c10809b91383f09bf4515a131 Mon Sep 17 00:00:00 2001
+From: jacob <km4gkd@gmail.com>
+Date: Sun, 29 Nov 2026 08:15:27 +0000
+Subject: [PATCH] feat(rmslist): predict at the host's transmit power
+
+The gateway list's VOACAP column predicted at a fixed 50 W whatever the
+station could send. QRP stations and radios with a few watts of Winlink
+cap saw gateways they cannot work. prediction.transmit_power in the
+config says what the host sends at; 50 W stays the default.
+---
+ app/rmslist.go | 8 +++++++-
+ cfg/config.go  | 6 ++++++
+ 2 files changed, 13 insertions(+), 1 deletion(-)
+
+diff --git a/app/rmslist.go b/app/rmslist.go
+index b2cab6b..500ea00 100644
+--- a/app/rmslist.go
++++ b/app/rmslist.go
+@@ -176,6 +176,12 @@ func (a *App) ReadRMSList(ctx context.Context, forceDownload bool, filterFn func
+ 	}()
+ 
+ 	// Run prediction (in parallel)
++	// The power the radio will actually send at: the prediction config's, when the
++	// host sets one (the X6100/X6200 Winlink page does), and Pat's own 50 W when not.
++	powerW := a.Config().Prediction.TransmitPower
++	if powerW <= 0 {
++		powerW = 50
++	}
+ 	params := make([]propagation.PredictionParams, len(slice))
+ 	for i, r := range slice {
+ 		params[i] = propagation.PredictionParams{
+@@ -183,7 +189,7 @@ func (a *App) ReadRMSList(ctx context.Context, forceDownload bool, filterFn func
+ 			To:            propagation.Maidenhead(r.Gridsquare),
+ 			Frequency:     int(r.Freq),
+ 			SSN:           ssn,
+-			TransmitPower: 50, // TODO: Consider making this configurable
++			TransmitPower: powerW,
+ 			Time:          time.Now(),
+ 		}
+ 	}
+diff --git a/cfg/config.go b/cfg/config.go
+index 26d63ee..af99b2a 100644
+--- a/cfg/config.go
++++ b/cfg/config.go
+@@ -164,6 +164,12 @@ type PredictionConfig struct {
+ 
+ 	// See VOACAPAPIConfig.
+ 	VOACAPAPI VOACAPAPIConfig `json:"voacap_api,omitzero"`
++
++	// TransmitPower is the transmitter power, in watts, the predictions are
++	// made for. It defaults to Pat's 50 W; a host whose Winlink cap is a few
++	// watts sets that, so the gateway list shows the paths that power can
++	// work and not the ones a linear could.
++	TransmitPower int `json:"transmit_power,omitempty"`
+ }
+ 
+ func (p PredictionConfig) IsZero() bool { return p == (PredictionConfig{}) }
+-- 
+2.47.3
+
