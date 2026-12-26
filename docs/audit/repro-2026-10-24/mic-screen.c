@@ -8,7 +8,9 @@
  * Ends "N of N cases as they should be". */
 #include "src/cfg/encoder_bind_types.h"
 #include "src/gui_events.h"
+#include "src/mic_updown.h"
 #include "src/radio_types.h"
+#include "src/voice.h"
 #include <stdarg.h>
 #include <stdio.h>
 #include <string.h>
@@ -26,7 +28,7 @@ static void note(const char *fmt, ...) {
 }
 
 /* The screen's state and the calls of the code cut out */
-enum { cfg_band_current_vfo, cfg_cur_mode };
+enum { cfg_band_current_vfo, cfg_cur_mode, cfg_mic_updown, cfg_fg_freq };
 
 static bool         ab_lock, band_lock, mode_lock, knobs_shown;
 static bool         h22;                /* the keys sent with the H-22's own codes */
@@ -68,7 +70,7 @@ void lv_timer_del(lv_timer_t *t) { note("timer deleted"); }
 void lv_timer_set_period(lv_timer_t *t, uint32_t period) { note("every %u ms", (unsigned)period); }
 
 static bool hkey_down(uint32_t key) { return key == down; }
-static int32_t param_i_get(int p) { return vfo; }
+static int32_t param_i_get(int p) { return p == cfg_mic_updown ? MIC_UPDOWN_CHANNELS : vfo; }
 static int32_t cparam_i_get(int p) { return mode; }
 static void cparam_i_set(int p, int32_t v) { note("mode %d", (int)v); }
 static uint32_t radio_caps(void) { return HW_CAP_SAM_WFM; }
@@ -104,6 +106,11 @@ static void controls_set_band_m(int32_t m) { note("%d m", (int)m); }
 static void mem_load(uint16_t id) { note("memory %u", id); }
 static bool toggle_freq_lock(void) { note("lock"); return true; }
 static void say_lock(bool on) { (void)on; }
+static void say_band(void) {}
+static void say_vfo(void) {}
+static void voice_mode_now(char *out, size_t size) { *out = 0; }
+void voice_freq_text(uint64_t freq, char *out, size_t size) { *out = 0; }
+static void knob_turn(int16_t diff, uint16_t dt) { note("tune %+d", diff); }
 static bool toggle_atu(void) { note("ATU"); return true; }
 static void radio_start_atu(void) { note("ATU tune"); }
 static bool dialog_channels_recall_relative(int d) { note("channel %+d", d); return false; }
@@ -210,34 +217,45 @@ int main(void) {
     /* The X6100 mic's XFC: VFO A/B, the same hold */
     key("XFC let go", HKEY_XFC, HKEY_RELEASE, "VFO A, spectrum cleared");
 
-    /* The band up and down codes of Xiegu's app, as the BAND keys */
-    key("BAND UP let go", HKEY_BAND_UP, HKEY_RELEASE, "band up");
-    key("BAND DOWN let go", HKEY_BAND_DOWN, HKEY_RELEASE, "band down");
+    /* The band up and down codes of Xiegu's app step on press, as the BAND keys */
+    key("BAND UP pressed", HKEY_BAND_UP, HKEY_PRESS, "band up");
+    key("BAND UP let go", HKEY_BAND_UP, HKEY_RELEASE, "nothing");
+    key("BAND DOWN pressed", HKEY_BAND_DOWN, HKEY_PRESS, "band down");
+    key("BAND DOWN let go", HKEY_BAND_DOWN, HKEY_RELEASE, "nothing");
     key("BAND UP held", HKEY_BAND_UP, HKEY_LONG, "nothing");
 
     /* The digits: the band printed on the key, held a memory. The X6100 mic's print on both radios; the H-22 sends
      * its 1 and 2 with the X6100 mic's codes, the same bands */
     key("3 let go", HKEY_3, HKEY_RELEASE, "40 m");
     key("3 held", HKEY_3, HKEY_LONG, "memory 3");
-    key("0 let go", HKEY_0, HKEY_RELEASE, "6 m");
+    key("0 (144 MHz) let go", HKEY_0, HKEY_RELEASE, "2 m");
+    key("0 held", HKEY_0, HKEY_LONG, "nothing");
+    key("dot (50 MHz) let go", HKEY_DOT, HKEY_RELEASE, "6 m");
+    key("dot held", HKEY_DOT, HKEY_LONG, "nothing");
     key("1 let go", HKEY_1, HKEY_RELEASE, "160 m");
     key("2 let go", HKEY_2, HKEY_RELEASE, "80 m");
     key("4 let go", HKEY_4, HKEY_RELEASE, "30 m");
+    key("5 let go", HKEY_5, HKEY_RELEASE, "20 m");
+    key("6 let go", HKEY_6, HKEY_RELEASE, "17 m");
+    key("7 let go", HKEY_7, HKEY_RELEASE, "15 m");
+    key("8 let go", HKEY_8, HKEY_RELEASE, "12 m");
     key("9 let go", HKEY_9, HKEY_RELEASE, "10 m");
     key("9 held", HKEY_9, HKEY_LONG, "memory 9");
     band_lock = true;
     key("3 let go, an app holding the band", HKEY_3, HKEY_RELEASE, "nothing");
+    key("0 let go, an app holding the band", HKEY_0, HKEY_RELEASE, "nothing");
+    key("dot let go, an app holding the band", HKEY_DOT, HKEY_RELEASE, "nothing");
     band_lock = false;
 #ifdef BOARD_X6200
-    key("the dot let go", HKEY_DOT, HKEY_RELEASE, "nothing");
-    key("the dot held", HKEY_DOT, HKEY_LONG, "nothing");
-
     /* The H-22's own codes: its print, 5.3 on its 3 and 28 on its dot */
     h22 = true;
     key("the H-22's 3 (5.3) let go", HKEY_3, HKEY_RELEASE, "60 m");
     key("the H-22's 3 held", HKEY_3, HKEY_LONG, "memory 3");
     key("the H-22's 4 (7) let go", HKEY_4, HKEY_RELEASE, "40 m");
     key("the H-22's 5 (10) let go", HKEY_5, HKEY_RELEASE, "30 m");
+    key("the H-22's 6 (14) let go", HKEY_6, HKEY_RELEASE, "20 m");
+    key("the H-22's 7 (18) let go", HKEY_7, HKEY_RELEASE, "17 m");
+    key("the H-22's 8 (21) let go", HKEY_8, HKEY_RELEASE, "15 m");
     key("the H-22's 9 (24) let go", HKEY_9, HKEY_RELEASE, "12 m");
     key("the H-22's 9 held", HKEY_9, HKEY_LONG, "memory 9");
     key("the H-22's 0 (50) let go", HKEY_0, HKEY_RELEASE, "6 m");
