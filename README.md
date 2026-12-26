@@ -514,6 +514,12 @@ docs/                    MANUAL.md, THEMES.md, MENUS.md, UPSTREAM_README.md, aud
 
 ## Licences
 
+[HFDL](docs/MANUAL.md#hfdl) runs [dumphfdl](https://github.com/szpajder/dumphfdl)
+1.7.0 (GPL-3.0-or-later) on both radios. The [build](third-party/hfdl/CMakeLists.txt)
+pins its source, libacars 2.2.3 (MIT) and libconfig 1.7.3 (LGPL-2.1-or-later).
+Their notices ship in `/usr/share/x6100/licenses/dumphfdl`. See the
+[offline capture test](tools/hfdl/README.md).
+
 The GUI is LGPL-2.1-or-later ([LICENSE](LICENSE)); js8core and wsprd
 (vendored), the JS8 and WSPR code (`src/js8`, `src/js8_window.c`, `src/wspr`,
 `src/dialog_wspr.c`), JTTY (ported from WSJT-X by K1JT and the WSJT-X team,

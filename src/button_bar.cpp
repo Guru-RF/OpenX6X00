@@ -421,6 +421,7 @@ static button_data_t btn_iradio = app_btn("Internet\nradio", ACTION_APP_IRADIO);
 static button_data_t btn_zello = app_btn("Zello", ACTION_APP_ZELLO);
 static button_data_t btn_svx = app_btn("SVXConnect", ACTION_APP_SVX);
 static button_data_t btn_dmr = app_btn("DMR", ACTION_APP_DMR);
+static button_data_t btn_hfdl = app_btn("HFDL", ACTION_APP_HFDL);
 static button_data_t btn_flights = app_btn("Flights", ACTION_APP_FLIGHTS);
 static button_data_t btn_aero = app_btn("HF Air\nBand", ACTION_APP_AERO);
 static button_data_t btn_cb = app_btn("CB", ACTION_APP_CB);
@@ -471,7 +472,7 @@ static buttons_page_t page_app_3 = {{&btn_app_p3, &btn_bands, &btn_gps, &btn_scr
 static buttons_page_t page_app_4 = {{&btn_app_p4, &btn_prop, &btn_scan, &btn_iradio, &btn_zello}};
 /* SVXConnect next to Zello, the voice links one after the other */
 static buttons_page_t page_app_5 = {{&btn_app_p5, &btn_svx, &btn_flights, &btn_aero, &btn_cb}};
-static buttons_page_t page_app_6 = {{&btn_app_p6, &btn_meteo, &btn_mail, &btn_dmr}};
+static buttons_page_t page_app_6 = {{&btn_app_p6, &btn_meteo, &btn_mail, &btn_dmr, &btn_hfdl}};
 
 static buttons_page_t page_key_1 = {{&btn_key_p1, &btn_key_speed, &btn_key_vol, &btn_key_train, &btn_key_tone}};
 static buttons_page_t page_key_2 = {{&btn_key_p2, &btn_key_mode, &btn_iambic, &btn_qsk, &btn_ratio}};
@@ -509,7 +510,7 @@ static const struct {
     {&btn_prop, APPID_PROPAGATION},  {&btn_scan, APPID_SCAN},             {&btn_iradio, APPID_IRADIO},
     {&btn_zello, APPID_ZELLO},       {&btn_svx, APPID_SVX},               {&btn_flights, APPID_FLIGHTS},
     {&btn_aero, APPID_AERO},         {&btn_cb, APPID_CB},                 {&btn_meteo, APPID_METEO},
-    {&btn_mail, APPID_MAIL},         {&btn_dmr, APPID_DMR},
+    {&btn_mail, APPID_MAIL},         {&btn_dmr, APPID_DMR},                 {&btn_hfdl, APPID_HFDL},
 };
 
 #define APP_BTNS  ARRAY_SIZE(app_btns)

@@ -115,6 +115,7 @@
 #include "apps_menu.h"
 #include "dialog_birdie.h"
 #include "dialog_flights.h"
+#include "dialog_hfdl.h"
 #include "dialog_zello.h"
 #include "dialog_meteo.h"
 #include "dialog_svx.h"
@@ -684,6 +685,7 @@ static const char *app_name(press_action_t a) {
         case ACTION_APP_ZELLO:      return "Zello";
         case ACTION_APP_SVX:        return "SVXConnect";
         case ACTION_APP_DMR:        return "DMR";
+        case ACTION_APP_HFDL:       return "HFDL";
         case ACTION_APP_FLIGHTS:    return "Flights";
         case ACTION_APP_AERO:       return "HF Air Band";
         case ACTION_APP_CB:         return "CB";
@@ -800,6 +802,7 @@ void main_screen_start_app(press_action_t app_action) {
         {ACTION_APP_ZELLO, &dialog_zello},
         {ACTION_APP_SVX, &dialog_svx},
         {ACTION_APP_DMR, &dialog_dmr},
+        {ACTION_APP_HFDL, &dialog_hfdl},
         {ACTION_APP_FLIGHTS, &dialog_flights},
         {ACTION_APP_AERO, &dialog_aero},
         {ACTION_APP_CB, &dialog_cb},
@@ -881,7 +884,7 @@ void main_screen_action(press_action_t action) {
             if ((action >= ACTION_APP_RTTY && action <= ACTION_APP_CHANNELS) || action == ACTION_APP_PROPAGATION ||
                 action == ACTION_APP_SCAN || action == ACTION_APP_IRADIO || action == ACTION_APP_ZELLO ||
                 action == ACTION_APP_FLIGHTS || action == ACTION_APP_AERO || action == ACTION_APP_CB ||
-                action == ACTION_APP_METEO || action == ACTION_APP_MAIL) {
+                action == ACTION_APP_METEO || action == ACTION_APP_MAIL || action == ACTION_APP_HFDL) {
                 main_screen_start_app(action);
             }
             break;

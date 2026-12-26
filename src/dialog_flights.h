@@ -13,6 +13,16 @@ extern "C" {
 
 extern dialog_t *dialog_flights;
 
+/* The north-up Flights plot, also used with offline HFDL reports. */
+typedef struct {
+    double distance, bearing, track;
+    bool has_track, selected, emergency, marked, ground;
+    const char *label;     /* NULL hides it */
+} flight_point_t;
+
+typedef bool (*flight_next_t)(void *state, flight_point_t *point);
+void flights_plot_draw(lv_event_t *e, int km, bool mi, flight_next_t next, void *state);
+
 #ifdef __cplusplus
 }
 #endif

@@ -21,7 +21,7 @@ Settings. Button and option names are written as the radio shows them.
 - [Transmitting](#transmitting): [amateur bands only](#amateur-bands-only), [no TX without data from the base](#no-tx-without-data-from-the-base), [TX shift](#tx-shift), [transverter TX power limit](#transverter-tx-power-limit), [SWR scan and the tuner](#swr-scan-and-the-tuner), [TUNE for an external tuner](#tune-for-an-external-tuner), [digital-mode TX level](#digital-mode-tx-level), [recording voice messages](#recording-voice-messages), [ALC in CW](#alc-in-cw), [PA bias](#pa-bias-x6200), [register 32](#register-32-x6200)
 - [Digital modes](#digital-modes): [opening a mode](#opening-a-mode), [FT8 and FT4](#ft8-and-ft4), [JS8](#js8) ([GhostNet](#ghostnet)), [WSPR](#wspr) ([band hopping](#band-hopping)), [SSTV, WeFax and NavTex](#sstv-wefax-and-navtex), [RADE (FreeDV)](#rade-freedv), [PSK31, PSK63 and Olivia](#psk31-psk63-and-olivia), [JTTY](#jtty), [frequencies of PSK, Olivia and JTTY](#frequencies-of-psk-olivia-and-jtty), [text log of the keyboard modes](#text-log-of-the-keyboard-modes), [RTTY](#rtty), [WeFax TX](#wefax-tx)
 - [CW](#cw): [CW decoder](#cw-decoder), [CW from the keyboard](#cw-from-the-keyboard), [CW Keyboard](#cw-keyboard), [USB paddle](#usb-paddle), [SmartCW](#smartcw), [CW messages](#cw-messages) ([beacon](#cw-beacon), [QRSS3](#qrss3)), [CW Trainer](#cw-trainer)
-- [Apps](#apps): [DX Cluster](#dx-cluster), [Field Ops (SOTA / POTA)](#field-ops-sota--pota), [Bands](#bands), [Propagation](#propagation), [GPS / Clock](#gps--clock), [Channels](#channels), [Scanner](#scanner), [HF Air Band](#hf-air-band), [CB](#cb), [Flights](#flights), [Internet radio](#internet-radio), [Zello](#zello), [SVXConnect](#svxconnect), [DMR](#dmr), [Weather](#weather)
+- [Apps](#apps): [DX Cluster](#dx-cluster), [Field Ops (SOTA / POTA)](#field-ops-sota--pota), [Bands](#bands), [Propagation](#propagation), [GPS / Clock](#gps--clock), [Channels](#channels), [Scanner](#scanner), [HF Air Band](#hf-air-band), [HFDL](#hfdl), [CB](#cb), [Flights](#flights), [Internet radio](#internet-radio), [Zello](#zello), [SVXConnect](#svxconnect), [DMR](#dmr), [Weather](#weather)
 - [Bluetooth](#bluetooth): [headphones](#bluetooth-headphones), [CAT](#bluetooth-cat), [TCI over Bluetooth](#tci-over-bluetooth), [a PC on Bluetooth](#a-pc-on-bluetooth)
 - [Speech](#speech)
 - [Themes](#themes)
@@ -309,7 +309,7 @@ The APP button opens six pages of apps and tools:
 | APP 3:6 | Bands, GPS / Clock, Screen rec, CW Keyboard |
 | APP 4:6 | Propagation, Scanner, Internet radio, Zello |
 | APP 5:6 | SVXConnect, Flights, HF Air Band, CB |
-| APP 6:6 | Weather, Mail, DMR |
+| APP 6:6 | Weather, Mail, DMR, HFDL |
 
 With Icon menus on (Settings > Display > INTERFACE, on by default) APP also
 opens the same apps as a grid of tiles over these pages, with Walkie and
@@ -3049,13 +3049,13 @@ Which apps the APP key shows (issue #351). Every app of the APP grid and of
 the APP button pages has a switch, in the grid's order: Modes, Cluster, Field
 Ops, Bands, Propagation, Channels, Scanner, SWR Scan, Recorder, CW Trainer,
 CW Keyboard, Mail, GPS / Clock, Screen Rec, Walkie, Birdie Cal, Web radio
-(the Internet radio), Zello, SVXConnect, DMR, Flights, HF Air Band, CB and
+(the Internet radio), Zello, SVXConnect, DMR, Flights, HF Air Band, HFDL, CB and
 Weather. All are on by default.
 
 - A switch off takes its app out of the APP grid and off the APP button
   pages, at once. The others close up, in the order they had: no empty tile
   and no empty button in between, and a page fewer when a page's worth is
-  hidden (23 apps on six pages; 19 on five, `APP 1:5` to `APP 5:5`).
+  hidden (24 apps on six pages, 20 on five, `APP 1:5` to `APP 5:5`).
 - Only the menus change. A key you gave to the app in Settings > Keys (the
   long press of a front key, a hand mic key) still opens it, and so does
   anything else that opens it directly. An app that is running goes on, and
@@ -6991,6 +6991,32 @@ list (the carrier), as aircraft and ground stations use them.
   (see [Amateur bands only](#amateur-bands-only)), and then in USB, with the
   radio's power and SWR protection as anywhere. Transmitting there is your
   responsibility under your licence.
+
+### HFDL
+
+APP > HFDL (APP 6:6) receives HF Data Link transmissions on the X6100 and
+X6200. It runs dumphfdl on the radio. No PC, Internet connection or map
+download is needed.
+
+Tap a frequency, or turn the small knob to it and press. The radio tunes
+in USB and starts decoding that channel. The list is the 16 ground stations
+of system table 52. Some share a frequency and a station may use only a
+few of its channels at a time. If you narrowed the USB receive filter for
+voice, open it to cover about 200 to 2700 Hz.
+
+- **Stations** returns to the list while listening. Choose another frequency
+  to switch, or **Stop** to stop listening. Leaving HFDL restores the radio.
+- **ACARS log** shows the last 64 messages, newest first. Turn the small
+  knob to scroll. The frame count also includes other traffic such as
+  ground station broadcasts. With Settings > General > TEXT LOG enabled,
+  the radio also saves the messages to DATA in `digi_text/<UTC date>.txt`.
+- **Split map** shows the [Flights](#flights) plot beside the log. It uses
+  position reports heard over HF. The centre is the radio's position or,
+  without a fix or locator, the selected ground station. North is up.
+  **Range** changes the outer ring. The count includes aircraft outside
+  the ring. Up to 64 aircraft are kept for 30 minutes from last reception.
+- Tap the plot or press **Full map** for the whole screen. Turn the knob
+  for range and tap again to return. HF positions can be sparse or delayed.
 
 ### CB
 
