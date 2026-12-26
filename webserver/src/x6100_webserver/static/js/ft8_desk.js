@@ -215,6 +215,32 @@ const Ft8Desk = (function() {
     return call.split("/").find(s=>/^[A-Z0-9]*[A-Z][A-Z0-9]*\d[A-Z]+$/.test(s)) || call;
   }
 
+  // The radio repeats the last saved call and its age. A new call or a clock
+  // that restarted for the same call is a save, even after a gap in reception.
+  function logWatcher() {
+    let last = null, inQso = false, previousMode = null;
+    return function observe(f, now) {
+      const active = !!(f.open && f.qso);
+      const ended = inQso && !active;
+      const watching = !!f.open && previousMode === f.proto;
+      inQso = active;
+      previousMode = f.open ? f.proto : null;
+      const call = f.open && typeof f.logged === "string" ? f.logged.trim().toUpperCase() : "";
+      if (!call) {
+        last = null;
+        return {ended, changed:false, live:false};
+      }
+      const age = Number.isSafeInteger(f.logged_s) && f.logged_s >= 0 ? f.logged_s : null;
+      const gap = last ? (now - last.seen) / 1000 : 0;
+      const changed = !last || call !== last.call || (age !== null &&
+        (last.age === null || age < last.age || (gap > 5 && age + 4 < last.age + gap)));
+      last = {call, age, seen:now};
+      // The initial snapshot can refer to an earlier band or mode. Trust the
+      // dated log for that case, or when the radio did not send a valid age.
+      return {ended, changed, live:changed && watching && age !== null && age < 86400};
+    };
+  }
+
   function loggedContact(r,contactDay,bandForHz) {
     if(!r || typeof r!=="object")return null;
     const field=k=>typeof r[k]==="string" ? r[k].trim().toUpperCase() : "";
@@ -234,7 +260,7 @@ const Ft8Desk = (function() {
     return (a.minute || b.minute) ? Math.floor(a.sec/60)===Math.floor(b.sec/60) : Math.abs(a.sec-b.sec)<=4;
   }
 
-  return {PROTOS, signalGrade, matches, tuneState, baseCall, loggedContact, sameContact,
+  return {PROTOS, signalGrade, matches, tuneState, baseCall, logWatcher, loggedContact, sameContact,
           presets, path, mhz, forecast, age, activity, meter, blocked, navigator, GROUPS, GROUP_BANDS};
 })();
 if (typeof module !== "undefined" && module.exports) module.exports = Ft8Desk;

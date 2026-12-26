@@ -130,6 +130,38 @@ test("finished means logged this UTC day, including records without QSL", () => 
   assert.ok(!D.sameContact(live, parse({mode:"FT2"})));
 });
 
+test("a delayed save is seen once even if the first frame arrives six seconds late", () => {
+  const watch = D.logWatcher();
+  const f = {open:1, proto:1, qso:1, logged:"", logged_s:-1};
+  assert.equal(watch(f,0).live,false);
+  Object.assign(f,{qso:0, logged:"DL1ABC", logged_s:6});
+  assert.deepEqual(watch(f,8000),{live:true,changed:true,ended:true});
+  for (let i=0;i<15;i++) {
+    f.logged_s=6+i;
+    assert.deepEqual(watch(f,8000+1000*i),{live:false,changed:false,ended:false});
+  }
+  f.logged_s=1;
+  assert.ok(watch(f,23500).live);
+  assert.ok(!watch(f,23800).changed);
+  f.logged_s=8;
+  assert.ok(watch(f,75000).live);
+});
+
+test("stale snapshots, mode changes and a cancelled exchange cannot add QSOs", () => {
+  const watch=D.logWatcher();
+  const f={open:1,proto:1,qso:1,logged:"W1XYZ",logged_s:55};
+  assert.deepEqual(watch(f,1000),{live:false,changed:true,ended:false});
+  Object.assign(f,{qso:0,logged_s:56});
+  assert.deepEqual(watch(f,2000),{live:false,changed:false,ended:true});
+  f.proto=0;
+  assert.deepEqual(watch(f,3000),{live:false,changed:false,ended:false});
+  f.logged="W2ABC";
+  f.logged_s=undefined;
+  assert.deepEqual(watch(f,4000),{live:false,changed:true,ended:false});
+  f.logged_s=86400;
+  assert.equal(watch(f,5000).live,false);
+});
+
 test("report thresholds, CQ, worked and signed SNR", () => {
   assert.deepEqual([-16,-15,-6,-5,0,15].map(D.signalGrade),
     ["weak", "medium", "medium", "good", "good", "good"]);

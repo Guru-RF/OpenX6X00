@@ -164,7 +164,7 @@ function startFt8Mobile(call, grid) {
 
   // The server replays its last 48 untagged rows, which may be from another band.
   // Show them as history, but never offer an RF action or count them as local reception.
-  let slot = "", slotCount = 0, latestLog = "";
+  let slot = "", slotCount = 0;
   const history = el("rx"), dec = el("dec");
   // Hold DOM inserts while the operator reads older rows. Decodes, meter data, expiry
   // and the live radio continue even when list movement is explicitly paused.
@@ -262,6 +262,7 @@ function startFt8Mobile(call, grid) {
   // the day's ADIF write. Reconcile it by UTC time, mode and station call.
   let saved=[], recent=[], showingLog=false, contactDay="", readingLog=false;
   let haveLog=false, logFailed=false, logDirty=true, logDue=0, logNext=0;
+  let observeLog=D.logWatcher(), followUp=false;
   const logMode=()=>ft8 && PROTOS[ft8.proto] || "FT8";
   const activeLog=()=>phone.matches && showingLog && el("m-dec").classList.contains("show");
   const utcDay=(ms=radioNow())=>new Date(ms).toISOString().slice(0,10).replace(/-/g,"");
@@ -269,12 +270,19 @@ function startFt8Mobile(call, grid) {
     const today=utcDay();
     if(contactDay===today)return;
     contactDay=today; saved=[]; recent=[]; haveLog=false;
-    logFailed=false; logDirty=true; logDue=logNext=0;
+    logFailed=false; logDirty=true; followUp=false; logDue=logNext=0;
     el("saved-rows").replaceChildren();el("saved-list").scrollTop=0;
     drawLog();
   }
   function loggedContact(row) {
     return D.loggedContact(row, contactDay, AppWall.band);
+  }
+  // A sign-off or the end of an exchange only prompts a read. Neither one
+  // is proof that the radio saved a QSO. Coalesce hints, including during TX.
+  function requestLogCheck() {
+    if (!logDirty) logDue=ticks()+750;
+    logDirty=true;
+    followUp=true;
   }
   function freshContact(f){
     // Use only an actual save notification. Decodes and outgoing 73s are not log entries.
@@ -287,12 +295,11 @@ function startFt8Mobile(call, grid) {
       if(rules.worked)recheckRows();
       drawLog();
     }
-    logDirty=true;logDue=ticks()+900;
   }
   function drawLog(){
     const mode=logMode(), list=saved.concat(recent).filter(c=>c.mode===mode);
     const count=list.length;
-    write("feed-finished-count",haveLog || count ? (count>99 ? "99+" : count) : "—");
+    write("feed-finished-count",haveLog || count ? count : "—");
     el("feed-finished").setAttribute("aria-label","Finished "+mode+" QSOs today UTC"+(haveLog || count ? ", "+count : ""));
     if(!activeLog())return;
     const body=el("saved-list"), frag=document.createDocumentFragment(), top=body.scrollTop;
@@ -316,7 +323,7 @@ function startFt8Mobile(call, grid) {
     if(!phone.matches || document.hidden || !ready() || inTx() || busy() || readingLog ||
        (!logDirty && ticks()<logNext) || ticks()<logDue)return;
     checkLogDay();
-    const requested=contactDay;
+    const requested=contactDay, before=saved.length;
     logDirty=false;readingLog=true;logFailed=false;
     function done(data){
       readingLog=false;checkLogDay();
@@ -337,7 +344,11 @@ function startFt8Mobile(call, grid) {
         if(rules.worked)recheckRows();
         haveLog=true;
       }
-      logNext=ticks()+(logFailed || recent.length ? 30000 : 180000);
+      // A GUI log write can trail the live save. Retry once in RX if it
+      // hasn't appeared yet. Never consume a hint that arrived during a read.
+      const retry=followUp && (logFailed || recent.length || saved.length<=before);
+      if (!logDirty) followUp=false;
+      logNext=ticks()+(retry ? 3500 : logFailed || recent.length ? 30000 : ft8 && ft8.open ? 60000 : 180000);
       drawLog();
     }
     readRadio("/api/logs","json",done,()=>done(null));
@@ -513,6 +524,7 @@ function startFt8Mobile(call, grid) {
     }
     if (!past && r.t === 1) { const call = /with (\S+)/i.exec(msg); if (call) focus(call[1]); }
     if (!past && r.t === 5) lastTxMsg = msg;
+    if (!past && (r.t === 4 || r.t === 5) && /(?:^|\s)(?:73|RR73)\s*$/.test(msg)) requestLogCheck();
     if (r.t >= 2 && r.t <= 4) {
       insert(dec,message(r,t,msg,past));
       if (!past) {
@@ -1182,10 +1194,12 @@ function startFt8Mobile(call, grid) {
     }
     if (!f.open) wf.closed("Open the digital app in Radio controls");
     if (f.next && !/^CQ[ _]/.test(f.next)) focus(f.next.split(" ")[0]);
-    if (f.logged && f.logged_s >= 0 && f.logged_s < 3 && f.logged !== latestLog) {
+    const log=observeLog(f,ft8At);
+    if (log.live) {
       freshContact(f);
-      latestLog = f.logged; note("QSO logged · " + f.logged,"logged");
-    } else if (f.logged_s > 3) latestLog = "";
+      note("QSO logged · " + f.logged,"logged");
+    }
+    if (log.changed || log.ended) requestLogCheck();
     if (sheet.open && display === "steps") showTx(f);
     trip.tick(ticks()); acknowledge(); render();
   }
@@ -1301,7 +1315,7 @@ function startFt8Mobile(call, grid) {
     hello:hello,
     onOpen:function() {
       disconnect(); online = true; stalled = false; replay = true; skew = 0; lastId = 0;
-      latestLog = ""; wasFresh = false; logDirty=true;
+      observeLog=D.logWatcher(); wasFresh = false; logDirty=true; logDue=0;
       streaming = visiblePane("m-wf");
       hello[0] = streamCommand(streaming);
       loadPresets(); nextCache = 0;
