@@ -970,6 +970,8 @@ static void decoder_stop(void) {
         audio_worker_destroy(audio_worker);
         audio_worker = NULL;
     }
+    win_gen++;      /* discard queued rows from the old band or window */
+    remote_server_ft8_clear();
     radio_set_modem(false);
     qso_lock();     /* the decoder is gone, the panel's status may still look */
     if (qso) {
@@ -2506,7 +2508,6 @@ static void destruct_cb(void) {
     fading = false;
     kb_close();
     decoder_stop();
-    win_gen++;      /* the decoder is joined: what it queued for this window goes nowhere now */
     /* After the decoder thread, which sends too */
     if (udp_check_timer) {
         lv_timer_del(udp_check_timer);
@@ -2612,6 +2613,11 @@ bool ft8_window_remote(ft8_rc_t what, int32_t arg, const cell_data_t *cell) {
         case FT8_RC_AUTO:   auto_cb(NULL); break;
         case FT8_RC_HOLD:   hold_cb(NULL); break;
         case FT8_RC_MODE:   mode_cb(NULL); break;
+        case FT8_RC_BAND_UP:
+        case FT8_RC_BAND_DOWN:
+            if (kb_open || freq_list || !freq_allowed()) return false;
+            lv_event_send(dialog.obj, what == FT8_RC_BAND_UP ? EVENT_BAND_UP : EVENT_BAND_DOWN, NULL);
+            break;
         case FT8_RC_TXFREQ: set_tx_freq_in_filter(arg); break;
         case FT8_RC_REPLY:  if (cell) list_pressed(cell); break;
     }

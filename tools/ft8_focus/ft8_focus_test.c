@@ -260,6 +260,38 @@ static void check_display(void) {
     close_ft8();
 }
 
+bool fixture_command(const char *command, const char *arg);
+uint32_t fixture_last_id(void);
+
+static void bands(void) {
+    scenario = "browser presets";
+    open_ft8();
+    station("DL1ABC", -4);
+    char id[16];
+    snprintf(id, sizeof(id), "%u", fixture_last_id());
+    int dial = cparam_i_get(cfg_fg_freq);
+    lv_event_send(dialog.obj, EVENT_BAND_UP, NULL);
+    int up = cparam_i_get(cfg_fg_freq);
+    assert(up != dial);
+    lv_event_send(dialog.obj, EVENT_BAND_DOWN, NULL);
+    assert(cparam_i_get(cfg_fg_freq) == dial);
+    expect(!fixture_command("reply", id), "old band reply expired");
+    step();
+    ft8_window_remote(FT8_RC_STOP, 0, NULL);
+    expect(fixture_command("bandup", NULL), "browser band up accepted");
+    step();
+    expect(cparam_i_get(cfg_fg_freq) == up, "same preset as band key");
+    sending = true;
+    fixture_command("banddown", NULL);
+    step();
+    expect(cparam_i_get(cfg_fg_freq) == up, "no band change while sending");
+    sending = false;
+    expect(fixture_command("banddown", NULL), "browser band down accepted");
+    step();
+    expect(cparam_i_get(cfg_fg_freq) == dial, "back to original preset");
+    close_ft8();
+}
+
 static void reopen_tiles(void) {
     scenario = "reopened Tiles";
     open_ft8();
@@ -411,6 +443,7 @@ int __wrap_main(void) {
     assert(qso_log_init());
     contact();
     check_display();
+    bands();
     scenario = "fresh Traffic";
     open_ft8();
     traffic();

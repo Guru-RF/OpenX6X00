@@ -43,7 +43,7 @@ with tempfile.TemporaryDirectory(dir=build, prefix="ft8-focus-") as tmp:
     link = [arg for arg in link if not arg.startswith("-Wl,--dependency-file=")]
     for original, fixture in [("ft8_window", "ft8_focus_test.c"), ("screen_main", "screen.c"),
                               ("dialog_wspr", "wspr.c"), ("dialog_cluster", "cluster.c"),
-                              ("wefax_bulletin", "wefax.c")]:
+                              ("wefax_bulletin", "wefax.c"), ("remote_server", "remote.c")]:
         obj, replacement = compile_fixture(original, fixture, work)
         link[link.index(obj)] = replacement
     exe = work / "ft8_focus_test"

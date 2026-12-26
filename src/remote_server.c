@@ -186,7 +186,8 @@ static const struct { const char *name; int quality; bool half; } pics[PIC_N] = 
 #define SPOT_MAX    80              /* the newest spots the page gets */
 #define PANEL_ROOM  (16 * 1024)     /* a spectrum frame waits while this much is still on its way */
 #define FT8_MS      250             /* the FT8 app's state is read this often */
-#define FT8_RING    48              /* rows of the FT8 list kept for a page that opens later */
+#define FT8_RING    512             /* reply targets for the page (400 activity rows plus notes) */
+#define FT8_HISTORY 48              /* rows of the FT8 list kept for a page that opens later */
 #define CW_HIST     1024            /* the CW decoder's last characters, for the same */
 
 /* The input devices: what the GUI reads (gui_main.c inputs_open), board.h */
@@ -1361,6 +1362,13 @@ int remote_server_panel_clients(void) {
     return atomic_load(&npanel);
 }
 
+/* The decoder was closed or retuned. Never reuse an old station ID on a different band. */
+void remote_server_ft8_clear(void) {
+    pthread_mutex_lock(&app_mux);
+    memset(ft8_ring, 0, sizeof(ft8_ring));
+    pthread_mutex_unlock(&app_mux);
+}
+
 /* LVGL thread (decode_list.c): kept, and to the panel clients at once */
 void remote_server_ft8_row(const void *cell) {
     const cell_data_t *cd = cell;
@@ -1568,7 +1576,7 @@ static void panel_app_history(client_t *c) {
     char line[CW_HIST * 2 + 16];
 
     pthread_mutex_lock(&app_mux);
-    uint32_t first = ft8_ids > FT8_RING ? ft8_ids - FT8_RING + 1 : 1;
+    uint32_t first = ft8_ids > FT8_HISTORY ? ft8_ids - FT8_HISTORY + 1 : 1;
     for (uint32_t id = first; id <= ft8_ids; id++) {
         if (ft8_ring[id % FT8_RING].id != id)
             continue;
@@ -1753,6 +1761,8 @@ static void app_apply(void *arg) {
                 main_screen_close_app();
             break;
         case A_FT8:
+            /* A retune could be ahead of this reply in the GUI queue. Only the GUI writes the ring. */
+            if (a->has_cell && ft8_ring[(uint32_t)a->arg % FT8_RING].id != (uint32_t)a->arg) break;
             ft8_window_remote((ft8_rc_t)a->what, a->arg, a->has_cell ? &a->cell : NULL);
             break;
         case A_WEFAX_OPEN:
@@ -1787,13 +1797,14 @@ static void app_apply(void *arg) {
     }
 }
 
-/* "ft8 open|close|cq|stop|auto|hold|mode|txcall", "ft8 txfreq HZ", "ft8 reply ID" */
+/* "ft8 open|close|cq|stop|auto|hold|mode|txcall|bandup|banddown", "ft8 txfreq HZ", "ft8 reply ID" */
 static bool app_ft8_cmd(const char *what, const char *arg) {
     static const struct {
         const char *name;
         ft8_rc_t    rc;
     } rcs[] = {{"cq", FT8_RC_CQ},     {"stop", FT8_RC_STOP},     {"auto", FT8_RC_AUTO},   {"hold", FT8_RC_HOLD},
-               {"mode", FT8_RC_MODE}, {"txfreq", FT8_RC_TXFREQ}, {"reply", FT8_RC_REPLY}, {"txcall", FT8_RC_TXCALL}};
+               {"mode", FT8_RC_MODE}, {"txfreq", FT8_RC_TXFREQ}, {"reply", FT8_RC_REPLY}, {"txcall", FT8_RC_TXCALL},
+               {"bandup", FT8_RC_BAND_UP}, {"banddown", FT8_RC_BAND_DOWN}};
     acmd_t a = {.id = A_FT8};
 
     if (!strcasecmp(what, "open")) {
@@ -1819,8 +1830,7 @@ static bool app_ft8_cmd(const char *what, const char *arg) {
                 return false;
         }
     }
-    scheduler_put(app_apply, &a, sizeof(a));
-    return true;
+    return scheduler_put(app_apply, &a, sizeof(a));
 }
 
 /* "wefax open|close|auto|cont|save|clear|plan|unplan": Auto waits for the start tone and saves at the stop tone, Cont
