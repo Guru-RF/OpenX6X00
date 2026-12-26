@@ -25,6 +25,8 @@
  *                 (preset_steps), then the end
  *    WL_LISTEN    set: APP > Mail's Listen (#357) step by step, with a modem of its own on the socket that keys as
  *                 a call is answered (listen_steps), a line on stdout each, then the end
+ *    WL_MONITOR   a file toggling Monitor while listening on Mercury: present means on. Log the Listen page's
+ *                 station text when it changes
  *    WL_MODE_BACK set: the mode Winlink leaves the dial and the bands in (#466), a line on stdout for each step, then
  *                 the end: "steps" a connection each way it begins (mode_steps), "chosen" a gateway chosen in the web
  *                 mailbox and no call, a minute of it (mode_chosen)
@@ -112,6 +114,8 @@ struct ComputedParamInt { int32_t v; };
 struct ParamFloat { float v; };
 
 static struct ParamInt         xit, rit, tx_shift, split, tx_low = {100}, tx_high = {2900};
+static struct ParamInt         mail_monitor;
+ParamInt *cfg_mail_monitor = &mail_monitor;
 static struct ComputedParamInt freq = {14105000}, mode, low = {100}, high = {2900};
 static struct ParamFloat       pwr = {5.0f};
 ParamInt         *cfg_xit = &xit, *cfg_rit = &rit, *cfg_band_tx_shift = &tx_shift, *cfg_band_split = &split;
@@ -1172,6 +1176,27 @@ static int mode_chosen(void) {
     return 0;
 }
 
+static int monitor_steps(const char *path) {
+    char why[96], line[64], last[64] = "";
+
+    if (!winlink_listen_start("varahf", "N0BBB", why, sizeof(why))) {
+        fprintf(stderr, "Listen: %s\n", why);
+        return 1;
+    }
+    for (unsigned i = 0; ; i++) {
+        if (i % 20 == 0 && !winlink_listen_keep(why, sizeof(why)))
+            return 1;
+        param_i_set(cfg_mail_monitor, access(path, F_OK) == 0);
+        winlink_monitor_update(true);
+        winlink_monitor_text(line, sizeof(line));
+        if (strcmp(line, last)) {
+            fprintf(stderr, "[stub] Heard: %s\n", line);
+            strcpy(last, line);
+        }
+        usleep(50000);
+    }
+}
+
 int main(void) {
     setvbuf(stderr, NULL, _IOLBF, 0);
     /* the dial's mode as it starts, radio_mode_t; USB-D otherwise. On every band */
@@ -1182,6 +1207,8 @@ int main(void) {
         return preset_steps();
     if (getenv("WL_LISTEN"))
         return listen_steps();
+    if (getenv("WL_MONITOR"))
+        return monitor_steps(getenv("WL_MONITOR"));
     if (getenv("WL_MODE_BACK"))
         return strcmp(getenv("WL_MODE_BACK"), "chosen") ? mode_steps() : mode_chosen();
     for (;;)

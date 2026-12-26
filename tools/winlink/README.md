@@ -74,6 +74,14 @@ before that press: in `winlink_test.py` (`MailBusy`, a stand-in for Pat's
 `winlink_test.py` (`AfterCall`, `MailBusy`), the Winlink page's in
 `winlink_web_test.py` (`AfterCall`).
 
+Mail Listen's Mercury Monitor (`WL_MONITOR`) gets the same `MONITOR` line
+with the switch off and on. The test checks the request in the receiver
+packets, the station text the page displays, anonymous and malformed
+reports, clearing the line and ignoring late packets after a restart.
+The Mercury test below also sends a CQ through the simulated channel to
+the real monitor workers, checks that the receiver never keys for it,
+and turns the workers off before the mail exchange.
+
 `make modems` runs `winlink_modems_test.py` with the real modems, in a network
 namespace of its own with loopback only (`unshare -rn`), so Pat reaches nothing
 outside: no Winlink web service, no CMS. It needs the GUI's PC build with the two

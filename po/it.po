@@ -16635,8 +16635,22 @@ msgstr ""
 
 #: src/winlink_mail.c
 #, c-format
+msgid ""
+"Heard: %s\n"
+"Last call: %s"
+msgstr ""
+"Ascoltato: %s\n"
+"Ultima chiamata: %s"
+
+#: src/winlink_mail.c
+#, c-format
 msgid "Last call: %s"
 msgstr ""
+
+#: src/winlink_mail.c
+#, c-format
+msgid "Heard: %s"
+msgstr "Ascoltato: %s"
 
 #: src/winlink_mail.c
 msgid "Only with you at the radio: listening ends as this app closes or another opens, the dial or the mode changes, the screen goes dark, Winlink goes off or the radio restarts. Tune and set the power first: every check of a connection applies."
@@ -16872,6 +16886,22 @@ msgid ""
 "Listen:\n"
 "Off"
 msgstr ""
+
+#: src/winlink_mail.c
+msgid ""
+"Monitor:\n"
+"On"
+msgstr ""
+"Monitor:\n"
+"On"
+
+#: src/winlink_mail.c
+msgid ""
+"Monitor:\n"
+"Off"
+msgstr ""
+"Monitor:\n"
+"Off"
 
 #: src/winlink_mail.c
 msgid "(MAIL 1:4)"

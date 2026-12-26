@@ -12,7 +12,9 @@
  *                     may need, in seconds}; the GUI keys for KEY_MAX_S at most. Mercury: 8000 Hz,
  *                     40 s; XARA: 12000 Hz, 30 s
  *    R  GUI -> modem  the receiver, 20 ms a message (240 samples at 12000 Hz, 160 at 8000); none
- *                     while the radio transmits, and dropped when the socket is full
+ *                     while the radio transmits, and dropped when the socket is full. For Mercury
+ *                     only, arg = 0 (normal) or the current Mail Listen monitor id
+ *    M  Mercury -> GUI  MONITOR line, NUL terminated in 64 words, arg echoes that nonzero id
  *    T  modem -> GUI  audio to send, n <= 1200
  *    P  modem -> GUI  arg 1: key now; arg 0: the end, every T before it is played out, then
  *                     the radio unkeys. A P 0 without a P 1 is an insurance unkey (ardopcf's)
@@ -308,6 +310,61 @@ static void key_off(void) {
     }
 }
 
+/* Mail Listen's passive Mercury reports. Each start gets a new id so packets still in the
+ * socket cannot repopulate the display after Monitor or Listen was switched off. */
+static atomic_uchar monitor_id;
+static atomic_ullong monitor_until;
+static pthread_mutex_t monitor_lock = PTHREAD_MUTEX_INITIALIZER;
+static struct {
+    char call[16], kind[5];
+} heard[2];
+
+void winlink_monitor_update(bool ready) {
+    static uint8_t next_id;     /* LVGL thread only */
+    bool on = ready && atomic_load(&listen_hz) && param_i_get(cfg_mail_monitor);
+
+    if (on == (atomic_load(&monitor_id) != 0))
+        return;
+    pthread_mutex_lock(&monitor_lock);
+    memset(heard, 0, sizeof(heard));
+    if (on)
+        next_id = next_id == UINT8_MAX ? 1 : next_id + 1;
+    atomic_store(&monitor_id, on ? next_id : 0);
+    pthread_mutex_unlock(&monitor_lock);
+}
+
+/* process_monitor_frame() only names the sender of a CALL or CQ. Never infer a
+ * peer from a session id, a CRC or the last connection. */
+static void monitor_line(uint8_t id, const char *line) {
+    char kind[5], call[16], end;
+
+    if (!id || id != atomic_load(&monitor_id) || !memchr(line, 0, 128))
+        return;
+    if (sscanf(line, "MONITOR %*15[A-Z0-9_] %4[A-Z] FROM=%15[A-Z0-9-]%c", kind, call, &end) != 3 ||
+        end != ' ' || (strcmp(kind, "CALL") && strcmp(kind, "CQ")))
+        return;
+
+    pthread_mutex_lock(&monitor_lock);
+    if (id == atomic_load(&monitor_id)) {
+        if (strcmp(heard[0].call, call))
+            heard[1] = heard[0];
+        strcpy(heard[0].call, call);
+        strcpy(heard[0].kind, kind);
+    }
+    pthread_mutex_unlock(&monitor_lock);
+}
+
+void winlink_monitor_text(char *out, size_t n) {
+    pthread_mutex_lock(&monitor_lock);
+    if (heard[1].call[0])
+        snprintf(out, n, "%s %s    %s %s", heard[0].call, heard[0].kind, heard[1].call, heard[1].kind);
+    else if (heard[0].call[0])
+        snprintf(out, n, "%s %s", heard[0].call, heard[0].kind);
+    else if (n)
+        out[0] = 0;
+    pthread_mutex_unlock(&monitor_lock);
+}
+
 /* One message. False: a client we do not speak with */
 static bool ardop_msg(const hdr_t *h, const int16_t *samples, ssize_t len) {
     if (len < (ssize_t)sizeof(*h) || len != (ssize_t)(sizeof(*h) + h->n * sizeof(int16_t)))
@@ -319,6 +376,10 @@ static bool ardop_msg(const hdr_t *h, const int16_t *samples, ssize_t len) {
         return true;    /* before the hello: no rate, no worker */
 
     switch (h->type) {
+        case 'M':
+            if (ses.rate == 8000 && h->n == 64)
+                monitor_line(h->arg, (const char *)samples);
+            break;
         case 'T':
             if (h->n > T_MAX)
                 break;
@@ -386,6 +447,11 @@ static void *rx_thread(void *arg) {
         }
         if (on_air())
             continue;   /* the capture is not the receiver now; the modem does not listen either */
+        if (ses.rate == 8000) {
+            m.h.arg = atomic_load(&monitor_id);
+            if (m.h.arg && now_ms() >= atomic_load(&monitor_until))
+                m.h.arg = 0;    /* no more keeps from the GUI */
+        }
         /* full: dropped, the modem catches up; gone: the socket thread ends the connection */
         send(fd, &m, sizeof(m.h) + bytes, MSG_DONTWAIT | MSG_NOSIGNAL);
     }
@@ -1765,7 +1831,10 @@ static bool listen_file_write(void) {
 
     snprintf(body, sizeof(body), "transport=%s\nhz=%d\ncall=%s\nup_ms=%llu\n", listen_transport,
              (int)atomic_load(&listen_hz), listen_call, (unsigned long long)boot_ms());
-    return file_write(WINLINK_LISTEN_FILE, body);
+    if (!file_write(WINLINK_LISTEN_FILE, body))
+        return false;
+    atomic_store(&monitor_until, now_ms() + 3000);    /* same lifetime as Pat's listener */
+    return true;
 }
 
 /* Why a call could not be answered on the dial, rx, into why; false: it could. What tx_off_freq and the SWR hold
@@ -1867,6 +1936,7 @@ bool winlink_listen_keep(char *why, size_t n) {
 void winlink_listen_stop(void) {
     if (!atomic_load(&listen_hz))
         return;
+    winlink_monitor_update(false);
     unlink(WINLINK_LISTEN_FILE);
     atomic_store(&listen_end_ms, now_ms());
     atomic_store(&listen_hz, 0);

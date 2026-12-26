@@ -458,6 +458,10 @@ class SettingsManager {
     Parameter<int32_t> p_vox_delay{"vox_delay", 500, 100, 2000,
         StorageType::GLOBAL, pending_writes_, &global_params_};
 
+    // Mail > Listen: passive Mercury reports, only during P2P listening
+    Parameter<int32_t> p_mail_monitor{"mail_monitor", false, 0, 1,
+        StorageType::GLOBAL, pending_writes_, &global_params_};
+
     // FT8
     Parameter<int32_t> p_ft8_show_all{"ft8_show_all", true, 0, 1,
         StorageType::GLOBAL, pending_writes_, &global_params_};

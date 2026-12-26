@@ -17149,8 +17149,22 @@ msgstr "Escuchar: Pat atiende a una estación que llama a %s de igual a igual (P
 
 #: src/winlink_mail.c
 #, c-format
+msgid ""
+"Heard: %s\n"
+"Last call: %s"
+msgstr ""
+"Escuchado: %s\n"
+"Última llamada: %s"
+
+#: src/winlink_mail.c
+#, c-format
 msgid "Last call: %s"
 msgstr "Última llamada: %s"
+
+#: src/winlink_mail.c
+#, c-format
+msgid "Heard: %s"
+msgstr "Escuchado: %s"
 
 #: src/winlink_mail.c
 msgid "Only with you at the radio: listening ends as this app closes or another opens, the dial or the mode changes, the screen goes dark, Winlink goes off or the radio restarts. Tune and set the power first: every check of a connection applies."
@@ -17391,6 +17405,22 @@ msgid ""
 "Off"
 msgstr ""
 "Escuchar:\n"
+"No"
+
+#: src/winlink_mail.c
+msgid ""
+"Monitor:\n"
+"On"
+msgstr ""
+"Monitor:\n"
+"Sí"
+
+#: src/winlink_mail.c
+msgid ""
+"Monitor:\n"
+"Off"
+msgstr ""
+"Monitor:\n"
 "No"
 
 #: src/winlink_mail.c

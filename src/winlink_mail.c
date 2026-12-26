@@ -558,6 +558,15 @@ static const char *modem_name(void) {
     return status && jstr(status, "modem_name")[0] ? jstr(status, "modem_name") : "ARDOP";
 }
 
+/* XARA shares Pat's varahf transport but has no Mercury MONITOR reports. */
+static bool monitor_available(void) {
+    return status && !strcmp(jstr(status, "modem_choice"), "mercury");
+}
+
+static void monitor_update(void) {
+    winlink_monitor_update(listen_on && listen_heard && monitor_available() && !pat_busy());
+}
+
 /* ---- Refresh: the state, the box shown --------------------------------------------------------------------------- */
 
 /* The modem asked for with Modem, in the status just read: ready (Pat answers again, that modem runs and is on the
@@ -644,6 +653,7 @@ static void listen_followed(void) {
         heard |= cJSON_IsString(l) && !strcmp(l->valuestring, listen_transport);
     }
     listen_heard = heard;
+    monitor_update();
 }
 
 static void view_done(int rc, cJSON *out) {
@@ -1205,7 +1215,7 @@ static const char *dotted(char *s, size_t size, int32_t hz) {
 static void show_listen(void) {
     lv_obj_t *l0 = lv_obj_get_child(body, 0), *l1 = lv_obj_get_child(body, 1), *l2 = lv_obj_get_child(body, 2);
     int32_t   hz = listen_on ? winlink_listen_hz() : cparam_i_get(cfg_fg_freq);
-    char      call[24], t[200], f[16];
+    char      call[24], t[200], f[16], heard[64];
 
     dotted(f, sizeof(f), hz);
     plain(call, sizeof(call), status && jstr(status, "call")[0] ? jstr(status, "call") : "?");
@@ -1235,11 +1245,17 @@ static void show_listen(void) {
         lv_label_set_text_fmt(l1, "Listen: Pat answers a station that calls %s peer to peer (P2P) on %s, %s, "
                                   "and the radio transmits for it.", call, f, modem_name());
     }
+    winlink_monitor_text(heard, sizeof(heard));
     if (incoming) {
         lv_label_set_text(l2, "");      /* the last call is this one */
     } else if (status && jbool(status, "last_incoming") && jstr(status, "last_text")[0]) {
         plain(t, sizeof(t), jstr(status, "last_text"));
-        lv_label_set_text_fmt(l2, "Last call: %s", t);
+        if (heard[0])
+            lv_label_set_text_fmt(l2, "Heard: %s\nLast call: %s", heard, t);
+        else
+            lv_label_set_text_fmt(l2, "Last call: %s", t);
+    } else if (heard[0]) {
+        lv_label_set_text_fmt(l2, "Heard: %s", heard);
     } else if (!listen_on) {
         lv_label_set_text(l2, "Only with you at the radio: listening ends as this app closes or another opens, the "
                               "dial or the mode changes, the screen goes dark, Winlink goes off or the radio "
@@ -1594,6 +1610,7 @@ static void abort_cb(button_data_t *b);
 static void prompt_cb(button_data_t *b);
 static void listen_view_cb(button_data_t *b);
 static void listen_onoff_cb(button_data_t *b);
+static void monitor_cb(button_data_t *b);
 static void modem_go_cb(button_data_t *b);
 static void modem_done(int rc, cJSON *out);
 
@@ -1687,6 +1704,12 @@ static const char *listen_label(void) {
     return listen_on ? "Listen:\nOn" : "Listen:\nOff";
 }
 
+static const char *monitor_label(void) {
+    if (!monitor_available())
+        return "";
+    return param_i_get(cfg_mail_monitor) ? "Monitor:\nOn" : "Monitor:\nOff";
+}
+
 static button_data_t btn_l1      = {.type = BTN_TEXT, .label = "(MAIL 1:4)", .press = button_next_page_cb,
                                     .hold = button_prev_page_cb, .next = &page_list_2, .prev = &page_list_4};
 static button_data_t btn_box     = {.type = BTN_TEXT_FN, .label_fn = box_label, .press = box_cb};
@@ -1756,9 +1779,10 @@ static buttons_page_t page_session = {{&btn_sp, NULL, NULL, &btn_abort, &btn_bac
 
 static button_data_t  btn_lp      = {.type = BTN_TEXT, .label = "(LISTEN 1:1)"};
 static button_data_t  btn_lonoff  = {.type = BTN_TEXT_FN, .label_fn = listen_label, .press = listen_onoff_cb};
+static button_data_t  btn_monitor = {.type = BTN_TEXT_FN, .label_fn = monitor_label, .press = monitor_cb};
 static button_data_t  btn_labort  = {.type = BTN_TEXT, .label = "Abort", .press = abort_cb};
 static button_data_t  btn_back5   = {.type = BTN_TEXT, .label = "Back", .press = back_cb};
-static buttons_page_t page_listen = {{&btn_lp, &btn_lonoff, NULL, &btn_labort, &btn_back5}};
+static buttons_page_t page_listen = {{&btn_lp, &btn_lonoff, &btn_monitor, &btn_labort, &btn_back5}};
 
 /* Pat's question: up to three answers; .ctrl is the answer's number */
 static char           prompt_labels[3][24];
@@ -1832,6 +1856,7 @@ static void load_page(void) {
                 buttons_load_page(&page_listen);
             }
             buttons_refresh(&btn_lonoff);
+            buttons_disabled(&btn_monitor, !monitor_available());
             buttons_disabled(&btn_labort, !pat_busy());
             break;
     }
@@ -2972,6 +2997,15 @@ static void listen_view_cb(button_data_t *b) {
     refresh();
 }
 
+static void monitor_cb(button_data_t *b) {
+    if (popup_first() || !monitor_available())
+        return;
+    param_i_set(cfg_mail_monitor, !param_i_get(cfg_mail_monitor));
+    monitor_update();
+    buttons_refresh(b);
+    show();
+}
+
 /* Listen on: the radio, in USB-D on the dial's frequency, answers a station that calls, through the modem Pat runs.
  * Refused while Winlink or the modem is not ready, a connection is under way, or the radio may not transmit there
  * (winlink_listen_start); off at once. The timer keeps it (timer_cb) */
@@ -3302,6 +3336,8 @@ static void timer_cb(lv_timer_t *t) {
             show();
         } else if (view == V_LISTEN && !listen_heard) {
             show();     /* "Pat has not said it listens yet" after LISTEN_SLOW_S */
+        } else if (view == V_LISTEN && monitor_available() && param_i_get(cfg_mail_monitor)) {
+            show_listen();     /* new reports between polls of Pat */
         }
     }
     if (note[0] && now >= note_until) {

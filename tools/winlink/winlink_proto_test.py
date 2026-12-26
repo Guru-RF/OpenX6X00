@@ -310,6 +310,53 @@ def preset_steps(tmp):
           "Stay as the modem's last frame is on the air: still there once it is over")
 
 
+def monitor_steps(tmp):
+    """The same Mercury report with Mail Listen's saved switch off, then on."""
+    switch = os.path.join(tmp, "monitor")
+    host = Host(tmp, "monitor", rig_port=14546, env={"WL_MONITOR": switch})
+    try:
+        m = Modem(host.sock)
+        m.send("H", 2, [8000, 40])
+
+        def request(on):
+            end = time.time() + 3
+            while time.time() < end:
+                msg = m.recv(0.2)
+                if msg and msg[0] == "R" and bool(msg[1]) == on:
+                    return msg[1]
+            fail(f"no receiver packet with Monitor on={on}")
+
+        def report(tag, frame):
+            line = f"MONITOR DATAC16 {frame} SNR=-3.0\r".encode()
+            m.send("M", tag, struct.unpack("=64h", line.ljust(128, b"\0")))
+
+        call = "CALL FROM=PA3AKC BW=2300 SID=5"
+        request(False)
+        report(1, call)
+        check(not host.wait_log("Heard:", timeout=0.3), "Monitor defaults off, a report leaves Listen unchanged")
+        open(switch, "w").close()
+        tag = request(True)
+        report(tag, call)
+        check(host.wait_log("Heard: PA3AKC CALL\n"), "Monitor on, Listen shows the caller")
+        report(tag, "CQ FROM=N0AAA-1 BW=500")
+        check(host.wait_log("Heard: N0AAA-1 CQ    PA3AKC CALL\n"), "a CQ beside the last caller")
+        report(tag, "ACCEPT BW=500 SID=5 START=2")
+        report(tag, "CALL FROM=?")
+        report(tag, "CALL FROM=FOO#123 BW=500")
+        check(not host.wait_log("Heard:", count=3, timeout=0.3), "no station inferred or markup displayed")
+        os.remove(switch)
+        request(False)
+        check(host.wait_log("Heard: \n"), "Monitor off clears Listen")
+        open(switch, "w").close()
+        check(request(True) != tag, "a fresh monitor id")
+        report(tag, call)
+        check(not host.wait_log("Heard:", count=4, timeout=0.3) and host.played_count() == 0,
+              "late reports ignored, nothing keyed")
+        m.close()
+    finally:
+        host.stop()
+
+
 def listen_steps(tmp):
     """winlink_host with WL_LISTEN: winlink_listen_start(), _keep() and _stop() as APP > Mail's Listen calls them, and a
     modem of its own on the socket keying as calls come in; a line a step (stubs.c, listen_steps)"""
@@ -808,6 +855,7 @@ def main():
 
         print("APP > Mail's Listen: Pat answers P2P calls only while the app listens (#357)")
         listen_steps(tmp)
+        monitor_steps(tmp)
         os.makedirs(os.path.dirname(LISTEN_FILE), exist_ok=True)
         with open(LISTEN_FILE, "w") as f:
             f.write("transport=ardop\nhz=7101500\ncall=N0BBB\nup_ms=1\n")

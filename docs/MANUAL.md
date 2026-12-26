@@ -9287,6 +9287,13 @@ on**, as you would during a connection you made.
   The page says "Listening for calls to N0BBB on 7101.5 kHz, ARDOP", the top
   right of every page of the app "Listening 7101.5", and the Winlink page's
   Session row "Listening for P2P calls on 7.101.500 (APP > Mail)".
+- With Mercury selected, **Monitor** (F3 on the Listen page) is off by
+  default. The radio remembers your choice. Turn it on to see the last two
+  stations heard while waiting for a call. "Heard: PA3AKC CALL" means
+  PA3AKC made a call. The frame does not say whom it called. "CQ" means a
+  general call. Hearing either does not connect you or key the radio.
+  The extra decoders run only while listening. Turning Monitor off clears
+  the line and leaves Listen on.
 - Listen is off each time the app opens. It goes off, and Pat stops
   listening within a second, when Listen is pressed again, the app closes
   (Close, Esc, or another app opening), the dial or the mode changes, the

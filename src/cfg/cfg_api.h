@@ -147,6 +147,8 @@ extern ParamInt *cfg_vox_gain; // p_vox_gain
 extern ParamInt *cfg_vox_ag;   // p_vox_ag
 extern ParamInt *cfg_vox_delay; // p_vox_delay
 
+extern ParamInt *cfg_mail_monitor;   // Mail > Listen, Mercury
+
 // FT8
 extern ParamInt *cfg_ft8_show_all;   // p_ft8_show_all
 extern ParamInt *cfg_ft8_protocol;   // p_ft8_protocol

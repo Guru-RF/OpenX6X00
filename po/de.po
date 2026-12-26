@@ -16673,8 +16673,22 @@ msgstr "Höre: Pat antwortet einem Sender, der %s als Peer-to-Peer (P2P) auf %s,
 
 #: src/winlink_mail.c
 #, c-format
+msgid ""
+"Heard: %s\n"
+"Last call: %s"
+msgstr ""
+"Gehört: %s\n"
+"Letztes Rufzeichen: %s"
+
+#: src/winlink_mail.c
+#, c-format
 msgid "Last call: %s"
 msgstr "Letztes Rufzeichen: %s"
+
+#: src/winlink_mail.c
+#, c-format
+msgid "Heard: %s"
+msgstr "Gehört: %s"
 
 #: src/winlink_mail.c
 msgid "Only with you at the radio: listening ends as this app closes or another opens, the dial or the mode changes, the screen goes dark, Winlink goes off or the radio restarts. Tune and set the power first: every check of a connection applies."
@@ -16910,6 +16924,22 @@ msgid ""
 "Listen:\n"
 "Off"
 msgstr ""
+
+#: src/winlink_mail.c
+msgid ""
+"Monitor:\n"
+"On"
+msgstr ""
+"Monitor:\n"
+"Ein"
+
+#: src/winlink_mail.c
+msgid ""
+"Monitor:\n"
+"Off"
+msgstr ""
+"Monitor:\n"
+"Aus"
 
 #: src/winlink_mail.c
 msgid "(MAIL 1:4)"

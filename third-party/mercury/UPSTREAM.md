@@ -51,7 +51,7 @@ dependency files, and copy what the dependency lists name; compare
 upstream's `Makefile`, `modem/freedv/Makefile` and `host/` with the pin's
 for sources added (v1.9.25: nine LDPC tables in `modem/freedv/`, 299 files
 in the dependency lists against v1.9.21's 281, the same set as `gcc -MM`
-gave for v1.9.21's import). Then the two local patches again, each its own
+gave for v1.9.21's import). Then the three local patches again, each its own
 commit, `GIT_HASH` in `CMakeLists.txt`, and `tools/winlink`'s `make modems`.
 
 ## On-air compatibility
@@ -134,8 +134,6 @@ to v0.3.13) is in group 2.
 
 ## Local patches
 
-Each one is its own commit on top of the pristine import.
-
 - `data_interfaces/tcp_interfaces.c`: the TNC ports (TCP 8300 commands,
   8301 data) and the broadcast port (TCP 8100) listen on 127.0.0.1 only.
   Upstream binds them to every interface, with no option to change it and
@@ -149,3 +147,6 @@ Each one is its own commit on top of the pristine import.
   1.9.24 upstream sent no `VERSION` line at all and Pat's start of the
   modem could hang (our patch then replaced the whole answer); 1.9.25 sends
   one (#638), so the patch now only names Mercury and its version.
+- `data_interfaces/tcp_interfaces.c` sends the existing `MONITOR` lines
+  to the GUI socket through `x6x00_monitor_line`. Only Mail Listen can
+  enable the monitor workers. Pat retains the control port.
