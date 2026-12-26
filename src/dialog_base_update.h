@@ -14,8 +14,8 @@ extern "C" {
 
 extern dialog_t *dialog_base_update;
 
-/* The window opened with OpenX6X00's own base chosen (base_ours.h; its file in /mnt/base_update), or a line that it is
- * not there. It only chooses: Flash asks before it writes (base_notice.c) */
+/* The window opened with OpenX6X00's own base BASE_OURS_VER chosen (base_ours.h), and a line when its file is not in
+ * /mnt/base_update. It only chooses: Flash asks before it writes (base_notice.c) */
 void base_update_open_ours(void);
 
 /* The base is being written, or was and the radio's power-off is awaited, the window open or closed. LVGL thread */

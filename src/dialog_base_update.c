@@ -21,8 +21,8 @@
  *    - Flash: base_flash (/usr/sbin/x6x00-base-flash: Xiegu's own app 1.0.8, step for step) as a child, the base lent
  *      to it meanwhile (radio_base_hold: the radio thread off /dev/ttyS1, every write off the base), as Xiegu's app
  *      runs its worker with its own reading of the port paused. An unknown file asks twice.
- *  The start's notice of a base that is not ours (base_notice.c) opens it too, with our base's file chosen in the list
- *  when it is here (choose_ours); Flash and its questions are the same.
+ *  The start's notice of a base that is not the one OpenX6X00 goes with (base_notice.c) opens it too, with that release
+ *  chosen in the list (choose_ours); Flash and its questions are the same.
  *  The log: the children's lines, every kernel message from the moment a write starts (/dev/kmsg), and the base's
  *  serial port: the new firmware's stream starting (it runs once 9 to 12 kB/s come in) and stopping (the base then
  *  switches the radio off, about three minutes after: switch it on again). All of it also in /mnt/base_update.log,
@@ -139,7 +139,7 @@ static bool             rx_have, streaming, stream_seen;
 static int              last_rc = -1;
 static bool             recover, lent;          /* lent: the base lent (radio_base_hold) from a write to the power-off */
 static char             check_line[200];
-static bool             for_ours;               /* opened for our base's file (base_update_open_ours), until closed */
+static bool             for_ours;               /* opened for our base (base_update_open_ours), until closed */
 
 /* ---- the log: on screen and on the card -------------------------------------------------------------------------- */
 
@@ -706,11 +706,11 @@ static void scan_start(void) {
     }
 }
 
-/* Opened for our base (base_update_open_ours), after each look at the files: its file chosen in the list, the newest
- * release first as the list has them, or its row there and a line that the file is not here. Nothing further: Flash
- * asks before it writes */
+/* Opened for our base (base_update_open_ours), after each look at the files: the release this OpenX6X00 goes with
+ * chosen in the list, with a line when its file is not here. Another of ours that is here does not take its place:
+ * after an update in place the older one's file may be the only one. Nothing further: Flash asks before it writes */
 static void choose_ours(void) {
-    const item_t *it = NULL, *release = NULL;
+    const item_t *it = NULL;
     int           n  = 0;
 
     if (!n_items) return;                       /* no writer or no list on this image: said by the look */
@@ -718,21 +718,21 @@ static void choose_ours(void) {
         const item_t *o = &items[i];
 
         if (!o->ours || o->bad || o->refused) continue;
-        if (!release) release = o;
-        if (!o->path[0]) continue;
-        if (!it) it = o;
-        n++;
+        if (base_ours_now(o->name, o->ver)) it = o;
+        if (o->path[0]) n++;
     }
     say("");
     if (!it) {
-        if (release) sel = release - items;
-        say("No file here is the OpenX6X00 base %s. Get fetches it from GitHub, the releases of "
-            "Guru-RF/X6200-Baseband, when the radio is online; or copy %s to " BASE_DIR ".",
-            release ? release->ver : "", release ? release->name : BASE_OURS_NAME "*.xgf");
+        say("The list on this image does not have the OpenX6X00 base %s.", BASE_OURS_VER);
         return;
     }
     sel = it - items;
-    if (n > 1) say("%d OpenX6X00 base files are here: the newest is chosen, the MFK takes another.", n);
+    if (!it->path[0]) {
+        say("No file here is the OpenX6X00 base %s. Get fetches it from GitHub, the releases of "
+            "Guru-RF/X6200-Baseband, when the radio is online; or copy %s to " BASE_DIR ".", it->ver, it->name);
+        return;
+    }
+    if (n > 1) say("%d OpenX6X00 base files are here: %s is chosen, the MFK takes another.", n, it->ver);
     say("Chosen: %s, the OpenX6X00 base %s (its SHA-256 is right). Flash asks before it writes.", it->name, it->ver);
 }
 

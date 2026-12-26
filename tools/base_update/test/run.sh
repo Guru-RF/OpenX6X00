@@ -17,11 +17,13 @@ mkdir -p "$W"
 cd "$W" || exit 1
 X8=$TOP/build/base_update/x6200_mcu_20260820141208.xgf
 X7=$TOP/build/base_update/x6200_mcu_20260116092100.xgf
-OURS=$TOP/build/base_update/x6200_bb_fw_1.2.4-rfg0.xgf     # tools/base_update/fetch.sh ours
+OURS=$TOP/build/base_update/x6200_bb_fw_1.2.4-rfg1.xgf     # tools/base_update/fetch.sh ours
+BEFORE=$TOP/build/base_update/x6200_bb_fw_1.2.4-rfg0.xgf   # the release before it: fetch.sh 1.2.4-rfg0
 KNOWN=()
 [ -f "$X8" ] && KNOWN+=("$X8")
 [ -f "$X7" ] && KNOWN+=("$X7")
 [ -f "$OURS" ] && KNOWN+=("$OURS")
+[ -f "$BEFORE" ] && KNOWN+=("$BEFORE")
 
 "$CC" -O1 -w -I "$T/stub" -o units "$T/units.c" || exit 1
 ./units "$TOP/rootfs/usr/share/x6100/base_releases.txt" ${KNOWN[@]+"${KNOWN[@]}"} || fails=1

@@ -1,10 +1,10 @@
 /*
  *  SPDX-License-Identifier: LGPL-2.1-or-later
  *
- *  OpenX6X00 - the X6200's notice at the start when its base is not OpenX6X00's (gdyuldin's x6200_bb_fw,
- *  hw/x6200/ext_page.h): a box over the main screen, with two buttons.
- *    - Flash now opens the Base firmware screen with that firmware's file chosen (base_update_open_ours). Nothing is
- *      written from here: that screen's own Flash and its questions come first, as always;
+ *  OpenX6X00 - the X6200's notice at the start when its base is not the one OpenX6X00 goes with (BASE_OURS_VER,
+ *  base_ours.h): Xiegu's, or an older one of ours. A box over the main screen with both versions and two buttons.
+ *    - Flash now opens the Base firmware screen with that release chosen (base_update_open_ours). Nothing is written
+ *      from here: that screen's own Flash and its questions come first, as always;
  *    - Cancel, or ESC, closes it for this start.
  *  The radio goes on under it as under any window: the main knob tunes, VOL is the volume, PTT and the band and mode
  *  keys work, and a key that opens something else (GEN, APP) closes it. When it comes up: base_notice_rule.h.
@@ -77,6 +77,7 @@ static void key_cb(lv_event_t *e) {
 
 static void construct_cb(lv_obj_t *parent) {
     const lv_coord_t w = theme_shape.vision ? 600 : 480;    /* a sentence a line */
+    const char      *ver = radio_base_ver_str();
     lv_obj_t        *box = lv_obj_create(parent), *text;
 
     dialog.obj = box;
@@ -93,7 +94,12 @@ static void construct_cb(lv_obj_t *parent) {
     lv_obj_set_style_text_font(text, &sony_28, 0);
     lv_obj_set_style_text_color(text, TC(text), 0);
     lv_obj_set_style_text_align(text, LV_TEXT_ALIGN_CENTER, 0);
-    lv_label_set_text(text, "This base is not OpenX6X00's. Some functions are not available.");
+    /* True of Xiegu's base and of an older one of ours alike: no word on whose it is, or on what it can't do */
+    if (base_ver_known(ver)) {
+        lv_label_set_text_fmt(text, "The base runs firmware %s.\nOpenX6X00 has %s for it.", ver, BASE_OURS_VER);
+    } else {
+        lv_label_set_text_fmt(text, "The base's version is not known.\nOpenX6X00 has %s for it.", BASE_OURS_VER);
+    }
 
     lv_group_add_obj(keyboard_group, box);
     lv_obj_add_event_cb(box, key_cb, LV_EVENT_KEY, NULL);
@@ -113,7 +119,7 @@ static void tick_cb(lv_timer_t *t) {
         lv_timer_set_period(t, TICK_MS);
         return;
     }
-    if (base_notice_due(&notice, radio_base_kind(), base_update_flashing(),
+    if (base_notice_due(&notice, radio_base_kind(), radio_base_ver_str(), base_update_flashing(),
                         main_screen_has_keys() && rtty_get_state() == RTTY_OFF && radio_get_state() == RADIO_RX)) {
         main_screen_open_dialog(&dialog);
     }

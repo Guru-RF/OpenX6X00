@@ -1,22 +1,33 @@
 /*
- * Host test of when the X6200's notice comes up that its base is not OpenX6X00's (src/base_notice_rule.h), from the
- * reads of the base's info block on (src/hw/x6200/ext_page.c, ext_page_base; see the Makefile). A start of the GUI
- * reads as hw_x6200.c does, once at the start and once with each of the next ten keepalive blocks while none is
- * answered, and the notice is asked for after every one, as base_notice.c asks each second:
+ * Host test of when the X6200's notice comes up that its base is not the one OpenX6X00 goes with
+ * (src/base_notice_rule.h), from the reads of the base's info block on (src/hw/x6200/ext_page.c, ext_page_base; see
+ * the Makefile). A start of the GUI reads as hw_x6200.c does, once at the start and once with each of the next ten
+ * keepalive blocks while none is answered, and the notice is asked for after every one, as base_notice.c asks each
+ * second:
  *  - still looking: no read answered yet, the start's or the first nine after it: no notice
  *  - answered, but not ours (zeros, 0xFF, another rate, a later layout): settled at once, the notice; also when only a
  *    later read is answered
  *  - none answered at all: the notice after the tenth, not before
- *  - ours at the start, or found with any of the ten: no notice then, nor later whatever is read
+ *  - by the version the base reports, the whole text: Xiegu's, gdyuldin's own build and an older one of ours, the
+ *    notice; the very one (BASE_OURS_VER), found at the start or with any of the ten, no notice then, nor later
+ *    whatever is read
+ *  - its version not read: the notice when it is not ours, none when it is, as it may be the very one
  *  - Cancel remembered: shown once, it does not come up again in that start; the next start has it again
  *  - it waits for a write to the base to end, and for the screen to be free, and comes up once after them
  *  - a radio it does not apply to (the X6100): never
+ * And which row of the release list (rootfs/usr/share/x6100/base_releases.txt) its Flash now chooses
+ * (src/base_ours.h): that release's, the first of ours there, and never the older one's.
  */
 #include "base_notice_rule.h"
 #include "ext_page.h"
 
 #include <stdio.h>
 #include <string.h>
+
+/* The release a card image brings now and the one before it; Xiegu's latest */
+#define NOW     "1.2.4-rfg1"
+#define BEFORE  "1.2.4-rfg0"
+#define STOCK   "1.0.8"
 
 static int fails, checks;
 
@@ -60,6 +71,7 @@ typedef struct {
     ext_page_t        page;
     int               left;
     radio_base_kind_t kind;
+    const char       *ver;          /* the version the base reports, read at the start (hw_base_ver_str) */
     base_notice_t     notice;
     int               shown;        /* how often the notice came up */
 } gui_t;
@@ -74,12 +86,13 @@ static bool look(gui_t *g, answer_t a) {
 
 /* The notice asked for, with nothing in its way */
 static void ask(gui_t *g) {
-    g->shown += base_notice_due(&g->notice, g->kind, false, true);
+    g->shown += base_notice_due(&g->notice, g->kind, g->ver, false, true);
 }
 
 /* hw_x6200.c's ext_start, then its ext_keepalive */
-static void start(gui_t *g, answer_t a) {
+static void start(gui_t *g, answer_t a, const char *ver) {
     memset(g, 0, sizeof(*g));
+    g->ver = ver;
     ext_page_start(&g->page, 1);
     g->left = look(g, a) ? 0 : AGAIN;
     g->kind = ext_page_base(&g->page, g->left);
@@ -96,7 +109,7 @@ static void keepalive(gui_t *g, answer_t a) {
 static void not_answered(void) {
     gui_t g;
 
-    start(&g, NOTHING);
+    start(&g, NOTHING, STOCK);
     ask(&g);
     CHECK(g.kind == RADIO_BASE_LOOKING && !g.shown, "the start's read not answered: kind %d, shown %d", g.kind,
           g.shown);
@@ -118,7 +131,7 @@ static void not_ours(void) {
         for (int at = 0; at <= AGAIN; at++) {
             gui_t g;
 
-            start(&g, at ? NOTHING : a);
+            start(&g, at ? NOTHING : a, STOCK);
             for (int i = 1; i <= at; i++) {
                 ask(&g);
                 CHECK(g.kind == RADIO_BASE_LOOKING && !g.shown, "%s at read %d, before read %d: kind %d, shown %d",
@@ -132,12 +145,12 @@ static void not_ours(void) {
     }
 }
 
-/* Our base, found at the start or with read at after it: never, whatever is read or said after */
+/* The base OpenX6X00 goes with, found at the start or with read at after it: never, whatever is read or said after */
 static void ours(void) {
     for (int at = 0; at <= AGAIN; at++) {
         gui_t g;
 
-        start(&g, at ? NOTHING : OURS);
+        start(&g, at ? NOTHING : OURS, NOW);
         for (int i = 1; i <= at; i++) {
             ask(&g);
             keepalive(&g, i == at ? OURS : NOTHING);
@@ -150,9 +163,99 @@ static void ours(void) {
         }
         CHECK(g.kind == RADIO_BASE_OURS && !g.shown, "ours at read %d, later: kind %d, shown %d", at, g.kind, g.shown);
         g.kind = RADIO_BASE_NOT_OURS;
+        g.ver  = STOCK;
         ask(&g);
         CHECK(!g.shown, "ours at read %d: the notice after all", at);
     }
+}
+
+/* An older one of ours, which has the extended page too: the notice once it is found, not before, and once */
+static void older(void) {
+    for (int at = 0; at <= AGAIN; at++) {
+        gui_t g;
+
+        start(&g, at ? NOTHING : OURS, BEFORE);
+        for (int i = 1; i <= at; i++) {
+            ask(&g);
+            CHECK(g.kind == RADIO_BASE_LOOKING && !g.shown && !g.notice.over, BEFORE " found at read %d, before read "
+                  "%d: kind %d, shown %d", at, i, g.kind, g.shown);
+            keepalive(&g, i == at ? OURS : NOTHING);
+        }
+        for (int i = 0; i < 2 * AGAIN; i++) {
+            ask(&g);
+            CHECK(g.kind == RADIO_BASE_OURS && g.shown == 1, BEFORE " found at read %d: kind %d, shown %d", at, g.kind,
+                  g.shown);
+            keepalive(&g, NOTHING);
+        }
+    }
+}
+
+/* By the version alone, on a base settled at the start: every other text than the very one, whole, has the notice */
+static void versions(void) {
+    static const struct {
+        answer_t    a;
+        const char *ver;
+        int         shown;
+    } v[] = {
+        {ZEROS, "1.0.8", 1},            /* Xiegu's */
+        {ZEROS, "1.0.7", 1},
+        {ZEROS, "1.0.6", 1},
+        {ZEROS, "1.2.4", 1},
+        {OURS, "1.2.4", 1},             /* gdyuldin's own build: our page, his number */
+        {OURS, "1.2.4-rfg0", 1},
+        {OURS, "1.2.4-rfg1", 0},
+        {ZEROS, "1.2.4-rfg1", 0},       /* its page not told, but it says what it is */
+        {OURS, "1.2.4-rfg10", 1},       /* not a start of it, nor more than it */
+        {OURS, "1.2.4-rfg", 1},
+        {OURS, "1.2.4-rfg1-test", 1},
+        {OURS, "V1.2.4-rfg1", 1},
+        {OURS, "1.2.4-rfg2", 1},        /* any other: a later one too, until this GUI's own is that one */
+        {ZEROS, "?", 1},                /* not read (hw_x6200.c): Xiegu's all the same, ours maybe the very one */
+        {OURS, "?", 0},
+        {OURS, "", 0},
+    };
+
+    CHECK(!strcmp(BASE_OURS_VER, NOW), "BASE_OURS_VER is %s", BASE_OURS_VER);
+    for (size_t i = 0; i < sizeof(v) / sizeof(v[0]); i++) {
+        gui_t g;
+
+        start(&g, v[i].a, v[i].ver);
+        for (int k = 0; k < 2 * AGAIN; k++) {
+            ask(&g);
+            CHECK(g.shown == v[i].shown && g.notice.over, "\"%s\", the info block %s: shown %d (%d)", v[i].ver,
+                  answer_name[v[i].a], g.shown, v[i].shown);
+            keepalive(&g, v[i].a);
+        }
+    }
+}
+
+/* Flash now: of the image's own list, the one row the Base firmware screen has chosen then (dialog_base_update.c,
+ * choose_ours), whether its file is on the card or not */
+static void flash_now(void) {
+    FILE *f = fopen(LIST, "r");
+    char  line[600];
+    int   rows = 0, of_ours = 0, chosen = 0, before = 0;
+
+    CHECK(f != NULL, "no " LIST);
+    while (f && fgets(line, sizeof(line), f)) {
+        char ver[16], built[16], name[80], sha[80];
+        long size;
+
+        if (line[0] == '#' || sscanf(line, "%15s %15s %79s %ld %79s", ver, built, name, &size, sha) != 5) continue;
+        rows++;
+        of_ours += base_file_ours(name);
+        before += !strcmp(ver, BEFORE) && base_file_ours(name) && !base_ours_now(name, ver);
+        if (!base_ours_now(name, ver)) continue;
+        chosen++;
+        CHECK(of_ours == 1, "Flash now: %s is not the first of ours in the list", ver);
+        CHECK(!strcmp(ver, NOW) && !strcmp(name, "x6200_bb_fw_1.2.4-rfg1.xgf") && size == 690272
+                  && !strcmp(sha, "f739861151f32f7385c96d686d7dd5f4188146c11d12f157b1f1ee85a88b52cc"),
+              "Flash now: %s, %s, %ld bytes, %s", ver, name, size, sha);
+    }
+    if (f) fclose(f);
+    CHECK(chosen == 1, "Flash now: %d rows of %d chosen", chosen, rows);
+    CHECK(before == 1, "the release before, " BEFORE ": %d rows, not chosen (1)", before);
+    CHECK(!base_ours_now("x6200_mcu_20300101000000.xgf", NOW), "Flash now: a file of Xiegu's chosen");
 }
 
 /* Shown and closed: not again in this start, however long it is asked for. The next start has it again */
@@ -160,7 +263,7 @@ static void cancelled(void) {
     gui_t g;
 
     for (int run = 1; run <= 2; run++) {
-        start(&g, ZEROS);
+        start(&g, ZEROS, STOCK);
         ask(&g);
         CHECK(g.shown == 1, "start %d: shown %d times", run, g.shown);
         for (int i = 0; i < 100; i++) {
@@ -178,10 +281,10 @@ static void waits(void) {
         bool  flashing = why & 1, taken = why & 2;
         gui_t g;
 
-        start(&g, ZEROS);
+        start(&g, ZEROS, STOCK);
         for (int i = 0; i < 20; i++) {
-            CHECK(!base_notice_due(&g.notice, g.kind, flashing, !taken) && !g.notice.over, "flashing %d, screen taken "
-                  "%d: shown, or over", flashing, taken);
+            CHECK(!base_notice_due(&g.notice, g.kind, g.ver, flashing, !taken) && !g.notice.over, "flashing %d, screen "
+                  "taken %d: shown, or over", flashing, taken);
         }
         ask(&g);
         ask(&g);
@@ -189,12 +292,13 @@ static void waits(void) {
     }
 }
 
-/* The X6100, the PC build: never */
+/* The X6100, the PC build: never, whatever version is said */
 static void not_applicable(void) {
     base_notice_t n = {0};
 
     for (int i = 0; i < 20; i++) {
-        CHECK(!base_notice_due(&n, RADIO_BASE_NA, false, true), "not applicable: shown");
+        CHECK(!base_notice_due(&n, RADIO_BASE_NA, i % 2 ? STOCK : "V1.1.9 Nov 27 2025,13:31:09", false, true),
+              "not applicable: shown");
     }
     CHECK(n.over, "not applicable: still asked for");
 }
@@ -203,6 +307,9 @@ int main(void) {
     not_answered();
     not_ours();
     ours();
+    older();
+    versions();
+    flash_now();
     cancelled();
     waits();
     not_applicable();

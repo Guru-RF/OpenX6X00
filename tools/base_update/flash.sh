@@ -3,7 +3,7 @@
 # Writes Xiegu's base firmware 1.0.8 (or 1.0.7 again) into the X6200's base from OpenX6X00, without Xiegu's system:
 # base_flash (tools/base_update/base_flash.c) does what Xiegu's MENU > SYSTEM > UPGRADE does, step for step. The base
 # file comes from tools/base_update/fetch.sh, the program from tools/base_update/build.sh; both are copied to the
-# radio. OpenX6X00's own base too (--to 1.2.4-rfg0). More in tools/base_update/README.md. The X6100's base too, with
+# radio. OpenX6X00's own base too (--to 1.2.4-rfg1). More in tools/base_update/README.md. The X6100's base too, with
 # --file (Xiegu's V1.1.8 or V1.1.9, or a test build with --test-ok); base_flash tells the radio from its device tree.
 #
 #     tools/base_update/flash.sh [root@x6200.local] --check     reads only: the file, the base's version, who holds

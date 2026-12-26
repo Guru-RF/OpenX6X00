@@ -6,7 +6,8 @@
  *  against Xiegu's own Xmodem::crc16 as disassembled from x6200_ui_v100 1.0.8 (2000 random packets), the packet's
  *  frame, and the file check: the base files known here taken (when build/base_update has them), anything else refused;
  *  and OpenX6X00's own: a file named as one (src/base_ours.h) is taken when it is a line of the list, the writer's or
- *  one given with --list, and refused otherwise, gdyuldin's own v1.2.4 with it.
+ *  one given with --list, and refused otherwise, gdyuldin's own v1.2.4 with it. The release the GUI's start offers
+ *  (BASE_OURS_VER) is the list's first of ours.
  */
 
 #define main base_flash_main
@@ -104,8 +105,8 @@ int main(int argc, char **argv) {
     /* base_flash's known[] and the release list: the same files, both ways (argv[1]: base_releases.txt) */
     FILE *rf = argc > 1 ? fopen(argv[1], "r") : NULL;
     if (rf) {
-        char   line[600];
-        size_t n_known = 0, in_list = 0;
+        char   line[600], first[16] = "";
+        size_t n_known = 0, in_list = 0, offered = 0;
         bool   all = true, his = false;
 
         for (size_t k = 0; k < sizeof(known) / sizeof(known[0]); k++)    /* the list is the X6200's */
@@ -124,27 +125,40 @@ int main(int argc, char **argv) {
             if (!found) printf("      %s %s is in the list but not in base_flash's known[]\n", ver, name);
             all = all && found;
             his = his || !strcmp(sha, HIS_1_2_4);
+            if (!first[0] && base_file_ours(name)) snprintf(first, sizeof(first), "%s", ver);
+            offered += base_ours_now(name, ver);
             in_list++;
         }
         fclose(rf);
         for (size_t k = 0; k < sizeof(known) / sizeof(known[0]); k++) his = his || !strcmp(known[k].sha256, HIS_1_2_4);
         expect(all && in_list == n_known, "base_flash's known[] and base_releases.txt: the same files");
         expect(!his, "gdyuldin's own v1.2.4 is in neither list");
+        expect(!strcmp(first, BASE_OURS_VER) && offered == 1, "the release the GUI's start offers (src/base_ours.h, "
+                                                              "BASE_OURS_VER) is the list's first of OpenX6X00's own");
     }
-    /* OpenX6X00's own (the base screen's label): its release, an ordinary X6200 file; and no file named as Xiegu names
-     * its files */
-    bool ours = false, xiegus = false;
+    /* OpenX6X00's own (the base screen's label): its releases, the latest and the one before, ordinary X6200 files; and no
+     * file named as Xiegu names its files */
+    static const struct { const char *ver; long size; const char *sha; } own[] = {
+        {"1.2.4-rfg1", 690272, "f739861151f32f7385c96d686d7dd5f4188146c11d12f157b1f1ee85a88b52cc"},
+        {"1.2.4-rfg0", 680176, "9aad3696791e3c12bc6f01f937823468433f186e892065117f31b369104a813c"},
+    };
+    bool ours[2] = {false, false}, xiegus = false;
     for (size_t k = 0; k < sizeof(known) / sizeof(known[0]); k++) {
         bool o = base_file_ours(known[k].name);
 
-        if (!strncmp(known[k].name, "x6200_bb_fw_1.2.4-rfg0.xgf ", 27))
-            ours = o && known[k].model == MODEL_X6200 && !known[k].test && known[k].size == 680176 &&
-                   !strcmp(known[k].ver, "1.2.4-rfg0") &&
-                   !strcmp(known[k].sha256, "9aad3696791e3c12bc6f01f937823468433f186e892065117f31b369104a813c");
+        for (int i = 0; i < 2; i++) {
+            char name[40];
+
+            snprintf(name, sizeof(name), "x6200_bb_fw_%s.xgf ", own[i].ver);
+            if (!strncmp(known[k].name, name, strlen(name)))
+                ours[i] = o && known[k].model == MODEL_X6200 && !known[k].test && known[k].size == own[i].size &&
+                          !strcmp(known[k].ver, own[i].ver) && !strcmp(known[k].sha256, own[i].sha);
+        }
         if (!strncmp(known[k].name, "x6200_mcu_", 10) || known[k].model == MODEL_X6100)
             xiegus = xiegus || o;
     }
-    expect(ours, "OpenX6X00's base 1.2.4-rfg0 is known, and is OpenX6X00's");
+    expect(ours[0], "OpenX6X00's base 1.2.4-rfg1 is known, and is OpenX6X00's");
+    expect(ours[1], "      and 1.2.4-rfg0, the release before it");
     expect(!xiegus && !base_file_ours("x6200_mcu_20300101000000.xgf"), "Xiegu's files are not OpenX6X00's");
     expect(base_file_ours("x6200_bb_fw.xgf") && base_file_ours("X6200_BB_FW_1.2.4.XGF") &&
                !base_file_ours("renamed.xgf") && !base_file_ours("my_x6200_bb_fw.xgf") && !base_file_ours("x6200_bb_f"),
@@ -198,6 +212,7 @@ int main(int argc, char **argv) {
      * names and sizes it; one in capitals. The same content under another name is an unknown file as any other */
     {
         static const struct { const char *name; long len; } no[] = {
+            {"x6200_bb_fw_1.2.4-rfg1.xgf", 690272},
             {"x6200_bb_fw_1.2.4-rfg0.xgf", 680176},
             {"x6200_bb_fw_v1.2.4.xgf", 679344},
             {"x6200_bb_fw.xgf", 679344},
@@ -251,8 +266,10 @@ int main(int argc, char **argv) {
             expect(!taken(NEW, true, "refused"), "      refused when the line has another SHA-256");
             LIST("9.9.9-rfg3", NEW, 680176, sum);
             expect(!taken(NEW, true, "refused"), "      or another size");
-            LIST("1.2.4-rfg0", NEW, 680192, sum);
+            LIST("1.2.4-rfg1", NEW, 680192, sum);
             expect(!taken(NEW, true, "refused"), "      or the version of a release known[] has: known[]'s sum stands");
+            LIST("1.2.4-rfg0", NEW, 680192, sum);
+            expect(!taken(NEW, true, "refused"), "      also of an older one");
             LIST("1.2.4", NEW, 680192, sum);
             expect(!taken(NEW, true, "refused"), "      or no version of OpenX6X00's (no -rfg)");
             LIST("9.9.9-rfg3", "x6200_mcu_20300101000000.xgf", 680192, sum);
