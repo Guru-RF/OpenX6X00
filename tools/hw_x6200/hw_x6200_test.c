@@ -40,7 +40,9 @@
  *  asked for all along, with the version the base reports (hw_base_ver_str): Xiegu's zeros at once; no answer, looking
  *  until the tenth keepalive's block, then the notice, once; that very base and a later one, found at the start or
  *  later, never; an older one of ours and gdyuldin's own build, once; its version not read, once on Xiegu's and never
- *  on one of ours; and a base lent while it is looked for: still looked for after.
+ *  on one of ours; and a base lent while it is looked for: still looked for after. Last KEY > Iambic at Ultimatic
+ *  (#530): iambic B to Xiegu's base, whatever comes after it; Ultimatic to gdyuldin's, also when its page is found with
+ *  a keepalive's block only, but not when A was set before that.
  *
  *  Copyright (c) 2026 RF.Guru
  */
@@ -1222,6 +1224,47 @@ static void poweroff_cases(void) {
     poweroff_after(0, 0, "extended page found after startup");
 }
 
+/* KEY > Iambic as the base has it, in the keyer's register */
+static unsigned base_iambic(void) {
+    return reg_sent(x6200_ks_km_kimb_cwtone_cwvol_cwtrain * 4) >> 10 & 3;
+}
+
+/* Ultimatic as radio.c sends it at the GUI's start, then `set`, both with the info block answered as at_start; the base
+ * has `first` for it. Answered as `later` from then on: `then`, from the next keepalive's block on. Whenever hw_caps
+ * offers Ultimatic, the base has the mode that is set */
+static void iambic_cases(void) {
+    static const struct {
+        const char         *what;
+        int                 at_start, later;
+        radio_iambic_mode_t set, first, then;
+    } v[] = {
+        {"Xiegu's base, zeros", EXT_ZEROS, EXT_ZEROS, radio_iambic_ultimatic, radio_iambic_b, radio_iambic_b},
+        {"Xiegu's base, no answer", EXT_NAK, EXT_NAK, radio_iambic_ultimatic, radio_iambic_b, radio_iambic_b},
+        {"gdyuldin's base", EXT_GDYULDIN, EXT_GDYULDIN, radio_iambic_ultimatic, radio_iambic_ultimatic,
+         radio_iambic_ultimatic},
+        {"the page found later", EXT_NAK, EXT_GDYULDIN, radio_iambic_ultimatic, radio_iambic_b, radio_iambic_ultimatic},
+        {"A set, the page found later", EXT_NAK, EXT_GDYULDIN, radio_iambic_a, radio_iambic_a, radio_iambic_a},
+    };
+
+    for (size_t i = 0; i < sizeof(v) / sizeof(v[0]); i++) {
+        ext_kind = v[i].at_start;
+        ext_base_start();
+        hw_start();
+        hw_set_i(HW_IAMBIC_MODE, radio_iambic_ultimatic);
+        hw_set_i(HW_IAMBIC_MODE, v[i].set);
+        check(hw_resend_all() && base_iambic() == v[i].first, "Ultimatic, %s: the base has mode %u at first (%u)",
+              v[i].what, base_iambic(), v[i].first);
+        ext_kind = v[i].later;
+        for (int k = 1; k <= 15; k++) {
+            bool sent_all = hw_resend_all(), offered = hw_caps() & HW_CAP_ULTIMATIC;
+
+            check(sent_all && base_iambic() == v[i].then && offered == (v[i].later == EXT_GDYULDIN),
+                  "Ultimatic, %s: the base has mode %u after keepalive %d (%u), hw_caps %s it", v[i].what,
+                  base_iambic(), k, v[i].then, offered ? "offers" : "does not offer");
+        }
+    }
+}
+
 int main(void) {
     /* The results on stdout; what the code under test prints (the library on stdout, ours on stderr) in the log */
     out = fdopen(dup(STDOUT_FILENO), "w");
@@ -1281,6 +1324,7 @@ int main(void) {
     ext_cases2();
     notice_cases();
     poweroff_cases();
+    iambic_cases();
 
     check(!unknown && !stand_ins, "%d transfers the base has nothing for, %d calls of the pins or the packet line",
           unknown, stand_ins);

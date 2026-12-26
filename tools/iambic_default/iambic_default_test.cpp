@@ -6,7 +6,8 @@
  *  to the base), the rows read back after the pending writes are flushed. The cases:
  *  - a radio that never changed Iambic, new or updated (no row): B, and a start writes no row;
  *  - a radio set to A, or to B, on an earlier version (its row): keeps it;
- *  - Iambic changed as the KEY button does: the row, and the next start has it, A too.
+ *  - Iambic changed as the KEY button does: the row, and the next start has it, A too;
+ *  - Ultimatic (#530), in the row or set: kept on an X6200, B on an X6100, whose base is never to get it.
  *    iambic_default_x6100 / iambic_default_x6200 <params.sql>
  */
 
@@ -122,6 +123,22 @@ int main(int argc, char **argv) {
     {
         auto sm = start();
         check(sm->p_iambic_mode.get() == radio_iambic_b, "B after the next start", sm->p_iambic_mode.get());
+    }
+
+    /* Ultimatic in the row, as an X6200's backup brings it, and set by hand: B on an X6100 */
+#ifdef BOARD_X6200
+    const int32_t ultimatic = radio_iambic_ultimatic;
+#else
+    const int32_t ultimatic = radio_iambic_b;
+#endif
+    exec("UPDATE params SET val = 2 WHERE name = 'iambic_mode'");
+    {
+        auto sm = start();
+        check(sm->p_iambic_mode.get() == ultimatic, "Ultimatic in the row", sm->p_iambic_mode.get());
+        sm->p_iambic_mode.set(radio_iambic_a);
+        sm->p_iambic_mode.set(radio_iambic_ultimatic);
+        check(sm->p_iambic_mode.get() == ultimatic, "set to Ultimatic", sm->p_iambic_mode.get());
+        check(row(*sm) == ultimatic, "set to Ultimatic: its row", row(*sm));
     }
 
     printf("iambic_default (%s): %d checks, %d failed\n",

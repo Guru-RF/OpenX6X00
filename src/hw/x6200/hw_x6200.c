@@ -378,11 +378,19 @@ static void ext_start(void) {
     atomic_store(&ext_base, ext_page_base(&ext, ext_detect_left));
 }
 
-/* With the keepalive's block: the info block once more while the start's reads were not answered, then what is due */
+/* KEY > Iambic as the GUI set it last, not what the base got for it (HW_IAMBIC_MODE) */
+static int32_t iambic_mode;
+
+/* With the keepalive's block: the info block once more while the start's reads were not answered, then what is due.
+ * The page found here: Ultimatic to the base when it is set, which got B for it until now. hw_caps offers it from here
+ * on. A write that fails goes with the next block, from the library's copy */
 static void ext_keepalive(void) {
     if (!ext.present && ext_detect_left > 0) {
         ext_detect_left = ext_detect(1) ? 0 : ext_detect_left - 1;
         atomic_store(&ext_base, ext_page_base(&ext, ext_detect_left));
+        if (ext.present && iambic_mode == radio_iambic_ultimatic) {
+            x6200_control_iambic_mode_set((x6200_iambic_mode_t)iambic_mode);
+        }
     }
     ext_send(EXT_SETTLE, 0);
 }
@@ -888,6 +896,7 @@ bool hw_set_i(hw_param_t p, int32_t v) {
         case HW_KEY_SPEED:      x6200_control_key_speed_set(v); break;
         case HW_KEY_MODE:       x6200_control_key_mode_set((x6200_key_mode_t)v); break;
         case HW_IAMBIC_MODE:    /* Ultimatic needs gdyuldin's keyer; on a stock base fall back to B */
+                                iambic_mode = v;    /* for a page found later (ext_keepalive) */
                                 if (v == radio_iambic_ultimatic && !ext.present) v = radio_iambic_b;
                                 x6200_control_iambic_mode_set((x6200_iambic_mode_t)v); break;
         case HW_KEY_VOL:        x6200_control_key_vol_set(v); break;
