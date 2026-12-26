@@ -3,7 +3,7 @@
 buildroot/local-build.sh): the .xgf of the newest x6200_bb_fw line of the list, and no other x6200_bb_fw file. On a small
 checkout and buildroot tree made here, GitHub's answers a table (open_url replaced): nothing goes to the network.
 
-    image.py WORK_DIR [x6200_bb_fw_1.2.4-rfg0.xgf]
+    image.py WORK_DIR [x6200_bb_fw_1.2.4-rfg1.xgf]
 
 With the published file, OpenX6X00's own list is gone through as well. Prints a line a case and exits 0 or 1.
 

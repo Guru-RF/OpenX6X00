@@ -9,7 +9,7 @@
 #
 #     tools/base_update/fetch.sh                 the latest of Xiegu's in the list (1.0.8)
 #     tools/base_update/fetch.sh 1.0.6           a release in the list: 1.0.3, 1.0.6, 1.0.7 (xiegu.eu's), 1.0.8, and
-#                                                OpenX6X00's own (1.2.4-rfg0)
+#                                                OpenX6X00's own (1.2.4-rfg1, 1.2.4-rfg0)
 #     tools/base_update/fetch.sh ours            the latest of OpenX6X00's own in the list
 #     tools/base_update/fetch.sh all             every release in the list that is on xiegu.eu or GitHub
 #     tools/base_update/fetch.sh --discover      what the list does not have, and its line for base_releases.txt:

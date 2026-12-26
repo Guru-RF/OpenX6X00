@@ -30,7 +30,7 @@
  *
  *  Only on an X6200 or an X6100 (its device tree says xiegu,x6200 or xiegu,x6100; on any other radio nothing is sent
  *  to the base), only the files listed in known[] for that radio (by SHA-256: Xiegu's X6200 releases 1.0.3 to 1.0.8,
- *  OpenX6X00's own X6200 base 1.2.4-rfg0, Xiegu's X6100 V1.1.8 and V1.1.9, RF.Guru's X6100 test build with --test-ok)
+ *  OpenX6X00's own 1.2.4-rfg0 and -rfg1, Xiegu's X6100 V1.1.8 and V1.1.9, RF.Guru's X6100 test build with --test-ok)
  *  or, with --unknown-ok, one that passes the checks below and is named neither for another radio nor as OpenX6X00's
  *  own (x6200_bb_fw*, src/base_ours.h: such a file is one of its releases, or it is refused), and only with nothing
  *  else holding /dev/ttyS1 or /dev/i2c-0 (the GUI stopped first, tools/base_update/flash.sh, or lending the base,
@@ -51,7 +51,7 @@
  *                                  started by the GUI (dialog_base_update.c), which keeps /dev/ttyS1 and /dev/i2c-0 open
  *                                  but has lent us the base (radio_base_hold): its descriptors are let be.
  *      base_flash --identify FILE  the file only: "xiegu-base 1.0.8 SHA256" when it is one of those known here (for
- *                                  OpenX6X00's own too: "xiegu-base 1.2.4-rfg0 SHA256"); "xiegu-base refused SHA256"
+ *                                  OpenX6X00's own too: "xiegu-base 1.2.4-rfg1 SHA256"); "xiegu-base refused SHA256"
  *                                  and exit 1 for a file named as OpenX6X00's own that is none of its releases.
  *      ... --unknown-ok            a file not known here taken (identified as "unknown") when it passes the checks
  *                                  an .xgf can be given without its key: a multiple of 16 bytes, 16 KiB to 512 KiB
@@ -163,6 +163,8 @@ static const struct {
     bool        test;
 } known[] = {     /* the X6200's as rootfs/usr/share/x6100/base_releases.txt has them (tools/base_update/test checks) */
     /* OpenX6X00's own, from the releases of Guru-RF/X6200-Baseband: gdyuldin's x6200_bb_fw, as RF.Guru builds it */
+    {"x6200_bb_fw_1.2.4-rfg1.xgf (base 1.2.4-rfg1, Dec 2026: OpenX6X00's own, by RF.Guru)",
+     "f739861151f32f7385c96d686d7dd5f4188146c11d12f157b1f1ee85a88b52cc", 690272, "1.2.4-rfg1", MODEL_X6200, false},
     {"x6200_bb_fw_1.2.4-rfg0.xgf (base 1.2.4-rfg0, Dec 2026: OpenX6X00's own, by RF.Guru)",
      "9aad3696791e3c12bc6f01f937823468433f186e892065117f31b369104a813c", 680176, "1.2.4-rfg0", MODEL_X6200, false},
     {"x6200_mcu_20260820141208.xgf (base 1.0.8, Aug 2026)",
@@ -283,7 +285,7 @@ static uint8_t *image;
 static long     image_len;
 
 /* The loaded file a line of --list: one of OpenX6X00's own X6200 releases that known[] does not have yet, its version
- * (1.2.4-rfg1: every one of them has RF.Guru's number). A version known[] has is not looked up there: known[]'s sum is
+ * (1.2.4-rfg2: every one of them has RF.Guru's number). A version known[] has is not looked up there: known[]'s sum is
  * the one that counts */
 static const char *listed(void) {
     static char ver[16];

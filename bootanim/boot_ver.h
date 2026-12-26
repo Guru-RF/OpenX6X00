@@ -23,7 +23,7 @@
 #define BOOT_VER_LEFT   154     /* the left one: columns 22 to 153 */
 #define BOOT_VER_RIGHT  646     /* the right one: 646 to 777 */
 
-/* The base's text as the logo has it: its version, the first word ("1.0.8", "1.2.4-rfg0"). An X6100's text goes on
+/* The base's text as the logo has it: its version, the first word ("1.0.8", "1.2.4-rfg1"). An X6100's text goes on
  * with the date and time of its build ("V1.1.8 Sep 15 2024,15:22:37"); a patched or a test base has its mark in place
  * of that time ("V1.1.9 Nov 27 2025,tx1a2-test"), and keeps it: "V1.1.9,tx1a2-test" */
 void boot_ver_short(const char *base, char *out, size_t size);

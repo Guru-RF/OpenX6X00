@@ -32,7 +32,7 @@ build/hw_x6200.o: $(SRC)/hw/x6200/hw_x6200.c $(SRC)/hw/x6200/ext_page.h $(SRC)/h
 	$(CC) $(CFLAGS) -c -o $@ $(SRC)/hw/x6200/hw_x6200.c
 
 hw_x6200_test: hw_x6200_test.c build/hw_x6200.o $(SRC)/hw/x6200/ext_page.c $(SRC)/base_guard.c \
-               $(SRC)/base_notice_rule.h build/libaether_x6200_control.so
+               $(SRC)/base_notice_rule.h $(SRC)/base_ours.h build/libaether_x6200_control.so
 	$(CC) $(CFLAGS) -Wall -Wextra -o $@ hw_x6200_test.c build/hw_x6200.o $(SRC)/hw/x6200/ext_page.c \
 	    $(SRC)/base_guard.c -rdynamic -L build -laether_x6200_control -Wl,-rpath,'$$ORIGIN/build' -ldl -lm $(BUS)
 

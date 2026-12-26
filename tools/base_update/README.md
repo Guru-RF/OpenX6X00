@@ -28,7 +28,8 @@ never by name or date (the date is the one in Xiegu's own file name):
 
 | Base | File | Bytes | Where | |
 |---|---|---|---|---|
-| **1.2.4-rfg0** | x6200_bb_fw_1.2.4-rfg0.xgf | 680176 | [Guru-RF/X6200-Baseband](https://github.com/Guru-RF/X6200-Baseband/releases), v1.2.4-rfg0 | OpenX6X00's own: gdyuldin's x6200_bb_fw as RF.Guru builds it |
+| **1.2.4-rfg1** | x6200_bb_fw_1.2.4-rfg1.xgf | 690272 | [Guru-RF/X6200-Baseband](https://github.com/Guru-RF/X6200-Baseband/releases), v1.2.4-rfg1 | OpenX6X00's own: gdyuldin's x6200_bb_fw as RF.Guru builds it |
+| 1.2.4-rfg0 | x6200_bb_fw_1.2.4-rfg0.xgf | 680176 | the same, v1.2.4-rfg0 | OpenX6X00's own, the release before |
 | **1.0.8** | x6200_mcu_20260820141208.xgf | 524288 | xiegu.eu, `x6200udimg-260820001.zip` | fixes the S-meter stuck at -255 dBm (S1, -121.0 on screen), the CW keyer's speed; CW macros back |
 | 1.0.7 | x6200_mcu_20260116092100.xgf | 401024 | not on xiegu.eu: the factory build, on the test X6200's internal memory | a later 1.0.7 build than xiegu.eu's: what the test X6200 came with (below) |
 | 1.0.7 | x6200_mcu_20250916150221.xgf | 524288 | xiegu.eu, `x6200 FW 1.0.7 (251012).zip` | |
@@ -40,13 +41,15 @@ never by name or date (the date is the one in Xiegu's own file name):
 GitHub's public API, with no account and no key:
 
 - **What counts as a release**: a published one, no draft or pre-release, whose tag is `v` and a version of ours
-  (`1.2.4-rfg0`: gdyuldin's version with RF.Guru's number), with `x6200_bb_fw_VERSION.xgf` and `SHA256SUMS`.
+  (`1.2.4-rfg1`: gdyuldin's version with RF.Guru's number), with `x6200_bb_fw_VERSION.xgf` and `SHA256SUMS`.
 - **One in the list** is kept only when its size and SHA-256 are the list's.
 - **One newer than the list** is found by Check. Get keeps it only when its SHA-256 is the one in the `SHA256SUMS` of
   the same release, and then writes its line into `ours.txt` beside it, which the screen, flash.sh and the writer
   (`--list FILE`) read after the list. Once an image's list has that release, the list's line is the one that counts.
 - **For the next image**, its line goes into both lists by hand, base_releases.txt and `known[]` in
-  [base_flash.c](base_flash.c), newest first (`fetch.sh --discover` prints it). The tests compare the two lists.
+  [base_flash.c](base_flash.c), newest first (`fetch.sh --discover` prints it), and its version into `BASE_OURS_VER` in
+  [base_ours.h](../../src/base_ours.h): on an X6200 whose base is older, Xiegu's or ours, the GUI's start says so, and
+  its Flash now opens the screen with that release chosen. A later base gets no notice. The tests compare the three.
 - **A file named as ours that is none of these is refused**, by the screen and by the writer, `--unknown-ok` or not:
   another build, a damaged copy, or gdyuldin's own releases of x6200_bb_fw, which are not listed, looked for or offered.
   A test build of the base goes under another name (`test_NAME.xgf`), as an unknown file.
@@ -146,7 +149,7 @@ tools/base_update/flash.sh root@<radio> --flash
 ```
 
 1. **fetch.sh** does what Get does, into `build/base_update`: `fetch.sh` the latest of Xiegu's, `fetch.sh ours` the
-   latest of OpenX6X00's own, `fetch.sh 1.0.6` or `1.2.4-rfg0` one release, `fetch.sh all` every one on xiegu.eu and
+   latest of OpenX6X00's own, `fetch.sh 1.0.6` or `1.2.4-rfg1` one release, `fetch.sh all` every one on xiegu.eu and
    GitHub, `fetch.sh --discover` whatever the two have that the list does not, `fetch.sh --url URL` or `--zip FILE` an
    update zip of Xiegu's by its address or one here. No zip is kept. It needs Python 3 and nothing else (no 7-Zip).
 2. **build.sh** builds the writer for the radio, statically linked, with any ARM hard-float Linux cross compiler
@@ -156,7 +159,7 @@ tools/base_update/flash.sh root@<radio> --flash
 4. **flash.sh --flash** says what it is about to do and asks for `FLASH` to be typed (`--yes` does not ask). On the
    radio, apart from the SSH session ([run_on_radio.sh](run_on_radio.sh), under `setsid`): the GUI stopped, the lock
    `/etc/init.d/S95gui start` takes held (a GUI start waits), the write, the GUI started again; flash.sh follows the
-   log. `--to VERSION` writes another release (`--to 1.2.4-rfg0`: OpenX6X00's own), its file found in
+   log. `--to VERSION` writes another release (`--to 1.2.4-rfg1`: OpenX6X00's own), its file found in
    `build/base_update` by its SHA-256 (the newest build when a version has two); `--file FILE.xgf` a file of your own;
    `--recover` again after a write that failed after the erase.
 5. The base then switches the radio off a few minutes later: switch it on again; `--check` shows the new version.
@@ -186,7 +189,7 @@ again. That is how Xiegu's design reads; no write here has needed it yet.
   `NAME.xgf`. It is offered as UNKNOWN when the list does not have its SHA-256, and written only after one more
   confirmation (`--unknown-ok` from the computer). The writer takes it only if it passes what can be checked of an
   encrypted file: a multiple of 16 bytes, 16 KiB to 896 KiB on the X6200 (the application area above its 128 KiB
-  bootloader; OpenX6X00's own 1.2.4-rfg0 is 680176 bytes) or 512 KiB on the X6100, and not a plain ARM image
+  bootloader; OpenX6X00's own 1.2.4-rfg1 is 690272 bytes) or 512 KiB on the X6100, and not a plain ARM image
   (one starting with a stack pointer and a reset vector would be decrypted into garbage by the bootloader). Its name
   must not start with `x6200_bb_fw`: that is OpenX6X00's own, and refused when it is none of its releases.
 - **A new release from Xiegu**: Check (or the daily check, when it is on) finds it on xiegu.eu's downloads page and
@@ -273,7 +276,7 @@ be; anything else holding them is refused.
     | nak, can, garbage | NAK at packet 100, CAN at 50, an `X` at 10 | `1k xmodem bad packet`, `… transfer canceled.`, `… error, = 88`; exit 3 |
     | eot | no ACK for the EOT | `1k xmodem error, = 0 (after EOT)`; exit 3 |
     | x6100 | an X6200 file on an X6100's device tree | `refused: nothing was sent to the base`; exit 1 |
-    | ours, newer | OpenX6X00's own 1.2.4-rfg0; a release only `ours.txt` has (`--list`) | the file whole; exit 0 |
+    | ours, newer | OpenX6X00's own 1.2.4-rfg1; a release only `ours.txt` has (`--list`) | the file whole; exit 0 |
     | notours | `x6200_bb_fw_1.2.4-rfg9.xgf`, which is no release, with `--unknown-ok` | `refused: nothing was sent to the base`; exit 1 |
 
     and against a simulated X6100 base ([test/sim6100.py](test/sim6100.py)), its key and reset lines a log, which

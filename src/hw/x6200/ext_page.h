@@ -76,7 +76,7 @@
 /* What the base starts with, and what it takes. The GUI's own defaults (cfg/settings_manager.h) are the same for the
  * CW peak and the TX filter, so that what goes to the base at every start changes nothing there until the user moves
  * one; CESSB's is another, on at +5.0 dB. Settings shows the base's beside them.
- * The CW peak and the TX filter as in OpenX6X00's base 1.2.4-rfg0 (Guru-RF/X6200-Baseband, firmware/x6200_bb_fw):
+ * The CW peak and the TX filter as in OpenX6X00's base 1.2.4-rfg1 (Guru-RF/X6200-Baseband, firmware/x6200_bb_fw):
  * App/SDR/sdr_cw.c (SDR_CW_PEAK_Q_DEFAULT) and docs/host-protocol.md have Q 2; the Q 4 in the comments of
  * App/app_hostlink_ext.h and App/SDR/sdr_cw.h is out of date. The TX filter's edges are in App/SDR/sdr_tx.c
  * (SDR_TX_FILTER_LOW_DEFAULT_HZ and _HIGH_), and nowhere else */

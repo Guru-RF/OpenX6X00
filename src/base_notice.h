@@ -1,7 +1,8 @@
 /*
  *  SPDX-License-Identifier: LGPL-2.1-or-later
  *
- *  OpenX6X00 - the X6200's notice at the start when its base is not OpenX6X00's (base_notice.c); the X6200's only
+ *  OpenX6X00 - the X6200's notice at the start when its base is older than the one OpenX6X00 goes with (base_notice.c);
+ *  the X6200's only
  *
  *  Copyright (c) 2026 RF.Guru
  */

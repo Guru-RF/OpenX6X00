@@ -17,7 +17,9 @@
 # comes with, and what the radio's Check counts as new on GitHub comes after it. A file with such a name and no line
 # here is refused: gdyuldin's own releases have none.
 # A new release: tools/base_update/fetch.sh --discover (or --url URL) downloads it, checks what it can and prints its
-# line for here; base_flash.c's known[] gets the same name, size and sum.
+# line for here; base_flash.c's known[] gets the same name, size and sum. One of OpenX6X00's own: its version goes into
+# src/base_ours.h too (BASE_OURS_VER), which the notice at the GUI's start offers.
+1.2.4-rfg1 2026-12-26 x6200_bb_fw_1.2.4-rfg1.xgf 690272 f739861151f32f7385c96d686d7dd5f4188146c11d12f157b1f1ee85a88b52cc - - -
 1.2.4-rfg0 2026-12-21 x6200_bb_fw_1.2.4-rfg0.xgf 680176 9aad3696791e3c12bc6f01f937823468433f186e892065117f31b369104a813c - - -
 1.0.8 2026-08-20 x6200_mcu_20260820141208.xgf 524288 9a19f97a5ad9e141a3663d222f984073bf0b18b38d4662604372a0036f9daa23 371310845 ca0226c7ffbfa38a5655bd9fc4bbe4e7995055cb3e2b35433a2ad5d39b4100a1 https://xiegu.eu/wp-content/uploads/sites/4/2026/10/x6200udimg-260820001.zip
 1.0.7 2026-01-16 x6200_mcu_20260116092100.xgf 401024 9baa46b824d9b20ddb41c6c3b64dde4a3dfbc3bdcd0a0cbc600506cb7a1e2690 - - -

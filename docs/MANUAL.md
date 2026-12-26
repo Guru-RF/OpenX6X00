@@ -169,7 +169,7 @@ Baseband shows which base the radio runs.
 
 #### OpenX6X00's own X6200 base
 
-An X6200 that runs OpenX6X00's own base (1.2.4-rfg0; how to get and write it:
+An X6200 that runs OpenX6X00's own base (1.2.4-rfg1; how to get and write it:
 [The X6200's base firmware](#the-x6200s-base-firmware)) has three settings
 that Xiegu's base has not. With Xiegu's base they are hidden and nothing of
 them is sent.
@@ -965,7 +965,7 @@ setting is kept with the others.
 From a computer over SSH, the same steps: `tools/base_update/fetch.sh`
 (`fetch.sh ours` for OpenX6X00's own), then `tools/base_update/build.sh` and
 `tools/base_update/flash.sh root@<radio> --check` or `--flash` (`--to 1.0.7`,
-`--to 1.2.4-rfg0`, `--file FILE.xgf`, `--recover`).
+`--to 1.2.4-rfg1`, `--file FILE.xgf`, `--recover`).
 
 ### The X6100's base firmware
 

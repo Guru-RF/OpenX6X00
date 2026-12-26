@@ -235,12 +235,13 @@ static void shortened(const char *base, const char *want) {
 }
 
 static void logo_versions(void) {
-    static const char *bases[] = {"1.0.8", "1.2.4", "1.2.4-rfg0", "1.2.4-rfg10", "1.2.4-f57b812",
+    static const char *bases[] = {"1.0.8", "1.2.4", "1.2.4-rfg1", "1.2.4-rfg0", "1.2.4-rfg10", "1.2.4-f57b812",
                                   "V1.1.8 Sep 15 2024,15:22:37", "V1.1.9 Nov 27 2025,tx1a2-test",
                                   "WWWWWWWWWWWWWWWWWWWW"};
     int      l, r, white, n;
     uint8_t *v;
 
+    shortened("1.2.4-rfg1", "1.2.4-rfg1");
     shortened("1.2.4-rfg0", "1.2.4-rfg0");
     shortened("V1.1.8 Sep 15 2024,15:22:37", "V1.1.8");
     shortened("V1.1.9 Nov 27 2025,tx1a2-test", "V1.1.9,tx1a2-test");
@@ -260,6 +261,7 @@ static void logo_versions(void) {
     }
     CHECK(!same(versions("v0.3.15", "1.0.8"), versions("v0.3.15", "1.0.7")), "1.0.8 and 1.0.7 look the same");
     CHECK(!same(versions("v0.3.15", "1.2.4-rfg0"), versions("v0.3.15", "1.2.4")), "1.2.4-rfg0 looks as 1.2.4");
+    CHECK(!same(versions("v0.3.15", "1.2.4-rfg1"), versions("v0.3.15", "1.2.4-rfg0")), "rfg1 and rfg0 look the same");
     CHECK(!same(versions("v0.3.15", "1.0.8"), versions("v0.3.16", "1.0.8")), "v0.3.15 and v0.3.16 look the same");
 
     /* The longest of our builds whole; a longer text is the longest start of it that fits, with "..." */

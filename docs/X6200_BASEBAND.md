@@ -17,9 +17,10 @@ Bench results for v1.2.4 (2026-12-20) are in Guru-RF/X6200-Baseband#1. The code 
   OpenX6X00 runs on it unchanged.
 - **Flash layout:** bootloader 0x08000000-0x0801FFFF (Xiegu's own, kept); application from 0x08020000, up to 896 KiB.
 - **Release file:** the `.xgf` is encrypted for Xiegu's bootloader like Xiegu's own files. The one OpenX6X00 lists is
-  its own build, from Guru-RF/X6200-Baseband's releases: `x6200_bb_fw_1.2.4-rfg0.xgf`, 680176 bytes, sha256
-  `9aad3696791e3c12bc6f01f937823468433f186e892065117f31b369104a813c`.
-- **Version string:** the base reports its version ("1.2.4-rfg0"; gdyuldin's own build "1.2.4") in the same info block
+  its own build, from Guru-RF/X6200-Baseband's releases: `x6200_bb_fw_1.2.4-rfg1.xgf`, 690272 bytes, sha256
+  `f739861151f32f7385c96d686d7dd5f4188146c11d12f157b1f1ee85a88b52cc`. The release before it, 1.2.4-rfg0, stays in the
+  list.
+- **Version string:** the base reports its version ("1.2.4-rfg1"; gdyuldin's own build "1.2.4") in the same info block
   Xiegu's firmware uses (string at 0x41 of the 128 bytes `x6200_control_get_fw_version()` returns).
 - **Extended page:** on top of Xiegu's protocol it has an extended register page (`App/app_hostlink_ext.h`):
 
@@ -41,7 +42,7 @@ Command words:
 
 - **Defaults at every base start:** CESSB **on, +2.0 dB**; CW peak on, Q 2.0; TX filter 180-2900 Hz; the page closed.
   A base reset, power cycle or flash closes the page and restores these defaults. The CW peak's and the TX filter's
-  are from the sources of 1.2.4-rfg0 (`sdr_cw.c`, `sdr_tx.c`); the "Q 4" in the comments of `app_hostlink_ext.h` is
+  are from the sources of 1.2.4-rfg1 (`sdr_cw.c`, `sdr_tx.c`); the "Q 4" in the comments of `app_hostlink_ext.h` is
   out of date.
 
 ## 2. Install path (done: #518, and the fetch from GitHub)
