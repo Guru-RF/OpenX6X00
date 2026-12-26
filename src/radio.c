@@ -241,7 +241,9 @@ static void supply_cb(void *arg) {
 
 static radio_rx_tx_change_t notify_rx_tx;
 static void(*low_power_cb)(bool) = NULL;
+static void(*low_power_warn_cb)(void) = NULL;
 static bool low_power = false;
+static bool low_warned = false;     /* and its warning, once for each */
 
 static pthread_mutex_t  control_mux;
 
@@ -636,6 +638,17 @@ static void low_power_ui_cb(void *arg) {
 
 void radio_set_low_power_cb(void (*cb)(bool)) {
     low_power_cb = cb;
+}
+
+static void low_power_warn_ui_cb(void *arg) {
+    (void)arg;
+    if (low_power_warn_cb) {
+        low_power_warn_cb();
+    }
+}
+
+void radio_set_low_power_warn_cb(void (*cb)(void)) {
+    low_power_warn_cb = cb;
 }
 
 radio_state_t radio_get_state() {
@@ -2990,6 +3003,16 @@ static bool radio_tick() {
                 }
             }
 
+            /* Its warning apart, held back by a TX that sags the battery (bat_watch.h). After the power-off's job */
+            static bat_warn_t bat_warn;
+            bool              warn = bat_warn_reading(&bat_warn, &bat_watch, pack->tx, now_time);
+
+            if (!bat_watch.low) {
+                low_warned = false;
+            } else if (warn && low_power && !low_warned) {
+                low_warned = scheduler_put_urgent(low_power_warn_ui_cb, NULL, 0);
+            }
+
 #ifdef BOARD_PWR_MAX_BAT
             /* The TX power cap and the X6200's S-meter attenuator figure follow the supply once it has been steady for
              * 5 s, as Xiegu's app waits. Until the readings count we assume external power, the cap we start with
@@ -3262,6 +3285,11 @@ static bool radio_tick() {
                 } else {
                     atomic_store(&swrscan_stop_asked, false);   /* the next reset tries again */
                 }
+            }
+            /* A low battery's warning held back by a TX waits for readings, its power-off does not: with none coming it
+             * is said now, or the radio would go off without a word */
+            if (low_power && !low_warned && now_time - pack_time > NO_DATA_MS) {
+                low_warned = scheduler_put_urgent(low_power_warn_ui_cb, NULL, 0);
             }
             /* The X6200's POWER key is in the data alone: a tap whose release fell into a gap stayed down, and its
              * hold timer (front_keys.c) made it a power-off, which the step below now carries out at once. A key

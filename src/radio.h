@@ -43,6 +43,7 @@ bool radio_init();     /* false: the base's pins or line could not be opened */
 void radio_start();
 void radio_set_rx_tx_notify_fn(radio_rx_tx_change_t cb);
 void radio_set_low_power_cb(void(*cb)(bool));
+void radio_set_low_power_warn_cb(void(*cb)(void));
 void radio_bb_reset();
 radio_state_t radio_get_state();
 

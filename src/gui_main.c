@@ -337,6 +337,7 @@ static void services_start(void) {
     rtty_init();
     radio_set_rx_tx_notify_fn(&main_screen_notify_rx_tx);
     radio_set_low_power_cb(&main_screen_notify_low_power);
+    radio_set_low_power_warn_cb(&main_screen_warn_low_power);
     /* The start trace after each step that talks to another program or the card: a hang shows between two lines */
     wifi_power_setup();     /* NetworkManager, its calls waited for */
     start_trace("services: WiFi set up");

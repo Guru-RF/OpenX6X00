@@ -97,6 +97,18 @@ bool bat_supply_reading(bat_supply_t *s, const bat_watch_t *w, uint64_t now_ms) 
     return true;
 }
 
+bool bat_warn_reading(bat_warn_t *n, const bat_watch_t *w, bool tx, uint64_t now_ms) {
+    if (tx) n->tx_ms = now_ms;
+    if (!w->low) {
+        n->low_ms = 0;
+        n->due    = false;
+        return false;
+    }
+    if (!n->low_ms) n->low_ms = now_ms;
+    if (now_ms - n->tx_ms >= BAT_WARN_RX_MS || now_ms - n->low_ms >= BAT_WARN_TX_MS) n->due = true;
+    return n->due;
+}
+
 uint8_t bat_cap_of_volts(uint8_t vbat) {
     /* 0.1 V from 6.8 V up: the median % the base reported at each, on battery and receive */
     static const uint8_t cap[] = {0, 1, 1, 3, 9, 24, 42, 56, 65, 73, 80, 84, 88, 94, 98, 100};

@@ -75,6 +75,25 @@ typedef struct {
 /* After each bat_watch_reading, from its ext and counts. True when bat changed */
 bool bat_supply_reading(bat_supply_t *s, const bat_watch_t *w, uint64_t now_ms);
 
+/* The low battery's warning on the screen, apart from the power-off (low), which it neither starts nor stops. A TX that
+ * sags the battery to BAT_LOW starts the power-off, and a short one is over, the battery back up, before the 30 s are:
+ * on an X6200 at 82 % each FT8 transmission said "Low battery! Turning off in 30s." (#500). The warning is due with the
+ * power-off running on receive: at once, but after a TX the battery has BAT_WARN_RX_MS to come back to BAT_HIGH, which
+ * calls the power-off off. And BAT_WARN_TX_MS after the power-off started in any case, 15 s before the radio is off: it
+ * does not wait for the end of a TX that goes on. An FT8 transmission, 12.64 s, is over by then. In ms, not readings:
+ * those come every 12 packets, some 60 ms on the X6100 and 0.4 s on the X6200. All zero: not due */
+#define BAT_WARN_RX_MS  5000
+#define BAT_WARN_TX_MS  15000
+
+typedef struct {
+    uint64_t low_ms;    /* the power-off runs since; 0 it does not */
+    uint64_t tx_ms;     /* the last reading on TX; 0 none yet */
+    bool     due;       /* until the power-off is called off */
+} bat_warn_t;
+
+/* After each bat_watch_reading, with its tx. True while the warning is due */
+bool bat_warn_reading(bat_warn_t *n, const bat_watch_t *w, bool tx, uint64_t now_ms);
+
 /* The % of a pack at vbat (0.1 V) on battery and receive: what an X6100 base (1.1.8) reports there,
  * from its discharge 8.3 to 6.4 V on the bench */
 uint8_t bat_cap_of_volts(uint8_t vbat);

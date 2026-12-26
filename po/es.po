@@ -12397,12 +12397,13 @@ msgstr "Pantalla completa: no sobre una app"
 
 #: src/screen_main.c
 #, c-format
-msgid "Low battery, DC IN under %d V! Turning off in 30s."
-msgstr "¡Batería baja, DC IN menor a %d V! Se apaga en 30 s."
+msgid "Low battery, DC IN under %d V! Turning off in %ds."
+msgstr "¡Batería baja, DC IN menor a %d V! Se apaga en %d s."
 
 #: src/screen_main.c
-msgid "Low battery! Turning off in 30s."
-msgstr "¡Batería baja! Se apaga en 30 s."
+#, c-format
+msgid "Low battery! Turning off in %ds."
+msgstr "¡Batería baja! Se apaga en %d s."
 
 #: src/screen_rec.c
 #, c-format

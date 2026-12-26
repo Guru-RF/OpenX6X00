@@ -11788,11 +11788,12 @@ msgstr ""
 
 #: src/screen_main.c
 #, c-format
-msgid "Low battery, DC IN under %d V! Turning off in 30s."
+msgid "Low battery, DC IN under %d V! Turning off in %ds."
 msgstr ""
 
 #: src/screen_main.c
-msgid "Low battery! Turning off in 30s."
+#, c-format
+msgid "Low battery! Turning off in %ds."
 msgstr ""
 
 #: src/screen_rec.c

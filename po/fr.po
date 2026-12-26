@@ -12389,12 +12389,13 @@ msgstr "Plein écran : pas par-dessus une app"
 
 #: src/screen_main.c
 #, c-format
-msgid "Low battery, DC IN under %d V! Turning off in 30s."
-msgstr "Batterie faible, DC IN sous %d V ! Extinction dans 30 s."
+msgid "Low battery, DC IN under %d V! Turning off in %ds."
+msgstr "Batterie faible, DC IN sous %d V ! Extinction dans %d s."
 
 #: src/screen_main.c
-msgid "Low battery! Turning off in 30s."
-msgstr "Batterie faible ! Extinction dans 30 s."
+#, c-format
+msgid "Low battery! Turning off in %ds."
+msgstr "Batterie faible ! Extinction dans %d s."
 
 #: src/screen_rec.c
 #, c-format

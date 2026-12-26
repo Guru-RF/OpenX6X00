@@ -100,6 +100,7 @@ void fake_trainer(bool open);
 typedef struct {
     uint8_t vbat, vext, batcap;
     bool    charging, tx;
+    bool    silent;     /* no packets: the base silent */
 } supply_t;
 
 typedef struct {

@@ -1273,16 +1273,23 @@ its battery. So the warning, the 30 s, the charger and the save are done
 minutes before the cut, also when a transmission at the end brings it nearer.
 The X6100 keeps 6.0 V.
 
-The battery sags under the TX current, and the readings on TX count too, so
-with a few % left a transmission can bring the warning. Back at 7.2 V (the
-X6100: 6.2 V) before the 30 s are over, or on a supply (on the X6200 one the
-radio reads at 12.0 V or more, see below), the power-off is called off. So on
-the X6200 a short transmission that pulls the battery to 7.0 V ends the run
-once it rests at 7.1 V, and one that keeps it at 7.0 V or under for the 30 s
-(WSPR, SSTV, a long over) ends it in the middle of the transmission, however
-high the battery rests. How far a transmission pulls it down on battery has
-not been measured; in the run above, 7.2 V came half an hour before the
-power-off.
+The battery sags under the TX current, and the readings on TX count too, so a
+transmission that pulls it to 7.0 V (the X6100: 6.0 V) starts the 30 s. Back
+at 7.2 V (the X6100: 6.2 V) before they are over, or on a supply (on the X6200
+one the radio reads at 12.0 V or more, see below), the power-off is called
+off. The warning waits for the end of the transmission: with the battery back
+up within 5 seconds after it, no warning is shown. If the battery stays down,
+the warning comes then, with the seconds that are left. It never waits longer
+than 15 of the 30 s, so in a long transmission it comes during it. Up to
+v0.3.16 it came at once: on an X6200 at 82 %, each FT8 transmission at 4.9 W
+showed "Low battery! Turning off in 30s." (issue #500).
+
+So on the X6200 a short transmission that pulls the battery to 7.0 V ends the
+run once it rests at 7.1 V, and one that keeps it at 7.0 V or under for the
+30 s (WSPR, SSTV, a long over) ends it in the middle of the transmission,
+however high the battery rests. How far a transmission pulls it down on
+battery has not been measured; in the run above, 7.2 V came half an hour
+before the power-off.
 
 On the X6200 a supply the radio reads under 12.0 V does not stop the
 power-off: External in the POWER box of the [Info tab](#info-tab), or the

@@ -12412,12 +12412,13 @@ msgstr "全屏: 有应用打开时不可用"
 
 #: src/screen_main.c
 #, c-format
-msgid "Low battery, DC IN under %d V! Turning off in 30s."
-msgstr "电量低, DC IN 低于 %d V! 30 秒后关机."
+msgid "Low battery, DC IN under %d V! Turning off in %ds."
+msgstr "电量低, DC IN 低于 %d V! %d 秒后关机."
 
 #: src/screen_main.c
-msgid "Low battery! Turning off in 30s."
-msgstr "电量低! 30 秒后关机."
+#, c-format
+msgid "Low battery! Turning off in %ds."
+msgstr "电量低! %d 秒后关机."
 
 #: src/screen_rec.c
 #, c-format
