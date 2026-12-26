@@ -9,7 +9,11 @@ License: GPLv3 (see `LICENSE`)
 It came here through https://github.com/randal007/x6100-js8, where randal007 made the numbered patches below. This file is
 a shortened version of the `UPSTREAM.md` there, which explains each patch in full.
 
-Copied from that commit:
+For JS8 updates use the reviewed [OpenX6100/x6100_gui](https://github.com/OpenX6100/x6100_gui) tree.
+Compared with commit `23bfdcf6733998e294f761cc8cc915a75fc39e6b` (2026-12-05).
+Patches 12, 13 and 15 and the Eigen and CRC++ licence files come from that revision.
+
+Copied from the Android port:
 
 | here                         | upstream                                                                 |
 |------------------------------|--------------------------------------------------------------------------|
@@ -36,9 +40,12 @@ The numbers are randal007's, because comments in the code use them. "Desktop" is
 10. `events::Decoded::capture_drift_ms`: the time drift in use when the decoded audio was captured.
 11. `varicode.cpp`: directed messages are packed as desktop does (a number only after SNR, and the shorter of the two
     text codings at Normal speed).
+12. `Js8Engine::set_sync_stats()`: emit sync candidates and decodes for Show decode attempts, off by default.
+13. Name the Linux decode thread `js8-decode` and log at Info when a busy decoder merges waiting windows.
+14. Withdrawn. Ultra keeps its full start delay and guard, with one decode per slot.
+15. `EngineConfig::ultra_own_thread`: optional separate Ultra queue and thread (`js8-decode-u`), thread start
+    callback and submode mask in `DecodeFinished`. Off by default.
 16. `varicode.cpp`: the command and SNR to and from compound calls (KG4UHM/6) are packed as desktop does.
-
-Patches 12, 13 and 15 of x6100-js8 are not in this copy, and 14 was withdrawn there.
 
 One more change is not on randal007's list:
 

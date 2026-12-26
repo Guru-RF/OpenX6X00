@@ -227,6 +227,15 @@ Processed Responder::relay(const Directed &d) const {
 Processed Responder::from_aprs(const std::string &dest, const std::string &text) const {
     Processed out;
     if (dest == upper_case(strip_spaces(set_.my_call))) {
+        // A delivery receipt belongs to a message we sent, not the inbox.
+        static const std::regex receipt(R"(^(ACK|REJ)([A-Z0-9]{1,5})(\}[A-Z0-9]{0,5})?(?:\s+DE\s+(\S+))?$)");
+        std::smatch m;
+        const auto body = upper_case(strip_spaces(text));
+        if (std::regex_match(body, m, receipt)) {
+            out.store = {StoreAction::Kind::AprsReceipt, m[4].matched ? m.str(4) : "APRS", set_.my_call,
+                         m.str(1), m.str(2)};
+            return out;
+        }
         out.store.kind = StoreAction::Kind::Inbox;
         out.store.from = "APRS";
         out.store.to   = set_.my_call;
@@ -261,6 +270,7 @@ Processed Responder::keep(const Directed &d) const {
         static const std::regex aprs_form("^TO:\\s*(\\S+)\\s+(.*)$");
         std::smatch             parts;
         if (std::regex_match(d.text, parts, aprs_form)) return from_aprs(parts.str(1), parts.str(2));
+        return {}; // other @APRSIS traffic is for the gateway, never ACK it
     }
     const std::string route = joined(relay_path_calls(d.from, d.text), ">");
     Processed         out   = answer(reply(route + " ACK", "MSG", ReplyKind::MsgAck));
@@ -393,7 +403,8 @@ static Processed respond(const Incoming &msg, const AutoSettings &settings, cons
     std::optional<Directed> d = parse_directed(msg.text);
     if (!d.has_value()) return {};
     // Buffered commands with text are acted on only with a good checksum.
-    if (!d->text.empty() && !msg.checksum_ok && is_checksummed_command(d->cmd)) return {};
+    const bool aprs = msg.to == "@APRSIS" && (d->cmd == " MSG" || d->cmd == " MSG TO:");
+    if (!aprs && !d->text.empty() && !msg.checksum_ok && is_checksummed_command(d->cmd)) return {};
     return who.command(*d, "");
 }
 
@@ -444,7 +455,10 @@ AutoPolicy::Action AutoPolicy::decide(const AutoReply &reply, const AutoSettings
 }
 
 void AutoPolicy::sent(const AutoReply &reply, std::int64_t now) {
-    recent_[limit_key(reply)] = now;
+    // A long-running receiver need only remember active cooldowns.
+    std::erase_if(recent_, [now](const auto &entry) { return now - entry.second >= HB_ACK_REPEAT_MS; });
+    if (reply.allcall || reply.kind == ReplyKind::HeartbeatAck || reply.kind == ReplyKind::Query)
+        recent_[limit_key(reply)] = now;
 }
 
 void AutoPolicy::user_activity(std::int64_t now) {

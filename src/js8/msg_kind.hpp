@@ -42,8 +42,8 @@ Checksum verify_command_checksum(std::string &message);
 /// ("JN35", "JN35SC12AB"). "RR73" is a sign-off, never a grid.
 bool is_grid(const std::string &text);
 
-/// The locator in a message body, or "": the word after "GRID" when it is
-/// one, otherwise the last word that is. At most 6 characters are returned;
+/// An announced locator after GRID or at the end of a CQ or heartbeat.
+/// Ignore grid-shaped words elsewhere. At most 6 characters are returned;
 /// the logs and station list keep no more than the subsquare.
 std::string find_grid(const std::string &text);
 

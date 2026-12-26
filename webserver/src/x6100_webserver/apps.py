@@ -3711,21 +3711,47 @@ def move_macro_up(mode, id):
     return change_macros(mode, up)
 
 
-# JS8 INFO and STATUS answers: the INFO= and STATUS= lines of js8_texts.txt (src/dialog_js8.c, TEXT_MAX),
-# read when the JS8 window opens. The other lines (groups, alerts, spot form) are kept as they are.
+# Shared with JS8 > Settings (src/js8_window.c). The Macros page only edits the two answers.
 JS8_TEXT_MAX = 64
+JS8_GROUPS_MAX = 95
+
+
+def js8_groups(value, strict=False):
+    """Match js8_groups_normalise. Reject an overflowing edit instead of silently dropping a group."""
+    groups = []
+    for word in value.upper().replace(",", " ").split(" "):
+        group = word if word.startswith("@") else "@" + word
+        if group == "@" or group in groups:
+            continue
+        if len(groups) == 10 or len(" ".join(groups + [group])) > JS8_GROUPS_MAX:
+            if strict:
+                raise ValueError("Up to 10 groups, 95 characters including @ and spaces")
+            break
+        groups.append(group)
+    return " ".join(groups)
 
 
 def read_js8_texts():
-    texts = {"info": "", "status": ""}
+    texts = {"info": "", "status": "", "groups": ""}
+    seen = False
     try:
         with open(settings.JS8_TEXTS_FILE, encoding="latin-1") as f:
             for line in f:
                 key, eq, val = line.rstrip("\r\n").partition("=")
-                if eq and key in ("INFO", "STATUS"):
-                    texts[key.lower()] = val[:JS8_TEXT_MAX]   # a key given twice: the last, as the GUI
+                if not eq:
+                    continue
+                if key in ("INFO", "STATUS"):
+                    texts[key.lower()] = val[:JS8_TEXT_MAX]
+                elif key == "GROUPS":
+                    texts["groups"] = js8_groups(val)
+                elif key == "X6100GROUP":
+                    seen = True
     except FileNotFoundError:
         pass
+    # The radio joins @X6100 once. An explicit empty list must stay empty.
+    groups = texts["groups"]
+    if not seen and "@X6100" not in groups.split() and len(groups) + 7 <= JS8_GROUPS_MAX:
+        texts["groups"] = js8_groups("@X6100 " + groups)
     return dict(texts, max=JS8_TEXT_MAX)
 
 
@@ -3740,25 +3766,40 @@ def set_js8_texts():
     if not isinstance(data, dict):
         return api_error(400, "Invalid request")
     new = {}
-    for key in ("info", "status"):
-        val = str(data.get(key, "")).strip()
-        if len(val) > JS8_TEXT_MAX or not all(" " <= c <= "~" for c in val):
-            return api_error(400, "%s: up to %d characters, letters, digits and symbols only"
-                             % (key.upper(), JS8_TEXT_MAX))
-        new[key] = val
+    for key in ("info", "status", "groups"):
+        if key not in data:
+            continue
+        val = data[key]
+        limit = JS8_GROUPS_MAX if key == "groups" else JS8_TEXT_MAX
+        if not isinstance(val, str) or len(val) > limit or not all(" " <= c <= "~" for c in val):
+            return api_error(400, "%s: up to %d printable ASCII characters" % (key.upper(), limit))
+        if key == "groups":
+            try:
+                new["GROUPS"] = js8_groups(val, strict=True)
+            except ValueError as ex:
+                return api_error(400, str(ex))
+            new["X6100GROUP"] = "1"
+        else:
+            new[key.upper()] = val.strip()
+    if not new:
+        return api_error(400, "No JS8 settings supplied")
     path = settings.JS8_TEXTS_FILE
     try:
+        # Match save_texts in js8_window.c. The file itself changes inode on each save.
+        lock = os.open(os.path.dirname(path) or ".", os.O_RDONLY)
         try:
-            with open(path, encoding="latin-1", newline="") as f:
-                keep = [ln for ln in f if ln.partition("=")[0] not in ("INFO", "STATUS")]
-        except FileNotFoundError:
-            keep = []
-        tmp = path + ".tmp"
-        with open(tmp, "w", encoding="latin-1", newline="") as f:
-            f.write("INFO=%s\nSTATUS=%s\n" % (new["info"], new["status"]) + "".join(keep))
-            f.flush()
-            os.fsync(f.fileno())
-        os.replace(tmp, path)
+            fcntl.flock(lock, fcntl.LOCK_EX)
+            try:
+                with open(path, encoding="latin-1", newline="") as f:
+                    keep = [ln for ln in f if ln.partition("=")[0] not in new]
+            except FileNotFoundError:
+                keep = []
+            text = "".join(f"{key}={value}\n" for key, value in new.items()) + "".join(keep)
+            if len(text) >= 2048:  # read_texts buffer
+                return api_error(400, "JS8 settings file too large")
+            replace_file(path, lambda f: f.write(text), encoding="latin-1", newline="")
+        finally:
+            os.close(lock)
     except OSError as ex:
         return api_error(500, f"Can't save: {ex}")
     return read_js8_texts()

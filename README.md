@@ -535,6 +535,8 @@ notice of its authors.
 
 ## Credits
 
+The JS8 app builds on Randal Warren VE7NHW's [x6100-js8](https://github.com/randal007/x6100-js8).
+
 Oleg Belousov R1CBU and Georgy Dyuldin R2RFE wrote the R1CBU GUI this firmware
 stands on (CW receiver, CW tune indicator, DRM/KMS output, direct spectrum
 rendering, the main knob handling); Rui Oliveira CT7ALW and R1CBU Aether

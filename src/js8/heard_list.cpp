@@ -36,6 +36,12 @@ void StationList::add(const StationEvent &heard, const std::string &mine) {
     /* Our own transmission coming back through the receiver. */
     if (!mine.empty() && base_callsign(mine) == base_callsign(heard.from)) return;
 
+    // Expired entries used to stay in memory for the whole session.
+    if (heard.when_ms - last_prune_ms_ >= 60000) {
+        std::erase_if(by_call_, [&](const auto &entry) { return heard.when_ms - entry.second.heard_ms >= EXPIRE_MS; });
+        last_prune_ms_ = heard.when_ms;
+    }
+    heard_.insert(heard.from);
     Station &s = by_call_[heard.from];
     s.call = heard.from;
     s.heard_ms = heard.when_ms;

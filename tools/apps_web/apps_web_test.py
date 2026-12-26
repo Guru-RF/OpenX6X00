@@ -91,13 +91,13 @@ def write_channels(path, channels):
                                               for c in channels]}, f)
 
 
-def wsgi_request(path, headers=None, data=None):
-    """GET or JSON POST through Bottle's WSGI app: (status, body, headers)."""
+def wsgi_request(path, headers=None, data=None, method="POST"):
+    """GET or JSON POST/PUT through Bottle's WSGI app: (status, body, headers)."""
     env = {"REQUEST_METHOD": "GET", "PATH_INFO": path, "HTTP_HOST": "127.0.0.1"}
     env.update(headers or {})
     if data is not None:
         payload = json.dumps(data).encode()
-        env.update(REQUEST_METHOD="POST", CONTENT_TYPE="application/json", CONTENT_LENGTH=str(len(payload)))
+        env.update(REQUEST_METHOD=method, CONTENT_TYPE="application/json", CONTENT_LENGTH=str(len(payload)))
         env["wsgi.input"] = io.BytesIO(payload)
     setup_testing_defaults(env)
     got = {}
@@ -232,6 +232,58 @@ class Pages(unittest.TestCase):
         self.assertIn(b'id="msg" maxlength="%d"' % tx_max, page)
         self.assertIn(b"const MAXTX = %d;" % tx_max, page)
         self.assertEqual(apps.JS8_SAVED_MAX, tx_max)
+
+    def test_js8_settings(self):
+        path = os.path.join(fresh_dir(), "js8_texts.txt")
+        self.addCleanup(setattr, settings, "JS8_TEXTS_FILE", settings.JS8_TEXTS_FILE)
+        settings.JS8_TEXTS_FILE = path
+        api = "/api/js8_texts"
+
+        def save(**fields):
+            return wsgi_request(api, data=fields, method="PUT")[0]
+
+        page = self.req("/js8")[1]
+        for field in ("groups", "info", "status"):
+            self.assertIn(b'id="js8-%s"' % field.encode(), page)
+        self.assertIn(api.encode(), page)
+        self.assertEqual(json.loads(self.req(api)[1])["groups"], "@X6100")
+        self.assertFalse(os.path.exists(path))
+        keep = b"ALERTS=TEST\r\nSPOTNOTE=HELLO=THERE\n# other settings\n"
+        with open(path, "wb") as f:
+            f.write(b"GROUPS=net, @net,abc\nINFO=FIRST\nINFO=LAST\n" + keep)
+        initial = json.loads(self.req(api)[1])
+        self.assertEqual(initial["groups"], "@X6100 @NET @ABC")
+        self.assertEqual(initial["info"], "LAST")
+        self.assertEqual(save(groups="one,@TWO @ one", info="<MYCALL>", status="A=B"), 200)
+        self.assertEqual(json.loads(self.req(api)[1]), dict(groups="@ONE @TWO", info="<MYCALL>", status="A=B", max=64))
+        self.assertEqual(save(info="NEW", status=""), 200)  # old Macros client
+        with open(path, "rb") as f:
+            before = f.read()
+        self.assertIn(keep, before)
+        self.assertIn(b"GROUPS=@ONE @TWO\nX6100GROUP=1\n", before)
+        for bad in (dict(info="a\nGROUPS=@Z"), dict(status="x" * 65), dict(groups="@\x00"), dict(groups=None),
+                    dict(groups="a" * 95), dict(groups="a b c d e f g h i j k")):
+            self.assertEqual(save(**bad), 400)
+        with open(path, "rb") as f:
+            self.assertEqual(f.read(), before)
+        self.assertEqual(save(groups=""), 200)
+        self.assertEqual(json.loads(self.req(api)[1]), dict(groups="", info="NEW", status="", max=64))
+
+    def test_js8_inbox_download(self):
+        self.addCleanup(setattr, settings, "FILEBROWSER_PATH", settings.FILEBROWSER_PATH)
+        settings.FILEBROWSER_PATH = fresh_dir()
+        path = os.path.join(settings.FILEBROWSER_PATH, "js8_inbox.txt")
+        url = "/files/js8_inbox.txt"
+        self.assertIn(url.encode(), self.req("/js8")[1])
+        self.assertEqual(self.req(url)[0], 404)
+        msg = b"1\t1000\tU\tW1ABC\t@NET\tW1ABC\tHELLO\n"
+        with open(path, "wb") as f:
+            f.write(msg)
+        code, data, headers = self.req(url)
+        self.assertEqual((code, data), (200, msg))
+        self.assertIn("attachment", headers["Content-Disposition"])
+        with open(path, "rb") as f:
+            self.assertEqual(f.read(), msg)
 
     def test_js8_saved(self):
         """The radio's saved messages as its load_saved reads them: ten lines at most, in capitals, an empty line

@@ -75,7 +75,8 @@ static bool heartbeat_ack(const std::vector<std::string> &w) {
 /* A word that closes a QSO, trailing punctuation aside: "73", "SK",
  * "RR73", "73!". */
 static bool closes_qso(const std::vector<std::string> &w) {
-    return std::any_of(w.begin(), w.end(), [](std::string word) {
+    // "73 ES GL" ends a QSO. "73 DEGREES HERE TODAY" does not.
+    return std::any_of(w.size() > 3 ? w.end() - 3 : w.begin(), w.end(), [](std::string word) {
         while (!word.empty() && std::ispunct((unsigned char)word.back())) word.pop_back();
         return word == "73" || word == "SK" || word == "RR73";
     });

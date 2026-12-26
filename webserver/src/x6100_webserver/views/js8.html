@@ -37,6 +37,13 @@
 .btn.hb.on{background:rgba(92,184,255,.14);border-color:var(--c-hb);color:var(--c-hb)}
 .acts{grid-template-columns:repeat(4,auto)}
 .quick .chip.saved{border-style:dashed}
+.js8-settings{margin:8px 0 12px}
+.js8-settings summary{cursor:pointer;color:var(--accent);font-weight:600}
+.js8-settings form{display:grid;gap:8px;padding:12px;background:var(--panel);border:1px solid var(--line);border-radius:8px}
+.js8-settings label{display:grid;align-items:center;grid-template-columns:5em minmax(0,1fr)}
+.js8-settings input{font:13px var(--mono);min-width:0}
+.js8-settings .actions{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+.js8-settings .error{color:var(--err)}
 
 /* The chat view: the conversations as a messaging app, the list beside the thread (one or the other on a phone) */
 .vsw{display:inline-flex;border:1px solid var(--line);border-radius:8px;overflow:hidden}
@@ -141,6 +148,23 @@
   <span id="ses" class="health"></span><span class="grow"></span><span id="health" class="health"></span>
   <span class="vsw" role="group" aria-label="View"><button type="button" id="v-console" aria-pressed="true">Console</button><button type="button" id="v-chat" aria-pressed="false">Chat <span class="badge" id="chat-badge" hidden>0</span></button></span>
 </div>
+<details class="js8-settings" id="js8-settings">
+  <summary>JS8 Settings</summary>
+  <form id="js8-form" autocomplete="off">
+    <label>Groups<input id="js8-groups" maxlength="95" placeholder="@NET @GROUP2" disabled></label>
+    <label>Info<input id="js8-info" maxlength="64" disabled></label>
+    <label>Status<input id="js8-status" maxlength="64" disabled></label>
+    <small>Separate up to 10 groups with spaces or commas. Info and Status are the answers to INFO? and STATUS?.
+      Leave an answer blank to clear it. Saving changes the radio’s settings without sending a message.</small>
+    <div class="actions">
+      <button type="submit" class="btn" id="js8-save" disabled>Save</button>
+      <button type="button" class="btn" id="js8-reload">Reload</button>
+      <span role="status" id="js8-result"></span>
+    </div>
+    <small><a href="/files/js8_inbox.txt" download>Download js8_inbox.txt</a> once the radio has saved a MSG for you or your groups.
+      Downloading leaves unread messages unread.</small>
+  </form>
+</details>
 <div class="chat-st" id="chat-st"></div>
 
 <section class="chat" id="chat" hidden aria-label="Chat">
@@ -293,6 +317,50 @@ open on the radio, the page opens JS8 there by itself.</p>
 <script>
 (function() {
   "use strict";
+  // Settings only use the file API, independent of the JS8 command buttons.
+  const fields = ["groups", "info", "status"], $form = $("#js8-form"), $result = $("#js8-result");
+  let savedSettings = null;
+  function changedSettings() {
+    const edits = {};
+    fields.forEach(function(k) {
+      const value = $("#js8-" + k).val();
+      if (savedSettings && value !== savedSettings[k]) edits[k] = value;
+    });
+    return edits;
+  }
+  function updateSettings(edits) {
+    $form.find("button, input").prop("disabled", true);
+    $result.removeClass("error").text(edits ? "Saving…" : "Loading…");
+    $.ajax({
+      url: "/api/js8_texts", type: edits ? "PUT" : "GET", dataType: "json", timeout: X6100_WAIT_MS,
+      contentType: "application/json", data: edits ? JSON.stringify(edits) : undefined,
+      success: function(data) {
+        savedSettings = data;
+        fields.forEach(function(k) { $("#js8-" + k).val(data[k]); });
+        $result.text(edits ? "Saved" : "");
+      },
+      error: function(xhr, why) { $result.addClass("error").text(x6100FailText(xhr, why)); },
+      complete: function() {
+        $("#js8-reload").prop("disabled", false);
+        $form.find("input").prop("disabled", !savedSettings);
+        $("#js8-save").prop("disabled", !Object.keys(changedSettings()).length);
+      }
+    });
+  }
+  $("#js8-settings").on("toggle", function() {
+    if (this.open && !Object.keys(changedSettings()).length && !$("#js8-reload").prop("disabled")) updateSettings();
+  });
+  $("#js8-reload").on("click", function() { updateSettings(); });
+  $form.on("input", function() {
+    const dirty = Object.keys(changedSettings()).length > 0;
+    $("#js8-save").prop("disabled", !dirty);
+    $result.removeClass("error").text(dirty ? "Unsaved" : "");
+  }).on("submit", function(e) {
+    e.preventDefault();
+    const edits = changedSettings();
+    if (Object.keys(edits).length) updateSettings(edits);
+  });
+
   const MYCALL = {{!me}}.toUpperCase(), MYGRID = {{!grid}}.toUpperCase();
   const MYBASE = MYCALL.split("/").reduce(function(a, b) { return b.length > a.length ? b : a; }, "");
   /* by the app's speed (js8_speed_t): its name and the 8 tones' width, Hz; by a message's submode: its width and
