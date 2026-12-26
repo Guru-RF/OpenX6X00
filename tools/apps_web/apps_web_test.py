@@ -16,10 +16,8 @@ See the Makefile:
    app's own branch, which wants operate and control: after it, a viewer's "ft8 wf 1" was refused as an unknown
    command. "js8 send TEXT" is taken before the words are split (its text has spaces), a text message of 500
    characters fits TEXT_MAX, and the JS8 page's ring and lines are as the page reads them.
-5. Each Apps page opens its app on the radio by itself, once (RadioSession.autoOpen in radio_session.js, from
-   OlivLoze's fork): auto_open.js runs it under node on a clock of its own (opened after the wait for the role, never
-   over another app, not paired said without a dialog, once only, a timeout said); each page calls it with its own
-   command and its app's names, on its app's message and on the radio's state.
+5. JS8 and WeFax call RadioSession.autoOpen once. auto_open.js tests the shared helper under Node with a simulated
+   clock. FT8 waits for the operator to press Open, including when another app is already running.
 Its files go in build/ (the Makefile empties it first).
 """
 import io
@@ -219,10 +217,18 @@ class Pages(unittest.TestCase):
             code, page, _ = self.req("/" + name)
             self.assertEqual(code, 200)
             self.assertIn(b'<a href="/%s"' % name.encode(), page)
-            m = re.search(rb"const MYCALL = (.*?)\.toUpperCase\(\), MYGRID = (.*?)\.toUpperCase\(\);", page)
+            if name == "ft8":
+                m = re.search(rb"startFt8Mobile\((.*?), (.*?)\);", page)
+                self.assertIn(b'src="/static/js/ft8_mobile.js?', page)
+                code, client, _ = self.req("/static/js/ft8_mobile.js")
+                self.assertEqual(code, 200)
+            else:
+                m = re.search(rb"const MYCALL = (.*?)\.toUpperCase\(\), MYGRID = (.*?)\.toUpperCase\(\);", page)
+                client = page
+            self.assertIsNotNone(m, name)
             self.assertEqual((json.loads(m.group(1)), json.loads(m.group(2))), ('ON0X"</script>', "JO20sv"), name)
             self.assertNotIn(b"</", m.group(0))
-            self.assertIn(b'"%s wf 1"' % name.encode(), page)
+            self.assertIn(b'"%s wf 1"' % name.encode(), client)
 
     def test_js8_page_room(self):
         """The box takes what the radio sends (TX_TEXT_MAX in js8_window.c), and no more; the chat's the room left
@@ -468,12 +474,11 @@ class AutoOpen(unittest.TestCase):
         self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
         self.assertIn("auto_open: 16 checks, 0 failed", r.stdout)
 
-    def test_each_page_calls_it(self):
-        """With its own command and the names the radio gives its app (screen_main.c app_name: the FT8 app is FT8,
-        FT4 or FT2), on its app's message and on "state"; the pages load the radio_session.js that has it"""
+    def test_js8_and_wefax_auto_open(self):
+        """Check automatic opening on the app message and the radio state for JS8 and WeFax."""
         views = os.path.join(TOP, "webserver", "src", "x6100_webserver", "views")
-        names = {"ft8": "PROTOS", "js8": '["JS8"]', "wefax": '["WeFax"]'}
-        for app in APPS:
+        names = {"js8": '["JS8"]', "wefax": '["WeFax"]'}
+        for app in names:
             with open(os.path.join(views, app + ".html")) as f:
                 page = f.read()
             self.assertIn('RadioSession.autoOpen({cmd: "%s", names: %s' % (app, names[app]), page, app)
@@ -482,8 +487,25 @@ class AutoOpen(unittest.TestCase):
                             app)
             self.assertTrue(re.search(r'head === "state"\)(?:[^\n]*\n){0,2}[^\n]*autoOpen\(\)', page), app)
             self.assertIn("/static/js/radio_session.js?v=9", page, app)
-        self.assertIn('PROTOS = ["FT4", "FT8", "FT2"]', open(os.path.join(views, "ft8.html")).read())
         self.assertIn("autoOpen: autoOpen", open(os.path.join(STATIC, "js", "radio_session.js")).read())
+
+    def test_ft8_waits_for_open(self):
+        """FT8 has one explicit Open action and leaves other running apps alone."""
+        with open(os.path.join(TOP, "webserver", "src", "x6100_webserver", "views", "ft8.html")) as f:
+            page = f.read()
+        with open(os.path.join(STATIC, "js", "ft8_mobile.js")) as f:
+            client = f.read()
+        with open(os.path.join(STATIC, "js", "ft8_desk.js")) as f:
+            desk = f.read()
+        self.assertIn("/static/js/radio_session.js?v=9", page)
+        self.assertIn("/static/js/ft8_desk.js?", page)
+        self.assertIn('PROTOS = ["FT4", "FT8", "FT2"]', desk)
+        self.assertNotIn("autoOpen(", page + client + desk)
+        self.assertIn('id="b-open"', page)
+        self.assertEqual(client.count('"ft8 open"'), 1)
+        action = client.split('control("b-open",', 1)[1].split("\n  });", 1)[0]
+        self.assertIn("otherApp()", action)
+        self.assertIn('request(open ? "ft8 open" : "ft8 close"', action)
 
 
 class DisplayPage(unittest.TestCase):

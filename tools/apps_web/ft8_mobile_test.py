@@ -1,0 +1,110 @@
+"""Run with python3 tools/apps_web/ft8_mobile_test.py (Bottle required).
+Uses a temporary station and WSGI requests in memory, without a radio or listener.
+SPDX-License-Identifier: LGPL-2.1-or-later
+"""
+import gzip
+import json
+from pathlib import Path
+import re
+import sqlite3
+import sys
+import tempfile
+import unittest
+from unittest.mock import patch
+from wsgiref.util import setup_testing_defaults
+
+import bottle
+
+ROOT = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(ROOT / "webserver/src"))
+from x6100_webserver import apps, settings, config_pages  # noqa: E402
+
+
+def get(path, **headers):
+    env = dict(PATH_INFO=path, REQUEST_METHOD="GET", HTTP_HOST="127.0.0.1", **headers)
+    setup_testing_defaults(env)
+    reply = []
+
+    def start(status, pairs, exc_info=None):
+        reply.extend([int(status.split()[0]), dict(pairs)])
+
+    result = apps.app(env, start)
+    try:
+        return (*reply, b"".join(result))
+    finally:
+        if hasattr(result, "close"):
+            result.close()
+
+
+class Mobile(unittest.TestCase):
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        home = self.home = Path(tmp.name)
+        (home / "logs").mkdir()
+        db = home / "params.db"
+        with sqlite3.connect(db) as con:
+            con.execute("CREATE TABLE params (name TEXT PRIMARY KEY, val TEXT)")
+            con.executemany("INSERT INTO params VALUES (?, ?)", [("callsign", "W1ABC/P"), ("qth", "FN31")])
+        con.close()
+        changes = patch.multiple(settings, DB_PATH=str(db), SMARTCW_PORT=0, FIELD_DIR=str(home),
+                                 QSO_LOG_DB=str(home / "missing.db"))
+        changes.start()
+        self.addCleanup(changes.stop)
+        bottle.TEMPLATES.clear()
+        self.addCleanup(bottle.TEMPLATES.clear)
+
+    def test_apps_menu(self):
+        for path in ("/ft8", "/js8", "/ft8"):
+            code, _, body = get(path)
+            self.assertEqual(code, 200, path)
+            html = body.decode()
+            self.assertNotIn('href="/ft8-mobile"', html)
+            for item in ("/ft8", "/js8"):
+                self.assertEqual(html.count('href="' + item + '"'), 1)
+                self.assertEqual('href="' + item + '" aria-current="page"' in html, item == path)
+            self.assertEqual("startFt8Mobile(" in html, path == "/ft8")
+            self.assertEqual("ft8_mobile.css" in html, path == "/ft8")
+
+    def test_station(self):
+        code, _, page = get("/ft8")
+        self.assertEqual(code, 200)
+        self.assertIn(b'startFt8Mobile("W1ABC/P", "FN31")', page)
+        with patch.object(apps, "read_param", side_effect=lambda name: "W2XYZ" if name == "callsign" else "FN20"):
+            _, _, fresh = get("/ft8")
+        self.assertIn(b'startFt8Mobile("W2XYZ", "FN20")', fresh)
+        self.assertNotIn(b"W1ABC/P", fresh)
+        bad = '</script><img src=x onerror=alert(1)>'
+        with patch.object(apps, "read_param", return_value=bad):
+            code, _, html = get("/ft8")
+        self.assertEqual(code, 200)
+        self.assertNotIn(bad.encode(), html)
+        self.assertIn(br"\u003c/script>", html)
+
+    def test_assets(self):
+        _, _, page = get("/ft8")
+        paths = re.findall(rb'(?:src|href)="(/static/(?:js|css)/(?:ft8_[^"?]+|app_wall.js))', page)
+        self.assertEqual(len(set(paths)), 4)
+        for path in paths:
+            code, _, body = get(path.decode())
+            self.assertEqual(code, 200)
+            self.assertIn(b"SPDX-License-Identifier", body)
+            if config_pages.gzip:
+                code, headers, packed = get(path.decode(), HTTP_ACCEPT_ENCODING="gzip")
+                self.assertEqual(code, 200)
+                self.assertEqual(headers.get("Content-Encoding"), "gzip")
+                self.assertEqual(gzip.decompress(packed), body)
+
+    def test_logged_contact_without_qsl(self):
+        path = self.home / "logs/20260605.adi"
+        body = b"<EOH><CALL:5>W1ABC<QSO_DATE:8>20260605<TIME_ON:6>102825<BAND:3>40M<MODE:3>FT8<EOR>"
+        path.write_bytes(body)
+        code, _, data = get("/api/logs")
+        self.assertEqual(code, 200)
+        record, = json.loads(data)["qsos"]
+        self.assertEqual((record["call"], record["qso_date"], record["time_on"]), ("W1ABC", "20260605", "102825"))
+        self.assertEqual(path.read_bytes(), body)
+
+
+if __name__ == "__main__":
+    unittest.main()
