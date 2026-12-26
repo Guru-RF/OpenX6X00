@@ -3,6 +3,9 @@
 Applied by `buildroot/local-build.sh` to U-Boot 2023.01, the version the X6200's buildroot tree builds. The X6100
 builds U-Boot 2026.07 and gets none of this.
 
+The card image has another SPL now (`../spl`). Both patches change code that only the SPL has, so they are still in the
+U-Boot 2023.01 that buildroot builds, but not on the card any more.
+
 - `0001`: the SPL changes the processor's PLL gated, with M = 1, and waits for its lock, for the X6200s that stay
   dark with the card in (issue #47).
 - `0002`: if all 100000 reads miss the lock bit, keep the CPU on the 24 MHz oscillator and stop the SPL.
@@ -29,9 +32,8 @@ consistently dark, one intermittent) and one had V1.0.0 (consistently dark). The
 `0001`. Friday's X6200 SD image needs both patches and the Buildroot staging correction.
 
 The owner's normally booting X6200 started once from a v0.3.14 bench card carrying both patches. Readback
-confirmed the card's SPL and SD root filesystem. There is no matched series and no affected-unit result
-for this pair. After official publication, affected owners can try the X6200 image on a spare card and
-return to a known-good card if needed.
+confirmed the card's SPL and SD root filesystem. There is no matched series for this pair. Four other affected
+X6200s stayed dark with it, or usually did (v0.3.15 and v0.3.16, #47).
 
 `0001` continues to the PLL after the last unsuccessful read. With `0002` the SPL stops on the oscillator at
 that point. The first call (408 MHz) precedes console and DRAM setup and stops silently. The second (1008 MHz)

@@ -218,7 +218,8 @@ if [ $MODEL = x6200 ]; then
     # (buildroot/x6200/rtw88, README.md there)
     cp $GUI/buildroot/x6200/rtw88/*.patch $EXT/package/rtw88/
     # U-Boot 2023.01 (the X6200's; the X6100 builds 2026.07): the SPL's CPU PLL change, for the X6200s that stay dark
-    # with the card in (issue #47; buildroot/x6200/uboot). buildroot applies what is in BR2_GLOBAL_PATCH_DIR
+    # with the card in (issue #47; buildroot/x6200/uboot). buildroot applies what is in BR2_GLOBAL_PATCH_DIR. The card
+    # image has another SPL in place of this one (buildroot/x6200/spl, below)
     grep -qF 'BR2_GLOBAL_PATCH_DIR="$(BR2_EXTERNAL_X6200_PATH)/board/X6200/patches"' $DEFCONFIG
     # This directory belongs to this overlay. Drop any patch left there by an earlier build.
     uboot_patches=$EXT/board/X6200/patches/uboot
@@ -322,6 +323,15 @@ if [ $MODEL = x6200 ]; then
     echo "== OpenX6X00's own base firmware (tools/base_update/image_base.py)"
     python3 $GUI/tools/base_update/image_base.py --cache $HOME/.cache/openx6x00/base $BOARD/rootfs-overlay
     rm -rf $BR/build/target/usr/share/x6100/base    # an earlier build's: buildroot never removes what it put there
+fi
+
+if [ $MODEL = x6200 ]; then
+    # The card's SPL, the boot loader's first stage: U-Boot 2017.11's, for the X6200s that stay dark with the card in
+    # (issue #47), built from source on every run and written into the finished image at the end. Here, before the long
+    # part: the build stops when U-Boot's tarball or the compiler cannot be fetched, or one byte of the SPL is another
+    echo "== The card's SPL: U-Boot 2017.11's (buildroot/x6200/spl/build.sh)"
+    X6200_SPL=$(bash $GUI/buildroot/x6200/spl/build.sh)
+    [ -s "$X6200_SPL" ]
 fi
 
 echo "== Configure"
@@ -576,6 +586,12 @@ echo "   ft8_lib ${FT8LIB_VER:0:7}: /usr/lib/libft8.so $(sha256sum $BR/build/tar
 python3 $GUI/tools/update/mkbundle.py --target $BR/build/target --manifest $(ls -d $BR/build/build/$GUI_PKG-*/install_manifest.txt | head -1) \
     --version $VER --model $MODEL --out $BR/build/images/$OUT-v$VER-update.tar.gz $KEYARG
 
+if [ $MODEL = x6200 ]; then
+    # After the last make, which writes sdcard.img anew with the SPL of buildroot's own U-Boot 2023.01: 24576 bytes at
+    # byte 8192 are replaced, and U-Boot 2023.01 and all that follows it stay
+    echo "== The card image's SPL: U-Boot 2017.11's (buildroot/x6200/spl/put.sh)"
+    bash $GUI/buildroot/x6200/spl/put.sh "$X6200_SPL" $BR/build/images/sdcard.img
+fi
 cp $BR/build/images/sdcard.img $BR/build/images/$OUT-local-sdcard.img
 ls -la $BR/build/images/$OUT-local-sdcard.img
 [ -n "$UPSTREAM_NOTE" ] && printf '%s\n' "$UPSTREAM_NOTE"     # again, after the long log
