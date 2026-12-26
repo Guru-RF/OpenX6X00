@@ -83,8 +83,8 @@
 #include <time.h>
 #include <unistd.h>
 
-#define SCAN_LE_S       3       /* Scan: LE turn (keyboards) ...           */
-#define SCAN_BREDR_S    5       /* ... then classic (headphones) ...       */
+#define SCAN_LE_S       3       /* Scan: LE turn ...                       */
+#define SCAN_BREDR_S    5       /* ... then classic ...                    */
 #define SCAN_ROUNDS     2       /* ... twice: 16 s, see do_scan()          */
 #define PAIR_FIND_S     30      /* wait this long for a new device to show up */
 #define PAIR_TIMEOUT_MS 60000
@@ -436,7 +436,7 @@ static GVariant *managed_objects(void) {
  * "auto", "le" or "bredr". Classic and LE together is what this chip
  * (RTL8723BU) does worst: during a classic inquiry it hears hardly any LE
  * advertising, none at all after BT was switched off and on with WiFi
- * running. So keyboards are looked for with "le", and Scan takes turns. */
+ * running. Scan and keyboard rediscovery take turns on each transport. */
 static bool discovery(bool on, const char *transport) {
     char      en[96];
     GVariant *r;
@@ -797,17 +797,28 @@ static bool find_keyboard(const char *name, const char *addr, char *out, size_t 
     return found;
 }
 
-/* Wait for a keyboard to (re)appear, LE only, polled every half second as
- * its pairing window may be short */
-static bool wait_keyboard(const char *name, const char *addr, char *out, size_t out_sz, bool *scanned) {
-    *scanned = discovery(true, "le");
-    plog("discovery (LE) %s, waiting up to %d s", *scanned ? "on" : "FAILED", PAIR_FIND_S);
-    for (int i = 0; i < PAIR_FIND_S * 2; i++) {
-        if (find_keyboard(name, addr, out, out_sz)) {
-            plog("found %s after %d.%d s", out, i / 2, (i % 2) * 5);
+/* Poll during each discovery turn: the keyboard's pairing window may be short. */
+static bool wait_keyboard(const char *name, const char *addr, char *out, size_t out_sz) {
+    gint64 deadline = g_get_monotonic_time() + PAIR_FIND_S * G_USEC_PER_SEC;
+
+    for (bool le = true; g_get_monotonic_time() < deadline; le = !le) {
+        const char *transport = le ? "le" : "bredr";
+        bool scanned = discovery(true, transport);
+        gint64 turn_end = g_get_monotonic_time() + (le ? SCAN_LE_S : SCAN_BREDR_S) * G_USEC_PER_SEC;
+        bool found = false;
+
+        while (g_get_monotonic_time() < deadline) {
+            found = find_keyboard(name, addr, out, out_sz);
+            if (found) break;
+            gint64 left = MIN(turn_end, deadline) - g_get_monotonic_time();
+            if (left <= 0) break;
+            g_usleep(MIN(left, G_USEC_PER_SEC / 2));
+        }
+        if (scanned) discovery(false, NULL);
+        if (found) {
+            plog("keyboard: found %s during %s turn", out, transport);
             return true;
         }
-        usleep(500000);
     }
     return false;
 }
@@ -875,8 +886,7 @@ static void do_pair_connect(const char *addr) {
         if (props && g_variant_lookup(props, "Name", "&s", &n)) {
             snprintf(name, sizeof(name), "%s", n);
         }
-        /* Only classic devices have a Class: a Bluetooth 3.0 keyboard (Rii BT11) keeps its address
-         * and never shows up in the LE search below, so it pairs like headphones do */
+        /* A classic keyboard (Rii BT11) keeps its address: pair it where Scan found it. */
         classic = props && g_variant_lookup(props, "Class", "u", &cls);
         unref(props);
     }
@@ -891,9 +901,8 @@ static void do_pair_connect(const char *addr) {
                    NULL, CALL_TIMEOUT_MS, NULL, 0));
         set_activity("press the keyboard's pairing key");
         plog("keyboard: waiting for \"%s\" to advertise again", name);
-        if (!wait_keyboard(name, addr, kbd_addr, sizeof(kbd_addr), &scanned)) {
+        if (!wait_keyboard(name, addr, kbd_addr, sizeof(kbd_addr))) {
             plog("result: keyboard not found");
-            if (scanned) discovery(false, NULL);
             set_activity("keyboard not found");
             return;
         }
