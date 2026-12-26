@@ -84,7 +84,7 @@ struct AutoReply { // one answer, before the switches decide its fate
 /// group goes in the inbox together with its relay route; a "MSG TO:" is
 /// held for the station it names.
 struct StoreAction { // where a message goes, if anywhere
-    enum class Kind { None, Inbox, Held };
+    enum class Kind { None, Inbox, Held, AprsReceipt };
     Kind kind = Kind::None;
     std::string from;
     std::string to;

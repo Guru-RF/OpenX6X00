@@ -124,6 +124,7 @@ void js8_stations_add(js8_stations_t *s, const js8_rx_msg_t *msg, const char *my
 /* Copies at most max rows into out: stations that called us come first,
  * the rest follow by last heard. Returns how many were copied. */
 int js8_stations_list(js8_stations_t *s, int64_t now_ms, js8_station_t *out, int max);
+bool js8_stations_heard_before(js8_stations_t *s, const char *call);
 void js8_stations_clear(js8_stations_t *s);
 
 /* ---- Automatic replies and heartbeat timing ---- */
@@ -132,7 +133,7 @@ typedef struct js8_held js8_held_t;   /* opaque, see "Held messages" */
 typedef struct js8_inbox js8_inbox_t; /* opaque, see "Inbox" */
 
 /* Room for a relay path such as "K2XYZ>N0XYZ". */
-#define JS8_PATH_LEN 48
+#define JS8_PATH_LEN JS8_RX_TEXT_LEN
 
 /* The operator's switches and station details, read on every message. */
 typedef struct {
@@ -181,7 +182,7 @@ typedef struct {
     char              deliver_group_call[JS8_RX_CALL_LEN]; /* for a group message, the station fetching it */
 } js8_auto_result_t;
 
-typedef enum { JS8_STORED_NONE = 0, JS8_STORED_INBOX, JS8_STORED_HELD } js8_stored_kind_t;
+typedef enum { JS8_STORED_NONE = 0, JS8_STORED_INBOX, JS8_STORED_HELD, JS8_STORED_APRS_RECEIPT } js8_stored_kind_t;
 
 /* A message js8_process() put in the inbox or the held store. */
 typedef struct {
@@ -190,8 +191,8 @@ typedef struct {
     bool              resend;                 /* already stored: a repeat, not a new message */
     char              from[JS8_RX_CALL_LEN];  /* sender */
     char              to[JS8_RX_CALL_LEN];    /* recipient */
-    char              path[JS8_PATH_LEN];     /* route it came by */
-    char              text[JS8_RX_TEXT_LEN];  /* message body */
+    char              path[JS8_PATH_LEN];     /* route, or ACK / REJ for an APRS receipt */
+    char              text[JS8_RX_TEXT_LEN];  /* message body, or APRS message ID */
 } js8_stored_t;
 
 typedef struct js8_auto js8_auto_t; /* opaque: the rate limits */
@@ -316,6 +317,7 @@ typedef struct {
 /* Opens the inbox kept in the file at path (no file: empty inbox). Every
  * change is written back at once. */
 js8_inbox_t *js8_inbox_open(const char *file);
+const char *js8_inbox_notice(js8_inbox_t *s);
 void js8_inbox_close(js8_inbox_t *b);
 /* Stores a message and returns its id; the same text again within 30
  * minutes returns the first id. -1 when the file could not be written
@@ -344,6 +346,7 @@ typedef struct {
 } js8_held_msg_t;
 
 js8_held_t *js8_held_open(const char *file);
+const char *js8_held_notice(js8_held_t *s);
 void js8_held_close(js8_held_t *h);
 /* Stores a message for to and returns its id (a repeat returns the first
  * id), or -1 when the file could not be written. */
@@ -356,9 +359,10 @@ void js8_held_delivered(js8_held_t *h, int msg_id);
 void js8_held_group_delivered(js8_held_t *h, int msg_id, const char *station);
 /* Desktop's reminder for stored messages: when a station we hold mail for
  * was heard in the last 15 minutes and has not been reminded for 8 hours,
- * writes "W1ABC RETRIEVE MSG 3" to text, marks it reminded and returns true. */
+ * writes "W1ABC RETRIEVE MSG 3" to text. Mark it told only after queueing. */
 bool js8_held_push_due(js8_held_t *h, const js8_heard_t *heard, unsigned n_heard, int64_t now_ms,
-                       char *text, unsigned text_len);
+                       char *text, unsigned text_len, int *id);
+void js8_held_push_sent(js8_held_t *h, int id, int64_t now_ms);
 void js8_held_delete(js8_held_t *h, int msg_id);
 /* Messages still waiting to be fetched. */
 int js8_held_waiting(js8_held_t *h);
@@ -420,6 +424,10 @@ void js8_macros_expand(const char *text, const js8_macro_values_t *v, bool prune
 /* True when text contains <CALL>, <SNR> or <TDELTA>, so a station must be
  * selected first. */
 bool js8_macros_need_station(const char *text);
+
+/* Small files on the DATA partition. A false read forbids saving over the original. */
+bool js8_file_read(const char *path, char *buf, unsigned len, char *notice, unsigned notice_len);
+bool js8_file_write(const char *path, const char *text);
 
 #ifdef __cplusplus
 }

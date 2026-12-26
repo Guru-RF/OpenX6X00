@@ -7,6 +7,7 @@
 #include "tx_engine.hpp"
 
 #include "frame_joiner.hpp"
+#include "directed_msg.hpp"
 #include "msg_kind.hpp"
 #include "rx_engine.hpp" /* wall_ms() */
 #include "frame_text.hpp"
@@ -113,6 +114,11 @@ TxPlan plan_message(const std::string &call, const std::string &grid, const std:
     TxPlan p;
     p.speed = spd.id;
     p.text = clean_text(message);
+    // Desktop's QUERY CALL menu always supplies the question mark. Leave
+    // relays and free text containing those words as typed.
+    if (auto d = parse_directed("X: " + p.text); d && d->cmd == " QUERY CALL" && !d->text.empty() &&
+        d->text.find(' ') == std::string::npos && d->text.back() != '?')
+        p.text += '?';
 
     if (call.empty()) {
         p.error = "set your callsign first";

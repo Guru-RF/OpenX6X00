@@ -138,9 +138,14 @@ Checksum verify_command_checksum(std::string &message) {
     if (first == std::string_view::npos) return Checksum::None;
     payload = payload.substr(first, payload.find_last_not_of(' ') - first + 1);
 
+    // Desktop omits the checksum on messages a gateway passes back from APRS.
+    const bool aprs = message.compare(to_begin, to_end - to_begin, "@APRSIS") == 0 &&
+                      (found->seen == " MSG" || found->seen == " MSG TO:");
+    const Checksum bad = aprs ? Checksum::None : Checksum::Invalid;
+
     // 32-bit checksums are 6 characters, 16-bit ones 3; a space must precede it.
     const std::size_t width = sum_bits == 32 ? 6 : 3;
-    if (payload.size() < width + 2 || payload[payload.size() - width - 1] != ' ') return Checksum::Invalid;
+    if (payload.size() < width + 2 || payload[payload.size() - width - 1] != ' ') return bad;
     const std::string sum(payload.substr(payload.size() - width));
     const std::string text(payload.substr(0, payload.size() - width - 1));
     const bool        ok = sum_bits == 32 ? js8core::protocol::varicode::checksum32_valid(sum, text)
@@ -151,7 +156,7 @@ Checksum verify_command_checksum(std::string &message) {
         message.erase(message.find_last_not_of(' ') + 1 - width);
         while (!message.empty() && message.back() == ' ') message.pop_back();
     }
-    return ok ? Checksum::Valid : Checksum::Invalid;
+    return ok ? Checksum::Valid : bad;
 }
 
 bool is_grid(const std::string &text) {
@@ -174,11 +179,13 @@ bool is_grid(const std::string &text) {
 }
 
 std::string find_grid(const std::string &text) {
-    const auto w = words_of(text);
+    const auto w = words_of(to_upper(text));
     for (std::size_t i = 1; i < w.size(); ++i)
         if (w[i - 1] == "GRID" && is_grid(w[i])) return w[i].substr(0, 6);
-    for (std::size_t i = w.size(); i-- > 0;)
-        if (is_grid(w[i])) return w[i].substr(0, 6);
+    if (w.size() < 2) return {};
+    const bool hb = w[0] == "@HB" || w[1] == "HEARTBEAT";
+    const bool cq = w[0] == "CQ" || (w[0] == "@ALLCALL" && w[1] == "CQ");
+    if ((hb || cq) && is_grid(w.back())) return w.back().substr(0, 6);
     return {};
 }
 

@@ -8,6 +8,7 @@
 
 #include <cstdint>
 #include <map>
+#include <set>
 #include <optional>
 #include <string>
 #include <vector>
@@ -51,9 +52,13 @@ public: /* used by the dialog's operations and the tests */
      * first. */
     std::vector<Station> sorted(std::int64_t now) const;
 
-    void clear() { by_call_.clear(); }
+    // The new-station alert remembers calls even after their details expire.
+    bool heard_before(const std::string &call) const { return heard_.contains(call); }
+    void clear() { by_call_.clear(); heard_.clear(); }
 
 private: /* keyed by the call exactly as decoded */
+    std::set<std::string> heard_;
+    std::int64_t last_prune_ms_ = 0;
     std::map<std::string, Station> by_call_;
 };
 

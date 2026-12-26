@@ -82,7 +82,6 @@ class MessageAssembler final {
     Emit                   on_done_;
     Emit                   on_progress_;
     std::map<Slot, Pending> pending_;
-    std::uint32_t          last_id_ = 0;
 };
 
 /// Catches a frame decoded twice in one slot. Turbo is decoded again every

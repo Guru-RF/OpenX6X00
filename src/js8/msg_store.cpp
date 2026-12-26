@@ -5,19 +5,16 @@
  */
 
 #include "msg_store.hpp"
+#include "datafile.hpp"
 
 #include "msg_kind.hpp"
 
 #include <algorithm>
 #include <cerrno>
 #include <climits>
-#include <cstdio>
 #include <cstdlib>
-#include <fstream>
 #include <regex>
 #include <sstream>
-#include <fcntl.h>
-#include <unistd.h>
 
 namespace x6100 {
 namespace js8 {
@@ -76,43 +73,19 @@ static bool read_number(const std::string &s, long long lo, long long hi, long l
     return true;
 }
 
-// Reads every data line of a file (comments and blank lines skipped, a
-// Windows line end tolerated) as its fields. False when the file exists
-// but can't be read; a missing file is simply empty.
-static bool read_records(const std::string &path, std::vector<std::vector<std::string>> &records) {
-    std::ifstream in(path);
-    if (!in) return access(path.c_str(), F_OK) != 0;
+// A failed read must never turn a partial file into the next saved inbox.
+static bool read_records(const std::string &path, std::vector<std::vector<std::string>> &records,
+                         std::string &notice) {
+    auto file = read_data_file(path);
+    notice = file.notice;
+    std::istringstream in(file.text);
     std::string line;
     while (std::getline(in, line)) {
-        if (line.empty() || line.front() == '#') continue; // blank or a comment
+        if (line.empty() || line.front() == '#') continue;
         if (line.back() == '\r') line.pop_back();
         records.push_back(split_tabs(line));
     }
-    return true;
-}
-
-// Replaces `path` with `content` through a temporary file, synced before
-// the rename so a power cut leaves either the old file or the new one.
-static bool replace_file(const std::string &path, const std::string &content) {
-    const std::string tmp = path + ".tmp";
-    FILE             *out = std::fopen(tmp.c_str(), "w");
-    if (out == nullptr) return false;
-    bool good = std::fwrite(content.data(), 1, content.size(), out) == content.size();
-    good      = good && std::fflush(out) == 0;
-    good      = good && fsync(fileno(out)) == 0;   // an SD card error here is a failed save, not a success
-    good = (std::fclose(out) == 0) && good;
-    if (good && std::rename(tmp.c_str(), path.c_str()) == 0) {
-        // The rename itself made durable: the directory
-        std::string dir = path.substr(0, path.rfind('/'));
-        int         dfd = open(dir.empty() ? "." : dir.c_str(), O_RDONLY | O_DIRECTORY);
-        if (dfd >= 0) {
-            fsync(dfd);
-            close(dfd);
-        }
-        return true;
-    }
-    std::remove(tmp.c_str());
-    return false;
+    return file.writable;
 }
 
 static bool all_digits(const std::string &s) {
@@ -145,7 +118,8 @@ bool Inbox::load(const std::string &file) {
     items_.clear();
     fresh_id_ = 1;
     std::vector<std::vector<std::string>> records;
-    if (!read_records(file, records)) return false;
+    writable_ = read_records(file, records, notice_);
+    if (!writable_) return false;
     for (const auto &f : records) {
         const bool with_route = f.size() == 7;
         long long  id = 0, when = 0;
@@ -172,7 +146,7 @@ bool Inbox::save(const std::string &file) const {
         for (const std::string *s : {&msg.from, &msg.to, &msg.path, &msg.text}) content += '\t' + field(*s);
         content += '\n';
     }
-    return replace_file(file, content);
+    return writable_ && write_data_file(file, content);
 }
 
 int Inbox::add(const std::string &from, const std::string &text, std::int64_t when, const std::string &to,
@@ -251,7 +225,8 @@ bool HeldMessages::load(const std::string &file) {
     items_.clear();
     fresh_id_ = 1;
     std::vector<std::vector<std::string>> records;
-    if (!read_records(file, records)) return false;
+    writable_ = read_records(file, records, notice_);
+    if (!writable_) return false;
     for (const auto &f : records) {
         const bool full = f.size() == 9;
         long long  id = 0, when = 0, told = 0;
@@ -293,7 +268,7 @@ bool HeldMessages::save(const std::string &file) const {
         content += '\t' + std::to_string(msg.notified_ms) + '\t' + std::string(fetched.c_str()) + '\t' + field(msg.text);
         content += '\n';
     }
-    return replace_file(file, content);
+    return writable_ && write_data_file(file, content);
 }
 
 int HeldMessages::add(const std::string &from, const std::string &to, const std::string &text, std::int64_t when,
@@ -390,8 +365,8 @@ bool HeldMessages::mark_group_delivered(int which, const std::string &member) {
 }
 
 std::optional<std::pair<int, std::string>> HeldMessages::push_due(const std::vector<Heard> &recent,
-                                                                  std::int64_t now_ms) {
-    for (HeldMessage &msg : items_) {
+                                                                  std::int64_t now_ms) const {
+    for (const HeldMessage &msg : items_) {
         if (!undelivered(msg) || msg.to.empty() || msg.is_group()) continue;
         const bool around = std::any_of(recent.begin(), recent.end(), [&](const Heard &h) {
             bool same_station = h.call == msg.to || base_callsign(h.call) == msg.to;
@@ -399,10 +374,18 @@ std::optional<std::pair<int, std::string>> HeldMessages::push_due(const std::vec
         });
         if (!around) continue;
         if (msg.notified_ms != 0 && now_ms - msg.notified_ms < PUSH_REPEAT_MS) continue;
-        msg.notified_ms = now_ms;
         return std::make_pair(msg.id, msg.to + " RETRIEVE MSG " + std::to_string(msg.id));
     }
     return {};
+}
+
+bool HeldMessages::notified(int id, std::int64_t now_ms) {
+    for (auto &msg : items_) {
+        if (msg.id != id) continue;
+        msg.notified_ms = now_ms;
+        return true;
+    }
+    return false;
 }
 
 std::optional<HeldMessage> HeldMessages::get(int wanted) const {

@@ -39,7 +39,7 @@ class Inbox { // "MSG" messages sent to us
     static constexpr std::int64_t REPEAT_MS = 30 * 60 * 1000;   ///< the same text again this soon is a resend
 
     /// Replaces the contents with the file's. No file yet means an empty
-    /// inbox and true; a file that exists but cannot be opened gives false.
+    /// inbox. False if an unreadable file could not be moved aside.
     bool load(const std::string &file);
     /// Writes a temporary file and renames it over `file`, so losing power
     /// halfway leaves the previous file intact.
@@ -58,10 +58,13 @@ class Inbox { // "MSG" messages sent to us
     bool mark_read(int which); ///< false if it was read already or isn't there
     bool remove(int which);
     int unread() const;
+    const std::string &notice() const { return notice_; }
     std::size_t size() const { return items_.size(); }
 
   private:
     std::vector<InboxMessage> items_; // in arrival order
+    bool writable_ = true;
+    std::string notice_;
     int fresh_id_ = 1; // handed to the next message added
 };
 
@@ -122,16 +125,20 @@ class HeldMessages { // "MSG TO:" messages for others
     bool remove(int which);
     std::vector<HeldMessage> list() const; ///< the newest at the front
     int waiting() const;                   ///< still undelivered
+    const std::string &notice() const { return notice_; }
     std::size_t size() const { return items_.size(); }
 
     /// Desktop's pushNotificationHandler(): picks the first message whose
     /// station we heard in the last 15 minutes and have not told about it
-    /// for 8 hours, records the time, and gives "W1ABC RETRIEVE MSG 3" to
-    /// send. Group messages are left out.
-    std::optional<std::pair<int, std::string>> push_due(const std::vector<Heard> &recent, std::int64_t now_ms);
+    /// for 8 hours, and gives "W1ABC RETRIEVE MSG 3" to send. Group messages
+    /// are left out. Call notified() once the reminder has been queued.
+    std::optional<std::pair<int, std::string>> push_due(const std::vector<Heard> &recent, std::int64_t now_ms) const;
+    bool notified(int id, std::int64_t now_ms);
 
   private:
     std::vector<HeldMessage> items_; // in arrival order
+    bool writable_ = true;
+    std::string notice_;
     int fresh_id_ = 1; // handed to the next message added
 };
 

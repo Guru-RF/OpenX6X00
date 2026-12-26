@@ -7,6 +7,7 @@
  */
 
 #include "js8_logic.h"
+#include "datafile.hpp"
 
 #include "alert_rules.hpp"
 #include "auto_answer.hpp"
@@ -39,11 +40,13 @@ struct js8_stations { // heard stations
 struct js8_inbox { // messages for us
     js8::Inbox  store;
     std::string file;
+    bool unsaved = false;
 };
 
 struct js8_held { // messages kept for other stations
     js8::HeldMessages store;
     std::string       file;
+    bool unsaved = false;
 };
 
 struct js8_auto { // reply rate limits
@@ -234,6 +237,10 @@ int js8_stations_list(js8_stations_t *list, int64_t now_ms, js8_station_t *rows,
     });
 }
 
+bool js8_stations_heard_before(js8_stations_t *list, const char *call) {
+    return list && call && list->stations.heard_before(call);
+}
+
 void js8_stations_clear(js8_stations_t *list) {
     if (list != nullptr) list->stations.clear();
 }
@@ -243,6 +250,12 @@ void js8_stations_clear(js8_stations_t *list) {
 js8_auto_t *js8_auto_create(void) { return new (std::nothrow) js8_auto_t; }
 
 void js8_auto_destroy(js8_auto_t *a) { delete a; }
+
+// A duplicate after a failed save must retry the write before we ACK it.
+template <class Store> static bool save_store(Store *s) {
+    s->unsaved = !s->store.save(s->file);
+    return !s->unsaved;
+}
 
 /* Puts a message where process() said it belongs (the inbox when it is for
  * us, the held store when it is for someone else) and describes what was
@@ -259,12 +272,14 @@ static js8_stored_t store_message(const js8::StoreAction &act, int64_t now_ms, j
         res.kind   = JS8_STORED_INBOX;
         res.id     = inbox->store.add(act.from, act.text, now_ms, act.to, act.path, &inserted);
         res.resend = !inserted;
-        if (inserted) written = inbox->store.save(inbox->file);
+        if (inserted || inbox->unsaved) written = save_store(inbox);
     } else if (act.kind == Kind::Held && held != nullptr) {
         res.kind   = JS8_STORED_HELD;
         res.id     = held->store.add(act.from, act.to, act.text, now_ms, act.path, &inserted);
         res.resend = !inserted;
-        if (inserted) written = held->store.save(held->file);
+        if (inserted || held->unsaved) written = save_store(held);
+    } else if (act.kind == Kind::AprsReceipt) {
+        res.kind = JS8_STORED_APRS_RECEIPT;
     } else {
         return res; // nothing stored: all zero
     }
@@ -306,6 +321,8 @@ void js8_process(js8_auto_t *a, const js8_rx_msg_t *msg, const js8_auto_settings
 
     if (out == nullptr || !result.reply) return;
     const js8::AutoReply &reply = *result.reply;
+    if (reply.kind == js8::ReplyKind::MsgAck && result.store.kind != js8::StoreAction::Kind::None &&
+        (kept.kind == JS8_STORED_NONE || kept.id < 0)) return;
     out->action  = (js8_auto_action_t)a->limits.decide(reply, cfg, now_ms);
     out->kind    = (js8_reply_kind_t)reply.kind;
     out->hb_ack  = reply.kind == js8::ReplyKind::HeartbeatAck;
@@ -498,12 +515,14 @@ js8_inbox_t *js8_inbox_open(const char *file) {
     return box;
 }
 
+const char *js8_inbox_notice(js8_inbox_t *s) { return s ? s->store.notice().c_str() : ""; }
+
 void js8_inbox_close(js8_inbox_t *b) { delete b; }
 
 int js8_inbox_add(js8_inbox_t *b, const char *from, const char *text, int64_t utc_ms) {
     if (b == nullptr || from == nullptr || text == nullptr) return -1;
     int id = b->store.add(from, text, utc_ms);
-    if (!b->store.save(b->file)) return -1;
+    if (!save_store(b)) return -1;
     return id;
 }
 
@@ -520,11 +539,11 @@ bool js8_inbox_get(js8_inbox_t *b, int msg_id, js8_inbox_msg_t *out) {
 }
 
 void js8_inbox_mark_read(js8_inbox_t *b, int msg_id) {
-    if (b != nullptr && b->store.mark_read(msg_id)) b->store.save(b->file);
+    if (b != nullptr && b->store.mark_read(msg_id)) save_store(b);
 }
 
 void js8_inbox_delete(js8_inbox_t *b, int msg_id) {
-    if (b != nullptr && b->store.remove(msg_id)) b->store.save(b->file);
+    if (b != nullptr && b->store.remove(msg_id)) save_store(b);
 }
 
 int js8_inbox_unread(js8_inbox_t *b) {
@@ -553,12 +572,14 @@ js8_held_t *js8_held_open(const char *file) {
     return held;
 }
 
+const char *js8_held_notice(js8_held_t *s) { return s ? s->store.notice().c_str() : ""; }
+
 void js8_held_close(js8_held_t *h) { delete h; }
 
 int js8_held_add(js8_held_t *h, const char *from, const char *to, const char *text, int64_t utc_ms) {
     if (h == nullptr || from == nullptr || to == nullptr || text == nullptr) return -1;
     int id = h->store.add(from, to, text, utc_ms);
-    if (!h->store.save(h->file)) return -1;
+    if (!save_store(h)) return -1;
     return id;
 }
 
@@ -575,26 +596,30 @@ bool js8_held_get(js8_held_t *h, int msg_id, js8_held_msg_t *out) {
 }
 
 void js8_held_delivered(js8_held_t *h, int msg_id) {
-    if (h != nullptr && h->store.mark_delivered(msg_id)) h->store.save(h->file);
+    if (h != nullptr && h->store.mark_delivered(msg_id)) save_store(h);
 }
 
 void js8_held_group_delivered(js8_held_t *h, int msg_id, const char *station) {
     if (h == nullptr || station == nullptr) return;
-    if (h->store.mark_group_delivered(msg_id, station)) h->store.save(h->file);
+    if (h->store.mark_group_delivered(msg_id, station)) save_store(h);
 }
 
 bool js8_held_push_due(js8_held_t *h, const js8_heard_t *heard, unsigned n_heard, int64_t now_ms, char *text,
-                       unsigned text_len) {
+                       unsigned text_len, int *id) {
     if (h == nullptr) return false;
     auto due = h->store.push_due(heard_vector(heard, n_heard), now_ms);
     if (!due.has_value()) return false;
-    h->store.save(h->file); // the reminder time is part of the file
+    if (id) *id = due->first;
     put(due->second, text, text_len);
     return true;
 }
 
+void js8_held_push_sent(js8_held_t *h, int id, int64_t now_ms) {
+    if (h && h->store.notified(id, now_ms)) save_store(h);
+}
+
 void js8_held_delete(js8_held_t *h, int msg_id) {
-    if (h != nullptr && h->store.remove(msg_id)) h->store.save(h->file);
+    if (h != nullptr && h->store.remove(msg_id)) save_store(h);
 }
 
 int js8_held_waiting(js8_held_t *h) {
@@ -636,7 +661,8 @@ void js8_groups_normalise(const char *typed, char *out, unsigned out_size) {
         if (g.front() != '@') g.insert(0, 1, '@');
         bool seen = std::find(kept.begin(), kept.end(), g) != kept.end();
         if (g.size() == 1 || seen) continue; // a lone '@', or a repeat
-        if (kept.size() == 10) break;
+        // Truncating a group could join a different group.
+        if (kept.size() == 10 || line.size() + (line.empty() ? 0 : 1) + g.size() >= out_size) break;
         kept.push_back(g);
         line += line.empty() ? g : " " + g;
     }
@@ -687,4 +713,19 @@ void js8_macros_expand(const char *text, const js8_macro_values_t *v, bool prune
 
 bool js8_macros_need_station(const char *text) {
     return text != nullptr && js8::macros_need_station(text);
+}
+
+bool js8_file_read(const char *path, char *buf, unsigned len, char *notice, unsigned notice_len) {
+    auto file = js8::read_data_file(path);
+    put(file.text, buf, len);
+    if (file.text.size() >= len) {
+        file.notice = std::string(path) + " is too large to edit safely";
+        file.writable = false;
+    }
+    put(file.notice, notice, notice_len);
+    return file.writable;
+}
+
+bool js8_file_write(const char *path, const char *text) {
+    return js8::write_data_file(path, text);
 }

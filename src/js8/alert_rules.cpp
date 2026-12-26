@@ -57,7 +57,13 @@ std::string format_alert_words(const std::vector<std::string> &list) {
 std::string alert_word_hit(const std::string &text, const std::string &sender,
                            const std::vector<std::string> &list) {
     if (list.empty()) return std::string();
-    const std::vector<std::string> seen = tokens_of(text, ":> \t");
+    auto seen = tokens_of(text, ":> \t");
+    // Match "SOTA," or "(SOTA)" while keeping groups and portable calls distinct.
+    auto edge = [](unsigned char ch) { return std::ispunct(ch) && ch != '@' && ch != '/'; };
+    for (auto &token : seen) {
+        while (!token.empty() && edge(token.back())) token.pop_back();
+        token.erase(token.begin(), std::find_if_not(token.begin(), token.end(), edge));
+    }
     for (const std::string &w : list) {
         if (contains(seen, w)) return w;
         /* A word with a digit that isn't a @group is taken for a call. */

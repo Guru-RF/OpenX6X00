@@ -9,6 +9,7 @@
 #include "submodes.hpp"
 
 #include <algorithm>
+#include <atomic>
 #include <cctype>
 #include <cmath>
 #include <regex>
@@ -172,6 +173,14 @@ void MessageAssembler::progress(const Pending &p) const {
     }
 }
 
+// History and the web feed outlive a receiver. A new receiver must never
+// complete an older receiver's partial message. Zero means no message.
+static std::uint32_t next_message_id() {
+    static std::atomic<std::uint32_t> next{1};
+    const auto id = next++;
+    return id ? id : next++;
+}
+
 void MessageAssembler::add(const RxFrame &in) {
     flush_stale(in.timestamp_ms);
 
@@ -188,11 +197,11 @@ void MessageAssembler::add(const RxFrame &in) {
         if (match != pending_.end()) pending_.erase(match);
         if (in.is_last()) {
             RxFrame single = in;
-            single.msg_id  = ++last_id_;
+            single.msg_id  = next_message_id();
             single.partial = false;
             on_done_(single);
         } else {
-            progress(pending_[slot] = Pending{{in}, in.timestamp_ms, ++last_id_});
+            progress(pending_[slot] = Pending{{in}, in.timestamp_ms, next_message_id()});
         }
         return;
     }
@@ -212,7 +221,7 @@ void MessageAssembler::add(const RxFrame &in) {
     }
 
     // The first frame was missed; go on with what there is.
-    Pending p{{in}, in.timestamp_ms, ++last_id_};
+    Pending p{{in}, in.timestamp_ms, next_message_id()};
     if (in.is_last()) {
         on_done_(finish(p));
         return;
