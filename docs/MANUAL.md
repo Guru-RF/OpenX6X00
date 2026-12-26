@@ -551,8 +551,12 @@ one second.
 
 | Key | Mic | Press | Long press |
 |---|---|---|---|
-| 1-9, 0 | both | the band printed on the key (not while an app holds the band). The X6100 mic, on either radio: 1 = 160 m, 2 = 80 m, 3 = 40 m, 4 = 30 m, 5 = 20 m, 6 = 17 m, 7 = 15 m, 8 = 12 m, 9 = 10 m, 0 = 6 m. H-22: 1 = 160 m, 2 = 80 m, 3 = 60 m, 4 = 40 m, 5 = 30 m, 6 = 20 m, 7 = 17 m, 8 = 15 m, 9 = 12 m, 0 = 6 m | memory 1-9 |
-| the dot | H-22 | 10 m (printed 28) | |
+| 1-9 | X6100 | 1 = 160 m, 2 = 80 m, 3 = 40 m, 4 = 30 m, 5 = 20 m, 6 = 17 m, 7 = 15 m, 8 = 12 m, 9 = 10 m | memory 1-9 |
+| 1-9 | H-22 | 1 = 160 m, 2 = 80 m, 3 = 60 m, 4 = 40 m, 5 = 30 m, 6 = 20 m, 7 = 17 m, 8 = 15 m, 9 = 12 m | memory 1-9 |
+| the dot | X6100 | 6 m (50 MHz) | |
+| 0 | X6100 | 2 m (144 MHz) when available | |
+| the dot | H-22 | 10 m (28 MHz) | |
+| 0 | H-22 | 6 m (50 MHz) | |
 | F-INP (H-22: the red F-INP/ENT) | both | the frequency box, see below | |
 | F1, F2 | both | the action set in Settings > Keys > HAND MIC KEYS: F1 steps up, F2 does nothing until it has one | F1 steps down, F2 as set |
 | F3 | H-22 | as F2, with its own action (X6200: Settings > Keys > HAND MIC KEYS) | as set |
@@ -588,9 +592,11 @@ one second.
   Hidden buttons stay hidden, as with the knob. Up to v0.3.12 UP and DOWN
   always recalled channels (issue #300).
 - The H-22's UP and DOWN keys on its side change band like the BAND keys.
-- The X6100's hand mic works on the X6200 too, its keys as in this table: the
-  digits go to the bands printed on them (3 = 40 m) and its dot to none. The
-  radio tells it from the H-22 by the codes the keys send.
+- The X6100's hand mic works the same way on either radio. The X6200
+  tells it from the H-22 by the codes the keys send.
+- A band key selects the printed band unless an app holds the band or
+  the radio cannot tune it. For 2 m the X6100 needs a transverter. The
+  X6200 can also receive 2 m with the WR12 (see [Band keys](#band-keys)).
 - Each key pressed goes into the log as `hand mic: key 0x18 (3)`: its code
   and the key the radio took it for, or "unknown". Not while a text box is
   open, where the digits can be a WiFi password. A key of another mic that
