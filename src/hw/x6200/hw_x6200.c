@@ -51,7 +51,7 @@ SAME(radio_key_manual, x6200_key_manual); SAME(radio_key_auto_left, x6200_key_au
 SAME(radio_key_auto_right, x6200_key_auto_right);
 SAME(radio_iambic_a, x6200_iambic_a);    SAME(radio_iambic_b, x6200_iambic_b);
 /* The library has no name for Ultimatic. gdyuldin's base takes it as 2 in the same two bits (its
- * docs/host-protocol.md); only a base with the extended page is sent it (HW_IAMBIC_MODE below) */
+ * docs/host-protocol.md) from 1.1.0 on; no other base is sent it (ultimatic_detect below) */
 SAME(radio_iambic_ultimatic, 2);
 SAME(radio_mic_builtin, x6200_mic_builtin); SAME(radio_mic_handle, x6200_mic_handle);
 SAME(radio_mic_auto, x6200_mic_auto);
@@ -333,6 +333,43 @@ static bool ext_send(int what, float v) {
     return ok;
 }
 
+/* The base's info block: the library hands back its first 128 bytes; the firmware version is the string at 0x41 (its
+ * own init prints it as "BASE fw version"). In text as it is, "?" when the block was not read; returned as
+ * major.minor.patch, all 0 then, revision 0 */
+static radio_base_ver_t ver_read(char text[sizeof(ver_str)]) {
+    const char *info = x6200_control_get_fw_version();
+    const char *s    = info ? info + 0x41 : NULL;
+    unsigned    a = 0, b = 0, c = 0;
+
+    snprintf(text, sizeof(ver_str), "%.32s", s && *s ? s : "?");
+    s = text;
+    while (*s && !isdigit((unsigned char)*s)) {
+        s++;
+    }
+    if (sscanf(s, "%u.%u.%u", &a, &b, &c) < 2) {
+        a = b = c = 0;
+    }
+    return (radio_base_ver_t){a, b, c, 0};
+}
+
+/* The base's keyer has Ultimatic (HW_CAP_ULTIMATIC, HW_IAMBIC_MODE): gdyuldin's from 1.1.0 on. The last builds before
+ * that have the page as well, report 1.0.0 and ignore a 2: the base would keep the mode it has, whatever the GUI shows.
+ * So it goes by the version too, once the page is found. A version the start did not read is read again here, with the
+ * writes' tries: a base that did not answer the start's reads of the page may not have answered that one either. For
+ * this alone, as other threads read ver_str. Not read here either: taken for a base without it, for this run */
+static atomic_bool ultimatic;
+
+static void ultimatic_detect(void) {
+    char             text[sizeof(ver_str)];
+    radio_base_ver_t v = ver;
+
+    for (int i = 0; i < TRIES && !v.major && !v.minor && !v.patch; i++) {
+        usleep(RETRY_US);
+        v = ver_read(text);
+    }
+    atomic_store(&ultimatic, v.major > 1 || (v.major == 1 && v.minor >= 1));
+}
+
 /* Which base: the info block, read without opening the page. Xiegu's firmware answers the address with something
  * else or not at all, and nothing is written to find out. tries: how often the read is tried. True: the base
  * answered, with the block or with something else.
@@ -366,6 +403,7 @@ static bool ext_detect(int tries) {
                 "dB; the TX filter too, from %d-%d Hz, and the CW peak, from on, Q %u.%u\n", EXT_PAGE_CESSB_TENTHS / 10,
                 EXT_PAGE_CESSB_TENTHS % 10, EXT_PAGE_TX_LOW_HZ, EXT_PAGE_TX_HIGH_HZ, EXT_PAGE_CW_PEAK_TENTHS / 10,
                 EXT_PAGE_CW_PEAK_TENTHS % 10);
+        ultimatic_detect();
     }
     return got;
 }
@@ -374,6 +412,7 @@ static bool ext_detect(int tries) {
  * not the same number as the GUI before this one, which the base may still remember a word of */
 static void ext_start(void) {
     ext_page_start(&ext, (uint8_t)((unsigned)time(NULL) ^ (unsigned)getpid()));
+    atomic_store(&ultimatic, false);
     ext_detect_left = ext_detect(TRIES) ? 0 : EXT_DETECT_AGAIN;
     atomic_store(&ext_base, ext_page_base(&ext, ext_detect_left));
 }
@@ -382,13 +421,13 @@ static void ext_start(void) {
 static int32_t iambic_mode;
 
 /* With the keepalive's block: the info block once more while the start's reads were not answered, then what is due.
- * The page found here: Ultimatic to the base when it is set, which got B for it until now. hw_caps offers it from here
- * on. A write that fails goes with the next block, from the library's copy */
+ * The page found here, on a base with Ultimatic: that to the base when it is set, which got B for it until now. hw_caps
+ * offers it from here on. A write that fails goes with the next block, from the library's copy */
 static void ext_keepalive(void) {
     if (!ext.present && ext_detect_left > 0) {
         ext_detect_left = ext_detect(1) ? 0 : ext_detect_left - 1;
         atomic_store(&ext_base, ext_page_base(&ext, ext_detect_left));
-        if (ext.present && iambic_mode == radio_iambic_ultimatic) {
+        if (atomic_load(&ultimatic) && iambic_mode == radio_iambic_ultimatic) {
             x6200_control_iambic_mode_set((x6200_iambic_mode_t)iambic_mode);
         }
     }
@@ -740,28 +779,12 @@ static bool stock_107(const char *s) {
     return s[strspn(s, " \t\r\n")] == '\0';
 }
 
-/* The base's info block: the library hands back its first 128 bytes; the firmware version is
- * the string at 0x41 (its own init prints it as "BASE fw version"). Kept as major.minor.patch
- * for the GUI, revision 0: the X6200's capabilities do not depend on it, but on whether the base has gdyuldin's
- * extended page (ext_start) */
+/* The base's version for the GUI (ver_read). The X6200's capabilities do not depend on it, but on whether the base has
+ * gdyuldin's extended page (ext_start); Ultimatic on both (ultimatic_detect) */
 void hw_start(void) {
-    const char *info = x6200_control_get_fw_version();
-    const char *s    = info ? info + 0x41 : NULL;
-
     refresh_end_us = -1;
-    snprintf(ver_str, sizeof(ver_str), "%.32s", s && *s ? s : "?");
+    ver            = ver_read(ver_str);
     space_poweroff = stock_107(ver_str);
-    memset(&ver, 0, sizeof(ver));
-    if (s && *s) {
-        s = ver_str;
-        while (*s && !isdigit((unsigned char)*s)) {
-            s++;
-        }
-        unsigned a = 0, b = 0, c = 0;
-        if (sscanf(s, "%u.%u.%u", &a, &b, &c) >= 2) {
-            ver = (radio_base_ver_t){a, b, c, 0};
-        }
-    }
     ext_start();
 }
 
@@ -783,11 +806,13 @@ radio_base_kind_t hw_base_kind(void) {
  * dial, and the tone rises as the dial goes up in both: a broadcast carrier on the dial sounded
  * at the key tone and sat in the middle of the base's spectrum, base 1.0.8 (#115).
  * CESSB, the TX filter and the CW peak only with gdyuldin's base firmware, through its extended page (ext_detect);
- * Xiegu's has none of them. Valid once hw_start ran; a page found only later (ext_detect) adds them then */
+ * Xiegu's has none of them, nor Ultimatic, which gdyuldin's has from 1.1.0 on (ultimatic_detect). Valid once hw_start
+ * ran; a page found only later (ext_detect) adds them then */
 uint32_t hw_caps(void) {
     return HW_CAP_ZOOM | HW_CAP_DNF_AUTO | HW_CAP_PSD | HW_CAP_COMP | HW_CAP_TX_LEVEL | HW_CAP_SAM_WFM | HW_CAP_KEEPALIVE
          | HW_CAP_TX_NO_ALC | HW_CAP_CW_SPECTRUM_ON_DIAL | HW_CAP_CW_TONE_RISES
-         | (ext.present ? HW_CAP_CESSB | HW_CAP_TX_FILTER | HW_CAP_CW_PEAK | HW_CAP_ULTIMATIC : 0);
+         | (ext.present ? HW_CAP_CESSB | HW_CAP_TX_FILTER | HW_CAP_CW_PEAK : 0)
+         | (atomic_load(&ultimatic) ? HW_CAP_ULTIMATIC : 0);
 }
 
 /* ---- Settings ------------------------------------------------------------------------- */
@@ -895,9 +920,9 @@ bool hw_set_i(hw_param_t p, int32_t v) {
         case HW_KEY_TONE:       x6200_control_key_tone_set(v); break;
         case HW_KEY_SPEED:      x6200_control_key_speed_set(v); break;
         case HW_KEY_MODE:       x6200_control_key_mode_set((x6200_key_mode_t)v); break;
-        case HW_IAMBIC_MODE:    /* Ultimatic needs gdyuldin's keyer; on a stock base fall back to B */
+        case HW_IAMBIC_MODE:    /* Ultimatic only to a base whose keyer has it (ultimatic_detect); others get B */
                                 iambic_mode = v;    /* for a page found later (ext_keepalive) */
-                                if (v == radio_iambic_ultimatic && !ext.present) v = radio_iambic_b;
+                                if (v == radio_iambic_ultimatic && !atomic_load(&ultimatic)) v = radio_iambic_b;
                                 x6200_control_iambic_mode_set((x6200_iambic_mode_t)v); break;
         case HW_KEY_VOL:        x6200_control_key_vol_set(v); break;
         case HW_KEY_TRAIN:      x6200_control_key_train_set(v); break;

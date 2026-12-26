@@ -189,7 +189,7 @@ static bool cw_peak_supported() {
     return (radio_caps() & HW_CAP_CW_PEAK) != 0;
 }
 
-/* A and B, plus Ultimatic on gdyuldin's base firmware */
+/* A and B, plus Ultimatic on gdyuldin's base firmware from 1.1.0 on */
 static int iambic_modes() {
     return (radio_caps() & HW_CAP_ULTIMATIC) ? radio_iambic_ultimatic + 1 : radio_iambic_b + 1;
 }

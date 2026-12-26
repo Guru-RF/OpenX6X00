@@ -66,7 +66,7 @@ typedef enum {
     /* HW_CW_PEAK, HW_CW_PEAK_Q: the receiver's CW peak filter. The X6100's bases all have it; on the X6200 only
      * gdyuldin's, through its extended page */
     HW_CAP_CW_PEAK             = 1 << 20,
-    /* Ultimatic keying, in gdyuldin's base firmware only; Xiegu's bases know A and B */
+    /* Ultimatic keying: gdyuldin's base firmware has it from 1.1.0 on; Xiegu's bases know A and B */
     HW_CAP_ULTIMATIC           = 1 << 21,
 } hw_cap_t;
 

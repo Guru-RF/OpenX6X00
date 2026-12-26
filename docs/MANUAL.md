@@ -5406,9 +5406,11 @@ Iambic is B by default (up to v0.3.9, A).
   B sends one more of the other contact. If you learned to squeeze on A,
   set A.
 - Ultimatic does not alternate: a squeeze repeats the contact pressed last; the
-  other one, pressed during an element, keys it once. Paddles in the KEY jack
-  do this only on gdyuldin's base firmware, whose keyer has it; USB paddles and
-  the keyboard always follow the setting, the GUI keying them.
+  other one, pressed during an element, keys it once. Iambic offers it only on
+  an X6200 with gdyuldin's base firmware 1.1.0 or later, whose keyer has it, so
+  also with [OpenX6X00's own base](#openx6x00s-own-x6200-base). On an X6200 with
+  another base, paddles in the KEY jack key B if it is still set; USB paddles
+  and the keyboard always follow the setting, the GUI keying them.
 - The update puts a radio that was on A on B, unless its Iambic was set
   to B and back to A before: only a changed setting is saved, and A was
   the default. If you want A, set it again after the update and it stays A.
