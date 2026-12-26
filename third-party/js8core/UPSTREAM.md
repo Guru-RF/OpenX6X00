@@ -20,6 +20,9 @@ Copied from that commit:
 
 `CMakeLists.txt` and this file are not from upstream.
 
+The licence files in `vendor/Eigen` (`COPYING.*`) and `vendor/CRCpp` (`LICENSE`) are not in that commit. They come from
+x6100-js8; Eigen's are the same as in Eigen 3.4.0.
+
 ## Local patches
 
 The numbers are randal007's, because comments in the code use them. "Desktop" is desktop JS8Call.
@@ -50,3 +53,6 @@ One more change is not on randal007's list:
 
 Android-port has since taken some of these patches in (randal007's file lists 1, 5 to 8, 11 and 16), so check each one
 before applying it again. In November 2026 it moved to a separate library, https://github.com/JS8Call-improved/JS8Core.
+
+randal007 suggests taking later JS8 changes from https://github.com/OpenX6100/x6100_gui (`third-party/js8core`), where they
+are reviewed. Keep the word tables' change above: it is not in that copy.
