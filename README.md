@@ -415,7 +415,9 @@ buildroot tree (local GUI and web server, `boost` and `fftw-single` for JS8,
 RHVoice with four English voices for the speech, the boot logo), builds it and makes the update bundle. U-Boot's
 release tarball is checked against its SHA-256; when ftp.denx.de doesn't answer,
 the script makes it from U-Boot's tag on GitHub (the tar inside is the
-release's, and bzip2 gives back the release tarball). The GitHub
+release's, and bzip2 gives back the release tarball). The X6200's card image gets the
+first stage of its boot loader from U-Boot 2017.11, built from source in the same run
+(`buildroot/x6200/spl`, #47). The GitHub
 Actions workflow (`.github/workflows/main.yml`, *Build image*, run by hand,
 about two hours, both radios side by side) runs that script and uploads
 `OpenX6X00-x6100-<ref>-sdcard.img.zip` and `OpenX6X00-x6200-<ref>-sdcard.img.zip`

@@ -11075,19 +11075,21 @@ web configurator, read the file on a PC.
 
 Some X6200s do not start from the card: the LEDs come on, the screen
 stays black and the radio goes off again, while the same radio starts
-Xiegu's firmware with the card out (issue #47). Three affected radios
-reportedly started with the original clock change. The v0.3.15 X6200 SD
-image also stops the boot if the clock fails to indicate lock in time.
-The two changes together started once on the owner's normally booting
-X6200 using a v0.3.14 bench card. An affected radio may still stay dark.
+Xiegu's firmware with the card out (issue #47). Where it could be seen,
+the start stops in the first stage of the boot loader. Three of these
+radios reportedly started with a changed processor clock, which the X6200
+images have since v0.3.15. Others stayed dark with v0.3.15 and v0.3.16.
 
-Trying the changed boot loader is optional. Once the official v0.3.15
-X6200 SD image is published, keep your working card and write the image to
-a spare. OTA updates cannot deliver the boot loader. Leave the radio's
-internal storage alone. Compare cold starts on the old and new cards using
-the same power source. In issue #47, report the hardware and base versions,
-power source, and successes and failures for each card. If the new card
-fails, power off and put your known-good card back in.
+X6200 images after v0.3.16 have another first stage: U-Boot 2017.11's, the
+one Xiegu's own boot loader has. One radio that stayed dark has started
+with it, from a v0.3.16 test card. Others may still stay dark.
+
+Only a card image brings the boot loader, not an update. If your X6200
+starts from its card, you do not need a new one for this. If it stays dark,
+write the new image to a spare card and leave the radio's internal storage
+alone. In issue #47, report the hardware and base versions, the power
+source, and how many cold starts worked and failed. If the new card fails,
+power off and put your known-good card back in, or start without a card.
 
 #### "Settings file damaged, restored from 2026-11-13 14:02"
 
@@ -11790,6 +11792,18 @@ against the release's SHA-256, since buildroot checks none for a U-Boot
 version of one's own. A U-Boot version the script has no SHA-256 for
 stops the build; bumping the version means adding its release SHA-256 to
 the table in `uboot_source` too.
+
+The X6200's card image has the first stage of its boot loader, the SPL,
+from an older U-Boot, 2017.11, for the X6200s that
+[stay dark with the card in](#an-x6200-stays-dark-with-the-card-in).
+`buildroot/x6200/spl/build.sh` builds it from source in every X6200 image
+build. It needs U-Boot's 2017.11 tarball (sources.openwrt.org, or the same
+file on sources.buildroot.net) and Bootlin's toolchain with GCC 8.4.0: 108
+MB, downloaded once and kept in `$HOME/.cache/openx6x00/x6200-spl`. The
+build stops when one of them cannot be had with its SHA-256, or when the
+SPL does not come out byte for byte. `make -C tools/x6200_spl` checks the
+same on a PC. U-Boot itself stays the tree's 2023.01, and the X6100's image
+has nothing of this.
 
 The private tests and UI harnesses of the original author are not part of
 this repository.

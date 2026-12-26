@@ -225,14 +225,18 @@ flush and the dark screen's), so some 4 to 8 % of an A7 core by the usual factor
   from 2, on FT8 auto too. If the X6100 finds it heavy: a slower rain or fewer columns (the work follows the cells
   the columns move over a second, hardly the pictures a second).
 
-## X6200: card boot with the PLL timeout change (#47, #450)
+## X6200: radios that stay dark with the card in (#47)
 
-Three affected X6200s reportedly started with Dreikor17's `0001`. One start with `0001` and the `0002` timeout
-stop was verified on the owner's normally booting X6200 using a v0.3.14 bench card. There is no matched series
-or affected-unit result for the pair. Keep #47 open. After the official v0.3.15 X6200 SD image is published,
-invite affected owners to compare their old card with a spare under the same power conditions. Record hardware
-and base versions, each card's cold starts and any existing console output. A dark start is still possible.
-Return to the known-good card if needed. References #47.
+X6200 card images after v0.3.16 have the SPL of U-Boot 2017.11 (buildroot/x6200/spl), the one Xiegu's boot loader has.
+One affected radio started with it, on v0.3.16's card. Before it, three reportedly started with the clock change of #450
+(buildroot/x6200/uboot), and others stayed dark with v0.3.15 and v0.3.16, which have it.
+
+- **Before the release**: a few cold starts from the new image on an X6200 that starts normally. None is recorded with
+  this SPL and our U-Boot, and the memory runs at 384 MHz with it, not at 432 MHz.
+- **After it**: invite the affected owners to try the image on a spare card. Record hardware and base versions, cold
+  starts and any console output. A dark start is still possible, and #47 stays open until the image is the release.
+- The two patches of #450 and tools/spl_pll1 are for the SPL of 2023.01, which is not on the card any more: they can go
+  once the 2017.11 one has held up.
 
 ## X6200: the short pulse at the start of each transmission, register 32 (#53)
 
