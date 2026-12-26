@@ -277,6 +277,19 @@ live, its keys and knobs, Sound, Mic and the Picture choice.
    press POWER briefly and give it a minute (the screen stays dark for the
    first seconds). Settings and logs live on the card's DATA partition (`/mnt`).
 
+**X6200: some radios stay dark.** On some X6200s the card's first-stage loader
+never starts. The Xiegu LED and the mic LEDs come on, the screen stays black,
+then the radio switches itself off. With the card out it boots. The X6100 is
+not affected. A few dark seconds at the start is normal; a radio that then
+goes off is this.
+
+Releases up to v0.3.16 write a loader from U-Boot 2023.01, and that loader
+does not start those radios. An in-radio update does not replace it. The next
+Friday release writes U-Boot 2017.11's loader, built from source, into the
+X6200 card image. A dark X6200 needs that new card image, written with the
+steps above. One radio that stayed dark started from a card with only that
+loader changed.
+
 ## Updating
 
 <img src="docs/screenshots/settings_info.png" width="400" align="right" alt="Settings, Info">
