@@ -196,6 +196,70 @@ static void contact(void) {
     close_ft8();
 }
 
+static time_t simulated_time;
+int __real_clock_gettime(clockid_t id, struct timespec *now);
+int __wrap_clock_gettime(clockid_t id, struct timespec *now) {
+    if (simulated_time && id == CLOCK_REALTIME) {
+        *now = (struct timespec){.tv_sec = simulated_time};
+        return 0;
+    }
+    return __real_clock_gettime(id, now);
+}
+
+bool fixture_wspr(time_t start);
+bool fixture_cluster(void);
+bool fixture_wefax(void);
+
+static void check_display(void) {
+    scenario = "clock and newest row";
+    open_ft8();
+    setenv("TZ", "EST5", 1);
+    tzset();
+    params.clock_12h.x = true;
+    param_i_set(cfg_ft8_foryou, 1);
+    simulated_time = 1767395132;   /* 23:05:32 UTC */
+    slot_info_t slot = {0};
+    on_tick(&slot, true, 2, NULL);
+    step();
+    lv_obj_t *list = table_view_obj();
+    lv_obj_t *pin = lv_obj_get_child(dialog.obj, lv_obj_get_index(list) + 1);
+    assert(lv_obj_check_type(pin, &lv_table_class));
+    expect(strstr(lv_table_get_cell_value(list, 0, 0), "6:05:30 PM") != NULL, "RX slot follows clock");
+    add_rx_text(-7, "ON6URE G4ABC JO01", &slot, 1200, 0);
+    step();
+    expect(!strcmp(lv_table_get_cell_value(list, 0, 0), "6:05:30 PM"), "slot separator follows clock");
+    expect(!strcmp(lv_table_get_cell_value(list, 1, 0), "ON6URE G4ABC JO01"), "decode intact");
+    expect(!strcmp(lv_table_get_cell_value(pin, 0, 0), "6:05:30 PM ON6URE G4ABC JO01"), "For you follows clock");
+    expect(fixture_wspr(simulated_time), "WSPR time");
+    expect(fixture_cluster(), "DX cluster time");
+    expect(fixture_wefax(), "received chart time");
+    setenv("TZ", "JST-9", 1);
+    tzset();
+    params.clock_12h.x = false;
+    simulated_time += 15;
+    add_tx_row("G4ABC ON6URE -07");
+    step();
+    expect(!strcmp(lv_table_get_cell_value(list, 2, 0), "08:05:45"), "TX across local midnight");
+    simulated_time = 0;
+    setenv("TZ", "UTC0", 1);
+    tzset();
+    params.clock_12h.x = false;
+    for (int i = 0; i < 20; i++) station("T0AAA", 1);
+    turn(-7);
+    int before = traffic_row();
+    station("T0BBB", 2);
+    expect(traffic_row() == before, "scrolled-back list stays put");
+    input(keys_fd, EV_KEY, BTN_TRIGGER_HAPPY20, 1);
+    lv_tick_mono_now += 1500;
+    step();
+    input(keys_fd, EV_KEY, BTN_TRIGGER_HAPPY20, 0);
+    expect(lv_obj_get_scroll_bottom(list) <= 1, "newest row visible");
+    expect(!board_on && traffic_row() + 1 == lv_table_get_row_cnt(list), "hold View jumps to newest");
+    station("T0CCC", 3);
+    expect(traffic_row() + 1 == lv_table_get_row_cnt(list), "new decodes followed after jump");
+    close_ft8();
+}
+
 static void reopen_tiles(void) {
     scenario = "reopened Tiles";
     open_ft8();
@@ -346,6 +410,7 @@ int __wrap_main(void) {
 
     assert(qso_log_init());
     contact();
+    check_display();
     scenario = "fresh Traffic";
     open_ft8();
     traffic();

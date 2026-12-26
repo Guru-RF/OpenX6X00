@@ -22,8 +22,8 @@ data = Path(cache["HOST_DATA_DIR:PATH"]).resolve()
 rules = {entry["output"]: entry for entry in json.loads(
     subprocess.check_output(["ninja", "-t", "compdb", "-x"], cwd=build))}
 
-# Keep the release's compile flags, transitive libraries and link order. Only
-# the FT8 and screen translation units need private state for the test.
+# Keep the release's compile flags, transitive libraries and link order. Replace
+# translation units whose private GUI state the fixtures need.
 def compile_fixture(original, fixture, work):
     obj = f"src/CMakeFiles/x6100_gui.dir/{original}.c.o"
     args = shlex.split(rules[obj]["command"])
@@ -41,14 +41,16 @@ with tempfile.TemporaryDirectory(dir=build, prefix="ft8-focus-") as tmp:
     # Ninja surrounds the single compiler-driver link command with shell no-ops.
     link = shlex.split(rules["src/x6100_gui"]["command"].removeprefix(": && ").removesuffix(" && :"))
     link = [arg for arg in link if not arg.startswith("-Wl,--dependency-file=")]
-    for original, fixture in [("ft8_window", "ft8_focus_test.c"), ("screen_main", "screen.c")]:
+    for original, fixture in [("ft8_window", "ft8_focus_test.c"), ("screen_main", "screen.c"),
+                              ("dialog_wspr", "wspr.c"), ("dialog_cluster", "cluster.c"),
+                              ("wefax_bulletin", "wefax.c")]:
         obj, replacement = compile_fixture(original, fixture, work)
         link[link.index(obj)] = replacement
     exe = work / "ft8_focus_test"
     link[link.index("-o") + 1] = str(exe)
     wraps = ("main panel_update_visibility radio_set_digi_cap radio_set_ptt mem_save mem_load knobs_display "
              "main_screen_lock_mode main_screen_lock_freq ft8_udp_init radio_set_modem radio_set_pwr "
-             "tx_player_base_gain_offset audio_worker_create tx_worker_run dialog_field_day_log").split()
+             "tx_player_base_gain_offset audio_worker_create tx_worker_run dialog_field_day_log clock_gettime").split()
     subprocess.run(link + ["-Wl,--wrap=" + name for name in wraps], cwd=build, check=True)
 
     # Show the program only packaged assets, a fresh factory DB and its own FIFOs.

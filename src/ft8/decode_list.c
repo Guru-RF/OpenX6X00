@@ -16,6 +16,7 @@
 
 #include "../cfg/cfg_api.h"
 #include "../events.h"
+#include "../clock.h"
 #include "../flags.h"
 #include "../i18n.h"
 #include "../styles.h"
@@ -181,7 +182,14 @@ static void pin_layout(void) {
         return;
     }
     lv_table_set_row_cnt(pin.obj, pin.n);
-    for (int i = 0; i < pin.n; i++) lv_table_set_cell_value(pin.obj, i, 0, pin.cd[i].text);
+    for (int i = 0; i < pin.n; i++) {
+        const cell_data_t *cd = &pin.cd[i];
+        char when[16];
+        if (cd->slot_start && has_time(cd))
+            lv_table_set_cell_value_fmt(pin.obj, i, 0, "%s %s", clock_hms(cd->slot_start, when, sizeof(when)), list_text(cd));
+        else
+            lv_table_set_cell_value(pin.obj, i, 0, cd->text);
+    }
     lv_obj_clear_flag(pin.obj, LV_OBJ_FLAG_HIDDEN);
     lv_obj_update_layout(pin.obj);
 
@@ -359,7 +367,8 @@ void table_view_push_ui(const cell_data_t *cd) {
         memset(sep, 0, sizeof(*sep));
         sep->cell_type = CELL_SLOT_SEP;
         sep->flag      = -1;
-        snprintf(sep->text, sizeof(sep->text), "%.8s", cd->text);
+        if (cd->slot_start) clock_hms(cd->slot_start, sep->text, sizeof(sep->text));
+        else snprintf(sep->text, sizeof(sep->text), "%.8s", cd->text);
         snprintf(sep_time, sizeof(sep_time), "%.8s", cd->text);
         lv_table_set_cell_value(list, r, 0, sep->text);
         r++;
@@ -384,8 +393,33 @@ void table_view_push_ui(const cell_data_t *cd) {
 }
 
 void table_view_add_msg_cb(void *data) {
-    table_view_push_ui(data);
+    cell_data_t row = *(cell_data_t *)data;
+    if (row.cell_type == CELL_RX_INFO && row.slot_start) {
+        char utc[10], when[16];
+        struct tm tm;
+        gmtime_r(&row.slot_start, &tm);
+        strftime(utc, sizeof(utc), "%H:%M:%S", &tm);
+        char *at = strstr(row.text, utc);
+        if (at) {
+            const char *tail = ((cell_data_t *)data)->text + (at - row.text) + 8;
+            snprintf(at, sizeof(row.text) - (at - row.text), "%s%s",
+                     clock_hms(row.slot_start, when, sizeof(when)), tail);
+        }
+    }
+    table_view_push_ui(&row);
     remote_server_ft8_row(data);    /* the browser panel's list */
+}
+
+void table_view_newest(void) {
+    if (!list || !list_rows.n) return;
+    lv_table_t *t = (lv_table_t *)list;
+    pin.sel = -1;
+    t->col_act = 0;
+    pin.prev_row = t->row_act = list_rows.n - 1;
+    lv_obj_update_layout(list);
+    lv_obj_scroll_to_y(list, LV_COORD_MAX, LV_ANIM_OFF);
+    lv_obj_invalidate(list);
+    if (pin.obj) lv_obj_invalidate(pin.obj);
 }
 
 void table_view_reset(void) {

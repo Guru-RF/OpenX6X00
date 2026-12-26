@@ -184,6 +184,7 @@ static char            last_logged[16];     /* the last QSO saved (the panel's t
 static time_t          last_logged_at;
 
 /* UTC start of the slot being received, "HH:MM:SS": in front of each row of it (worker thread) */
+static time_t        rx_slot_start;
 static char          slot_time[9] = "--:--:--";
 
 /* DXpedition Hound mode (FT8 only, off each time the app opens): under qso_mux, the GUI's own
@@ -1333,6 +1334,13 @@ static void view_cb(button_data_t *btn) {
     }
 }
 
+/* Hold View to get back to live traffic, including from the pinned callers. */
+static void newest_cb(button_data_t *btn) {
+    if (kb_open || map_obj || freq_list) return;
+    if (board_on) view_cb(btn);
+    table_view_newest();
+}
+
 /* FT8 -> FT4 -> FT2 -> FT8 */
 static void mode_cb(button_data_t *btn) {
     if (kb_open) return;
@@ -1840,7 +1848,7 @@ static button_data_t button_page_1  = {.type = BTN_TEXT, .label = "(FT8 1:5)", .
 static button_data_t button_tx_cq   = {.type = BTN_TEXT_FN, .label_fn = tx_cq_label, .press = tx_cq_cb};
 static button_data_t button_tx_call = {.type = BTN_TEXT_FN, .label_fn = tx_call_label, .press = tx_call_cb};
 static button_data_t button_show    = {.type = BTN_TEXT_FN, .label_fn = show_label, .press = show_cb, .hold = show_hold_cb};
-static button_data_t button_view    = {.type = BTN_TEXT_FN, .label_fn = view_label, .press = view_cb};
+static button_data_t button_view    = {.type = BTN_TEXT_FN, .label_fn = view_label, .press = view_cb, .hold = newest_cb};
 
 static button_data_t button_page_2  = {.type = BTN_TEXT, .label = "(FT8 2:5)", .press = button_next_page_cb, .next = &page_3};
 static button_data_t button_auto    = {.type = BTN_TEXT_FN, .label_fn = auto_label, .press = auto_cb};
@@ -2014,13 +2022,14 @@ static void add_info(const char *fmt, ...) {
 /* The start of the slot we are in, UTC: the time of its rows and of our transmission in it. Read as the tick came,
  * it was 1 to 3 s late on a busy band (07:42:18, 07:42:46 on 40 m with 20 to 26 decodes a slot): the slot's last
  * decode runs before the tick (F4OLI) */
-static void slot_start_utc(struct tm *utc) {
+static time_t slot_start_utc(struct tm *utc) {
     struct timespec now;
     time_t          start;
 
     clock_gettime(CLOCK_REALTIME, &now);
     start = (time_t)ftx_slot_start(now.tv_sec, now.tv_nsec, ftx_slot_time(cur_proto()));
     gmtime_r(&start, utc);
+    return start;
 }
 
 /* Our transmission as a row, "12:00:15 DL1ABC ON6URE JO21": its slot's start, as the decodes */
@@ -2031,7 +2040,7 @@ static void add_tx_row(const char *msg) {
 
     snprintf(text, sizeof(text), "%s", msg);
     if (!strncmp(text, "CQ_", 3)) text[2] = ' ';
-    slot_start_utc(&utc);
+    row.slot_start = slot_start_utc(&utc);
     strftime(row.text, 10, "%H:%M:%S ", &utc);
     snprintf(row.text + 9, sizeof(row.text) - 9, "%s", text);
     row_post(&row);
@@ -2139,7 +2148,7 @@ static void add_rx_text(int16_t snr, const char *text, const slot_info_t *slot, 
         }
     }
 
-    cell_data_t row = {.odd = odd, .meta = meta};
+    cell_data_t row = {.odd = odd, .meta = meta, .slot_start = rx_slot_start};
 
     /* WSJT-X's DT, as Auto Sync reads it: where it started in the slot, minus the 0.5 s FT8 and FT4 key at; FT2
      * starts when it can */
@@ -2337,17 +2346,17 @@ static void on_tick(const slot_info_t *slot, bool new_slot, float sec, void *ctx
     struct tm       utc;
 
     sending = false;
-    slot_start_utc(&utc);
+    rx_slot_start = slot_start_utc(&utc);
     snprintf(slot_time, sizeof(slot_time), "%02i:%02i:%02i", utc.tm_hour, utc.tm_min, utc.tm_sec);
 
     /* FT2: an RX line every 3.75 s would fill the table; one every 4th slot (15 s), as FT8 */
     if (tx_pending && subject_i_get(tx_enabled)) return;
     if (is_ft2() && ft2_slots++ % 4) return;
     qso_lock();
-    if (hound_on)
-        add_info("RX %s %s  Hound: %s", where_label(), slot_time, hound_state());
-    else
-        add_info("RX %s %s", where_label(), slot_time);
+    cell_data_t row = {.cell_type = CELL_RX_INFO, .slot_start = rx_slot_start};
+    snprintf(row.text, sizeof(row.text), "RX %s %s%s%s", where_label(), slot_time,
+             hound_on ? "  Hound: " : "", hound_on ? hound_state() : "");
+    row_post(&row);
     qso_unlock();
 }
 

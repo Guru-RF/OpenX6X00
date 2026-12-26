@@ -130,6 +130,16 @@ int clock_hour(int h, const char **ampm) {
     return h % 12 ? h % 12 : 12;
 }
 
+const char *clock_hms(time_t when, char *buf, size_t size) {
+    struct tm tm;
+    const char *ampm;
+
+    localtime_r(&when, &tm);
+    int h = clock_hour(tm.tm_hour, &ampm);
+    snprintf(buf, size, ampm[0] ? "%i:%02i:%02i%s" : "%02i:%02i:%02i%s", h, tm.tm_min, tm.tm_sec, ampm);
+    return buf;
+}
+
 const char *clock_hm(const struct tm *tm, char *buf, size_t size) {
     const char *ampm;
     int         h = clock_hour(tm->tm_hour, &ampm);
