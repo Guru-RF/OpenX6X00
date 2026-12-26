@@ -12,8 +12,9 @@ load-module module-bluetooth-policy auto_switch=0 a2dp_source=false ag=false
 # Keep the default sink/source on the radio codec when a device connects.
 unload-module module-switch-on-connect
 
-# No HFP/HSP at all: on this radio (RTL8723BU on the MUSB host) SCO gives no
-# audio and drops the WiFi. headset=ofono without oFono = no headset backend.
+# No HFP/HSP at all on the radio's own chip: the X6100's (RTL8723BU on the MUSB
+# host) gives no SCO audio and drops the WiFi, the X6200's is a WiFi and Bluetooth
+# chip too. headset=ofono without oFono = no headset backend.
 # With Settings -> Bluetooth -> USB dongle on and a dongle in use (bt-dongle),
 # btaudio-ctl loads it again as headset=native enable_native_hsp_hs=false: the
 # radio as the hands-free gateway for a headset's mic, HSP's headsets left out

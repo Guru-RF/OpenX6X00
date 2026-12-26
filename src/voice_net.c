@@ -1185,6 +1185,10 @@ void vnet_window_closed(const vnet_app_t *a) {
     }
 }
 
+bool vnet_window_open(void) {
+    return window_app != NULL;
+}
+
 void vnet_talk_start(const vnet_app_t *a, bool by_ptt) {
     if (atomic_load(&talk_want) || vnet_current() != a) return;
     if (app_now() != a || !atomic_load(&connected)) {

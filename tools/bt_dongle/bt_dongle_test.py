@@ -2,9 +2,11 @@
 # SPDX-License-Identifier: LGPL-2.1-or-later
 #
 # OpenX6X00 - host test of the USB Bluetooth dongle's scripts (from OlivLoze's fork, F4OLI):
-#   rootfs/usr/sbin/bt-dongle against a stand-in sysfs (the radio's own chip on the MUSB host, its interfaces bound to
-#   btusb and its WiFi to another driver; a dongle on the EHCI host): which adapter, a dongle or not, what apply lets go
-#   and what removed and release bind again, the setting off (as for every radio until it is turned on) and the X6200;
+#   rootfs/usr/sbin/bt-dongle against a stand-in sysfs of each radio (the X6100's own chip on the MUSB host and a dongle
+#   on the EHCI host, the X6200's the other way round; the chip's interfaces bound to btusb and its WiFi to another
+#   driver): which adapter, a dongle or not, what apply lets go and what removed and release bind again, the setting off
+#   (as for every radio until it is turned on), and an adapter that cannot be told. Each tree is given to the GUI's rule
+#   too (bt_pick_test look, src/bt_pick.h): both must say the same;
 #   rootfs/usr/sbin/btaudio-ctl sync against a stand-in pactl: the headset backend, the cards' profiles, the mic for the
 #   GUI and the loopback to a hands-free headset, with and without a dongle in use; and from the headset backend that
 #   rootfs/etc/pulse/system.pa.d/btaudio.pa loads at PulseAudio's start, the first sync after it (btaudio-ctl boot).
@@ -24,6 +26,7 @@ TOP = os.path.dirname(os.path.dirname(HERE))
 BT_DONGLE = os.path.join(TOP, "rootfs/usr/sbin/bt-dongle")
 BTAUDIO_CTL = os.path.join(TOP, "rootfs/usr/sbin/btaudio-ctl")
 BTAUDIO_PA = os.path.join(TOP, "rootfs/etc/pulse/system.pa.d/btaudio.pa")
+PICK = os.path.join(HERE, "bt_pick_test")
 BUILD = os.path.join(HERE, "build")
 BIN = os.path.join(BUILD, "bin")
 
@@ -72,9 +75,11 @@ exit 0
     write(os.path.join(BIN, "dongle-no"), "#!/bin/sh\nexit 1\n", 0o755)
 
 
-# The stand-in sysfs
+# The stand-in sysfs: the X6100's chip and dongle, and the X6200's
 OWN_DEV = "devices/platform/soc/1c19000.usb/musb-hdrc.1.auto/usb2/2-1"
 DONGLE_DEV = "devices/platform/soc/1c1a000.usb/usb1/1-1"
+X6200_OWN_DEV = "devices/platform/soc/1c1a000.usb/usb1/1-1"
+X6200_DONGLE_DEV = "devices/platform/soc/1c19000.usb/musb-hdrc.2.auto/usb3/3-1/3-1.2"     # behind a hub
 
 
 class Sys:
@@ -88,9 +93,13 @@ class Sys:
         write(os.path.join(drivers, "btusb/bind"), "")
         write(os.path.join(drivers, "btusb/unbind"), "")
 
-    def adapter(self, hci, dev, ifaces):
-        """hci on the USB device dev, its interfaces {name: driver}; the first one carries the adapter"""
+    def adapter(self, hci, dev, ifaces, usb_id=None, wifi=False):
+        """hci on the USB device dev, its interfaces {name: driver}; the first one carries the adapter, the last one the
+        network interface where it is a WiFi adapter too"""
         first = None
+        if usb_id:
+            for name, val in zip(("idVendor", "idProduct"), usb_id.split(":")):
+                write(os.path.join(self.root, dev, name), val + "\n")
         for iface, driver in ifaces.items():
             path = os.path.join(self.root, dev, iface)
             os.makedirs(path, exist_ok=True)
@@ -98,6 +107,8 @@ class Sys:
                 os.symlink(os.path.relpath(os.path.join(self.root, "bus/usb/drivers", driver), path),
                            os.path.join(path, "driver"))
             first = first or path
+        if wifi:
+            os.makedirs(os.path.join(path, "net/wlan0"), exist_ok=True)
         os.makedirs(os.path.join(first, "bluetooth", hci))
         os.symlink(os.path.relpath(os.path.join(first, "bluetooth", hci), os.path.join(self.root, "class/bluetooth")),
                    os.path.join(self.root, "class/bluetooth", hci))
@@ -106,7 +117,13 @@ class Sys:
         self.adapter(hci, OWN_DEV, {"2-1:1.0": "btusb", "2-1:1.1": "btusb", "2-1:1.2": "wifi_drv"})
 
     def dongle(self, hci="hci1"):
-        self.adapter(hci, DONGLE_DEV, {"1-1:1.0": "btusb", "1-1:1.1": "btusb"})
+        self.adapter(hci, DONGLE_DEV, {"1-1:1.0": "btusb", "1-1:1.1": "btusb"}, "0a12:0001")
+
+    def x6200_own(self, hci="hci0", usb_id="0bda:d723", wifi=True):
+        self.adapter(hci, X6200_OWN_DEV, {"1-1:1.0": "btusb", "1-1:1.1": "btusb", "1-1:1.2": "wifi_drv"}, usb_id, wifi)
+
+    def x6200_dongle(self, hci="hci1", usb_id="0a12:0001", wifi=False):
+        self.adapter(hci, X6200_DONGLE_DEV, {"3-1.2:1.0": "btusb", "3-1.2:1.1": "btusb"}, usb_id, wifi)
 
     def gone(self, hci):
         os.unlink(os.path.join(self.root, "class/bluetooth", hci))
@@ -139,13 +156,34 @@ def setting(on):
     write(os.path.join(BUILD, "btcat.conf"), 'BTCAT_BT="yes"\nBTCAT_DONGLE="%s"\n' % ("yes" if on else "no"))
 
 
-def fresh():
+def fresh(model="x6100"):
     for f in ("btcat.conf", "default-btcat", "compatible", "bt-dongle.unbound", "calls.log"):
         p = os.path.join(BUILD, f)
         if os.path.exists(p):
             os.unlink(p)
-    write(os.path.join(BUILD, "compatible"), "xiegu,x6100\0allwinner,sun8i-r16\0")
+    write(os.path.join(BUILD, "compatible"),
+          "xiegu,x6100\0allwinner,sun8i-r16\0" if model == "x6100" else "xiegu,x6200\0allwinner,sun50i-h616\0")
     return Sys(os.path.join(BUILD, "sys"))
+
+
+def same(model, on, want, what):
+    """bt-dongle and the GUI's own rule on the tree there is now: want {adapter: kind}, and the one in use alike"""
+    setting(on)
+    rc, listed = dongle("list")
+    kinds = {l.split()[0]: l.split()[1] for l in listed.splitlines()}
+    ids = {l.split()[0]: l.split()[2] for l in listed.splitlines()}
+    out = subprocess.run([PICK, "look", os.path.join(BUILD, "sys/class/bluetooth"), model, "on" if on else "off"],
+                         capture_output=True, text=True, timeout=20).stdout.splitlines()
+    gui = {l.split()[0]: l.split()[1] for l in out if not l.startswith("use ")}
+    gui_ids = {l.split()[0]: l.split()[2] for l in out if not l.startswith("use ")}
+    use = [l.split()[1:] for l in out if l.startswith("use ")][0]
+    check(rc == 0 and kinds == want, "%s: bt-dongle list: %r" % (what, listed))
+    check(gui == want, "%s: the GUI: %r" % (what, out))
+    check(ids == gui_ids, "%s: the same USB ids: %r %r" % (what, ids, gui_ids))
+    check((dongle()[1] or "-") == use[0], "%s, %s: the same adapter in use: %r %r" % (what, on, dongle(), use))
+    check((dongle("dongle")[0] == 0) == (use[1] == "dongle"), "%s, %s: a dongle in use or not, alike" % (what, on))
+    check((dongle("own")[0] == 0) == ("own" in want.values()), "%s: the radio's own there or not" % what)
+    return use[0], use[1] == "dongle"
 
 
 def wait_gone(path, s=4.0):
@@ -234,16 +272,81 @@ def test_bt_dongle():
     setting(False)
     check(dongle() == (0, ""), "setting off, no adapter: none")
 
-    # The X6200: never, whatever the setting
+    # Not told from the radio's own (no USB in its path): never a dongle, and nothing let go for it
     s = fresh()
     s.own()
-    s.dongle()
+    s.connection("hci1")
     setting(True)
-    write(os.path.join(BUILD, "compatible"), "xiegu,x6200\0allwinner,sun50i-h616\0")
-    check(dongle() == (0, "hci0") and dongle("dongle")[0] != 0, "X6200, setting on, a dongle: hci0, no dongle")
-    check(dongle("apply") == (0, "") and read(unbind) == "", "X6200: apply lets nothing go")
+    check(dongle() == (0, "hci0") and dongle("dongle")[0] != 0, "own and one that is not told, on: the radio's own")
+    check(dongle("apply") == (0, "") and read(unbind) == "", "one that is not told: apply lets nothing go")
 
     check(dongle("odd")[0] != 0, "an unknown command fails")
+
+
+def test_x6200():
+    """The X6200: a dongle in the HOST port, which is the MUSB host there, told from its own chip while it runs"""
+    unbound = os.path.join(BUILD, "bt-dongle.unbound")
+    unbind = os.path.join(BUILD, "sys/bus/usb/drivers/btusb/unbind")
+
+    # Its own chip alone, whatever the setting: never a dongle
+    s = fresh("x6200")
+    s.x6200_own()
+    for on in (False, True):
+        check(same("x6200", on, {"hci0": "own"}, "X6200, the chip alone") == ("hci0", False),
+              "X6200, the chip alone, %s: hci0, no dongle" % on)
+    check(dongle("apply") == (0, "") and read(unbind) == "", "X6200, the chip alone: apply lets nothing go")
+
+    # A dongle in the HOST port: the setting off changes nothing, on it is the dongle, and the chip's Bluetooth is let go
+    s.x6200_dongle()
+    check(same("x6200", False, {"hci0": "own", "hci1": "dongle"}, "X6200, a dongle") == ("hci0", False),
+          "X6200, a dongle, off: hci0")
+    check(dongle("apply") == (0, "") and read(unbind) == "", "X6200, off: apply lets nothing go")
+    check(same("x6200", True, {"hci0": "own", "hci1": "dongle"}, "X6200, a dongle") == ("hci1", True),
+          "X6200, a dongle, on: the dongle")
+    rc, out = dongle("apply")
+    check(rc == 0 and "hci1" in out and "hci0" in out, "X6200: apply says what it let go: " + out)
+    check(read(unbound) == "1-1:1.0\n1-1:1.1\n", "X6200: the chip's Bluetooth let go, not its WiFi: %r" % read(unbound))
+
+    # The dongle came first, as hci0
+    s = fresh("x6200")
+    s.x6200_dongle("hci0")
+    s.x6200_own("hci1")
+    check(same("x6200", True, {"hci0": "dongle", "hci1": "own"}, "X6200, the dongle first") == ("hci0", True),
+          "X6200, the dongle as hci0: the dongle")
+
+    # The chip by its id alone (its WiFi driver not there), by its WiFi alone (another id), and where a dongle sits
+    for usb_id, wifi, what in (("0bda:d723", False, "no WiFi"), ("0bda:c820", True, "another id")):
+        s = fresh("x6200")
+        s.x6200_own("hci0", usb_id, wifi)
+        check(same("x6200", True, {"hci0": "own"}, "X6200, the chip, " + what) == ("hci0", False),
+              "X6200, the chip, %s: no dongle" % what)
+        s = fresh("x6200")
+        s.x6200_dongle("hci0", usb_id, wifi)
+        check(same("x6200", True, {"hci0": "own"}, "X6200, the chip in the HOST port, " + what) == ("hci0", False),
+              "X6200, the chip in the HOST port, %s: no dongle" % what)
+
+    # Cannot be told: neither its WiFi nor its id where the chip sits; no id in the HOST port; no USB in its path
+    s = fresh("x6200")
+    s.x6200_own("hci0", "0a12:0001", False)
+    check(same("x6200", True, {"hci0": "unknown"}, "X6200, not told") == ("hci0", False), "X6200, not told: no dongle")
+    s.x6200_dongle("hci1", None)
+    check(same("x6200", True, {"hci0": "unknown", "hci1": "unknown"}, "X6200, no id") == ("hci0", False),
+          "X6200, a dongle without an id: no dongle")
+    check(dongle("apply") == (0, "") and read(unbind) == "", "X6200, not told: apply lets nothing go")
+    s = fresh("x6200")
+    s.x6200_own()
+    s.connection("hci1")
+    check(same("x6200", True, {"hci0": "own", "hci1": "unknown"}, "X6200, not on USB") == ("hci0", False),
+          "X6200, one not on USB: the radio's own")
+
+    # Each radio's tree on the other: the X6200's chip is no dongle by the X6200's rule only
+    s = fresh("x6100")
+    s.own()
+    s.dongle()
+    check(same("x6100", True, {"hci0": "own", "hci1": "dongle"}, "X6100, a dongle") == ("hci1", True),
+          "X6100, a dongle, on: the dongle")
+    check(same("x6100", False, {"hci0": "own", "hci1": "dongle"}, "X6100, a dongle") == ("hci0", False),
+          "X6100, a dongle, off: hci0")
 
 
 # btaudio-ctl sync
@@ -267,6 +370,18 @@ CARD_PHONES = """Card #4
 		a2dp_sink: High Fidelity Playback (A2DP Sink) (sinks: 1, sources: 0, priority: 40, available: yes)
 		off: Off (sinks: 0, sources: 0, priority: 0, available: yes)
 	Active Profile: a2dp_sink
+"""
+# A speaker-microphone without music: hands-free alone
+CARD_SPEAKER_MIC = """Card #6
+	Name: bluez_card.66_55_44_33_22_11
+	Driver: module-bluez5-device.c
+	Profiles:
+		handsfree_head_unit: Handsfree Head Unit (HFP) (sinks: 1, sources: 1, priority: 30, available: yes)
+		off: Off (sinks: 0, sources: 0, priority: 0, available: yes)
+	Active Profile: %s
+	Ports:
+		headset-output: Headset (type: Headset, priority: 0, latency offset: 0 usec, available)
+			Part of profile(s): handsfree_head_unit
 """
 CARD_PHONE = """Card #5
 	Name: bluez_card.12_34_56_78_9A_BC
@@ -346,6 +461,16 @@ def test_btaudio():
           "dongle: the card's name without .handsfree_head_unit")
     check(any("load-module module-loopback" in c and "sink=%s " % hs in c for c in calls), "dongle: RX loopback")
 
+    # A speaker-microphone without A2DP: hands-free on a dongle; without one left as it is, there is no profile for it
+    rc, calls, m, hp = audio(True, MOD_NATIVE, CARD_SPEAKER_MIC % "off" + CARD_PHONE)
+    prof = [c for c in calls if "set-card-profile" in c]
+    check(prof == ["pactl set-card-profile bluez_card.66_55_44_33_22_11 handsfree_head_unit"],
+          "dongle: a speaker-microphone without A2DP on HFP, the phone left alone: %r" % prof)
+    rc, calls, m, hp = audio(True, MOD_NATIVE, CARD_SPEAKER_MIC % "handsfree_head_unit")
+    check(not any("set-card-profile" in c for c in calls), "dongle: it stays there: %r" % calls)
+    rc, calls, m, hp = audio(False, MOD_OFONO, CARD_SPEAKER_MIC % "off")
+    check(not any("set-card-profile" in c for c in calls), "no dongle: no profile asked for that it has not: %r" % calls)
+
     # The headset gone: the mic with it
     rc, calls, m, hp = audio(True, MOD_NATIVE, "")
     check(m is None and hp is None, "the headset gone: no mic, no headphones")
@@ -384,6 +509,7 @@ def main():
     os.makedirs(BIN)
     stubs()
     test_bt_dongle()
+    test_x6200()
     test_btaudio()
     test_btaudio_boot()
     print("bt_dongle scripts: %d checks, %d failed" % (checks, failed))

@@ -12,10 +12,7 @@ for i in $(seq 1 30); do [ -n "$(/usr/sbin/bt-dongle)" ] && break; sleep 1; done
 # there, before bluetoothd hands it out as an adapter. With the chip powered off (WiFi off) that is 30 s waited for
 # nothing; it is let go when it comes, its add runs this again
 if /usr/sbin/bt-dongle dongle; then
-	for i in $(seq 1 30); do
-		for h in /sys/class/bluetooth/hci*; do case "$(readlink "$h")" in *musb-hdrc*) break 2;; esac; done
-		sleep 1
-	done
+	for i in $(seq 1 30); do /usr/sbin/bt-dongle own && break; sleep 1; done
 	/usr/sbin/bt-dongle apply
 fi
 # The WiFi/BT chip can reset on its own (it drops off USB and comes back): bluetoothd

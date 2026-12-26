@@ -588,6 +588,38 @@ static bool mic_rec_open(const char *source) {
     return st == PA_STREAM_READY;
 }
 
+static void mic_info_cb(pa_context *c, const pa_source_info *i, int eol, void *muted) {
+    (void)c; (void)eol;
+    if (i) {
+        *(bool *)muted = i->mute || pa_cvolume_max(&i->volume) == PA_VOLUME_MUTED;
+    }
+    pa_threaded_mainloop_signal(mloop, 0);
+}
+
+/* A headset muted by its own button says so with a microphone gain of 0 (AT+VGM), which PulseAudio keeps as the
+ * source's volume */
+bool audio_mic_bt_muted(const char *source) {
+    bool           muted = false, late = false;
+    pa_operation  *op;
+    pa_time_event *limit;
+
+    pa_threaded_mainloop_lock(mloop);
+    limit = pa_context_rttime_new(ctx, pa_rtclock_now() + STREAM_OPEN_LIMIT_US, stream_open_late, &late);
+    op    = pa_context_get_source_info_by_name(ctx, source, mic_info_cb, &muted);
+    while (op && pa_operation_get_state(op) == PA_OPERATION_RUNNING && !late) {
+        pa_threaded_mainloop_wait(mloop);
+    }
+    if (op) {
+        pa_operation_cancel(op);    /* late: its answer would come to a bool no longer there */
+        pa_operation_unref(op);
+    }
+    if (limit) {
+        mlapi->time_free(limit);
+    }
+    pa_threaded_mainloop_unlock(mloop);
+    return muted;
+}
+
 bool audio_mic_bt_begin(const char *source) {
     pa_sample_spec spec = { .format = PA_SAMPLE_S16NE, .rate = AUDIO_PLAY_RATE, .channels = 1 };
     pa_buffer_attr attr;

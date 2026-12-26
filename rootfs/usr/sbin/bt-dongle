@@ -1,14 +1,16 @@
 #!/bin/sh
 # The Bluetooth adapter in use. With Settings > Bluetooth > USB dongle on (BTCAT_DONGLE=yes in /mnt/btcat.conf,
-# btcat-ctl dongle on|off): a USB dongle when one is plugged in, else the radio's own (its WiFi/BT chip, the adapter on
-# the MUSB host); with it off hci0, as always. The GUI goes by the same rule (src/bt_pick.h). With a dongle in use the
-# radio's own Bluetooth is let go (apply): the GUI (bt_dev.c), btcat and btaudio-ctl all see one adapter, the dongle,
-# whatever number the kernel gave it, and the chip's WiFi no longer shares its antenna with Bluetooth. The dongle is
-# also the only adapter on which a headset goes hands-free (HFP, its mic for the side PTT key, btaudio-ctl): on the
-# chip SCO gives no audio and drops the WiFi. From OlivLoze's fork (F4OLI, 07a4140f and 3497515f).
+# btcat-ctl dongle on|off): a USB dongle when one is plugged in, else the radio's own (its WiFi/BT chip); with it off
+# hci0, as always. The GUI goes by the same rule (src/bt_pick.h). With a dongle in use the radio's own Bluetooth is let
+# go (apply): the GUI (bt_dev.c), btcat and btaudio-ctl all see one adapter, the dongle, whatever number the kernel gave
+# it, and the chip's WiFi no longer shares its antenna with Bluetooth. The dongle is also the only adapter on which a
+# headset goes hands-free (HFP, its mic on the air, btaudio-ctl): on the X6100's chip SCO gives no audio and drops the
+# WiFi. From OlivLoze's fork (F4OLI, 07a4140f and 3497515f).
 #
 #   bt-dongle          its name (hci0, hci1...), nothing while there is none
 #   bt-dongle dongle   true when it is a dongle
+#   bt-dongle own      true when the radio's own is there
+#   bt-dongle list     every adapter: its name, own, dongle or unknown, its USB id and where it sits
 #   bt-dongle apply    with a dongle in use: btusb lets go of the chip's Bluetooth interfaces (its WiFi stays)
 #   bt-dongle removed  udev, an adapter gone (98-bt-dongle.rules): with no dongle left in use, the chip's Bluetooth
 #                      back (btusb bound again), in the background
@@ -18,8 +20,7 @@
 # the chip's Bluetooth comes back at once, and its add runs btcat-setup in turn. Pairings belong to an adapter: a
 # device paired on the dongle is not paired on the chip, and the other way round.
 #
-# Never on an X6200: where its chip sits has not been looked at (BOARD_BT_DONGLE in src/board.h). BT_DONGLE_SYS,
-# _CONF, _DEFAULT, _DT and _UNBOUND name other places for the host test (tools/bt_dongle).
+# BT_DONGLE_SYS, _CONF, _DEFAULT, _DT and _UNBOUND name other places for the host test (tools/bt_dongle).
 
 SYS=${BT_DONGLE_SYS:-/sys}
 CONF=${BT_DONGLE_CONF:-/mnt/btcat.conf}
@@ -32,26 +33,59 @@ BTCAT_DONGLE=no
 [ -r "$DEFAULT" ] && . "$DEFAULT"
 # shellcheck source=/dev/null
 [ -r "$CONF" ] && . "$CONF"
-grep -qs "xiegu,x6200" "$DT" && BTCAT_DONGLE=no
+X6200=no
+grep -qs "xiegu,x6200" "$DT" && X6200=yes
 
-internal() { case "$(readlink "$SYS/class/bluetooth/$1")" in *musb-hdrc*) return 0;; esac; return 1; }
+adapters() {
+	for d in "$SYS"/class/bluetooth/hci*; do
+		case "${d##*/}" in *:*|"hci*") continue;; esac
+		echo "${d##*/}"
+	done | sort -k 1.4n
+}
+
+# Its USB device: .../usb1/1-1/1-1:1.0/bluetooth/hci0 is on 1-1, whose functions are 1-1:1.0, 1-1:1.1...
+usb_dev() { readlink -f "$SYS/class/bluetooth/$1/../../.."; }
+usb_id() { echo "$(cat "$1/idVendor" 2>/dev/null):$(cat "$1/idProduct" 2>/dev/null)"; }
+
+# own, dongle or unknown. The X6100's chip is the adapter on the MUSB host, a dongle in its USB-A port any other USB
+# one. On the X6200 the HOST port is the MUSB host and the chip sits on the SoC's other one: its own is also any that
+# is a WiFi adapter too or has the chip's id (RTL8723DU), a dongle one in the HOST port that says what it is and is
+# neither. What cannot be told is no dongle: nothing hands-free on it, and nothing let go for it
+kind() {
+	link=$(readlink "$SYS/class/bluetooth/$1")
+	case "$link" in */usb[0-9]*) ;; *) echo unknown; return;; esac
+	musb=no
+	case "$link" in *musb-hdrc*) musb=yes;; esac
+	if [ $X6200 = no ]; then
+		[ $musb = yes ] && echo own || echo dongle
+		return
+	fi
+	dev=$(usb_dev "$1")
+	for i in "$dev"/*:*/net "$dev"/*:*/ieee80211; do [ -e "$i" ] && { echo own; return; }; done
+	case "$musb $(usb_id "$dev")" in
+		*" 0bda:d723")   echo own;;
+		"yes "????:????) echo dongle;;
+		*)               echo unknown;;
+	esac
+}
 
 name() {
 	if [ "$BTCAT_DONGLE" != yes ]; then
 		[ -e "$SYS/class/bluetooth/hci0" ] && echo hci0
 		return 0
 	fi
-	own=""
-	for d in "$SYS"/class/bluetooth/hci*; do
-		h=${d##*/}
-		case "$h" in *:*|"hci*") continue;; esac
-		if internal "$h"; then own=${own:-$h}; else echo "$h"; return 0; fi
+	own=""; unknown=""
+	for h in $(adapters); do
+		case "$(kind "$h")" in
+			dongle) echo "$h"; return 0;;
+			own)    own=${own:-$h};;
+			*)      unknown=${unknown:-$h};;
+		esac
 	done
-	[ -n "$own" ] && echo "$own"
-	return 0
+	echo ${own:-$unknown}
 }
 
-in_use() { h=$(name); [ "$BTCAT_DONGLE" = yes ] && [ -n "$h" ] && ! internal "$h"; }
+in_use() { h=$(name); [ "$BTCAT_DONGLE" = yes ] && [ -n "$h" ] && [ "$(kind "$h")" = dongle ]; }
 
 # The chip's interfaces apply let go, bound to btusb again
 bind_back() {
@@ -66,14 +100,18 @@ bind_back() {
 case "$1" in
 	"") name;;
 	dongle) in_use;;
+	own)
+		for o in $(adapters); do [ "$(kind "$o")" = own ] && exit 0; done
+		exit 1;;
+	list)
+		for o in $(adapters); do
+			echo "$o $(kind "$o") $(usb_id "$(usb_dev "$o")") $(readlink "$SYS/class/bluetooth/$o")"
+		done;;
 	apply)
 		in_use || exit 0
-		for d in "$SYS"/class/bluetooth/hci*; do
-			o=${d##*/}
-			case "$o" in *:*|"hci*") continue;; esac
-			internal "$o" || continue
-			# .../usb1/1-1/1-1:1.0/bluetooth/hci0: the chip's USB device, its interfaces bound to btusb
-			dev=$(readlink -f "$d/../../..")
+		for o in $(adapters); do
+			[ "$(kind "$o")" = own ] || continue
+			dev=$(usb_dev "$o")     # the chip's USB device: its interfaces bound to btusb
 			for i in "$dev"/"${dev##*/}":*; do
 				if [ "$(basename "$(readlink "$i/driver")")" = btusb ]; then
 					echo "${i##*/}" > "$SYS/bus/usb/drivers/btusb/unbind" && echo "${i##*/}" >> "$UNBOUND"
@@ -89,5 +127,5 @@ case "$1" in
 			bind_back
 		) </dev/null >/dev/null 2>&1 &;;
 	release) bind_back;;
-	*) echo "Usage: $0 [dongle|apply|removed|release]"; exit 1;;
+	*) echo "Usage: $0 [dongle|own|list|apply|removed|release]"; exit 1;;
 esac

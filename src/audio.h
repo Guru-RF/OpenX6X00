@@ -99,6 +99,8 @@ bool audio_play_if_room(int16_t *buf, size_t samples);
 bool audio_mic_bt_begin(const char *source);
 void audio_mic_bt_end(void);
 bool audio_mic_bt_lost(void);
+/* Muted by the headset's own button: that button does not key it then (screen_main.c, btn_poll_cb) */
+bool audio_mic_bt_muted(const char *source);
 /* The headset's voice heard now (its ALC readings count for the auto gain) */
 bool audio_mic_bt_voice(void);
 /* After an over, its voice taught to the auto EQ (voice_eq.h veq_learn): true when db[] moved */

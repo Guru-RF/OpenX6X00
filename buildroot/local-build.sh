@@ -230,8 +230,9 @@ if [ $MODEL = x6200 ]; then
     done
     sed -i "s/BR2_EXTERNAL_X6100_PATH/BR2_EXTERNAL_X6200_PATH/" $BOARD/device_table.txt 2>/dev/null || true
 fi
-# PulseAudio 16.1's hands-free fix (buildroot/pulseaudio): each AT command of an RFCOMM read in turn, as PulseAudio
-# 17; a headset that sends two at once (F4OLI's Monster Blaster Micro) never got HFP. Next to the tree's own patches
+# PulseAudio 16.1's hands-free fixes (buildroot/pulseaudio), next to the tree's own patches. 0100: each AT command of an
+# RFCOMM read in turn, as PulseAudio 17; a headset that sends two at once (F4OLI's Monster Blaster Micro) never got HFP.
+# 0101: a headset's call button is a D-Bus signal, the radio's PTT with its mic; its mic is not left at 0 once muted
 cp $GUI/buildroot/pulseaudio/*.patch $BR/buildroot/package/pulseaudio/
 grep -q "^default-sample-rate = 44100" $BOARD/rootfs-overlay/etc/pulse/daemon.conf
 rm -f $BOARD/rootfs-overlay/etc/init.d/S01create_data   # S00adata does it, with the repair
@@ -445,10 +446,14 @@ if ls -d $BR/build/build/ft8lib-*/ > /dev/null 2>&1 \
         && ! grep -qs "0001-hashtable-init-clear-the-whole-table" $BR/build/build/ft8lib-*/.applied_patches_list; then
     make ft8lib-dirclean
 fi
-# PulseAudio with its hands-free fix (buildroot/pulseaudio), also in a tree that built it before
-if ls -d $BR/build/build/pulseaudio-[0-9]*/ > /dev/null 2>&1 \
-        && ! grep -qs "0100-bluetooth-backend-native-each-AT-command" $BR/build/build/pulseaudio-[0-9]*/.applied_patches_list; then
-    make pulseaudio-dirclean
+# PulseAudio with its hands-free fixes (buildroot/pulseaudio), also in a tree that built it before, with one of them or none
+if ls -d $BR/build/build/pulseaudio-[0-9]*/ > /dev/null 2>&1; then
+    for patch in $GUI/buildroot/pulseaudio/*.patch; do
+        if ! grep -qsF "/$(basename "$patch")" $BR/build/build/pulseaudio-[0-9]*/.applied_patches_list; then
+            make pulseaudio-dirclean
+            break
+        fi
+    done
 fi
 # ffmpeg configured with another list of parts than the one in the defconfig now (ffmpeg's own config.h says what
 # it was built with): buildroot builds a package once and never looks at its options again

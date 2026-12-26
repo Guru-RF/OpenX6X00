@@ -138,15 +138,15 @@
 #endif
 
 /* A USB Bluetooth dongle in place of the radio's own Bluetooth, for a headset's mic on the air (Settings > Bluetooth >
- * USB dongle: src/bt_pick.h, /usr/sbin/bt-dongle). The radio's own is told from a dongle by its USB host: on the
- * X6100 its WiFi/BT chip is the adapter on the MUSB host (musb-hdrc in its sysfs path, F4OLI's radio), a dongle in
- * the USB-A port any other. Nobody has looked where the X6200's chip sits: taken for a dongle, it would carry a
- * headset on the hands-free profile, whose SCO link on the X6100's chip gives no audio and drops the WiFi. Off there
- * until a bench X6200 shows it (readlink /sys/class/bluetooth/hci0 with WiFi on); bt-dongle says the same */
+ * USB dongle: src/bt_pick.h, /usr/sbin/bt-dongle). The radio's own chip must never have a headset on the hands-free
+ * profile: its SCO link on the X6100's gives no audio and drops the WiFi. Which adapter is a dongle is told while the
+ * radio runs, from sysfs, each radio by its own rule: the X6100's WiFi/BT chip is the adapter on the MUSB host
+ * (musb-hdrc in its sysfs path, F4OLI's radio), on the X6200 the HOST port is that host and the chip sits elsewhere.
+ * An adapter that cannot be told gets no headset hands-free (bt_hci_kind) */
 #ifdef BOARD_X6200
-#define BOARD_BT_DONGLE     0
+#define BOARD_BT_X6200      true
 #else
-#define BOARD_BT_DONGLE     1
+#define BOARD_BT_X6200      false
 #endif
 
 #ifdef HOST_BUILD

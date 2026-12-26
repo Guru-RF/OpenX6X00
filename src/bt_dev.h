@@ -8,6 +8,8 @@
 
 #pragma once
 
+#include "bt_button.h"
+
 #include <stdbool.h>
 #include <time.h>
 #include <stddef.h>
@@ -23,7 +25,7 @@ typedef struct {
     char name[32];
     bool paired;
     bool connected;
-    bool audio;     /* headphones or speaker (A2DP sink) */
+    bool audio;     /* headphones, a headset or a speaker (A2DP sink or hands-free unit) */
     bool input;     /* keyboard or other HID device */
     bool phone;     /* Class major 0x02 or Icon "phone": a CAT client */
 } bt_dev_t;
@@ -73,19 +75,33 @@ void bt_dev_adapter(bt_adapter_t *out);
  * (bt_pick.h). Its name ("hci1") and whether it is a dongle, either may be NULL; false while there is none. Any
  * thread: sysfs only */
 bool bt_adapter_sys(char *out, size_t size, bool *dongle);
+/* No dongle, but an adapter that may be one and cannot be told from the radio's own (bt_hci_untold): no headset goes
+ * hands-free on it. Any thread */
+bool bt_adapter_untold(void);
 
 /* Settings > Bluetooth > USB dongle (BTCAT_DONGLE in btcat.conf, btcat-ctl dongle on|off): read at bt_dev_init, set
- * here by the switch. Always off where the board has no dongle (BOARD_BT_DONGLE) */
+ * here by the switch */
 void bt_dev_dongle_set(bool on);
 bool bt_dev_dongle_get(void);
+
+/* Settings > Bluetooth > PTT on fast-forward / rewind, from the GUI thread (screen_main.c, btn_poll_cb): while it is
+ * on, the music link of the headset whose mic is in use is kept open for these two keys, as a speaker-microphone's
+ * always is. Any thread */
+void bt_dev_ffrew_set(bool on);
 
 /* Seconds left in the pairing window (btcat-ctl's), 0 when closed. */
 int bt_dev_visible_s(void);
 
-/* The headset's play/pause button (AVRCP, through the media player the agent's thread registers): the presses since
- * the last call, and the time() of the last one, 0 before any. Any thread */
-int    bt_dev_button_take(void);
-time_t bt_dev_button_last(void);
+/* The headset's keys (bt_button.h: play/pause, the call button, fast forward and rewind) since the last call, at most
+ * max, in turn; lost: more came than there was room for. Any thread */
+int    bt_dev_keys_take(bt_key_event_t *ev, int max, bool *lost);
+/* The time() of the last key pressed, 0 before any, and which as the headset sent it (bt_heard_name), whether it keyed
+ * or not. Any thread */
+time_t bt_dev_button_last(bt_heard_t *heard);
+
+/* The headset whose hands-free mic is in use (btaudio_mic_source): its address, "AA:BB:CC:DD:EE:FF". False without one.
+ * Any thread */
+bool bt_dev_mic(char *addr, size_t size);
 
 /* The headset whose mic goes on the air, by its PulseAudio source (btaudio_mic_source; NULL: none), until the next
  * call: from now on its link going down is latched for bt_dev_link_lost. Down: BlueZ says it is no longer connected,

@@ -187,10 +187,11 @@ bool btaudio_hp_sink(char *buf, size_t size) {
 }
 
 /* The headset's mic: the source btaudio-ctl names in MIC_STATE, a headset on the hands-free profile on a USB dongle
- * (from OlivLoze's fork, F4OLI). False without one, and with the USB dongle setting off, whatever the file says. Any
- * thread */
+ * (from OlivLoze's fork, F4OLI). False without one, and without a dongle in use (the setting off, the dongle pulled,
+ * an adapter that cannot be told from the radio's own), whatever the file says. Any thread */
 bool btaudio_mic_source(char *buf, size_t size) {
-    if (!bt_dev_dongle_get()) return false;
+    bool dongle;
+    if (!bt_adapter_sys(NULL, 0, &dongle) || !dongle) return false;
     FILE *fp = fopen(MIC_STATE, "r");
     if (!fp) return false;
     bool ok = fgets(buf, size, fp) != NULL;

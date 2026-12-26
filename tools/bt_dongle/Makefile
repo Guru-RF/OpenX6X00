@@ -1,6 +1,7 @@
-# Host test of the USB Bluetooth dongle (from OlivLoze's fork, F4OLI): `make` builds and runs it. bt_pick_test.c: the
-# adapter the GUI takes (src/bt_pick.h, header only, as bt_dev.c takes it); bt_dongle_test.py: rootfs/usr/sbin/bt-dongle
-# against a stand-in sysfs and btaudio-ctl sync against a stand-in pactl, all in build/ (removed after a pass).
+# Host test of the USB Bluetooth dongle (from OlivLoze's fork, F4OLI): `make` builds and runs it. bt_pick_test.c: what
+# an adapter is on each radio and the one the GUI takes (src/bt_pick.h, header only, as bt_dev.c takes it);
+# bt_dongle_test.py: rootfs/usr/sbin/bt-dongle against a stand-in sysfs, and against the GUI's rule on the same one, and
+# btaudio-ctl sync against a stand-in pactl, all in build/ (removed after a pass).
 # bt_keyboard_test drives keyboard discovery against a stand-in for BlueZ.
 TOP      := ../..
 SRC      := $(TOP)/src

@@ -1,0 +1,143 @@
+From: OpenX6X00 <noreply@openx6x00>
+Subject: [PATCH] bluetooth: native: a headset's call button, and its muted mic
+
+A hands-free headset says that its call button was pressed only while it is
+in a call: AT+CHUP. The radio never has one, so the button of a headset on
+the radio's USB dongle said nothing at all. Once the hands-free link is made
+the headset is told of a call now, never dialled, that lasts as long as the
+link (+CIEV: network service, then a call; AT+CIND? and AT+CLCC say the
+same). AT+CHUP and ATA are answered OK and the call goes on, so the next
+press comes too. Each one is a D-Bus signal on the system bus from the
+headset's own object, org.openx6x00.Headset1.Button, with the command as its
+argument: the GUI keys the headset's mic with it (src/bt_dev.c).
+
+The volume of a headset's mic is the headset's own, 0 while it is muted there
+(AT+VGM=0). module-device-restore kept that 0 and gave it to the source of
+the next connection, which sent it back to the headset: its mic stayed
+silent. The source starts with what the headset said, or else in full.
+
+--- a/src/modules/bluetooth/backend-native.c
++++ b/src/modules/bluetooth/backend-native.c
+@@ -52,6 +52,7 @@
+ };
+
+ struct transport_data {
++    pa_bluetooth_backend *backend;
+     int rfcomm_fd;
+     pa_io_event *rfcomm_io;
+     int sco_fd;
+@@ -66,6 +67,7 @@
+     bool support_msbc;
+     bool supports_indicators;
+     int selected_codec;
++    bool call; /* the call told to the headset, see hfp_call_up() */
+ };
+
+ /*
+@@ -102,6 +104,10 @@
+     /* HFP 1.6 requires this */
+     (1 << HFP_AG_ESTATUS ) | (1 << HFP_AG_CODECS) | (1 << HFP_AG_INDICATORS);
+
++/* The signal of a headset's call button: from the headset's own object, its argument the command it sent */
++#define HEADSET_INTERFACE "org.openx6x00.Headset1"
++#define HEADSET_BUTTON_SIGNAL "Button"
++
+ #define HSP_AG_PROFILE "/Profile/HSPAGProfile"
+ #define HFP_AG_PROFILE "/Profile/HFPAGProfile"
+ #define HSP_HS_PROFILE "/Profile/HSPHSProfile"
+@@ -586,6 +592,32 @@
+ static pa_volume_t set_sink_volume(pa_bluetooth_transport *t, pa_volume_t volume);
+ static pa_volume_t set_source_volume(pa_bluetooth_transport *t, pa_volume_t volume);
+
++/* A headset says that its call button was pressed only in a call: it hangs up. So once the hands-free link is made it
++ * is told of one, never dialled, that lasts as long as the link: network service, then a call. */
++static void hfp_call_up(int fd, struct hfp_config *c)
++{
++    if (c->call || c->state != 5)
++        return;
++
++    c->call = true;
++    rfcomm_write_response(fd, "+CIEV: 1,1");
++    rfcomm_write_response(fd, "+CIEV: 2,1");
++}
++
++/* The call button, to whoever listens on the system bus. Run from the main thread */
++static void hfp_button(pa_bluetooth_transport *t, const char *command)
++{
++    struct transport_data *trd = t->userdata;
++    DBusMessage *m;
++
++    pa_log_info("HFP call button of %s: %s", t->device->path, command);
++
++    pa_assert_se(m = dbus_message_new_signal(t->device->path, HEADSET_INTERFACE, HEADSET_BUTTON_SIGNAL));
++    pa_assert_se(dbus_message_append_args(m, DBUS_TYPE_STRING, &command, DBUS_TYPE_INVALID));
++    pa_assert_se(dbus_connection_send(pa_dbus_connection_get(trd->backend->connection), m, NULL));
++    dbus_message_unref(m);
++}
++
+ static bool hfp_rfcomm_handle(int fd, pa_bluetooth_transport *t, const char *buf)
+ {
+     struct hfp_config *c = t->config;
+@@ -730,6 +762,24 @@
+         return false;
+     }
+
++    if (c->call) {
++        /* The call button, hanging up or answering. OK, and the call goes on (no +CIEV): the next press comes too */
++        if (pa_startswith(buf, "AT+CHUP")) {
++            hfp_button(t, "AT+CHUP");
++            return true;
++        } else if (pa_startswith(buf, "ATA")) {
++            hfp_button(t, "ATA");
++            return true;
++        } else if (pa_startswith(buf, "AT+CIND?")) {
++            rfcomm_write_response(fd, "+CIND: 1,1,0,0");
++            return true;
++        } else if (pa_startswith(buf, "AT+CLCC")) {
++            /* one call: outgoing, active, voice, not a conference */
++            rfcomm_write_response(fd, "+CLCC: 1,0,0,0,0");
++            return true;
++        }
++    }
++
+     /*
+      * once we're fully connected, just reply OK to everything
+      * it will just be the headset sending the occasional status
+@@ -862,6 +912,9 @@
+             if (do_reply)
+                 rfcomm_write_response(fd, "OK");
+
++            if (t->config)
++                hfp_call_up(fd, t->config); /* after the OK of the command that ended the negotiation */
++
+             if (buf[0] == '\r') /* in case it is the command with format \r\nCOMMAND\r\n, skip the starting \r */
+                 buf = buf + 1;
+
+@@ -1038,6 +1091,7 @@
+     pa_bluetooth_transport_reconfigure(t, pa_bluetooth_get_hf_codec("CVSD"), sco_transport_write, NULL);
+
+     trd = pa_xnew0(struct transport_data, 1);
++    trd->backend = b;
+     trd->rfcomm_fd = fd;
+     trd->mainloop = b->core->mainloop;
+     trd->rfcomm_io = trd->mainloop->io_new(b->core->mainloop, fd, PA_IO_EVENT_INPUT,
+--- a/src/modules/bluetooth/module-bluez5-device.c
++++ b/src/modules/bluetooth/module-bluez5-device.c
+@@ -1025,6 +1025,17 @@
+         || u->profile == PA_BLUETOOTH_PROFILE_HFP_HF)
+         pa_proplist_sets(data.proplist, PA_PROP_DEVICE_INTENDED_ROLES, "phone");
+
++    /* The gain of a headset's microphone is the headset's own, 0 while it is muted there (AT+VGM): start with what it
++     * said, or else in full, never with what module-device-restore kept from another time. A headset switched off while
++     * muted got that 0 sent back at its next start and stayed silent. */
++    if (u->profile == PA_BLUETOOTH_PROFILE_HFP_HF) {
++        pa_cvolume v;
++
++        pa_cvolume_set(&v, u->decoder_sample_spec.channels,
++                       u->transport->source_volume != PA_VOLUME_INVALID ? u->transport->source_volume : PA_VOLUME_NORM);
++        pa_source_new_data_set_volume(&data, &v);
++    }
++
+     connect_ports(u, &data, PA_DIRECTION_INPUT);
+
+     if (!u->transport_acquired)
