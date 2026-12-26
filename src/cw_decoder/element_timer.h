@@ -78,6 +78,11 @@ class ElementTimer {
     void  set_dot(float ms);
     bool  backed(float ms) const;
     void  retime();
+    void  clear_history();
+    bool  supported(float ms) const;
+
+    std::array<float, 10> recent_{};
+    size_t recent_pos_ = 0;
 
     std::array<float, SLOTS> hist_{};
     int   hist_n_  = 0;     /* entries since the histogram was last emptied */

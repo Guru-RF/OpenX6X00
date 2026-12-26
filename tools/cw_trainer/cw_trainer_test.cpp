@@ -36,10 +36,18 @@
 namespace cw {
 struct ReceiverPeek {
     static const ElementTimer &timer(const Receiver &r) { return r.timer_; }
+    static void power(Receiver &r, float power) {
+        r.step_noise_ = 1.0f;
+        r.detector_step(power);
+    }
 };
 struct ElementTimerPeek {
     static float word_from(const ElementTimer &t) { return t.word_from_; }
     static float dot(const ElementTimer &t) { return t.dot_ms_; }
+    static void measure(ElementTimer &t, float mark, float gap) {
+        t.close(true, mark, true);
+        t.close(false, gap, true);
+    }
 };
 } // namespace cw
 
@@ -296,6 +304,79 @@ static void element_timer_rules(void) {
     check(std::fabs(band - 10.0f) < 0.01f && std::fabs(open - 5.0f) < 0.01f && std::fabs(closed - 10.0f) < 0.01f,
           "the speed range: 5 WPM given, on the band %.1f WPM, with the trainer open %.1f, after it closed %.1f", band,
           open, closed);
+}
+
+/* ---- Reception on the band -------------------------------------------------------------------------------------- */
+
+/* Drive the detector at its 8 ms cadence with a fixed noise reference. Carry fractional steps between elements
+ * so that a 30 ms dot stays 30 ms on average. Count every delivered step, including those held for a new word. */
+static void rx_words(int initial_wpm, const char *first, int first_wpm, const char *second, int second_wpm,
+                     const char *want) {
+    std::string  text;
+    int          sent = 0, delivered = 0, elapsed = 0;
+    cw::Receiver rx([&](const char *s, bool) { text += s; }, [](bool) {}, [&]() { delivered++; });
+
+    auto key = [&](bool down, int ms) {
+        elapsed += ms;
+        while (sent * cw::STEP_MS < elapsed) {
+            cw::ReceiverPeek::power(rx, down ? 100.0f : 0.0f);
+            sent++;
+        }
+    };
+    auto word = [&](const char *s, int wpm) {
+        int dot = cw::PARIS_MS / wpm;
+        for (; *s; s++) {
+            for (const char *p = morse_of(*s); *p; p++) {
+                key(true, *p == '.' ? dot : 3 * dot);
+                key(false, dot);
+            }
+            key(false, 2 * dot);
+        }
+        key(false, 4 * dot);
+    };
+
+    rx.set_floor_db(8.0f);
+    key(false, 1000);   /* let the detector measure the floor */
+    rx.expect(initial_wpm);
+    word(first, first_wpm);
+    if (second) word(second, second_wpm);
+    key(false, 1000);
+
+    int target = second ? second_wpm : first_wpm;
+    check(text == want && std::fabs(rx.wpm() - target) < 0.08f * target && delivered == sent,
+          "started at %d WPM, expected \"%s\" at %d WPM, got \"%s\" at %.1f WPM, %d/%d steps",
+          initial_wpm, want, target, text.c_str(), rx.wpm(), delivered, sent);
+}
+
+static void rx_timing_rules(void) {
+    printf("CW receive timing\n");
+
+    /* DE at 20 WPM, then a dash split by a fade. Repeated estimates from the same short gap used to take
+     * the speed to 50 WPM by the end of the character. The split dash itself may still be read as two dots. */
+    cw::ElementTimer fade;
+    auto pair = [&](int mark, int gap) { cw::ElementTimerPeek::measure(fade, mark, gap); };
+    pair(180, 60);
+    pair(60, 60);
+    pair(60, 180);
+    pair(60, 420);
+    pair(84, 20);
+    pair(84, 176);
+    check(std::fabs(fade.wpm() - 20.0f) < 2.0f, "one split dash at 20 WPM, estimate %.1f WPM", fade.wpm());
+
+    /* Leave the cursor halfway through the gap history, then fill half of it again at the new speed. */
+    cw::ElementTimer spacing;
+    for (int i = 0; i < 8; i++) cw::ElementTimerPeek::measure(spacing, 60, 400);
+    float before = cw::ElementTimerPeek::word_from(spacing);
+    spacing.expect(40);
+    for (int i = 0; i < 8; i++) cw::ElementTimerPeek::measure(spacing, 30, 210);
+    float after = cw::ElementTimerPeek::word_from(spacing);
+    check(before > 500 && after > 275 && after < 325,
+          "20 to 40 WPM, word boundary %.1f ms before, %.1f ms after eight new gaps", before, after);
+
+    rx_words(20, "CQ", 20, "CQ", 40, "CQ CQ ");
+    rx_words(20, "CQ", 40, "CQ", 20, "CQ CQ ");
+    rx_words(46, "VVV", 15, nullptr, 0, "VVV ");
+    rx_words(20, "E", 20, nullptr, 0, "E ");   /* silence must drain a single mark */
 }
 
 /* ---- The answer: a place for every character -------------------------------------------------------------------- */
@@ -823,9 +904,11 @@ static void own_keying_x6200(void) {
     for (int wpm : {46, 30, 10}) {
         std::string as = own_keying(10, true, 0, {wpm, false}), t = own_keying(10, true, 0, {wpm, true});
         printf("        the decoder at %d WPM before, not told: \"%s\"\n", wpm, as.c_str());
+        /* Without a speed hint the first V can now be recovered. Check recovery by the next word here.
+         * rx_timing_rules checks the first word itself with a clean detector input. */
         if (wpm == 46)
-            check(as.find("VVV") == std::string::npos, "as it was, the decoder at 46 WPM before (what the noise made of "
-                  "it on our dummy load): the first word lost");
+            check(as.find("TEST DE ON6URE") != std::string::npos,
+                  "46 WPM before, no speed hint, recovered by the second word: \"%s\"", as.c_str());
         check(t.find("VVV TEST DE ON6URE") != std::string::npos, "raised, Volume 10, the decoder at %d WPM before, "
               "the key-down telling it the KEY Speed: \"%s\"", wpm, t.c_str());
     }
@@ -836,6 +919,7 @@ int main(void) {
     morse_text_rules();
     table_rules();
     element_timer_rules();
+    rx_timing_rules();
     answer_rules();
     end_to_end();
     no_character();

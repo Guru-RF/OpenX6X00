@@ -87,6 +87,29 @@ bool ElementTimer::backed(float ms) const {
     return strict >= 0.0f && std::fabs(std::clamp(strict, DOT_MIN_MS, dot_max_) - ms) <= NEW_SPEED * ms;
 }
 
+void ElementTimer::clear_history() {
+    hist_.fill(0.0f);
+    hist_n_ = 0;
+    gaps_.fill(0.0f);
+    gaps_n_ = gaps_pos_ = 0;
+    recent_.fill(0.0f);
+    recent_pos_ = 0;
+    new_dot_ = -1.0f;
+    new_seen_ = 0;
+}
+
+bool ElementTimer::supported(float ms) const {
+    // Preserve trainer behaviour. In RX require three distinct durations.
+    if (dot_max_ > DOT_MAX_MS)
+        return true;
+    int hits = 0;
+    for (float v : recent_) {
+        if (std::fabs(v - ms) <= NEW_SPEED * ms)
+            ++hits;
+    }
+    return hits >= CONFIRM;
+}
+
 void ElementTimer::set_dot(float ms) {
     if (std::fabs(ms - dot_ms_) <= NEW_SPEED * dot_ms_) {
         dot_ms_   = std::clamp(dot_ms_ + DOT_GAIN * (ms - dot_ms_), DOT_MIN_MS, dot_max_);
@@ -96,7 +119,7 @@ void ElementTimer::set_dot(float ms) {
         new_dot_  = -1.0f;
         new_seen_ = 0;
         return;
-    } else if (!backed(ms)) {
+    } else if (!supported(ms) || !backed(ms)) {
         new_dot_  = -1.0f;
         new_seen_ = 0;
         return;
@@ -105,12 +128,8 @@ void ElementTimer::set_dot(float ms) {
         new_dot_   = ms;
         new_seen_  = again ? new_seen_ + 1 : 1;
         if (new_seen_ >= CONFIRM) {
-            hist_.fill(0.0f);
-            hist_n_   = 0;
-            gaps_n_   = 0;
-            dot_ms_   = ms;
-            new_dot_  = -1.0f;
-            new_seen_ = 0;
+            clear_history();
+            dot_ms_ = ms;
         }
     }
     retime();
@@ -121,12 +140,8 @@ void ElementTimer::expect(float wpm) {
 
     if (std::fabs(ms - dot_ms_) <= NEW_SPEED * dot_ms_)
         return;
-    hist_.fill(0.0f);
-    hist_n_   = 0;
-    gaps_n_   = 0;
-    dot_ms_   = ms;
-    new_dot_  = -1.0f;
-    new_seen_ = 0;
+    clear_history();
+    dot_ms_ = ms;
     retime();
 }
 
@@ -226,7 +241,10 @@ Sym ElementTimer::close(bool mark, float ms, bool learn_it) {
     else
         s = ms < word_from_ ? SYM_CHAR_GAP : SYM_WORD_GAP;
 
-    if (learn_it) {
+    // Keep classifying edges, but a sub-12 ms fragment cannot teach RX speed.
+    if (learn_it && (dot_max_ > DOT_MAX_MS || ms >= 0.5f * DOT_MIN_MS)) {
+        recent_[recent_pos_] = ms;
+        recent_pos_ = (recent_pos_ + 1) % recent_.size();
         if (!mark && ms >= char_from_) {
             gaps_[gaps_pos_] = ms;
             gaps_pos_        = (gaps_pos_ + 1) % static_cast<int>(gaps_.size());
