@@ -105,7 +105,7 @@ index d3e83a7..1a2b375 100644
 +                // Read in voacapl's columns (antenna_card). The transmitter
 +                // card's last field is the power, in kilowatts, that the
 +                // prediction is made at: Pat writes the radio's own there
-+                // (tools/pat 0017). The request carries one power, so several
++                // (tools/pat 0018). The request carries one power, so several
 +                // transmitter cards must agree on it.
 +                let (end, choice, last) = antenna_card(card)?;
 +                if end == 2 {
@@ -601,7 +601,7 @@ index d3e83a7..1a2b375 100644
 +
 +    #[test]
 +    fn the_power_is_the_transmit_cards_and_stays_power() {
-+        // Pat writes the radio's power into both cards (0017). The
++        // Pat writes the radio's power into both cards (0018). The
 +        // transmitter's card is the power, echoed as given; it never moves
 +        // the gains, and voacapl's receive-card reading of the same field
 +        // (a gain of a few hundredths of a dB) is all the receiver takes.

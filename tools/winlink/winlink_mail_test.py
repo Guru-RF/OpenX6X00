@@ -18,7 +18,7 @@ run as the GUI runs it, and its answers checked:
   without it). An answer cut short gives Pat's built-in list, never "Pat: unexpected EOF", and leaves no half list
   on the card; a half list a Pat before left there is downloaded again; Pat stopped during a download leaves
   nothing; a forced download (the web mailbox's Update) cut short leaves the list there was;
-- slim rmslist (#153, tools/pat patch 0018): with a stand-in voacap-api engine (a real hfcast-predict listing
+- slim rmslist (#153, tools/pat patch 0019): with a stand-in voacap-api engine (a real hfcast-predict listing
   in testdata, the deck's TIME card echoed as the live server does) every full rmslist row carries
   prediction.output_raw and a link_quality; with slim=1, what the GUI helper asks, the raw listing is gone, the
   quality stays and the answer shrinks an order of magnitude; Pat asked no gateway and transmitted nothing;
@@ -691,7 +691,7 @@ def run_download(pat, keep=None):
         shutil.rmtree(d, ignore_errors=True)
 
 
-# ---- slim rmslist (patch 0018): the GUI's gateway list without the raw VOACAP listing ---------------------
+# ---- slim rmslist (patch 0019): the GUI's gateway list without the raw VOACAP listing ---------------------
 
 VOACAP_FILE = os.path.join(HERE, "testdata", "voacap-listing.txt")   # printed by hfcast-predict, Pat's deck
 
@@ -808,10 +808,10 @@ class SeenProxy:
 
 
 def run_slim(pat):
-    """Patch 0018 on a live engine: every rmslist row carries the printed listing and a quality; with slim=1,
+    """Patch 0019 on a live engine: every rmslist row carries the printed listing and a quality; with slim=1,
     what the helper asks since this PR, the listing is gone and the quality stays"""
     if not os.path.isfile(VOACAP_FILE):
-        print("skip slim rmslist (patch 0018): no testdata/voacap-listing.txt")
+        print("skip slim rmslist (patch 0019): no testdata/voacap-listing.txt")
         return
     with open(VOACAP_FILE, encoding="latin-1") as f:
         listing = f.read()

@@ -3,8 +3,8 @@
 # https://github.com/jonathanmcsweet/hfcast-engine) for the radios: one ARMv7 binary, built with the official Rust
 # toolchain at the pinned version (Rust 1.99.1, the same one tools/xara caches and uses; hfcast needs 1.87 or
 # newer), from the pinned commit's source (GitHub's tarball of it, which carries the coefficient files the published
-# crate excludes) with one patch of ours on top: hfcast-predict, a std-only server for Pat's voacap-api engine
-# (issue #153). See UPSTREAM.md.
+# crate excludes) with our patches for hfcast-predict, a std-only server for Pat's voacap-api engine
+# (issue #153). The server reads the transmit power from Pat's antenna cards (tools/pat 0018).
 #
 #   CC=<the radios' gcc> tools/hfcast/build.sh    prints the binary's path on stdout, and nothing else
 #   tools/hfcast/build.sh --host                  the same for this PC (x86_64 Linux), for tools/pat's tests
@@ -17,7 +17,7 @@
 # /usr/share/x6100/licenses/hfcast. hfcast has no dependencies on purpose, so there are no crates to fetch: the
 # pinned tarball and the toolchain are the whole input. Everything is kept in $HOME/.cache/openx6x00: the toolchain
 # (shared with tools/xara), the source tarball and the binary, under a name made of the hfcast version and commit,
-# the Rust version, the target and the hash of the patch, of this script and of the linker. A second run with
+# the Rust version, the target and the hash of the patches, of this script and of the linker. A second run with
 # nothing changed prints that path and downloads nothing.
 #
 # Copyright (c) 2026 OpenX6X00 contributors (issue #153); hfcast-engine itself is Apache-2.0, see UPSTREAM.md.
@@ -181,7 +181,7 @@ echo "== $TARGET binary"
 cargo build --frozen --release --bin hfcast-predict --target $TARGET
 BIN=$SRC/target/$TARGET/release/hfcast-predict
 
-# The notices that go with the binary: hfcast's Apache-2.0 licence, its NOTICE (what the embedded coefficient data
+# The notices that go with the binary: hfcast's Apache-2.0 licence, its NOTICE (what the coefficient data
 # is, array by array), its docs/licence.md (how that data was measured and what it does not settle) and the Rust
 # standard library's notices. There are no crates: hfcast takes no dependencies on purpose.
 DOC=$SRC/doc

@@ -9,7 +9,7 @@ On the radio it answers the VOACAP column of Pat's Winlink gateway list (issue #
 predicted with that column when a `voacapl` was on the machine; the radios have no Fortran and no
 `itshfbc` data tree, so the column was switched off in Pat's config. This builds the engine for the
 radios and puts a small server of ours on top of it that speaks the protocol Pat's `voacap-api`
-prediction engine already speaks: no Pat patch is needed for the protocol (patch 0017 to tools/pat
+prediction engine already speaks: no Pat patch is needed for the protocol (patch 0018 to tools/pat
 is only for the power, below).
 
 Source: https://github.com/jonathanmcsweet/hfcast-engine (Apache-2.0)
@@ -110,11 +110,12 @@ records why.
   `ld-linux-armhf.so.3`, at most glibc 2.36. Measured before 0003 (Debian 14.2's arm-linux-gnueabihf-gcc,
   the closest PC cross-gcc to the radios'): 1510740 bytes, needs glibc 2.35, SHA-256
   `fe8d63e0c8d71ff27e3c038d42fcb836a6d9e0f23593d1ad7d97376a25a01570`; it answers `/version` and a
-  full listing under qemu-arm. With 0001 to 0003 and the X6200 buildroot's gcc (the image's): 1510676
-  bytes, needs glibc 2.35, SHA-256 `902c78f04e248cc7ef8aff7c13a68f0f52fd796a8f4cd732b0a6514b024ebb2e`;
-  not run on a radio or under qemu-arm yet.
+  full listing under qemu-arm. The previous 0001 to 0003 set with the X6200 buildroot's gcc produced
+  1510676 bytes, requiring glibc 2.35, with SHA-256
+  `902c78f04e248cc7ef8aff7c13a68f0f52fd796a8f4cd732b0a6514b024ebb2e`.
+  The ARM binary's size and SHA-256 have not been remeasured for the current 0001 to 0004 set.
 - Kept as `$HOME/.cache/openx6x00/hfcast/hfcast-<ver>-<commit>-rust<ver>-<target>-<hash>/hfcast-predict`,
-  the hash over the patch, this script and the linker; beside it `doc/`: hfcast's `LICENSE` (Apache-2.0),
+  the hash over the patches, this script and the linker; beside it `doc/`: hfcast's `LICENSE` (Apache-2.0),
   its `NOTICE` (what the coefficient data is, array by array), its `docs/licence.md` (how that was
   measured and what it does not settle) and the Rust standard library's notices.
 - `buildroot/local-build.sh` passes the path to the GUI's CMake (`-DHFCAST_BINARY`), which installs it
@@ -127,7 +128,7 @@ records why.
 x6100-winlink starts `/usr/bin/hfcast-predict --port 8310 --coeffs <root>` at nice 10 while Pat runs,
 and writes Pat's config with `prediction.engine = "voacap-api"`, the base URL `http://127.0.0.1:8310`
 and `prediction.transmit_power` — the power the radio is set to, not Pat's fixed 50 W, so the list
-shows the paths these watts can work (tools/pat patch 0017; #153 asks for exactly this). It does all
+shows the paths these watts can work (tools/pat patch 0018; #153 asks for exactly this). It does all
 of that only when the image carries the program **and** a complete coefficient set is staged
 (`/hfcast/coeffs` or `/mnt/hfcast/coeffs`, the thirteen files at their pinned sizes); the server
 itself then still hashes every file before answering. Without the program, or without the data, the

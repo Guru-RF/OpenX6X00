@@ -512,7 +512,7 @@ def write_config(want, password):
         # The VOACAP column of the gateway list (#153): hfcast-predict answers Pat's voacap-api
         # engine on this radio from the operator's coefficient directory (the CCIR maps are not
         # shipped — hfcast patch 0004), with the list predicted at the power the radio is set to
-        # (tools/pat 0017), not at Pat's 50 W. Without the program or without the data, the column
+        # (tools/pat 0018), not at Pat's 50 W. Without the program or without the data, the column
         # stays hidden as it always was.
         power = had_power = None
         if os.access(HFCAST, os.X_OK) and hfcast_coeffs():
@@ -1314,7 +1314,7 @@ def prediction_power():
     """The watts to predict the gateway list at (#153): the power the radio is set to, the GUI's pwr
     in the radio file at most its cap (which already folds in the battery's lowering and the
     transverter's limit), and PREDICTION_POWER_W when that file is absent (the Winlink app closed)
-    or says nothing usable. Pat takes it for the VOACAP deck's antenna cards (tools/pat 0017)."""
+    or says nothing usable. Pat takes it for the VOACAP deck's antenna cards (tools/pat 0018)."""
     rad = read_radio()
     try:
         pwr, cap = float(rad["pwr"]), float(rad["cap"])

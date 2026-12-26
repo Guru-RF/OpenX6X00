@@ -138,8 +138,8 @@ endif()
         install(FILES ${OX_PO_FILES} DESTINATION share/x6100/i18n)
         # No folder theme is installed: themes/ has them to copy to /mnt/themes (themes/README.md); themes/RS is
         # cut from a screenshot of another maker's remote-control program (themes/make_rs.py, personal use only)
-        # Pat, the Winlink client: built outside, by tools/pat/build.sh (buildroot/local-build.sh
-        # passes its path), and installed as /usr/bin/pat, so the update bundle carries it too
+        # buildroot/local-build.sh passes the Pat binary from tools/pat/build.sh with prediction
+        # power (0018) and slim rmslist (0019) for both the image and the update bundle.
         set(PAT_BINARY "" CACHE FILEPATH "Pat for the radio (tools/pat/build.sh)")
         if(PAT_BINARY)
                 install(PROGRAMS ${PAT_BINARY} DESTINATION bin RENAME pat)
@@ -178,8 +178,8 @@ endif()
         install(FILES third-party/mbelib/COPYRIGHT DESTINATION share/x6100/licenses/mbelib)
         # hfcast-predict, the prediction server for the Winlink gateway list (issue #153): built outside by
         # tools/hfcast/build.sh with the same pinned Rust as XARA, and installed as /usr/bin/hfcast-predict.
-        # Its licence, the NOTICE and docs/licence.md of the coefficient data built into it, and the Rust
-        # standard library's notices go to /usr/share/x6100/licenses/hfcast
+        # Install the licence and notices alongside the documentation for the CCIR maps.
+        # hfcast-predict loads the operator's maps at run time.
         set(HFCAST_BINARY "" CACHE FILEPATH "hfcast-predict for the radio (tools/hfcast/build.sh)")
         if(HFCAST_BINARY)
                 get_filename_component(HFCAST_DIR ${HFCAST_BINARY} DIRECTORY)

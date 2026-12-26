@@ -395,6 +395,7 @@ def cmd_gateways(band=""):
     if band and not BAND_RE.fullmatch(band):
         raise Fail(f"not a band: {band}")
     mode = transport()
+    # Pat patch 0019 keeps link_quality while omitting the raw VOACAP listing.
     q = urllib.parse.urlencode({"mode": mode, "slim": "1", **({"band": band} if band else {})})
     # Pat reads its list from the card (/mnt/winlink/pat, one for each set of service codes). With none there, or one
     # a download cut short (tools/pat 0012, #439), it downloads it when the internet is there, and takes the one built

@@ -122,8 +122,8 @@ sed -i "s|^\$(eval \$(cmake-package))|${GUI_VAR}_CONF_OPTS += -DHW_BACKEND=$MODE
 grep -q "^${GUI_VAR}_CONF_OPTS += -DHW_BACKEND=$MODEL" $GUI_MK
 
 echo "== Pat, the Winlink client (tools/pat/build.sh): one static ARMv7 binary for both radios"
-# Built with its own pinned Go (buildroot's is too old for it) and kept in $HOME/.cache/openx6x00;
-# the GUI's CMake installs it as /usr/bin/pat, so it is in the image and in the update bundle
+# tools/pat/build.sh applies the full patch series, including prediction power (0018) and slim
+# rmslist (0019). CMake installs this cached binary as /usr/bin/pat in the image and update bundle.
 PAT_BIN=$(bash $GUI/tools/pat/build.sh)
 [ -x "$PAT_BIN" ]
 sed -i "/_CONF_OPTS += -DPAT_BINARY=/d" $GUI_MK
@@ -384,9 +384,8 @@ sed -i "s|^\$(eval \$(cmake-package))|${GUI_VAR}_CONF_OPTS += -DSVXCONNECT_BINAR
 grep -q "^${GUI_VAR}_CONF_OPTS += -DSVXCONNECT_BINARY=$SVX_BIN" $GUI_MK
 
 echo "== hfcast-predict, the Winlink gateway list's prediction server (tools/hfcast/build.sh): one ARMv7 binary, linked with this tree's gcc"
-# Built with the same pinned Rust as XARA (cached beside it) and the embedded CCIR coefficients, kept in
-# $HOME/.cache/openx6x00; the GUI's CMake installs it as /usr/bin/hfcast-predict, so it is in the image and in
-# the update bundle. The toolchain step above has already made $XARA_CC usable
+# Built with XARA's pinned Rust and cached beside it. The toolchain step above provides $XARA_CC.
+# CMake installs /usr/bin/hfcast-predict. The operator supplies the CCIR maps at run time.
 HFCAST_BIN=$(CC=$XARA_CC bash $GUI/tools/hfcast/build.sh)
 [ -x "$HFCAST_BIN" ]
 sed -i "/_CONF_OPTS += -DHFCAST_BINARY=/d" $GUI_MK
