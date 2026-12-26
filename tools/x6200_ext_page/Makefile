@@ -5,7 +5,7 @@
 # that the GUI's defaults for the X6200, read from src/cfg/settings_manager.h, are the base's own start values, but for
 # CESSB's. `make` builds it and runs it. See ext_page_test.c for the cases; tools/hw_x6200 has the same through the real
 # hw_x6200.c and its I2C transfers.
-# And of the start's notice on a base that is not the one OpenX6X00 goes with (src/base_notice_rule.h): when it comes
+# And of the start's notice on a base older than the one OpenX6X00 goes with (src/base_notice_rule.h): when it comes
 # up, from the reads of the info block to Cancel, and which release its Flash now chooses, see base_notice_test.c.
 SRC    := ../../src
 LIST   := ../../rootfs/usr/share/x6100/base_releases.txt

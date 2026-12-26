@@ -544,7 +544,7 @@ int main(void) {
     dialog_field_wrl_start();
     first_start_init();     /* a new card or a settings reset: the guide, once the screen is up */
 #ifdef BOARD_X6200
-    base_notice_init();     /* a base that is not the one OpenX6X00 goes with: said once a start, after the guide */
+    base_notice_init();     /* a base older than the one OpenX6X00 goes with: said once a start, after the guide */
 #endif
     /* Spoken feedback (voice.cpp): no window of this GUI announces itself, so the helper that reads focus
      * changes, messages and F-key presses is on everywhere (it says nothing with speech Off, and nothing on the air) */

@@ -36,11 +36,11 @@
  *  and the CW peak with it, from another start: radio.c's settings one right after the other, the GUI's defaults (the
  *  base as it started but for CESSB, and no block lost); changes, the Q kept within 1.0 to 10.0; lent, started again,
  *  a write failing, found later: all three, in one block. In every block words 3 to 7 not sent. With them whose base
- *  it is (hw_base_kind), and the start's notice of one that is not the one OpenX6X00 goes with (base_notice_rule.h)
+ *  it is (hw_base_kind), and the start's notice of one older than the one OpenX6X00 goes with (base_notice_rule.h)
  *  asked for all along, with the version the base reports (hw_base_ver_str): Xiegu's zeros at once; no answer, looking
- *  until the tenth keepalive's block, then the notice, once; that very base, found at the start or later, never; an
- *  older one of ours and gdyuldin's own build, once; its version not read, once on Xiegu's and never on one of ours; and
- *  a base lent while it is looked for: still looked for after.
+ *  until the tenth keepalive's block, then the notice, once; that very base and a later one, found at the start or
+ *  later, never; an older one of ours and gdyuldin's own build, once; its version not read, once on Xiegu's and never
+ *  on one of ours; and a base lent while it is looked for: still looked for after.
  *
  *  Copyright (c) 2026 RF.Guru
  */
@@ -911,7 +911,9 @@ static void notice_cases(void) {
         int         shown;
     } v[] = {
         {EXT_GDYULDIN, "1.2.4-rfg1", false, 0}, {EXT_GDYULDIN, "1.2.4-rfg0", false, 1},
-        {EXT_GDYULDIN, "1.2.4", false, 1},      {EXT_GDYULDIN, "1.2.4-rfg1", true, 0},
+        {EXT_GDYULDIN, "1.2.4", false, 1},      {EXT_GDYULDIN, "1.2.3", false, 1},
+        {EXT_GDYULDIN, "1.2.4-rfg2", false, 0}, {EXT_GDYULDIN, "1.2.4-rfg10", false, 0},
+        {EXT_GDYULDIN, "1.2.5", false, 0},      {EXT_GDYULDIN, "1.2.4-rfg1", true, 0},
         {EXT_ZEROS, "1.0.8", false, 1},         {EXT_ZEROS, "1.0.8", true, 1},
     };
 

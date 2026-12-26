@@ -1,5 +1,5 @@
 /*
- * Host test of when the X6200's notice comes up that its base is not the one OpenX6X00 goes with
+ * Host test of when the X6200's notice comes up that its base is older than the one OpenX6X00 goes with
  * (src/base_notice_rule.h), from the reads of the base's info block on (src/hw/x6200/ext_page.c, ext_page_base; see
  * the Makefile). A start of the GUI reads as hw_x6200.c does, once at the start and once with each of the next ten
  * keepalive blocks while none is answered, and the notice is asked for after every one, as base_notice.c asks each
@@ -8,9 +8,9 @@
  *  - answered, but not ours (zeros, 0xFF, another rate, a later layout): settled at once, the notice; also when only a
  *    later read is answered
  *  - none answered at all: the notice after the tenth, not before
- *  - by the version the base reports, the whole text: Xiegu's, gdyuldin's own build and an older one of ours, the
- *    notice; the very one (BASE_OURS_VER), found at the start or with any of the ten, no notice then, nor later
- *    whatever is read
+ *  - by the version the base reports, the whole text, as numbers: an older one (Xiegu's, gdyuldin's own build, an
+ *    older one of ours) and a text in no release's form, the notice; the very one (BASE_OURS_VER) and a later one,
+ *    found at the start or with any of the ten, no notice then, nor later whatever is read
  *  - its version not read: the notice when it is not ours, none when it is, as it may be the very one
  *  - Cancel remembered: shown once, it does not come up again in that start; the next start has it again
  *  - it waits for a write to the base to end, and for the screen to be free, and comes up once after them
@@ -24,9 +24,10 @@
 #include <stdio.h>
 #include <string.h>
 
-/* The release a card image brings now and the one before it; Xiegu's latest */
+/* The release a card image brings now, the one before it and one after it; Xiegu's latest */
 #define NOW     "1.2.4-rfg1"
 #define BEFORE  "1.2.4-rfg0"
+#define AFTER   "1.2.4-rfg2"
 #define STOCK   "1.0.8"
 
 static int fails, checks;
@@ -145,27 +146,29 @@ static void not_ours(void) {
     }
 }
 
-/* The base OpenX6X00 goes with, found at the start or with read at after it: never, whatever is read or said after */
-static void ours(void) {
+/* The base OpenX6X00 goes with, or a later one, found at the start or with read at after it: never, whatever is read
+ * or said after */
+static void ours(const char *ver) {
     for (int at = 0; at <= AGAIN; at++) {
         gui_t g;
 
-        start(&g, at ? NOTHING : OURS, NOW);
+        start(&g, at ? NOTHING : OURS, ver);
         for (int i = 1; i <= at; i++) {
             ask(&g);
             keepalive(&g, i == at ? OURS : NOTHING);
         }
         ask(&g);
-        CHECK(g.kind == RADIO_BASE_OURS && !g.shown, "ours at read %d: kind %d, shown %d", at, g.kind, g.shown);
+        CHECK(g.kind == RADIO_BASE_OURS && !g.shown, "%s at read %d: kind %d, shown %d", ver, at, g.kind, g.shown);
         for (int i = 0; i < 2 * AGAIN; i++) {
             keepalive(&g, i % 2 ? NOTHING : ZEROS);
             ask(&g);
         }
-        CHECK(g.kind == RADIO_BASE_OURS && !g.shown, "ours at read %d, later: kind %d, shown %d", at, g.kind, g.shown);
+        CHECK(g.kind == RADIO_BASE_OURS && !g.shown, "%s at read %d, later: kind %d, shown %d", ver, at, g.kind,
+              g.shown);
         g.kind = RADIO_BASE_NOT_OURS;
         g.ver  = STOCK;
         ask(&g);
-        CHECK(!g.shown, "ours at read %d: the notice after all", at);
+        CHECK(!g.shown, "%s at read %d: the notice after all", ver, at);
     }
 }
 
@@ -190,7 +193,8 @@ static void older(void) {
     }
 }
 
-/* By the version alone, on a base settled at the start: every other text than the very one, whole, has the notice */
+/* By the version alone, on a base settled at the start: an older one has the notice, the very one and a later one have
+ * not. A text in another form than "1.2.4" or "1.2.4-rfg1" is not a later release, so it has it */
 static void versions(void) {
     static const struct {
         answer_t    a;
@@ -201,21 +205,51 @@ static void versions(void) {
         {ZEROS, "1.0.7", 1},
         {ZEROS, "1.0.6", 1},
         {ZEROS, "1.2.4", 1},
-        {OURS, "1.2.4", 1},             /* gdyuldin's own build: our page, his number */
+        {OURS, "1.2.4", 1},             /* gdyuldin's own build: our page, no -rfg: before -rfg0 */
+        {OURS, "1.2.3", 1},             /* older: the first number that differs tells */
+        {OURS, "1.2.3-rfg9", 1},
+        {OURS, "1.1.9", 1},
+        {OURS, "0.9.9", 1},
         {OURS, "1.2.4-rfg0", 1},
-        {OURS, "1.2.4-rfg1", 0},
+        {OURS, "1.2.4-rfg1", 0},        /* the very one */
         {ZEROS, "1.2.4-rfg1", 0},       /* its page not told, but it says what it is */
-        {OURS, "1.2.4-rfg10", 1},       /* not a start of it, nor more than it */
-        {OURS, "1.2.4-rfg", 1},
+        {OURS, "1.2.4-rfg2", 0},        /* later: this one would be a step back */
+        {OURS, "1.2.4-rfg5", 0},
+        {OURS, "1.2.4-rfg10", 0},       /* by the number, not by the letters */
+        {OURS, "1.2.5", 0},
+        {OURS, "1.2.5-rfg0", 0},
+        {OURS, "1.2.10", 0},
+        {OURS, "1.10.0", 0},
+        {OURS, "2.0.0", 0},
+        {ZEROS, "1.2.4-rfg2", 0},
+        {ZEROS, "1.2.5", 0},
+        {OURS, "1.2.4-rfg99999999999999999999", 0},     /* too long for a number: no small one of it */
+        {OURS, "1.2.4-rfg", 1},         /* no release's form: not a later one */
+        {OURS, "1.2.5-rfg", 1},
         {OURS, "1.2.4-rfg1-test", 1},
         {OURS, "V1.2.4-rfg1", 1},
-        {OURS, "1.2.4-rfg2", 1},        /* any other: a later one too, until this GUI's own is that one */
+        {OURS, "1.2.4-rfg2-test", 1},
+        {OURS, "V1.2.5", 1},
+        {OURS, "1.2.4-f57b812", 1},
+        {OURS, "1.3", 1},
+        {OURS, "1.2.5.0", 1},
+        {OURS, "1.2.5 ", 1},
+        {OURS, " 1.2.5", 1},
+        {OURS, "1.2.+5", 1},
+        {OURS, "1.2.4-rfg+2", 1},
         {ZEROS, "?", 1},                /* not read (hw_x6200.c): Xiegu's all the same, ours maybe the very one */
+        {ZEROS, "", 1},
         {OURS, "?", 0},
         {OURS, "", 0},
     };
 
+    long ours[4], bare[4], first[4];
+
     CHECK(!strcmp(BASE_OURS_VER, NOW), "BASE_OURS_VER is %s", BASE_OURS_VER);
+    CHECK(base_ver_split(BASE_OURS_VER, ours) && ours[3] >= 0, "BASE_OURS_VER, %s, can't be compared", BASE_OURS_VER);
+    /* Our count starts at -rfg0 again on a new version of gdyuldin's: that one goes before it too */
+    CHECK(base_ver_split("1.2.5", bare) && base_ver_split("1.2.5-rfg0", first) && bare[3] < first[3], "1.2.5 is not "
+          "before 1.2.5-rfg0");
     for (size_t i = 0; i < sizeof(v) / sizeof(v[0]); i++) {
         gui_t g;
 
@@ -306,7 +340,8 @@ static void not_applicable(void) {
 int main(void) {
     not_answered();
     not_ours();
-    ours();
+    ours(NOW);
+    ours(AFTER);
     older();
     versions();
     flash_now();

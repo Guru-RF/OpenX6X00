@@ -1,7 +1,7 @@
 /*
  *  SPDX-License-Identifier: LGPL-2.1-or-later
  *
- *  OpenX6X00 - the X6200's notice at the start when its base is not the one OpenX6X00 goes with (BASE_OURS_VER,
+ *  OpenX6X00 - the X6200's notice at the start when its base is older than the one OpenX6X00 goes with (BASE_OURS_VER,
  *  base_ours.h): Xiegu's, or an older one of ours. A box over the main screen with both versions and two buttons.
  *    - Flash now opens the Base firmware screen with that release chosen (base_update_open_ours). Nothing is written
  *      from here: that screen's own Flash and its questions come first, as always;

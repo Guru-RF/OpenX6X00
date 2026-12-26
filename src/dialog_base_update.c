@@ -21,7 +21,7 @@
  *    - Flash: base_flash (/usr/sbin/x6x00-base-flash: Xiegu's own app 1.0.8, step for step) as a child, the base lent
  *      to it meanwhile (radio_base_hold: the radio thread off /dev/ttyS1, every write off the base), as Xiegu's app
  *      runs its worker with its own reading of the port paused. An unknown file asks twice.
- *  The start's notice of a base that is not the one OpenX6X00 goes with (base_notice.c) opens it too, with that release
+ *  The start's notice of a base older than the one OpenX6X00 goes with (base_notice.c) opens it too, with that release
  *  chosen in the list (choose_ours); Flash and its questions are the same.
  *  The log: the children's lines, every kernel message from the moment a write starts (/dev/kmsg), and the base's
  *  serial port: the new firmware's stream starting (it runs once 9 to 12 kB/s come in) and stopping (the base then
