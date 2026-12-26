@@ -859,7 +859,7 @@ static int        done_n;
 static ftx_tx_settings_t hound_tx;
 
 static ftx_tx_settings_t tx_settings(void) {
-    int dial = rx_held ? rx_dial : cparam_i_get(cfg_fg_freq);
+    int dial = rx_held ? rx_dial : radio_tx_freq();
     return (ftx_tx_settings_t){dial + params.ft8_tx_freq.x, tx_player_power()};
 }
 
@@ -930,6 +930,8 @@ static void diag_timer_cb(lv_timer_t *t) {
     if (audio_worker) ft8_slot_diag_flush(audio_worker, remote_server_panel_clients(), diag_line, NULL);
 }
 
+static void begin_rx_slot(void);
+
 static void decoder_start(void) {
     FTxQsoProcessor *p = ftx_qso_processor_init(params.callsign.x, station_qth(), qso_completed,
                                                 param_i_get(cfg_ft8_max_repeats));
@@ -943,7 +945,7 @@ static void decoder_start(void) {
     qso_lock();     /* the panel's status reads it */
     first_reply = false;
     auto_slot = 0;
-    rx_slot_start = 0;
+    begin_rx_slot();    /* A first partial even slot has no new-slot tick. */
     qso        = p;
     decoder_on = true;
     rx_held    = false;
@@ -1113,7 +1115,7 @@ static void clear_view(void) {
 /* Before a change of dial frequency or mode, which restarts the decoder (on), or none after all
  * (off): until it restarts, the old decoder's QSOs are logged with the dial and mode of before */
 static void rx_hold(bool on) {
-    int64_t dial = cparam_i_get(cfg_fg_freq);
+    int64_t dial = radio_tx_freq();
 
     qso_lock();
     rx_held  = on;
@@ -2062,6 +2064,13 @@ static time_t slot_start_utc(struct tm *utc) {
     return start;
 }
 
+static void begin_rx_slot(void) {
+    struct tm utc;
+
+    rx_slot_start = slot_start_utc(&utc);
+    strftime(slot_time, sizeof(slot_time), "%H:%M:%S", &utc);
+}
+
 /* Our transmission as a row, "12:00:15 DL1ABC ON6URE JO21": its slot's start, as the decodes */
 static void add_tx_row(const char *msg) {
     cell_data_t row = {.cell_type = CELL_TX_MSG};
@@ -2325,8 +2334,7 @@ static bool transmit(const slot_info_t *slot, float sec, bool first) {
     out     = tx_msg;
     gen     = tx_gen;
     sending = true;     /* a stop from now on clears it */
-    if (hound_on) hound_tx = tx_settings();
-    else ftx_qso_processor_sent(qso, out.msg, tx_settings());
+    bool is_hound = hound_on;
     qso_unlock();
     if (overran)
         fprintf(stderr, "ft8: the slot's first look at %.2f s, the decoder's pass before it ran past the slot's start\n",
@@ -2344,12 +2352,19 @@ static bool transmit(const slot_info_t *slot, float sec, bool first) {
 
     add_tx_row(out.msg);
 
-    tx_worker_rc_t rc = tx_worker_run(out.msg, AUDIO_PLAY_RATE, base_gain_offset, tx_stopped_cb, NULL);
+    uint16_t offset = params.ft8_tx_freq.x;
+    ftx_tx_settings_t tx = {radio_tx_freq() + offset, tx_player_power()};
+    tx_worker_rc_t rc = tx_worker_run(out.msg, offset, AUDIO_PLAY_RATE, base_gain_offset, tx_stopped_cb, NULL);
 
     /* It counts for the message that went out, not for one the operator chose meanwhile. One too late into its slot
      * to key (the clock stepped since the slot's tick, a long last decode) did not go: its repeat is kept */
     qso_lock();
     sending = false;
+    /* A rejected retry must leave the last transmitted report's settings intact. */
+    if (rc == TX_WORKER_SENT) {
+        if (is_hound) hound_tx = tx;
+        else ftx_qso_processor_sent(qso, out.msg, tx);
+    }
     j = (ui_job_t){.tx_gen = tx_gen};
     if (tx_gen == gen && rc != TX_WORKER_LATE) {
         if (tx_msg.repeats > 0) tx_msg.repeats--;
@@ -2379,11 +2394,9 @@ static void on_tick(const slot_info_t *slot, bool new_slot, float sec, void *ctx
     }
 
     static unsigned ft2_slots;
-    struct tm       utc;
 
     sending = false;
-    rx_slot_start = slot_start_utc(&utc);
-    snprintf(slot_time, sizeof(slot_time), "%02i:%02i:%02i", utc.tm_hour, utc.tm_min, utc.tm_sec);
+    begin_rx_slot();
 
     /* FT2: an RX line every 3.75 s would fill the table; one every 4th slot (15 s), as FT8 */
     if (tx_pending && subject_i_get(tx_enabled)) return;

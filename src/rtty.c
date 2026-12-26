@@ -15,6 +15,7 @@
 #include "util.h"
 #include "msg.h"
 #include "theme.h"
+#include "radio.h"
 #include "tx_player.h"
 #include "digi_textlog.h"
 #include "rtty_send.h"
@@ -228,11 +229,14 @@ static int side(void) {
 }
 
 /* The text log's frequency: the middle of mark and space, the RTTY centre the dial's side of the audio */
-uint32_t rtty_log_freq(void) {
-    uint32_t dial = (uint32_t)cparam_i_get(cfg_fg_freq);
-    bool     lsb  = cur_mode == radio_mode_lsb || cur_mode == radio_mode_lsb_dig;
+static uint32_t rtty_signal_freq(uint32_t dial) {
+    bool lsb = cur_mode == radio_mode_lsb || cur_mode == radio_mode_lsb_dig;
 
     return lsb ? dial - params.rtty_center : dial + params.rtty_center;
+}
+
+uint32_t rtty_log_freq(void) {
+    return rtty_signal_freq(radio_tx_freq());
 }
 
 static void add_symbol(float pwr) {
@@ -307,7 +311,8 @@ static void add_symbol(float pwr) {
                         char str[2] = {c, 0};
 
                         panel_add_text(str);
-                        digi_textlog_rx("RTTY", rtty_log_freq(), DIGI_TEXTLOG_SIG_NONE, 0, str);   /* the card (#55) */
+                        digi_textlog_rx("RTTY", rtty_signal_freq(cparam_i_get(cfg_fg_freq)),
+                                        DIGI_TEXTLOG_SIG_NONE, 0, str);   /* the card (#55) */
                         rtty_send_rx(c);
                     }
                 }

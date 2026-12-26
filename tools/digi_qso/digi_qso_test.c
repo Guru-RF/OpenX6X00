@@ -18,7 +18,7 @@
 #include "rtty_macro.h"
 #include "rtty_tx.h"
 
-params_t params = {.callsign.x = "DL1EJD"};
+params_t params = {.callsign.x = "DL1EJD", .rtty_center = 1200};
 static char message[128];
 void msg_update_text_fmt(const char *fmt, ...) {
     va_list args;
@@ -28,9 +28,11 @@ void msg_update_text_fmt(const char *fmt, ...) {
 }
 
 static const char *station_qth(void) { return "JO31JG"; }
-#define cparam_i_get(p) 14087330
+#define cparam_i_get(p) 14085330 /* RX VFO in split */
+#define radio_tx_freq() 14087330
 #define psk_tx_get_center() 1451
-#define rtty_log_freq() (14087330 - 1200)
+static enum { radio_mode_lsb, radio_mode_lsb_dig } cur_mode = radio_mode_lsb;
+#include "build/rtty_freq.inc"
 static struct { bool active; } st;
 
 static bool day_log_add(const field_qso_t *q, const char *me, bool udp) {
@@ -294,7 +296,13 @@ static bool manual(void) {
     CHECK(dialog_field_qso_log_ref("G5ABC", NULL));
     qso_log_record_t *r = NULL;
     int skipped;
-    CHECK(adif_read("build/day.adi", &r, &skipped) == 3);
+    params.ft8_tx_freq.x = 1357;
+    active_app = "FT4";
+    CHECK(dialog_field_qso_log_ref("W4ABC", NULL));
+    active_app = "FT2";
+    CHECK(dialog_field_qso_log_ref("W5ABC", NULL));
+    CHECK(adif_read("build/day.adi", &r, &skipped) == 5);
+    CHECK(r[3].freq_mhz == 14.088687 && r[4].freq_mhz == 14.088687);
     CHECK(r[1].freq_mhz == 14.088780 && r[2].freq_mhz == 14.088230);
     free(r);
     return true;
@@ -302,8 +310,8 @@ static bool manual(void) {
 
 int main(void) {
     if (!qso_log_init()) return 2;
-    bool a = pickup(), b = report(), c = logging(), d = psk_logging();
+    bool a = pickup(), b = report(), c = logging(), d = psk_logging(), e = manual();
     printf("#489 DX pickup %s\n#490 RST %s\n#491 RTTY Log QSO %s\n#491 PSK Log QSO %s\n",
            a ? "PASS" : "FAIL", b ? "PASS" : "FAIL", c ? "PASS" : "FAIL", d ? "PASS" : "FAIL");
-    return !(a && b && c && d && manual());
+    return !(a && b && c && d && e);
 }

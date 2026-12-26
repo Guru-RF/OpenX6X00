@@ -172,10 +172,12 @@ static void contact(void) {
     slot_info_t slot = {.odd = true};
     simulated_time = 1767395146;
     assert(transmit(&slot, 1, true) && simulated_tx == 1);
-    simulated_time = 0;
     /* The operator has moved the cursor and changed power before the RR73 arrives. */
     set_tx_freq(1800);
     cfg_pwr_set(4);
+    simulated_time += 33;
+    expect(!transmit(&slot, 4, true) && simulated_tx == 1, "too late to repeat report");
+    simulated_time = 0;
     slot.odd = false;
     add_rx_text(-7, "ON6URE W1AW RR73", &slot, 1700, 0);
     step();
@@ -197,6 +199,12 @@ static void contact(void) {
            sqlite3_column_double(st, 1) == 2.5, "TX frequency and power in SQLite");
     sqlite3_finalize(st);
     sqlite3_close(db);
+    param_i_set(cfg_band_tx_shift, 2000);
+    param_i_set(cfg_band_split, 1);
+    assert(radio_tx_freq() != cparam_i_get(cfg_fg_freq));
+    expect(tx_settings().freq_hz == radio_tx_freq() + 1800, "use the sending VFO in split");
+    param_i_set(cfg_band_split, 0);
+    param_i_set(cfg_band_tx_shift, 0);
     ft8_window_remote(FT8_RC_STOP, 0, NULL);
     close_ft8();
 }
@@ -216,13 +224,18 @@ bool fixture_wefax(void);
 
 static void check_display(void) {
     scenario = "clock and newest row";
-    open_ft8();
     setenv("TZ", "EST5", 1);
     tzset();
     params.clock_12h.x = true;
     param_i_set(cfg_ft8_foryou, 1);
     simulated_time = 1767395132;   /* 23:05:32 UTC */
+    open_ft8();
     slot_info_t slot = {0};
+    /* Opening in an even slot, the worker can decode before its first slot change. */
+    add_rx_text(-7, "CQ DL1ABC JO01", &slot, 1200, 0);
+    step();
+    expect(!strcmp(lv_table_get_cell_value(table_view_obj(), 0, 0), "6:05:30 PM"), "first partial slot");
+    table_view_reset();
     on_tick(&slot, true, 2, NULL);
     step();
     lv_obj_t *list = table_view_obj();

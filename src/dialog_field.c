@@ -459,17 +459,16 @@ static bool is_cw(void) {
  * A mode inferred from a familiar dial frequency has no known offset. */
 static int32_t log_frequency(void) {
     const char *app = main_screen_digital_app();
-    int32_t dial = cparam_i_get(cfg_fg_freq);
 
-    if (!app || is_cw()) return dial;
+    if (!app || is_cw()) return cparam_i_get(cfg_fg_freq);
+    int32_t dial = radio_tx_freq();
     if (!strcmp(app, "RTTY")) return rtty_log_freq();
     if (!strcmp(app, "PSK31") || !strcmp(app, "PSK63")) return dial + psk_tx_get_center();
     if (!strcmp(app, "Olivia") || !strcmp(app, "Contestia")) return dial + olivia_tx_get_center();
     if (!strcmp(app, "JTTY")) return dial + jtty_tx_get_freq();
     if (!strcmp(app, "FT8") || !strcmp(app, "FT4") || !strcmp(app, "FT2")) return dial + params.ft8_tx_freq.x;
-    return dial;
+    return cparam_i_get(cfg_fg_freq);
 }
-
 
 /* The best position: radio GPS, else the phone's (the Panel page's GPS button), else the QTH locator. src: "GPS",
  * "PHONE", "QTH" */

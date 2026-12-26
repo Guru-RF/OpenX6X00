@@ -502,8 +502,8 @@ size_t ft8_udp_build_adif(char *out, size_t out_sz, time_t when,
     struct tm tm_utc;
     gmtime_r(&when, &tm_utc);
 
-    /* Sized for any int, so the compiler can prove nothing truncates. */
-    char date[40], tstr[40], freq_str[32], rs[12], rr[12], pwr[12];
+    /* Sized for integer reports and decimal watts, so the compiler can prove nothing truncates. */
+    char date[40], tstr[40], freq_str[32], rs[12], rr[12], pwr[24];
     snprintf(date, sizeof(date), "%04d%02d%02d",
              tm_utc.tm_year + 1900, tm_utc.tm_mon + 1, tm_utc.tm_mday);
     snprintf(tstr, sizeof(tstr), "%02d%02d%02d",
@@ -546,7 +546,7 @@ void ft8_udp_log_qso(time_t when, const char *dx_call, const char *dx_grid,
                      const char *my_call, const char *my_grid) {
     if (!emitters_on()) return;
 
-    char rs[12], rr[12], pwr[12];
+    char rs[12], rr[12], pwr[24];
     snprintf(rs, sizeof(rs), "%+d", snr_sent);
     snprintf(rr, sizeof(rr), "%+d", snr_rcvd);
     snprintf(pwr, sizeof(pwr), "%g", tx_power_w);
