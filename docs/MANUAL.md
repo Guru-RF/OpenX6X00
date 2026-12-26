@@ -8187,8 +8187,8 @@ windows (up to 12 each, name up to 23 characters, text up to 199, tokens
 tokens `%M`, `%H`, `%E`) and the JS8 answers to INFO? and STATUS? (up to 64
 characters each). Plain ASCII only. It writes `/mnt/psk_macros.txt`,
 `/mnt/olivia_macros.txt`, `/mnt/jtty_macros.txt` and the INFO and STATUS lines
-of `/mnt/js8_texts.txt`. The radio reads them when the window opens, so close
-and reopen the window to see the changes.
+of `/mnt/js8_texts.txt`. JS8 picks up changes while it is open. Close and
+reopen the other windows to see their changes.
 
 
 - Multi-select (tap, checkbox, shift for a range, all/none); delete the
@@ -10032,8 +10032,31 @@ and Stop; Mode, TX Hz, Hold and the steps are under the lists.
 
 ### JS8 in the browser
 
-Apps > JS8 (`http://x6100.local/js8`) shows the radio's [JS8](#js8) app as
-four screens over its buttons, as the FT8 page:
+Open **JS8 Settings** on Apps > JS8 (`http://x6100.local/js8`) to edit the
+same Groups, Info and Status as on the radio's JS8 3:4 Settings page. Separate
+up to ten groups with spaces or commas. The radio stores them in capitals
+with an `@` before each name, up to 95 characters including spaces. Info and
+Status answer INFO? and STATUS? and take up to 64 printable ASCII characters
+each. Clear a field and save to remove its value. **Reload** discards your
+edits and reads the radio's settings. Opening the page and saving settings
+do not queue a transmission or turn on automatic replies.
+
+After the first saved MSG, **Download js8_inbox.txt** gets a copy of
+`/mnt/js8_inbox.txt` without marking messages read. The inbox holds up to
+200 messages for you and your groups. For scripts, fetch
+`/files/js8_inbox.txt` again after changes. The radio replaces the file on
+each save. Skip lines starting with `#`. Each v2 row has seven tab-separated
+fields in order — ID, UTC time in milliseconds since the Unix epoch, `U`
+(unread) or `R` (read), sender, destination, path and text.
+
+For live traffic beyond the inbox, the radio's existing remote WebSocket
+provides `js8r` messages with a `panel 1` subscription. For complete received
+messages with a destination, look for `tx` and `part` both zero and a
+nonempty `to`. This interface uses the radio's remote protocol. Clients
+expecting the JS8Call TCP API on port 2442 cannot connect directly.
+
+The browser shows the radio's [JS8](#js8) app as four screens over its
+buttons, as on the FT8 page.
 
 - Waterfall: the app's own (five rows a second), the calls heard at their
   offset on the row they came in, the station selected in green and our TX

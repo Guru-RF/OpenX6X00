@@ -1,6 +1,6 @@
 % rebase('base.html', title='Macros')
 <h2><svg class="i"><use href="#i-list"/></svg>Macros</h2>
-<p class="sub">The macro buttons of the PSK31, Olivia, JTTY and RTTY apps and the JS8 INFO and STATUS answers. The radio reads them the next time the window opens: close and reopen it to see a change. A row is saved with its own Save, or all at once; a deleted macro can be brought back for twenty seconds.</p>
+<p class="sub">The macro buttons of the PSK31, Olivia, JTTY and RTTY apps and the JS8 INFO and STATUS answers. JS8 picks up changes while open. Reopen the other apps to see macro changes. A row is saved with its own Save, or all at once; a deleted macro can be brought back for twenty seconds.</p>
 
 % for mode, label, help in (('psk', 'PSK31', 'Up to 12, name up to 23 characters, text up to 199. <MYCALL>, <CALL>, <RST> and <RSTR> are filled in when sent'),
 %                           ('olivia', 'Olivia', 'Up to 12, name up to 23 characters, text up to 199. <MYCALL>, <CALL>, <RST> and <RSTR> are filled in when sent'),
@@ -40,7 +40,7 @@
 <script src="/static/js/edit_flow.js?v=3"></script>
 <script>
 ["psk", "olivia", "jtty", "rtty"].forEach(function(mode) { EditFlow.effect($("#t-" + mode).closest(".dp-card").find("h3"), "the next time the app opens on the radio"); });
-EditFlow.effect($("#t-js8").closest(".dp-card").find("h3"), "the next time the JS8 window opens on the radio");
+EditFlow.effect($("#t-js8").closest(".dp-card").find("h3"), "in the JS8 app on the radio");
 
 var showStatus = function(mode, text, error=false) {
   const el = $("#s-" + mode);
