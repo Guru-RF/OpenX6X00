@@ -24,11 +24,11 @@ if (!radioBin) { console.error('usage: node panel-filter.js <filter-rules binary
 
 const p = page('panel.html');
 const src = p.source;
+p.run('static/js/radio_session.js');
+p.eval(between(src, '  /* ---- Pop-ups ---- */', '  function popList('));
 const has = marker => src.indexOf(marker) >= 0;
 p.eval(`var state = null, sent = [];
-  function set(name, v, v2) { sent.push(name + " " + v + (v2 !== undefined ? " " + v2 : "")); return true; }
-  var $pop = $("#pop"), $box = $("#popbox");
-  function popClose() { $pop.prop("hidden", true); $box.empty(); }`);
+  function set(name, v, v2) { sent.push(name + " " + v + (v2 !== undefined ? " " + v2 : "")); return true; }`);
 p.eval(between(src, '  const MODES = [', ';') + ';' +
        between(src, '  function fmtFilter(s) {', '\n  /* ---- Theme and layout') +
        between(src, '  /* The CW pitch', '  function hzToX') +

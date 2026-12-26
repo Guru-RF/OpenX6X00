@@ -22,8 +22,9 @@
  *   "x6100session", so the Panel and the Remote page share one pairing. With awayUrl (a function
  *   giving the Panel's address on the internet while Tailscale Funnel is on, #58) a paired
  *   browser gets Use away from home: "away" -> "away TOKEN", then a link to awayUrl#t=TOKEN.
- *   RadioSession.forRadio(keyEvent, pttEl) -> true when a key is for the page's radio shortcuts
+ *   RadioSession.forRadio(keyEvent, pttEl, spacePtt) -> true when a key is for the page's radio shortcuts
  *                                 rather than for a field, a focused control or an open dialog
+ *   RadioSession.dialog(el, onClose) -> open() and close() for a modal overlay with keyboard focus
  *   RadioSession.takeLink()       the Funnel page: the away link's "#t=KEY" stored, and taken out of the
  *                                 address bar (#58);  RadioSession.token(): this browser's key, null none
  *   RadioSession.autoOpen(o)      an app page (FT8, JS8, WeFax) opens its app on the radio by itself, once:
@@ -50,8 +51,8 @@
  *   it let go (a stalled link delivering late) never key it again (audit C02).
  *
  *   const hands = RadioPttHands.create({ptt, el, status, mic: {on, stream, ctx}});   PTT options (#241), per browser in
- *                                 localStorage "x6100ptt", all off until chosen: the PTT button tapped on and off, a Bluetooth
- *                                 headset's button (play/pause, next, previous; a speaker mic's PTT, forward and backward),
+ *                                 localStorage "x6100ptt", all off until chosen: Space when nothing has focus, the PTT
+ *                                 button tapped on and off, a Bluetooth headset's button (play/pause, next, previous; a speaker mic's PTT, forward and backward),
  *                                 a headset's mute (digital silence, the boom raised) as PTT with Mic on. el gets the choices
  *     hands.tap()                   -> true: the PTT button is tapped on and off, hands.toggle() then
  *   Nothing keys while the page is out of sight; mic.on/stream/ctx: Mic on, its MediaStream, the page's AudioContext.
@@ -83,31 +84,79 @@
   }
   function age(s) { return s < 60 ? "just now" : s < 3600 ? Math.floor(s / 60) + " min ago" : s < 86400 ? Math.floor(s / 3600) + " h ago" : Math.floor(s / 86400) + " d ago"; }
 
+  /* Both the Panel controls and the session dialogs use this overlay. Keep the original
+   * opener when a reply from the radio replaces the contents of an open dialog. */
+  let activeDialog = null;
+  function dialog(el, onClose) {
+    let opener;
+    const modal = {open: open, close: close};
+    const controls = "button:not([disabled]), input:not([disabled]), a[href]";
+    function focusFirst() { el.querySelector(controls).focus(); }
+    function contain(e) { if (!el.contains(e.target)) focusFirst(); }
+    function keys(e) {
+      if (e.key === "Escape") { e.preventDefault(); close(); return; }
+      if (e.key !== "Tab") return;
+      const all = el.querySelectorAll(controls), first = all[0], last = all[all.length - 1];
+      if (e.target === (e.shiftKey ? first : last) || !el.contains(e.target)) {
+        e.preventDefault();
+        (e.shiftKey ? last : first).focus();
+      }
+    }
+    function open() {
+      if (activeDialog !== modal) {
+        if (activeDialog) activeDialog.close();
+        opener = document.activeElement;
+        activeDialog = modal;
+        el.hidden = false;
+        document.addEventListener("keydown", keys);
+        document.addEventListener("focusin", contain);
+      }
+      focusFirst();
+    }
+    function close() {
+      if (activeDialog !== modal) return;
+      activeDialog = null;
+      document.removeEventListener("keydown", keys);
+      document.removeEventListener("focusin", contain);
+      el.hidden = true;
+      onClose();
+      opener.focus();
+    }
+    el.addEventListener("pointerdown", function(e) { if (e.target === el) { e.preventDefault(); close(); } });
+    return modal;
+  }
+
   /* A small modal of our own: title, body (jQuery or text), buttons */
-  let $pop = null;
-  function popup(title, body, buttons) {
-    if (!$pop) { $pop = $("<div class='spop' hidden><div class='sbox'></div></div>").appendTo(document.body).on("pointerdown", function(e) { if (e.target === this) popClose(); }); }
+  let $pop = null, sessionDialog, dismiss;
+  function popup(title, body, buttons, onDismiss) {
+    if (!$pop) {
+      $pop = $("<div class='spop' role='dialog' aria-modal='true' aria-labelledby='session-title' hidden><div class='sbox'></div></div>");
+      sessionDialog = dialog($pop[0], function() {
+        $pop.children(".sbox").empty();
+        if (dismiss) dismiss();
+      });
+    }
+    const parent = document.fullscreenElement || document.body;
+    if ($pop[0].parentNode !== parent) $pop.appendTo(parent);
+    dismiss = onDismiss;
     const $b = $pop.children(".sbox").empty();
-    $b.append($("<h3>").text(title), $("<div class='sbody'>").append(body));
+    $b.append($("<h3 id='session-title'>").text(title), $("<div class='sbody'>").append(body));
     const $a = $("<div class='actions'>").appendTo($b);
     (buttons || []).forEach(function(bt) { $a.append($("<button type='button'>").addClass(bt.primary ? "primary" : "").text(bt.t).on("click", function() { if (bt.cb) bt.cb(); if (!bt.keep) popClose(); })); });
-    $pop.prop("hidden", false);
-    const f = $b.find("input").first(); if (f.length) f.trigger("focus");
+    sessionDialog.open();
     return $b;
   }
-  function popClose() { if ($pop) { $pop.prop("hidden", true); $pop.children(".sbox").empty(); } }
+  function popClose() { if (sessionDialog) sessionDialog.close(); }
 
-  /* A key for the page's radio shortcuts (Space PTT, Enter the MFK push, the arrows...) only when it is meant
-   * for nothing else (audit C09): none while our dialog is open, none typed into a field or a list, and Space
-   * or Enter only while no control has the focus, since they are what presses a focused button, link or tab:
-   * Tab to Sound and Space is Sound, never PTT. Space on the PTT button itself (pttEl) is PTT */
+  /* Space belongs to the focused control. Only an explicit opt-in lets it key from
+   * the bare page. Enter always belongs to the browser or the focused control. */
   const FIELDS = "input, textarea, select, [role=textbox], [role=combobox], [role=listbox], [role=slider], [role=spinbutton]";
-  function forRadio(e, pttEl) {
-    if (e.defaultPrevented || ($pop && !$pop.prop("hidden"))) return false;
+  function forRadio(e, pttEl, spacePtt) {
+    if (e.defaultPrevented || activeDialog || e.key === "Enter") return false;
     const t = e.target;
     if (t.isContentEditable || t.closest(FIELDS)) return false;
-    if (e.key !== " " && e.key !== "Enter") return true;
-    return t === document.body || t === document.documentElement || (e.key === " " && !!pttEl && t === pttEl);
+    if (e.key !== " ") return true;
+    return t === pttEl || (spacePtt === true && (t === document.body || t === document.documentElement));
   }
 
   function Session(o) {
@@ -232,11 +281,13 @@
     popup("Use away from home", $("<div>").append(
       $("<p>").text("The radio's Panel is on the internet at " + url + " through Tailscale Funnel. Only a browser paired here gets in, with a key of its own."),
       $("<p>").text("This makes that key for this browser (\"" + this.name + " (away)\", with the same rights), and opens the Panel there in this browser: keep that page (a bookmark), it remembers the key. A new key replaces the one made before. Sessions lists it, and Revoke ends it, as any browser.")),
-      [{t: "Make the key and open", primary: true, keep: true, cb: function() { self.o.send("away"); }}, {t: "Cancel"}]);
+      [{t: "Make the key and open", primary: true, keep: true, cb: function() { self.waitingAway = true; self.o.send("away"); }}, {t: "Cancel"}],
+      function() { self.waitingAway = false; });
   };
   Session.prototype.awayReady = function(token) {
     const url = this.o.awayUrl && this.o.awayUrl();
-    if (!url || !/^[0-9a-f]{32}$/.test(token)) return;
+    if (!this.waitingAway || !url || !/^[0-9a-f]{32}$/.test(token)) return;
+    this.waitingAway = false;
     const $a = $("<a class='btn primary' target='_blank' rel='noopener noreferrer'>").attr("href", url + "#t=" + token).text("Open the Panel away from home");
     popup("Use away from home", $("<div>").append(
       $("<p>").text("The key is made. Open the Panel on the internet in this browser, and keep that page: it remembers the key. The key is in the link, after '#', which no server sees, and the page takes it out of the address bar."),
@@ -279,7 +330,7 @@
       self.o.send("pair " + c + " " + n);
     };
     code.add(name).on("keydown", function(e) { if (e.key === "Enter") { e.preventDefault(); go(); } });
-    popup("Pair this browser", body, [{t: "Pair", primary: true, cb: go, keep: true}, {t: "Cancel", cb: function() { self.pairing = false; }}]);
+    popup("Pair this browser", body, [{t: "Pair", primary: true, cb: go, keep: true}, {t: "Cancel"}], function() { self.pairing = false; });
   };
   Session.prototype.ctlClick = function() {
     if (this.role === "view") { this.pairError = null; this.pairOpen(); return; }
@@ -288,9 +339,9 @@
     else if (this.radioTx) { if (this.o.status) this.o.status("The radio is transmitting: control cannot move now", true, function() { return self.radioTx; }); }
     else { this.taking = true; this.o.send("control take"); }
   };
-  Session.prototype.sessionsOpen = function() { this.sessions = null; this.o.send("sessions"); this.sessionsRender(); };
+  Session.prototype.sessionsOpen = function() { this.showSessions = true; this.sessions = null; this.o.send("sessions"); this.sessionsRender(); };
   Session.prototype.sessionsRender = function() {
-    if (!$pop || $pop.prop("hidden") && this.sessions === null) { /* opening */ }
+    if (!this.showSessions) return;   /* a late reply after dismissal */
     const self = this, list = $("<div class='slist'>");
     if (this.sessions === null) list.text("Asking the radio...");
     else if (!this.sessions.length) list.text("No browser is paired.");
@@ -313,7 +364,7 @@
         }));
       list.append(row);
     });
-    popup("Paired browsers", $("<div>").append($("<p>").text("Each paired browser may operate the radio; the admin (the first paired) manages this list. Revoke closes a browser's connections at once. TCI programs below them transmit without the radio asking, as it was answered Always for them; Forget makes it ask again."), list), [{t: "Close", primary: true}]);
+    popup("Paired browsers", $("<div>").append($("<p>").text("Each paired browser may operate the radio; the admin (the first paired) manages this list. Revoke closes a browser's connections at once. TCI programs below them transmit without the radio asking, as it was answered Always for them; Forget makes it ask again."), list), [{t: "Close", primary: true}], function() { self.showSessions = false; });
   };
 
   /* ---- PTT ---- */
@@ -531,10 +582,10 @@
   }
   function Hands(o) {
     this.o = o; this.audio = null; this.w = null; this.line = "";
-    this.opt = {tap: false, hs: "off", mute: false};
+    this.opt = {space: false, tap: false, hs: "off", mute: false};
     try {
       const s = JSON.parse(load(HANDS_KEY) || "{}");
-      this.opt.tap = s.tap === true; this.opt.mute = s.mute === true;
+      this.opt.space = s.space === true; this.opt.tap = s.tap === true; this.opt.mute = s.mute === true;
       if (HS.indexOf(s.hs) >= 0) this.opt.hs = s.hs;
     } catch (e) {}
     if (o.ptt) o.ptt.hands = this;    /* its button says hold or tap */
@@ -551,6 +602,7 @@
   Hands.prototype.render = function() {
     const el = this.o.el, self = this; if (!el) return;
     el.innerHTML = '<details class="ptto"><summary>PTT options</summary>' +
+      '<label><input type="checkbox" data-o="space"> Space bar keys the radio when no control has focus</label>' +
       '<label>PTT button <select data-o="tap"><option value="0">Hold to talk</option><option value="1">Tap on, tap off</option></select></label>' +
       '<p class="sub">Tap on, tap off: a tap keys, the next one unkeys. The radio still ends a transmission after three minutes.</p>' +
       '<label>Bluetooth headset button <select data-o="hs"><option value="off">Off</option><option value="play">Play/pause (the middle button)</option>' +
@@ -562,6 +614,9 @@
       '<p class="sub">For a headset whose mute sends digital silence, as some do with the boom raised: with Mic on, the headset\'s sound ' +
       'keys the radio and its silence unkeys it. It arms once it has had that silence, so a phone\'s own microphone never keys it.</p>' +
       '<p class="ptto-st" aria-live="polite"></p></details>';
+    const space = el.querySelector('[data-o="space"]');
+    space.checked = this.opt.space;
+    space.addEventListener("change", function() { self.opt.space = this.checked; self.save(); });
     el.querySelector('[data-o="tap"]').value = this.opt.tap ? "1" : "0";
     el.querySelector('[data-o="hs"]').value = this.opt.hs;
     el.querySelector('[data-o="mute"]').checked = this.opt.mute;
@@ -722,7 +777,7 @@
     return tick;
   }
 
-  window.RadioSession = {create: function(o) { return new Session(o); }, forRadio: forRadio, takeLink: takeLink,
+  window.RadioSession = {create: function(o) { return new Session(o); }, forRadio: forRadio, dialog: dialog, takeLink: takeLink,
                          autoOpen: autoOpen, token: function() { return load(TOKEN_KEY); }};
   window.RadioPtt = {create: function(o) { return new Ptt(o); }};
   window.RadioPttHands = {create: function(o) { return new Hands(o); }};

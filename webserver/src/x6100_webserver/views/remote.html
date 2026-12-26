@@ -96,7 +96,7 @@
   </select>
   <span class="sesbar" id="ses" title="This browser's access to the radio, and who controls it"></span>
   <span class="health" id="hl" title="The page's links to the radio: link, picture, sound, microphone; this browser's access; who controls the radio"></span>
-  <span class="status" id="st"></span>
+  <span class="status" id="st" role="status"></span>
 </div>
 
 <div class="rm" id="rm">
@@ -136,10 +136,10 @@
 </div>
 
 <div id="pttopts"></div>
-<p class="sub" style="margin-top:14px">Keyboard: F1–F5, ← → the main knob, Shift + ← → faster, [ ] volume, PageUp/PageDown the MFK, Enter the MFK push, Space PTT. Knobs: drag around the ring, or the mouse wheel over it; a click or a tap on VOL or the MFK is its push, held for a long press. Sound starts on a tap (browsers ask for one). <span id="httpsnote">Mic needs an https page: <a id="httpslink" href="#">https://this radio/remote</a> (the browser warns of the radio's own certificate: accept it, once for that address).</span></p>
+<p class="sub" style="margin-top:14px">Keyboard: F1–F5, ← → the main knob, Shift + ← → faster, [ ] volume, PageUp/PageDown the MFK. Hold Space on the PTT button to talk. Knobs: drag around the ring, or the mouse wheel over it; a click or a tap on VOL or the MFK is its push, held for a long press. Sound starts on a tap (browsers ask for one). <span id="httpsnote">Mic needs an https page: <a id="httpslink" href="#">https://this radio/remote</a> (the browser warns of the radio's own certificate: accept it, once for that address).</span></p>
 
 <script src="/static/js/radio_link.js?v=2"></script>
-<script src="/static/js/radio_session.js?v=9"></script>
+<script src="/static/js/radio_session.js?v=10"></script>
 <script>
 (function() {
   "use strict";
@@ -332,7 +332,7 @@
   function keyEl(name) { return document.querySelector('[data-key="' + name + '"]') || document.querySelector('[data-push="' + name + '"]'); }
   function keyDown(name, el) { if (held[name] || !act("key " + name + " 1")) return; held[name] = true; el = el || keyEl(name); if (el) el.classList.add("down"); if (navigator.vibrate) navigator.vibrate(8); }
   function keyUp(name, el) { if (!held[name]) return; delete held[name]; send("key " + name + " 0"); el = el || keyEl(name); if (el) el.classList.remove("down"); }
-  function releaseAll() { Object.keys(held).forEach(function(k) { keyUp(k); }); ptt.release(); }
+  function releaseAll() { spaceHeld = false; Object.keys(held).forEach(function(k) { keyUp(k); }); ptt.release(); }
   /* The radio names its keys: the page shows those, laid out as that radio has them (#318). Without a LOCK key
    * it is the X6200. Remembered in this browser, so the page opens in that radio's layout the next time */
   const X6200_KEYS = ["POWER", "GEN", "APP", "KEY", "PTT", "BAND_DOWN", "BAND_UP", "MSG", "DFN", "DFL", "AM", "CW", "SSB", "F1", "F2", "F3", "AB", "ATU", "FST", "F4", "F5"];
@@ -416,14 +416,14 @@
     ring.addEventListener("contextmenu", function(e) { e.preventDefault(); });
   });
 
-  /* ---- Keyboard: the radio's only when a key is meant for nothing else (audit C09): not in a field, a
-   * list or the session dialog, and Space or Enter on a focused button press that button, never PTT or
-   * the MFK. Space on the PTT button itself is PTT ---- */
-  const keyMap = {F1: "F1", F2: "F2", F3: "F3", F4: "F4", F5: "F5", Enter: "MFK", " ": "PTT"};
+  /* Only release a keyboard hold on Space up, even if focus moved during it. */
+  let spaceHeld = false;
+  const keyMap = {F1: "F1", F2: "F2", F3: "F3", F4: "F4", F5: "F5"};
   const pttEl = document.getElementById("pttbtn");
   document.addEventListener("keydown", function(e) {
-    if (!RadioSession.forRadio(e, pttEl)) return;
-    if (e.key in keyMap) { e.preventDefault(); if (e.repeat) return; const n = keyMap[e.key]; if (n === "PTT") ptt.press(); else keyDown(n); return; }
+    if (!RadioSession.forRadio(e, pttEl, hands.opt.space)) return;
+    if (e.key === " ") { e.preventDefault(); if (e.repeat) return; spaceHeld = true; ptt.press(); return; }
+    if (e.key in keyMap) { e.preventDefault(); if (!e.repeat) keyDown(keyMap[e.key]); return; }
     const step = e.shiftKey ? 10 : 1;
     if (e.key === "ArrowRight") { e.preventDefault(); knob("main", step); }
     else if (e.key === "ArrowLeft") { e.preventDefault(); knob("main", -step); }
@@ -433,17 +433,8 @@
     else if (e.key === "PageDown") { e.preventDefault(); knob("mfk", -1); }
   });
   document.addEventListener("keyup", function(e) {
-    if (e.key in keyMap) { const n = keyMap[e.key]; if (n === "PTT") ptt.release(); else keyUp(n); }
-  });
-  /* A button of the page clicked or tapped gives the keyboard back to the page, as Safari does anyway: it
-   * takes no focus and clears it from the picture list, a button reached with Tab or the open menu at the
-   * top, so Enter after a click on Sound is the MFK push. Tab still reaches every button, and then Space and
-   * Enter are that button's. Not the menu at the top: a tap opens it by giving it the focus */
-  document.addEventListener("mousedown", function(e) {
-    if (e.button !== 0 || !e.target.closest || !e.target.closest(".rm-bar button, .rm button")) return;
-    e.preventDefault();
-    const a = document.activeElement;
-    if (a && a !== document.body && a.blur) a.blur();
+    if (e.key === " " && spaceHeld) { spaceHeld = false; ptt.release(); }
+    if (e.key in keyMap) keyUp(keyMap[e.key]);
   });
 
   /* ---- Audio over TCI: RX to the speaker, the microphone to the radio while PTT is held ---- */
