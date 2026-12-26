@@ -9665,7 +9665,16 @@ S-meter (`m <dB>`, ten a second), the TX meters (`t <W> <SWR> <ALC>`), the
 bands and the band plan (`bands`, `plan`; again when either changes: another
 plan or region, a band edited on the web page), the spots (`spots [...]`) and the
 spectrum as binary frames (16 bytes header `{u16 0xFFFF, u16 bins, u32
-centre Hz, u32 width Hz, u32 sequence}`, then one int8 dB per bin). `set NAME
+centre Hz, u32 width Hz, u32 sequence}`, then one int8 dB per bin). `psd?`
+(no role needed) asks for the spectrum before the screen's processing: one
+binary frame, to that client only (20 bytes header `{u16 0xFFFC, u16 bins, u32
+centre Hz, u32 span Hz, u32 sequence, u8 kind, u8 flags, u8 zoom, u8 0}`, then
+an int16 a bin in tenths of a dB, -32768 for no data). Kind 1, the X6200, is
+the base's own spectrum in dBm over all it sends (192 kHz at zoom 1); kind 2,
+the X6100, the waterfall's FFT in dB without the zoom's lift. Flag bit 0: just
+tuned, the data may still be of the frequency before. The answer is `err psd:
+no spectrum yet` before the first one, `err psd: busy` when the client's queue
+is full, and `err unknown command psd?` on firmware without it. `set NAME
 VALUE` changes the radio: `freq`, `mode` (0-7, the order of the mode list; 8 SAM and 9 WFM on the X6200),
 `agc` (0-3), `pre`, `att`, `nb`, `nr`, `atu`, `lock` (0/1: the user's lock; an app's hold stays), `sql`, `rfg`
 (0-100), `vol` (0-55 on the X6100, 0-100 on the X6200), `pwr` (tenths of a watt: 1-100,
