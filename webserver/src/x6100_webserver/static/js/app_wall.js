@@ -256,6 +256,7 @@ const AppWall = (function() {
         const p = xy(s.ll), big = s.c === focus || s.c === m.hl || s.cls === "me", col = o.colors[s.cls] || o.colors.oth;
         const c = el("circle", {cx: p[0], cy: p[1], r: (big ? 1.5 : 1) * u, fill: col, "fill-opacity": Math.max(0.25, 1 - age / 15).toFixed(2),
                                 stroke: "#0b1320", "stroke-width": 0.8, "vector-effect": "non-scaling-stroke"}, g);
+        if (o.interactive) c.dataset.call = s.c;
         el("title", {}, c).textContent = s.c + " " + s.g + (s.k ? " · " + s.k : "") + (s.d ? " · " + s.d + " km" : "");
         if (big) {
           el("circle", {cx: p[0], cy: p[1], r: 1.5 * u, fill: "none", stroke: col, "stroke-width": 1.2, "vector-effect": "non-scaling-stroke", class: "pulse"}, g);

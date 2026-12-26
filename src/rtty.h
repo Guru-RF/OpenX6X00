@@ -52,6 +52,7 @@ void rtty_preset_set(int preset);
 
 float rtty_change_rate(int16_t df);
 uint16_t rtty_change_shift(int16_t df);
+uint32_t rtty_log_freq(void);
 uint16_t rtty_change_center(int16_t df);
 bool rtty_change_reverse(int16_t df);
 

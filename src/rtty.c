@@ -15,6 +15,7 @@
 #include "util.h"
 #include "msg.h"
 #include "theme.h"
+#include "radio.h"
 #include "tx_player.h"
 #include "digi_textlog.h"
 #include "rtty_send.h"
@@ -228,11 +229,14 @@ static int side(void) {
 }
 
 /* The text log's frequency: the middle of mark and space, the RTTY centre the dial's side of the audio */
-static uint32_t log_freq(void) {
-    uint32_t dial = (uint32_t)cparam_i_get(cfg_fg_freq);
-    bool     lsb  = cur_mode == radio_mode_lsb || cur_mode == radio_mode_lsb_dig;
+static uint32_t rtty_signal_freq(uint32_t dial) {
+    bool lsb = cur_mode == radio_mode_lsb || cur_mode == radio_mode_lsb_dig;
 
     return lsb ? dial - params.rtty_center : dial + params.rtty_center;
+}
+
+uint32_t rtty_log_freq(void) {
+    return rtty_signal_freq(radio_tx_freq());
 }
 
 static void add_symbol(float pwr) {
@@ -307,7 +311,8 @@ static void add_symbol(float pwr) {
                         char str[2] = {c, 0};
 
                         panel_add_text(str);
-                        digi_textlog_rx("RTTY", log_freq(), DIGI_TEXTLOG_SIG_NONE, 0, str);   /* the card (#55) */
+                        digi_textlog_rx("RTTY", rtty_signal_freq(cparam_i_get(cfg_fg_freq)),
+                                        DIGI_TEXTLOG_SIG_NONE, 0, str);   /* the card (#55) */
                         rtty_send_rx(c);
                     }
                 }
@@ -602,7 +607,7 @@ static char            tx_queue[TX_QUEUE_MAX + 1];  /* what is still to go, each
 static atomic_bool     tx_on;           /* the TX thread runs: from the first line queued to the end */
 static atomic_bool     tx_stop;         /* Stop TX */
 static atomic_bool     tx_filled;       /* the player asked for audio: the transmission went ahead */
-static uint32_t        tx_freq;         /* for the text log, as log_freq() at the start */
+static uint32_t        tx_freq;         /* for the text log, as rtty_log_freq() at the start */
 static char            tx_line[DIGI_TEXTLOG_TEXT_MAX + 1];  /* the line going out, for the text log */
 static size_t          tx_line_len;
 
@@ -741,7 +746,7 @@ bool rtty_tx_send(const char *text) {
     cfg->baud = params.rtty_rate / 100.0f;
     rtty_tones(params.rtty_center, params.rtty_shift, rtty_mark_high(side(), params.rtty_reverse), &cfg->mark_hz,
                &cfg->space_hz);
-    tx_freq = log_freq();
+    tx_freq = rtty_log_freq();
     tx_line_len = 0;
     atomic_store(&tx_stop, false);
     atomic_store(&tx_on, true);

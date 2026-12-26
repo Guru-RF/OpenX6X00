@@ -51,7 +51,7 @@ static const time_t T174 = 1793815379;
 /* The QSO as the FT8 app makes it (ft8_window.c save_qso), with qso_log_record_create()'s arithmetic */
 static qso_log_record_t qso(const char *call, time_t t, qso_log_mode_t mode, int sent, int rcvd, uint64_t hz,
                             const char *grid) {
-    qso_log_record_t r = {.time = t, .mode = mode, .rsts = sent, .rstr = rcvd, .freq_mhz = (float)hz / 1000000,
+    qso_log_record_t r = {.time = t, .mode = mode, .rsts = sent, .rstr = rcvd, .freq_mhz = hz / 1e6,
                           .band = qso_log_freq_to_band(hz)};
 
     snprintf(r.local_call, sizeof(r.local_call), "EA5JTT");
@@ -95,7 +95,7 @@ static void issue_qso(void) {
 /* The QSOs of each app, on HF and 6 m: the same record in ft_log.adi and the day's log, without empty fields (JS8
  * for the formatter only: on the radio it never reaches ft_log.adi) */
 static void both_logs(void) {
-    const qso_log_record_t qsos[] = {
+    qso_log_record_t qsos[] = {
         qso("EA5KDD", T174, MODE_FT8, 2, -6, 7074000, "IN81"),
         qso("DL1ABC", T174 + 75, MODE_FT4, -12, -9, 14080000, "JO62"),
         qso("K1ABC", T174 + 140, MODE_FT2, 5, 0, 28074000, ""),
@@ -103,6 +103,7 @@ static void both_logs(void) {
         qso("G4ABC/P", T174 + 7220, MODE_FT8, -20, -15, 50313000, "IO91"),
         qso("JA1ABC", T174 + 86400, MODE_FT8, -1, -24, 10136000, "PM95"),
     };
+    qsos[0].tx_pwr = 2.5f;
     field_station_t sta = {.call = "EA5JTT", .grid = "IM99TL"};
     adif_log        l;
 
@@ -144,7 +145,7 @@ static void both_logs(void) {
     check(n == LEN(qsos) && skipped == 0, "ft_log.adi read back: not all its QSOs");
     for (int i = 0; i < n && i < LEN(qsos); i++) {
         snprintf(what, sizeof(what), "QSO %d read back: not as written", i);
-        check(back[i].time == qsos[i].time && !strcmp(back[i].remote_call, qsos[i].remote_call) &&
+        check(back[i].tx_pwr == qsos[i].tx_pwr && back[i].time == qsos[i].time && !strcmp(back[i].remote_call, qsos[i].remote_call) &&
               back[i].mode == qsos[i].mode && back[i].rsts == qsos[i].rsts && back[i].rstr == qsos[i].rstr &&
               back[i].band == qsos[i].band && back[i].freq_mhz == qsos[i].freq_mhz &&
               !strcmp(back[i].local_call, "EA5JTT") && !strcmp(back[i].remote_grid, qsos[i].remote_grid), what);

@@ -16,6 +16,7 @@
 #include "i18n.h"
 #include "key_input.h"
 #include "theme.h"
+#include "clock.h"
 #include "wefax_night.h"
 #include "wefax/decoder.h"
 #include "wefax/plan.h"
@@ -380,14 +381,14 @@ static const char *station_of(const char *name)
     return "";
 }
 
-/* When a chart was received, UTC: "14:32" */
-static void utc_time(const char *name, char *out, size_t n)
+/* When a chart was received, in the display zone */
+static void chart_time(const char *name, char *out, size_t n)
 {
     time_t    t = wefax_plan_name_time(name);
     struct tm tm;
 
-    gmtime_r(&t, &tm);
-    snprintf(out, n, "%02d:%02d", tm.tm_hour, tm.tm_min);
+    localtime_r(&t, &tm);
+    clock_hm(&tm, out, n);
 }
 
 /* The next broadcasts of what the item is (its kind, else its chart), soonest first */
@@ -569,7 +570,7 @@ static void tile_show(int t)
     } else {                                    /* when and who */
         lv_obj_add_flag(tl->dot, LV_OBJ_FLAG_HIDDEN);
         info_at(tl, 1, true);
-        utc_time(it->file, when, sizeof(when));
+        chart_time(it->file, when, sizeof(when));
         snprintf(text, sizeof(text), "%s %s", when, station_of(it->file));
     }
     lv_label_set_text(tl->info, text);
@@ -683,8 +684,8 @@ static void big_show(void)
     lv_obj_set_x(big_age, big_x + DOT + 14);
     age_text(when, sizeof(when), age);
     lv_label_set_text_fmt(big_age, "%s ago", when);
-    gmtime_r(&t, &tm);
-    lv_label_set_text_fmt(big_taken, "received %02d:%02d UTC, %02d/%02d", tm.tm_hour, tm.tm_min, tm.tm_mday,
+    localtime_r(&t, &tm);
+    lv_label_set_text_fmt(big_taken, "received %s, %02d/%02d", clock_hm(&tm, when, sizeof(when)), tm.tm_mday,
                           tm.tm_mon + 1);
     if (q >= 0) {
         const char *w = quality(q, &col);
@@ -1059,15 +1060,15 @@ static void view(bool fix)
         return;
 
     const wefax_slot_t *s = wefax_plan_slot_of_file(it->file);
-    char                name[96], title[128], what[48], src[40] = "", when[8];
+    char                name[96], title[128], what[48], src[40] = "", when[16];
     int                 q = wefax_plan_name_mark(it->file);
     lv_color_t          col;
 
     item_name(it, what, sizeof(what));
-    utc_time(it->file, when, sizeof(when));
+    chart_time(it->file, when, sizeof(when));
     if (s)
         snprintf(src, sizeof(src), "  %s %.1f kHz", s->station, s->freq_hz / 1000.0);
-    snprintf(title, sizeof(title), "%s%s  %s UTC", what, src, when);
+    snprintf(title, sizeof(title), "%s%s  %s", what, src, when);
     if (q >= 0)
         snprintf(title + strlen(title), sizeof(title) - strlen(title), "  %s", quality(q, &col));
     snprintf(name, sizeof(name), "%s", it->file);

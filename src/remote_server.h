@@ -50,6 +50,7 @@ void remote_flush(const lv_area_t *area, const lv_color_t *color_p);
 /* For the Panel page: a row of the FT8 app's list (a cell_data_t, LVGL thread) and the CW
  * decoder's text (any thread) */
 void remote_server_ft8_row(const void *cell);
+void remote_server_ft8_clear(void);
 void remote_server_cw_text(const char *text);
 
 /* The FT8 decoder's record of a slot (src/ft8/slot_diag.h), "ft8d {...}", to the panel clients (LVGL thread), and

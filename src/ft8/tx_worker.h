@@ -29,13 +29,18 @@ extern "C" {
 #include "../tx_player.h"   /* tx_abort_fn_t, the caller's stop */
 
 typedef enum {
-    TX_WORKER_SENT,     /* to its end, or nothing made to send (sample generation failed) */
-    TX_WORKER_STOPPED,  /* the abort callback fired, or the player did not key (the radio on the air already) */
+    TX_WORKER_SENT,     /* to its end */
+    TX_WORKER_STOPPED,  /* aborted, no audio made, or the player did not key */
     TX_WORKER_LATE,     /* FT8/FT4 not keyed: so late into its slot that more than a fifth would be left out */
 } tx_worker_rc_t;
 
+/* Latest FT8 selection the player can still accept, seconds from the slot boundary.
+ * slot_run checks the actual sample count and time again before keying. */
+float tx_worker_ft8_limit(void);
+
 /* Transmit tx_text */
 tx_worker_rc_t tx_worker_run(const char    *tx_text,
+                             int32_t        offset_hz,
                              int32_t        audio_sample_rate,
                              float          base_gain_offset,
                              tx_abort_fn_t  abort_check,

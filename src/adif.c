@@ -61,9 +61,7 @@ field_qso_t adif_field_qso(const qso_log_record_t *r) {
         [MODE_FT4] = "FT4", [MODE_RTTY] = "RTTY", [MODE_JS8] = "JS8", [MODE_FT2] = "FT2",
         [MODE_PSK31] = "PSK31", [MODE_PSK63] = "PSK63",
     };
-    /* The dial in Hz as the day's log always took it: float arithmetic, which gives the dial frequencies back
-     * whole (7074000, 28074000) */
-    field_qso_t q = {.t = r->time, .freq_hz = (int32_t)(r->freq_mhz * 1e6f + 0.5f)};
+    field_qso_t q = {.t = r->time, .freq_hz = (int32_t)(r->freq_mhz * 1e6 + 0.5), .tx_pwr = r->tx_pwr};
     /* The digital reports signed in two digits ("+01", "-05"), as in every logbook; the others as they are (599) */
     bool digi = r->mode == MODE_FT8 || r->mode == MODE_FT4 || r->mode == MODE_FT2 || r->mode == MODE_JS8;
 
@@ -301,7 +299,10 @@ int adif_read(const char * path, qso_log_record_t ** records, int *skipped) {
             cur->band = str_to_band(num);
         } else if (tag_is(&t, "FREQ")) {
             tag_copy(&t, num, sizeof(num));
-            cur->freq_mhz = strtof(num, NULL);
+            cur->freq_mhz = strtod(num, NULL);
+        } else if (tag_is(&t, "TX_PWR")) {
+            tag_copy(&t, num, sizeof(num));
+            cur->tx_pwr = strtof(num, NULL);
         } else if (tag_is(&t, "MY_GRIDSQUARE")) {
             COPY_STR(cur->local_grid, (char *)t.val, t.val_len);
         } else if (tag_is(&t, "GRIDSQUARE")) {

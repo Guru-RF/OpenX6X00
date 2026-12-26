@@ -142,7 +142,7 @@ const char *digi_qso_feed_rx(char c) {
 
 /* On the GUI thread, as for a manually logged JS8 QSO. Keep the DX
  * field intact, including /P etc. SQLite indexes the base call itself. */
-void digi_qso_log(qso_log_mode_t mode) {
+void digi_qso_log(qso_log_mode_t mode, uint32_t freq_hz) {
     if (!params.callsign.x[0] || strpbrk(params.callsign.x, " \t\r\n")) {
         msg_update_text_fmt("No callsign: Settings > General > STATION");
         return;
@@ -154,7 +154,7 @@ void digi_qso_log(qso_log_mode_t mode) {
         return;
     }
     qso_log_record_t rec = qso_log_record_create(params.callsign.x, qso_dx, time(NULL), mode, atoi(rst_s),
-                                                 atoi(rst_r), cparam_i_get(cfg_fg_freq), NULL, NULL, station_qth(), NULL);
+                                                 atoi(rst_r), freq_hz, NULL, NULL, station_qth(), NULL);
     int saved = qso_log_record_save(rec);
     if (saved <= 0) {
         msg_update_text_fmt(saved ? "QSO not saved" : "QSO already logged");

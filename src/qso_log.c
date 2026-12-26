@@ -79,6 +79,12 @@ bool qso_log_init() {
             return false;
         }
     }
+    /* Append the optional setting to existing logs too. Old rows keep NULL. */
+    if (sqlite3_table_column_metadata(db, NULL, "qso_log", "tx_pwr", NULL, NULL, NULL, NULL, NULL) != SQLITE_OK &&
+        sqlite3_exec(db, "ALTER TABLE qso_log ADD COLUMN tx_pwr REAL", NULL, NULL, NULL) != SQLITE_OK) {
+        LV_LOG_ERROR("QSO log upgrade: %s", sqlite3_errmsg(db));
+        return false;
+    }
     return true;
 }
 
@@ -104,7 +110,7 @@ qso_log_record_t qso_log_record_create(const char *local_call, const char *remot
         .mode = mode,
         .rsts = rsts,
         .rstr = rstr,
-        .freq_mhz = (float) freq_hz / 1000000,
+        .freq_mhz = freq_hz / 1e6,
         .band = qso_log_freq_to_band(freq_hz),
     };
 
@@ -129,8 +135,8 @@ int qso_log_record_save(qso_log_record_t qso) {
     }
     if (sqlite3_prepare_v2(db,
             "INSERT OR IGNORE INTO qso_log (ts, freq, band, mode, local_callsign, remote_callsign, rsts, rstr, "
-            "local_grid, remote_grid, op_name, canonized_remote_callsign, remote_qth) "
-            "VALUES (datetime(?1, 'unixepoch'), ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13)",
+            "local_grid, remote_grid, op_name, canonized_remote_callsign, remote_qth, tx_pwr) "
+            "VALUES (datetime(?1, 'unixepoch'), ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14)",
             -1, &st, NULL) != SQLITE_OK)
     {
         LV_LOG_ERROR("QSO insert: %s", sqlite3_errmsg(db));
@@ -151,7 +157,8 @@ int qso_log_record_save(qso_log_record_t qso) {
         sqlite3_bind_text(st, 10, qso.remote_grid, -1, SQLITE_STATIC) == SQLITE_OK &&
         sqlite3_bind_text(st, 11, qso.name, -1, SQLITE_STATIC) == SQLITE_OK &&
         (canon ? sqlite3_bind_text(st, 12, canon, -1, SQLITE_STATIC) : sqlite3_bind_null(st, 12)) == SQLITE_OK &&
-        (qso.qth[0] ? sqlite3_bind_text(st, 13, qso.qth, -1, SQLITE_STATIC) : sqlite3_bind_null(st, 13)) == SQLITE_OK)
+        (qso.qth[0] ? sqlite3_bind_text(st, 13, qso.qth, -1, SQLITE_STATIC) : sqlite3_bind_null(st, 13)) == SQLITE_OK &&
+        (qso.tx_pwr > 0 ? sqlite3_bind_double(st, 14, qso.tx_pwr) : sqlite3_bind_null(st, 14)) == SQLITE_OK)
     {
         if (sqlite3_step(st) == SQLITE_DONE)
             res = sqlite3_changes(db);

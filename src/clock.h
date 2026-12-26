@@ -36,6 +36,9 @@ int clock_hour(int h, const char **ampm);
 /* A local time's hours and minutes so: "15:07", or "3:07 PM" (#54); into buf */
 const char *clock_hm(const struct tm *tm, char *buf, size_t size);
 
+/* An absolute timestamp in the same zone and hour format as the top clock. */
+const char *clock_hms(time_t when, char *buf, size_t size);
+
 void clock_tz_init();
 void clock_tz_set(const char *posix);
 /* A time zone was chosen once (Settings, the first-start guide): its file is there. A new card and a factory reset

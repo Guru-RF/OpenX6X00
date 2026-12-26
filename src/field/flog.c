@@ -130,6 +130,11 @@ size_t field_adif_record(char *buf, size_t size, const field_qso_t *q, const fie
     n = field(buf, size, n, "SUBMODE", parent ? q->mode : "");
     n = field(buf, size, n, "RST_SENT", q->rst_s);
     n = field(buf, size, n, "RST_RCVD", q->rst_r);
+    if (q->tx_pwr > 0) {
+        char watts[24];
+        snprintf(watts, sizeof(watts), "%g", q->tx_pwr);
+        n = field(buf, size, n, "TX_PWR", watts);
+    }
     n = field(buf, size, n, "NAME", q->name);
     n = field(buf, size, n, "QTH", q->qth);
     /* A tile they gave (tile to tile) is where they are, closer than a logbook's locator */
@@ -490,6 +495,8 @@ int field_log_read(const char *path, field_qso_t *out, int max) {
         q->t = timegm(&tm);
         get(line, "FREQ", v, sizeof(v));
         q->freq_hz = (int32_t)(atof(v) * 1e6 + 0.5);
+        get(line, "TX_PWR", v, sizeof(v));
+        q->tx_pwr = strtof(v, NULL);
         get(line, "MODE", q->mode, sizeof(q->mode));
         /* the submode names it: FT4, JS8, FT2, JTTY, PSK31, PSK63 */
         if (!strcasecmp(q->mode, "MFSK") || !strcasecmp(q->mode, "PSK")) {

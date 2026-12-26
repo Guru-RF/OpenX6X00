@@ -124,7 +124,7 @@ void tx_player_release(void) {
  * radio's top (a transverter's TX power limit, #104; the battery): WSPR's own 5 W at 0.5 W there, and the
  * level control aims at what comes out. An own power has its own top: WSPR's 5 W, TUNE's the radio's PWR top for its
  * time limit (#87), which the cap held to 7 W */
-static float tx_pwr(void) {
+float tx_player_power(void) {
     return LV_MIN(own_w > 0.0f ? own_w : LV_MIN(param_f_get(cfg_pwr), TX_PLAYER_MAX_PWR_W), cfg_pwr_max_get());
 }
 
@@ -163,7 +163,7 @@ bool tx_player_stream(tx_fill_fn_t fill, void *fill_ctx, int32_t offset_hz, floa
         return false;
     }
 
-    float   pwr_w = tx_pwr();
+    float   pwr_w = tx_player_power();
     bool    own = own_w > 0.0f;
     unsigned band_stops = radio_band_stops();
     /* The cap (RTTY and WeFax over 7 W) or an app's own power (WSPR's 0.2 W): the radio there for this transmission,
@@ -320,5 +320,5 @@ float tx_player_base_gain_offset(void) {
      * power this transmission goes out at */
     if (radio_caps() & HW_CAP_TX_LEVEL) return -9.4f;
 
-    return -16.4f + 10.0f * log10f(tx_pwr());
+    return -16.4f + 10.0f * log10f(tx_player_power());
 }

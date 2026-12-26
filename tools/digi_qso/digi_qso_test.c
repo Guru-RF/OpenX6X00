@@ -2,6 +2,7 @@
  * Exercise the real RTTY buttons, macro expansion, SQLite log and ADIF conversion.
  * Stand in for the radio and screen, direct day and activation logs to build/. */
 #include <stdarg.h>
+#include <ctype.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -17,7 +18,7 @@
 #include "rtty_macro.h"
 #include "rtty_tx.h"
 
-params_t params = {.callsign.x = "DL1EJD"};
+params_t params = {.callsign.x = "DL1EJD", .rtty_center = 1200};
 static char message[128];
 void msg_update_text_fmt(const char *fmt, ...) {
     va_list args;
@@ -27,7 +28,11 @@ void msg_update_text_fmt(const char *fmt, ...) {
 }
 
 static const char *station_qth(void) { return "JO31JG"; }
-#define cparam_i_get(p) 14087330
+#define cparam_i_get(p) 14085330 /* RX VFO in split */
+#define radio_tx_freq() 14087330
+#define psk_tx_get_center() 1451
+static enum { radio_mode_lsb, radio_mode_lsb_dig } cur_mode = radio_mode_lsb;
+#include "build/rtty_freq.inc"
 static struct { bool active; } st;
 
 static bool day_log_add(const field_qso_t *q, const char *me, bool udp) {
@@ -42,6 +47,16 @@ static bool activation_log_add(const field_qso_t *q, bool udp) {
     return udp && field_log_add("build/activation.adi", q, &sta);
 }
 
+static const char *active_app;
+#define adif_mode() active_app
+#define main_screen_digital_app() active_app
+#define is_cw() false
+#define my_call() params.callsign.x
+#define parse_log_text(text, call, ...) strcpy(call, text)
+#define ref_ok(call) true
+#define msg_schedule_text_ms(...) ((void)0)
+#define olivia_tx_get_center() 1450
+#define jtty_tx_get_freq() 900
 #include "build/day.inc"
 #include "build/digi_qso.inc"
 
@@ -239,7 +254,7 @@ static bool logging(void) {
     CHECK(adif_read("build/day.adi", &r, &skipped) == 1);
     CHECK(!strcmp(r->remote_call, "G4ABC/P") && !strcmp(r->local_call, "DL1EJD"));
     CHECK(r->mode == MODE_RTTY && r->rsts == 579 && r->rstr == 459);
-    CHECK(r->freq_mhz == 14087330 / 1e6f && !strcmp(r->local_grid, "JO31JG"));
+    CHECK(r->freq_mhz == 14086130 / 1e6 && !strcmp(r->local_grid, "JO31JG"));
     free(r);
     return true;
 }
@@ -265,6 +280,7 @@ static bool psk_logging(void) {
     qso_log_record_t *r = NULL;
     int skipped;
     CHECK(adif_read("build/activation.adi", &r, &skipped) == 2);
+    CHECK(r[0].freq_mhz == 14.088781 && r[1].freq_mhz == 14.088781);
     CHECK(!strcmp(adif_field_qso(&r[0]).mode, "PSK31") && !strcmp(r[0].remote_call, "ON6URE"));
     CHECK(!strcmp(adif_field_qso(&r[1]).mode, "PSK63") && !strcmp(r[1].remote_call, "W1AW"));
     CHECK(qso_log_search_worked("ON6URE", r[0].mode, BAND_20M) == SEARCH_WORKED_SAME_MODE);
@@ -273,10 +289,29 @@ static bool psk_logging(void) {
     return true;
 }
 
+static bool manual(void) {
+    active_app = "Olivia";
+    CHECK(dialog_field_qso_log_ref("W2ABC", NULL));
+    active_app = "JTTY";
+    CHECK(dialog_field_qso_log_ref("G5ABC", NULL));
+    qso_log_record_t *r = NULL;
+    int skipped;
+    params.ft8_tx_freq.x = 1357;
+    active_app = "FT4";
+    CHECK(dialog_field_qso_log_ref("W4ABC", NULL));
+    active_app = "FT2";
+    CHECK(dialog_field_qso_log_ref("W5ABC", NULL));
+    CHECK(adif_read("build/day.adi", &r, &skipped) == 5);
+    CHECK(r[3].freq_mhz == 14.088687 && r[4].freq_mhz == 14.088687);
+    CHECK(r[1].freq_mhz == 14.088780 && r[2].freq_mhz == 14.088230);
+    free(r);
+    return true;
+}
+
 int main(void) {
     if (!qso_log_init()) return 2;
-    bool a = pickup(), b = report(), c = logging(), d = psk_logging();
+    bool a = pickup(), b = report(), c = logging(), d = psk_logging(), e = manual();
     printf("#489 DX pickup %s\n#490 RST %s\n#491 RTTY Log QSO %s\n#491 PSK Log QSO %s\n",
            a ? "PASS" : "FAIL", b ? "PASS" : "FAIL", c ? "PASS" : "FAIL", d ? "PASS" : "FAIL");
-    return !(a && b && c && d);
+    return !(a && b && c && d && e);
 }

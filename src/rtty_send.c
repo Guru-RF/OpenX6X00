@@ -455,7 +455,7 @@ static void rst_hold(button_data_t *b) {
 
 static void log_press(button_data_t *b) {
     (void)b;
-    if (!input && !textarea_window_is_open()) digi_qso_log(MODE_RTTY);
+    if (!input && !textarea_window_is_open()) digi_qso_log(MODE_RTTY, rtty_log_freq());
 }
 
 /* Pick up a call and repaint it together on the GUI thread. Log QSO

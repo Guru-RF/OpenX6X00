@@ -40,7 +40,7 @@ const char *digi_qso_rst_sent(void);
 const char *digi_qso_rst_rcvd(void);
 
 /* Save the current fields to the worked list and day or activation log. */
-void        digi_qso_log(qso_log_mode_t mode);
+void        digi_qso_log(qso_log_mode_t mode, uint32_t freq_hz);
 
 /* Feed decoded characters on the GUI thread. With auto pickup enabled
  * a bare call fills an empty DX field and "DE <call>" sets it outright.

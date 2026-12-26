@@ -33,11 +33,28 @@
 .tx.next b{color:var(--c-mine)}
 .tx.next.live{border-color:var(--c-me);background:rgba(255,107,107,.18)} .tx.next.live b{color:var(--c-me)}
 @media (max-width:760px){.txgrid{grid-template-columns:1fr 1fr}}
+#slots{display:flex;gap:4px}
+#slots span{flex:1;text-align:center;border-bottom:3px solid currentColor;font:600 12px var(--mono);opacity:.45}
+#slots .active{opacity:1}
+.slot-a{color:var(--c-oth);background:rgba(92,184,255,.07)}
+.slot-b{color:var(--c-mine);background:rgba(255,176,32,.07)}
+.sep.slot-a::after,.sep.slot-b::after{background:currentColor;opacity:.65}
+#map{touch-action:none;cursor:grab;user-select:none}
+#map.locked{cursor:default;touch-action:pan-y}
+#dots [data-call]{cursor:pointer;stroke:transparent;stroke-width:9;pointer-events:all}
+#dots .pulse,#dots text,.mapkey,.qsoinfo{pointer-events:none}
+.map-tools,#pick{position:absolute;top:6px;left:6px;display:flex;gap:4px;align-items:center}
+.map-tools .chip,#pick .chip,.app-top .chip{min-height:32px;min-width:32px}
+#pick{flex-wrap:wrap;max-width:calc(100% - 12px);background:var(--well);padding:6px;border:1px solid var(--accent);border-radius:8px;font:13px var(--mono)}
+#pick[hidden]{display:none}
+#answer{color:var(--c-mine)}
 </style>
 
 <div class="app-page">
 <h2><svg class="i"><use href="#i-pulse"/></svg>FT8</h2>
 <div class="app-top">
+  <button type="button" class="chip" id="b-band-down" disabled>Band −</button>
+  <button type="button" class="chip" id="b-band-up" disabled>Band +</button>
   <span class="lbl"><span id="where">-</span> · <span class="num" id="utc" style="color:var(--text)">--:--:--</span> UTC</span>
   <span id="ses" class="health"></span><span class="grow"></span><span id="health" class="health"></span>
 </div>
@@ -71,7 +88,18 @@
         <path id="land" vector-effect="non-scaling-stroke" d=""/>
         <g id="gc"></g><g id="dots"></g>
       </svg>
+      <div class="map-tools">
+        <button type="button" class="chip" id="z-in" aria-label="Zoom in">+</button>
+        <button type="button" class="chip" id="z-out" aria-label="Zoom out">−</button>
+        <button type="button" class="chip" id="z-reset">Reset</button>
+        <button type="button" class="chip" id="z-lock" aria-pressed="false">Lock</button>
+      </div>
       <div class="qsoinfo" id="qsoinfo" hidden>QSO <b id="q-call"></b> <span id="q-more"></span></div>
+      <div id="pick" hidden>
+        <span id="pick-call"></span>
+        <button type="button" class="chip" id="answer">Confirm reply</button>
+        <button type="button" class="chip" id="cancel-answer">Cancel</button>
+      </div>
       <div class="mapkey">
         <span style="--c:var(--c-cq)"><i></i>CQ</span><span style="--c:var(--c-pota)"><i></i>POTA</span><span style="--c:var(--c-dx)"><i></i>CQ DX</span><span style="--c:var(--c-me)"><i></i>Calling me</span><span style="--c:var(--c-oth)"><i></i>Other</span><span style="--c:var(--c-mine)"><i></i>Me</span>
       </div>
@@ -127,12 +155,15 @@
   </div>
   <div class="cd">
     <div class="ringcd" title="Seconds to our next slot"><svg viewBox="0 0 64 64"><circle cx="32" cy="32" r="28" stroke="rgba(255,255,255,.08)"/><circle id="cd-arc" cx="32" cy="32" r="28" stroke="var(--c-mine)" stroke-dasharray="176" stroke-dashoffset="176" stroke-linecap="round"/></svg><div><strong id="cd-n">--</strong></div></div>
+    <div>
+    <div id="slots" aria-label="Current receive or transmit slot"><span class="slot-a">A</span><span class="slot-b">B</span></div>
     <div class="acts">
       <button type="button" class="btn dup" id="b-tx" title="TX: armed, the queued message goes out in its slot; off, the app only listens and decodes">TX off</button>
       <button type="button" class="btn cq dup" id="b-cq" title="Call CQ every slot of ours until a station answers">CQ</button>
       <button type="button" class="btn auto dup" id="b-auto" title="Answer by itself a station that calls us, and carry the QSO through; it never calls CQ on its own">Auto</button>
       <button type="button" class="btn hold" id="b-hold" title="Hold the TX frequency: do not move onto the station answered">Hold</button>
       <button type="button" class="btn stop dup" id="b-stop" title="Stop the transmission, drop the queued message, CQ off, TX off">Stop</button>
+    </div>
     </div>
   </div>
   <span class="status" id="st"></span>
@@ -151,14 +182,15 @@
 
 <p class="sub app-help">All of it runs on the radio: it decodes, calls and answers with or without this page, and CQ and
 Auto go on when the page closes or loses its link. A tap on a CQ or a call queues one reply for our next slot and arms
-TX; a click on the waterfall moves our TX frequency there. TX off makes a dry run: the app listens, decodes and queues,
+TX. Tap a dot on the map to review the station, then confirm the reply to arm TX. Drag to pan.
+Band − and Band + step through the radio’s presets. A click on the waterfall moves our TX frequency there. TX off makes a dry run: the app listens, decodes and queues,
 and nothing keys the transmitter. The buttons work from a paired browser in control, as on the Panel. With no other
 app open on the radio, the page opens FT8 there by itself.</p>
 </div>
 
 <script src="/static/js/radio_link.js?v=2"></script>
 <script src="/static/js/radio_session.js?v=9"></script>
-<script src="/static/js/app_wall.js?v=3"></script>
+<script src="/static/js/app_wall.js?v=4"></script>
 <script>
 (function() {
   "use strict";
@@ -195,8 +227,70 @@ app open on the radio, the page opens FT8 there by itself.</p>
   const COL = {me: cvar("--c-me"), pota: cvar("--c-pota"), dx: cvar("--c-dx"), cq: cvar("--c-cq"), oth: cvar("--c-oth"), wk: "#6b7a8f", mine: cvar("--c-mine")};
   let dx = "";
   const map = AppWall.map({me: ME, meCall: MYBASE, colors: COL, focus: function() { return dx; },
-                           key: "ft8", count: function(n) { $("#nst").text(n); $("#n-map").text(n); }});
+                           key: "ft8", interactive: true, count: function(n) { $("#nst").text(n); $("#n-map").text(n); }});
   const stations = map.stations;
+  const svg = document.getElementById("map");
+  let drag = null, locked = false, picked = null;
+
+  function reply(row) {
+    if (!ft8 || !ft8.open || ft8.sending || ft8.nocall || !row.c) return status("Cannot reply now", true);
+    if (act("ft8 reply " + row.id)) status("Answering " + row.c);
+  }
+  function pick(row) {
+    picked = row;
+    $("#pick-call").text(row ? row.c + " · " + row.f + " Hz" : "");
+    $("#pick").prop("hidden", !row);
+  }
+  $("#cancel-answer").on("click", function() { pick(null); });
+  $("#answer").on("click", function() {
+    const row = picked;
+    pick(null);
+    if (!row || stations[row.c]?.row !== row) return status("Station updated. Select it again.", true);
+    reply(row);
+  });
+
+  function view(x, y, w, h) {
+    /* Keep at least half the view on the world. The SVG uses a uniform scale, including when cropped. */
+    x = Math.max(-w/2, Math.min(360 - w/2, x));
+    y = Math.max(-h/2, Math.min(180 - h/2, y));
+    svg.setAttribute("viewBox", [x, y, w, h].join(" "));
+    $("#z-near,#z-world").attr("aria-pressed", "false");
+  }
+  $("#z-in,#z-out").on("click", function() {
+    const b = svg.viewBox.baseVal;
+    const w = Math.max(2, Math.min(360, b.width * (this.id === "z-in" ? 0.65 : 1/0.65)));
+    const h = b.height * w / b.width;
+    view(b.x + (b.width - w)/2, b.y + (b.height - h)/2, w, h);
+    map.draw();
+  });
+  $("#z-reset").on("click", function() { $("#z-near").trigger("click"); });
+  $("#z-lock").on("click", function() {
+    locked = !locked;
+    $(this).attr("aria-pressed", String(locked)).text(locked ? "Unlock" : "Lock");
+    $("#z-in,#z-out,#z-reset,#z-world,#z-near").prop("disabled", locked);
+    svg.classList.toggle("locked", locked);
+  });
+  svg.addEventListener("pointerdown", function(e) {
+    if (!e.isPrimary || e.button !== 0) return;
+    const b = svg.viewBox.baseVal;
+    drag = {id:e.pointerId, x:e.clientX, y:e.clientY, left:b.x, top:b.y, scale:svg.getScreenCTM().a,
+            row:stations[e.target.dataset.call]?.row};
+    svg.setPointerCapture(e.pointerId);
+  });
+  svg.addEventListener("pointermove", function(e) {
+    if (!drag || drag.id !== e.pointerId) return;
+    const x = e.clientX - drag.x, y = e.clientY - drag.y;
+    if (Math.hypot(x, y) > 5) drag.moved = true;
+    if (!drag.moved || locked) return;
+    const b = svg.viewBox.baseVal;
+    view(drag.left - x/drag.scale, drag.top - y/drag.scale, b.width, b.height);
+  });
+  svg.addEventListener("pointerup", function(e) {
+    if (!drag || drag.id !== e.pointerId) return;
+    if (!drag.moved && drag.row) pick(drag.row);
+    drag = null;
+  });
+  svg.addEventListener("lostpointercapture", function() { drag = null; });
 
   /* ================= the waterfall ================= */
   /* Over the picture: the slots' edges and times, the calls decoded in each at their frequency, our TX */
@@ -247,7 +341,7 @@ app open on the radio, the page opens FT8 there by itself.</p>
   }
   function trim($l, max) { const rows = $l.children(".row:not(.thead),.sep,.note,.logged"); if (rows.length > max) rows.slice(0, rows.length - max).remove(); }
   function makeRow(r, t, msg, cls) {
-    const go = r.t >= 2 && r.t <= 4;
+    const go = r.t >= 2 && r.t <= 4 && !!r.c;
     const $r = $("<div class='row'>").addClass("t-" + cls).toggleClass("go", go).attr("data-c", r.c || "");
     const $m = $("<span class='m'>").text(msg);
     if (cls === "wk") $m.prepend(CHECK);
@@ -255,7 +349,7 @@ app open on the radio, the page opens FT8 there by itself.</p>
               kCell(go ? r.c : "", go ? where(r) : ""));
     if (go) {
       $r.attr("title", "Answer " + (r.c || "") + " in our next slot");
-      $r.on("click", function() { if (act("ft8 reply " + r.id)) status("Answering " + (r.c || msg)); });
+      $r.on("click", function() { reply(r); });
       $r.on("mouseenter", function() { map.hl = r.c; map.draw(); }).on("mouseleave", function() { map.hl = ""; map.draw(); });
     }
     return $r;
@@ -273,9 +367,14 @@ app open on the radio, the page opens FT8 there by itself.</p>
       if (k && f && !k.querySelector(".flag")) k.prepend(f);
     });
   });
-  function addTo(which, $l, el, $row, t) {
+  function addTo(which, $l, el, $row, t, odd) {
     follow(el, function() {
-      if (t && lastSlot[which] !== t) { lastSlot[which] = t; $l.append($("<div class='sep'>").text(t + (which === "dec" && pendingSep ? " · " + pendingSep : ""))); }
+      if (t && lastSlot[which] !== t) {
+        lastSlot[which] = t;
+        const sep = $("<div class='sep'>");
+        if (which === "dec") sep.addClass(odd ? "slot-b" : "slot-a").text(odd ? "B · " : "A · ");
+        $l.append(sep.append(document.createTextNode(t + (which === "dec" && pendingSep ? " · " + pendingSep : ""))));
+      }
       $l.append($row);
       trim($l, which === "dec" ? 400 : 150);
     });
@@ -305,16 +404,16 @@ app open on the radio, the page opens FT8 there by itself.</p>
     if (r.t === 1) { const w = /with (\S+)/i.exec(r.x); if (w) setDx(w[1]); }
     const cls = r.t === 5 ? "tx" : r.t === 1 ? "start" : kind(r, msg);
     if (r.t >= 2 && r.t <= 4) {
-      addTo("dec", $dec, decEl, makeRow(r, t, msg, cls), t);
+      addTo("dec", $dec, decEl, makeRow(r, t, msg, cls), t, r.odd);
       $("#n-dec").text(++nDec); if (t === curSlotT) $("#slotn").text(++slotCount);
-      map.heard(r.c, r.g, cls, {k: r.k, d: r.d, snr: r.snr});
+      map.heard(r.c, r.g, cls, {k: r.k, d: r.d, snr: r.snr, row: r});
       if (t) {
         const s = slotMs(t), col = COL[cls];
         (slotCalls[s] = slotCalls[s] || []).push({c: r.c || msg.split(" ")[1] || msg, f: r.f, col: col});
         Object.keys(slotCalls).forEach(function(k) { if (k < s - 600000) delete slotCalls[k]; });
       }
     }
-    if (isMine(r, msg)) { addTo("rx", $rx, rxEl, makeRow(r, t, msg, cls), t); $("#n-rx").text(++nRx); }
+    if (isMine(r, msg)) { addTo("rx", $rx, rxEl, makeRow(r, t, msg, cls), t, r.odd); $("#n-rx").text(++nRx); }
     overlay();
   }
   function setDx(c) {
@@ -360,8 +459,14 @@ app open on the radio, the page opens FT8 there by itself.</p>
       $g.append($t);
     });
   }
-  function showFt8() {
+  function showFt8(previous) {
+    if (previous && (previous.proto !== ft8.proto || previous.open !== ft8.open)) resetActivity();
     const f = ft8; if (!f) return;
+    const odd = Math.floor(radioNow() / (f.slot || 15000)) % 2;
+    $("#slots .slot-a").toggleClass("active", !!f.open && !odd);
+    $("#slots .slot-b").toggleClass("active", !!f.open && !!odd);
+    $("#b-band-up,#b-band-down").prop("disabled", !f.open || !!f.sending);
+    $("#answer").prop("disabled", !f.open || !!f.sending || !!f.nocall);
     const msg = f.next ? f.next.replace(/^CQ_/, "CQ ") : "", queued = !!msg, armed = !!f.tx, cq = /^CQ /.test(msg);
     if (f.sending || f.cq || (msg && f.tx)) stopped = false;
     if (queued && !cq) setDx(msg.split(" ")[0]);
@@ -421,6 +526,8 @@ app open on the radio, the page opens FT8 there by itself.</p>
 
   /* the buttons, the same on the desk and on the phone's bar */
   $("#b-open, #m-open").on("click", function() { act("ft8 " + (ft8 && ft8.open ? "close" : "open")); });
+  $("#b-band-up").on("click", function() { act("ft8 bandup"); });
+  $("#b-band-down").on("click", function() { act("ft8 banddown"); });
   $("#b-mode").on("click", function() { act("ft8 mode"); });
   $("#b-tx, #m-tx").on("click", function() { act("ft8 txcall"); });
   $("#b-cq, #m-cq").on("click", function() { act("ft8 cq"); });
@@ -432,19 +539,34 @@ app open on the radio, the page opens FT8 there by itself.</p>
 
   AppWall.tabs("ft8", function(id) { if (id === "m-map") map.draw(); if (id === "m-wf") wf.redraw(); });
 
+  function resetActivity() {
+    pick(null);
+    setDx("");
+    Object.keys(stations).forEach(function(c) { delete stations[c]; });
+    Object.keys(slotCalls).forEach(function(k) { delete slotCalls[k]; });
+    map.draw();
+    $dec.children(":not(.thead,.empty)").remove(); $rx.children(":not(.thead,.empty)").remove();
+    lastSlot = {dec: "", rx: ""}; pendingSep = curSlotT = ""; nDec = nRx = slotCount = 0;
+    $("#n-dec, #n-rx, #slotn").text(0);
+  }
+  function updateState(changes) {
+    if (state && changes.freq && state.freq !== changes.freq) resetActivity();
+    state = Object.assign(state || {}, changes);
+  }
   radio = AppWall.connect({
     hello: ["ft8 wf 1"],
     onOpen: function() {
       /* the radio sends the rows it kept again: the lists start over */
       openedAt = Date.now();
-      $dec.children(":not(.thead)").remove(); $rx.children(":not(.thead)").remove(); lastSlot = {dec: "", rx: ""}; nDec = nRx = 0;
-      $("#n-dec, #n-rx").text(0);
+      state = ft8 = null;
+      resetActivity();
     },
     onText: function(head, body) {
-      if (head === "ft8") { ft8 = JSON.parse(body); ft8At = Date.now(); showFt8(); autoOpen(); }
+      const previous = ft8;
+      if (head === "ft8") { ft8 = JSON.parse(body); ft8At = Date.now(); showFt8(previous); autoOpen(); }
       else if (head === "ft8r") addRow(JSON.parse(body));
       else if (head === "state") {
-        state = Object.assign(state || {}, JSON.parse(body));
+        updateState(JSON.parse(body));
         autoOpen();
         const b = AppWall.band(state.freq);
         $("#where").text((state.freq / 1e6).toFixed(3) + " MHz" + (b ? " · " + b : ""));

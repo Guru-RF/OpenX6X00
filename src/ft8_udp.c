@@ -497,13 +497,13 @@ static void adif_add(char *out, size_t out_sz, size_t *o,
 size_t ft8_udp_build_adif(char *out, size_t out_sz, time_t when,
                           const char *dx_call, const char *dx_grid,
                           uint64_t freq_hz, const char *mode,
-                          int snr_sent, int snr_rcvd, int tx_power_w,
+                          int snr_sent, int snr_rcvd, float tx_power_w,
                           const char *my_call, const char *my_grid) {
     struct tm tm_utc;
     gmtime_r(&when, &tm_utc);
 
-    /* Sized for any int, so the compiler can prove nothing truncates. */
-    char date[40], tstr[40], freq_str[32], rs[12], rr[12], pwr[12];
+    /* Sized for integer reports and decimal watts, so the compiler can prove nothing truncates. */
+    char date[40], tstr[40], freq_str[32], rs[12], rr[12], pwr[24];
     snprintf(date, sizeof(date), "%04d%02d%02d",
              tm_utc.tm_year + 1900, tm_utc.tm_mon + 1, tm_utc.tm_mday);
     snprintf(tstr, sizeof(tstr), "%02d%02d%02d",
@@ -511,7 +511,7 @@ size_t ft8_udp_build_adif(char *out, size_t out_sz, time_t when,
     snprintf(freq_str, sizeof(freq_str), "%.6f", (double)freq_hz / 1000000.0);
     snprintf(rs, sizeof(rs), "%+d", snr_sent);
     snprintf(rr, sizeof(rr), "%+d", snr_rcvd);
-    snprintf(pwr, sizeof(pwr), "%d", tx_power_w);
+    snprintf(pwr, sizeof(pwr), "%g", tx_power_w);
 
     size_t o = 0;
     int n = snprintf(out, out_sz,
@@ -542,14 +542,14 @@ size_t ft8_udp_build_adif(char *out, size_t out_sz, time_t when,
 
 void ft8_udp_log_qso(time_t when, const char *dx_call, const char *dx_grid,
                      uint64_t freq_hz, const char *mode,
-                     int snr_sent, int snr_rcvd, int tx_power_w,
+                     int snr_sent, int snr_rcvd, float tx_power_w,
                      const char *my_call, const char *my_grid) {
     if (!emitters_on()) return;
 
-    char rs[12], rr[12], pwr[12];
+    char rs[12], rr[12], pwr[24];
     snprintf(rs, sizeof(rs), "%+d", snr_sent);
     snprintf(rr, sizeof(rr), "%+d", snr_rcvd);
-    snprintf(pwr, sizeof(pwr), "%d", tx_power_w);
+    snprintf(pwr, sizeof(pwr), "%g", tx_power_w);
 
     ft8_udp_send_qso_logged(when, dx_call, dx_grid, freq_hz, mode,
                             rs, rr, pwr, "", "", my_call, my_grid);

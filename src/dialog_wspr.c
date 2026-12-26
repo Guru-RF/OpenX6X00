@@ -47,6 +47,7 @@
 #include "station.h"
 #include "styles.h"
 #include "theme.h"
+#include "clock.h"
 #include "tx_player.h"
 #include "tx_info.h"
 #include "wspr/wspr.h"
@@ -590,8 +591,9 @@ static void table_fill(void) {
         int                x   = r + 1;
         int                band = wspr_hop_band_of(row->dial_hz);   /* the cycle's own, across hops too */
 
-        gmtime_r(&row->cycle, &tm);
-        lv_table_set_cell_value_fmt(table, x, 0, "%02d%02d", tm.tm_hour, tm.tm_min);
+        char when[16];
+        localtime_r(&row->cycle, &tm);
+        lv_table_set_cell_value(table, x, 0, clock_hm(&tm, when, sizeof(when)));
         if (band >= 0) {
             lv_table_set_cell_value_fmt(table, x, 1, "%dm", wspr_hop_band_m(band));
         } else {
@@ -1134,6 +1136,10 @@ static void rotary_cb(int32_t diff) {
 }
 
 static void key_cb(lv_event_t *e) {
+    if (lv_event_get_code(e) == LV_EVENT_CLICKED) {
+        if (!bands_shown) lv_obj_scroll_to_y(table, 0, LV_ANIM_OFF);    /* newest first */
+        return;
+    }
     uint32_t key = *((uint32_t *)lv_event_get_param(e));
 
     switch (key) {
@@ -1169,8 +1175,8 @@ static void key_cb(lv_event_t *e) {
 
 static void construct_cb(lv_obj_t *parent) {
     /* Band: the cycle's own, which a hop changes from one row to the next */
-    const char             *heads[] = {"UTC", "Band", "dB", "DT", "Hz", "Dr", "Call", "Grid", "dBm", ""};     /* dist_fill() */
-    static const lv_coord_t widths[] = {75, 70, 50, 55, 70, 45, 150, 90, 60, 85};
+    const char             *heads[] = {"Time", "Band", "dB", "DT", "Hz", "Dr", "Call", "Grid", "dBm", ""};     /* dist_fill() */
+    static const lv_coord_t widths[] = {105, 65, 50, 55, 65, 45, 135, 85, 60, 85};
     static const lv_coord_t band_widths[BAND_COLS] = {90, 130, 110, 190, 240};
     const char             *call = params.callsign.x;
 
@@ -1239,6 +1245,7 @@ static void construct_cb(lv_obj_t *parent) {
 
     lv_group_add_obj(keyboard_group, dialog.obj);
     lv_obj_add_event_cb(dialog.obj, key_cb, LV_EVENT_KEY, NULL);
+    lv_obj_add_event_cb(dialog.obj, key_cb, LV_EVENT_CLICKED, NULL);
     lv_group_focus_obj(dialog.obj);
     lv_group_set_editing(keyboard_group, true);
 

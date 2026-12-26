@@ -22,6 +22,7 @@
 #include "params/params.h"
 #include "radio.h"
 #include "styles.h"
+#include "clock.h"
 #include "theme.h"
 #include "wifi.h"
 
@@ -465,7 +466,20 @@ static void rebuild(void) {
     lv_obj_invalidate(table);
 }
 
+/* A spot carries only a UTC minute. Use its age to recover yesterday's date over midnight. */
+static const char *spot_time(uint16_t minute, char *out, size_t size) {
+    time_t now = time(NULL);
+    int age = cluster_age_min(minute, now / 60 % 1440);
+    if (age >= 1440 - 5) age -= 1440;    /* same clock skew as cluster_store_expire */
+    time_t t = now - age * 60;
+    struct tm tm;
+    localtime_r(&t, &tm);
+    return clock_hm(&tm, out, size);
+}
+
 static void update_header(void) {
+    char when[16];
+    spot_time(now_min, when, sizeof(when));
     int32_t vfo = cparam_i_get(cfg_fg_freq);
     lv_label_set_text_fmt(head_left, "CLUSTER #%06x %s# - %s", theme_hex(TC_text), server,
                           params.callsign.x[0] ? params.callsign.x : "no callsign");
@@ -475,10 +489,10 @@ static void update_header(void) {
     bool conf_filtered = flt && (flt->modes != CLUSTER_FM_ALL || flt->max_age || flt->skip[0] || flt->spotter_dxcc[0]);
     if (view_mode || conf_filtered) {
         static const char *const names[] = {"Filtered", "CW only", "SSB only", "", "DIG only"};
-        lv_label_set_text_fmt(head_right, "%s - %d/%d - %02d:%02dZ", names[view_mode], view_count,
-                              scope_count, now_min / 60, now_min % 60);
+        lv_label_set_text_fmt(head_right, "%s - %d/%d - %s", names[view_mode], view_count,
+                              scope_count, when);
     } else {
-        lv_label_set_text_fmt(head_right, "%d spots - %02d:%02dZ", view_count, now_min / 60, now_min % 60);
+        lv_label_set_text_fmt(head_right, "%d spots - %s", view_count, when);
     }
 }
 
@@ -696,7 +710,7 @@ static void table_draw_end_cb(lv_event_t *e) {
                  (s->freq_hz % 1000) / 100);
     /* VISION's bigger type: no spotter, the room to the others */
     bool       v     = theme_shape.vision;
-    lv_coord_t call  = v ? 176 : 136, comm = v ? 380 : 410, time_x = v ? 660 : 690;
+    lv_coord_t call  = v ? 176 : 136, comm = v ? 380 : 410, time_x = v ? 640 : 670;
 
     draw_text(dsc, FONT_MAIN, 0, v ? 164 : 122, can ? TC(text_value) : TC(text_mute), LV_TEXT_ALIGN_RIGHT, text);
     draw_text(dsc, FONT_MAIN, call, v ? 360 : 290,
@@ -712,7 +726,7 @@ static void table_draw_end_cb(lv_event_t *e) {
     if (alert)
         draw_text(dsc, FONT_SMALL, time_x - 106, time_x - 4, lv_color_hex(COLOR_ALERT_BORDER), LV_TEXT_ALIGN_RIGHT,
                   "ALERT");
-    snprintf(text, sizeof(text), "%02d%02dZ", s->utc_min / 60, s->utc_min % 60);
+    spot_time(s->utc_min, text, sizeof(text));
     draw_text(dsc, FONT_SMALL, time_x, WIDTH - 12, lv_color_hex(COLOR_DIM), LV_TEXT_ALIGN_RIGHT, text);
 }
 

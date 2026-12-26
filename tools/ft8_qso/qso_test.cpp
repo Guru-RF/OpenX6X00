@@ -55,7 +55,7 @@ static bool                     hound_on;
 static const char              *fox;        /* the Fox Hound calls */
 static char                     said[200];  /* -v: what was logged, said after the step that logged it */
 
-static void on_saved(const char *call, const char *grid, const int rcvd, const int sent_snr, bool aside) {
+static void on_saved(const char *call, const char *grid, const int rcvd, const int sent_snr, bool aside, ftx_tx_settings_t) {
     logged.push_back({call, grid, rcvd, sent_snr, aside});
     snprintf(said, sizeof(said), "      logged %s %s rcvd %d sent %d%s\n", call, grid, rcvd, sent_snr,
              aside ? " (aside)" : "");
@@ -142,7 +142,7 @@ static void slot_end() {
 /* The queued message goes out (transmit(): the processor told, one repeat less, none left and it is cleared) */
 static void went() {
     if (tx.msg[0]) {
-        ftx_qso_processor_sent(qso, tx.msg);
+        ftx_qso_processor_sent(qso, tx.msg, {});
         sent.push_back(tx.msg);
         say("    tx %s\n", tx.msg);
         if (tx.repeats > 0) tx.repeats--;

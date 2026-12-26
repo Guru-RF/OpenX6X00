@@ -50,7 +50,8 @@ typedef struct {
     qso_log_mode_t mode;
     int rsts;
     int rstr;
-    float freq_mhz;
+    double freq_mhz;    /* retain individual Hz above 16 MHz */
+    float tx_pwr;       /* watts, 0 unknown */
     qso_log_band_t band;
     char name[64];
     char qth[64];

@@ -38,6 +38,7 @@ float tx_player_base_gain_offset(void);   /* dB to start with: base firmware and
  * transmission, and 0 after. The radio's power setting is not changed and is put back after the transmission; the
  * level found is not kept for the others */
 void tx_player_set_pwr(float w);
+float tx_player_power(void);    /* setting after the digital and hardware limits */
 
 /* The player held by the calling thread from now until its tx_player_release, its tx_player_stream in between: for a
  * transmission that sets the radio up before it starts and puts it back after (a TUNE's power cap and mode, tune_tx.c),

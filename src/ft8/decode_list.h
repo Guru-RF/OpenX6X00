@@ -13,6 +13,7 @@
 
 #include <stdbool.h>
 #include <stdint.h>
+#include <time.h>
 
 #include "lvgl/lvgl.h"
 
@@ -40,6 +41,7 @@ typedef struct {
     int16_t                 dist;           /* km to the sender's grid, 0 unknown */
     bool                    odd;            /* received in an odd slot */
     ftx_msg_meta_t          meta;
+    time_t                  slot_start;     /* display clock only, text keeps UTC for the browser */
     char                    text[64];       /* what the row shows */
     qso_log_search_worked_t worked_type;    /* CQ rows: worked before */
     char                    country[24];    /* the sender's country, "" unknown (dxcc.c) */
@@ -80,6 +82,7 @@ void table_view_set_actions(const table_view_actions_t *a);
 
 /* Empty again: the "Wait sync" row alone, no "For you" rows */
 void table_view_reset(void);
+void table_view_newest(void);
 
 /* A row at the bottom (a copy is kept); a slot row after a slot row only updates it. A decode or our TX from
  * another slot than the row before gets a line with the slot's time over it, and shows without its own time
