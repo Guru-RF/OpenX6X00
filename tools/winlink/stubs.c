@@ -986,14 +986,14 @@ static int mode_steps(void) {
     pat_qsy(14060000);
     pat_ends();
     mode_comes("own-usb-d", 14060000, 14060000, radio_mode_cw);
-    /* from USB, and from USB-D: what the modem sends goes out in either */
+    /* On 20 m, USB-D for the connection even from USB, then the original mode */
     dial(14105000, radio_mode_usb);
     pat_begins();
     pat_qsy(14110000);
-    mode_line("usb");
+    mode_holds("usb");
     pat_qsy(14105000);
     pat_ends();
-    mode_holds("usb-over");
+    mode_comes("usb-over", 14105000, 14105000, radio_mode_usb);
     dial(14105000, radio_mode_usb_dig);
     pat_begins();
     pat_qsy(14110000);
@@ -1126,6 +1126,14 @@ static int mode_steps(void) {
     mode_comes("typed-over", HZ_40M, HZ_40M, radio_mode_lsb);
     modem_key(why, sizeof(why));
     mode_comes("late-key", HZ_40M, HZ_40M, radio_mode_lsb);
+
+    /* No QSY from USB on 40 m either: the first key must switch the dial to USB-D */
+    dial(HZ_40M, radio_mode_usb);
+    pat_begins();
+    modem_key(why, sizeof(why));
+    mode_holds("typed-usb");
+    pat_ends();
+    mode_comes("typed-usb-over", HZ_40M, HZ_40M, radio_mode_usb);
 
     /* Pat's tune back, and the connection's end, while the modem's last frame is on the air: tuned after it */
     pat_calls_80m();

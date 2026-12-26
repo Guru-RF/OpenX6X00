@@ -35,9 +35,8 @@
  *  screen goes dark, and as the GUI starts. A key while listening goes out only on that frequency, and one the
  *  modem makes for a call it took as listening ended is not taken (listen_refused).
  *
- *  The mode: what the modems send and hear is USB. Pat's QSY, a key of the modem's, APP > Mail's Set freq and its
- *  Listen set USB-D unless the radio is in USB or USB-D (mode_usb_d), and once none of them needs it any more the
- *  band has the mode from before again (mode_look, #466).
+ *  Pat's QSY, the modem's key, and APP > Mail's Set freq and Listen all set USB-D even from USB (mode_usb_d).
+ *  Once Winlink is done, mode_look restores the band's previous mode (#466).
  *
  *  The rigctld server, for Pat's hamlib rig on 127.0.0.1:WINLINK_RIG_PORT: one command a line
  *  (CR LF or LF), at most one line back. \get_freq (f), \set_freq (F: tunes as TCI does and sets
@@ -647,13 +646,12 @@ void winlink_mode_back(void) {
     atomic_store(&modes_owed, 0);
 }
 
-/* USB-D on the dial for Winlink, unless it is in USB or USB-D already. False: an app holds it in another mode. The LVGL
- * thread */
+/* USB-D on the dial for Winlink. False if an app holds it in another mode. The LVGL thread */
 static bool mode_usb_d(void) {
     int32_t mode = cparam_i_get(cfg_cur_mode), band = cfg_band_current(), vfo = param_i_get(cfg_band_current_vfo);
     int     n, i = 0;
 
-    if (mode == radio_mode_usb || mode == radio_mode_usb_dig)
+    if (mode == radio_mode_usb_dig)
         return true;
     if (main_screen_mode_locked())
         return false;
@@ -745,7 +743,7 @@ static void mode_cb(void *arg) {
     atomic_store(&mode_done, *(unsigned *)arg);
 }
 
-/* Why the key would not go out in a mode the modem's audio goes out in; NULL: USB or USB-D, as it was or as set now.
+/* NULL if the dial is in USB-D for the modem's key, otherwise the reason the key was refused.
  * Only Pat's QSY set USB-D: a connection with no frequency in it (a call typed in, a gateway without one) keyed in
  * the dial's mode, in CW 0.0 to 0.4 W at full ALC on the bench X6100, in AM or FM not what the gateway listens for.
  * The worker, keying set */
@@ -754,7 +752,7 @@ static const char *key_mode(void) {
     static unsigned last;
     int32_t         mode = cparam_i_get(cfg_cur_mode);
 
-    if (mode == radio_mode_usb || mode == radio_mode_usb_dig)
+    if (mode == radio_mode_usb_dig)
         return NULL;
     if (!++last)
         last = 1;
@@ -764,7 +762,7 @@ static const char *key_mode(void) {
         for (int ms = 0; atomic_load(&mode_done) != id && ms < MODE_WAIT_MS; ms += 5)
             usleep(5000);
     mode = cparam_i_get(cfg_cur_mode);
-    if (mode == radio_mode_usb || mode == radio_mode_usb_dig)
+    if (mode == radio_mode_usb_dig)
         return NULL;
     snprintf(why, sizeof(why), "the radio is in %s, not USB-D%s", channels_mode_name(mode),
              main_screen_mode_locked() ? " (an app holds the mode)" : "");
@@ -1158,9 +1156,8 @@ static pthread_mutex_t tune_lock = PTHREAD_MUTEX_INITIALIZER;
 static atomic_uint     tune_queued;     /* the tune in the LVGL queue that is still wanted; 0 none */
 static atomic_uint     tune_done;       /* the last one tune_cb made */
 
-/* LVGL thread: Pat's QSY as TCI tunes, then USB-D unless the mode is USB or USB-D already; not while the radio
- * transmits, an app or LOCK holds the frequency, or to one the radio cannot tune, and then the screen says why.
- * Not one rig_do_tune took back */
+/* On the LVGL thread, tune as TCI does for Pat's QSY, then set USB-D. Skip requests cancelled by rig_do_tune.
+ * If the radio is transmitting, an app or LOCK holds the frequency, or the radio cannot tune there, show why. */
 static void tune_cb(void *arg) {
     const tune_t *t  = arg;
     unsigned      id = t->id;
