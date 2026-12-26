@@ -38,7 +38,7 @@ void vol_update(int16_t diff) {
     }
 
     if (show_readout && !knobs_visible()) {
-        msg_update_knob(msg.c_str(), vol->state == VOL_STATE_EDIT);
+        msg_update_knob(ENCODER_BIND_VOL, msg.c_str(), vol->state == VOL_STATE_EDIT);
     }
 }
 

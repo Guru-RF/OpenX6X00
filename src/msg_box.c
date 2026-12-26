@@ -25,14 +25,13 @@
 #define SHOW_MS       2000
 #define SHOW_LONG_MS  4000
 
-typedef enum { KNOB_NONE, KNOB_NAME, KNOB_VALUE } knob_field_t;
-
 typedef struct {
-    knob_field_t knob;
-    char         text[128];
-    bool         queued;        /* after the messages already waiting; else now */
-    uint16_t     ms;            /* on screen, fades included */
-    bool         quiet;         /* not read out: its poster said it already (voice_msg_hold()) */
+    encoder_binds_t knob;
+    char            text[128];
+    bool            queued;     /* after the messages already waiting; else now */
+    bool            edit;       /* knob readout: highlight the value instead of the name */
+    uint16_t        ms;         /* on screen, fades included */
+    bool            quiet;      /* not read out: its poster said it already (voice_msg_hold()) */
 } note_t;
 
 static lv_obj_t   *label;
@@ -94,7 +93,7 @@ static void show_knob(const note_t *note) {
     const char *translated = i18n_tr(note->text);
     uint32_t    popup = theme_hex(TC_popup);
     float       bg = luminance(popup);
-    bool        edit = note->knob == KNOB_VALUE;
+    bool        edit = note->edit;
     uint32_t    plain = legible_ink(theme_hex(edit ? TC_text : TC_text_soft), bg);
     const size_t prefix = sizeof("#rrggbb ") - 1;
     bool has_prefix = translated[0] == '#' && strlen(translated) >= prefix && translated[prefix - 1] == ' ' &&
@@ -120,7 +119,11 @@ static void show_knob(const note_t *note) {
     }
     const char *start = edit ? sep + 2 : name;
     if (edit && !*start) start--;    /* empty cluster spot: highlight its space */
-    lv_obj_set_style_bg_color(label, lv_color_hex(legible_ink(theme_hex(TC_info), bg)), LV_PART_SELECTED);
+    theme_color_t fill = TC_info;
+    if (theme_shape.knob_mark_by_encoder) {   /* match make_mark() in button_bar.cpp */
+        fill = note->knob == ENCODER_BIND_MFK ? TC_btn_mark_active : TC_warn;
+    }
+    lv_obj_set_style_bg_color(label, lv_color_hex(legible_ink(theme_hex(fill), bg)), LV_PART_SELECTED);
     lv_obj_set_style_text_color(label, lv_color_hex(popup), LV_PART_SELECTED);
     lv_label_set_text_sel_start(label, _lv_txt_encoded_get_char_id(text, start - text));
     uint32_t end = edit ? _lv_txt_get_encoded_length(text) : _lv_txt_encoded_get_char_id(text, sep - text);
@@ -137,7 +140,7 @@ static void show_cb(lv_timer_t *t) {
     place();
     lv_label_set_text_sel_start(label, LV_LABEL_TEXT_SELECTION_OFF);
     lv_label_set_text_sel_end(label, LV_LABEL_TEXT_SELECTION_OFF);
-    if (note->knob != KNOB_NONE) {
+    if (note->knob != ENCODER_BIND_NONE) {
         show_knob(note);
     } else {
         lv_label_set_text(label, note->text);
@@ -174,7 +177,8 @@ static void post(bool queued, uint16_t ms, const char *fmt, va_list ap) {
     note_t *note = malloc(sizeof(note_t));
 
     vsnprintf(note->text, sizeof(note->text), i18n_tr(fmt), ap);   /* the language's, its conversions checked as read */
-    note->knob = KNOB_NONE;
+    note->knob = ENCODER_BIND_NONE;
+    note->edit = false;
     note->queued = queued;
     note->ms = ms;
     note->quiet = voice_msg_held();
@@ -209,11 +213,12 @@ void msg_update_text_fmt(const char *fmt, ...) {
     va_end(ap);
 }
 
-void msg_update_knob(const char *line, bool edit) {
+void msg_update_knob(encoder_binds_t knob, const char *line, bool edit) {
     note_t *note = malloc(sizeof(*note));
 
     snprintf(note->text, sizeof(note->text), i18n_tr("#%06x %s"), theme_hex(edit ? TC_text : TC_text_soft), line);
-    note->knob = edit ? KNOB_VALUE : KNOB_NAME;
+    note->knob = knob;
+    note->edit = edit;
     note->queued = false;
     note->ms = SHOW_MS;
     note->quiet = true;     /* the knob already handled speech */

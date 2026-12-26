@@ -9,7 +9,7 @@ import sys
 from PIL import Image, ImageChops
 
 
-def fields(path):
+def fields(path, expected_fill=None):
     # The popup is centered. Its vertical padding is clear of text and frame.
     # A full-height strip of backing behind the active field reaches above its glyphs.
     with Image.open(path) as shot:
@@ -23,13 +23,16 @@ def fields(path):
     start, _, stop, _ = row.getbbox()
     if stop - start < 12 or row.crop((start, 0, stop, 1)).convert("L").getextrema()[0] == 0:
         raise ValueError(f"{path.name}: missing solid selection background")
+    fill = text.getpixel((start, bounds[1]))
+    if expected_fill is not None and fill != expected_fill:
+        raise ValueError(f"{path}: selection fill {fill}, expected {expected_fill}")
     return ink, start, stop, bounds
 
 
-def check(folder, knob):
+def check(folder, knob, expected_fill=None):
     masks = []
     for state in ("select", "edit", "turned"):
-        ink, start, stop, (left, top, right, bottom) = fields(folder / f"{knob}-{state}.png")
+        ink, start, stop, (left, top, right, bottom) = fields(folder / f"{knob}-{state}.png", expected_fill)
         if state == "select":
             if start != left or stop >= right:
                 raise ValueError(f"{knob}: control name should have the filled background")
@@ -44,23 +47,38 @@ def check(folder, knob):
         raise ValueError(f"{knob}: a detent should change only the value")
 
 
+def active_marks(folder):
+    # Centre of the active button marks on Volume (F2) and Zoom (F4).
+    with Image.open(folder / "VOL-select.png") as vol, Image.open(folder / "MFK-select.png") as mfk:
+        marks = {"VOL": vol.getpixel((240, 429)), "MFK": mfk.getpixel((560, 429))}
+    if marks["VOL"] == marks["MFK"]:
+        raise ValueError(f"{folder}: VOL and MFK marks should have different hues")
+    return marks
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("build", type=Path)
     parser.add_argument("output", type=Path)
     args = parser.parse_args()
-    steps = []
-    for knob in ("VOL", "MFK"):
-        steps.extend([f"key {knob}", f"shot {knob}-select", f"key {knob}", f"shot {knob}-edit",
-                      f"{knob.lower()} 1", f"shot {knob}-turned"])
-    for theme in ("RF.Guru", "Outdoor", "1bit"):
+    by_encoder = ("Black Metal", "Total Black")
+    for theme in ("RF.Guru", "Outdoor", "1bit", *by_encoder):
+        steps = []
+        for knob in ("VOL", "MFK"):
+            if theme in by_encoder and knob == "MFK":
+                steps.extend(["key F1", "key F1"])  # Show the Zoom mark on the first MFK page.
+            steps.extend([f"key {knob}", f"shot {knob}-select", f"key {knob}", f"shot {knob}-edit",
+                          f"{knob.lower()} 1", f"shot {knob}-turned"])
         folder = args.output / theme
         subprocess.run([sys.executable, Path(__file__).with_name("host_shots.py"), args.build,
                         ";".join(steps), folder, "--theme", theme, "--set", "knob_info=0",
                         "--set", "knob_press_next=0", "--set", "encoder_bind=V__________M"], check=True,
                        timeout=90)
+        fills = active_marks(folder) if theme in by_encoder else {}
+        if theme == "RF.Guru":
+            fills = {"VOL": (79, 139, 245), "MFK": (79, 139, 245)}  # TC_info for both
         for knob in ("VOL", "MFK"):
-            check(folder, knob)
+            check(folder, knob, fills.get(knob))
             print(f"{theme} {knob} passed")
 
 
