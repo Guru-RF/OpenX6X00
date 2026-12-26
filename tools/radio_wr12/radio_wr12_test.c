@@ -58,6 +58,7 @@
 #include "cfg/tx_ranges.h"
 #include "hw/hw.h"
 #include "radio.h"
+#include "scheduler.h"
 #include "wr12.h"
 
 #define A RADIO_VFO_A
@@ -597,6 +598,34 @@ static void meter_follows_supply(void) {
     check(meter_battery, "unplugged: the figure on battery (%d)", meter_battery);
 }
 
+/* What the base can do found after the start, with a keepalive's block (#530: an X6200's extended page that did not
+ * answer at first): the settings are told on the GUI thread, once; the GUI thread's queue full: with a later block */
+static void nothing(void *arg) {
+    (void)arg;
+}
+
+static void caps_found_late(void) {
+    fake_cfg_init();
+    start();
+    check(caps.n == 1 && caps.told == radio_caps(), "the start: the settings told what the base can do (%d)", caps.n);
+    base_block();
+    gui_run();
+    check(caps.n == 1, "a block that found nothing new: not told again (%d)", caps.n);
+    caps.more = HW_CAP_ULTIMATIC;
+    while (scheduler_put(nothing, NULL, 0)) {
+    }
+    base_block();
+    gui_run();
+    check(caps.n == 1, "Ultimatic found, the GUI's queue full: not told yet (%d)", caps.n);
+    base_block();
+    check(caps.n == 1, "the next block: not told off the GUI thread (%d)", caps.n);
+    gui_run();
+    check(caps.n == 2 && (caps.told & HW_CAP_ULTIMATIC), "the next block: the settings told (%d)", caps.n);
+    base_block();
+    gui_run();
+    check(caps.n == 2, "and once (%d)", caps.n);
+}
+
 int __real_pthread_create(pthread_t *t, const pthread_attr_t *attr, void *(*fn)(void *), void *arg);
 
 /* A keyer's thread: the GUI's CW key down */
@@ -752,6 +781,7 @@ int main(void) {
     apart("a TX on a supply that does not hold the battery up", bat_tx_on_supply);
     apart("unplugged after a TX", bat_unplugged_after_tx);
     apart("the S-meter's attenuator figure and the supply", meter_follows_supply);
+    apart("what the base can do, found late", caps_found_late);
     apart("the SWR scan's two ways", swrscan_ways);
     apart("the SWR scan's Stop and the base's TX after it", swrscan_stop_tail);
     apart("the SWR scan's power on the X6200", swrscan_power_cap);

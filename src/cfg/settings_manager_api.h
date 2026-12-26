@@ -92,8 +92,9 @@ bool cfg_tx_scan_range(int32_t freq, int32_t *lo, int32_t *hi);
 /* The band the radio is on is one it can use (band_use over its edges); true between bands */
 bool cfg_band_usable(void);
 
-/* The base's HW_CAP_* bits (radio_caps()), from radio.c once hw_start() ran: the LO offsets (cfg_mode_lo_offset,
- * cfg_mode_tx_lo_offset) are computed again from them. None until then */
+/* The base's HW_CAP_* bits (radio_caps()), from radio.c once hw_start() ran, and again when they changed: the LO
+ * offsets (cfg_mode_lo_offset, cfg_mode_tx_lo_offset) and the Iambic mode in use (cp_iambic_mode) are computed again
+ * from them. None until then */
 void cfg_hw_caps_set(uint32_t caps);
 
 // Persist all pending deferred writes immediately.

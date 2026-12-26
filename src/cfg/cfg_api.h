@@ -349,6 +349,7 @@ extern ComputedParamInt *cfg_cur_filter_high;  // cp_cur_filter_high
 extern ComputedParamInt *cfg_cur_filter_bw;    // cp_cur_filter_bw
 extern ComputedParamInt *cfg_mode_lo_offset;   // cp_mode_lo_offset
 extern ComputedParamInt *cfg_mode_tx_lo_offset; // cp_mode_tx_lo_offset
+extern ComputedParamInt *cfg_cur_iambic_mode;  // cp_iambic_mode
 
 // S-meter calibration for the site ping: *start = the value of bands never calibrated, then up to
 // max bands whose own value differs from it (name, dB). Returns how many

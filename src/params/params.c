@@ -731,6 +731,8 @@ inline char * params_iambic_mode_str_ger(radio_iambic_mode_t val) {
             return "A";
         case radio_iambic_b:
             return "B";
+        case radio_iambic_ultimatic:
+            return "Ultimatic";
     }
 }
 

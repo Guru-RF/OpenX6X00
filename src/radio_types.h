@@ -66,6 +66,8 @@ typedef enum {
     /* HW_CW_PEAK, HW_CW_PEAK_Q: the receiver's CW peak filter. The X6100's bases all have it; on the X6200 only
      * gdyuldin's, through its extended page */
     HW_CAP_CW_PEAK             = 1 << 20,
+    /* Ultimatic keying: gdyuldin's base firmware has it from 1.1.0 on; Xiegu's bases know A and B */
+    HW_CAP_ULTIMATIC           = 1 << 21,
 } hw_cap_t;
 
 /* The hand mic's keys as the base reports them (mic_keys.c): the X6100 mic's codes. The X6200's library has the
@@ -160,7 +162,10 @@ typedef enum {
 
 typedef enum {
     radio_iambic_a = 0,
-    radio_iambic_b = 1
+    radio_iambic_b = 1,
+    /* Curtis Ultimatic: a squeeze repeats the paddle pressed last, the other one pressed during
+     * an element keys once; only gdyuldin's base keyer knows it */
+    radio_iambic_ultimatic = 2
 } radio_iambic_mode_t;
 
 typedef enum {

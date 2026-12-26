@@ -41,6 +41,14 @@
 #define BOARD_KEY_VOL_MAX   32
 #endif
 
+/* The last mode of KEY > Iambic (radio_iambic_mode_t). Ultimatic is the X6200's alone: gdyuldin's base has it there, no
+ * X6100 base is known to. A stored Ultimatic, from an X6200's backup say, is B on an X6100, for the base and the GUI */
+#ifdef BOARD_X6200
+#define BOARD_IAMBIC_MAX    radio_iambic_ultimatic
+#else
+#define BOARD_IAMBIC_MAX    radio_iambic_b
+#endif
+
 /* The top of the TX power setting (PWR), in W: the X6100 is a 10 W radio, the X6200 is rated 8 W on an
  * external supply, and gdyuldin's X6200 GUI stops its setting at 8.0 (vol.c). 10 W asked of the X6200
  * went to its base as 10 W (#53). On stock batteries both stop at 5 W (radio.c follows the supply): the X6200 as Xiegu's

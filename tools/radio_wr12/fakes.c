@@ -431,8 +431,17 @@ float cfg_pwr_max_get(void) {
     return pwr_max;
 }
 
-void cfg_hw_caps_set(uint32_t caps) {
-    (void)caps;
+caps_t caps;
+
+void cfg_hw_caps_set(uint32_t now) {
+    caps.told = now;
+    caps.n++;
+}
+
+uint32_t __real_hw_caps(void);
+
+uint32_t __wrap_hw_caps(void) {
+    return __real_hw_caps() | caps.more;
 }
 
 uint32_t cfg_atu_get_network(void) {

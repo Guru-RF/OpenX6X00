@@ -24,12 +24,15 @@ typedef enum {
 
 typedef struct {
     bool        mode_b;
+    bool        ultimatic;          /* Ultimatic instead of A or B */
     bool        dit_mem, dah_mem;   /* the other paddle touched during an element */
     bool        squeeze;            /* both held during the element */
     bool        other_on;           /* the other paddle held since the element started: a squeeze going on */
     bool        kept;               /* the squeeze ended with the other paddle, pressed during the element,
                                      * still held: mode A keeps its memory */
     paddle_el_t last;               /* the element on (with its space), NONE when idle */
+    paddle_el_t ult_last;           /* the paddle pressed last, the one a squeeze repeats */
+    bool        dit_down, dah_down; /* the paddles at the last report, to tell a press from a hold */
 } iambic_t;
 
 /* The paddles as they are now, while the last element and its space are on */

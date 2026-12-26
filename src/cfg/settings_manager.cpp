@@ -66,6 +66,9 @@ SettingsManager::SettingsManager()
       cp_mode_lo_offset([this]() { return lo_offset_compute(); }),
       cp_mode_tx_lo_offset([this]() { return tx_lo_offset_compute(); }),
 
+      // Iambic as the base keys it: B for an Ultimatic it lacks. The reverse fn sets the setting.
+      cp_iambic_mode([this]() { return iambic_mode_compute(); }, [this](int32_t mode) { p_iambic_mode.set(mode); }),
+
       // Computed current filter params. The compute fns derive the effective
       // filter edges/bw from the MODE-scoped filter params (and key_tone for
       // CW) according to the active mode's category; the reverse fns write
@@ -201,6 +204,9 @@ void SettingsManager::init_load(void (*on_db_error)(const char *msg)) {
     cp_mode_tx_lo_offset.bind(p_key_tone);
     cp_mode_tx_lo_offset.bind(p_mode_zoom);
     cp_mode_tx_lo_offset.recompute();
+
+    cp_iambic_mode.bind(p_iambic_mode);
+    cp_iambic_mode.recompute();
 
     // Bind the computed filter params to their sources (filter_low/high +
     // key_tone) so reverse writes to them propagate to the sibling cur_* and
@@ -1355,4 +1361,11 @@ int32_t SettingsManager::lo_offset_compute() {
  * receive offset over the zoom, where the carrier is drawn on the line (lo_offset.h, #191) */
 int32_t SettingsManager::tx_lo_offset_compute() {
     return lo_offset_tx(cp_cur_mode.get(), p_key_tone.get(), hw_caps_, p_mode_zoom.get());
+}
+
+/* What the base got for KEY > Iambic: B for Ultimatic when its keyer has none (hw_x6200.c, HW_IAMBIC_MODE) */
+int32_t SettingsManager::iambic_mode_compute() {
+    int32_t mode = p_iambic_mode.get();
+
+    return mode == radio_iambic_ultimatic && !(hw_caps_ & HW_CAP_ULTIMATIC) ? radio_iambic_b : mode;
 }

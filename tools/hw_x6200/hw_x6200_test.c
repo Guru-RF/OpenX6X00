@@ -40,7 +40,11 @@
  *  asked for all along, with the version the base reports (hw_base_ver_str): Xiegu's zeros at once; no answer, looking
  *  until the tenth keepalive's block, then the notice, once; that very base and a later one, found at the start or
  *  later, never; an older one of ours and gdyuldin's own build, once; its version not read, once on Xiegu's and never
- *  on one of ours; and a base lent while it is looked for: still looked for after.
+ *  on one of ours; and a base lent while it is looked for: still looked for after. Last KEY > Iambic at Ultimatic
+ *  (#530): to gdyuldin's base from 1.1.0 on, also when its page is found with a keepalive's block only, or its version
+ *  is not read at first, but not when A was set before that; iambic B, never a 2, and nothing of it in hw_caps, on
+ *  Xiegu's base, on gdyuldin's 1.0.0, whether its page can be read (the last builds before 1.1.0) or not (the
+ *  release), and on one whose version is never read.
  *
  *  Copyright (c) 2026 RF.Guru
  */
@@ -239,6 +243,15 @@ static uint32_t reg_sent(unsigned addr) {
     return v;
 }
 
+/* KEY > Iambic as the base has it, in the keyer's register, and how often a 2 (Ultimatic) was sent there, the register
+ * alone or in the whole block */
+#define KEYER_ADDR  (x6200_ks_km_kimb_cwtone_cwvol_cwtrain * 4)
+static int ultimatics;
+
+static unsigned base_iambic(void) {
+    return reg_sent(KEYER_ADDR) >> 10 & 3;
+}
+
 int __real_open(const char *path, int flags, ...);
 int __real_close(int fd);
 
@@ -366,6 +379,9 @@ int __wrap_ioctl(int fd, unsigned long req, ...) {
     }
     memcpy(sent + addr, m[0].buf + 2, len);
     xfers++;
+    if (addr <= KEYER_ADDR && addr + len >= KEYER_ADDR + 4 && base_iambic() == radio_iambic_ultimatic) {
+        ultimatics++;
+    }
     if (addr == 0 && m[0].len == BLOCK_LEN) {
         if (block_fails > 0) {
             block_fails--;
@@ -1222,6 +1238,63 @@ static void poweroff_cases(void) {
     poweroff_after(0, 0, "extended page found after startup");
 }
 
+/* Ultimatic as radio.c sends it at the GUI's start, then `set`, both with the info block answered as at_start; the base
+ * has `first` for it. Answered as `later` from then on: `then`, from the next keepalive's block on. The base reports
+ * `ver`, not read the first `unread` times. has: its keyer has Ultimatic, and the GUI can know. hw_caps offers it from
+ * the page on then, and never otherwise, nor does such a base get a 2 */
+static void iambic_cases(void) {
+    enum { A = radio_iambic_a, B = radio_iambic_b, U = radio_iambic_ultimatic };
+    static const struct {
+        const char *what;
+        int         at_start, later;
+        const char *ver;
+        int         unread;
+        unsigned    set, first, then;
+        bool        has;
+    } v[] = {
+        {"Xiegu's base, zeros", EXT_ZEROS, EXT_ZEROS, "V1.0.8", 0, U, B, B, false},
+        {"Xiegu's base, no answer", EXT_NAK, EXT_NAK, "V1.0.8", 0, U, B, B, false},
+        {"Xiegu's base, a later version", EXT_ZEROS, EXT_ZEROS, "V1.2.0", 0, U, B, B, false},
+        {"gdyuldin's 1.0.0 as released", EXT_ZEROS, EXT_ZEROS, "1.0.0", 0, U, B, B, false},
+        {"gdyuldin's 1.0.0 with the page", EXT_GDYULDIN, EXT_GDYULDIN, "1.0.0", 0, U, B, B, false},
+        {"gdyuldin's 1.0.0, the page found later", EXT_NAK, EXT_GDYULDIN, "1.0.0", 0, U, B, B, false},
+        {"gdyuldin's 1.1.0", EXT_GDYULDIN, EXT_GDYULDIN, "1.1.0", 0, U, U, U, true},
+        {"gdyuldin's 1.1.0, the page found later", EXT_NAK, EXT_GDYULDIN, "1.1.0", 0, U, B, U, true},
+        {"a 2.0.0", EXT_GDYULDIN, EXT_GDYULDIN, "2.0.0", 0, U, U, U, true},
+        {"ours", EXT_GDYULDIN, EXT_GDYULDIN, BASE_OURS_VER, 0, U, U, U, true},
+        {"ours, the page found later", EXT_NAK, EXT_GDYULDIN, BASE_OURS_VER, 0, U, B, U, true},
+        {"ours, A set, the page found later", EXT_NAK, EXT_GDYULDIN, BASE_OURS_VER, 0, A, A, A, true},
+        {"ours, the version read at the third try", EXT_GDYULDIN, EXT_GDYULDIN, BASE_OURS_VER, 2, U, U, U, true},
+        {"ours, version and page not read at first", EXT_NAK, EXT_GDYULDIN, BASE_OURS_VER, 1, U, B, U, true},
+        {"ours, the version never read", EXT_GDYULDIN, EXT_GDYULDIN, BASE_OURS_VER, 1000, U, B, B, false},
+    };
+
+    for (size_t i = 0; i < sizeof(v) / sizeof(v[0]); i++) {
+        ext_kind    = v[i].at_start;
+        ext_version = stock_version = v[i].ver;
+        info_fails  = v[i].unread;
+        ultimatics  = 0;
+        ext_base_start();
+        hw_start();
+        hw_set_i(HW_IAMBIC_MODE, radio_iambic_ultimatic);
+        hw_set_i(HW_IAMBIC_MODE, v[i].set);
+        for (int k = 0; k <= 15; k++) {
+            unsigned want = k ? v[i].then : v[i].first;
+            bool     has  = v[i].has && ext_kind == EXT_GDYULDIN;
+            bool     sent_all = hw_resend_all(), offered = hw_caps() & HW_CAP_ULTIMATIC;
+
+            check(sent_all && base_iambic() == want && offered == has, "Ultimatic, %s: the base has mode %u after "
+                  "keepalive %d (%u), hw_caps %s it", v[i].what, base_iambic(), k, want,
+                  offered ? "offers" : "does not offer");
+            ext_kind = v[i].later;
+        }
+        check((ultimatics > 0) == (v[i].then == U), "Ultimatic, %s: a 2 sent %d times", v[i].what, ultimatics);
+    }
+    info_fails    = 0;
+    stock_version = "V1.0.8";
+    ext_version   = BASE_OURS_VER;
+}
+
 int main(void) {
     /* The results on stdout; what the code under test prints (the library on stdout, ours on stderr) in the log */
     out = fdopen(dup(STDOUT_FILENO), "w");
@@ -1281,6 +1354,7 @@ int main(void) {
     ext_cases2();
     notice_cases();
     poweroff_cases();
+    iambic_cases();
 
     check(!unknown && !stand_ins, "%d transfers the base has nothing for, %d calls of the pins or the packet line",
           unknown, stand_ins);
