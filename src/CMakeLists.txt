@@ -36,7 +36,7 @@ target_sources(${PROJECT_NAME} PUBLIC
     dxcc.c countries.c
     dialog_modes.c
     apps_menu.c
-    birdie.c dialog_birdie.c dialog_flights.c
+    birdie.c dialog_birdie.c dialog_flights.c dialog_hfdl.c hfdl.c hfdl_decoder.c
     dialog_zello.c zello.c voice_net.c voice_link.c voice_ptt.c ctcss.c dialog_svx.c svx.c svx_proto.c
     dialog_dmr.c dmr_ambe.c dmr_proto.c live_map.c
     dialog_meteo.c meteo.c meteo_alerts.c units.c

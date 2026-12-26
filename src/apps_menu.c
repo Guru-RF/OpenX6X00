@@ -72,6 +72,7 @@ static const struct {
     {"DMR", "Talkgroups, listen only", "dmr", OPEN_APP, ACTION_APP_DMR, APPID_DMR},
     {"Flights", "Aircraft around", "flights", OPEN_APP, ACTION_APP_FLIGHTS, APPID_FLIGHTS},
     {"HF Air Band", "Oceanic routes, VOLMET", "aero", OPEN_APP, ACTION_APP_AERO, APPID_AERO},
+    {"HFDL", "HF aircraft data, ACARS", "flights", OPEN_APP, ACTION_APP_HFDL, APPID_HFDL},
     {"CB", "27 MHz channels", "cb", OPEN_APP, ACTION_APP_CB, APPID_CB},
     {"Weather", "Forecast, warnings", "meteo", OPEN_APP, ACTION_APP_METEO, APPID_METEO},
     {"Settings", "All settings", "settings", OPEN_APP, ACTION_APP_SETTINGS, APPID_SETTINGS},

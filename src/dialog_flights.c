@@ -198,14 +198,39 @@ static const char *near_low_text(cJSON *a) {
 
 /* ---- the plot: north up, the radio in the middle, rings at a third, two thirds and the range ---- */
 
+typedef struct {
+    cJSON *ac;
+    int i, n;
+} flight_iter_t;
+
+static bool next_aircraft(void *state, flight_point_t *pt) {
+    flight_iter_t *it = state;
+    while (it->ac) {
+        cJSON *ac = it->ac;
+        it->ac = ac->next;
+        pt->selected = it->i++ == sel;
+        if (!num(ac, "dist_km", &pt->distance) || !num(ac, "brg", &pt->bearing)) continue;
+        pt->ground = cJSON_IsTrue(item(ac, "ground"));
+        pt->emergency = cJSON_IsTrue(item(ac, "emerg"));
+        pt->marked = near_low(ac);
+        pt->has_track = num(ac, "trk", &pt->track) && !pt->ground;
+        pt->label = pt->marked ? air_name(ac) : pt->selected || it->n <= LABELS_N ? ident(ac) : NULL;
+        return true;
+    }
+    return false;
+}
+
 static void plot_draw_cb(lv_event_t *e) {
+    flight_iter_t it = {cJSON_GetArrayItem(aircraft(), 0), 0, aircraft_n()};
+    flights_plot_draw(e, ranges_km[range_i], shown_mi, next_aircraft, &it);
+}
+
+void flights_plot_draw(lv_event_t *e, int km, bool mi, flight_next_t next, void *state) {
     lv_draw_ctx_t      *ctx = lv_event_get_draw_ctx(e);
     lv_obj_t           *o   = lv_event_get_target(e);
-    lv_coord_t          w   = lv_obj_get_width(o);
-    lv_point_t          c   = {o->coords.x1 + w / 2, o->coords.y1 + w / 2};
-    lv_coord_t          r   = w / 2 - 16;
-    int                 km  = ranges_km[range_i];
-    bool                mi  = shown_mi;             /* the rings in km or mi: Units (#442) */
+    lv_coord_t          w   = lv_obj_get_width(o), h = lv_obj_get_height(o);
+    lv_point_t          c   = {o->coords.x1 + w / 2, o->coords.y1 + h / 2};
+    lv_coord_t          r   = LV_MIN(w, h) / 2 - 16;
     lv_draw_arc_dsc_t   arc;
     lv_draw_line_dsc_t  line;
     lv_draw_label_dsc_t lbl;
@@ -225,7 +250,7 @@ static void plot_draw_cb(lv_event_t *e) {
             units_dist_num(txt, sizeof(txt), km * k / 3.0, 0, true);
         else
             snprintf(txt, sizeof(txt), "%d", km * k / 3);
-        a = (lv_area_t){c.x + 3, c.y - r * k / 3 + 1, c.x + 43, c.y - r * k / 3 + 17};
+        a = (lv_area_t){c.x + 3, c.y - r * k / 3 + 1, c.x + 59, c.y - r * k / 3 + 17};
         lv_draw_label(ctx, &lbl, &a, txt, NULL);
     }
     lv_draw_line_dsc_init(&line);
@@ -250,24 +275,20 @@ static void plot_draw_cb(lv_event_t *e) {
 
     /* Each aircraft a dot, a stroke the way it flies and its name while there are not too many; the chosen one larger
      * (1bit: all ink). On the air band the near and low ones in a ring, always named, by their registration */
-    cJSON *ac;
-    int    i = 0, n = aircraft_n();
-
+    flight_point_t pt = {0};
     lbl.font   = &sony_14;
     line.width = 2;
-    cJSON_ArrayForEach(ac, aircraft()) {
-        double d, b, trk;
-        bool   is_sel = i == sel, emerg = cJSON_IsTrue(item(ac, "emerg")), ground = cJSON_IsTrue(item(ac, "ground"));
-        bool   marked = near_low(ac);
-
-        i++;
-        if (!num(ac, "dist_km", &d) || !num(ac, "brg", &b) || d > km) continue;
+    while (next(state, &pt)) {
+        double d = pt.distance, b = pt.bearing;
+        bool is_sel = pt.selected, marked = pt.marked;
+        if (!isfinite(d) || !isfinite(b) || d > km) continue;
 
         lv_coord_t x   = c.x + (lv_coord_t)lround(r * d / km * sin(b * M_PI / 180));
         lv_coord_t y   = c.y - (lv_coord_t)lround(r * d / km * cos(b * M_PI / 180));
-        lv_color_t col = emerg ? TC(err) : is_sel ? TC(text_head) : marked ? TC(accent) : ground ? TC(text_dim) : TC(ok);
+        lv_color_t col = pt.emergency ? TC(err) : is_sel ? TC(text_head) : marked ? TC(accent) : pt.ground ? TC(text_dim) : TC(ok);
 
-        if (num(ac, "trk", &trk) && !ground) {
+        if (pt.has_track) {
+            double trk = pt.track;
             line.color = col;
             p1 = (lv_point_t){x, y};
             p2 = (lv_point_t){x + (lv_coord_t)lround(12 * sin(trk * M_PI / 180)),
@@ -286,10 +307,17 @@ static void plot_draw_cb(lv_event_t *e) {
             arc.width = 2;
             lv_draw_arc(ctx, &arc, &pc, s + 5, 0, 360);
         }
-        if (is_sel || marked || n <= LABELS_N) {
+        if (pt.label) {
             lbl.color = col;
-            a = (lv_area_t){x + (marked ? s + 8 : 6), y - 8, x + (marked ? s + 98 : 96), y + 8};
-            lv_draw_label(ctx, &lbl, &a, marked ? air_name(ac) : ident(ac), NULL);
+            int gap = marked ? s + 8 : 6;
+            if (x + gap + 90 > o->coords.x2) {
+                lbl.align = LV_TEXT_ALIGN_RIGHT;
+                a = (lv_area_t){x - gap - 90, y - 8, x - gap, y + 8};
+            } else {
+                lbl.align = LV_TEXT_ALIGN_LEFT;
+                a = (lv_area_t){x + gap, y - 8, x + gap + 90, y + 8};
+            }
+            lv_draw_label(ctx, &lbl, &a, pt.label, NULL);
         }
     }
 }

@@ -54,6 +54,7 @@ typedef enum {
     APPID_DMR,
     APPID_FLIGHTS,
     APPID_AERO,
+    APPID_HFDL,
     APPID_CB,
     APPID_METEO,
     APPID_SETTINGS,     /* never hidden */

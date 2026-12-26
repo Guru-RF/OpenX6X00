@@ -219,7 +219,7 @@ int main(int argc,char **argv){
     unsigned local=pair(0,1,"single step"),back=pair(1,0,"reverse step");
     assert(local<35000&&back<35000);
     pair(0,4,"next row");pair(15,16,"scroll into fifth row");
-    pair(24,0,"scroll to first tile");pair(0,24,"last tile");
+    pair(APPS_N-1,0,"scroll to first tile");pair(0,APPS_N-1,"last tile");
     hidden_apps="scan,zello,dmr";pair(0,5,"hidden apps compacted");
     hidden_apps="";pair(12,13,"reopen with remembered selection");
     /* Larger line metrics exercise the centring policy used by alternate theme fonts. */
