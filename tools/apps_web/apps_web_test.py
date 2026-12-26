@@ -109,6 +109,57 @@ def wsgi_request(path, headers=None, data=None, method="POST"):
 
 
 @unittest.skipIf(apps is None, "no bottle: give BOTTLE=<a folder with bottle.py>")
+class MarkerPage(unittest.TestCase):
+    def setUp(self):
+        self.addCleanup(setattr, config_pages, "display_call", config_pages.display_call)
+        config_pages.display_call = self.gui
+        self.region = 1
+        self.east = [14285000, "East", 1, 0]
+        self.west = [14285000, "West", 2, 1]
+        self.shared = [7090000, "Shared", 0, 2]
+        self.rows = [self.east, self.west, self.shared]
+        self.writes = 0
+
+    def gui(self, cmd):
+        if cmd["cmd"] == "calling_marks_get":
+            return dict(t="calling_marks", plan="Region 1", region=1, enabled=True, custom_enabled=True,
+                        rows=[dict(hz=14285000, label="14.285 SSB QRP")])
+        if cmd["cmd"] == "markers_set":
+            self.writes += 1
+            if cmd["before"] != self.rows or cmd["region"] != self.region:
+                return dict(t="err", err="Markers changed. Reload before saving")
+            self.rows = cmd["rows"]
+        else:
+            self.assertEqual(cmd["cmd"], "markers_get")
+        return dict(t="markers", region=self.region, rows=self.rows)
+
+    def test_references_are_read_only(self):
+        url = "/api/markers/calling"
+        self.assertIn(b"14.285 SSB QRP", wsgi_request(url)[1])
+        self.assertEqual(wsgi_request(url, data={}, method="PUT")[0], 405)
+        backup = wsgi_request("/api/markers.csv")[1]
+        self.assertIn(b"West", backup)
+        self.assertNotIn(b"SSB QRP", backup)
+        self.assertEqual(self.writes, 0)
+
+    def test_regional_snapshot(self):
+        url = "/api/markers"
+        first = json.loads(wsgi_request(url)[1])
+        self.assertEqual(first["rows"], [self.east, self.shared])
+        self.assertEqual(first["hidden"], 1)
+        change = dict(before=first["rows"], region=first["region"], rows=[])
+        self.region = 2
+        self.assertEqual(json.loads(wsgi_request(url)[1])["rows"], [self.west, self.shared])
+        self.assertEqual(wsgi_request(url, data=change, method="PUT")[0], 409)
+        self.region = 1
+        self.assertEqual(wsgi_request(url, data=dict(change, rows=[self.west]), method="PUT")[0], 400)
+        self.assertEqual(wsgi_request(url, data=change, method="PUT")[0], 200)
+        self.assertEqual(self.rows, [self.west])
+        self.assertEqual(wsgi_request(url, data=change, method="PUT")[0], 409)
+        self.assertEqual(self.writes, 1)
+
+
+@unittest.skipIf(apps is None, "no bottle: give BOTTLE=<a folder with bottle.py>")
 class WefaxStations(unittest.TestCase):
     def setUp(self):
         self.addCleanup(setattr, settings, "CHANNELS_FILE", settings.CHANNELS_FILE)
@@ -509,6 +560,25 @@ class AutoOpen(unittest.TestCase):
 
 
 class DisplayPage(unittest.TestCase):
+    def test_vol_marker_help(self):
+        """A hold opens a draft. Both knob descriptions must mention the shortcut."""
+        with open(os.path.join(TOP, "webserver", "src", "x6100_webserver", "views", "display.html")) as f:
+            rows = dict(re.findall(r'\["(marker_hold|knob_press_next)", "[^"]+", "([^"]+)"', f.read()))
+        self.assertIn("open the marker prompt", rows["marker_hold"])
+        self.assertIn("Confirm the name to save", rows["marker_hold"])
+        self.assertIn("without saving", rows["marker_hold"])
+        self.assertIn("Hold VOL to mark takes priority", rows["knob_press_next"])
+
+        with open(os.path.join(TOP, "docs", "MANUAL.md")) as f:
+            manual = f.read()
+        self.assertRegex(manual, r"(?m)^#+ Controls$")
+        entries = [p for p in manual.split("\n- ") if p.startswith(("A press of VOL", "Knob press: next control"))]
+        self.assertEqual(len(entries), 3)
+        for paragraph in entries:
+            self.assertIn("[Hold VOL to mark](#waterfall)", paragraph)
+            self.assertIn("marker prompt", " ".join(paragraph.split()))
+        self.assertIn("[Controls](#controls)", entries[-1])
+
     def test_each_row_is_an_option_of_the_radio(self):
         """Every row of the Display page's cards is an option the GUI's socket knows by that name (cfg_socket.cpp:
         disp_get reports it, disp_set takes it); a row it does not report is never shown. The walkie screen's mini

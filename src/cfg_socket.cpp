@@ -13,6 +13,7 @@
  *    {"cmd":"eth_set","dhcp":0|1,"ip":..,"mask":..,"gw":..,"dns":..}
  *    {"cmd":"band_use","lo":hz,"hi":hz}               -> {"t":"band_use","use":0|1|2} (none, receive, transmit)
  *    {"cmd":"digi_lists"}                             -> {"t":"digi_lists","plan":p,"region":r,"lists":{"6":[[hz,own]...],..}}
+ *    {"cmd":"calling_marks_get"}                      -> {"t":"calling_marks","plan":name,"region":r,"rows":[{"hz":hz,"label":text},...],...}
  *    {"cmd":"tx_ranges_read"}                         -> {"t":"tx_ranges", "tx_own_count":n, ...} after the own TX list
  *                                                        is read again (the web server wrote its file)
  *    {"cmd":"radio_get"}                              -> {"t":"radio","hz":..,"tx_hz":..,"mode":"USB-D",...}: what the
@@ -36,6 +37,7 @@
  */
 
 #include "cfg_socket.h"
+#include "custom_markers.h"
 
 #include "cfg/settings_manager.h"
 #include "cfg/settings_manager_api.h"
@@ -74,7 +76,9 @@ extern "C" {
 }
 
 #define SOCK_PATH "/tmp/x6100_cfg.sock"
-#define IN_SIZE   1024
+/* markers_set carries both the original and the edited list (32 rows each,
+ * including JSON-escaped UTF-8). Keep the old limit on other requests. */
+#define IN_SIZE   8192
 #define OUT_SIZE  4096
 
 /* Screen options of Settings > Display, by name: the ranges the page may set */
@@ -98,6 +102,9 @@ static const struct {
     {"auto_level", &cfg_sm.p_auto_level_enabled, 0, 1},
     {"wf_speed", &cfg_sm.p_waterfall_speed, 1, 5},
     {"band_plan", &cfg_sm.p_band_plan, 0, 1},
+    {"call_marks", &cfg_sm.p_call_marks, 0, 1},
+    {"custom_marks", &cfg_sm.p_custom_marks, 0, 1},
+    {"marker_hold", &cfg_sm.p_marker_hold, 0, 1},
     {"cluster_spots_wf", &cfg_sm.p_cluster_spots_wf, 0, 1},
     {"cluster_column", &cfg_sm.p_cluster_column, 0, 1},
     {"cluster_order", &cfg_sm.p_cluster_order, 0, 1},
@@ -130,6 +137,8 @@ static const struct {
     {"walkie_wf", &cfg_sm.p_walkie_wf, 0, 1},           /* live: walkie.c looks at it ten times a second (#302) */
     {"speaker_off", &cfg_sm.p_speaker_off, 0, 1},       /* live: radio.c follows it */
     {"indep_vfo", &cfg_sm.p_indep_vfo, 0, 1},           /* Station: independent VFOs */
+    {"band_key_mode", &cfg_sm.p_band_key_mode, 0, 1},
+    {"dial_follow_mode", &cfg_sm.p_dial_follow_mode, 0, 1},
     {"mode_from_plan", &cfg_sm.p_mode_from_plan, 0, 1}, /* Station: the mode follows the band plan */
     {"band_region", &cfg_sm.p_band_region, 0, BP_PLAN_COUNT - 1},  /* Station: the band plan; live, screen_main.c */
     {"meteo_units", &cfg_sm.p_meteo_units, 0, 1},       /* Station: Weather units, the web Weather page (#315); live,
@@ -571,6 +580,15 @@ static int handle_line(const char *line, char *out, size_t size) {
 
     if (!cJSON_IsString(name)) {
         err = "Bad request";
+    } else if (strlen(line) > 1022 && strcmp(name->valuestring, "markers_set")) {
+        err = "Request too long";
+    } else if (!strcmp(name->valuestring, "markers_get") || !strcmp(name->valuestring, "markers_set") ||
+               !strcmp(name->valuestring, "calling_marks_get")) {
+        marker_request_t job = {req, out, size, NULL};
+        if (!scheduler_call(custom_markers_request, &job))
+            err = "Busy, try again";
+        else if (!(err = job.error))
+            l = strlen(out);
     } else if (!strcmp(name->valuestring, "disp_get")) {
         l = disp_get(out, size);
     } else if (!strcmp(name->valuestring, "disp_set")) {

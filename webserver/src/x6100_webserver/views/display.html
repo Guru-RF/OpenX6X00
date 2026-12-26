@@ -103,7 +103,9 @@ const CARDS = [
   ["layers", "On the waterfall", "What is drawn over it", [
     ["band_plan", "Band plan", "The plan's segments on top", "sw"],
     ["band_region", "Plan", "", "sel", ["Auto", "Region 1", "Region 2", "Region 3", "US Extra", "US Advanced", "US General", "US Technician"]],
-    ["cluster_spots_wf", "Cluster spots", "The calls at their frequencies", "sw"],
+    ["call_marks", "Calling marks", "Show calling and activity frequencies for the current plan in place of DX calls. Includes stock FT8/FT4 dials. US presets filter by class. Off by default. DX snap pauses while marks are shown.", "sw"],
+    ["custom_marks", "Custom markers", "Show your own labels from Frequencies → Markers alongside calling marks or DX spots", "sw"],
+    ["cluster_spots_wf", "Cluster spots", "Show DX calls when calling marks are off", "sw"],
     ["cluster_column", "Cluster column", "The spot list on the right", "sw"]]],
   ["sun", "Backlight", "Screen and button lights", [
     ["bright_normal", "Brightness", "", "range", [-1, 9, 1, 1, ""]],
@@ -126,6 +128,8 @@ const CARDS = [
   ["text", "Text and info", "What the screen shows bigger", [
     ["indep_vfo", "Independent VFOs", "VFO A and VFO B each keep their own band, frequency and mode; A=B copies everything", "sw"],
     ["birdie_marks", "Birdies", "The radio's own carriers found by Birdie Cal: marked on the waterfall, and notched out of the passband", "seg", ["Off", "Marks", "Marks + notch"]],
+    ["band_key_mode", "Band keys follow current mode", "BAND up/down stays in SSB or CW, recalling a separate dial for each. Choose the band group under General on the radio.", "sw"],
+    ["dial_follow_mode", "Main dial follows mode", "Tune within SSB or CW. At an edge the main dial skips to the next matching segment in the selected band group. This takes priority over Mode from band plan on the main dial.", "sw"],
     ["mode_from_plan", "Mode from band plan", "Turning the knob into another band plan segment sets its mode: CW there, the sideband in the phone part", "sw"],
     ["zoom_step_per_mode", "Zoom and step per mode", "Each mode keeps its own waterfall zoom and tuning step; off: one zoom and one step for every mode, a mode change keeps them", "sw"],
     ["step_per_zoom", "Step per zoom", "Each waterfall zoom keeps its own tuning step: the step last used at that zoom comes back with it. Off: the step stays as it is when the zoom changes", "sw"],
@@ -140,7 +144,8 @@ const CARDS = [
     ["knob_info", "Knob info", "The value shown while a knob turns", "sw"],
     ["buttons_hide", "Hide buttons", "The main screen's five buttons and the knob lines over them hidden after so long without a key, the waterfall down to the bottom; any key brings them back, F1-F5 only that", "seg", ["Off", "3 s", "5 s", "10 s"]],
     ["knob_lines_stay", "Keep knob lines", "With Hide buttons on: the two knob lines stay where they are when the buttons hide, so VOL and the MFK show their control and value there, not on the message line", "sw"],
-    ["knob_press_next", "Knob press: next control", "A short press of VOL or the MFK takes the next control on its list, ready to turn, as the stock firmware does; a long press switches between changing the value and choosing the control (on the cluster column it tunes to the spot). Off: a press does that switch", "sw"],
+    ["knob_press_next", "Knob press: next control", "Press VOL or the MFK to advance to the next control. Hold to switch between choosing a control and adjusting its value. With this option off, a short press switches instead. Holding the MFK on the cluster column tunes to the spot. Hold VOL to mark takes priority on the main screen while receiving.", "sw"],
+    ["marker_hold", "Hold VOL to mark", "While receiving on the main screen, hold VOL to open the marker prompt. It reads the dial once. Confirm the name to save a marker for this region, or go back without saving. At a saved marker, choose Edit or Delete.", "sw"],
     ["mfk_rings", "MFK rings", "The X6200's lower knob has two rings. Stock: the outer ring is the MFK (it changes the value or chooses the control, and walks lists and menus) and the inner ring steps the MFK's control. Swapped: the inner ring is the MFK and the outer ring steps the control", "seg", ["Stock", "Swapped"]],
     ["digi_text_compact", "Decoder text", "CW and RTTY text: large, or compact with more lines", "seg", ["Large", "Compact"]],
     ["mag_freq", "Magnify frequency", "Big frequency while tuning", "sw"],

@@ -2019,6 +2019,82 @@ msgstr "Mittel"
 msgid "Poor"
 msgstr "Schlecht"
 
+#: src/custom_markers.cpp src/settings_window.cpp
+msgid "Cannot read saved markers"
+msgstr ""
+
+#: src/custom_markers.cpp
+msgid "Too many markers"
+msgstr ""
+
+#: src/custom_markers.cpp
+msgid "Invalid marker"
+msgstr ""
+
+#: src/custom_markers.cpp
+msgid "Name must fit in 24 UTF-8 bytes"
+msgstr ""
+
+#: src/custom_markers.cpp
+msgid "Trim spaces and avoid = + - @ at start"
+msgstr ""
+
+#: src/custom_markers.cpp
+msgid "Use printable names"
+msgstr ""
+
+#: src/custom_markers.cpp
+msgid "Frequency already marked in this region"
+msgstr ""
+
+#: src/custom_markers.cpp
+msgid "Expected a marker list"
+msgstr ""
+
+#: src/custom_markers.cpp
+msgid "Invalid marker row"
+msgstr ""
+
+#: src/custom_markers.cpp
+msgid "Invalid marker fields"
+msgstr ""
+
+#: src/custom_markers.cpp
+msgid "Settings storage unavailable"
+msgstr ""
+
+#: src/custom_markers.cpp
+msgid "Markers changed. Reload before saving"
+msgstr ""
+
+#: src/custom_markers.cpp
+msgid "Cannot encode markers"
+msgstr ""
+
+#: src/custom_markers.cpp
+msgid "Check dial and region"
+msgstr ""
+
+#: src/custom_markers.cpp
+msgid "Marker list full"
+msgstr ""
+
+#: src/custom_markers.cpp
+msgid "Marker already exists"
+msgstr ""
+
+#: src/custom_markers.cpp src/settings_window.cpp
+msgid "Use 1 to 24 UTF-8 bytes"
+msgstr ""
+
+#: src/custom_markers.cpp
+msgid "Region changed. Close and try again"
+msgstr ""
+
+#: src/custom_markers.cpp
+msgid "Select a saved marker"
+msgstr ""
+
 #: src/cw_encoder.c
 msgid "tuned away"
 msgstr ""
@@ -11628,6 +11704,10 @@ msgstr ""
 msgid "Pairing paused %d min: three wrong codes. Settings > General > BROWSER REMOTE > Pair code gives one now"
 msgstr ""
 
+#: src/remote_server.c src/screen_main.c
+msgid "No bands available. Check Band group"
+msgstr ""
+
 #: src/remote_server.c
 msgid "mode: not on this radio"
 msgstr ""
@@ -12907,6 +12987,16 @@ msgid ""
 msgstr ""
 
 #: src/settings_window.cpp
+msgid ""
+"All\n"
+"None"
+msgstr ""
+
+#: src/settings_window.cpp
+msgid "Band group"
+msgstr ""
+
+#: src/settings_window.cpp
 msgid "First-start guide"
 msgstr "Ersteinrichtung Anleitung"
 
@@ -12921,6 +13011,14 @@ msgstr "Unabhängige VFOs"
 #: src/settings_window.cpp
 msgid "Mode from band plan"
 msgstr "Betriebsart nach Bandplan"
+
+#: src/settings_window.cpp
+msgid "Band keys follow current mode"
+msgstr ""
+
+#: src/settings_window.cpp
+msgid "Main dial follows mode"
+msgstr ""
 
 #: src/settings_window.cpp
 msgid "S-METER CALIBRATION"
@@ -13568,6 +13666,97 @@ msgid "S-METER"
 msgstr ""
 
 #: src/settings_window.cpp
+msgid "Region changed. Reopen markers"
+msgstr ""
+
+#: src/settings_window.cpp
+msgid "Confirm?"
+msgstr ""
+
+#: src/settings_window.cpp
+msgid "Marker deleted"
+msgstr ""
+
+#: src/settings_window.cpp
+msgid "Marker saved"
+msgstr ""
+
+#: src/settings_window.cpp
+msgid "Saved. Custom markers off"
+msgstr ""
+
+#: src/settings_window.cpp
+msgid "CUSTOM MARKERS"
+msgstr ""
+
+#: src/settings_window.cpp
+msgid "Marker"
+msgstr ""
+
+#: src/settings_window.cpp
+msgid "Frequency (Hz)"
+msgstr ""
+
+#: src/settings_window.cpp
+msgid "Use dial"
+msgstr ""
+
+#: src/settings_window.cpp
+msgid "Show in"
+msgstr ""
+
+#: src/settings_window.cpp
+msgid ""
+"All regions\n"
+"Region 1\n"
+"Region 2\n"
+"Region 3"
+msgstr ""
+
+#: src/settings_window.cpp
+msgid "Colour"
+msgstr ""
+
+#: src/settings_window.cpp
+msgid ""
+"Yellow\n"
+"Green\n"
+"Orange\n"
+"Pink\n"
+"Blue\n"
+"White"
+msgstr ""
+
+#: src/settings_window.cpp
+msgid "Reload"
+msgstr "Neu laden"
+
+#: src/settings_window.cpp
+msgid "Marker saved. Custom markers off"
+msgstr ""
+
+#: src/settings_window.cpp
+#, c-format
+msgid "Frequency (Hz)    Dial step %s"
+msgstr ""
+
+#: src/settings_window.cpp
+msgid "Edit marker"
+msgstr ""
+
+#: src/settings_window.cpp
+msgid "Delete marker?"
+msgstr ""
+
+#: src/settings_window.cpp
+msgid "All regions"
+msgstr ""
+
+#: src/settings_window.cpp
+msgid "Custom markers hidden"
+msgstr ""
+
+#: src/settings_window.cpp
 msgid "BACKLIGHT"
 msgstr "HINTERGRUNDLICHT"
 
@@ -13651,6 +13840,22 @@ msgstr "Sanftes Scrollen"
 #: src/settings_window.cpp
 msgid "MAIN SCREEN"
 msgstr "HAUPTBILDSCHIRM"
+
+#: src/settings_window.cpp
+msgid "Calling marks"
+msgstr ""
+
+#: src/settings_window.cpp
+msgid "Custom markers"
+msgstr ""
+
+#: src/settings_window.cpp
+msgid "Edit markers"
+msgstr ""
+
+#: src/settings_window.cpp
+msgid "Hold VOL to mark"
+msgstr ""
 
 #: src/settings_window.cpp
 msgid "Cluster spots"
@@ -13926,6 +14131,18 @@ msgstr ""
 #: src/settings_window.cpp
 msgid "Network name"
 msgstr "Netzname"
+
+#: src/settings_window.cpp
+msgid "Enter name"
+msgstr ""
+
+#: src/settings_window.cpp
+msgid "New at dial"
+msgstr ""
+
+#: src/settings_window.cpp
+msgid "Enter a positive frequency in Hz"
+msgstr ""
 
 #: src/settings_window.cpp
 msgid "Name"
@@ -17730,10 +17947,6 @@ msgstr "von"
 #. not in the list: a line or a word of a longer text
 msgid "forecast"
 msgstr "Vorhersage"
-
-#. not in the list: a line or a word of a longer text
-msgid "Reload"
-msgstr "Neu laden"
 
 #. not in the list: a line or a word of a longer text
 msgid "Zello channels"

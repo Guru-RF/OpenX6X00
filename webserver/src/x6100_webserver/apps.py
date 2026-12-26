@@ -39,7 +39,7 @@ app = bottle.Bottle()   # the configurator pages and their API
 # Reads that hand out what is the owner's own, taken only by its own names as the changes are: the Files page serves
 # /mnt (the Winlink mail, the logs; not the files with the keys and passwords, config_pages.secret_file), the Backup
 # download can hold the WiFi passwords, and the Winlink logs your mail's subjects and gateways
-HOST_ONLY_READS = ("/files/", "/api/backup/download", "/api/winlink/logs", "/api/field/wrl")
+HOST_ONLY_READS = ("/api/markers", "/files/", "/api/backup/download", "/api/winlink/logs", "/api/field/wrl")
 # Reads sent as a POST (a form with the selection), with no secret in them: by any name, as the GET reads are (the
 # QSOs and the pictures are on the pages by any name). The cross-site check still applies
 POST_READS = ("/logs/export", "/api/gallery/zip")

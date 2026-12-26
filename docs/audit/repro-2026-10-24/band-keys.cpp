@@ -1,5 +1,5 @@
 /* Issue #168: the band keys from the browser, the Panel's BAND buttons and the Screen page's, as the radio's own. The
- * production SettingsManager and cfg_band_load_next with sql/params.sql in memory; the remote server's own P_BAND
+ * production SettingsManager and cfg_band_key with sql/params.sql in memory; the remote server's own P_BAND
  * case (the Panel's "set band 1") extracted from src/remote_server.c and the radio's band_step (its BAND keys, which
  * the Screen page's BAND keys press) from src/screen_main.c, by run.py into band_keys.inc. Each line names the band
  * the dial is on after each press, as the Panel's band chip and the radio's screen show it */
@@ -17,7 +17,7 @@ extern "C" lv_res_t lv_async_call(lv_async_cb_t, void *) { return LV_RES_OK; }
 extern "C" lv_res_t lv_async_call_cancel(lv_async_cb_t, void *) { return LV_RES_OK; }
 extern "C" bool scheduler_on_gui_thread() { return true; }
 
-SettingsManager cfg_sm;     /* cfg_api.cpp's, which cfg_band_load_next works on */
+SettingsManager cfg_sm;     /* cfg_api.cpp's, which cfg_band_key uses */
 
 /* What the extracted code reads and calls: no LOCK, no app holding the band */
 static std::atomic<bool> state_resend;
@@ -27,6 +27,10 @@ static uint32_t          EVENT_BAND_UP = 1, EVENT_BAND_DOWN = 2;
 static void              dialog_send(uint32_t, void *) {}
 enum { P_BAND, P_VFO };
 typedef struct { int id; int32_t a, b; } pcmd_t;
+static void say_band() {}
+static void msg_update_text_fmt(const char *, ...) {}
+static void voice_say_text_fmt(const char *, ...) {}
+static int band_plan_builtin_type(int32_t) { return -1; }  // Mode following is off in the legacy cases.
 #include "band_keys.inc"    /* static void panel_band(const pcmd_t *p), static void band_step(bool up) */
 
 static std::string name_of(int32_t id) {

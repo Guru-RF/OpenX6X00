@@ -235,6 +235,10 @@ static int32_t span_center, span_half;
 static int             plan_id = BP_PLAN_R1;
 static bp_seg_t        cur[MAX_SEG];
 static int             ncur;
+/* Keep the unextended plan for navigation. The display also fills gaps from
+ * active row names. A saved dial must still match the selected plan. */
+static bp_seg_t        builtin[MAX_SEG];
+static int             nbuiltin;
 static pthread_mutex_t cur_lock = PTHREAD_MUTEX_INITIALIZER;
 static atomic_uint     plan_gen;    /* one up with every change of the segments or the active bands */
 
@@ -451,6 +455,9 @@ void band_plan_reload(void) {
     if (bands || n != ncur || memcmp(cur, list, n * sizeof(list[0])) != 0) {
         atomic_fetch_add(&plan_gen, 1);
     }
+    if (!nbuiltin || plan != plan_id || w.pacific != here.pacific) {
+        nbuiltin = plan_build(plan, w.pacific, builtin);
+    }
     memcpy(cur, list, n * sizeof(list[0]));
     ncur    = n;
     plan_id = plan;
@@ -631,6 +638,38 @@ bool band_plan_segment(int i, int32_t *start, int32_t *end, int *type) {
     }
     pthread_mutex_unlock(&cur_lock);
     return ok;
+}
+
+int band_plan_builtin_type(int32_t freq) {
+    int type = -1;
+
+    pthread_mutex_lock(&cur_lock);
+    for (int i = 0; i < nbuiltin; i++) {
+        if (freq >= builtin[i].start && freq < builtin[i].end) {
+            type = builtin[i].type;
+            break;
+        }
+    }
+    pthread_mutex_unlock(&cur_lock);
+    return type;
+}
+
+bool band_plan_dial_span(int32_t probe, int type, bool up, int32_t *lo, int32_t *hi, bool *covered) {
+    bool found = false;
+
+    if (covered) *covered = false;
+    pthread_mutex_lock(&cur_lock);
+    for (int i = 0; i < nbuiltin; ++i) {
+        const bp_seg_t *p = &builtin[up ? i : nbuiltin - 1 - i];
+        if (covered && probe >= p->start && probe < p->end) *covered = true;
+        if ((int)p->type != type || (up ? probe >= p->end : probe < p->start)) continue;
+        *lo = p->start;
+        *hi = p->end - 1;   /* the strip uses [start,end) */
+        found = true;
+        break;
+    }
+    pthread_mutex_unlock(&cur_lock);
+    return found;
 }
 
 int band_plan_type(int32_t freq) {

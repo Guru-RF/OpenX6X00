@@ -498,6 +498,37 @@ std::vector<std::pair<std::string, int32_t>> BandParamsTable::all_int(const char
     return result;
 }
 
+bool BandParamsTable::key_rows(KeyRows &rows, const char *memory) {
+    sqlite3_stmt *stmt = nullptr;
+    rows.clear();
+    if (!db_ || sqlite3_prepare_v2(db_,
+            "SELECT p.bands_id, p.name, p.val FROM band_params p JOIN bands b ON b.id = p.bands_id "
+            "WHERE p.name IN ('band_group','split','tx_shift', ?1)",
+            -1, &stmt, nullptr) != SQLITE_OK)
+        return false;
+
+    int rc = memory ? sqlite3_bind_text(stmt, 1, memory, -1, SQLITE_TRANSIENT) : SQLITE_OK;
+    if (rc == SQLITE_OK) {
+        while ((rc = sqlite3_step(stmt)) == SQLITE_ROW) {
+            auto &row = rows[sqlite3_column_int(stmt, 0)];
+            const char *name = reinterpret_cast<const char *>(sqlite3_column_text(stmt, 1));
+            if (name && !strcmp(name, "band_group")) {
+                const char *text = reinterpret_cast<const char *>(sqlite3_column_text(stmt, 2));
+                if (text) row.group.assign(text, sqlite3_column_bytes(stmt, 2));
+            } else if (name && !strcmp(name, "split")) {
+                row.split = sqlite3_column_int(stmt, 2) != 0;
+            } else if (name && !strcmp(name, "tx_shift")) {
+                row.shift = sqlite3_column_int(stmt, 2);
+            } else if (sqlite3_column_type(stmt, 2) == SQLITE_INTEGER) {
+                const auto hz = sqlite3_column_int64(stmt, 2);
+                if (hz > 0 && hz <= INT32_MAX) row.hz = static_cast<int32_t>(hz);
+            }
+        }
+    }
+    sqlite3_finalize(stmt);
+    return rc == SQLITE_DONE;
+}
+
 bool BandParamsTable::Remove(int32_t band_id, const char *name) {
     sqlite3_stmt *stmt = nullptr;
 

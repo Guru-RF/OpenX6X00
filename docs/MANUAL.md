@@ -337,8 +337,9 @@ are the ones with every app shown.
 - The MFK walks the items of an app or a list; a press chooses.
 - ESC closes popups and apps.
 - A press of VOL does not close menus or apps, and in a text field it types
-  nothing; on the main screen it still works as ESC. Held, it is still one
-  press.
+  nothing. On the main screen a short press works like ESC. With
+  [Hold VOL to mark](#waterfall) enabled, a long press while receiving
+  opens the marker prompt. See [Controls](#controls).
 - A text box (a call, a message, a password) takes Enter as OK. Without a
   keyboard the on-screen keyboard is under it: its Enter, its tick and the
   hand mic's F-INP are OK, its keyboard key (bottom left) closes the box and
@@ -348,7 +349,9 @@ are the ones with every app shown.
   v0.3.12 the MFK's hold did nothing there, and a keyboard without an Esc
   key had no way out but OK (issue #280).
 
-Knobs. On the main screen the main knob tunes, and VOL and the MFK each turn
+#### Controls
+
+On the main screen the main knob tunes, and VOL and the MFK each turn
 one control of their own list. The two lines over the buttons say which
 control and its value (Settings > Display > INTERFACE > Knob info; with it
 off, or while Hide buttons has hidden them, the value shows on the message
@@ -361,10 +364,12 @@ chooses another control. Behind the value, it means a turn adjusts that value.
   also on the web configurator's Display page): as on the stock firmware, a
   short press of VOL or the MFK takes the next control on its list, round to
   the first after the last, ready to turn: its value lit on the knob line
-  and the mark lit on its button. A long press (from 0.4 s) does what a
-  press does with it off: choose or change; on the cluster column it tunes to
-  the spot, as the long press always did. Volume keeps VOL in walkie mode. A
-  keyboard's Enter and ESC count as short presses, as does the MFK press in
+  and the mark lit on its button. A long press (from 0.4 s) switches between
+  choosing a control and adjusting it. Holding the MFK on the cluster column
+  tunes to the spot. With [Hold VOL to mark](#waterfall) enabled, holding
+  VOL on the receiving main screen opens the marker prompt instead.
+  Volume keeps VOL in walkie mode. A keyboard's Enter and ESC count as
+  short presses, as does the MFK press in
   Field Ops while it tunes (that one comes at the release). Up to v0.3.12 a
   press only switched between choosing and changing (issue #282).
 - X6200: the MFK has an inner ring. The inner ring chooses the MFK's control,
@@ -1005,6 +1010,24 @@ low while the base is reset, as Xiegu's own X6100 updater does. More in
 The BAND keys (and the hand mic's long UP/DOWN, a keyboard's CapsLock+Up and
 Down, the Walkie Talkie's Band buttons, the browser panel) step through the
 active bands of the band list, from the frequency up or down.
+
+Under **Settings > General > Station**, **Band keys follow current mode**
+and **Main dial follows mode** are separate options. Both start off.
+Leave **Band group** on **All**, or give bands a group in the web
+configurator under **Frequencies > Bands** and select it on the radio.
+If the group is renamed or emptied, the keys report that no bands are
+available. Select the new group or **All** to resume.
+
+With mode following on, the BAND keys remember separate SSB and CW
+frequencies per band and VFO. They skip a destination saved with split on
+and no TX shift, keeping its two VFOs together. The main dial skips split
+destinations and follows matching segments of the built-in plan. Outside
+that plan the dial tunes normally, including on CB and through a transverter.
+
+At a crossing the dial leaves room for the TX filter on the occupied side
+of an SSB signal and a key tone on both sides of a CW carrier. A segment
+too narrow for that margin is skipped. These are tuning aids. Check the
+occupied bandwidth and local operating limits before transmitting.
 
 - A BAND key steps on the press, as on the stock firmware, and held it goes
   on: the next band half a second later, then one every 0.3 s, until it is
@@ -1658,8 +1681,70 @@ Over the waterfall. Where: Settings > Display > MAIN SCREEN.
 | Option | What it does |
 |---|---|
 | Band plan | the band plan's segments in a strip at the top (which plan: see [Band plan](#band-plan)) |
+| Calling marks | regional calling frequencies in place of DX tags |
+| Custom markers | show your saved labels. **Edit markers** opens the list |
+| Hold VOL to mark | hold the volume knob to open the marker prompt at the dial frequency (off by default) |
 | Cluster spots | the DX cluster calls at their frequencies (see [DX Cluster](#dx-cluster)) |
 | Cluster column | the spot list in a box on the right |
+
+**Custom markers**
+
+Personal labels are visible by default. The list starts empty.
+The VOL shortcut is off by default.
+
+Turn on **Hold VOL to mark** under Settings > Display > MAIN SCREEN. On
+the main screen while receiving, hold VOL for about 0.4 seconds. The
+prompt takes the dial frequency once when it opens. Opening it saves nothing.
+
+- At a frequency without a personal marker, enter a name below the
+  frequency. The on-screen keyboard switches to lowercase after the first
+  letter. Tap **ABC** for more capitals or **abc** to start in lowercase.
+  Tap the **check mark** at bottom right to save a yellow marker for the
+  current region. Tap the **keyboard icon** at bottom left to cancel
+  without saving. On a USB keyboard, use **Enter** to save
+  or **Esc** to cancel. A built-in calling mark at that frequency stays intact.
+- At the exact frequency of a personal marker for this region or all
+  regions, a popup over the dial shows its name, frequency and region.
+  Choose **Edit** or **Delete**. **Cancel** returns to the dial unchanged.
+  - **Edit** opens the saved name and frequency. Tap either value to change
+    it. Type a frequency in whole Hz or turn the **main dial** with the
+    numeric keypad open. Each click adds or subtracts the step shown above
+    the field. The step comes from the radio when you open the keypad.
+    The dial changes only the number on screen, without acceleration,
+    snapping or band changes. The **check mark** or **Enter** accepts
+    that field. The **keyboard icon** or **Esc** cancels just that
+    field. On the numeric keypad the keyboard icon is at the top right.
+    Choose **Save** to apply both values or **Cancel** to discard all edits.
+    Moving a marker keeps its region and colour and leaves the radio tuned
+    to the same frequency.
+  - **Delete** opens a confirmation with **Cancel** selected. Check the
+    marker, then choose **Delete** to remove it or **Cancel** to keep it.
+
+A short VOL press keeps its usual action. The shortcut takes priority over
+the usual long press on the receiving main screen. The MFK is unchanged.
+
+With the shortcut off, use **Edit markers** in the same settings card.
+The picker lists markers saved for the active region or all regions.
+Choose **New at dial** or a saved marker. Enter the frequency in whole Hz,
+or choose **Use dial** to copy it. Choose a colour and one region or all
+regions. The US presets use Region 2. Choose **Add** or **Save** to apply.
+
+In the web configurator, **Frequencies > Markers** shows the built-in
+calling marks for the current plan. Search by label, MHz or whole Hz.
+The list is read-only and follows Auto and US licence presets even when
+calling marks are hidden on the waterfall.
+
+The editor shows personal markers for the current region and those shared
+with **All regions**. New markers default to the current region. A personal
+label takes priority at the same frequency. Removing it leaves the built-in
+reference intact. Neither kind of marker tunes the radio.
+
+There are 32 personal slots across all regions. Names can use up to 24 UTF-8
+bytes. CSV export includes all saved personal markers. Import previews the
+current region and shared rows. **Replace shown rows** preserves markers
+specific to other regions. If the region changes during an edit, switch
+back to finish or choose **Reload** to discard the draft. Reload after a
+conflict with the other editor.
 
 Zoom and step per mode. Where: Settings > Display > MAIN SCREEN (also on the
 web configurator's Display page).
@@ -2135,7 +2220,7 @@ Per band S-meter cal: see [S-meter](#s-meter). TCI SERVER: see
 | BACKLIGHT | Timeout (0 off), Brightness (see below), buttons brightness (Always Off, Always On, Temporarily On), Screensaver (None, Matrix rain), Screensaver (min) (with a screensaver: 1-120 minutes without use), Rain speed (Normal, Slow, Very slow), Screen off (min) (minutes without use, 0 never; the key that wakes it does nothing else), Screen always off (the screen stays dark for a radio run from the VFO-Knob or a browser, no screensaver; POWER shows it for the blank time, a minute at least); see [Screensaver](#screensaver); Panel stripes fix (off by default; see [Panel stripes fix](#panel-stripes-fix)) |
 | SPECTRUM | Spectrum; with it on Fill, Peaks, Fill gradient, Fill by level, Filter colour, Filter shade, Shaded part, Height (see [Waterfall](#waterfall)) |
 | WATERFALL | see [Waterfall](#waterfall) |
-| MAIN SCREEN | Band plan, Cluster spots, Cluster column, Broadcast names, S-meter type, S-meter colours, Needle lamp, Birdies (see [Birdie Cal](#birdie-cal)), Zoom and step per mode, Step per zoom, Tuning steps from, to (see [Waterfall](#waterfall)), Power display (% + time, Volts, Alternate, % + V; see [battery time](#battery-time)), Callsign (see below), CW tune and WPM (Spectrum, Frequency strip; see [CW decoder](#cw-decoder)) |
+| MAIN SCREEN | Band plan, Calling marks, Custom markers, Edit markers, Hold VOL to mark, Cluster spots, Cluster column, Broadcast names, S-meter type, S-meter colours, Needle lamp, Birdies (see [Birdie Cal](#birdie-cal)), Zoom and step per mode, Step per zoom, Tuning steps from, to (see [Waterfall](#waterfall)), Power display (% + time, Volts, Alternate, % + V; see [battery time](#battery-time)), Callsign (see below), CW tune and WPM (Spectrum, Frequency strip; see [CW decoder](#cw-decoder)) |
 | INTERFACE | Popups Freq/Info/TX, Icon menus, Knob info, Hide buttons (Off, After 3 s, After 5 s, After 10 s), Keep knob lines, Knob press: next control, Theme, Font, Language, Decoder text, FT8/FT4 info |
 
 - Timeout (0 off), Brightness: the seconds without a key or a knob before
@@ -2176,7 +2261,9 @@ Per band S-meter cal: see [S-meter](#s-meter). TCI SERVER: see
   stay on the screen when the buttons hide.
 - Knob press: next control (Off by default): a short press of VOL or the
   MFK takes the next control on its list, a long one chooses or changes
-  (see [Buttons and knobs](#buttons-and-knobs)).
+  (see [Controls](#controls)). When [Hold VOL to mark](#waterfall) is
+  enabled, holding VOL on the receiving main screen opens the marker
+  prompt instead. The short press keeps its usual action.
 - Theme: see [Themes](#themes). A new theme applies at once, without a restart.
 - Font: Sony Sketch, Roboto or DejaVu (default). A new font applies at once.
   Themes with their own font (Classic, Black Metal, Total Black, 1bit,
@@ -8145,6 +8232,7 @@ The menu has General and six groups:
 | | WeFax | the radio's WeFax app: the chart live as it comes in, open and close, RX Auto or Cont, Auto Plan, Save now, Clear, the stations, the last charts (see [WeFax in the browser](#wefax-in-the-browser)) |
 | Frequencies | Bands | band edges, default modes and TX shifts ([TX shift](#tx-shift)); the band plan the radio uses, whose region 160m, 80m, 40m SSB and 6m follow unless edited ([Band plan](#band-plan)). A band may overlap an inactive broadcast band (80m to 4 MHz over Broadcast 75m): the radio takes the band |
 | | Digital modes | add, edit and delete the FT8/FT4, JS8, WSPR and FT2 frequencies, and your own for PSK, Olivia and JTTY in the place of their built-in ones; a card shows what the band keys of those three step through, with the band plan ([Frequencies of PSK, Olivia and JTTY](#frequencies-of-psk-olivia-and-jtty)); WSPR band hopping: Hop and each band's Off, RX or RX+TX, set live (see [Band hopping](#band-hopping)) |
+| | Markers | search the current plan’s calling marks, manage personal waterfall labels and import or export CSV (see [Waterfall](#waterfall)) |
 | | Memories | MEM 1-9 slots and the named channel list ([Channels](#channels)), on the frequencies the radio tunes; Opens: the app a channel opens when recalled (RTTY, WeFax, NAVTEX, SSTV) |
 | Operating | Cluster | DX cluster servers, filters and alerts (writes `/mnt/cluster.conf`) |
 | | Field Ops | QRZ Logbook profiles (three callsigns with their API keys, the active one), Upload every QSO ([QRZ Logbook](#qrz-logbook)), [World Radio League](#world-radio-league) automatic upload and history, HOTA key, WWFF key, update the reference lists, download the activation logs |

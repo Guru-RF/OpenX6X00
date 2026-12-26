@@ -642,8 +642,8 @@ static void say_band(void) {
 
 static void band_step(bool up) {
     if (!band_lock) {
-        cfg_band_load_next(up);
-        say_band();
+        if (cfg_band_key(up, band_plan_builtin_type)) say_band();
+        else msg_update_text_fmt("No bands available. Check Band group");
     } else {
         voice_say_text_fmt("Band locked by the app");
     }
@@ -1776,7 +1776,7 @@ static void mic_vol_repeat_cb(lv_timer_t *t) {
     lv_timer_set_period(t, MIC_VOL_REPEAT_MS);
 }
 
-static void knob_turn(int16_t diff, uint16_t dt);     /* the main knob turned (below) */
+static void knob_turn(int16_t diff, uint16_t dt, bool main_dial);     /* the main knob turned (below) */
 
 /* Hand mic keys */
 static void mic_key_cb(lv_event_t *e) {
@@ -1845,7 +1845,7 @@ static void mic_key_cb(lv_event_t *e) {
             if (ud.what == MIC_UD_BAND) {
                 band_step(ud.dir > 0);
             } else if (ud.what == MIC_UD_TUNE) {
-                knob_turn(ud.dir, 0);
+                knob_turn(ud.dir, 0, false);
             } else if (ud.what == MIC_UD_CHANNEL && dialog_channels_recall_relative(ud.dir)) {
                 char f[32];
 
@@ -2004,7 +2004,7 @@ static int     snap_hold;
 /* diff steps of the tuning step, dt ms per detent (0: a key, no acceleration) */
 static void plan_mode(int32_t old, int32_t freq);
 
-static void freq_shift(int16_t diff, uint16_t dt) {
+static void freq_shift(int16_t diff, uint16_t dt, bool main_dial) {
     if (subject_i_get(freq_lock)) {
         return;
     }
@@ -2024,16 +2024,25 @@ static void freq_shift(int16_t diff, uint16_t dt) {
 
     /* Above 5 kHz no acceleration: 100 kHz turned fast on Strong was 1.5 MHz a detent (#234) */
     int32_t step = param_i_get(cfg_mode_freq_step);
-    int32_t df   = diff * step * (step > 5000 ? 1 : freq_accel(dt));
-    int32_t freq = align_int(old + df, abs(df));
+    int64_t df   = (int64_t)diff * step * (step > 5000 ? 1 : freq_accel(dt));
+    if (!df || df < -INT32_MAX || df > INT32_MAX || old + df > INT32_MAX || old + df < INT32_MIN) return;
+    int32_t freq = align_int((int32_t)(old + df), abs((int32_t)df));
+    bool    snap = slow && spot_marks_crossed(old, freq, &spot);
+    if (snap) freq = spot;
 
-    if (slow && spot_marks_crossed(old, freq, &spot)) {
-        freq      = spot;
+    /* Only the physical main dial in ordinary receive. A mic or keyboard
+     * step can have the same timing. Apps and their own knobs keep control. */
+    bool filtered = main_dial && !dialog_is_run() && !walkie_on() && rtty_get_state() == RTTY_OFF &&
+                    !on_air && radio_get_state() == RADIO_RX && !radio_get_ptt() && !radio_no_data() &&
+                    cfg_main_dial(old, freq, step, !band_lock && !mode_lock && !ab_lock, band_plan_dial_span);
+    if (!filtered) {
+        cparam_i_set(cfg_fg_freq, freq);
+        plan_mode(old, freq);
+    }
+    if (snap && (!filtered || cparam_i_get(cfg_fg_freq) == spot)) {
         snap_hz   = spot;
         snap_hold = hold;
     }
-    cparam_i_set(cfg_fg_freq, freq);
-    plan_mode(old, freq);
     voice_say_freq(cparam_i_get(cfg_fg_freq));     /* spoken once the knob rests (voice.cpp) */
 }
 
@@ -2058,15 +2067,19 @@ static void plan_mode(int32_t old, int32_t freq) {
 
 /* diff detents of the main knob, dt ms each (0: a key, one step a detent): the frequency, and the open app's own use
  * of the knob (FT8's TX offset). The hand mic's UP/DOWN on Tune come here too */
-static void knob_turn(int16_t diff, uint16_t dt) {
-    freq_shift(diff, dt);
+static void knob_turn(int16_t diff, uint16_t dt, bool main_dial) {
+    freq_shift(diff, dt, main_dial);
     dialog_rotary(diff);
 }
 
 static void main_knob_cb(lv_event_t *e) {
     rotary_data_t *turn = lv_event_get_param(e);
+    if (settings_window_marker_dial(turn->diff)) {
+        free(turn);
+        return;
+    }
 
-    knob_turn(turn->diff, turn->dt);
+    knob_turn(turn->diff, turn->dt, true);
     free(turn);     /* rotary.c allocates one per event */
 }
 
@@ -2124,6 +2137,33 @@ static void mfk_held(void) {
     }
 }
 
+/* A short physical VOL press keeps its ordinary action. Only a hold
+ * started on the receiving main screen can create a marker. Keyboard
+ * Escape and the apps' own VOL actions never enter this watch. */
+static knob_press_watch_t marker_watch;
+
+static bool marker_available(void) {
+    return param_i_get(cfg_marker_hold) && main_screen_has_keys() && radio_get_state() == RADIO_RX &&
+           !cw_field_visible() && rtty_get_state() == RTTY_OFF;
+}
+
+static void marker_poll(uint32_t now, bool allow_hold) {
+    if (!marker_watch.watching) return;
+    // Losing the receiving screen ends the hold as a short press. Consume
+    // it once here so the release cannot act on a newly opened window.
+    bool down = allow_hold && marker_available() && keypad_vol_down();
+    switch (knob_press_look(&marker_watch, now, down)) {
+        case KNOB_PRESS_SHORT:
+            if (param_i_get(cfg_knob_press_next)) vol_next();
+            else vol_toggle();
+            break;
+        case KNOB_PRESS_HELD:
+            settings_window_marker(obj);
+            break;
+        default: break;
+    }
+}
+
 static void knob_press_cb(lv_timer_t *t) {
     uint32_t now = lv_tick_get();
 
@@ -2137,7 +2177,8 @@ static void knob_press_cb(lv_timer_t *t) {
         case KNOB_PRESS_HELD:   mfk_held(); break;
         default:                break;
     }
-    if (!vol_watch.watching && !mfk_watch.watching) {
+    marker_poll(now, true);
+    if (!vol_watch.watching && !mfk_watch.watching && !marker_watch.watching) {
         lv_timer_pause(t);
     }
 }
@@ -2192,7 +2233,8 @@ static void spectrum_key_cb(lv_event_t *e) {
     uint32_t key = *(uint32_t *)lv_event_get_param(e);
 
     voice_trace("spectrum key %u", key);
-    if (key == KEY_VOL_PRESS) {
+    bool from_vol = key == KEY_VOL_PRESS;
+    if (from_vol) {
         key = LV_KEY_ESC;   /* on the main screen VOL press does what ESC does */
     }
     /* Hide buttons: the knobs and the keyboard's keys for them leave the buttons hidden, VOL and the MFK keep
@@ -2218,8 +2260,8 @@ static void spectrum_key_cb(lv_event_t *e) {
         return;
     }
     switch (key) {
-        case '-':                   freq_shift(-1, 0); break;
-        case '=':                   freq_shift(+1, 0); break;
+        case '-':                   freq_shift(-1, 0, false); break;
+        case '=':                   freq_shift(+1, 0, false); break;
         case '_':                   step_freq_step(false); break;
         case '+':                   step_freq_step(true); break;
         case '[':  case KEY_VOL_LEFT_EDIT:      vol_update(-1); break;
@@ -2238,7 +2280,9 @@ static void spectrum_key_cb(lv_event_t *e) {
             break;
 
         case LV_KEY_ESC:
-            if (!dialog_is_run()) {
+            if (from_vol && marker_available()) {
+                if (!marker_watch.watching) knob_press_watch(&marker_watch);
+            } else if (!dialog_is_run()) {
                 main_screen_vol_press();
             }
             break;
@@ -2297,6 +2341,7 @@ void main_screen_keys_enable(bool value) {
         lv_timer_del(keys_timer);
         keys_timer = NULL;
     }
+    marker_poll(lv_tick_get(), false);
     lv_group_remove_obj(spectrum);
     lv_group_set_editing(keyboard_group, false);
 }
@@ -2562,7 +2607,17 @@ static void on_if_shift_zoom(Subject *subj, void *user_data) {
  * is (a band of their own for the tags was a tall grey bar that took its room). */
 #define SPOT_LINE_H 8
 
+static void on_custom_marks_change(Subject *subj, void *user_data) {
+    /* A new label can cover a held DX spot at the same frequency. */
+    snap_hold = 0;
+    spot_marks_refresh();
+}
+
 static void on_cluster_spots_wf_change(Subject *subj, void *user_data) {
+    /* Release a held DX spot when its label is replaced. Reference marks
+     * never enter the list of frequencies that attract the tuning dial. */
+    if (param_i_get(cfg_call_marks)) snap_hold = 0;
+
     lv_coord_t y = wf_y;
 
     lv_coord_t strip = param_i_get(cfg_band_plan) ? BAND_PLAN_H : 0;
@@ -2570,11 +2625,11 @@ static void on_cluster_spots_wf_change(Subject *subj, void *user_data) {
     lv_obj_set_y(waterfall, y);
     freq_scale_lines_set_y(y);
     band_plan_set_y(y);
-    spot_marks_layout(y, y + strip + SPOT_LINE_H);
     cw_tune_set_floor(param_i_get(cfg_spectrum_show) ? -1 : y + strip + 4);   /* no spectrum to sit on */
     /* The cluster column starts under the band plan strip, not over it */
     y += strip;
     cluster_column_layout(y);
+    spot_marks_layout(y - strip, y + SPOT_LINE_H);
 }
 
 /* Another band: the band list may have changed on the web page since (a band added, renamed, moved) */
@@ -2614,6 +2669,7 @@ static void on_band_plan_change(Subject *subj, void *user_data) {
 static void on_band_region_change(Subject *subj, void *user_data) {
     band_plan_reload();
     band_plan_refresh();
+    spot_marks_refresh();
 }
 
 static void on_cluster_column_change(Subject *subj, void *user_data) {
@@ -2621,6 +2677,7 @@ static void on_cluster_column_change(Subject *subj, void *user_data) {
         mfk_cluster_gone();
     }
     cluster_column_refresh();
+    spot_marks_refresh();
 }
 
 
@@ -2921,6 +2978,9 @@ static void build(void) {
     cluster_column_init(obj, wf_y);
     wf_block_n = lv_obj_get_child_cnt(obj) - wf_block_n;
     subject_subscribe_delayed_and_notify((Subject*)cfg_cluster_spots_wf, on_cluster_spots_wf_change, NULL);
+    subject_subscribe_delayed((Subject*)cfg_call_marks, on_cluster_spots_wf_change, NULL);
+    subject_subscribe_delayed((Subject*)cfg_custom_marks, on_custom_marks_change, NULL);
+    subject_subscribe_delayed((Subject*)cfg_marker_list, on_custom_marks_change, NULL);
     subject_subscribe_delayed((Subject*)cfg_band_plan, on_band_plan_change, NULL);
     subject_subscribe_delayed((Subject*)cfg_band_region, on_band_region_change, NULL);
     subject_subscribe_delayed((Subject*)cfg_band_id, on_band_id_change, NULL);

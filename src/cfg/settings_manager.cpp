@@ -12,6 +12,7 @@
 #include <cctype>
 #include <cmath>
 #include <cstdio>
+#include <cstring>
 #include <iterator>
 
 extern "C" {
@@ -367,7 +368,7 @@ void SettingsManager::step_zoom_cb(Subject *subj, void *user_data) {
     static_cast<SettingsManager *>(user_data)->step_zoom(subj);
 }
 
-void SettingsManager::switch_band(int new_band_id, bool implicit) {
+void SettingsManager::switch_band(int new_band_id, bool implicit, int32_t key_hz, int32_t key_mode) {
     // Re-entrancy guard: an explicit switch triggered by setting p_band_id calls
     // switch_band(implicit=false). If that happens from inside this call (the
     // implicit path sets p_band_id below, firing the observer), return early so
@@ -400,6 +401,13 @@ void SettingsManager::switch_band(int new_band_id, bool implicit) {
         set_band_context(band_id_);
 
         load_band_switch(band_id_, implicit);
+
+        // Override the active dial inside this same notification batch. Neither
+        // CAT nor the radio sees an intermediate stop at the old (e.g. FT8) dial.
+        if (key_hz) {
+            fg_freq_set(key_hz);
+            cur_mode_set(key_mode);
+        }
 
         cp_fg_freq.recompute();
         cp_cur_mode.recompute();
@@ -1283,6 +1291,19 @@ std::string SettingsManager::encoder_bind_validate(const std::string &val) {
                             CTRL_VOX_GAIN, CTRL_VOX_AG, CTRL_VOX_DELAY})
         result[ctrl] = static_cast<char>(ENCODER_BIND_NONE);
     return result;
+}
+
+// Same grammar as the web Bands editor. Names go into an LVGL dropdown and
+// start with a letter so SQLite does not interpret them as numbers.
+std::string SettingsManager::band_key_group_validate(const std::string &s) {
+    if (s.empty() || s == "-") return s;
+    constexpr const char *letters = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz";
+    if (s.size() > 16 || !strchr(letters, s.front()) || s.back() == ' ' ||
+        s.find_first_not_of("ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789 _-") != std::string::npos)
+        return "";
+    std::string lower = s;
+    for (char &c : lower) if (c >= 'A' && c <= 'Z') c += 'a' - 'A';
+    return lower == "all" || lower == "none" ? "" : s;
 }
 
 std::string SettingsManager::country_validate(const std::string &val) {

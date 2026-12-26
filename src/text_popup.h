@@ -32,6 +32,10 @@ typedef bool (*textarea_window_cb_t)(void);
 lv_obj_t *textarea_window_open(textarea_window_cb_t ok_cb, textarea_window_cb_t cancel_cb);
 /* The same with a title in front of the text */
 lv_obj_t *textarea_window_open_w_label(textarea_window_cb_t ok_cb, textarea_window_cb_t cancel_cb, const char *text);
+/* Opt in after opening an empty field. Only changes the on-screen keyboard. */
+void textarea_window_initial_capital(void);
+/* A whole number, with a digits-only keypad when using the touch screen. */
+void textarea_window_digits(void);
 void textarea_window_close();
 /* Closes it as ESC does: its cancel callback, nothing taken. For the button that opened it, pressed again */
 void textarea_window_cancel(void);
