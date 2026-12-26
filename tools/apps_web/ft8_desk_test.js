@@ -184,3 +184,58 @@ test("a tune requires a complete idle snapshot before and after enabling ATU", (
   for (const edit of [{auto:1}, {tx:1}, {cq:1}, {sending:1}, {open:0}, {next:"CQ"}, {nocall:1}, {tx:null}, {proto:4}])
     assert.ok(!D.tuneState(s, {...f, ...edit}));
 });
+
+test("age follows the bulletin even when today's file was just saved",()=>{
+  const now=Date.UTC(2026,11,26,12), data=D.forecast("updated|14 Dec 2026 0058 GMT\nfetched|"+now/1000);
+  assert.equal(D.forecastTime(data), Date.UTC(2026,11,14,0,58));
+  assert.deepEqual(D.age(data,now),{old:true,label:"12 d ago"});
+  assert.equal(D.forecastTime({...data,updated:"31 Feb 2026 0058 GMT"}),now);
+  assert.equal(D.age({...data,updated:"27 Dec 2026 00:01 UTC"},now).label,"Age unknown");
+});
+
+test("shared conditions include the native cooldown and numeric radio ratings",()=>{
+  const c={busy:0, failed:0, wait:123, fetched:1798261000, updated:"14 Dec 2026 0058 GMT",
+           sfi:105, ssn:41, a:2, k:2, bands:[[1,2],[2,2],[1,1],[0,-1]]};
+  const frame=D.conditionsFrame(c);
+  assert.equal(frame.wait,123);
+  assert.equal(frame.data.fetched,c.fetched*1000);
+  assert.equal(frame.data.k,2);
+  assert.deepEqual(frame.data.ratings,[["Fair","Good"],["Good","Good"],["Fair","Fair"],["Poor",null]]);
+  for(const bad of [{bands:[]},{bands:[[0,1],[0,2],[0,3],[0,1]]},{wait:-1},{wait:301},{busy:"1"},{failed:null}])
+    assert.equal(D.conditionsFrame({...c,...bad}),null);
+  const empty=D.conditionsFrame({...c,bands:Array(4).fill([-1,-1]),sfi:-1,k:-1,fetched:0,failed:1});
+  assert.equal(empty.data,null);
+  assert.equal(empty.failed,true);
+});
+
+test("the pending message and radio send count are separate",()=>{
+  const m={open:1,tx:1,rep:3,next:"CQ_DX W1ABC FN31",maxrep:10};
+  assert.deepEqual(D.RETRIES,[3,4,5,6,8,10,12,15]);
+  assert.deepEqual(D.queueInfo(m),{message:"CQ DX W1ABC FN31",count:1,left:3,detail:"3 left"});
+  assert.equal(D.queueInfo({...m,sending:1}).detail,"2 more");
+  assert.equal(D.queueInfo({...m,sending:1,rep:1,next:"W1ABC W1XYZ 73"}).detail,"Final TX");
+  assert.equal(D.queueInfo({...m,sending:0,rep:2}).left,2);
+  assert.equal(D.queueInfo({...m,rep:-1,hound:1}).detail,"Hound");
+  assert.equal(D.queueInfo({...m,rep:-1}).detail,"Unlimited");
+  for (const change of [{tx:0},{rep:null},{rep:0},{rep:"9"},{nocall:1}]) {
+    const q=D.queueInfo({...m,...change});assert.equal(q.left,null);assert.equal(q.count,1);
+  }
+  for(const f of [null,{...m,open:0},{...m,next:""}]) assert.equal(D.queueInfo(f).count,0);
+});
+
+test("daily ADIF uses saved IDs across bands, activations and modes, independent of filters",()=>{
+  const day="20261226", one={file:"20261226.adi",id:"0123456789ab",qso_date:day,time_on:"000000",
+    call:"W1ABC",mode:"FT8",band:"40M"};
+  const two={...one,file:"POTA-123.adi",id:"bbbbbbbbbbbb",time_on:"235959",band:"20M"};
+  const three={...one,id:"333333333333",mode:"MFSK",submode:"FT4"};
+  const four={...one,id:"444444444444",mode:"SSB"};
+  const rows=[one,two,three,four,{...two,qso_date:"20261225",id:"aaaaaaaaaaaa"},
+    {...one,qso_date:"20261227",id:"cccccccccccc"},null];
+  const refs=mode=>D.adifSelection(rows,day,mode,()=>"");
+  assert.deepEqual(refs("FT8"),["20261226.adi:0123456789ab","POTA-123.adi:bbbbbbbbbbbb"]);
+  assert.deepEqual(refs("FT4"),["20261226.adi:333333333333"]);
+  assert.equal(refs("").length,4);
+  assert.deepEqual(refs("FT2"),[]);
+  for (const bad of [{id:undefined},{id:"123"},{file:"a.adi,extra.adi"},{file:"../daily.adi"}])
+    assert.equal(D.adifSelection([{...one,...bad}],day,"FT8",()=>""),null);
+});

@@ -3,6 +3,7 @@ Uses a temporary station and WSGI requests in memory, without a radio or listene
 SPDX-License-Identifier: LGPL-2.1-or-later
 """
 import gzip
+import io
 import json
 from pathlib import Path
 import re
@@ -11,6 +12,7 @@ import sys
 import tempfile
 import unittest
 from unittest.mock import patch
+from urllib.parse import urlencode
 from wsgiref.util import setup_testing_defaults
 
 import bottle
@@ -20,8 +22,8 @@ sys.path.insert(0, str(ROOT / "webserver/src"))
 from x6100_webserver import apps, settings, config_pages  # noqa: E402
 
 
-def get(path, **headers):
-    env = dict(PATH_INFO=path, REQUEST_METHOD="GET", HTTP_HOST="127.0.0.1", **headers)
+def request(path, method="GET", **headers):
+    env = dict(PATH_INFO=path, REQUEST_METHOD=method, HTTP_HOST="127.0.0.1", **headers)
     setup_testing_defaults(env)
     reply = []
 
@@ -34,6 +36,10 @@ def get(path, **headers):
     finally:
         if hasattr(result, "close"):
             result.close()
+
+
+def get(path, **headers):
+    return request(path, **headers)
 
 
 class Mobile(unittest.TestCase):
@@ -104,6 +110,33 @@ class Mobile(unittest.TestCase):
         record, = json.loads(data)["qsos"]
         self.assertEqual((record["call"], record["qso_date"], record["time_on"]), ("W1ABC", "20260605", "102825"))
         self.assertEqual(path.read_bytes(), body)
+
+    def test_daily_export_preserves_original_records(self):
+        # A QSO in the day file and another in an activation. Keep the
+        # byte count for a UTF-8 comment, even though it has four characters.
+        first = b"<CALL:5>W1ABC<QSO_DATE:8>20261226<TIME_ON:6>000000<MODE:3>FT8<BAND:3>40M<COMMENT:5>caf\xc3\xa9"
+        second = b"<CALL:5>W1ABC<QSO_DATE:8>20261226<TIME_ON:6>235959<MODE:3>FT8<BAND:3>20M"
+        previous = first.replace(b"20261226", b"20261225")
+        other = second.replace(b"<MODE:3>FT8", b"<MODE:4>MFSK<SUBMODE:3>FT4")
+        files = {"20261226.adi": [first, other], "POTA-001.adi": [second, previous]}
+        before = {}
+        for name, records in files.items():
+            path = self.home / "logs" / name
+            before[path] = b"<EOH>\n" + b"".join(rec + b"<EOR>\n" for rec in records)
+            path.write_bytes(before[path])
+        code, _, data = get("/api/logs")
+        self.assertEqual(code, 200)
+        rows = json.loads(data)["qsos"]
+        refs = [q["file"] + ":" + q["id"] for q in rows if q["qso_date"] == "20261226" and q["mode"] == "FT8"]
+        self.assertEqual(len(refs), 2)
+        body = urlencode({"sel": ",".join(refs), "fmt": "adi"}).encode()
+        code, headers, raw = request("/logs/export", "POST", CONTENT_TYPE="application/x-www-form-urlencoded",
+                                     CONTENT_LENGTH=str(len(body)), **{"wsgi.input": io.BytesIO(body)})
+        self.assertEqual(code, 200)
+        self.assertIn(".adi", headers["Content-Disposition"])
+        self.assertCountEqual([r.strip() for r in apps.adif_split(raw)[1][:-1]], [first, second])
+        for path, data in before.items():
+            self.assertEqual(path.read_bytes(), data)
 
 
 if __name__ == "__main__":

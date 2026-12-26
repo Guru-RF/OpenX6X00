@@ -2,9 +2,10 @@
 <!-- FT8, FT4 and FT2 on the radio. Adapted from OlivLoze's app wall.
      SPDX-License-Identifier: LGPL-2.1-or-later -->
 <link href="/static/css/apps.css?v=2" rel="stylesheet">
-<link href="/static/css/ft8_mobile.css?v=2" rel="stylesheet">
+<link href="/static/css/ft8_mobile.css?v=3" rel="stylesheet">
 <div class="app-page ft" id="console">
   <svg width="0" height="0" style="position:absolute" aria-hidden="true">
+    <symbol id="ft-download" viewBox="0 0 24 24"><path d="M12 3v12m-5-5 5 5 5-5M4 16v4h16v-4"/></symbol>
     <symbol id="ft-up" viewBox="0 0 24 24"><path d="m9 5 7 7-7 7"/></symbol>
     <symbol id="ft-sun" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M12 2v2m0 16v2M2 12h2m16 0h2M5 5l1.5 1.5m11 11L19 19M5 19l1.5-1.5m11-11L19 5"/></symbol>
     <symbol id="ft-moon" viewBox="0 0 24 24"><path d="M20 14A9 9 0 0 1 10 3a9 9 0 1 0 10 11Z"/></symbol>
@@ -14,6 +15,8 @@
     <symbol id="ft-wave" viewBox="0 0 24 24"><path d="M2 12h3l3-7 4 14 4-11 2 4h4"/></symbol>
     <symbol id="ft-globe" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><ellipse cx="12" cy="12" rx="4" ry="9"/><path d="M3 12h18"/></symbol>
     <symbol id="ft-list" viewBox="0 0 24 24"><path d="M3 5h1m4 0h13M3 12h1m4 0h13M3 19h1m4 0h13"/></symbol>
+    <symbol id="ft-panes" viewBox="0 0 24 24"><rect x="2" y="4" width="20" height="16" rx="2"/><path d="M12 4v16"/></symbol>
+    <symbol id="ft-filter" viewBox="0 0 24 24"><path d="M3 5h18M6 12h12M9 19h6"/></symbol>
     <symbol id="ft-pause" viewBox="0 0 24 24"><path d="M8 5v14m8-14v14" stroke-width="4"/></symbol>
     <symbol id="ft-play" viewBox="0 0 24 24"><path d="M6 4v16l13-8Z" fill="currentColor"/></symbol>
   </svg>
@@ -39,7 +42,6 @@
       </button>
       <button id="quick-atu" type="button" aria-label="Antenna tuner" disabled><small>ATU</small><b id="atu-value">—</b></button>
     </div>
-    <button id="settings" class="gear" aria-label="Radio controls and tuner" title="Radio controls and tuner" aria-haspopup="dialog"><svg class="fi"><use href="#i-sliders"/></svg><span><b id="mode">FT8</b><small id="config">Radio</small></span></button>
   </div>
 
   <div class="readouts">
@@ -50,16 +52,16 @@
       <span class="heard"><b id="heard">0</b> heard <span id="cq-count"></span><span class="wide"> · 5 min</span></span>
       <svg class="fi end"><use href="#ft-up"/></svg>
     </button>
-    <button id="display-btn" class="phone" aria-haspopup="dialog" aria-label="Change display and text size"><svg class="fi"><use id="view-symbol" href="#ft-wave"/></svg><span id="view-name">Waterfall</span><svg class="fi down"><use href="#ft-up"/></svg></button>
     <button id="connection" aria-label="Connection and pairing" aria-haspopup="dialog"><svg class="fi"><use href="#ft-link"/></svg><span id="role">Link</span></button>
     <span id="clock"><b id="utc" class="num">--:--:--</b> UTC</span>
   </div>
 
   <section class="app-wall" id="wall" aria-label="Radio activity">
-    <div id="phone-nav" class="phone" role="group" aria-label="Messages">
-      <button id="feed-all" data-feed="all" aria-pressed="true" aria-controls="dec" aria-haspopup="dialog"><span class="all-tag">All<i id="filter-dot" aria-hidden="true"></i></span><span id="feed-total">0</span></button>
+    <div id="phone-nav" role="group" aria-label="Messages">
+      <button id="display-btn" aria-haspopup="dialog" aria-label="Change display and text size"><svg class="fi"><use id="view-symbol" href="#ft-wave"/></svg><span id="view-name">Waterfall</span><svg class="fi down"><use href="#ft-up"/></svg></button>
+      <button id="feed-all" data-feed="all" aria-pressed="true" aria-controls="dec" aria-haspopup="dialog"><span class="all-tag">All<i id="filter-dot" aria-hidden="true"></i></span><span id="feed-total">0</span><svg class="fi" aria-hidden="true"><use href="#ft-filter"/></svg></button>
       <button id="feed-qso" data-feed="qso" aria-pressed="false" aria-controls="rx">QSO <span id="feed-replies">0</span></button>
-      <button id="feed-finished" data-feed="finished" aria-pressed="false" aria-label="Finished QSOs today UTC" aria-controls="finished">Finished <span id="feed-finished-count">—</span></button>
+      <button id="feed-finished" title="Logged today in UTC" data-feed="finished" aria-pressed="false" aria-label="Finished QSOs today UTC" aria-controls="finished">Finished <span id="feed-finished-count">—</span></button>
       <button id="pause-list" aria-pressed="false" aria-label="Pause incoming rows"><svg class="fi"><use id="pause-mark" href="#ft-pause"/></svg></button>
     </div>
     <button class="phone" id="latest" hidden>Latest</button>
@@ -69,7 +71,7 @@
       <button role="tab" data-t="m-none" aria-controls="m-none" aria-selected="false">List only</button>
     </div>
     <article class="mon pane show" data-g="top" id="m-wf">
-      <div class="mh"><span class="led off" id="led-wf"></span><h3>Waterfall</h3><span class="lbl">Tap to set TX tone</span>
+      <div class="mh"><span class="led off" id="led-wf"></span><h3>Waterfall</h3><span class="lbl" id="tone-hint">Tap to set TX tone</span>
         <div class="meta"><span class="lbl num" id="tone"></span></div></div>
       <div class="mb"><div class="wf"><div class="scale" id="scale"></div>
         <div class="wfb" id="wfb"><canvas id="wfc" width="480" height="256"></canvas><canvas id="wfo"></canvas>
@@ -108,11 +110,8 @@
     </div>
     <article class="mon pane show" data-g="bot" id="m-dec">
       <div class="mh"><h3>Band activity</h3><span class="lbl" id="slotn">Listening</span>
-        <div class="meta filters" role="group" aria-label="Filter decodes">
-          <button data-filter="all" aria-pressed="true">All</button><button data-filter="cq" aria-pressed="false">CQ</button>
-          <button data-filter="new" aria-pressed="false" title="CQ from stations not marked worked">New CQ</button>
-        </div><button id="b-clear" class="quiet">Clear</button></div>
-      <div class="mb"><div class="list" id="dec" data-filter="all">
+        <button id="b-clear" class="quiet" title="Clear band activity">Clear</button></div>
+      <div class="mb"><div class="list" id="dec">
         <div class="empty" id="dec-empty">Waiting for decodes on this frequency</div>
       </div>
       <section id="finished" hidden aria-label="Finished QSOs today UTC">
@@ -123,11 +122,12 @@
       </section></div>
     </article>
     <article class="mon pane" data-g="bot" id="m-rx">
-      <div class="mh"><h3>QSO</h3><span id="rx-dx" class="num">—</span>
+      <div class="mh"><h3 id="qso-heading">QSO</h3><span id="rx-dx" class="num">—</span>
         <div class="meta"><button class="quiet" id="sequence" aria-haspopup="dialog">Sequence <svg class="fi"><use href="#ft-up"/></svg></button></div></div>
       <div class="mb"><div class="list" id="rx">
         <div class="empty" id="rx-empty">Your messages, replies and logged contacts appear here.</div>
-      </div></div>
+      </div>
+      <button id="rx-latest" hidden>Latest</button></div>
     </article>
   </section>
 
@@ -136,10 +136,14 @@
     <div class="queue">
       <div id="slots" role="group" aria-label="Current slot"><span class="slot-a">A</span><span class="slot-b">B</span></div>
       <div class="tick"><b id="seconds">—</b><small id="timer">Slot</small></div>
-      <div class="payload"><span id="stage">Waiting for status</span><strong id="next">—</strong></div>
+      <button class="payload" id="queue-info" aria-haspopup="dialog" title="Queue and retries">
+        <span><span id="stage">Waiting for status</span><span id="attempts"></span> <svg class="fi"><use href="#ft-up"/></svg></span>
+        <strong id="next">—</strong>
+      </button>
       <button id="b-tone" aria-label="Adjust TX audio frequency" aria-haspopup="dialog"><span class="tone-label">TX</span><span class="tone-val"><b id="v-txf">—</b> Hz</span></button>
     </div>
     <div class="actions-ft">
+      <button id="settings" class="gear" aria-label="Radio controls and tuner" title="Radio controls and tuner" aria-haspopup="dialog"><svg class="fi"><use href="#i-sliders"/></svg><span><b id="mode">FT8</b><small id="config">Radio</small></span></button>
       <button id="b-tx" class="btn" disabled>Arm TX</button>
       <button id="b-cq" class="btn cq" disabled>Call CQ</button>
       <button id="b-auto" class="btn auto" disabled>Auto</button>
@@ -164,14 +168,15 @@
       <div class="take-actions"><button id="clear-filters">Reset filters</button><button class="primary" id="filters-done">Done</button></div>
     </section>
     <section id="display-settings" hidden>
-      <div id="view-choices" role="group" aria-label="Chart above the messages">
+      <div id="view-choices" role="group" aria-label="Charts above the messages">
+        <button data-chart="both" id="view-both" aria-pressed="false"><svg class="fi"><use href="#ft-panes"/></svg>Both</button>
         <button data-chart="m-wf" aria-pressed="true"><svg class="fi"><use href="#ft-wave"/></svg>Waterfall</button>
         <button data-chart="m-map" aria-pressed="false"><svg class="fi"><use href="#ft-globe"/></svg>Map</button>
         <button data-chart="m-none" aria-pressed="false"><svg class="fi"><use href="#ft-list"/></svg>List only</button>
       </div>
       <div class="setting"><span>Taller waterfall</span><button id="tall-wf" aria-pressed="false">Off</button></div>
       <div class="setting"><span>Larger message text</span><button id="text-size" aria-pressed="false">Off</button></div>
-      <div class="setting"><span>Tap waterfall to set TX tone</span><button id="tap-tone" aria-pressed="true">On</button></div>
+      <div class="setting"><span>Set TX tone from waterfall</span><button id="tap-tone" aria-pressed="true">On</button></div>
       <div class="setting"><span>Activity list</span><button id="clear-phone">Clear list</button></div>
       <p>These display choices apply to this browser. Pausing the list keeps the receiver, meters and TX controls live.</p>
     </section>
@@ -189,15 +194,24 @@
       <div class="facts"><div>Stations<b id="calls">—</b></div><div>Calling CQ<b id="cqs">—</b></div><div>Median SNR<b id="median">—</b></div></div>
       <p id="furthest"></p>
       <h3>HF forecast <span id="fresh"></span></h3>
-      <button id="reload">Refresh forecast</button>
+      <p id="source"></p>
+      <button id="reload" aria-describedby="cache-state" disabled>Refresh on radio</button>
       <p id="cache-state" role="status"></p>
       <table id="forecast"><thead><tr><th>Bands</th><th>Day</th><th>Night</th></tr></thead><tbody></tbody></table>
-      <div id="indices"></div><p id="source"></p>
-      <p id="refresh-info">Refresh uses this device’s internet connection. HF estimates from <a target="_blank" rel="noopener noreferrer" href="https://www.mapforham.com/hf-propagation/">Map for HAM</a> using NOAA SWPC data. One request every 5 minutes.</p>
+      <div id="indices"></div>
+      <p id="refresh-info">Shared with Propagation on the radio. Refresh uses the radio’s internet connection.</p>
     </section>
     <section id="options" hidden>
       <div class="setting"><span>Digital app</span><button id="b-open">Open</button><button id="b-mode" title="Cycle through the radio's modes">FT8</button></div>
       <div class="setting"><span>TX tone</span><button id="b-dn" aria-label="TX tone down 10 Hz">−</button><b id="v-tone">—</b><button id="b-up" aria-label="TX tone up 10 Hz">+</button></div>
+      <div class="setting"><span>Queue &amp; retries</span><button id="retry-settings" aria-haspopup="dialog">Sequence</button></div>
+      <div class="setting" id="adif-tools">
+        <select id="adif-scope" aria-label="Modes for ADIF download">
+          <option value="current" id="adif-mode">FT8</option><option value="all">All modes</option>
+        </select>
+        <button id="adif-download" aria-describedby="adif-status" disabled><svg class="fi"><use href="#ft-download"/></svg>Download today’s ADIF</button>
+      </div>
+      <p id="adif-status" role="status">All bands · Today UTC</p>
       <div class="setting"><span>Hold TX tone</span><button id="b-hold" aria-describedby="hold-info" aria-pressed="false">Off</button></div>
       <p id="hold-info">On keeps your TX tone when replying. Off follows the other station’s tone. You can still change yours manually.</p>
       <div class="setting"><span>Set power</span><button id="less" aria-label="Decrease set power">−</button><b id="set-power">—</b><button id="more" aria-label="Increase set power">+</button></div>
@@ -222,7 +236,15 @@
       <strong id="reply-text" class="num"></strong><p id="reply-info"></p><p id="reply-hint">Replying arms TX for the next available slot.</p>
       <button id="answer" class="primary">Reply</button>
     </section>
-    <section id="steps" hidden><div id="txgrid"></div><p id="repeats"></p><p>Only the highlighted message is queued by the radio. Other steps illustrate the exchange.</p></section>
+    <section id="steps" hidden>
+      <h3 id="repeats"></h3>
+      <strong id="queued-message" class="num" hidden></strong>
+      <div class="setting"><span>Retries per message</span><b id="retry-count">—</b></div>
+      <div id="retry-choices" role="group" aria-label="Send limit per message"></div>
+      <p id="retry-note" role="status"></p>
+      <h3>QSO sequence</h3>
+      <div id="txgrid"></div>
+    </section>
     <div class="sheet-status" id="notice" role="status"></div>
   </dialog>
 </div>
@@ -230,8 +252,8 @@
 <script src="/static/js/radio_link.js?v=2"></script>
 <script src="/static/js/radio_session.js?v=9"></script>
 <script src="/static/js/app_wall.js?v=5"></script>
-<script src="/static/js/ft8_desk.js?v=3"></script>
-<script src="/static/js/ft8_mobile.js?v=3"></script>
+<script src="/static/js/ft8_desk.js?v=4"></script>
+<script src="/static/js/ft8_mobile.js?v=4"></script>
 <script>
   startFt8Mobile({{!me}}, {{!grid}});
 </script>
