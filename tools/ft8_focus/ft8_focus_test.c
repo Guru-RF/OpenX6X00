@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: LGPL-2.1-or-later
-/* FT8 focus across view changes, editor return and dialog close/open (#447).
- * The decoder's input here is synthetic CQ rows. Only its UI job runs. */
+/* FT8 focus, digital display, logging and browser commands. Inject synthetic
+ * decodes and route the real FT8 waveform to a stub in place of the player. */
 #include "ft8_window.c"
 #include "front_keys.h"
 #include "gui_wake.h"
@@ -9,13 +9,19 @@
 
 #include <assert.h>
 #include <fcntl.h>
+#include <linux/input.h>
+#include <sys/ioctl.h>
+#include <sys/stat.h>
 #include <sqlite3.h>
 #include "cfg/settings_manager_api.h"
 
 static int simulated_tx;
-tx_worker_rc_t __wrap_tx_worker_run(const char *text, int32_t rate, float gain, tx_abort_fn_t abort, void *ctx) {
+static time_t simulated_time;
+bool __wrap_tx_player_stream(tx_fill_fn_t fill, void *data, int32_t hz, float gain, tx_abort_fn_t abort, void *ctx) {
+    int16_t block[256];
+    assert(!abort(ctx) && fill(block, 256, data) == 256);
     simulated_tx++;
-    return TX_WORKER_SENT;
+    return true;
 }
 
 bool __wrap_dialog_field_day_log(const qso_log_record_t *r) {
@@ -23,9 +29,6 @@ bool __wrap_dialog_field_day_log(const qso_log_record_t *r) {
     field_station_t st = {0};
     return field_log_add("day.adi", &q, &st);
 }
-#include <linux/input.h>
-#include <sys/ioctl.h>
-#include <sys/stat.h>
 
 void fixture_screen(void);
 
@@ -167,7 +170,9 @@ static void contact(void) {
         .type = FTX_MSG_TYPE_REPORT, .local_snr = -6, .remote_snr = -9, .freq_hz = 1700}};
     assert(ft8_window_remote(FT8_RC_REPLY, 0, &row));
     slot_info_t slot = {.odd = true};
-    assert(transmit(&slot, 0, true) && simulated_tx == 1);
+    simulated_time = 1767395146;
+    assert(transmit(&slot, 1, true) && simulated_tx == 1);
+    simulated_time = 0;
     /* The operator has moved the cursor and changed power before the RR73 arrives. */
     set_tx_freq(1800);
     cfg_pwr_set(4);
@@ -196,7 +201,6 @@ static void contact(void) {
     close_ft8();
 }
 
-static time_t simulated_time;
 int __real_clock_gettime(clockid_t id, struct timespec *now);
 int __wrap_clock_gettime(clockid_t id, struct timespec *now) {
     if (simulated_time && id == CLOCK_REALTIME) {
@@ -289,6 +293,59 @@ static void bands(void) {
     expect(fixture_command("banddown", NULL), "browser band down accepted");
     step();
     expect(cparam_i_get(cfg_fg_freq) == dial, "back to original preset");
+    close_ft8();
+}
+
+static void replies(void) {
+    scenario = "browser reply timing and Auto";
+    open_ft8();
+    slot_info_t rx = {0}, tx = {.odd = true};
+    simulated_time = 1767395130;
+    on_tick(&rx, true, 0, NULL);
+    add_rx_text(-7, "CQ DL1ABC JO01", &rx, 1200, 0);
+    step();
+    char id[16];
+    snprintf(id, sizeof(id), "%u", fixture_last_id());
+    simulated_time += 17;   /* 2 s into the opposite slot, inside the waveform player's budget */
+    assert(fixture_command("reply", id));
+    step();
+    ft8_status_t status;
+    ft8_window_status(&status);
+    expect(status.tx && status.in_ms == 0, "eligible reply due now");
+    int before = simulated_tx;
+    expect(!transmit(&rx, 2, false), "never in the caller's slot");
+    expect(transmit(&tx, 2, false) && simulated_tx == before + 1, "reply reaches player this slot");
+    simulated_time += 2;
+    expect(!transmit(&tx, 4, false), "late reply waits");
+    ft8_window_status(&status);
+    expect(status.in_ms == 26000, "late countdown to next correct parity");
+    assert(fixture_command("reply", id));
+    step();
+    expect(!transmit(&tx, 4, false) && simulated_tx == before + 1, "late first attempt cannot reach player");
+    ft8_window_status(&status);
+    expect(status.in_ms == 26000, "late first attempt remains queued");
+
+    assert(fixture_command("auto", NULL));
+    step();
+    simulated_time += 11;
+    on_tick(&rx, true, 0, NULL);
+    add_rx_text(-8, "ON6URE DL1ABC -12", &rx, 1200, 0);
+    step();
+    snprintf(id, sizeof(id), "%u", fixture_last_id());
+    assert(strstr(tx_msg.msg, " R-08"));
+    simulated_time += 16;
+    assert(transmit(&tx, 1, true));
+    simulated_time += 14;
+    on_tick(&rx, true, 0, NULL);
+    add_rx_text(-9, "ON6URE DL1ABC RR73", &rx, 1200, 0);
+    assert(strstr(tx_msg.msg, " 73"));
+    /* Tablet still shows the previous report when Auto has already decoded RR73. */
+    fixture_command("reply", id);
+    step();
+    expect(strstr(tx_msg.msg, " 73") && tx_msg.repeats == 1, "stale tap cannot restore repeated R-report");
+    simulated_time = 0;
+    ft8_window_remote(FT8_RC_AUTO, 0, NULL);
+    ft8_window_remote(FT8_RC_STOP, 0, NULL);
     close_ft8();
 }
 
@@ -441,9 +498,12 @@ int __wrap_main(void) {
     lv_obj_add_event_cb(lv_group_get_focused(keyboard_group), count_spectrum_key, LV_EVENT_KEY, NULL);
 
     assert(qso_log_init());
+    ftx_worker_init(12000, FTX_PROTOCOL_FT8);
     contact();
     check_display();
     bands();
+    replies();
+    ftx_worker_free();
     scenario = "fresh Traffic";
     open_ft8();
     traffic();

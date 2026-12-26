@@ -50,7 +50,7 @@ with tempfile.TemporaryDirectory(dir=build, prefix="ft8-focus-") as tmp:
     link[link.index("-o") + 1] = str(exe)
     wraps = ("main panel_update_visibility radio_set_digi_cap radio_set_ptt mem_save mem_load knobs_display "
              "main_screen_lock_mode main_screen_lock_freq ft8_udp_init radio_set_modem radio_set_pwr "
-             "tx_player_base_gain_offset audio_worker_create tx_worker_run dialog_field_day_log clock_gettime").split()
+             "tx_player_base_gain_offset audio_worker_create tx_player_stream dialog_field_day_log clock_gettime").split()
     subprocess.run(link + ["-Wl,--wrap=" + name for name in wraps], cwd=build, check=True)
 
     # Show the program only packaged assets, a fresh factory DB and its own FIFOs.

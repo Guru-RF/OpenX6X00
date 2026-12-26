@@ -162,6 +162,16 @@ static ftx_tx_msg_t    tx_msg;      /* the next transmission, "" none */
  * what a decoder step queued for the GUI before it is out of date (the step answered a station, the
  * operator called CQ since) */
 static uint32_t        tx_gen;
+static bool            first_reply; /* first attempt at a browser selection, under qso_mux */
+static time_t          auto_slot;   /* the last decode that changed Auto's answer */
+static char            auto_call[sizeof(((ftx_msg_meta_t *)0)->call_de)];
+
+/* A row can reach us after the slot's first tick. Give a first FT8 reply the same
+ * waveform budget as that tick. CQ, retries, FT4 and FT2 retain their usual limits. */
+static float reply_limit(void) {
+    return first_reply && cur_proto() == FTX_PROTOCOL_FT8 ? tx_worker_ft8_limit() : tx_start_limit();
+}
+
 /* Our transmission is on: set under qso_mux as transmit() takes the message, cleared under it by
  * each stop (TX CQ off, TX Call off, Hound, the panel's STOP, decoder_stop), so a stop after the
  * message was taken still ends it (tx_stopped_cb). Read anywhere */
@@ -931,6 +941,9 @@ static void decoder_start(void) {
     ftx_worker_set_own_call(params.callsign.x);
     ftx_qso_processor_set_hound(p, hound_on);                     /* a restart in Hound mode stays in it */
     qso_lock();     /* the panel's status reads it */
+    first_reply = false;
+    auto_slot = 0;
+    rx_slot_start = 0;
     qso        = p;
     decoder_on = true;
     rx_held    = false;
@@ -1412,6 +1425,7 @@ static void tx_cq_cb(button_data_t *btn) {
     subject_i_set(tx_enabled, true);
     qso_lock();
     strcpy(tx_msg.msg, cq);
+    first_reply = false;
     tx_odd = first_tx_slot_odd();
     /* "CQ_DX ON6URE JO21" goes out as "CQ DX ..." */
     msg_schedule_text_fmt("Next TX: %s%s%s", tx_msg.msg[2] == '_' ? "CQ " : "",
@@ -1796,6 +1810,7 @@ static void hound_cb(button_data_t *btn) {
     subject_i_set(cq_enabled, false);
     qso_lock();
     sending  = false;
+    first_reply = false;
     hound_on = !hound_on;
     tx_msg.msg[0] = '\0';
     memset(&hound, 0, sizeof(hound));
@@ -1935,8 +1950,9 @@ static bool kb_ok_cb(void) {
 /* ---- the list ---- */
 
 /* A row of the list (or a station of the Live Map, or a remote reply): answer it */
-static void list_pressed(const cell_data_t *cd) {
+static void answer_row(const cell_data_t *cd, bool browser) {
     if (sending) {
+        if (browser) return;
         tx_call_off();
         return;
     }
@@ -1976,11 +1992,19 @@ static void list_pressed(const cell_data_t *cd) {
     char was[sizeof(tx_msg.msg)], next[sizeof(tx_msg.msg)];
 
     qso_lock();
+    /* The browser may still be showing the report as a newer RR73 arrives.
+     * Check under the same lock as Auto, even before its new row reaches the GUI. */
+    if (browser && cd->slot_start && cd->slot_start < auto_slot && param_i_get(cfg_ft8_auto) &&
+        !strcmp(cd->meta.call_de, auto_call)) {
+        qso_unlock();
+        return;
+    }
     snprintf(was, sizeof(was), "%s", tx_msg.msg);
     ftx_qso_processor_start_qso(qso, (ftx_msg_meta_t *)&cd->meta, &tx_msg);
     snprintf(next, sizeof(next), "%s", tx_msg.msg);
     if (next[0]) tx_odd = !cd->odd;
     tx_gen++;
+    first_reply = browser;
     qso_unlock();
     if (!next[0]) {
         msg_schedule_text_fmt("Invalid message");
@@ -2000,6 +2024,10 @@ static void list_pressed(const cell_data_t *cd) {
     snprintf(row.text, sizeof(row.text), "Start QSO with %s", cd->meta.call_de);
     row_post(&row);
     msg_schedule_text_fmt("Next TX: %s", next);
+}
+
+static void list_pressed(const cell_data_t *cd) {
+    answer_row(cd, false);
 }
 
 static void list_close(void) {
@@ -2115,6 +2143,11 @@ static void add_rx_text(int16_t snr, const char *text, const slot_info_t *slot, 
     int done = done_n;
     ftx_qso_processor_add_rx_text(qso, text, snr, &meta, hound_on ? &ignored : &tx_msg);
 
+    if (!hound_on && meta.to_me && strcmp(was, tx_msg.msg)) {
+        first_reply = false;
+        auto_slot = rx_slot_start;
+        snprintf(auto_call, sizeof(auto_call), "%s", meta.call_de);
+    }
     if (hound_on) {
         /* The processor follows the Fox too, its answers unsent, and may complete that QSO: Hound's
          * RR73 alone logs it. A QSO from before Hound on (aside set) is logged at its station's late
@@ -2270,9 +2303,9 @@ static bool transmit(const slot_info_t *slot, float sec, bool first) {
     ftx_tx_msg_t out;
     ui_job_t     j = {0};
     uint32_t     gen;
-    bool         overran = sec >= tx_start_limit();
 
     qso_lock();
+    bool overran = sec >= reply_limit();
     if (!decoder_on || (overran && (!first || is_ft2())) || !tx_msg.msg[0] || tx_odd != slot->odd ||
         !subject_i_get(tx_enabled)) {
         qso_unlock();
@@ -2288,6 +2321,7 @@ static bool transmit(const slot_info_t *slot, float sec, bool first) {
         int hz = hound_tx_freq(&hound, params.ft8_tx_freq.x, (unsigned)rand());
         if (hz != params.ft8_tx_freq.x) ui_job_tx_freq(&j, hz);
     }
+    first_reply = false;
     out     = tx_msg;
     gen     = tx_gen;
     sending = true;     /* a stop from now on clears it */
@@ -2566,6 +2600,7 @@ void ft8_window_status(ft8_status_t *s) {
     qso_lock();
     next      = tx_msg;
     odd_slots = tx_odd;
+    float limit = reply_limit();
     s->qso    = qso && ftx_qso_processor_has_current(qso);
     s->hound  = hound_on;
     qso_unlock();
@@ -2581,7 +2616,7 @@ void ft8_window_status(ft8_status_t *s) {
         int   n   = (int)(sec / slot);              /* this slot's number in the minute */
         bool  odd = (n % 2) != 0;
         float t;
-        if (odd == odd_slots && fmodf(sec, slot) < tx_start_limit()) t = sec;           /* about to go, this slot */
+        if (odd == odd_slots && fmodf(sec, slot) < limit) t = sec;           /* about to go, this slot */
         else t = (n + (odd == odd_slots ? 2 : 1)) * slot;                                 /* the next slot of our parity */
         s->in_ms = (int32_t)((t - sec) * 1000);
         if (s->in_ms < 0) s->in_ms = 0;
@@ -2619,7 +2654,10 @@ bool ft8_window_remote(ft8_rc_t what, int32_t arg, const cell_data_t *cell) {
             lv_event_send(dialog.obj, what == FT8_RC_BAND_UP ? EVENT_BAND_UP : EVENT_BAND_DOWN, NULL);
             break;
         case FT8_RC_TXFREQ: set_tx_freq_in_filter(arg); break;
-        case FT8_RC_REPLY:  if (cell) list_pressed(cell); break;
+        case FT8_RC_REPLY:
+            if (!cell || sending || kb_open || !params.callsign.x[0] || !cell->meta.call_de[0]) return false;
+            answer_row(cell, true);
+            break;
     }
     return true;
 }

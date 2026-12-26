@@ -34,6 +34,10 @@ typedef enum {
     TX_WORKER_LATE,     /* FT8/FT4 not keyed: so late into its slot that more than a fifth would be left out */
 } tx_worker_rc_t;
 
+/* Latest FT8 selection the player can still accept, seconds from the slot boundary.
+ * slot_run checks the actual sample count and time again before keying. */
+float tx_worker_ft8_limit(void);
+
 /* Transmit tx_text */
 tx_worker_rc_t tx_worker_run(const char    *tx_text,
                              int32_t        audio_sample_rate,

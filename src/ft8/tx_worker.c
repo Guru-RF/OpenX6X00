@@ -34,6 +34,10 @@
  * first Costas array and a fifth of its bits gone, the far end may not decode it (not checked on the air) */
 #define LATE_SHARE      5
 
+float tx_worker_ft8_limit(void) {
+    return TX_START_NS / 1e9f + FT8_NN * FT8_SYMBOL_PERIOD / LATE_SHARE;
+}
+
 /* The waveform handed to tx_player_stream, lined up with the slot at its first block */
 typedef struct {
     int16_t    *next;
