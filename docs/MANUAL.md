@@ -337,8 +337,9 @@ are the ones with every app shown.
 - The MFK walks the items of an app or a list; a press chooses.
 - ESC closes popups and apps.
 - A press of VOL does not close menus or apps, and in a text field it types
-  nothing; on the main screen it still works as ESC. Held, it is still one
-  press.
+  nothing. On the main screen a short press works like ESC. With
+  [Hold VOL to mark](#waterfall) enabled, a long press while receiving
+  opens the marker prompt. See [Controls](#controls).
 - A text box (a call, a message, a password) takes Enter as OK. Without a
   keyboard the on-screen keyboard is under it: its Enter, its tick and the
   hand mic's F-INP are OK, its keyboard key (bottom left) closes the box and
@@ -1682,7 +1683,7 @@ Over the waterfall. Where: Settings > Display > MAIN SCREEN.
 | Band plan | the band plan's segments in a strip at the top (which plan: see [Band plan](#band-plan)) |
 | Calling marks | regional calling frequencies in place of DX tags |
 | Custom markers | show your saved labels. **Edit markers** opens the list |
-| Hold VOL to mark | hold the volume knob to mark the dial or manage the marker there (off by default) |
+| Hold VOL to mark | hold the volume knob to open the marker prompt at the dial frequency (off by default) |
 | Cluster spots | the DX cluster calls at their frequencies (see [DX Cluster](#dx-cluster)) |
 | Cluster column | the spot list in a box on the right |
 
@@ -1692,7 +1693,8 @@ Personal labels are visible by default. The list starts empty.
 The VOL shortcut is off by default.
 
 Turn on **Hold VOL to mark** under Settings > Display > MAIN SCREEN. On
-the main screen while receiving, hold VOL for about 0.4 seconds.
+the main screen while receiving, hold VOL for about 0.4 seconds. The
+prompt takes the dial frequency once when it opens. Opening it saves nothing.
 
 - At a frequency without a personal marker, enter a name below the
   frequency. The on-screen keyboard switches to lowercase after the first

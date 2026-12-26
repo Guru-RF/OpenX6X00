@@ -538,6 +538,25 @@ class AutoOpen(unittest.TestCase):
 
 
 class DisplayPage(unittest.TestCase):
+    def test_vol_marker_help(self):
+        """A hold opens a draft. Both knob descriptions must mention the shortcut."""
+        with open(os.path.join(TOP, "webserver", "src", "x6100_webserver", "views", "display.html")) as f:
+            rows = dict(re.findall(r'\["(marker_hold|knob_press_next)", "[^"]+", "([^"]+)"', f.read()))
+        self.assertIn("open the marker prompt", rows["marker_hold"])
+        self.assertIn("Confirm the name to save", rows["marker_hold"])
+        self.assertIn("without saving", rows["marker_hold"])
+        self.assertIn("Hold VOL to mark takes priority", rows["knob_press_next"])
+
+        with open(os.path.join(TOP, "docs", "MANUAL.md")) as f:
+            manual = f.read()
+        self.assertRegex(manual, r"(?m)^#+ Controls$")
+        entries = [p for p in manual.split("\n- ") if p.startswith(("A press of VOL", "Knob press: next control"))]
+        self.assertEqual(len(entries), 3)
+        for paragraph in entries:
+            self.assertIn("[Hold VOL to mark](#waterfall)", paragraph)
+            self.assertIn("marker prompt", " ".join(paragraph.split()))
+        self.assertIn("[Controls](#controls)", entries[-1])
+
     def test_each_row_is_an_option_of_the_radio(self):
         """Every row of the Display page's cards is an option the GUI's socket knows by that name (cfg_socket.cpp:
         disp_get reports it, disp_set takes it); a row it does not report is never shown. The walkie screen's mini
