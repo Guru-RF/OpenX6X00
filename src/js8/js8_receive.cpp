@@ -13,6 +13,7 @@
 
 #include <atomic>
 #include <chrono>
+#include <cstdio>
 #include <cmath>
 #include <cstring>
 #include <memory>
@@ -121,6 +122,11 @@ js8_rx_t *js8_rx_create(int rate, int submode_mask, const char *my_call, const j
     config.submodes   = submode_mask;
 
     js8::Receiver::Callbacks hooks;
+    // Keep the busy-window warning without flooding the log with per-buffer diagnostics.
+    hooks.on_log = [](const std::string &line) {
+        if (line.find("decode window merged:") != std::string::npos || line.starts_with("error:"))
+            std::fprintf(stderr, "JS8: %s\n", line.c_str());
+    };
     hooks.on_frame = [self](const js8::RxFrame &f) {
         if (!self->user.on_frame) return;
         const js8_rx_msg_t m = to_msg(f, self->call);
