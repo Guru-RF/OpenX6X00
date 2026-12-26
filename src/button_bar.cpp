@@ -289,9 +289,20 @@ static button_data_t btn_zoom = {.type = BTN_TEXT, .label = "Spectrum\nZoom", .p
                                  .hold = knob_bind_hold, .ctrl = CTRL_SPECTRUM_FACTOR, .encoder_allowed = true};
 static button_data_t btn_wf_ref = knob([] { return text("WF ref:\n%+i dB", cfg_sm.p_waterfall_ref.get()); },
                                        CTRL_WF_REF, &cfg_sm.p_waterfall_ref);
-/* AGC, PRE, ATT and ATU: a press does what their key does; held, they go on a knob like NB and NR */
-static button_data_t btn_agc = knob_toggle(agc_label, [](button_data_t *) { main_screen_agc_next(); }, CTRL_AGC,
-                                           &cfg_sm.cp_cur_agc);
+/* The X6200 has no physical AGC key. With a shift stored, holding AGC on MFK 2 pauses or resumes it. */
+static void agc_hold(button_data_t *d) {
+#ifdef BOARD_X6200
+    if (cfg_sm.p_band_tx_shift.get()) {
+        main_screen_toggle_split();
+        return;
+    }
+#endif
+    knob_bind_hold(d);
+}
+
+static button_data_t btn_agc = {.type = BTN_TEXT_FN, .label_fn = agc_label,
+                                .press = [](button_data_t *) { main_screen_agc_next(); }, .hold = agc_hold,
+                                .ctrl = CTRL_AGC, .encoder_allowed = true, .subj = &cfg_sm.cp_cur_agc};
 /* PRE and ATT: the X6200 has no PRE key (the X6100's PRE key, held: ATT), and its sensitivity is specified with
  * the preamp on; per band, as the keys set them */
 static button_data_t btn_pre = knob_toggle([] { return text("PRE:\n%s", on_off(cfg_sm.cp_cur_pre.get())); },

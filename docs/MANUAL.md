@@ -407,7 +407,10 @@ chooses another control. Behind the value, it means a turn adjusts that value.
   others. A press of an on/off button (NB, NR, DNF, VOX, PRE, ATT, ATU)
   switches it; a press of AGC takes it to the next of Off, Slow, Fast, Auto.
 - AGC is on the MFK 2:4 page, PRE, ATT and ATU on VOL 2:2, Step (the tuning
-  step, as FST) on the DFL page. On a knob, a turn steps AGC and Step forward
+  step, as FST) on the DFL page. On the X6200, if the band has a
+  [TX shift](#tx-shift) stored, holding AGC pauses or resumes the shift.
+  To change its knob assignment, hold AGC on a band with zero shift.
+  On a knob, a turn steps AGC and Step forward
   or back, stopping at Off and Auto, and at the ends of
   [Tuning steps from, to](#waterfall), 10 Hz and 100 kHz by default (the AGC
   and FST keys go round), and switches PRE, ATT and ATU. Up to v0.3.7 AGC,
@@ -3459,7 +3462,7 @@ repeater's input, or a QO-100 station whose receive and transmit converters
 put the satellite at two different frequencies. Where: Settings > General >
 CONTROLS > TX shift <band>, kHz (the band the radio is on; not shown on a band
 the radio cannot transmit on), or the web configurator's Bands page, TX shift
-column. 0 is off; up to 10 MHz up or down (9999 kHz in Settings).
+column. The offset can be up to 10 MHz up or down (9999 kHz in Settings).
 
 - With a shift, split comes on and VFO B stays at VFO A + the shift, in A's
   mode: tune A anywhere (the knob, a memory, the band keys, CAT, TCI, the
@@ -3470,8 +3473,14 @@ column. 0 is off; up to 10 MHz up or down (9999 kHz in Settings).
 - The VFO key gives the reverse: on VFO B the radio listens on the
   repeater's input (A = B - the shift) and transmits on its output; the
   status bar reads REV. The VFO key again goes back.
-- Split off (AGC held) pauses the shift: simplex on A, the shift kept for when
-  split comes on again. A shift of 0 turns split off too.
+- In Settings, turn off the switch next to the offset to transmit on the
+  receive frequency. Turn it back on to use the saved offset again. The
+  switch controls split. Entering a new nonzero offset turns it on.
+  Setting the offset to 0 clears it and turns split off. At 0 the switch
+  is disabled so it leaves ordinary split alone.
+- To pause or resume a stored shift on the X6200, hold **AGC** (F2 on the
+  MFK 2:4 page). A tap still changes AGC. On the X6100, hold the physical
+  AGC key. In Walkie Talkie mode, hold AGC on WLK 3.
 - The shift belongs to the band: another band has its own, or none. For
   repeaters in part of a band only, give them a band of their own on the web
   Bands page (for example 10m ending at 29.520 MHz and a "10m FM" from 29.520
@@ -8874,8 +8883,9 @@ Connecting to a gateway:
   belong to a band):
   - Split on with VFO B on another frequency, or a TX shift on: no key,
     "Winlink: no TX, split would send on 14.200.000, not 14.105.000" or
-    "Winlink: no TX, a TX shift is set on this band". Turn split off (AGC
-    held), or put B on the same frequency.
+    "Winlink: no TX, a TX shift is set on this band". Pause the
+    [TX shift](#tx-shift). For ordinary split, turn split off or put B
+    on the same frequency.
   - XIT or RIT set (the XIT and RIT buttons): no key, "Winlink: no TX, XIT is
     set (+500 Hz)" or "Winlink: no TX, RIT is set (+500 Hz)". XIT moves the
     transmission off the gateway's frequency, RIT moves what ARDOP hears. Set

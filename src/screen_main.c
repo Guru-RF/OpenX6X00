@@ -611,6 +611,12 @@ static bool toggle_param(ParamInt *p) {
     return on;
 }
 
+void main_screen_toggle_split(void) {
+    toggle_param(cfg_band_split);
+    spectrum_clear();
+    tiny_vfo();
+}
+
 static bool toggle_cparam(ComputedParamInt *p) {
     bool on = !cparam_i_get(p);
 
@@ -1653,9 +1659,7 @@ static void front_key_cb(lv_event_t *e) {
             if (tap) {
                 main_screen_agc_next();
             } else if (hold) {
-                toggle_param(cfg_band_split);
-                spectrum_clear();
-                tiny_vfo();
+                main_screen_toggle_split();
             }
             break;
 

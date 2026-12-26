@@ -136,7 +136,7 @@ static lv_coord_t   row_pool[8][64];    /* row descriptors: one per card of the 
 static lv_coord_t   *row_dsc = row_pool[0];
 static int          card_n;
 
-/* Sliders that follow a setting changed elsewhere (band change) */
+/* Controls that follow a setting changed elsewhere (band change) */
 static std::vector<Subscription> observers;
 
 /* Tabs: three pages of buttons, the first button of each turns the page. A tab's button (or its
@@ -1086,7 +1086,27 @@ static uint8_t make_transverters(uint8_t row) {
  * active one + the shift (the input of an FM repeater, a QO-100 station's IF). Not on a band the radio cannot
  * transmit on */
 static void tx_shift_cb(lv_event_t *e) {
-    cfg_sm.tx_shift_set(lv_spinbox_get_value(lv_event_get_target(e)) * 1000);
+    int32_t khz = lv_spinbox_get_value(lv_event_get_target(e));
+
+    /* Moving the cursor also refreshes the spinbox. Only an edit should turn split back on. */
+    if (khz != cfg_sm.p_band_tx_shift.get() / 1000) cfg_sm.tx_shift_set(khz * 1000);
+}
+
+/* Pausing a shift only switches split. With no offset, split belongs to the two independent VFOs. */
+static void tx_shift_switch_cb(lv_event_t *e) {
+    if (cfg_sm.p_band_tx_shift.get()) {
+        cfg_sm.p_band_split.set(lv_obj_has_state(lv_event_get_target(e), LV_STATE_CHECKED));
+    }
+}
+
+static void tx_shift_switch_follow(Subject *, void *data) {
+    lv_obj_t *sw = (lv_obj_t *)data;
+    bool      shift = cfg_sm.p_band_tx_shift.get() != 0;
+
+    if (shift) lv_obj_clear_state(sw, LV_STATE_DISABLED);
+    else lv_obj_add_state(sw, LV_STATE_DISABLED);
+    if (shift && cfg_sm.p_band_split.get()) lv_obj_add_state(sw, LV_STATE_CHECKED);
+    else lv_obj_clear_state(sw, LV_STATE_CHECKED);
 }
 
 static uint8_t make_tx_shift(uint8_t row) {
@@ -1100,6 +1120,9 @@ static uint8_t make_tx_shift(uint8_t row) {
     wl_row_label(row, label);
     lv_obj_t *sb = row_spin(row, 1, 3, SMALL_3, cfg_sm.p_band_tx_shift.get() / 1000, -9999, 9999, 4);
     lv_obj_add_event_cb(sb, tx_shift_cb, LV_EVENT_VALUE_CHANGED, NULL);
+    lv_obj_t *sw = row_switch(row, 4, 3, SMALL_3, false, tx_shift_switch_cb, NULL);
+    observers.emplace_back(cfg_sm.p_band_tx_shift.subscribe_and_notify(tx_shift_switch_follow, sw));
+    observers.emplace_back(cfg_sm.p_band_split.subscribe(tx_shift_switch_follow, sw));
     return row + 1;
 }
 
@@ -3417,7 +3440,7 @@ static void grid_delete() {
     if (page) {
         lv_group_focus_cb_t cb = lv_group_get_focus_cb(keyboard_group);
 
-        observers.clear();     /* their sliders go with the page */
+        observers.clear();     /* their controls go with the page */
         lv_group_set_editing(keyboard_group, false);
         /* Not while the rows go: the focus steps back over them and focus_cb() would colour
          * a row label already deleted (Settings opened again on the theme, then a tab) */
