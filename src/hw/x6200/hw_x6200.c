@@ -50,7 +50,9 @@ SAME(radio_pre_off, x6200_pre_off);      SAME(radio_pre_on, x6200_pre_on);
 SAME(radio_key_manual, x6200_key_manual); SAME(radio_key_auto_left, x6200_key_auto_left);
 SAME(radio_key_auto_right, x6200_key_auto_right);
 SAME(radio_iambic_a, x6200_iambic_a);    SAME(radio_iambic_b, x6200_iambic_b);
-SAME(radio_iambic_ultimatic, x6200_ultimatic);
+/* The library has no name for Ultimatic. gdyuldin's base takes it as 2 in the same two bits (its
+ * docs/host-protocol.md); only a base with the extended page is sent it (HW_IAMBIC_MODE below) */
+SAME(radio_iambic_ultimatic, 2);
 SAME(radio_mic_builtin, x6200_mic_builtin); SAME(radio_mic_handle, x6200_mic_handle);
 SAME(radio_mic_auto, x6200_mic_auto);
 SAME(RADIO_HKEY_SPCH, X6200_HKEY_SPCH);  SAME(RADIO_HKEY_TUNER, X6200_HKEY_TUNER);
