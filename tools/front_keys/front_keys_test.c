@@ -19,6 +19,7 @@
  */
 
 #include "front_keys.h"
+#include "base_wait.h"
 #include "main.h"
 
 #include <errno.h>
@@ -211,6 +212,7 @@ int lv_event_send(lv_obj_t *obj, lv_event_code_t code, void *param) {
     static const char *keys[KEYPAD_FST + 1] = {
         [KEYPAD_BAND_UP] = "",     [KEYPAD_F1]  = "F1:",  [KEYPAD_POWER] = "POWER:", [KEYPAD_PTT] = "PTT:",
         [KEYPAD_APP]     = "APP:", [KEYPAD_KEY] = "KEY:", [KEYPAD_MSG]   = "MSG:",   [KEYPAD_DFN] = "DFN:",
+        [KEYPAD_F5]      = "F5:",
     };
     event_keypad_t    *ev      = param;
     size_t             n       = strlen(got);
@@ -336,6 +338,45 @@ static void key(uint16_t code, int value) {
     if (write(fifo, in, sizeof(in)) != sizeof(in))
         printf("FIFO not written\n");
 }
+
+#ifdef BOARD_X6200
+static bool waiting;
+
+bool base_update_waiting(void) {
+    return waiting;
+}
+
+static void base_countdown(void) {
+    start();
+    key(BTN_TRIGGER_HAPPY6, 1);      /* BAND UP held across the end of the write */
+    run_to(20);
+    waiting = true;
+    run_to(600);
+    key(BTN_TRIGGER_HAPPY6, 0);
+    run_to(620);
+    check("PRESS@10", "base written: no more band steps or release from a key already down");
+
+    start();
+    const uint16_t keys[] = {BTN_TRIGGER_HAPPY6, BTN_TRIGGER_HAPPY4, BTN_TRIGGER_HAPPY11, BTN_TRIGGER_HAPPY20,
+                             BTN_TRIGGER_HAPPY21, BTN_TRIGGER_HAPPY27};
+    for (size_t i = 0; i < sizeof(keys) / sizeof(keys[0]); i++) key(keys[i], 1);
+    keypad_power_set(true);
+    run_to(1200);
+    check_true(!keypad_vol_down() && !mfk->pressed, "countdown: VOL and MFK presses ignored");
+    for (size_t i = 0; i < sizeof(keys) / sizeof(keys[0]); i++) key(keys[i], 0);
+    keypad_power_set(false);
+    run_to(1300);
+    check("", "countdown: no band, PTT, mode, physical F5 or power events reach the radio");
+
+    keypad_button(KEYPAD_F5, 1);
+    run_to(1400);
+    keypad_button(KEYPAD_F5, 0);
+    key(BTN_TRIGGER_HAPPY6, 1);
+    key(BTN_TRIGGER_HAPPY6, 0);
+    run_to(1500);
+    check("F5:PRESS@1300 F5:RELEASE@1400", "touch Close still works, keys still blocked afterwards");
+}
+#endif
 
 /* One event alone */
 static void ev(uint16_t type, uint16_t code, int value) {
@@ -551,6 +592,9 @@ int main(void) {
     app_and_msg();
     device();
     lost();
+#ifdef BOARD_X6200
+    base_countdown();
+#endif
     unlink(path);
     printf("%d cases, %d wrong\n", cases, bad);
     return bad != 0;

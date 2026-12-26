@@ -15,7 +15,7 @@ build/front_keys.c: $(SRC)/front_keys.c
 	mkdir -p build && cp $< $@
 
 build/front_keys_x6200: BOARD_FLAGS = -DBOARD_X6200=1
-front_keys_test build/front_keys_x6200: front_keys_test.c build/front_keys.c $(SRC)/front_keys.h $(SRC)/gui_events.h \
+front_keys_test build/front_keys_x6200: front_keys_test.c build/front_keys.c $(SRC)/front_keys.h $(SRC)/gui_events.h $(SRC)/base_wait.h \
                                         $(SRC)/evdev_sync.c $(SRC)/evdev_sync.h $(wildcard stub_include/*.h stub_include/*/*.h)
 	$(CC) $(CFLAGS) $(BOARD_FLAGS) -o $@ front_keys_test.c build/front_keys.c $(SRC)/evdev_sync.c ../speech/silent.c \
 		-Wl,--wrap=ioctl

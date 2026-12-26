@@ -11,6 +11,7 @@
  * (kbd_hyper.h): CapsLock+L logs a QSO, CapsLock+Space is PTT, and the others. */
 
 #include "key_input.h"
+#include "base_wait.h"
 #include "voice_focus.h"
 
 #include "cw_encoder.h"
@@ -89,7 +90,7 @@ static void caps_light(void) {
 
 /* A chord's action, after the read of its key: it opens windows and moves the keyboard's focus */
 static void chord_run(void *arg) {
-    main_screen_chord((int)(intptr_t)arg);
+    if (!base_update_waiting()) main_screen_chord((int)(intptr_t)arg);
 }
 
 void keyboard_chord(int action) {
@@ -209,7 +210,7 @@ bool paddle_keyer_volume_dev(dev_t dev) {
 #define MEDIA_VOL_REPEAT_MS 100
 
 static void media_vol_run(void *arg) {
-    main_screen_media_vol((int)(intptr_t)arg);
+    if (!base_update_waiting()) main_screen_media_vol((int)(intptr_t)arg);
 }
 
 static void media_key(const struct input_event *ev, int dir, bool only_wake) {
@@ -346,7 +347,7 @@ static void vol_read_cb(lv_timer_t *t) {
         while (vol_node[i].fd >= 0 && (n = read(vol_node[i].fd, &ev, sizeof(ev))) > 0) {
             int dir = ev.type == EV_KEY ? vol_dir(ev.code, vol_node[i].brackets) : 0;
 
-            if (dir) {
+            if (dir && !base_update_waiting()) {
                 bool saver = backlight_saver_on();
                 bool woke  = backlight_tick() && ev.value == 1;
 
@@ -384,6 +385,7 @@ static bool next_key(void *unused, uint16_t *scancode, uint32_t *key, int *state
     ssize_t            n;
 
     while ((n = read(evdev_fd, &ev, sizeof(ev))) > 0) {
+        if (base_update_waiting()) continue;
         if (ev.type == EV_SYN && ev.code == SYN_DROPPED) {
             if (resync(scancode, key, state)) {
                 return true;
@@ -452,6 +454,9 @@ static bool next_key(void *unused, uint16_t *scancode, uint32_t *key, int *state
 }
 
 static void kbd_read(lv_indev_drv_t *drv, lv_indev_data_t *data) {
+    if (base_update_waiting()) {
+        kbd_keys.down = kbd_keys.queued = false;    /* no LVGL repeat or overlapping key */
+    }
     kbd_keys_read(&kbd_keys, next_key, NULL, data);
 }
 

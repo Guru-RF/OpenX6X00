@@ -34,6 +34,7 @@
 #include "dialog_base_update.h"
 
 #include "base_ours.h"
+#include "base_wait.h"
 #include "button_bar.h"
 #include "clock.h"
 #include "gui_events.h"
@@ -112,7 +113,7 @@ typedef struct {
 
 static lv_obj_t   *body, *head, *list, *scroll, *label;
 static lv_timer_t *timer;
-static state_t     st;
+static _Atomic state_t st;                      /* also read by the keyboard paddle thread */
 static char        text[TEXT_SIZE];
 static size_t      len;
 static FILE       *logf;
@@ -140,6 +141,10 @@ static int              last_rc = -1;
 static bool             recover, lent;          /* lent: the base lent (radio_base_hold) from a write to the power-off */
 static char             check_line[200];
 static bool             for_ours;               /* opened for our base (base_update_open_ours), until closed */
+
+bool base_update_waiting(void) {
+    return st == ST_WRITTEN;
+}
 
 /* ---- the log: on screen and on the card -------------------------------------------------------------------------- */
 
@@ -375,9 +380,17 @@ static void head_show(const char *status) {
 
     if (!head) return;
     power_text(pw, sizeof(pw));
-    snprintf(s, sizeof(s), "BASE FIRMWARE   this base: %s%s%s   power: %s\n%s", radio_base_ver_str(),
-             st >= ST_FLASHING ? ", writing " : "", st >= ST_FLASHING ? armed.ver : "", pw,
-             status && status[0] ? status : check_line);
+    if (st == ST_WRITTEN) {
+        char left[16];
+
+        base_wait_time(left, sizeof(left), since(&t_written));
+        snprintf(s, sizeof(s), "BASE FIRMWARE   this base: %s, written %s   power: %s\nPower-off in ~%s   %s",
+                 radio_base_ver_str(), armed.ver, pw, left, status ? status : "");
+    } else {
+        snprintf(s, sizeof(s), "BASE FIRMWARE   this base: %s%s%s   power: %s\n%s", radio_base_ver_str(),
+                 st >= ST_FLASHING ? ", writing " : "", st >= ST_FLASHING ? armed.ver : "", pw,
+                 status && status[0] ? status : check_line);
+    }
     lv_label_set_text(head, s);
 }
 
@@ -902,6 +915,12 @@ static void flash_ended(int rc) {
         case 0:
             st = ST_WRITTEN;
             clock_gettime(CLOCK_MONOTONIC, &t_written);
+            /* A key already down must not click on release. Leave the touch buttons alone. */
+            for (lv_indev_t *i = lv_indev_get_next(NULL); i; i = lv_indev_get_next(i)) {
+                if (lv_indev_get_type(i) == LV_INDEV_TYPE_KEYPAD || lv_indev_get_type(i) == LV_INDEV_TYPE_ENCODER)
+                    lv_indev_wait_release(i);
+            }
+            head_show(NULL);
             say("--- written. The base starts the new firmware (its stream on ttyS1), but the GUI's I2C to it stays "
                 "locked, and about three minutes on the base switches the radio off. Then switch it on again. The "
                 "base stays lent until then; this log goes on to the card.");
@@ -977,8 +996,7 @@ static void watch_serial(void) {
     if (st == ST_FLASHING) {
         snprintf(status, sizeof(status), "WRITING base %s: %.0f s   %s", armed.ver, since(&t_start), s);
     } else if (st == ST_WRITTEN) {
-        int w = (int)since(&t_written);
-        snprintf(status, sizeof(status), "WRITTEN %d:%02d ago, %s   %s", w / 60, w % 60,
+        snprintf(status, sizeof(status), "%s   %s",
                  streaming     ? "firmware running, the power-off ahead"
                  : stream_seen ? "stream stopped: the power-off"
                                : "waiting for the firmware's stream",

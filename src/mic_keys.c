@@ -21,6 +21,7 @@
 
 #include "mic_keys.h"
 
+#include "base_wait.h"
 #include "screen_light.h"
 #include "gui_events.h"
 #include "key_input.h"
@@ -92,9 +93,10 @@ static void hold_timer_stop(void) {
 }
 
 static void held_cb(lv_timer_t *t) {
+    hold_timer = NULL;      /* one shot: LVGL deletes it */
+    if (base_update_waiting()) return;
     cur.state = HKEY_LONG;
     post();
-    hold_timer = NULL;      /* one shot: LVGL deletes it */
 }
 
 static bool all_up(void) {
@@ -102,10 +104,11 @@ static bool all_up(void) {
 }
 
 bool hkey_down(uint32_t key) {
-    return (uint32_t)cur.key == key && !all_up();
+    return !base_update_waiting() && (uint32_t)cur.key == key && !all_up();
 }
 
 void hkey_put(uint32_t code) {
+    if (base_update_waiting()) return;   /* includes digits sent straight to the focused widget */
     if (code == 0) {
         if (cur.state == HKEY_PRESS || cur.state == HKEY_LONG) {
             cur.state = cur.state == HKEY_PRESS ? HKEY_RELEASE : HKEY_LONG_RELEASE;

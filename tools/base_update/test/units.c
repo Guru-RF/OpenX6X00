@@ -13,6 +13,7 @@
 #define main base_flash_main
 #include "../base_flash.c"
 #undef main
+#include "../../../src/base_wait.h"
 
 /* gdyuldin's own v1.2.4, the base before OpenX6X00's: nobody's list has it */
 #define HIS_1_2_4 "e0739981755ff97ec9625c4bcc557b6d7d96a5a5faff547052c38a1fad29594b"
@@ -76,6 +77,19 @@ static bool taken(const char *name, bool unknown, const char *ver) {
 int main(int argc, char **argv) {
     char    h[65];
     uint8_t pkt[1029], blk[1024];
+
+    /* The window uses elapsed monotonic time, including a late tick or time spent closed. */
+    const struct { double elapsed; const char *want; } wait[] = {
+        {0, "3:00"}, {1, "2:59"}, {120.7, "1:00"}, {121, "0:59"},
+        {179.999, "0:01"}, {180, "0:00"}, {200, "0:00"},
+    };
+    for (size_t i = 0; i < sizeof(wait) / sizeof(wait[0]); i++) {
+        char left[16], what[80];
+
+        base_wait_time(left, sizeof(left), wait[i].elapsed);
+        snprintf(what, sizeof(what), "X6200 at %.3f s after write: %s left", wait[i].elapsed, wait[i].want);
+        expect(!strcmp(left, wait[i].want), what);
+    }
 
     clock_gettime(CLOCK_MONOTONIC, &t0);
     sha256_hex((const uint8_t *)"abc", 3, h);
