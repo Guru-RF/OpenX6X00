@@ -39,6 +39,16 @@ void conditions_refresh(bool force);
 /* "" idle, "Fetching", "No answer" (the last fetch failed) */
 const char *conditions_state(void);
 
+/* Consistent view for subscribers. Reading does not initiate a network request. */
+typedef struct {
+    conditions_t data;
+    unsigned     revision;
+    int          wait_s;       /* time until another manual request is allowed */
+    bool         fetching, failed;
+} conditions_status_t;
+
+void conditions_status(conditions_status_t *s);
+
 /* Poor, Fair, Good */
 const char *cond_rating_name(cond_rating_t r);
 

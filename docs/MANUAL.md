@@ -10124,12 +10124,14 @@ the page again to restart the app. FT8 waits for you to select Open.
 
 Choose **Apps > FT8** (`/ft8`) for FT8, FT4 or FT2 on the radio. The page
 uses the configured callsign and locator each time it opens. The browser
-shows the waterfall, map, band activity and current exchange. A phone has
-tabs for the reports and a choice of waterfall, map or list only. The map
-shows stations heard in the last half hour. A tap on the waterfall sets
-the TX tone unless you turn that off in Display.
+shows the waterfall, map, band activity and current exchange. A wide screen
+shows all four together. On a phone, choose the waterfall, map or list only
+in **Display** and switch between reports and **QSO**. The map shows stations
+heard in the last half hour. A tap on the waterfall sets the TX tone unless
+you turn that off in Display.
 
-Opening the page leaves the radio as it is. Tap the mode button, then **Open** to
+Opening the page leaves the radio as it is. Tap the mode button beside
+**Arm TX** at the bottom, then **Open** to
 start FT8 if the radio is idle. If another device has control, tap an action
 to bring up **Take control**. Tap it separately, then repeat the action
 once control changes.
@@ -10147,11 +10149,24 @@ once control changes.
   the reply arms TX.
   **Stop** ends FT8 TX and clears the queue. Closing the page, pausing
   reports or losing Wi-Fi leaves the radio running.
-- On a phone, tap the selected **All** tab to hide worked stations, show
+- Tap the message beside the countdown or select **Queue & retries** in the
+  radio controls. The radio queues one outgoing message at a time. The count
+  shows how many sends remain for it. During TX it shows how many more may
+  follow. A reply can advance the sequence before they are used.
+  **Retries per message** counts the first send. It changes the radio's
+  Retries setting for new messages. The current queue keeps its count.
+  Final messages can use a single send. Hound uses its own timeout.
+- Tap the selected **All** tab to hide worked stations, show
   CQ only or set a minimum SNR. Its dot is yellow while filtering and green
   otherwise. **QSO** shows the exchange. **Finished** lists contacts logged
   since midnight UTC in the current mode, across bands, including earlier
   sessions. The browser remembers display and filter choices.
+- Choose **FT8 > Download today’s ADIF** on a phone or desktop to save the
+  current mode's logged contacts for today UTC, across all bands. Select
+  **All modes** to include the rest of the day's log. The radio exports
+  saved ADIF records, including earlier sessions. Activity filters do not
+  affect the download. If a new QSO is still being written, download again
+  after it appears in the radio's log.
 - During TX the page shows the power and SWR reported by the radio. In RX,
   tap each reading to switch its last transmission between peak and median.
   The mode button shows the power setting.
@@ -10160,10 +10175,15 @@ once control changes.
   **Tuning transmits RF.** Check the antenna and frequency first. Move
   your finger off the button before releasing to cancel. Once tuning starts,
   FT8 Stop cannot stop the internal tuner.
-- Tap the day and night ratings for local activity and the radio's cached
-  forecast. Only **Refresh forecast** requests an online update from Map for
-  HAM using the browser's internet connection. Reception and control use the
-  connection to the radio.
+- Tap the day and night ratings at the top left for five minutes of local
+  activity and the N0NBH / HamQSL forecast shared with **Propagation**.
+  In RX, a paired operator can select **Refresh on radio** without taking
+  control. The radio uses its own internet connection, with at most one
+  manual request every five minutes across all clients. The last successful
+  forecast stays available offline. The age follows the published bulletin
+  when its timestamp is available. Local activity is independent of it.
+  On older firmware, refresh in **Propagation > Conditions** and set
+  **Retries** on the radio's second FT8 button page.
 
 ### JS8 in the browser
 

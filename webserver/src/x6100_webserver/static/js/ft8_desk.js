@@ -43,9 +43,51 @@ const Ft8Desk = (function() {
     }
     return data;
   }
+  // A fresh file can still contain an old HamQSL bulletin. Preserve the radio
+  // fetch time as a fallback for older formats with no usable publication date.
+  function forecastTime(d) {
+    if (!d) return 0;
+    const m=/^(\d{1,2}) ([A-Za-z]{3}) (\d{4}) (\d\d):?(\d\d) (?:GMT|UTC)$/.exec(d.updated || "");
+    if (m) {
+      const month="jan feb mar apr may jun jul aug sep oct nov dec".split(" ").indexOf(m[2].toLowerCase());
+      if (month>=0 && +m[3]>=2020 && +m[4]<24 && +m[5]<60) {
+        const utc=Date.UTC(+m[3],month,+m[1],+m[4],+m[5]);
+        if (new Date(utc).getUTCDate()===+m[1]) return utc;
+      }
+    }
+    return d.fetched || 0;
+  }
+  // Ratings use the radio's COND_UNKNOWN, COND_POOR, COND_FAIR and COND_GOOD enum.
+  function conditionsFrame(frame) {
+    if (!frame || ![0,1].includes(frame.busy) || ![0,1].includes(frame.failed) ||
+        !Number.isInteger(frame.wait) || frame.wait<0 || frame.wait>300 ||
+        !Array.isArray(frame.bands) || frame.bands.length!==GROUPS.length ||
+        !frame.bands.every(p=>Array.isArray(p) && p.length===2 && p.every(v=>[-1,0,1,2].includes(v)))) return null;
+    const ratings=frame.bands.map(pair=>pair.map(v=>["Poor","Fair","Good"][v] || null));
+    const data={ratings,updated:typeof frame.updated==="string" ? frame.updated.slice(0,32) : "",
+      fetched:Number.isInteger(frame.fetched) && frame.fetched>0 && frame.fetched<1e11 ? frame.fetched*1000 : null};
+    for (const k of ["sfi","ssn","a","k"])
+      if (Number.isInteger(frame[k]) && frame[k]>=0 && frame[k]<10000) data[k]=frame[k];
+    const have=ratings.some(pair=>pair.some(Boolean)) || data.sfi!=null || data.k!=null;
+    return {data:have?data:null,busy:!!frame.busy,failed:!!frame.failed,wait:frame.wait};
+  }
+  const RETRIES=Object.freeze([3,4,5,6,8,10,12,15]);
+  // One outgoing message. rep is decremented by the radio after the slot, never by a browser timer.
+  function queueInfo(f) {
+    const message=f && f.open && typeof f.next==="string" ? f.next.trim().replace(/^CQ_/,"CQ ") : "";
+    const count=message?1:0;
+    const active=!!(count && f.tx && !f.nocall);
+    const limited=active && Number.isInteger(f.rep) && f.rep>0;
+    const left=limited ? f.rep-(f.sending?1:0) : null;
+    const detail=!count ? "0 queued" : !active ? "TX off" :
+      f.rep===-1 && f.hound ? "Hound" : f.rep===-1 ? "Unlimited" :
+      left==null ? "" : f.sending ? (left===0?"Final TX":left+" more") : left+" left";
+    return {message,count,left,detail};
+  }
   function age(d, now) {
-    if (!d || !d.fetched || d.fetched > now + 60000) return {old:true, label:"Age unknown"};
-    const minutes = Math.max(0, Math.floor((now - d.fetched)/60000));
+    const time=forecastTime(d);
+    if (!time || time > now + 60000) return {old:true, label:"Age unknown"};
+    const minutes = Math.max(0, Math.floor((now - time)/60000));
     return {old:minutes >= 120, label:minutes < 60 ? minutes + " min ago" :
       minutes < 1440 ? Math.floor(minutes / 60) + " h ago" : Math.floor(minutes / 1440) + " d ago"};
   }
@@ -251,6 +293,23 @@ const Ft8Desk = (function() {
     const when=time.slice(0,2)+":"+time.slice(2,4)+(time.length===6?":"+time.slice(4,6):"")+" UTC";
     return {call,when,mode,band,sec,minute:time.length===4,sent:field("rst_sent"),got:field("rst_rcvd"),grid:field("gridsquare")};
   }
+  // Match Finished across the day's logs and activations. Only the server
+  // has the original ADIF bytes. Use its stable file + record IDs for export.
+  function contactKey(c) { return [c.call,c.mode,c.sec,c.band].join("|"); }
+  function adifSelection(rows,day,mode,bandForHz) {
+    if (!Array.isArray(rows) || !/^\d{8}$/.test(day) || (mode && !PROTOS.includes(mode))) return null;
+    const records=new Map();
+    for (const row of rows) {
+      if (!row || String(row.qso_date || "").trim()!==day) continue;
+      const c=mode && loggedContact(row,day,bandForHz);
+      if (mode && (!c || c.mode!==mode)) continue;
+      if (typeof row.file!=="string" || !/^[^,\\/\0\r\n]+\.adi$/.test(row.file) ||
+          typeof row.id!=="string" || !/^[0-9a-f]{12}$/.test(row.id)) return null;
+      const ref=row.file+":"+row.id;
+      records.set(c ? contactKey(c) : ref,ref);
+    }
+    return Array.from(records.values());
+  }
   function sameContact(a,b){
     if(a.mode!==b.mode || (a.band && b.band && a.band!==b.band))return false;
     const x=a.call,y=b.call;
@@ -258,7 +317,7 @@ const Ft8Desk = (function() {
     return (a.minute || b.minute) ? Math.floor(a.sec/60)===Math.floor(b.sec/60) : Math.abs(a.sec-b.sec)<=4;
   }
 
-  return {PROTOS, signalGrade, matches, tuneState, baseCall, logWatcher, loggedContact, sameContact,
-          presets, path, mhz, forecast, age, activity, meter, blocked, navigator, GROUPS, GROUP_BANDS};
+  return {PROTOS, signalGrade, matches, tuneState, baseCall, logWatcher, loggedContact, contactKey, adifSelection, sameContact,
+          presets, path, mhz, forecast, forecastTime, conditionsFrame, RETRIES, queueInfo, age, activity, meter, blocked, navigator, GROUPS, GROUP_BANDS};
 })();
 if (typeof module !== "undefined" && module.exports) module.exports = Ft8Desk;

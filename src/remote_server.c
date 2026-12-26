@@ -116,6 +116,7 @@
 #include "cfg/cfg_api.h"
 #include "cluster/client.h"
 #include "cluster/spots.h"
+#include "conditions.h"
 #include "dialog_field.h"
 #include "dsp.h"
 #include "ext_tune.h"
@@ -1234,6 +1235,30 @@ static void panel_broadcast(const char *s) {
             client_text(&clients[i], s);
 }
 
+/* One shared Propagation snapshot. Only an explicit operator request goes online.
+ * A new panel sees the current copy, and all panels follow the radio's own updates. */
+static void panel_conditions(client_t *client, unsigned *seen) {
+    conditions_status_t s;
+    char                line[512], updated[2 * sizeof(s.data.updated) + 4];
+
+    conditions_status(&s);
+    if (seen) {
+        if (*seen == s.revision) return;
+        *seen = s.revision;
+    }
+    const conditions_t *d = &s.data;
+    json_str(updated, sizeof(updated), d->updated);
+    int len = snprintf(line, sizeof(line),
+                       "conditions {\"busy\":%d,\"failed\":%d,\"wait\":%d,\"fetched\":%lld,\"updated\":%s,"
+                       "\"sfi\":%d,\"ssn\":%d,\"a\":%d,\"k\":%d,\"bands\":[[%d,%d],[%d,%d],[%d,%d],[%d,%d]]}",
+                       s.fetching, s.failed, s.wait_s, (long long)d->fetched, updated, d->sfi, d->ssn, d->a, d->k,
+                       d->band[0][0], d->band[0][1], d->band[1][0], d->band[1][1],
+                       d->band[2][0], d->band[2][1], d->band[3][0], d->band[3][1]);
+    if (len <= 0 || (size_t)len >= sizeof(line)) return;
+    if (client) client_text(client, line);
+    else panel_broadcast(line);
+}
+
 /* The bands and the band plan: to one client, when it subscribes */
 static void panel_hello(client_t *c) {
     static int32_t start[32], stop[32];
@@ -1627,7 +1652,7 @@ static void ft8_status_line(char *buf, size_t n, const ft8_status_t *s) {
     k += snprintf(buf + k, n - k, ",\"in\":%d,\"slot\":%d,\"rep\":%d,\"qso\":%d,\"hound\":%d,\"nocall\":%d,\"logged\":",
                   s->in_ms, s->slot_ms, s->repeats, s->qso, s->hound, s->nocall);
     k += json_str(buf + k, n - k, s->logged);
-    snprintf(buf + k, n - k, ",\"logged_s\":%d}", s->logged_s);
+    snprintf(buf + k, n - k, ",\"logged_s\":%d,\"maxrep\":%d}", s->logged_s, s->max_repeats);
 }
 
 /* What the panel asks of the apps, on the LVGL thread */
@@ -1799,7 +1824,7 @@ static void app_apply(void *arg) {
     }
 }
 
-/* "ft8 open|close|cq|stop|auto|hold|mode|txcall|bandup|banddown", "ft8 txfreq HZ", "ft8 reply ID" */
+/* "ft8 open|close|cq|stop|auto|hold|mode|txcall|bandup|banddown", "ft8 txfreq HZ", "ft8 reply ID", "ft8 retries N" */
 static bool app_ft8_cmd(const char *what, const char *arg) {
     static const struct {
         const char *name;
@@ -1809,7 +1834,13 @@ static bool app_ft8_cmd(const char *what, const char *arg) {
                {"bandup", FT8_RC_BAND_UP}, {"banddown", FT8_RC_BAND_DOWN}};
     acmd_t a = {.id = A_FT8};
 
-    if (!strcasecmp(what, "open")) {
+    if (!strcasecmp(what, "retries")) {
+        if (!arg || !*arg || strlen(arg) > 2 || *arg == '0' || strspn(arg, "0123456789") != strlen(arg))
+            return false;
+        a.what = FT8_RC_RETRIES;
+        a.arg  = atoi(arg);
+        if (!ft8_retries_valid(a.arg)) return false;
+    } else if (!strcasecmp(what, "open")) {
         a.id = A_FT8_OPEN;
     } else if (!strcasecmp(what, "close")) {
         a.id = A_FT8_CLOSE;
@@ -1934,6 +1965,8 @@ static void *panel_thread(void *arg) {
     static char    jline[1024];     /* the JS8 state's line: its texts may be escaped whole */
     bool           have_last = false;
     uint32_t       sp_seq = 0, spots_gen = 0, plan_gen = band_plan_gen();
+    unsigned       cond_seen = 0;
+    uint64_t       cond_ms = 0;
     uint64_t       state_ms = 0, meter_ms = 0, spots_ms = 0, ft8_ms = 0, ft8_sent_ms = 0;
     char           line[512];
     (void)arg;
@@ -1994,6 +2027,7 @@ static void *panel_thread(void *arg) {
                 if (c->panel_fresh) {
                     c->panel_fresh = false;
                     panel_hello(c);
+                    panel_conditions(c, NULL);
                     if (!changed)
                         pstate_line(line, sizeof(line), &s);
                     client_text(c, line);
@@ -2047,6 +2081,10 @@ static void *panel_thread(void *arg) {
         }
 
         /* The apps: the FT8 state when it changed, the CW text, a log's answer */
+        if (now - cond_ms >= 1000) {
+            cond_ms = now;
+            panel_conditions(NULL, &cond_seen);
+        }
         if (now - ft8_ms >= FT8_MS) {
             ft8_ms = now;
             ft8_status_t fs, a, b;
@@ -2564,10 +2602,24 @@ static void handle_text(client_t *c, char *text) {
         tune_cmd(c, atoi(a[1]) != 0, n >= 3 ? a[2] : NULL);
     } else if ((!strcmp(a[0], "ft8") || !strcmp(a[0], "js8")) && n >= 3 && !strcmp(a[1], "wf")) {
         c->appwf = atoi(a[2]) != 0;         /* only watching: no role needed */
+    } else if (!strcmp(a[0], "conditions") && n == 2) {
+        if (!strcmp(a[1], "refresh")) {
+            /* Like the phone clock, this needs an operator, but never takes RF control. */
+            if (!allowed(c, ROLE_OPERATE, false)) return;
+            if (radio_get_state() != RADIO_RX || radio_get_modem()) {
+                client_text(c, "err conditions: wait for RX");
+                return;
+            }
+            conditions_refresh(true);
+        } else if (strcmp(a[1], "get")) {
+            client_text(c, "err conditions get|refresh");
+            return;
+        }
+        panel_conditions(c, NULL);
     } else if (!strcmp(a[0], "ft8") && n >= 2) {
         if (!allowed(c, ROLE_OPERATE, true))
             return;
-        if (!app_ft8_cmd(a[1], n >= 3 ? a[2] : NULL))
+        if ((!strcasecmp(a[1], "retries") && n != 3) || !app_ft8_cmd(a[1], n >= 3 ? a[2] : NULL))
             client_textf(c, "err ft8 %s", a[1]);
     } else if (!strcmp(a[0], "wefax") && n >= 3 && !strcmp(a[1], "rows")) {
         c->fax = atoi(a[2]) != 0;           /* only watching: no role needed */

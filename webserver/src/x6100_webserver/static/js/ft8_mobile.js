@@ -26,15 +26,22 @@ function startFt8Mobile(call, grid) {
   const phone = matchMedia("(max-width:760px), (max-width:1040px) and (max-height:500px) and (orientation:landscape)");
   const viewport = document.querySelector('meta[name=viewport]');
   if (viewport && !/viewport-fit/.test(viewport.content)) viewport.content += ", viewport-fit=cover";
-  const phonePrefs = {
+  const prefs = {
     get(key, fallback) { try { return localStorage.getItem("ft8.phone."+key) ?? fallback; } catch (_) { return fallback; } },
     set(key, value) { try { localStorage.setItem("ft8.phone."+key,value); } catch (_) {} }
   };
-  let medianSWR=phonePrefs.get("lastSWR","peak")==="median";
-  let medianPower=phonePrefs.get("lastPower","peak")==="median";
-  let tall=phonePrefs.get("tall","0")==="1";
-  let large = phonePrefs.get("large","0") === "1", tapTone = phonePrefs.get("tap","1") === "1";
-  const visiblePane = id => !document.hidden && (!phone.matches || document.getElementById(id).classList.contains("show"));
+  let medianSWR=prefs.get("lastSWR","peak")==="median";
+  let medianPower=prefs.get("lastPower","peak")==="median";
+  let tall=prefs.get("tall","0")==="1";
+  let large = prefs.get("large","0") === "1", tapTone = prefs.get("tap","1") === "1";
+  // Keep the desktop's dual chart independent of the last phone tab.
+  const charts = {"m-wf":["Waterfall","wave"],"m-map":["Map","globe"],"m-none":["List only","list"]};
+  const choice = prefs.get("desktopChart","both");
+  let desktopChart = Object.keys(charts).includes(choice) ? choice : "both";
+  function visiblePane(id) {
+    return !document.hidden && (phone.matches ? document.getElementById(id).classList.contains("show") :
+      desktopChart === "both" || desktopChart === id);
+  }
 
   /* ================= the map ================= */
   /* the kinds' colours, apps.css's */
@@ -102,7 +109,7 @@ function startFt8Mobile(call, grid) {
   let online = false, stalled = false, auth = null, cap = null, rows = [], weather = null;
   let liveTx = false, txEdges = [], pending = null, tuneTimer = null, tuningAt = 0, rxFrames = 0;
   let lastId = 0, selected = null, revision = 0, display = "", lastTxMsg = "";
-  let cacheFailed = false, cacheLoading = false, filter = "all", lastStats = 0;
+  let cacheFailed = false, cacheLoading = false, lastStats = 0;
   let nextCache = 0;
   let wasFresh = false;
   const slotCalls = Object.create(null);
@@ -137,7 +144,7 @@ function startFt8Mobile(call, grid) {
     act:act, report:status
   });
   const wf = AppWall.waterfall({now:radioNow, mobile:()=>phone.matches, draw:marks, click:function(hz) {
-    if (phone.matches && !tapTone) { status("Tap tuning is off in Display"); return; }
+    if (!tapTone) { status("Waterfall tuning is off in Display"); return; }
     if (askAccess() || !allowed() || !ft8.open || inTx() || busy()) return;
     tone(Math.round((hz - WIDTHS[ft8.proto]/2) / 5) * 5);
   }});
@@ -195,8 +202,9 @@ function startFt8Mobile(call, grid) {
   }
   function showTx(f) {
     const msg = f && f.next ? f.next.replace(/^CQ_/, "CQ ") : "", k = qsoKind(msg);
-    write("repeats",[f && f.hound ? "Hound" : "", msg && f.tx && f.rep > 0 ? "Repeats left · " + f.rep : "",
-      msg && !f.tx ? "TX off" : ""].filter(Boolean).join(" · "));
+    const q=D.queueInfo(f);
+    write("repeats",q.count ? "1 queued · "+(q.detail || "Attempts unknown") : "0 queued");
+    write("queued-message",q.message); show("queued-message",!!q.message);
     const g4 = MYGRID.slice(0, 4), me = MYCALL || "MYCALL", s = stations[dx];
     const rep = s && typeof s.snr === "number" ? snr(s.snr) : "±NN";
     const d = dx || "…";
@@ -220,10 +228,10 @@ function startFt8Mobile(call, grid) {
   // and the live radio continue even when list movement is explicitly paused.
   const held = new Map([[dec,[]],[history,[]]]);
   let paused = false, unread = false;
-  const currentList = () => el("m-rx").classList.contains("show") ? history : dec;
+  const currentList = () => phone.matches && el("m-rx").classList.contains("show") ? history : dec;
   // Filters are browser preferences, entirely separate from the decoder and logbook.
-  const rules={worked:phonePrefs.get("hideWorked","0")==="1", cq:phonePrefs.get("cqOnly","0")==="1",
-    limit:phonePrefs.get("useSNR","0")==="1", floor:Number(phonePrefs.get("minSNR","-15"))};
+  const rules={worked:prefs.get("hideWorked","0")==="1", cq:prefs.get("cqOnly","0")==="1",
+    limit:prefs.get("useSNR","0")==="1", floor:Number(prefs.get("minSNR","-15"))};
   if(!Number.isInteger(rules.floor) || rules.floor < -30 || rules.floor > 20)rules.floor=-15;
   const filtering=()=>rules.worked || rules.cq || rules.limit;
   // The radio supplies a worked flag on CQ decodes. Use the logbook too for ordinary messages.
@@ -231,7 +239,7 @@ function startFt8Mobile(call, grid) {
   function applyRule(row) {
     const worked = rules.worked && (row.classList.contains("worked") || workedCalls.has(D.baseCall(row.dataset.call)));
     const match = D.matches(rules, worked, row.classList.contains("cq"), Number(row.dataset.snr));
-    row.classList.toggle("filtered-out", phone.matches && !match);
+    row.classList.toggle("filtered-out", !match);
   }
   function recheckRows(){
     for(const row of dec.querySelectorAll(".message"))applyRule(row);
@@ -241,7 +249,7 @@ function startFt8Mobile(call, grid) {
   function reflectRules(){
     const active=filtering(), tag=el("feed-all");
     tag.dataset.active=active ? "1" : "0";
-    tag.title=active ? "All · filters on" : "All · no filters";
+    tag.title=active ? "Edit active report filters" : "Filter reports";
     for(const [id,v] of [["omit-worked",rules.worked],["only-cq",rules.cq],["filter-snr",rules.limit]]){
       pressed(id,v);write(id,v?"On":"Off");
     }
@@ -258,10 +266,10 @@ function startFt8Mobile(call, grid) {
     Object.assign(rules,patch);
     if(!paused)flush(dec);
     dec.scrollTop=0;reflectRules();recheckRows();
-    phonePrefs.set("hideWorked",Number(rules.worked));
-    phonePrefs.set("cqOnly",Number(rules.cq));
-    phonePrefs.set("useSNR",Number(rules.limit));
-    phonePrefs.set("minSNR",rules.floor);
+    prefs.set("hideWorked",Number(rules.worked));
+    prefs.set("cqOnly",Number(rules.cq));
+    prefs.set("useSNR",Number(rules.limit));
+    prefs.set("minSNR",rules.floor);
   }
   function bindRules(){
     el("omit-worked").onclick=()=>changeRules({worked:!rules.worked});
@@ -297,7 +305,7 @@ function startFt8Mobile(call, grid) {
       if(!start || start.id!==e.pointerId)return;
       const valid=inside(e), long=ticks()-start.t>=500;
       skip=!valid || long;reset();
-      if(long && valid && phone.matches && !document.hidden && !sheet.open)openSheet("report-filters");
+      if(long && valid && !document.hidden && !sheet.open)openSheet("report-filters");
     });
     for(const ev of ["pointercancel","lostpointercapture"])tab.addEventListener(ev,()=>{if(start){skip=true;reset();}});
     window.addEventListener("blur",()=>{skip=true;reset();});
@@ -314,7 +322,7 @@ function startFt8Mobile(call, grid) {
   let haveLog=false, logFailed=false, logDirty=true, logDue=0, logNext=0;
   let observeLog=D.logWatcher(), followUp=false;
   const logMode=()=>ft8 && PROTOS[ft8.proto] || "FT8";
-  const activeLog=()=>phone.matches && showingLog && el("m-dec").classList.contains("show");
+  const activeLog=()=>showingLog && currentList()===dec;
   const utcDay=(ms=radioNow())=>new Date(ms).toISOString().slice(0,10).replace(/-/g,"");
   function checkLogDay(){
     const today=utcDay();
@@ -370,7 +378,7 @@ function startFt8Mobile(call, grid) {
     body.scrollTop=top;
   }
   function refreshLog(){
-    if(!phone.matches || document.hidden || !ready() || inTx() || busy() || readingLog ||
+    if(document.hidden || !ready() || inTx() || busy() || readingLog ||
        (!logDirty && ticks()<logNext) || ticks()<logDue)return;
     checkLogDay();
     const requested=contactDay, before=saved.length;
@@ -385,7 +393,7 @@ function startFt8Mobile(call, grid) {
           const call=D.baseCall(row && row.call);
           if(call)calls.add(call);
           const c=loggedContact(row);
-          if(c)byKey.set([c.call,c.mode,c.sec,c.band].join("|"),c);
+          if(c)byKey.set(D.contactKey(c),c);
         }
         saved=Array.from(byKey.values());
         recent=recent.filter(entry=>!saved.some(c=>D.sameContact(c,entry)));
@@ -403,6 +411,70 @@ function startFt8Mobile(call, grid) {
     }
     readRadio("/api/logs","json",done,()=>done(null));
   }
+  // Ask the Logs page's read-only export route for the original records. A
+  // live "saved" notice can precede the ADIF write, so re-read on each tap.
+  let exporting=null, adifResult="", adifContext="", adifWarning=false;
+  const exportMode=()=>el("adif-scope").value==="all" ? "" : logMode();
+  function adifControls() {
+    const day=utcDay(), context=day+"-"+exportMode();
+    if (context!==adifContext) { adifResult=""; adifWarning=false; adifContext=context; }
+    write("adif-mode",logMode());
+    el("adif-download").disabled=!!exporting || !ready();
+    el("adif-scope").disabled=!!exporting;
+    el("adif-status").dataset.warn=adifWarning?"1":"0";
+    write("adif-status",exporting?"Reading the radio log…":adifResult ||
+      "All bands · "+day.slice(0,4)+"-"+day.slice(4,6)+"-"+day.slice(6)+" UTC");
+  }
+  async function downloadToday() {
+    if (exporting || !ready() || document.hidden) return;
+    const day=utcDay(), mode=exportMode(), ctrl=new AbortController();
+    const timer=setTimeout(()=>ctrl.abort(),15000);
+    const opts={cache:"no-store",mode:"same-origin",redirect:"error",signal:ctrl.signal};
+    const current=()=>sheet.open && display==="options" && ready() && !document.hidden &&
+      utcDay()===day && mode===exportMode() && !ctrl.signal.aborted;
+    exporting=ctrl; adifResult=""; adifWarning=false; adifControls();
+    try {
+      const response=await fetch("/api/logs",opts);
+      if(!response.ok) throw Error();
+      const {qsos}=await response.json();
+      if(!current()) return;
+      const refs=D.adifSelection(qsos,day,mode,AppWall.band);
+      if(!refs) throw Error();
+      if(!refs.length) {
+        adifResult="No saved "+(mode?mode+" ":"")+"QSOs today (UTC).";
+        return;
+      }
+      const body=new URLSearchParams({fmt:"adi",sel:refs.join(",")});
+      const result=await fetch("/logs/export",{...opts,method:"POST",body});
+      if(!result.ok) throw Error();
+      const bytes=await result.arrayBuffer();
+      if(!current()) return;
+      // An edit between selection and export can make a record ID disappear.
+      // Check completeness without re-encoding text or changing tag lengths.
+      const text=new TextDecoder().decode(bytes), count=(text.match(/<eor>/gi)||[]).length;
+      if(!/<eoh>/i.test(text) || !/<eor>\s*$/i.test(text) || count<refs.length) {
+        adifWarning=true; adifResult="Incomplete log. Download again after the radio finishes saving.";
+        return;
+      }
+      const a=document.createElement("a");
+      a.download="OpenX6X00-"+(mode||"All")+"-"+day+"-UTC.adi";
+      a.href=URL.createObjectURL(new Blob([bytes],{type:"application/octet-stream"}));
+      a.hidden=true; el("adif-tools").append(a);
+      try { a.click(); } finally { a.remove(); setTimeout(()=>URL.revokeObjectURL(a.href),60000); }
+      adifResult=count+" saved "+(count===1?"QSO":"QSOs")+" · "+a.download;
+    } catch (_) {
+      if(sheet.open && display==="options") {
+        adifWarning=true;
+        adifResult="Couldn’t download the log. Check the connection and try again.";
+      }
+    } finally {
+      clearTimeout(timer);
+      exporting=null; adifControls();
+    }
+  }
+  el("adif-scope").onchange=adifControls;
+  el("adif-download").onclick=downloadToday;
+  sheet.addEventListener("close",()=>{ if (exporting) exporting.abort(); });
   function chooseLog(on){
     showingLog=on;show("finished",on);show("dec",!on);
     if(on){
@@ -414,22 +486,35 @@ function startFt8Mobile(call, grid) {
   }
   function syncFeed() {
     const list = currentList(), qso = list === history;
-    if (qso) unread = false;
-    for (const b of document.querySelectorAll("[data-feed]")) pressed(b.id,b.dataset.feed === (activeLog() ? "finished" : qso ? "qso" : filter));
+    if (!phone.matches || qso) unread = false;
+    for (const b of document.querySelectorAll("[data-feed]")) pressed(b.id,b.dataset.feed === (activeLog() ? "finished" : qso ? "qso" : "all"));
     const received = dec.querySelectorAll(".message").length;
-    const total = phone.matches && filtering() ? dec.querySelectorAll(".message:not(.filtered-out)").length : received;
+    const total = filtering() ? dec.querySelectorAll(".message:not(.filtered-out)").length : received;
     write("filter-count",total+" of "+received+" reports visible");
     el("feed-all").setAttribute("aria-label","All, "+total+" reports, "+(filtering()?"filters on":"no filters")+". Tap when selected to filter.");
-    write("feed-total",total > 99 ? "99+" : total);
+    write("feed-total",total > 99 && phone.matches ? "99+" : total);
     const replies=history.querySelectorAll(".message,.note").length;
-    write("feed-replies",replies > 99 ? "99+" : replies);
+    write("feed-replies",replies > 99 && phone.matches ? "99+" : replies);
     el("feed-qso").classList.toggle("unread",unread);
     pressed("pause-list",paused);
-    el("pause-list").setAttribute("aria-label",paused ? "Resume incoming rows" : "Pause incoming rows");
+    const pauseLabel=(paused ? "Resume" : "Pause")+" activity and QSO messages";
+    el("pause-list").setAttribute("aria-label",pauseLabel);
+    el("pause-list").title=pauseLabel;
+    el("clear-phone").disabled=el("b-clear").disabled=activeLog();
     el("pause-mark").setAttribute("href",paused ? "#ft-play" : "#ft-pause");
-    const count=held.get(list).filter(row => qso || (!row.classList.contains("filtered-out") && (filter === "all" || row.classList.contains(filter)))).length;
-    show("latest",phone.matches && !activeLog() && (paused || count || list.scrollTop > 24));
-    write("latest",paused ? "Resume" + (count ? " · " + count + " new" : "") : count ? "↑ " + count + " new" : "↑ Latest");
+    updateLatest();
+  }
+  function updateLatest() {
+    // Desktop panes can be scrolled independently. Pausing freezes both lists,
+    // never the radio, saved contacts or meters.
+    function badge(id, list, visible) {
+      const queued=held.get(list);
+      const n=list===history ? queued.length : queued.filter(r=>!r.classList.contains("filtered-out")).length;
+      show(id,visible && (paused || n>0 || list.scrollTop>24));
+      write(id,paused ? "Resume" + (n ? " · " + n + " new" : "") : n ? "↑ " + n + " new" : "↑ Latest");
+    }
+    badge("latest",currentList(),!activeLog());
+    badge("rx-latest",history,!phone.matches);
   }
   function trim(list) {
     while (list.children.length > (list === dec ? 401 : 151)) list.lastElementChild.previousElementSibling.remove();
@@ -446,12 +531,18 @@ function startFt8Mobile(call, grid) {
   }
   for (const list of held.keys()) {
     list.addEventListener("scroll",function() {
-      if (!phone.matches || activeLog() || list !== currentList() || paused) return;
+      if (paused || (phone.matches && list!==currentList()) || (list===dec && activeLog())) return;
       if (list.scrollTop <= 1 && held.get(list).length) { flush(list); refreshLists(); }
-      else if (!held.get(list).length) show("latest",list.scrollTop > 24);
+      else updateLatest();
     },{passive:true});
   }
-  el("latest").onclick = resumeLists;
+  function latest(list) {
+    if (paused) return resumeLists();
+    flush(list);
+    refreshLists();
+  }
+  el("latest").onclick = () => latest(currentList());
+  el("rx-latest").onclick = () => latest(history);
   el("pause-list").onclick = function() {
     if (paused) resumeLists();
     else { paused=true; syncFeed(); }
@@ -481,18 +572,18 @@ function startFt8Mobile(call, grid) {
     map.soon();
   }
   function refreshLists() {
-    const n = dec.querySelectorAll(".message:not(.filtered-out)" + (filter === "all" ? "" : "." + filter)).length;
+    const n = dec.querySelectorAll(".message:not(.filtered-out)").length;
     const rx = history.querySelectorAll(".message,.note").length;
     write("n-dec",n); write("n-rx",rx);
     show("dec-empty",!n); show("rx-empty",!rx);
-    write("dec-empty",phone.matches && filtering() && dec.querySelector(".message") ? "No matches. Tap All to change filters." : filter === "all" ? "Waiting for decodes on this frequency" : "No matching CQ calls yet");
+    write("dec-empty",filtering() && dec.querySelector(".message") ? "No matches. Tap All to change filters." : "Waiting for decodes on this frequency");
     syncFeed();
   }
   let updateLists = false;
   function insert(list, row) {
     if(list===dec)applyRule(row);
     if (list === history && row.classList.contains("t4") && !row.classList.contains("past")) unread=true;
-    if (phone.matches && (paused || list.scrollTop > 1 || held.get(list).length)) {
+    if (paused || list.scrollTop > 1 || held.get(list).length) {
       const buffer=held.get(list);
       buffer.push(row);
       if (buffer.length > (list===dec ? 400 : 150)) buffer.shift();
@@ -606,19 +697,13 @@ function startFt8Mobile(call, grid) {
       insert(history,message(r,t,msg,past));
     }
   }
-  $(".filters button").on("click",function() {
-    if (!paused) flush(dec);
-    filter = this.dataset.filter; dec.dataset.filter = filter;
-    $(".filters button").attr("aria-pressed","false"); this.setAttribute("aria-pressed","true");
-    dec.scrollTop = 0; refreshLists();
-  });
   el("b-clear").onclick = function() {
     held.get(dec).length = 0;
     dec.querySelectorAll(".message").forEach(row => row.remove());
     slot = ""; slotCount = 0; write("slotn","Listening"); refreshLists();
   };
 
-  // Same-origin reads only. Age means the time since the radio fetched the file.
+  // Radio reads stay on the same origin.
   function readRadio(url, dataType, ok, fail) {
     $.ajax({url:url, dataType:dataType, cache:false, timeout:7000, success:ok, error:fail});
   }
@@ -628,90 +713,65 @@ function startFt8Mobile(call, grid) {
       if (sheet.open && display === "choose") drawBands();
     },function() { rows = []; if (sheet.open && display === "choose") drawBands(); });
   }
-  // The radio's own file remains read-only. Only a deliberate tap can contact MFH.
-  const sourceURL="https://www.mapforham.com/hf-propagation/data/solar.json";
-  const wxBands=[160,80,60,40,30,20,17,15,12,10,6];
-  const bandPair=r=>r && ["Good","Fair","Poor"].includes(r.day) &&
-    ["Good","Fair","Poor"].includes(r.night) ? [r.day,r.night] : null;
-  let radioWx=null, netWx=null, netBusy=false, netNote="", netFail=false, lastTry=0;
-  function parseOnline(raw) {
-    if (typeof raw!=="string" || raw.length>32768) return null;
-    let j;
-    try {j=JSON.parse(raw);} catch(_){return null;}
-    if (!j || typeof j.updated!=="string" || !/^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(\.\d+)?(Z|[+-]\d\d:\d\d)$/.test(j.updated)
-        || !Array.isArray(j.bands) || j.bands.length!==4) return null;
-    const fetched=Date.parse(j.updated);
-    if (!Number.isFinite(fetched) || fetched<1577836800000 || fetched>Date.now()+60000) return null;
-    const ratings=D.GROUPS.map(name=>bandPair(j.bands.find(v=>v && v.name===name)));
-    if (ratings.some(r=>!r)) return null;
-    const detail={};
-    if (Array.isArray(j.bands_detail) && j.bands_detail.length<=32) {
-      for (const r of j.bands_detail) if (bandPair(r) && wxBands.includes(r.band_m)) detail[r.band_m]=bandPair(r);
-    }
-    const metric=(v,max)=>Number.isFinite(v) && v>=0 && v<=max ? Math.round(v) : null;
-    return {fetched,ratings,detail,online:true,sfi:metric(j.solar_flux,1000),ssn:metric(j.sunspots,2000),
-      k:metric(j.k_index,9),a:metric(j.a_index,1000)};
+  // The radio owns the forecast, Internet request and cooldown. Older firmware
+  // can still serve the saved file, but cannot take a refresh command.
+  let sharedWx=null, wxDue=0, wxAck=0, wxError="", wxChecked=false;
+  function conditionsUpdate(frame) {
+    const next=D.conditionsFrame(frame);
+    if (!next) return;
+    if (wxAck || next.busy) wxChecked=true;
+    wxAck=0; wxError=""; wxDue=ticks()+1000*next.wait;
+    sharedWx=next;
+    if (next.data || !next.failed) weather=next.data;
+    cacheFailed=false;
+    drawStats();
   }
-  netWx=parseOnline(phonePrefs.get("wx",""));
-  function chooseWx(){
-    // Compare the actual feed time with the radio's fetch time. A stale network result
-    // must not replace a more recent forecast or appear fresh just because we read it.
-    const validRadio=radioWx && radioWx.fetched>0 && radioWx.fetched<=Date.now()+60000;
-    weather=netWx && (!validRadio || netWx.fetched>=radioWx.fetched) ? netWx : radioWx;
-  }
-  chooseWx();
   function readCache() {
     if (cacheLoading || inTx() || document.hidden || !ready() || ticks()<nextCache) return;
+    if (sharedWx) {
+      nextCache=ticks()+10000;
+      radio.send("conditions get");
+      return;
+    }
     cacheLoading=true;
     function done(text) {
+      cacheLoading=false;
+      if (sharedWx) return;
       const parsed=typeof text==="string" && text.length<=8192 ? D.forecast(text) : null;
       cacheFailed=!(parsed && (parsed.ratings.some(pair=>pair.some(Boolean)) || parsed.sfi!=null || parsed.k!=null));
-      if (!cacheFailed) radioWx=parsed;
+      if (!cacheFailed) weather=parsed;
       nextCache=ticks()+10000;
-      cacheLoading=false; chooseWx(); drawStats();
+      drawStats();
     }
     readRadio("/files/conditions.txt","text",done,()=>done(null));
   }
-  function waitWx(){
-    const saved=Number(phonePrefs.get("wx-last","0")), now=Date.now();
-    const last=Math.max(lastTry<=now?lastTry:0,saved<=now?saved:0);
-    return Math.max(0,Math.ceil((last+300000-now)/1000));
-  }
-  function refreshUi(){
-    const wait=waitWx();
-    el("reload").disabled=netBusy || wait>0;
-    write("reload",netBusy?"Updating…":wait?"Refresh in "+Math.floor(wait/60)+":"+pad(wait%60):"Refresh forecast");
-    el("cache-state").dataset.warn=netFail?"1":"0";
-    write("cache-state",netBusy?"Checking the online forecast…":netNote ||
-      (!weather && cacheLoading?"Reading radio forecast…":!weather?"No forecast saved. Local reception still updates.":
-      cacheFailed && !weather.online?"Radio cache unavailable. Showing the previous forecast.":""));
-  }
-  async function refreshWx(){
-    if (netBusy || waitWx() || document.hidden) return;
-    if (navigator.onLine===false) {
-      netFail=true; netNote="Phone offline. Connect to the internet to refresh."; refreshUi(); return;
+  function refreshUi() {
+    const now=ticks(), wait=Math.max(0,Math.ceil((wxDue-now)/1000));
+    if (wxAck && now>wxAck) {
+      wxAck=0; wxError="Radio did not confirm the refresh. Check Conditions on the radio.";
     }
-    netBusy=true; netNote=""; netFail=false;
-    lastTry=Date.now(); phonePrefs.set("wx-last",String(lastTry));
-    const ctl=new AbortController(), timer=setTimeout(()=>ctl.abort(),9000);
+    const running=wxAck || (sharedWx && sharedWx.busy);
+    const failed=wxError || (sharedWx && sharedWx.failed);
+    show("reload",!!sharedWx);
+    el("reload").disabled=!!(running || wait || !sharedWx || !ready() || inTx() || busy() || document.hidden);
+    write("reload",running?"Refreshing on radio…":wait?"Refresh in "+Math.floor(wait/60)+":"+pad(wait%60):
+      inTx()?"Refresh in RX":"Refresh on radio");
+    el("cache-state").dataset.warn=failed?"1":"0";
+    write("cache-state",running?"Fetching the shared forecast…":wxError ||
+      (failed?"No answer. Check the radio’s internet connection."+(weather?" Last forecast retained.":""):
+      cacheLoading?"Reading radio forecast…":cacheFailed?"Couldn’t read the radio’s saved forecast.":
+      !weather?"No forecast saved. Local reception still updates.":
+      wxChecked && D.age(weather,Date.now()).old?"The latest bulletin from the radio is still stale.":""));
+    write("refresh-info",sharedWx?"Shared with Propagation on the radio. Refresh uses the radio’s internet connection.":
+      "Refresh on the radio in Propagation → Conditions. This firmware only shares the saved forecast.");
+  }
+  function refreshWx() {
+    if (!sharedWx || sharedWx.busy || wxAck || ticks()<wxDue || !ready() || inTx() || busy() || document.hidden) return;
+    if (auth.role==="view") { askAccess(); return; }
+    // A non-RF request, permitted for an operator without transferring radio control.
+    wxError=""; wxAck=ticks()+5000;
+    if (!radio.send("conditions refresh")) { wxAck=0; wxError="No link to the radio."; }
     refreshUi();
-    try {
-      const res=await fetch(sourceURL,{mode:"cors",cache:"no-store",credentials:"omit",referrerPolicy:"no-referrer",
-        redirect:"error",signal:ctl.signal});
-      if(!res.ok || Number(res.headers.get("content-length"))>32768) throw Error("unavailable");
-      const raw=await res.text(), next=parseOnline(raw);
-      if(!next) throw Error("invalid");
-      const newer=!netWx || next.fetched>=netWx.fetched;
-      if(newer) {netWx=next; phonePrefs.set("wx",raw);}
-      chooseWx();
-      netFail=D.age(weather,Date.now()).old;
-      netNote=netFail?"The source still reports old data. Check its UTC time.":
-        weather!==next?"Kept the newer forecast.":"Forecast updated on this device.";
-    } catch(e) {
-      netFail=true;
-      netNote=(e.message==="invalid"?"Invalid forecast.":"Online refresh failed. Check phone internet.")+
-        (weather?" Kept previous data.":" Local reception is still available.");
-    } finally {clearTimeout(timer);netBusy=false;drawStats();}
   }
   function bandIndex(hz) {
     const n = parseInt(AppWall.band(hz),10);
@@ -723,15 +783,14 @@ function startFt8Mobile(call, grid) {
     const d = weather, age = D.age(d,Date.now()), a = activity.read(lastStats);
     const group = state ? bandIndex(state.freq) : -1;
     const metres=state?parseInt(AppWall.band(state.freq),10):0;
-    const exact=d && d.detail && d.detail[metres];
-    const pair = exact || (d && group>=0 ? d.ratings[group] : []);
+    const pair = d && group>=0 ? d.ratings[group] : [];
     const stale = age.old;
     write("heard",a.calls); write("cq-count"," · " + a.cqs + " CQ");
     write("rx-count",a.calls); write("rx-cq",a.cqs);
     write("rx-snr",a.median == null ? "—" : (a.median > 0 ? "+" : "") + a.median);
     rating(el("day"),pair[0]); rating(el("night"),pair[1]);
     show("ratings",!!(pair[0] || pair[1]));
-    write("age",!exact && group < 0 && state ? "No forecast" : !d ? (cacheLoading ? "Loading" : "No forecast") :
+    write("age",group < 0 && state ? "No forecast" : !d ? (cacheLoading ? "Loading" : "No forecast") :
       stale ? "Stale" : pair[0] || pair[1] ? "" : "No rating");
     el("ratings").classList.toggle("stale",stale);
     el("conditions").title = "Band conditions · Day " + (pair[0] || "—") + " · Night " + (pair[1] || "—") + " · " + age.label;
@@ -745,12 +804,10 @@ function startFt8Mobile(call, grid) {
       (far ? " Furthest heard · " + far.call + " · " + (far.mi ? Math.round(far.km*0.621371) + " mi" : far.km + " km") : ""));
     const body = el("forecast").querySelector("tbody");
     body.textContent = "";
-    const full=d && d.online && wxBands.every(n=>d.detail[n]);
-    const forecastRows=full ? wxBands.map(n=>[n]) : D.GROUP_BANDS;
-    forecastRows.forEach((g,i)=>{
+    D.GROUP_BANDS.forEach((g,i)=>{
       const tr=document.createElement("tr"); tr.classList.toggle("current",g.includes(metres));
       const label=document.createElement("td");label.textContent=g.join("–")+" m";tr.append(label);
-      for(const value of (full ? d.detail[g[0]] : d ? d.ratings[i] : [null,null])){
+      for(const value of (d ? d.ratings[i] : [null,null])){
         const td=document.createElement("td");rating(td,value);tr.append(td);
       }
       body.append(tr);
@@ -758,8 +815,9 @@ function startFt8Mobile(call, grid) {
     el("fresh").dataset.old=stale?"1":"0";
     write("fresh",d ? (stale ? "Stale · " : "") + age.label : "Unavailable");
     write("indices",d ? ["SFI","SSN","A","K"].map(k => k + " " + (d[k.toLowerCase()] ?? "—")).join("   ·   ") : "");
-    write("source",!d?"":d.online ? "Map for HAM · "+new Date(d.fetched).toISOString().slice(0,16).replace("T"," ")+" UTC":
-      "Radio cache · N0NBH / HamQSL"+(d.updated?" · "+d.updated:""));
+    const stamp=D.forecastTime(d);
+    const source="Radio · N0NBH / HamQSL";
+    write("source",!d?"":source+(stamp ? " · "+new Date(stamp).toISOString().slice(0,16).replace("T"," ")+" UTC" : ""));
     refreshUi();
   }
   function bandSnapshot(){
@@ -1072,7 +1130,7 @@ function startFt8Mobile(call, grid) {
   }
   control("band-dn",() => step(-1)); control("band-up",() => step(1));
   const titles = {"report-filters":"Filter reports",takeover:"Take control",options:"Radio controls",choose:"Switch band",propagation:"Band conditions","display-settings":"Display",
-                  pairing:"Connection",reply:"Reply to station",steps:"QSO sequence",match:"Run ATU"};
+                  pairing:"Connection",reply:"Reply to station",steps:"Queue & retries",match:"Run ATU"};
   function openSheet(name) {
     display = name;
     Object.keys(titles).forEach(id => show(id,id === name));
@@ -1080,8 +1138,9 @@ function startFt8Mobile(call, grid) {
     if (!sheet.open) sheet.showModal();
     sheet.scrollTop = 0;
     if (name === "choose") { drawBands(); loadPresets(); }
-    if (name === "propagation") drawStats();
+    if (name === "propagation") { drawStats(); readCache(); }
     if (name === "steps") showTx(ft8);
+    if (name === "options") { adifResult=""; adifWarning=false; }
     render();
   }
   control("dismiss",() => sheet.close());
@@ -1094,13 +1153,42 @@ function startFt8Mobile(call, grid) {
     if (e.target.closest("button")) sheet.close();
   },true);
   for (const [id,name] of Object.entries({connection:"pairing",access:"pairing",conditions:"propagation",bands:"choose",
-                                        settings:"options","b-tone":"options",sequence:"steps","rx-stats":"propagation",
+                                        settings:"options","b-tone":"options",sequence:"steps","queue-info":"steps","retry-settings":"steps","rx-stats":"propagation",
                                         "display-btn":"display-settings"})) control(id,() => openSheet(name));
   control("reload",refreshWx);
+  for (const n of D.RETRIES) {
+    const button=document.createElement("button");
+    button.textContent=String(n);
+    button.setAttribute("aria-label",n+" sends per message");
+    button.onclick=()=>{
+      if (button.disabled || !ready() || !ft8.open || ft8.hound || ft8.maxrep===n ||
+          !Number.isInteger(ft8.maxrep) || inTx() || busy() || document.hidden || askAccess()) return;
+      request("ft8 retries "+n,"Retries",()=>ft8.open && ft8.maxrep===n);
+    };
+    el("retry-choices").append(button);
+  }
+  function retryControls(open,frozen) {
+    const max=open && Number.isInteger(ft8.maxrep) ? ft8.maxrep : null;
+    write("retry-settings",max==null?"Sequence ›":max+" sends ›");
+    if (!sheet.open || display!=="steps") return;
+    write("retry-count",max==null?"—":String(max));
+    show("retry-choices",max!=null);
+    Array.from(el("retry-choices").children).forEach((button,i)=>{
+      const selected=max===D.RETRIES[i];
+      button.setAttribute("aria-pressed",String(selected));
+      button.disabled=frozen || !open || !!ft8.hound || max==null || selected;
+    });
+    write("retry-note",!open?"Open the digital app to change retries.":max==null?
+      "Set Retries on the radio in FT8 → page 2.":ft8.hound?"Hound uses its own timeout.":
+      inTx()?"Wait for RX to change retries.":pending && pending.label==="Retries"?"Waiting for the radio…":
+      "Includes the first send. Changes apply to new messages.");
+  }
   function options() {
     const live = ready(), open = live && !!ft8.open, tx = inTx(), changing = busy();
     const ask=missingAccess() && !tx && !changing, canTx=transmitOK();
     const frozen=(!allowed() && !ask) || !open || changing || tx;
+    retryControls(open,frozen);
+    if (sheet.open && display==="options") adifControls();
     const noDial=frozen || !!D.blocked(state,ft8,live,tx) || document.hidden;
     if (sheet.open && display==="takeover" && !sameOwner()) sheet.close();
     for (const id of ["band-up","band-dn","b-mode"]) el(id).disabled = noDial;
@@ -1159,14 +1247,14 @@ function startFt8Mobile(call, grid) {
     const m=meter.read(ticks());
     if (!ready() || !m.last || inTx() || !m.peak) return;
     medianPower=!medianPower;
-    phonePrefs.set("lastPower",medianPower?"median":"peak");
+    prefs.set("lastPower",medianPower?"median":"peak");
     readings(m);
   });
   control("swr-mode",()=>{
     const m=meter.read(ticks());
     if (!ready() || !m.last || inTx() || !m.swrStats) return;
     medianSWR=!medianSWR;
-    phonePrefs.set("lastSWR",medianSWR?"median":"peak");
+    prefs.set("lastSWR",medianSWR?"median":"peak");
     readings(m);
   });
   function readings(m) {
@@ -1234,8 +1322,10 @@ function startFt8Mobile(call, grid) {
     write("seconds",open ? Math.ceil(left/1000) + "s" : "—");
     el("progress").style.transform = "scaleX(" + (open ? phase/slot : 0) + ")";
     write("utc",hms(utc));
-    write("stage",!live ? "Link unavailable" : transmitting ? onAir ? "Transmitting" : "Radio transmitting" :
-      !open ? "Digital app" : sending ? "Awaiting TX data" : msg ? queue ? "Next transmission" : "Queued · TX off" :
+    const q=D.queueInfo(open ? f : null);
+    write("attempts",!open || (transmitting && !onAir) ? "" : q.detail);
+    write("stage",!live ? "Link unavailable" : transmitting ? onAir ? "On air" : "Radio transmitting" :
+      !open ? "Digital app" : sending ? "TX start" : msg ? "1 queued" :
       !f.tx ? (f.cq ? "TX off · CQ on" : f.qso ? "TX off · QSO" : "TX off") :
       f.cq ? "Armed · CQ" : f.hound ? "Armed · Hound" : f.qso ? "Armed · QSO" :
       f.auto ? "Armed · Auto" : "Armed · idle");
@@ -1269,6 +1359,8 @@ function startFt8Mobile(call, grid) {
     trip.tick(ticks()); acknowledge(); render();
   }
   function newState(s) {
+    // The shared forecast can arrive before the first dial after reconnecting.
+    if (!state) lastStats=0;
     const changed = state && state.freq !== s.freq;
     state = s;
     if (changed) resetDial();
@@ -1278,6 +1370,7 @@ function startFt8Mobile(call, grid) {
   }
   function disconnect() {
     abort(); online = false; auth = state = ft8 = cap = null; meter.reset();
+    sharedWx=null; wxDue=wxAck=0; wxError=""; wxChecked=false;
     if (sheet.open) sheet.close();
     resetDial(); render();
   }
@@ -1288,15 +1381,17 @@ function startFt8Mobile(call, grid) {
     document.querySelector('[data-t="m-wf"]').setAttribute("aria-selected","false");
     document.querySelector('[data-t="m-none"]').setAttribute("aria-selected","true");
   }
-  const charts = {"m-wf":["Waterfall","wave"],"m-map":["Map","globe"],"m-none":["List only","list"]};
   const hello = [];
   const streamCommand = on => on ? "ft8 wf 1" : "ft8 wf 0";
   let streaming = false;
   function syncChart() {
-    const id = Object.keys(charts).find(k => el(k).classList.contains("show")) || "m-none";
-    write("view-name",charts[id][0]);
-    el("view-symbol").setAttribute("href","#ft-"+charts[id][1]);
-    el("display-btn").setAttribute("aria-label",charts[id][0]+". Change display and text size");
+    const id = phone.matches ? Object.keys(charts).find(k => el(k).classList.contains("show")) || "m-none" : desktopChart;
+    const [label,icon] = id==="both" ? ["Waterfall and map","panes"] : charts[id];
+    show("view-both",!phone.matches);
+    write("view-name",phone.matches ? label : "Display");
+    el("view-symbol").setAttribute("href","#ft-"+icon);
+    el("display-btn").setAttribute("aria-label",label+". Change display and text size");
+    el("display-btn").title=label+" · Display settings";
     for (const b of document.querySelectorAll("#view-choices button[data-chart]")) b.setAttribute("aria-pressed",String(b.dataset.chart === id));
     el("wall").dataset.chart = id;
     const want = visiblePane("m-wf");
@@ -1312,12 +1407,21 @@ function startFt8Mobile(call, grid) {
     el("console").classList.toggle("tall-wf",tall);
     pressed("tall-wf",tall); write("tall-wf",tall?"On":"Off");
     pressed("text-size",large); write("text-size",large ? "On" : "Off");
+    write("tone-hint",tapTone ? "Click to set TX tone" : "Click tuning off");
     pressed("tap-tone",tapTone); write("tap-tone",tapTone ? "On" : "Off");
   }
   AppWall.tabs("ft8",function(id) { if (charts[id]) syncChart(); else syncFeed(); });
   bindRules();syncChart();displayPrefs();syncFeed();
   for (const b of document.querySelectorAll("#view-choices button[data-chart]")) b.onclick = function() {
-    document.querySelector('[data-t="'+this.dataset.chart+'"]').click();
+    const id=this.dataset.chart;
+    if (phone.matches) {
+      if (!charts[id]) return;
+      document.querySelector('[data-t="'+id+'"]').click();
+    } else {
+      desktopChart=id;
+      prefs.set("desktopChart",id);
+      syncChart();
+    }
     sheet.close();
   };
   for (const b of document.querySelectorAll("[data-feed]")) b.onclick = function() {
@@ -1325,23 +1429,14 @@ function startFt8Mobile(call, grid) {
     if(f==="all" && this.getAttribute("aria-pressed")==="true"){
       openSheet("report-filters");return;
     }
-    if (f === "all") document.querySelector('.filters [data-filter="'+f+'"]').click();
-    document.querySelector(f==="qso" ? '[data-t="m-rx"]' : '[data-t="m-dec"]').click();
+    if (phone.matches) document.querySelector(f==="qso" ? '[data-t="m-rx"]' : '[data-t="m-dec"]').click();
     chooseLog(f==="finished");
   };
-  control("tall-wf",()=>{tall=!tall;phonePrefs.set("tall",Number(tall));displayPrefs();});
-  control("text-size",() => { large=!large; phonePrefs.set("large",Number(large)); displayPrefs(); });
-  control("tap-tone",() => { tapTone=!tapTone; phonePrefs.set("tap",Number(tapTone)); displayPrefs(); });
+  control("tall-wf",()=>{tall=!tall;prefs.set("tall",Number(tall));displayPrefs();});
+  control("text-size",() => { large=!large; prefs.set("large",Number(large)); displayPrefs(); });
+  control("tap-tone",() => { tapTone=!tapTone; prefs.set("tap",Number(tapTone)); displayPrefs(); });
   control("clear-phone",() => { el("b-clear").click(); sheet.close(); });
-  phone.addEventListener("change",() => {
-    if (!phone.matches) {
-      chooseLog(false);
-      resumeLists();
-      if (sheet.open && ["display-settings","report-filters"].includes(display)) sheet.close();
-    }
-    recheckRows();syncChart();render();
-  });
-  // Make both generations of the configurator header collapse on small screens.
+  // One toolbar for both layouts. The wide view keeps the QSO pane beside the reports.
   const header = document.querySelector("header"), menu = document.createElement("button");
   if (header.querySelector(".brand small")) {
     header.querySelector(".brand small").textContent = MYCALL;
@@ -1362,20 +1457,32 @@ function startFt8Mobile(call, grid) {
   document.addEventListener("pointerdown",e => { if (!header.contains(e.target) && header.classList.contains("expanded")) closeMenu(); });
   document.addEventListener("keydown",e => { if (e.key==="Escape") closeMenu(); });
   header.querySelector(".bar").insertBefore(menu,header.querySelector("nav"));
-  function placeTools(){
-    const nav=el("phone-nav"), bar=header.querySelector(".bar"), old=el("clock").parentNode;
-    if(phone.matches){
-      bar.insertBefore(el("conditions"),bar.querySelector(".brand"));
-      if (filter!=="all") document.querySelector('.filters [data-filter="all"]').click();
-      logDirty=true;
-      el("b-tx").before(el("settings"));
-      nav.prepend(el("display-btn")); nav.append(el("connection"));
+  const bar=header.querySelector(".bar"), nav=el("phone-nav");
+  bar.insertBefore(el("conditions"),bar.querySelector(".brand"));
+  function placeTools() {
+    el("console").classList.toggle("desktop",!phone.matches);
+    if (phone.matches) {
+      if (showingLog && !el("m-dec").classList.contains("show")) document.querySelector('[data-t="m-dec"]').click();
+      el("wall").prepend(nav);
+      nav.after(el("latest"));
+      nav.append(el("connection"));
+      el("feed-qso").append(el("feed-replies"));
     } else {
-      el("strip").append(el("settings"));
-      for (const id of ["conditions","display-btn","connection"]) old.insertBefore(el(id),el("clock"));
+      el("b-clear").before(nav);
+      el("dec").after(el("latest"));
+      el("sequence").after(el("connection"));
+      el("qso-heading").append(el("feed-replies"));
     }
+    syncChart();
+    syncFeed();
   }
-  placeTools(); phone.addEventListener("change",placeTools);
+  placeTools();
+  phone.addEventListener("change",()=>{
+    closeMenu();
+    placeTools();
+    if (activeLog()) drawLog();
+    render();
+  });
   radio = AppWall.connect({
     hello:hello,
     onOpen:function() {
@@ -1394,6 +1501,9 @@ function startFt8Mobile(call, grid) {
     },
     onError:function(msg) {
       abort();
+      if (wxAck && /^(conditions|view only)/.test(msg)) {
+        wxAck=0; wxError="The radio declined the refresh. Check RX and pairing.";
+      }
       if (/^(view only|controlled by|session revoked)/.test(msg) && sheet.open) sheet.close();
     },
     onAccess:function(role,tx,ctl) {
@@ -1408,6 +1518,7 @@ function startFt8Mobile(call, grid) {
     onText:function(head,body) {
       if (head === "ft8") { ft8 = JSON.parse(body); newFt8(); }
       else if (head === "state") { newState(JSON.parse(body)); }
+      else if (head === "conditions") conditionsUpdate(JSON.parse(body));
       else if (head === "ft8r") addRow(JSON.parse(body));
       else if (head === "pwrmax") cap = /^\d+$/.test(body) && +body > 0 ? Math.min(+body,70) : null;
       else if (meter.frame(head,body,ticks())) {
@@ -1430,7 +1541,7 @@ function startFt8Mobile(call, grid) {
   }
   document.addEventListener("visibilitychange",function() {
     if (document.hidden) leave();
-    else { checkLogDay(); meter.reset(); render(); loadPresets(); logDirty=true; }
+    else { checkLogDay(); meter.reset(); render(); loadPresets(); logDirty=true; nextCache=0; }
     syncChart();
   });
   window.addEventListener("pagehide",leave);
@@ -1450,14 +1561,14 @@ function startFt8Mobile(call, grid) {
     const now = ticks();
     if (wasFresh && !ready()) { abort(); if (sheet.open && display !== "pairing") sheet.close(); }
     wasFresh = ready();
-    if (phone.matches && !document.hidden) { checkLogDay(); if (wasFresh) refreshLog(); }
+    if (!document.hidden) { checkLogDay(); if (wasFresh) refreshLog(); }
     if (wasFresh && nextCache === 0 && !cacheLoading) readCache();
     if (tuningAt && now - tuningAt > 5500) {
       tuningAt = 0; status("No tuner TX confirmed. Check the radio.",true);
     }
     trip.tick(now); acknowledge(); render();
   },200);
-  setInterval(function() { if (online && !document.hidden) readCache(); },300000);
+  setInterval(function() { nextCache=0; },300000);
   if (typeof ResizeObserver !== "undefined") {
     const resize = new ResizeObserver(function() { overlay(); if (visiblePane("m-map")) map.draw(); });
     resize.observe(el("wfb"));
