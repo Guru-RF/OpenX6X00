@@ -10,6 +10,7 @@
 #   rootfs/usr/sbin/btaudio-ctl sync against a stand-in pactl: the headset backend, the cards' profiles, the mic for the
 #   GUI and the loopback to a hands-free headset, with and without a dongle in use; and from the headset backend that
 #   rootfs/etc/pulse/system.pa.d/btaudio.pa loads at PulseAudio's start, the first sync after it (btaudio-ctl boot).
+#   Startup connections with a stand-in bluetoothctl and the GUI's external power reading.
 # Nothing here touches the PC's own Bluetooth or PulseAudio: every command the scripts run is a stand-in in
 # build/bin. See the Makefile.
 #
@@ -504,6 +505,75 @@ def test_btaudio_boot():
           "boot, a dongle in use: switched to the native backend, HSP off: %r" % calls[:2])
 
 
+def test_autoconnect():
+    hp = "11:22:33:44:55:66"
+    kbd = "AA:BB:CC:DD:EE:FF"
+    other = "AA:BB:CC:DD:EE:01"
+    conf = os.path.join(BUILD, "btaudio.conf")
+    run = os.path.join(BUILD, "run")
+    power = os.path.join(run, "btaudio-ext")
+    log = os.path.join(BUILD, "bluetooth.log")
+    # No pairing backup, monitor, real sleeps, system sync or Bluetooth on the PC.
+    write(os.path.join(run, "btaudio-monitor.pid"), str(os.getpid()))
+    write(os.path.join(BIN, "ls"), "#!/bin/sh\nexit 1\n", 0o755)
+    write(os.path.join(BIN, "sync"), "#!/bin/sh\nexit 0\n", 0o755)
+    write(os.path.join(BIN, "cut"), "#!/bin/sh\necho 100\n", 0o755)   # uptime in seconds
+    write(os.path.join(BIN, "sleep"), """#!/bin/sh
+if [ "$1" = 1 ] && [ -n "$POWER" ] && [ -f "$BTAUDIO_RUN/btaudio-ext" ]; then
+    if [ "$DISABLE" = yes ]; then sed -i '/^BTKBD_AUTOCONNECT=/d' "$BTAUDIO_CONF"; fi
+    echo "$POWER" > "$BTAUDIO_RUN/btaudio-ext"
+fi
+""", 0o755)
+    write(os.path.join(BIN, "bluetoothctl"), """#!/bin/sh
+echo "$*" >> "$STUB/bluetooth.log"
+case "$1" in
+    info)
+        if [ "$2" = "$UNPAIRED" ]; then echo "Paired: no"; else echo "Paired: yes"; fi
+        if [ "$2" = "$CONNECTED" ]; then echo "Connected: yes"; else echo "Connected: no"; fi
+        if [ "$2" = "$UNPLUG" ]; then echo off > "$BTAUDIO_RUN/btaudio-ext"; fi;;
+    connect)
+        if [ "$2" = "$DROP" ]; then rm -f "$BTAUDIO_RUN/btaudio-ext"; fi;;
+esac
+""", 0o755)
+
+    def ctl(*args, dongle=False, **extra):
+        e = env({"BTAUDIO_CONF": conf, "BTAUDIO_RUN": run,
+                 "BTAUDIO_DONGLE": os.path.join(BIN, "dongle-yes" if dongle else "dongle-no"), **extra})
+        subprocess.run(["sh", BTAUDIO_CTL, *args], env=e, capture_output=True, timeout=10, check=True)
+
+    def boot(stamp="100", **kwargs):
+        write(log, "")
+        ctl("boot", POWER=stamp, **kwargs)
+        check(not os.path.exists(power), "keyboard startup releases the power file")
+        calls = read(log).splitlines()
+        check(all(c.startswith(("info ", "connect ")) for c in calls), "startup never scans or pairs")
+        return sorted(c.split()[1] for c in calls if c.startswith("connect "))
+
+    write(conf, 'BTAUDIO_AUTOCONNECT="%s"\n' % hp)
+    check(boot() == [hp] * 3, "old config: headphones alone")
+    ctl("autoconnect", kbd, "on", "keyboard")
+    ctl("autoconnect", kbd, "on", "keyboard")
+    check(boot("") == [hp] * 3, "no power reading: only headphones")
+    check(boot("off") == [hp] * 3, "battery: only headphones")
+    check(boot("95") == [hp] * 3, "stale external power reading ignored")
+    check(boot() == [hp] * 3 + [kbd] * 3, "power settles after Bluetooth starts")
+    check(boot(dongle=True) == [hp] * 3 + [kbd] * 3, "same startup list on a dongle, no duplicates")
+    check(boot(CONNECTED=kbd) == [hp] * 3, "already connected keyboard left alone")
+    check(boot(UNPAIRED=kbd) == [hp] * 3, "keyboard not paired on this adapter left alone")
+    check(boot(UNPLUG=kbd) == [hp] * 3, "external power gone during info")
+    check(boot(DROP=kbd) == [hp] * 3 + [kbd], "no further attempts after unplugging")
+    ctl("autoconnect", other, "on", "keyboard")
+    ctl("autoconnect", kbd, "off", "keyboard")
+    check(boot() == [hp] * 3 + [other] * 3, "turning off one keyboard leaves the others")
+    ctl("autoconnect", other, "off")
+    check(boot() == [hp] * 3, "Forget clears keyboard startup and preserves headphones")
+    ctl("autoconnect", kbd, "on", "keyboard")
+    check(boot(DISABLE="yes") == [hp] * 3, "keyboard setting turned off while waiting for power")
+    ctl("autoconnect", hp, "off")
+    ctl("autoconnect", kbd, "on", "keyboard")
+    check(boot() == [kbd] * 3, "keyboard startup without headphones")
+
+
 def main():
     shutil.rmtree(BUILD, ignore_errors=True)
     os.makedirs(BIN)
@@ -512,6 +582,7 @@ def main():
     test_x6200()
     test_btaudio()
     test_btaudio_boot()
+    test_autoconnect()
     print("bt_dongle scripts: %d checks, %d failed" % (checks, failed))
     if not failed:
         shutil.rmtree(BUILD, ignore_errors=True)

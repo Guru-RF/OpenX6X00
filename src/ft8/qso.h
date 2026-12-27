@@ -128,6 +128,7 @@ class FTxQsoProcessor {
     void reset();
     void clear();
     void start_qso(ftx_msg_meta_t *meta, ftx_tx_msg_t *tx_msg);
+    bool start_call(const char *call, ftx_tx_msg_t *tx_msg);
 
     bool can_save_qso();
     bool force_save_qso();
@@ -193,6 +194,8 @@ extern void ftx_qso_processor_reset(FTxQsoProcessor *p);
 /* Hound on or off: no current QSO, the ones put aside still logged at their late message */
 extern void ftx_qso_processor_set_hound(FTxQsoProcessor *p, bool on);
 extern void ftx_qso_processor_start_qso(FTxQsoProcessor *p, ftx_msg_meta_t *meta, ftx_tx_msg_t *tx_msg);
+/* Call a station without a decode. On failure the current QSO and queued message are unchanged. */
+extern bool ftx_qso_processor_start_call(FTxQsoProcessor *p, const char *call, ftx_tx_msg_t *tx_msg);
 
 extern bool ftx_qso_processor_can_save_qso(FTxQsoProcessor *p);
 extern bool ftx_qso_processor_force_save_qso(FTxQsoProcessor *p);

@@ -114,6 +114,46 @@ int main(void) {
 
 #else
 
+static int changes;
+static void changed(void) { changes++; }
+
+static bool matches(const char *name) {
+    const char *current = channels_current_name();
+    return current && !strcmp(current, name);
+}
+
+static void check_current(void) {
+    channels_on_change(changed);
+    put_file("{\"channels\":[" ENTRY("Other mode", 14074000, "") "]}");
+    check(channels_load() && changes == 1 && !channels_current_name(), "reload and mode mismatch");
+    check(channels_add_current() && matches("CHANNEL 2"), "unnamed match after a different channel at the same Hz");
+    check(channels_set_name(1, "Net") && changes == 3 && matches("Net"), "rename at a stationary dial");
+    check(channels_set_app(1, "RTTY") && matches("Net"), "app does not affect a match");
+
+    freq.v++;
+    check(!channels_current_name(), "one Hz away");
+    freq.v--;
+    check(matches("Net"), "back on frequency");
+    mode.v = radio_mode_lsb;
+    check(!channels_current_name(), "mode drift");
+    mode.v = radio_mode_usb;
+    agc.v = radio_agc_fast;
+    check(!channels_current_name(), "AGC drift");
+    agc.v = radio_agc_auto;
+    pre.v = 1;
+    check(!channels_current_name(), "PRE drift");
+    pre.v = 0;
+    att.v = 0;
+    check(!channels_current_name(), "ATT drift");
+    att.v = 1;
+    freq.v += 885;
+    carrier.v = -885;
+    check(matches("Net"), "matching carrier with RTTY dial offset");
+    check(channels_delete(1) && changes == 5 && !channels_current_name(), "delete at a stationary dial");
+    put_file("bad");
+    check(!channels_load() && changes == 5, "invalid file leaves the display alone");
+}
+
 static char seen[256];
 
 static void op_app(const char *app) { snprintf(seen + strlen(seen), sizeof(seen) - strlen(seen), "app=%s ", app); }
@@ -258,6 +298,7 @@ int main(void) {
     check(!strcmp(recall(1, true, &opened), "app=NAVTEX freq=517000 mode=USB-D agc=SLOW pre=0 att=1") && opened,
           "NAVTEX likewise");
 
+    check_current();
     unlink(FILE_PATH);
     printf("%s: %d checks, %d failed\n", failures ? "CHANNEL LIST FAILED" : "CHANNEL LIST OK", checks, failures);
     return failures != 0;

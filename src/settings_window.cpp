@@ -53,6 +53,7 @@ extern "C" {
     #include "paddle_keyer.h"
     #include "cfg/kbd_devices.h"
     #include "clock.h"
+    #include "gps_network.h"
     #include "bat_est.h"
     #include "card_space.h"
     #include "load_stat.h"
@@ -132,7 +133,7 @@ static lv_obj_t     *page;      /* scrolling column of cards */
 static lv_coord_t   col_dsc[] = { LV_GRID_FR(1), SMALL_1, SMALL_1, SMALL_1, SMALL_1, SMALL_1, SMALL_1, LV_GRID_TEMPLATE_LAST };
 static lv_coord_t   col_station[] = { LV_GRID_FR(1), SMALL_3, LV_GRID_TEMPLATE_LAST };   /* a label and one control */
 static lv_coord_t   col_datetime[] = { LV_GRID_FR(1), 78, 78, 100, LV_GRID_TEMPLATE_LAST };
-static lv_coord_t   row_pool[8][64];    /* row descriptors: one per card of the page */
+static lv_coord_t   row_pool[9][64];    /* row descriptors: one per card of the page */
 static lv_coord_t   *row_dsc = row_pool[0];
 static int          card_n;
 
@@ -2609,8 +2610,9 @@ static void bt_scan_cb(lv_event_t *e) {
     bt_dev_scan();
 }
 
-/* "Connect at startup" list, kept by btaudio-ctl */
-static bool bt_autoconn(const char *addr) {
+/* btaudio-ctl keeps keyboards separate so only they wait for external power. */
+static bool bt_autoconn(const bt_dev_t &d) {
+    const char *key = d.input ? "BTKBD_AUTOCONNECT=" : "BTAUDIO_AUTOCONNECT=";
     char  line[512];
     bool  on = false;
     FILE *f = fopen(BOARD_DATA "/btaudio.conf", "r");
@@ -2619,8 +2621,8 @@ static bool bt_autoconn(const char *addr) {
         return false;
     }
     while (fgets(line, sizeof(line), f)) {
-        if (strncmp(line, "BTAUDIO_AUTOCONNECT=", 20) == 0) {
-            on = strstr(line, addr) != NULL;
+        if (strncmp(line, key, strlen(key)) == 0) {
+            on = strstr(line, d.addr) != NULL;
         }
     }
     fclose(f);
@@ -2648,11 +2650,13 @@ static void bt_row_cb(lv_event_t *e) {
     } else if (d.audio || d.input) {
         items.push_back({"Connect", "", [d] { bt_dev_connect(d.addr); }});
     }
-    if (d.audio) {
-        bool on = bt_autoconn(d.addr);
+    if (d.audio || d.input) {
+        bool on = bt_autoconn(d);
 
         items.push_back({"Connect at startup", on ? "on" : "off", [d, on] {
-            btaudio_run((std::string("autoconnect ") + d.addr + (on ? " off" : " on")).c_str(), NULL, NULL);
+            std::string args = std::string("autoconnect ") + d.addr + (on ? " off" : " on");
+            if (d.input) args += " keyboard";
+            btaudio_run(args.c_str(), NULL, NULL);
         }});
     }
     /* Forget asks once more, Cancel first */
@@ -3936,6 +3940,21 @@ static void bat_10w_cb(lv_event_t *e) {
     });
 }
 
+static void network_gps_cb(lv_event_t *e) {
+    /* Port events carry the switch as user data. The switch itself uses the current port. */
+    lv_obj_t *sw   = (lv_obj_t *)lv_event_get_user_data(e);
+    lv_obj_t *obj  = lv_event_get_target(e);
+    int       port = sw ? lv_spinbox_get_value(obj) : gps_network_port();
+
+    if (!sw)
+        sw = obj;
+
+    if (!gps_network_set(lv_obj_has_state(sw, LV_STATE_CHECKED), port)) {
+        lv_obj_clear_state(sw, LV_STATE_CHECKED);
+        msg_update_text_fmt("Could not start network GPS");
+    }
+}
+
 static void make_general_page() {
     time_t  now = time(NULL);
     uint8_t row;
@@ -3953,6 +3972,15 @@ static void make_general_page() {
     row = make_zone(row);
     wl_row_label(row, "12-hour clock");     /* the clock at the top right as 1:05 PM (#54) */
     bool_switch(row++, 3, 1, 100, &params.clock_12h);    /* the 100 px column of col_datetime */
+    card_end(row);
+
+    row = card_begin("NETWORK GPS");
+    wl_row_label(row, "GPS from network");
+    lv_obj_t *sw = row_switch(row, 1, 3, SMALL_3, gps_network_enabled(), network_gps_cb, NULL);
+    lv_label_set_text(wl_note(row++), "Position only");
+    wl_row_label(row, "NMEA TCP port");
+    lv_obj_t *port = row_spin(row++, 4, 3, SMALL_3, gps_network_port(), 1, 65535, 5);
+    lv_obj_add_event_cb(port, network_gps_cb, LV_EVENT_VALUE_CHANGED, sw);
     card_end(row);
 
     row = card_begin("CONTROLS");
@@ -5462,6 +5490,7 @@ static void make_display_page() {
     row = make_param_switch(row, "Custom markers", cfg_sm.p_custom_marks);
     marker_edit_btn = wl_button(row - 1, "Edit markers", marker_open_cb);
     row = make_param_switch(row, "Hold VOL to mark", cfg_sm.p_marker_hold);
+    row = make_param_switch(row, "Memory channels", cfg_sm.p_channel_marks);
     row = make_param_switch(row, "Cluster spots", cfg_sm.p_cluster_spots_wf);
     row = make_param_switch(row, "Cluster column", cfg_sm.p_cluster_column);
     row = make_param_switch(row, "Broadcast names", cfg_sm.p_broadcast_name);

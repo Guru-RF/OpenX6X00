@@ -269,6 +269,8 @@ class SettingsManager {
         StorageType::GLOBAL, pending_writes_, &global_params_};
     Parameter<std::string> p_marker_list{"marker_list_v1", "[]", {},
         StorageType::GLOBAL, pending_writes_, {}, &global_params_};
+    Parameter<int32_t> p_channel_marks{"channel_marks", false, 0, 1,
+        StorageType::GLOBAL, pending_writes_, &global_params_};
     Parameter<int32_t> p_cluster_spots_wf{"cluster_spots_wf", true, 0, 1,
         StorageType::GLOBAL, pending_writes_, &global_params_};
     // Walkie Talkie: a portrait screen instead of the main one (live)
@@ -727,6 +729,9 @@ class SettingsManager {
     Parameter<int32_t> p_cwt_level{"cwt_level", 2, 2, 40,
         StorageType::GLOBAL, pending_writes_, &global_params_};
     Parameter<int32_t> p_cwt_group{"cwt_group", 1, 1, 5,
+        StorageType::GLOBAL, pending_writes_, &global_params_};
+    // Calls: hold the incoming speed instead of adjusting it after each answer
+    Parameter<int32_t> p_cwt_speed_held{"cwt_speed_held", false, 0, 1,
         StorageType::GLOBAL, pending_writes_, &global_params_};
     // Calls: the KEY Speed stays the user's, the calls at their own speed (#270); off, it follows the calls
     Parameter<int32_t> p_cwt_tx_fixed{"cwt_tx_fixed", false, 0, 1,

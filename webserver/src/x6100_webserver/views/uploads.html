@@ -1,0 +1,86 @@
+% rebase('base.html', title='QSO uploads')
+<style>
+  .uploads .table-wrap {padding:0 12px 8px}
+  .uploads td {font-variant-numeric:tabular-nums; overflow-wrap:anywhere}
+  .uploads .when {white-space:nowrap}
+  .uploads .mobile-utc {display:none}
+  .uploads .result {width:32%}
+  .uploads .why {display:block; color:var(--dim); font-size:13px}
+  .uploads .actions {margin:0; padding:10px 20px; justify-content:center}
+  @media(max-width:640px) {
+    .uploads .table-wrap {padding:0 6px}
+    .uploads thead {position:absolute; clip-path:inset(100%)}
+    .uploads tbody, .uploads table {display:block}
+    .uploads tr {display:grid; grid-template-columns:1.2fr 1fr; border-bottom:1px solid var(--line); padding:6px}
+    .uploads td {border:0; padding:2px 4px}
+    .uploads .when {grid-area:2/1; color:var(--dim); white-space:normal; font-size:12px}
+    .uploads .mobile-utc {display:inline}
+    .uploads .result {grid-area:1/2/5/3; width:auto; align-self:center}
+    .uploads .station::before {content:"Station "; color:var(--dim)}
+  }
+</style>
+<h2><svg class="i"><use href="#i-upload"/></svg>QSO uploads</h2>
+<p class="sub">Automatic uploads to <a href="#wavelog">Wavelog</a> and <a href="#qrz">QRZ Logbook</a>, newest QSO first. Reload to see changes.</p>
+% colors = {'Sent': 'ok', 'Waiting': 'stale', 'Refused': 'off', 'Unconfirmed': 'off'}
+% for service in services:
+% name = service['name']
+<section class="dp-card uploads" id="{{name}}">
+  <div class="dp-head"><div>
+    % if name == 'wavelog':
+    <h3>Wavelog</h3>
+    <p>Sent QSOs stay in the history for 7 days. Wavelog counts duplicates as sent.</p>
+    % else:
+    <h3>QRZ Logbook</h3>
+    <p>QRZ history covers 30 days. The radio also keeps refused and unconfirmed QSOs in separate files. A dash means the helper did not record that field.</p>
+    % if service['counts']['Unconfirmed']:
+    <p>Check unconfirmed QSOs in your QRZ logbook. The radio sends each one only once.</p>
+    % end
+    % end
+  </div></div>
+  % if service['rows']:
+  <div class="actions">
+    % for status, count in service['counts'].items():
+    % if count or status != 'Unconfirmed':
+    <span class="hc {{colors[status]}}">{{count}} {{status.lower()}}</span>
+    % end
+    % end
+  </div>
+  <div class="table-wrap">
+    <table aria-label="{{'Wavelog' if name == 'wavelog' else 'QRZ'}} automatic uploads">
+      <thead><tr><th>Call</th><th>QSO time (UTC)</th><th>Band / mode</th><th>Station</th><th>Status</th></tr></thead>
+      <tbody>
+        % for (call, date, time, band, mode, station), status, why in service['rows']:
+        % date = date[:4] + '-' + date[4:6] + '-' + date[6:] if len(date) == 8 else date
+        % time = ':'.join(time[i:i+2] for i in range(0, len(time), 2)) if len(time) in (4, 6) else time
+        <tr>
+          <td><b>{{hide(call)}}</b></td>
+          <td class="when">{{hide(date)}} <span style="white-space:nowrap">{{hide(time)}}<span class="mobile-utc"> UTC</span></span></td>
+          <td>{{hide(band) or '—'}} · {{hide(mode) or '—'}}</td>
+          <td class="station">{{hide(station) or '—'}}</td>
+          <td class="result"><span class="hc {{colors[status]}}">{{status}}</span>
+            % if why:
+            <span class="why">{{hide(why)}}</span>
+            % end
+          </td>
+        </tr>
+        % end
+      </tbody>
+    </table>
+  </div>
+  % n, pages = service['number'], service['pages']
+  % if pages > 1:
+  <div class="actions">
+    % if n > 1:
+    <a href="?{{name}}={{n-1}}#{{name}}">Newer</a>
+    % end
+    <span>Page {{n}} of {{pages}}</span>
+    % if n < pages:
+    <a href="?{{name}}={{n+1}}#{{name}}">Older</a>
+    % end
+  </div>
+  % end
+  % else:
+  <div class="dp-body">No automatic uploads recorded.</div>
+  % end
+</section>
+% end

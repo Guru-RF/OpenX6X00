@@ -2190,8 +2190,7 @@ static bool allowed(client_t *c, uint8_t role, bool control) {
 
 /* "clk MS RTT": the phone's clock, step 2 (operate, no control: it touches nothing of the RF side). MS the phone's
  * time as it sent this, RTT the round trip it measured with "clk?": the radio's clock is set to MS + RTT / 2 when it
- * is more than CLK_STEP_MS off, and only while nothing else keeps it, neither ntpd (the network, or the GPS through
- * it) nor a GPS fix of the last seconds, clock_sync.h's rule for a move by hand: in the field, with no internet. A
+ * is more than CLK_STEP_MS off, and only while neither NTP nor GPS keeps it (clock_sync.h). A
  * round trip over CLK_RTT_MAX_MS is no measure. A clock set goes into the RTC too, the GPS / Clock page names it
  * ("phone") and the radio says so. Answered "clk
  * set|ok|ntp|gps|slow DIFF" (the difference found, in ms) or "err clk ...". Socket thread */

@@ -2,6 +2,7 @@
 /* JS8's real button bar, LVGL encoder and transmitter. No radio or sound device. */
 #include "js8_window.c"
 #include "gui_wake.h"
+#include "lv_tick_mono.h"
 #include "params/db.h"
 
 #include <assert.h>
@@ -78,6 +79,41 @@ static void flush(lv_disp_drv_t *drv, const lv_area_t *area, lv_color_t *pixels)
     lv_disp_flush_ready(drv);
 }
 
+static void advance_ui(unsigned ms) {
+    lv_tick_mono_now += ms;
+    lv_timer_handler();
+}
+
+static void check_tx_offset(void) {
+    buttons_press(4, false); /* Board -> Messages */
+    assert(!board_on && !view_stations && !lv_obj_has_flag(table, LV_OBJ_FLAG_HIDDEN));
+    rotary_cb(1);
+    expect(lv_obj_has_flag(table, LV_OBJ_FLAG_HIDDEN) && lv_obj_is_visible(finder) && lv_obj_is_visible(tx_bar),
+           "turning the knob uncovers the waterfall and keeps the TX line");
+    expect(params.js8_tx_freq.x == 1501 && ((lv_finder_t *)finder)->value == 1501, "TX band follows the knob");
+    advance_ui(750);
+    rotary_cb(-1);
+    advance_ui(750);
+    expect(lv_obj_has_flag(table, LV_OBJ_FLAG_HIDDEN), "second turn extends the time on the waterfall");
+    advance_ui(250);
+    expect(lv_obj_is_visible(table) && lv_group_get_focused(keyboard_group) == table,
+           "messages return with focus a second after the last turn");
+
+    buttons_press(4, false); /* Messages -> Stations */
+    rotary_cb(1);
+    buttons_press(4, false); /* Stations -> Board during the same turn */
+    expect(lv_obj_has_flag(board, LV_OBJ_FLAG_HIDDEN), "changing view leaves the waterfall visible");
+    rotary_cb(-1);
+    advance_ui(1000);
+    expect(!lv_obj_has_flag(board, LV_OBJ_FLAG_HIDDEN) && lv_obj_has_flag(table, LV_OBJ_FLAG_HIDDEN),
+           "only the newly selected view returns");
+    rotary_cb(1);
+    expect(lv_obj_has_flag(board, LV_OBJ_FLAG_HIDDEN), "the board steps aside too");
+    advance_ui(1000);
+    set_tx_offset(1500);
+    expect(lv_obj_is_visible(board), "an offset change without the knob leaves the board visible");
+}
+
 int __wrap_main(void) {
     gui_wake_init();
     scheduler_init();
@@ -119,6 +155,7 @@ int __wrap_main(void) {
     assert(tx);
 
     buttons_load_page(&page_2);
+    check_tx_offset();
     assert(f4_is("F4 Send..."));
     buttons_press(3, false);
     assert(composing);

@@ -587,6 +587,26 @@ bool FTxQsoProcessor::take_ahead(std::string call) {
     return true;
 }
 
+/* Check the actual opening message before taking over a QSO. Even two valid calls
+ * can fail together (/P with /R), or the encoder can fall back to free text. */
+bool FTxQsoProcessor::start_call(const char *call, ftx_tx_msg_t *tx_msg) {
+    if (_hound || !ftx_call_valid(call) || !ftx_call_valid(_local_callsign.c_str()) || _local_callsign == call)
+        return false;
+
+    auto text = make_answer_text(FTX_MSG_TYPE_CQ, call, _local_callsign, DEFAULT_SNR, _local_qth, _local_std, false);
+    ftx_message_t msg;
+    if (ftx_encode_text(&msg, NULL, text.c_str()) != FTX_MESSAGE_RC_OK ||
+        ftx_message_get_type(&msg) != (_local_std ? FTX_MESSAGE_TYPE_STANDARD : FTX_MESSAGE_TYPE_NONSTD_CALL))
+        return false;
+
+    ftx_msg_meta_t meta = {};
+    meta.type = FTX_MSG_TYPE_CQ;
+    meta.local_snr = DEFAULT_SNR;
+    strcpy(meta.call_de, call);
+    start_qso(&meta, tx_msg);
+    return true;
+}
+
 /* A row pressed. One with no call in it (free text, a call we know only as "<...>") is nobody's: its answer had no
  * call to go to, " Q1QQQ JO21" went out as free text and "... Q1QQQ JO21" did not encode at all (#228) */
 void FTxQsoProcessor::start_qso(ftx_msg_meta_t *meta, ftx_tx_msg_t *tx_msg) {
@@ -808,6 +828,10 @@ void ftx_qso_processor_add_rx_text(FTxQsoProcessor *p, const char *text, const i
 
 void ftx_qso_processor_start_qso(FTxQsoProcessor *p, ftx_msg_meta_t *meta, ftx_tx_msg_t *tx_msg) {
     p->start_qso(meta, tx_msg);
+}
+
+bool ftx_qso_processor_start_call(FTxQsoProcessor *p, const char *call, ftx_tx_msg_t *tx_msg) {
+    return p->start_call(call, tx_msg);
 }
 
 bool ftx_qso_processor_can_save_qso(FTxQsoProcessor *p) {

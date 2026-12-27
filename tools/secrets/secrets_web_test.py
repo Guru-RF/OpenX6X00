@@ -110,6 +110,7 @@ MAPS_STUB = ('echo "$* $X6100_FIELD_DIR" >> "$(dirname "$0")/maps.calls"\ncase "
 
 # The GET routes with parameters, filled in; None: asked for elsewhere (the Files page, the Backup download)
 ROUTES = {
+    "/<view:re:bands|digital_modes|markers|time>": ["/bands", "/digital_modes", "/markers", "/time"],
     "/<view:re:bands|digital_modes|time>": ["/bands", "/digital_modes", "/time"],
     "/static/<filepath:path>": ["/static/css/base.css"],
     "/files/": None, "/files/<filepath:path>": None, "/files/<filepath:path>/": None,
@@ -394,7 +395,7 @@ class Secrets(unittest.TestCase):
                     self.get(path)
                     seen += 1
         self.assertGreater(seen, 50)
-        for path in ("/wavelog", "/fieldops", "/winlink", "/backup", "/cluster", "/tailscale", "/ssh", "/zello",
+        for path in ("/wavelog", "/uploads", "/fieldops", "/winlink", "/backup", "/cluster", "/tailscale", "/ssh", "/zello",
                      "/api/wavelog", "/api/field", "/api/winlink", "/api/backup", "/api/cluster", "/api/tailscale",
                      "/api/zello", "/svxconnect", "/api/svxconnect"):
             self.get(path, 200)

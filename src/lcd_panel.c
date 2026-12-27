@@ -14,6 +14,7 @@
 #include "lcd_panel.h"
 
 #include "cfg/cfg_api.h"
+#include "channel_list.h"
 #include "clock.h"
 #include "cw_tune_view.h"
 #include "freq_scale.h"
@@ -59,6 +60,7 @@ typedef struct {
     bool    cwt, cwt_on;    /* CW with the tuning aid on; a tone locked in the last second */
     int16_t cwt_hz;         /* its offset from the pitch */
     int32_t bw;
+    char    channel[CHANNEL_NAME_MAX];
     char    call[16];       /* the callsign under the display, "" none (main_call.h) */
 } lcd_state_t;
 
@@ -552,6 +554,16 @@ static void draw_plus(void) {
 
     sx = sy = 1;
     oy -= LCD_PLUS_LCD_Y;
+    if (shown.channel[0]) {
+        lv_draw_label_dsc_t dsc;
+        lv_area_t a = {ox, oy + 20, ox + 799, oy + 54};
+
+        lv_draw_label_dsc_init(&dsc);
+        dsc.font = &sony_24;
+        dsc.color = ink(true);
+        dsc.align = LV_TEXT_ALIGN_CENTER;
+        (lv_draw_label)(ctx, &dsc, &a, shown.channel, NULL);
+    }
     plus_info(&shown);
     plus_cw(&shown);
 }
@@ -598,6 +610,8 @@ static void read_state(lcd_state_t *st) {
     st->volts10 = (ext >= 3.0f ? ext : bat) * 10 + 0.5f;
     st->minute  = t.tm_hour * 60 + t.tm_min;
     st->bw      = cparam_i_get(cfg_cur_filter_bw);
+    const char *channel = channels_current_name();
+    if (channel) snprintf(st->channel, sizeof(st->channel), "%s", channel);
     snprintf(st->call, sizeof(st->call), "%s", main_call());
     pthread_mutex_lock(&cw_mux);
     st->cw_seq = cw_seq;

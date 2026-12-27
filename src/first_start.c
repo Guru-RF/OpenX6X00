@@ -31,8 +31,8 @@
 #include "button_bar.h"
 #include "cfg/cfg_api.h"
 #include "clock.h"
+#include "clock_sync.h"
 #include "countries.h"
-#include "ft8/utils.h"
 #include "gps.h"
 #include "gui_events.h"
 #include "gui_styles.h"
@@ -69,7 +69,6 @@
 #define LABEL_W     190     /* a row's name */
 #define ROW_H       44
 #define ITEMS       10
-#define GPS_AGE_S   10      /* a fix this recent is where the radio is, as station_qth() takes it */
 #define TIME_SYNC   "/var/run/time-sync"    /* ntpdate set the clock when the network came up (99-ntp-sync.sh) */
 
 enum { STEP_LANG, STEP_KEYBOARD, STEP_WIFI, STEP_STATION, STEP_COUNTRY, STEP_TIME, STEP_DONE, STEPS };
@@ -146,7 +145,7 @@ static void gps_locator(char *grid) {
     char   full[9];
 
     grid[0] = 0;
-    if (gps_last_fix(&lat, &lon, &age) && age < GPS_AGE_S) {
+    if (gps_last_fix(&lat, &lon, &age) && age < GPS_FRESH_S) {
         qth_pos_to_str(lat, lon, full);
         snprintf(grid, 7, "%s", full);
     }
@@ -155,13 +154,12 @@ static void gps_locator(char *grid) {
 /* What keeps the clock right: the GPS (gpsd feeds ntpd, as FT8's Time Sync takes it), NTP (ntpd, or ntpdate when the
  * network came up), NULL nothing */
 static const char *clock_kept_by(void) {
-    double lat, lon;
-    int    age;
+    clock_by_t keeper = clock_sync_keeper(NULL);
 
-    if (gps_last_fix(&lat, &lon, &age) && age <= GPS_AGE_S) {
+    if (keeper == CLOCK_BY_GPS) {
         return "the GPS";
     }
-    if (ftx_clock_synced(NULL) || access(TIME_SYNC, F_OK) == 0) {
+    if (keeper == CLOCK_BY_NTP || access(TIME_SYNC, F_OK) == 0) {
         return "NTP";
     }
     return NULL;

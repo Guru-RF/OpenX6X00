@@ -8,11 +8,10 @@
  */
 
 #include "msg_encode.h"
+#include "../qth/qth.h"
 
 #include <stdio.h>
 #include <string.h>
-
-#define FTX_CALL_MAX 11     /* plain text in a type 4 message */
 
 /* text goes through FT8 unchanged: encoded and decoded, the same text; *type what it went as */
 static bool round_trip(const char *text, ftx_message_type_t *type) {
@@ -24,6 +23,22 @@ static bool round_trip(const char *text, ftx_message_type_t *type) {
     if (ftx_message_decode(&msg, NULL, out) != FTX_MESSAGE_RC_OK) return false;
     *type = ftx_message_get_type(&msg);
     return strcmp(text, out) == 0;
+}
+
+bool ftx_call_valid(const char *call) {
+    char               text[FTX_MAX_MESSAGE_LENGTH];
+    ftx_message_type_t type;
+    size_t             n = call ? strlen(call) : 0;
+
+    /* A directed message can hash almost any word. Require a call with a letter
+     * and a digit, exclude grid squares (including RR73), then try it in full. */
+    if (n < 3 || n > FTX_CALL_MAX || call[0] == '/' || call[n - 1] == '/' || strstr(call, "//")) return false;
+    if (strspn(call, "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789/") != n ||
+        !strpbrk(call, "0123456789") || !strpbrk(call, "ABCDEFGHIJKLMNOPQRSTUVWXYZ") ||
+        (n == 4 && qth_grid_check(call))) return false;
+
+    snprintf(text, sizeof(text), "CQ %s", call);
+    return round_trip(text, &type) && (type == FTX_MESSAGE_TYPE_STANDARD || type == FTX_MESSAGE_TYPE_NONSTD_CALL);
 }
 
 bool ftx_call_is_standard(const char *call) {

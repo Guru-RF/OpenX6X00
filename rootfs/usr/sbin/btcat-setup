@@ -28,7 +28,7 @@ bluetoothctl system-alias "$BTCAT_ALIAS"
 sdptool browse local 2>/dev/null | grep -q "Serial Port" || sdptool add --channel=1 SP
 
 /usr/sbin/btcat-ctl apply
-# headphones: their profile (A2DP, hands-free on a dongle) + RX loopback, connect the "Connect at startup" ones
+# Headphone profiles and RX loopback, then Connect at startup for headphones and keyboards.
 /usr/sbin/btaudio-ctl boot &
 touch /tmp/btcat-setup.done
 echo "btcat-setup done"

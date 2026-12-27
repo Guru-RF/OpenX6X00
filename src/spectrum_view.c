@@ -18,6 +18,7 @@
 #include "wefax_window.h"
 #include "dsp.h"
 #include "smeter.h"
+#include "spot_marks.h"
 #include "params/params.h"
 #include "radio.h"
 #include "recorder.h"
@@ -521,6 +522,7 @@ void spectrum_draw_cb(lv_event_t *e) {
     } else if (vfo_line_on) {
         vline(ctx, &line, dial_x, top, h);
     }
+    if (o == obj && param_i_get(cfg_channel_marks)) spot_marks_spectrum(ctx, &o->coords, span);
 }
 
 /* ---- Direct mode: the trace drawn into strip, antialiased ---- */

@@ -23,6 +23,7 @@
 
 #define _GNU_SOURCE
 #include "build/src/gps.h"
+#include "build/src/gps_network.h"
 #include "build/src/pubsub_ids.h"
 #include "build/src/usb_devices.h"
 #include "dialog_gps.h"
@@ -415,6 +416,11 @@ int main(void) {
     check(wait_fix(50.1, 1000) >= 0, "the first TPV's position");
     check(gps_status() == GPS_STATUS_WORKING, "working");
     check(gps_last_fix(&lat, &lon, &age) && age == 0 && fabs(lon - 4.4) < 1e-9, "the fix fresh, its longitude");
+
+    gps_network_report(true, 12, 34);
+    check(gps_position(&lat, &lon, &age) == GPS_FIX_GPSD && fabs(lat - 50.1) < 1e-9,
+          "a fresh USB position takes priority over network NMEA");
+    gps_network_report(false, 0, 0);
 
     /* The GPS window: a TPV and its SKY in one copy, with both's flags */
     window.run = true;

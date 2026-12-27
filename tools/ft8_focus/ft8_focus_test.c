@@ -19,6 +19,8 @@ static int simulated_tx;
 static time_t simulated_time;
 static int mono_elapsed;
 static bool expire_in_player;
+static bool trip_swr;
+void fixture_swr_trip(void);
 bool __wrap_tx_player_stream(tx_fill_fn_t fill, void *data, int32_t hz, float gain, tx_abort_fn_t abort, void *ctx) {
     int16_t block[256];
     assert(!abort(ctx) && fill(block, 256, data) == 256);
@@ -28,6 +30,10 @@ bool __wrap_tx_player_stream(tx_fill_fn_t fill, void *data, int32_t hz, float ga
         return false;
     }
     simulated_tx++;
+    if (trip_swr) {
+        fixture_swr_trip();
+        return false;
+    }
     return true;
 }
 
@@ -517,6 +523,111 @@ static void gather_controls(void) {
     param_i_set(cfg_ft8_protocol, FTX_PROTOCOL_FT8);
 }
 
+static void hold_tx_call(void) {
+    input(keys_fd, EV_KEY, BTN_TRIGGER_HAPPY15, 1);
+    lv_tick_mono_now += 1500;
+    step();
+    input(keys_fd, EV_KEY, BTN_TRIGGER_HAPPY15, 0);
+}
+
+static void typed_call(void) {
+    scenario = "hold TX Call without a decode";
+    strcpy(params.callsign.x, "ON6URE");
+    strcpy(params.qth.x, "jo21cv");
+    param_i_set(cfg_ft8_hold_freq, 0);
+    open_ft8();
+    set_tx_freq(1375);
+    hound_cb(NULL);
+    hold_tx_call();
+    expect(!kb_open && !subject_i_get(tx_enabled), "Hound still requires a Fox");
+    hound_cb(NULL);
+    hold_tx_call();
+    assert(kb_open && textarea_window_on_screen_keys());
+    textarea_window_set("W1AW");
+    textarea_window_cancel();
+    expect_list_focus();
+    expect(!kb_open && !subject_i_get(tx_enabled) && !tx_msg.msg[0], "cancel leaves TX off");
+
+    hold_tx_call();
+    const char *bad[] = {"", "W1AW -12", "W1!AW", "PA/DL1ABC/123", "on6ure"};
+    for (size_t i = 0; i < ARRAY_SIZE(bad); i++) {
+        textarea_window_set(bad[i]);
+        lv_event_send(textarea_window_text(), LV_EVENT_READY, NULL);
+        assert(kb_open && !tx_msg.msg[0] && !subject_i_get(tx_enabled) && !ftx_qso_processor_has_current(qso));
+    }
+    textarea_window_set("dl1abc");
+    simulated_time = 1767395135; /* five seconds into an even slot */
+    lv_event_send(textarea_window_text(), LV_EVENT_READY, NULL);
+    step();
+    expect_list_focus();
+    expect(!kb_open && subject_i_get(tx_enabled) && !subject_i_get(cq_enabled), "accepted call arms TX");
+    expect(!strcmp(tx_msg.msg, "DL1ABC ON6URE JO21") && tx_msg.repeats == param_i_get(cfg_ft8_max_repeats),
+           "CQ answer and configured retries");
+    ftx_message_t msg;
+    char decoded[FTX_MAX_MESSAGE_LENGTH];
+    expect(ftx_encode_text(&msg, NULL, tx_msg.msg) == FTX_MESSAGE_RC_OK &&
+           ftx_message_get_type(&msg) == FTX_MESSAGE_TYPE_STANDARD &&
+           ftx_message_decode(&msg, NULL, decoded) == FTX_MESSAGE_RC_OK && !strcmp(decoded, tx_msg.msg),
+           "standard directed FT8 message decodes as queued");
+    expect(params.ft8_tx_freq.x == 1375 && tx_odd, "keeps TX offset and takes the next slot");
+    slot_info_t slot = {.odd = true};
+    simulated_time += 11;
+    int before = simulated_tx;
+    expect(transmit(&slot, 1, true) && simulated_tx == before + 1, "directed call reaches the waveform player");
+    key(BTN_TRIGGER_HAPPY15);
+    expect(!subject_i_get(tx_enabled) && !kb_open, "short press still stops TX");
+
+    key(BTN_TRIGGER_HAPPY14); /* TX CQ */
+    assert(subject_i_get(cq_enabled));
+    hold_tx_call();
+    textarea_window_set("W1AW");
+    lv_event_send(textarea_window_text(), LV_EVENT_READY, NULL);
+    expect(!subject_i_get(cq_enabled) && !strcmp(tx_msg.msg, "W1AW ON6URE JO21"), "typed call replaces CQ");
+    simulated_time = 0;
+    ft8_window_remote(FT8_RC_STOP, 0, NULL);
+    close_ft8();
+}
+
+static void swr_stop(bool cq) {
+    scenario = cq ? "SWR during TX CQ" : "SWR during TX Call";
+    open_ft8();
+    simulated_time = 1767395146; /* one second into an odd slot */
+    slot_info_t slot = {.odd = true};
+    cell_data_t row = {.cell_type = CELL_RX_CQ, .meta = {.call_de = "DL1ABC", .type = FTX_MSG_TYPE_CQ,
+                                                        .local_snr = -7, .freq_hz = 1200}};
+    ft8_rc_t command = cq ? FT8_RC_CQ : FT8_RC_REPLY;
+    assert(ft8_window_remote(command, 0, &row));
+    fixture_swr_trip(); /* An unrelated trip while waiting for our slot must leave the selection alone. */
+    int before = simulated_tx, repeats = tx_msg.repeats;
+    assert(repeats > 1 && subject_i_get(tx_enabled) && subject_i_get(cq_enabled) == cq);
+    trip_swr = true;
+    transmit(&slot, 1, true);
+    trip_swr = false;
+    step();
+    assert(simulated_tx == before + 1);
+    ft8_status_t status;
+    ft8_window_status(&status);
+    expect(!status.tx && !status.cq && !status.sending && !status.next[0], "both off and queue cleared");
+    expect(tx_msg.repeats == repeats, "aborted transmission did not consume a repeat");
+    simulated_time += 30;
+    expect(!transmit(&slot, 1, true) && simulated_tx == before + 1, "no retry next slot");
+
+    /* Even a fresh Auto reply needs the operator to re-enable TX. */
+    assert(ft8_window_remote(FT8_RC_AUTO, 0, NULL));
+    slot_info_t rx = {0};
+    simulated_time += 15;
+    add_rx_text(-7, "ON6URE DL1ABC -12", &rx, 1200, 0);
+    step();
+    simulated_time += 15;
+    expect(tx_msg.msg[0] && !transmit(&slot, 1, true), "Auto cannot restart TX");
+    assert(ft8_window_remote(cq ? FT8_RC_CQ : FT8_RC_TXCALL, 0, NULL));
+    expect(transmit(&slot, 1, true) && simulated_tx == before + 2, "operator can start again");
+    simulated_time = 0;
+    ft8_window_remote(FT8_RC_AUTO, 0, NULL);
+    ft8_window_remote(FT8_RC_STOP, 0, NULL);
+    close_ft8();
+}
+
 static void reopen_tiles(void) {
     scenario = "reopened Tiles";
     open_ft8();
@@ -671,6 +782,9 @@ int __wrap_main(void) {
     check_display();
     bands();
     replies();
+    typed_call();
+    swr_stop(true);
+    swr_stop(false);
     ftx_worker_free();
     assert(param_i_get(cfg_ft8_gather_min) == 15);
     gather_contacts(FTX_PROTOCOL_FT8);

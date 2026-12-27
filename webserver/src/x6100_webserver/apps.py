@@ -39,7 +39,7 @@ app = bottle.Bottle()   # the configurator pages and their API
 # Reads that hand out what is the owner's own, taken only by its own names as the changes are: the Files page serves
 # /mnt (the Winlink mail, the logs; not the files with the keys and passwords, config_pages.secret_file), the Backup
 # download can hold the WiFi passwords, and the Winlink logs your mail's subjects and gateways
-HOST_ONLY_READS = ("/api/markers", "/files/", "/api/backup/download", "/api/winlink/logs", "/api/field/wrl")
+HOST_ONLY_READS = ("/api/markers", "/files/", "/api/backup/download", "/api/winlink/logs", "/api/field/wrl", "/uploads")
 # Reads sent as a POST (a form with the selection), with no secret in them: by any name, as the GET reads are (the
 # QSOs and the pictures are on the pages by any name). The cross-site check still applies
 POST_READS = ("/logs/export", "/api/gallery/zip")
@@ -1722,22 +1722,11 @@ def qrz_auto_ready(calls, keys):
 def qrz_unconfirmed():
     """The QSOs of qrz.unconfirmed.adi: sent once to QRZ.com with no answer back, never sent again by the radio
     (x6100-qrz). Their owner looks them up in the logbook; the page lists them, newest last, the last 200"""
-    try:
-        with open(field_path("qrz.unconfirmed.adi"), "rb") as f:
-            data = f.read()
-    except OSError:
-        return []
     out = []
-    for rec in re.split(rb"<eor>", data.partition(b"<eoh>")[2], flags=re.I)[:-1]:
-        f, i = {}, 0
-        for m in re.finditer(rb"<(\w+):(\d+)(?::\w)?>", rec):
-            if m.start() >= i:
-                i = m.end() + int(m.group(2))
-                f[m.group(1).decode().lower()] = rec[m.end():i].decode("utf-8", "replace")
-        if f.get("call"):
-            out.append({"call": f["call"], "date": f.get("qso_date", ""), "time": f.get("time_on", ""),
-                        "band": f.get("band", ""), "mode": f.get("submode") or f.get("mode", ""),
-                        "station": f.get("station_callsign", "")})
+    for f, _ in uploads.records("qrz.unconfirmed.adi"):
+        out.append({"call": f["call"], "date": f.get("qso_date", ""), "time": f.get("time_on", ""),
+                    "band": f.get("band", ""), "mode": f.get("submode") or f.get("mode", ""),
+                    "station": f.get("station_callsign", "")})
     return out[-200:]
 
 
@@ -2163,9 +2152,10 @@ def wavelog_write(conf):
 def wavelog_json(name, default):
     try:
         with open(field_path(name), errors="replace") as f:
-            return json.load(f)
-    except (OSError, ValueError):
+            data = json.load(f)
+    except (OSError, ValueError, RecursionError):
         return default
+    return data if isinstance(data, type(default)) else default
 
 
 def wavelog_state(result=None):
@@ -2319,6 +2309,7 @@ def wavelog_sync():
 
 # The live link, both ways (#245): its routes and the thread that posts the radio's frequency
 from . import wavelog_live   # noqa: E402  (it takes app, the Wavelog settings and the GUI socket from here)
+from . import uploads   # noqa: E402  (read-only status of the automatic uploads)
 
 
 def field_active_log():

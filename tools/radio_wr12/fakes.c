@@ -34,6 +34,7 @@
 #include "cw_encoder.h"
 #include "dialog_msg_voice.h"
 #include "dialog_swrscan.h"
+#include "ft8_window.h"
 #include "dsp.h"
 #include "freq_strip.h"
 #include "front_keys.h"
@@ -939,6 +940,9 @@ bool cw_trainer_on(void) {
 }
 
 void dialog_msg_voice_ptt_pressed(void) {
+}
+
+void ft8_window_swr_trip(void) {
 }
 
 void dialog_swrscan_give_up(const char *why) {
