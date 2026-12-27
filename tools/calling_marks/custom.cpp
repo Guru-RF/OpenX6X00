@@ -150,6 +150,7 @@ static void shortcut() {
 
 static void save() {
     assert(cfg_sm.p_custom_marks.get() && !cfg_sm.p_call_marks.get());
+    assert(!cfg_sm.p_channel_marks.get());
     assert(!cfg_sm.p_marker_hold.get());
     shortcut();
     custom_marker_list_t empty = *custom_markers_current();
@@ -197,6 +198,7 @@ static void save() {
     assert(custom_markers_save(&draft, &empty));  // old radio editor after web edit
     assert(cfg_sm.cp_fg_freq.get() == dial);
     cfg_sm.p_custom_marks.set(0);
+    cfg_sm.p_channel_marks.set(1);
     cfg_sm.p_call_marks.set(1);
     cfg_sm.p_marker_hold.set(1);
 }
@@ -210,6 +212,7 @@ int main(int argc, char **argv) {
     std::string mode(argv[1]);
     if (mode == "save") save();
     if (mode == "reload") {
+        assert(cfg_sm.p_channel_marks.get());
         assert(!cfg_sm.p_custom_marks.get() && cfg_sm.p_call_marks.get() && cfg_sm.p_marker_hold.get());
         auto existing = *custom_markers_current();
         assert(existing.count == 2 && !strcmp(existing.rows[0].name, "Grænn, \"DX\""));

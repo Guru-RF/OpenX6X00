@@ -5490,6 +5490,7 @@ static void make_display_page() {
     row = make_param_switch(row, "Custom markers", cfg_sm.p_custom_marks);
     marker_edit_btn = wl_button(row - 1, "Edit markers", marker_open_cb);
     row = make_param_switch(row, "Hold VOL to mark", cfg_sm.p_marker_hold);
+    row = make_param_switch(row, "Memory channels", cfg_sm.p_channel_marks);
     row = make_param_switch(row, "Cluster spots", cfg_sm.p_cluster_spots_wf);
     row = make_param_switch(row, "Cluster column", cfg_sm.p_cluster_column);
     row = make_param_switch(row, "Broadcast names", cfg_sm.p_broadcast_name);

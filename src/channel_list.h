@@ -12,7 +12,7 @@
 #include <stdbool.h>
 #include <stdint.h>
 
-#include "radio.h"
+#include "radio_types.h"
 
 #define CHANNELS_MAX        100
 #define CHANNEL_NAME_MAX    32
@@ -43,6 +43,11 @@ void channels_reload_if_changed(void);
 
 uint16_t channels_count(void);                      /* entries in memory */
 const channel_t *channels_get(uint16_t i);          /* NULL past the end */
+
+/* GUI thread. Unnamed channels use "CHANNEL n" in a shared buffer. */
+const char *channels_display_name(uint16_t i);
+const char *channels_current_name(void);            /* first exact match, NULL off channel */
+void channels_on_change(void (*cb)(void));          /* after a successful load or save */
 
 bool channels_add_current(void);                    /* the current settings, no name, at the end */
 /* The file read first, then the current settings at the end with that name (the HF Air Band and CB apps' Save): false

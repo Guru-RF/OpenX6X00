@@ -494,13 +494,7 @@ void dialog_channels_poll(void) {
 }
 
 const char *dialog_channels_last_recalled_name(void) {    /* see dialog_channels.h */
-    static char numbered[32];
-    const channel_t *c = recalled < 0 ? NULL : channels_get(recalled);
-
-    if (!c) return "";
-    if (c->name[0]) return c->name;
-    snprintf(numbered, sizeof(numbered), "CHANNEL %d", recalled + 1);
-    return numbered;
+    return recalled < 0 ? "" : channels_display_name(recalled);
 }
 
 bool dialog_channels_recall_relative(int8_t step) {

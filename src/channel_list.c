@@ -36,6 +36,11 @@
 static channel_t        list[CHANNELS_MAX];
 static uint16_t         list_len;
 static struct timespec  file_time;     /* mtime when this GUI last read or wrote the file */
+static void           (*changed)(void);
+
+void channels_on_change(void (*cb)(void)) {
+    changed = cb;
+}
 
 /* What a new radio starts with: weather and navigation broadcasts worth a listen. The RTTY, WEFAX and NAVTEX ones
  * open their app when recalled (#346) */
@@ -217,6 +222,7 @@ bool channels_load(void) {
         if (cJSON_IsObject(it) && parse_entry(it, &list[list_len])) list_len++;
     }
     cJSON_Delete(json);
+    if (changed) changed();
     return true;
 }
 
@@ -274,6 +280,7 @@ bool channels_save(void) {
     cJSON_Delete(json);
     ok = text && write_file(text);
     cJSON_free(text);
+    if (ok && changed) changed();
     return ok;
 }
 
@@ -319,19 +326,46 @@ bool channels_set_app(uint16_t i, const char *app) {
     return false;
 }
 
-bool channels_add_current(void) {
-    if (list_len == CHANNELS_MAX) return false;
+const char *channels_display_name(uint16_t i) {
+    static char numbered[CHANNEL_NAME_MAX];
 
-    channel_t *c = &list[list_len];
+    if (i >= list_len) return "";
+    if (list[i].name[0]) return list[i].name;
+    snprintf(numbered, sizeof(numbered), "CHANNEL %u", i + 1);
+    return numbered;
+}
 
-    memset(c, 0, sizeof(*c));
+/* Saving and recognising a channel use exactly the same VFO settings. */
+static void read_vfo(channel_t *c) {
     /* The carrier's: the dial, but in RTTY with the dial on the mark (#495) */
     c->freq = cparam_i_get(cfg_fg_freq) + cparam_i_get(cfg_carrier_offset);
     c->mode = cparam_i_get(cfg_cur_mode);
     c->agc = cparam_i_get(cfg_cur_agc);
     c->pre = cparam_i_get(cfg_cur_pre) != 0;
     c->att = cparam_i_get(cfg_cur_att) != 0;
+}
 
+const char *channels_current_name(void) {
+    channel_t vfo;
+
+    read_vfo(&vfo);
+    for (uint16_t i = 0; i < list_len; i++) {
+        const channel_t *c = &list[i];
+
+        if (c->freq == vfo.freq && c->mode == vfo.mode && c->agc == vfo.agc &&
+            c->pre == vfo.pre && c->att == vfo.att)
+            return channels_display_name(i);
+    }
+    return NULL;
+}
+
+bool channels_add_current(void) {
+    if (list_len == CHANNELS_MAX) return false;
+
+    channel_t *c = &list[list_len];
+
+    memset(c, 0, sizeof(*c));
+    read_vfo(c);
     list_len++;
     if (channels_save()) return true;
     list_len--;

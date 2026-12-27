@@ -2590,6 +2590,7 @@ static void on_span_change(Subject *subj, void *user_data) {
 
     freq_scale_update(center, half, color);
     spot_marks_update(center, half);
+    if (param_i_get(cfg_channel_marks)) lv_obj_invalidate(spectrum);
     band_plan_update(center, half);
 }
 
@@ -2618,6 +2619,16 @@ static void on_custom_marks_change(Subject *subj, void *user_data) {
     /* A new label can cover a held DX spot at the same frequency. */
     snap_hold = 0;
     spot_marks_refresh();
+}
+
+static void on_channel_marks_change(Subject *subj, void *user_data) {
+    on_custom_marks_change(subj, user_data);
+    lv_obj_invalidate(spectrum);
+}
+
+static void channels_changed(void) {
+    freq_strip_channels_changed();
+    if (param_i_get(cfg_channel_marks)) on_channel_marks_change(NULL, NULL);
 }
 
 static void on_cluster_spots_wf_change(Subject *subj, void *user_data) {
@@ -2944,6 +2955,7 @@ lv_obj_t * main_screen() {
 
     main_call_init();   /* the callsign the layouts show (#292) */
     build();
+    channels_on_change(channels_changed);
     buttons_load_page(&buttons_page_vol_1);
     lv_async_call(band_usable_check, NULL);     /* once the radio runs */
     return obj;
@@ -2986,6 +2998,7 @@ static void build(void) {
     wf_block_n = lv_obj_get_child_cnt(obj) - wf_block_n;
     subject_subscribe_delayed_and_notify((Subject*)cfg_cluster_spots_wf, on_cluster_spots_wf_change, NULL);
     subject_subscribe_delayed((Subject*)cfg_call_marks, on_cluster_spots_wf_change, NULL);
+    subject_subscribe_delayed((Subject*)cfg_channel_marks, on_channel_marks_change, NULL);
     subject_subscribe_delayed((Subject*)cfg_custom_marks, on_custom_marks_change, NULL);
     subject_subscribe_delayed((Subject*)cfg_marker_list, on_custom_marks_change, NULL);
     subject_subscribe_delayed((Subject*)cfg_band_plan, on_band_plan_change, NULL);

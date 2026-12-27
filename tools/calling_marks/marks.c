@@ -9,13 +9,20 @@
 #include <time.h>
 #include "calling_marks.h"
 #include "custom_markers.h"
+#include "channel_list.h"
+
+static channel_t channels[CHANNELS_MAX];
+static uint16_t channel_count;
+uint16_t channels_count(void) { return channel_count; }
+const channel_t *channels_get(uint16_t i) { assert(i < channel_count); return &channels[i]; }
+const char *channels_display_name(uint16_t i) { return channels_get(i)->name; }
 
 static custom_marker_list_t own_list;
 const custom_marker_list_t *custom_markers_current(void) { return &own_list; }
 static uint32_t panel;
 
 enum { BOARD_DISP_W=800, SPOT_MARKS_H=44, CLUSTER_MAX_SPOTS=300,
-       cfg_call_marks=1, cfg_cluster_spots_wf, cfg_birdie_marks, cfg_custom_marks,
+       cfg_call_marks=1, cfg_cluster_spots_wf, cfg_birdie_marks, cfg_custom_marks, cfg_channel_marks,
        TC_spot=1, TC_alert=2, TC_text=3, TC_err=4, TC_panel=5, VISION_FONT_STEPS=1,
        LV_OBJ_FLAG_HIDDEN=1, LV_OPA_COVER=255, LV_OPA_TRANSP=0, LV_TEXT_FLAG_NONE=0 };
 typedef int16_t lv_coord_t;
@@ -25,7 +32,7 @@ typedef int lv_timer_t;
 typedef struct { int freq_hz; char dx[16]; } cluster_spot_t;
 typedef struct { uint32_t gen; } cluster_filter_t;
 static cluster_filter_t flt;
-static int settings[5]={0,0,1,1,1};
+static int settings[6]={0,0,1,1,1};
 static int column, use_filter=1, nfilter;
 static int sony_22=10;
 static struct { int vision,mono; } theme_shape;
@@ -75,6 +82,7 @@ static int lv_txt_get_width(const char *t,size_t n,int *f,int b,int flags) {
     (void)b;(void)flags;assert(n==strlen(t));return (int)n * *f;
 }
 #include "tested.inc"
+static mark_t *mark_at(int i) { assert(i < POOL); return &marks[i]; }
 static lv_obj_t labels[POOL], ticks[POOL], birds[BIRDIE_POOL];
 static void geometry(void) {
     int bound=column?558:WIDTH;
@@ -240,7 +248,7 @@ static void check_custom(void) {
     }
     spot_marks_refresh();
     geometry();
-    assert(shown_n == SPOT_LIMIT && !ticks[POOL-1].hide);
+    assert(shown_n == SPOT_LIMIT && !ticks[MARKER_LIMIT + SPOT_LIMIT - 1].hide);
     assert(spot_marks_crossed(7090300, 7090350, &tuned) && tuned == 7090302);
     column = 0;
     spots_n = 1;
@@ -249,6 +257,46 @@ static void check_custom(void) {
     see(7090000, "TEST1");
     assert(shown_n == 1);
     puts("PASS  custom labels, regions, independent switches, colours, collision priority and snap");
+}
+
+static void check_channels(void) {
+    select_plan(BP_PLAN_R1, false);
+    channel_count = 3;
+    channels[0] = (channel_t){.freq = 7090000, .name = "Field Net"};
+    channels[1] = (channel_t){.freq = 7090500, .name = "Relay"};
+    channels[2] = (channel_t){.freq = UINT32_MAX, .name = "Far"};
+    see(7090000, "TEST1");
+    settings[cfg_channel_marks] = 1;
+    spot_marks_refresh();
+    see(7090000, "Field Net");
+    int32_t tuned;
+    assert(!spot_marks_crossed(7089000, 7090000, &tuned));
+    settings[cfg_cluster_spots_wf] = 0;
+    settings[cfg_call_marks] = 1;
+    spot_marks_refresh();
+    see(7090000, "Field Net");
+    settings[cfg_call_marks] = 0;
+    spot_marks_update(7090000, 50000);
+    assert(!labels[0].hide && !labels[1].hide && labels[2].hide);
+    assert(ticks[0].x + LINE_W/2 == 400 && ticks[1].x + LINE_W/2 == 404);
+    // Same centre, spectrum zoom 4 and the narrower CW spectrum in Amber Trey.
+    assert(mark_x(channels[1].freq, 25000, 800) == 416);
+    assert(mark_x(channels[1].freq, 25000, 400) == 208);
+    assert(mark_x(7102500, 25000, 800) == -1 && mark_x(7077500, 25000, 800) == 0);
+    assert(labels[0].y != labels[1].y && !strcmp(labels[1].text, "Relay"));
+    geometry();
+    spot_marks_update(7090500, 500);
+    assert(ticks[0].x + LINE_W/2 == 0 && ticks[1].x + LINE_W/2 == 400);
+    channel_count = CHANNELS_MAX;
+    for (int i = 0; i < channel_count; i++)
+        channels[i] = (channel_t){.freq = 7090000 + i, .name = "Crowded"};
+    spot_marks_refresh();
+    geometry();
+    assert(!ticks[CHANNELS_MAX - 1].hide && !shown_n);
+    settings[cfg_channel_marks] = 0;
+    spot_marks_refresh();
+    assert(ticks[0].hide && ticks[CHANNELS_MAX - 1].hide);
+    puts("PASS  channel marks, span edges, independent switches, crowding and DX snap");
 }
 
 int main(void) {
@@ -340,6 +388,7 @@ int main(void) {
         assert(!shown_n && (labels[0].hide || strcmp(labels[0].text,"TEST1")));
     }
     check_custom();
+    check_channels();
     spot_marks_update(21285000,0);assert(ticks[0].hide && birds[0].hide);
     printf("PASS  %d visible marks over 11 plan/location cases, %d layout checks, Auto, DX snap and birdies\n",
            total,total*3*2*9);

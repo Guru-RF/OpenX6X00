@@ -1697,6 +1697,7 @@ Over the waterfall. Where: Settings > Display > MAIN SCREEN.
 | Calling marks | regional calling frequencies in place of DX tags |
 | Custom markers | show your saved labels. **Edit markers** opens the list |
 | Hold VOL to mark | hold the volume knob to open the marker prompt at the dial frequency (off by default) |
+| Memory channels | mark saved [channels](#channels) by name on the waterfall and spectrum (off by default) |
 | Cluster spots | the DX cluster calls at their frequencies (see [DX Cluster](#dx-cluster)) |
 | Cluster column | the spot list in a box on the right |
 
@@ -2234,7 +2235,7 @@ Per band S-meter cal: see [S-meter](#s-meter). TCI SERVER: see
 | BACKLIGHT | Timeout (0 off), Brightness (see below), buttons brightness (Always Off, Always On, Temporarily On), Screensaver (None, Matrix rain), Screensaver (min) (with a screensaver: 1-120 minutes without use), Rain speed (Normal, Slow, Very slow), Screen off (min) (minutes without use, 0 never; the key that wakes it does nothing else), Screen always off (the screen stays dark for a radio run from the VFO-Knob or a browser, no screensaver; POWER shows it for the blank time, a minute at least); see [Screensaver](#screensaver); Panel stripes fix (off by default; see [Panel stripes fix](#panel-stripes-fix)) |
 | SPECTRUM | Spectrum; with it on Fill, Peaks, Fill gradient, Fill by level, Filter colour, Filter shade, Shaded part, Height (see [Waterfall](#waterfall)) |
 | WATERFALL | see [Waterfall](#waterfall) |
-| MAIN SCREEN | Band plan, Calling marks, Custom markers, Edit markers, Hold VOL to mark, Cluster spots, Cluster column, Broadcast names, S-meter type, S-meter colours, Needle lamp, Birdies (see [Birdie Cal](#birdie-cal)), Zoom and step per mode, Step per zoom, Tuning steps from, to (see [Waterfall](#waterfall)), Power display (% + time, Volts, Alternate, % + V; see [battery time](#battery-time)), Callsign (see below), CW tune and WPM (Spectrum, Frequency strip; see [CW decoder](#cw-decoder)) |
+| MAIN SCREEN | Band plan, Calling marks, Custom markers, Edit markers, Hold VOL to mark, Memory channels, Cluster spots, Cluster column, Broadcast names, S-meter type, S-meter colours, Needle lamp, Birdies (see [Birdie Cal](#birdie-cal)), Zoom and step per mode, Step per zoom, Tuning steps from, to (see [Waterfall](#waterfall)), Power display (% + time, Volts, Alternate, % + V; see [battery time](#battery-time)), Callsign (see below), CW tune and WPM (Spectrum, Frequency strip; see [CW decoder](#cw-decoder)) |
 | INTERFACE | Popups Freq/Info/TX, Icon menus, Knob info, Hide buttons (Off, After 3 s, After 5 s, After 10 s), Keep knob lines, Knob press: next control, Theme, Font, Language, Decoder text, FT8/FT4 info |
 
 - Timeout (0 off), Brightness: the seconds without a key or a knob before
@@ -6870,6 +6871,14 @@ radio's HF range; EBC and IAM are not done yet.
 A list of named frequencies: APP (page 2) > Channels, the long-press action
 APP Channels, or the V/M key of the hand mic.
 
+The name beside the main frequency appears when the frequency, mode, AGC,
+PRE and ATT match a saved channel. Tune away or change any of those settings
+and the name disappears. If several channels match, the first in the list wins.
+
+Turn on **Settings > Display > MAIN SCREEN > Memory channels** to see
+channel names at their frequencies on the waterfall and spectrum. Where
+names would overlap, a short line still marks the frequency. This switch
+starts off and has no effect on the name beside the main frequency.
 
 - The CHANNELS window has a row for each channel: the name on the left, the
   frequency and the mode on the right. A channel with no name shows as
