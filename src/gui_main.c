@@ -46,6 +46,7 @@
 #include "audio.h"
 #include "cw.h"
 #include "cat.h"
+#include "rigctl_server.h"
 #include "tci_server.h"
 #include "remote_server.h"
 #include "control_owner.h"
@@ -353,6 +354,7 @@ static void services_start(void) {
     tci_server_init();
     remote_server_init();
     winlink_init();     /* ardopcf's audio and Pat's rigctld: idle until they connect */
+    rigctl_server_set_enabled(param_i_get(cfg_rigctl));
     start_trace("services: CAT, TCI and the browser's servers up");
     birdie_init();
     gps_init();
