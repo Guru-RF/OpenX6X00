@@ -30,6 +30,11 @@
  *                                                        language, APP > Weather > Notices and Weather units
  *                                                        (METEO_UNITS_*). For the web Flights page (which leaves
  *                                                        "Country" aside) and the web Weather page
+ *    {"cmd":"station_get"}                            -> {"t":"station","callsign":"IU1ABC","qth":"JN45ma",
+ *                                                        "qth_used":..,"src":"GPS"|"Phone"|"Locator"|"","tx":0|1}:
+ *                                                        saved identity and the locator of station_position()
+ *    {"cmd":"station_pos","lat":..,"lon":..,"acc":m}  -> as station_get. Update only the Field Ops phone fix, as the
+ *                                                        Panel's "pos" does. Accuracy optional. Refused during TX
  *  The values are checked here and applied on the LVGL thread through the scheduler, as the
  *  Settings pages apply them.
  *
@@ -52,16 +57,20 @@
 extern "C" {
     #include "band_plan.h"
     #include "cJSON.h"
+    #include "control_owner.h"
     #include "countries.h"
     #include "digi_freqs.h"
+    #include "gps.h"
     #include "i18n.h"
     #include "meteo.h"
     #include "params/params.h"
+    #include "qth/qth.h"
     #include "radio.h"
     #include "scheduler.h"
     #include "screen_idle.h"
     #include "screen_light.h"
     #include "screen_main.h"
+    #include "station.h"
     #include "theme.h"
     #include "walkie.h"
     #include "wavelog_cat.h"
@@ -571,9 +580,99 @@ static const char *pos_get(char *out, size_t size, int *l) {
     return NULL;
 }
 
+/* Phone station API adapted from martinoIU2IJW. Use a distinct command so a web server paired
+ * with the fork's GUI cannot send a fix to its persistent station_set handler. */
+#define STATION_ACC_MAX_M 1000      /* as station_position() takes the phone's */
+
+typedef struct {
+    bool        set;
+    double      lat, lon;
+    int         acc;
+    char        callsign[sizeof(params.callsign.x)];
+    char        qth[sizeof(params.qth.x)];
+    char        used[9];
+    const char *src;
+    bool        tx;
+} station_req_t;
+
+static void station_cb(void *arg) {
+    station_req_t *r = (station_req_t *)arg;
+    double         lat, lon;
+
+    r->tx = ctl_transmitting();
+    if (r->set) {
+        if (r->tx)
+            return;
+        gps_phone_set(r->lat, r->lon, r->acc);
+    }
+    snprintf(r->callsign, sizeof(r->callsign), "%s", params.callsign.x);
+    snprintf(r->qth, sizeof(r->qth), "%s", params.qth.x);
+    /* Report the locator of the fix that supplied src. Keep a saved locator at its original precision. */
+    if (station_position(&lat, &lon, &r->src)) {
+        if (!strcmp(r->src, "Locator")) {
+            snprintf(r->used, sizeof(r->used), "%.8s", r->qth);
+        } else {
+            qth_pos_to_str(lat, lon, r->used);
+            r->used[6] = 0;
+        }
+    }
+}
+
+static const char *station_parse(cJSON *req, station_req_t *r) {
+    cJSON *lat = cJSON_GetObjectItemCaseSensitive(req, "lat");
+    cJSON *lon = cJSON_GetObjectItemCaseSensitive(req, "lon");
+    cJSON *acc = cJSON_GetObjectItemCaseSensitive(req, "acc");
+
+    /* Exactly cmd, lat, lon and optionally acc. Reject extra or duplicate keys before scheduling. */
+    if (!cJSON_IsNumber(lat) || !cJSON_IsNumber(lon) || !std::isfinite(lat->valuedouble) ||
+        !std::isfinite(lon->valuedouble) || std::fabs(lat->valuedouble) > 90 || std::fabs(lon->valuedouble) > 180)
+        return "Invalid position";
+    if (cJSON_GetArraySize(req) != (acc ? 4 : 3))
+        return "Unexpected station field";
+    if (acc && (!cJSON_IsNumber(acc) || !std::isfinite(acc->valuedouble) || acc->valuedouble < 0))
+        return "Invalid accuracy";
+    if (acc && acc->valuedouble > STATION_ACC_MAX_M)
+        return "Position too coarse";
+    r->lat = lat->valuedouble;
+    r->lon = lon->valuedouble;
+    r->acc = acc ? (int)std::lround(acc->valuedouble) : 0;
+    return NULL;
+}
+
+static const char *station(cJSON *req, bool set, char *out, size_t size, int *l) {
+    station_req_t r = {};
+    const char   *err;
+    cJSON        *o;
+    char         *text;
+
+    r.set = set;
+    if (!set && cJSON_GetArraySize(req) != 1)
+        return "Unexpected station field";
+    if (set && (err = station_parse(req, &r)))
+        return err;
+    if (!scheduler_call(station_cb, &r))
+        return "Busy, try again";
+    if (set && r.tx)
+        return "The radio is transmitting";
+    o = cJSON_CreateObject();
+    cJSON_AddStringToObject(o, "t", "station");
+    cJSON_AddStringToObject(o, "callsign", r.callsign);
+    cJSON_AddStringToObject(o, "qth", r.qth);
+    cJSON_AddStringToObject(o, "qth_used", r.used);
+    cJSON_AddStringToObject(o, "src", r.src);
+    cJSON_AddNumberToObject(o, "tx", r.tx);
+    text = cJSON_PrintUnformatted(o);
+    cJSON_Delete(o);
+    if (!text)
+        return "No memory";
+    *l = snprintf(out, size, "%s\n", text);
+    free(text);
+    return NULL;
+}
+
 /* The answer to one request line */
 static int handle_line(const char *line, char *out, size_t size) {
-    cJSON      *req  = cJSON_Parse(line);
+    cJSON      *req  = cJSON_ParseWithOpts(line, NULL, true);
     cJSON      *name = cJSON_GetObjectItemCaseSensitive(req, "cmd");
     const char *err  = NULL;
     int         l    = 0;
@@ -611,6 +710,10 @@ static int handle_line(const char *line, char *out, size_t size) {
         err = tune(req);
     } else if (!strcmp(name->valuestring, "pos_get")) {
         err = pos_get(out, size, &l);
+    } else if (!strcmp(name->valuestring, "station_get")) {
+        err = station(req, false, out, size, &l);
+    } else if (!strcmp(name->valuestring, "station_pos")) {
+        err = station(req, true, out, size, &l);
     } else if (!strcmp(name->valuestring, "tx_ranges_read")) {
         if (!scheduler_call(tx_ranges_read_cb, NULL)) {
             err = "Busy, try again";

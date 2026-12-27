@@ -39,7 +39,8 @@ app = bottle.Bottle()   # the configurator pages and their API
 # Reads that hand out what is the owner's own, taken only by its own names as the changes are: the Files page serves
 # /mnt (the Winlink mail, the logs; not the files with the keys and passwords, config_pages.secret_file), the Backup
 # download can hold the WiFi passwords, and the Winlink logs your mail's subjects and gateways
-HOST_ONLY_READS = ("/api/markers", "/files/", "/api/backup/download", "/api/winlink/logs", "/api/field/wrl", "/uploads")
+HOST_ONLY_READS = ("/api/markers", "/api/station", "/files/", "/api/backup/download", "/api/winlink/logs",
+                   "/api/field/wrl", "/uploads")
 # Reads sent as a POST (a form with the selection), with no secret in them: by any name, as the GET reads are (the
 # QSOs and the pictures are on the pages by any name). The cross-site check still applies
 POST_READS = ("/logs/export", "/api/gallery/zip")
@@ -3285,6 +3286,49 @@ def display_set():
     if reply.get("t") != "ok":
         return api_error(409, reply.get("err", "Rejected by the radio"))
     return {"status": "OK"}
+
+
+# Phone station API (martinoIU2IJW). The saved callsign and QTH are read-only here.
+def station_reply(reply):
+    if not reply:
+        return api_error(503, "Radio GUI not reachable")
+    if reply.get("t") != "station":
+        err = reply.get("err", "Rejected by the radio")
+        return api_error(409 if err == "The radio is transmitting" else 503 if err.startswith("Busy") else 400, err)
+    reply.pop("t")
+    return dict(reply, status="OK")
+
+
+@app.get('/api/station')
+def station_get():
+    return station_reply(display_call({"cmd": "station_get"}))
+
+
+@app.post('/api/station')
+def station_set():
+    def unique_fields(pairs):
+        fields = dict(pairs)
+        if len(fields) != len(pairs):
+            raise ValueError("Duplicate station field")
+        return fields
+
+    req = bottle.request
+    if req.content_type.split(";", 1)[0].strip().lower() != "application/json":
+        return api_error(400, "Send the position as JSON")
+    try:
+        raw = req.body.read(1025)
+        if len(raw) > 1024:
+            return api_error(413, "Position request too large")
+        data = json.loads(raw, object_pairs_hook=unique_fields)
+    except (ValueError, RecursionError):
+        return api_error(400, "Invalid position request")
+    if not isinstance(data, dict) or not {"lat", "lon"} <= data.keys() <= {"lat", "lon", "acc"}:
+        return api_error(400, "Send lat, lon and optional acc only. Callsign and locator are read-only")
+    for key, low, high in (("lat", -90, 90), ("lon", -180, 180), ("acc", 0, 1000)):
+        value = data.get(key, 0)
+        if isinstance(value, bool) or not isinstance(value, (int, float)) or not low <= value <= high:
+            return api_error(400, f"Invalid {key}")
+    return station_reply(display_call(dict(data, cmd="station_pos")))
 
 
 # The own TX list (#247): Settings > TX Cal > TX ranges > Own list, one "from-to" a line in MHz. The file is kept
