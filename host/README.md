@@ -20,7 +20,7 @@ country list, the default settings) and the data directory (`build-host/data`: t
 What the PC needs: a C/C++ toolchain, cmake and ninja, sqlite3, and the development packages
 for SDL2, libdrm, xkbcommon, NetworkManager (libnm), dbus-glib, libpng, libjpeg, libsndfile,
 libudev, PulseAudio, ALSA and FFTW 3 (WSPR and JS8). gpsd's library is optional: without it
-the GUI builds without GPS.
+the GUI can still read network GPS, but cannot read a USB GPS.
 
 ## In Docker (macOS, Windows)
 

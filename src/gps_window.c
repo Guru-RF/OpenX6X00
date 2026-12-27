@@ -12,6 +12,7 @@
 #include "gps_window.h"
 
 #include "gps.h"
+#include "gps_network.h"
 #include "gui_styles.h"
 #include "gui_events.h"
 #include "radio.h"
@@ -232,7 +233,8 @@ static void clock_view_update(void) {
     lv_label_set_text_fmt(l_date, "UTC  -  %s %02d/%02d/%04d", wd[utc.tm_wday], utc.tm_mday, utc.tm_mon + 1,
                           utc.tm_year + 1900);
 
-    bool gps_fix = gps_last_fix(&lat, &lon, &age) && age <= CLOCK_SYNC_GPS_AGE_S;
+    gps_source_t source = gps_position(&lat, &lon, &age);
+    bool gps_fix = source == GPS_FIX_GPSD && age < GPS_FRESH_S;
     bool last    = clock_sync_last(&by, name, sizeof(name), &when, &step);
     bool station = last && by == CLOCK_BY_STATION;
     bool ft8     = ft8_text(text, sizeof(text));
@@ -250,7 +252,7 @@ static void clock_view_update(void) {
             break;
         case SRC_GPS:
             lv_label_set_text(l_keep_name, "GPS");
-            lv_label_set_text_fmt(l_keep_detail, "a fix %d s ago, through ntpd", age);
+            lv_label_set_text(l_keep_detail, "synchronised by ntpd");
             break;
         case SRC_STATION:
             hhmm(t, sizeof(t), when);
@@ -272,14 +274,26 @@ static void clock_view_update(void) {
     lit(keep_box, h != SRC_CHIP);
     lv_obj_set_style_text_color(l_keep_name, h != SRC_CHIP ? TC(ok) : TC(warn), 0);
 
-    lv_label_set_text_fmt(l_gps, "GPS   %s", gps_text[0] ? gps_text :
-                          gps_status() == GPS_STATUS_WORKING ? "no fix" : "none plugged in");
+    const char *usb = gps_status() == GPS_STATUS_WORKING ? (gps_text[0] ? gps_text : "no fix") : "none plugged in";
+    if (source == GPS_FIX_NETWORK) {
+        char grid[9], coords[24];
+
+        qth_pos_to_str(lat, lon, grid);
+        snprintf(coords, sizeof(coords), "%.4f %.4f", lat, lon);
+        lv_label_set_text_fmt(l_gps, "Net GPS %s %s", grid, coords);
+    } else if (!gps_fix && gps_network_enabled()) {
+        lv_label_set_text(l_gps, "Net GPS  waiting for position");
+    } else {
+        lv_label_set_text_fmt(l_gps, "GPS   %s", usb);
+    }
     lv_label_set_text_fmt(l_ft8, "FT8   %s", text);
 
     /* the sources in their order */
     lv_label_set_text(src_detail[SRC_NTP], keeper == CLOCK_BY_NTP ? "synchronised" : "no WiFi, or not synchronised");
-    lv_label_set_text(src_detail[SRC_GPS], gps_fix ? gps_text : gps_status() == GPS_STATUS_WORKING ? "no fix"
-                                                                                                 : "none plugged in");
+    if (keeper == CLOCK_BY_GPS && !gps_fix)
+        lv_label_set_text(src_detail[SRC_GPS], "Selected by ntpd");
+    else
+        lv_label_set_text(src_detail[SRC_GPS], source == GPS_FIX_NETWORK ? "Network position only" : usb);
     if (station) {
         hhmm(t, sizeof(t), when);
         lv_label_set_text_fmt(src_detail[SRC_STATION], "%s: %+.3f s at %s", name, step, t);

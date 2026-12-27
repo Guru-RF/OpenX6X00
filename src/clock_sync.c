@@ -8,7 +8,6 @@
 
 #include "board.h"
 #include "btaudio.h"
-#include "gps.h"
 #include "time_station.h"
 #include "cfg/cfg_api.h"
 #include "ft8/time_sync.h"
@@ -101,23 +100,23 @@ static void save(void) {
     }
 }
 
-/* ntpd's own word (ntpq -c rv), 1, 0, or -1 for no answer: the kernel's STA_UNSYNC is no use right after a step
+/* ntpd's own word (ntpq -c rv): the kernel's STA_UNSYNC is no use right after a step
  * (ours or ntpd's), ntpd clears it only at its next poll, up to 17 minutes on */
-static int ntpd_ask(void) {
+static ntpd_source_t ntpd_ask(void) {
     static pthread_mutex_t ask = PTHREAD_MUTEX_INITIALIZER;
     static time_t          asked;
-    static int             said = -1;
+    static ntpd_source_t   said = NTPD_UNKNOWN;
     time_t                 now  = time(NULL);
 
     pthread_mutex_lock(&ask);
     if (asked && now - asked < NTPD_ASK_S && now >= asked) {
-        int s = said;
+        ntpd_source_t s = said;
 
         pthread_mutex_unlock(&ask);
         return s;
     }
     asked = now;
-    said  = -1;
+    said  = NTPD_UNKNOWN;
 
     int fd = socket(AF_INET, SOCK_DGRAM, 0);
 
@@ -135,18 +134,17 @@ static int ntpd_ask(void) {
         close(fd);
     }
 
-    int s = said;
+    ntpd_source_t s = said;
 
     pthread_mutex_unlock(&ask);
     return s;
 }
 
 clock_by_t clock_sync_keeper(int *err_ms) {
-    double     lat, lon;
-    int        age, err = 0;
-    bool       gps    = gps_last_fix(&lat, &lon, &age) && age <= CLOCK_SYNC_GPS_AGE_S;
-    bool       kernel = !gps && ftx_clock_synced(&err);
-    clock_by_t by     = clock_sync_keeper_of(gps, gps ? -1 : ntpd_ask(), kernel);
+    int           err    = 0;
+    ntpd_source_t source = ntpd_ask();
+    bool          kernel = ftx_clock_synced(&err);
+    clock_by_t    by     = clock_sync_keeper_of(source, kernel);
 
     if (err_ms)
         *err_ms = by == CLOCK_BY_NTP ? err : 0;
@@ -223,7 +221,7 @@ static void start_check_cb(lv_timer_t *t) {
     (void)t;
     if (clock_sync_keeper(NULL) != CLOCK_BY_NONE || clock_sync_last(&by, name, sizeof(name), &when, &step))
         return;
-    msg_update_text_fmt("Clock not set since the start (no WiFi, no GPS): APP > GPS / Clock > Listen, "
+    msg_update_text_fmt("Clock not set since the start. Try APP > GPS / Clock > Listen, "
                         "or FT8 with Auto Sync on");
 }
 
