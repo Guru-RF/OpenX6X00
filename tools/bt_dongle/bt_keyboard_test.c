@@ -99,7 +99,9 @@ static void search(const char *transport, const char *name, const char *old_addr
     assert(found == (transport[0] != '\0'));
     if (found) assert(!strcmp(out, addr));
     assert(elapsed_us == appears_at && starts == turns && stops == starts && !active);
-    assert(released && bt_dev_button_take() == 0);
+    bt_key_event_t event;
+    bool lost;
+    assert(released && bt_dev_keys_take(&event, 1, &lost) == 0 && !lost);
 }
 
 int main(void) {

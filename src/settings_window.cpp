@@ -2609,8 +2609,9 @@ static void bt_scan_cb(lv_event_t *e) {
     bt_dev_scan();
 }
 
-/* "Connect at startup" list, kept by btaudio-ctl */
-static bool bt_autoconn(const char *addr) {
+/* btaudio-ctl keeps keyboards separate so only they wait for external power. */
+static bool bt_autoconn(const bt_dev_t &d) {
+    const char *key = d.input ? "BTKBD_AUTOCONNECT=" : "BTAUDIO_AUTOCONNECT=";
     char  line[512];
     bool  on = false;
     FILE *f = fopen(BOARD_DATA "/btaudio.conf", "r");
@@ -2619,8 +2620,8 @@ static bool bt_autoconn(const char *addr) {
         return false;
     }
     while (fgets(line, sizeof(line), f)) {
-        if (strncmp(line, "BTAUDIO_AUTOCONNECT=", 20) == 0) {
-            on = strstr(line, addr) != NULL;
+        if (strncmp(line, key, strlen(key)) == 0) {
+            on = strstr(line, d.addr) != NULL;
         }
     }
     fclose(f);
@@ -2648,11 +2649,13 @@ static void bt_row_cb(lv_event_t *e) {
     } else if (d.audio || d.input) {
         items.push_back({"Connect", "", [d] { bt_dev_connect(d.addr); }});
     }
-    if (d.audio) {
-        bool on = bt_autoconn(d.addr);
+    if (d.audio || d.input) {
+        bool on = bt_autoconn(d);
 
         items.push_back({"Connect at startup", on ? "on" : "off", [d, on] {
-            btaudio_run((std::string("autoconnect ") + d.addr + (on ? " off" : " on")).c_str(), NULL, NULL);
+            std::string args = std::string("autoconnect ") + d.addr + (on ? " off" : " on");
+            if (d.input) args += " keyboard";
+            btaudio_run(args.c_str(), NULL, NULL);
         }});
     }
     /* Forget asks once more, Cancel first */
