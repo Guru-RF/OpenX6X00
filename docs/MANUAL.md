@@ -4072,6 +4072,9 @@ Buttons:
   CQ to call on this frequency"), and one press calls again there. A reply,
   yours or Auto's, takes the CQ's place and turns it off too. TX Call allows
   or stops transmitting; stopping cuts a transmission in progress.
+- If high SWR stops an FT8 transmission, TX Call and TX CQ both switch
+  off and the interrupted message is cleared. Even with Auto on, FT8 waits
+  for you to press TX Call, press TX CQ or select a call before sending again.
 - An FT8 or FT4 transmission starts 0.5 s into its slot, as WSJT-X sends.
   One that can only start later (a press up to 1.5 s into the slot, 1.0 s
   in FT4; an answer after a long last decode; a message waiting for the

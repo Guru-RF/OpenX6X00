@@ -17,10 +17,17 @@
 
 static int simulated_tx;
 static time_t simulated_time;
+static bool trip_swr;
+void fixture_swr_trip(void);
+
 bool __wrap_tx_player_stream(tx_fill_fn_t fill, void *data, int32_t hz, float gain, tx_abort_fn_t abort, void *ctx) {
     int16_t block[256];
     assert(!abort(ctx) && fill(block, 256, data) == 256);
     simulated_tx++;
+    if (trip_swr) {
+        fixture_swr_trip();
+        return false;
+    }
     return true;
 }
 
@@ -362,6 +369,46 @@ static void replies(void) {
     close_ft8();
 }
 
+static void swr_stop(bool cq) {
+    scenario = cq ? "SWR during TX CQ" : "SWR during TX Call";
+    open_ft8();
+    simulated_time = 1767395146; /* one second into an odd slot */
+    slot_info_t slot = {.odd = true};
+    cell_data_t row = {.cell_type = CELL_RX_CQ, .meta = {.call_de = "DL1ABC", .type = FTX_MSG_TYPE_CQ,
+                                                        .local_snr = -7, .freq_hz = 1200}};
+    ft8_rc_t command = cq ? FT8_RC_CQ : FT8_RC_REPLY;
+    assert(ft8_window_remote(command, 0, &row));
+    fixture_swr_trip(); /* An unrelated trip while waiting for our slot must leave the selection alone. */
+    int before = simulated_tx, repeats = tx_msg.repeats;
+    assert(repeats > 1 && subject_i_get(tx_enabled) && subject_i_get(cq_enabled) == cq);
+    trip_swr = true;
+    transmit(&slot, 1, true);
+    trip_swr = false;
+    step();
+    assert(simulated_tx == before + 1);
+    ft8_status_t status;
+    ft8_window_status(&status);
+    expect(!status.tx && !status.cq && !status.sending && !status.next[0], "both off and queue cleared");
+    expect(tx_msg.repeats == repeats, "aborted transmission did not consume a repeat");
+    simulated_time += 30;
+    expect(!transmit(&slot, 1, true) && simulated_tx == before + 1, "no retry next slot");
+
+    /* Even a fresh Auto reply needs the operator to re-enable TX. */
+    assert(ft8_window_remote(FT8_RC_AUTO, 0, NULL));
+    slot_info_t rx = {0};
+    simulated_time += 15;
+    add_rx_text(-7, "ON6URE DL1ABC -12", &rx, 1200, 0);
+    step();
+    simulated_time += 15;
+    expect(tx_msg.msg[0] && !transmit(&slot, 1, true), "Auto cannot restart TX");
+    assert(ft8_window_remote(cq ? FT8_RC_CQ : FT8_RC_TXCALL, 0, NULL));
+    expect(transmit(&slot, 1, true) && simulated_tx == before + 2, "operator can start again");
+    simulated_time = 0;
+    ft8_window_remote(FT8_RC_AUTO, 0, NULL);
+    ft8_window_remote(FT8_RC_STOP, 0, NULL);
+    close_ft8();
+}
+
 static void reopen_tiles(void) {
     scenario = "reopened Tiles";
     open_ft8();
@@ -516,6 +563,8 @@ int __wrap_main(void) {
     check_display();
     bands();
     replies();
+    swr_stop(true);
+    swr_stop(false);
     ftx_worker_free();
     scenario = "fresh Traffic";
     open_ft8();

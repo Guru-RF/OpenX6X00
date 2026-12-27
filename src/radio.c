@@ -51,6 +51,7 @@
 #include "paddle_keyer.h"
 #include "cw_encoder.h"
 #include "dialog_msg_voice.h"
+#include "ft8_window.h"
 #include "msg.h"
 #include "base_guard.h"
 #include "base_seen.h"
@@ -2747,6 +2748,7 @@ static void swr_trip_cb(void *arg) {
     paddle_keyer_stop();
     dialog_msg_voice_ptt_pressed();
     radio_set_morse_key(false);
+    ft8_window_swr_trip();
     radio_set_modem(false);     /* the digital apps see it and stop (tx_player.c) */
     radio_set_ptt(false);
     msg_schedule_text_fmt("TX stopped: SWR %.1f", *(float *)arg);
