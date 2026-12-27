@@ -115,6 +115,7 @@ ParamInt         *cfg_mail_monitor        = nullptr;
 ParamInt         *cfg_ft8_show_all        = nullptr;
 ParamInt         *cfg_ft8_protocol        = nullptr;
 ParamInt         *cfg_ft8_auto            = nullptr;
+ParamInt         *cfg_ft8_gather_min      = nullptr;
 ParamInt         *cfg_ft8_hold_freq       = nullptr;
 ParamInt         *cfg_ft8_foryou          = nullptr;
 ParamInt         *cfg_ft8_cq_rows         = nullptr;
@@ -402,6 +403,7 @@ void cfg_api_init(void (*on_db_error)(const char *)) {
     cfg_ft8_show_all     = &cfg_sm.p_ft8_show_all;
     cfg_ft8_protocol     = &cfg_sm.p_ft8_protocol;
     cfg_ft8_auto         = &cfg_sm.p_ft8_auto;
+    cfg_ft8_gather_min   = &cfg_sm.p_ft8_gather_min;
     cfg_ft8_hold_freq    = &cfg_sm.p_ft8_hold_freq;
     cfg_ft8_foryou       = &cfg_sm.p_ft8_foryou;
     cfg_ft8_cq_rows      = &cfg_sm.p_ft8_cq_rows;

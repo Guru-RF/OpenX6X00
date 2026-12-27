@@ -89,7 +89,7 @@
 .ftbar { display:grid; grid-template-columns:repeat(3, 1fr); gap:5px; margin-bottom:6px; }
 .ftbar .b { height:38px; font-size:12px; }
 .ftbar .b.armed { border-color:#e03030; box-shadow:inset 0 -3px 0 #e03030; }
-.ftbar .b.wide { grid-column:1 / -1; height:30px; }
+.ftbar .b:disabled { opacity:.55; cursor:default; }
 .ftl { display:grid; grid-template-columns:repeat(5, 1fr); gap:3px; margin:0 0 6px; padding:0; list-style:none; counter-reset:step; }
 .ftl li { font:600 10px/1.2 system-ui,sans-serif; letter-spacing:.3px; color:var(--pd); text-align:center; padding:5px 2px; border-radius:6px; background:var(--pb); border:1px solid var(--pl); position:relative; overflow:hidden; }
 .ftl li small { display:block; font-size:10px; font-weight:500; color:var(--pd); white-space:nowrap; overflow:hidden; text-overflow:ellipsis; margin-top:2px; min-height:1.2em; }
@@ -265,11 +265,13 @@ body.app h2, body.app #intro, body.app #intro-away { display:none; }
         <button class="b" id="ft-txf"><small>TX Hz</small><span>--</span></button>
         <button class="b tg" id="ft-txcall" title="TX Call: armed, the queued message goes out in its slot; off, the app only listens and decodes (a dry run)"><small>TX</small><span>off</span></button>
         <button class="b tg" id="ft-cq" title="Call CQ every slot of ours until a station answers, or CQ off">CQ</button>
-        <button class="b tg" id="ft-auto" title="Answer by itself a station that calls you, and carry the QSO through; it never calls CQ on its own">AUTO</button>
-        <button class="b tg" id="ft-hold" title="Hold the TX offset: do not move onto the station answered">HOLD</button>
         <button class="b" id="ft-stop" title="Stop the transmission, drop the queued message, CQ off, TX off: nothing transmits until armed again">STOP</button>
+        <button class="b tg" id="ft-auto" title="Answer callers and carry the QSO through">AUTO</button>
+        <button class="b tg" id="ft-gatherer" disabled title="Select Gatherer, then press CQ to start. Press again to stop."><small>Gatherer</small><span>Off</span></button>
+        <button class="b" id="ft-limit" disabled title="Gatherer time limit for the whole run. Off allows unlimited operation."><small>CQ limit</small><span>—</span></button>
+        <button class="b tg" id="ft-hold" title="Hold the TX offset: do not move onto the station answered">HOLD</button>
         <button class="b" id="ft-clear" title="Clear this list (the radio's is not touched)">CLEAR</button>
-        <button class="b wide" id="ft-order" aria-pressed="false" title="Where the newest decode comes in: at the bottom, as on the radio, or on top, under these buttons; this browser keeps the choice">Newest at the bottom</button>
+        <button class="b" id="ft-order" aria-pressed="false" title="Where the newest decode comes in: at the bottom, as on the radio, or on top, under these buttons; this browser keeps the choice">Newest at the bottom</button>
       </div>
       <ol class="ftl" id="ftl" title="What the app does now and next">
         <li data-s="listen">Listening<small></small></li>
@@ -280,7 +282,7 @@ body.app h2, body.app #intro, body.app #intro-away { display:none; }
       </ol>
       <div class="ftnext" id="ft-next">The app is closed: Open starts it on the radio.</div>
       <ul class="ft" id="ftrows"></ul>
-      <p class="sub" style="margin:8px 0 0;font-size:12px">All of it runs on the radio: CQ and AUTO go on calling and answering when this page closes or loses its link. TX off makes a dry run: the app listens, decodes and queues, and nothing keys the transmitter. A tap on a CQ or a call queues one reply for the next slot of ours and arms TX.</p>
+      <p class="sub" style="margin:8px 0 0;font-size:12px">In FT8 or FT4, select Gatherer and press CQ to answer the first caller and call CQ again after each contact. The limit covers the whole run. Off allows unlimited operation. Closing this page leaves the radio running. Press STOP to disarm TX. CQ or a tap on a call arms TX again.</p>
     </div>
     <div class="tab" id="tab-cw">
       <div class="ftbar" style="grid-template-columns:1fr 1fr"><button class="b" id="cw-clear">CLEAR</button><button class="b" id="cw-log"><small>LOG</small><span>last call</span></button></div>
@@ -864,8 +866,16 @@ body.app h2, body.app #intro, body.app #intro-away { display:none; }
     $("#ft-txf span").text(f.txf);
     $("#ft-txcall span").text(f.tx ? "armed" : "off"); $("#ft-txcall").toggleClass("on", !!f.tx).toggleClass("armed", !!(f.tx && f.open));
     $("#ft-cq").toggleClass("on", !!f.cq); $("#ft-auto").toggleClass("on", !!f.auto); $("#ft-hold").toggleClass("on", !!f.hold);
+    const available = !!f.open && f.proto !== 2 && !f.hound && f.gatherer !== undefined;
+    $("#ft-gatherer").toggleClass("on", !!f.gatherer).toggleClass("armed", !!f.gathering)
+      .prop("disabled", !available || (!f.gatherer && !!(f.cq || f.sending)));
+    $("#ft-gatherer span").text(f.gathering ? "Running" : f.gatherer ? "Ready" : "Off");
+    $("#ft-limit").prop("disabled", !available || !!f.gathering);
+    $("#ft-limit span").text(!available ? "—" : f.limit ? f.limit + " min" : "Off");
+    $("#ft-cq").text(f.gathering ? "End run" : f.gatherer ? "Start CQ" : "CQ")
+      .attr("title", f.gathering ? "Stop Gatherer and disarm TX" : "Call CQ every slot of ours until a station answers, or CQ off");
     $("#ft-stop").toggleClass("down", !!f.sending);
-    if (f.sending || f.cq || (f.next && f.tx)) ftStopped = false;
+    if (f.sending || f.cq || f.gatherer || (f.next && f.tx)) ftStopped = false;
     const slotS = f.slot ? f.slot / 1000 : 15, inS = Math.ceil(ftSlotIn() / 1000), msg = f.next || "";
     const queued = !!msg, armed = !!f.tx, cq = /^CQ /.test(msg) || msg.startsWith("CQ_");
     const dx = queued && !cq ? msg.split(" ")[0].replace(/^<(.*)>$/, "$1") : "";   /* "<W1ABC> KF0QGT/6Y": W1ABC */
@@ -888,10 +898,13 @@ body.app h2, body.app #intro, body.app #intro-away { display:none; }
     const $n = $("#ft-next").empty().toggleClass("stop", ftStopped);
     if (!f.open) $n.text("The app is closed: Open starts it on the radio.");
     else if (f.nocall) $n.text("No callsign set on the radio (Settings > Station): the app decodes but never transmits.");
+    else if (f.sending && f.gathering) $n.append("Gatherer is sending ", $("<b>").text(msg), ".");
     else if (f.sending) $n.append("On the air now: ", $("<b>").text(msg), f.rep > 0 ? " (" + f.rep + " more without an answer, then it stops)" : f.rep < 0 ? " (repeats until answered)" : "");
     else if (ftStopped) $n.append("Stopped: the transmission and the queued message are dropped, CQ is off, TX is off. Nothing transmits until CQ, a tap on a call or TX arms it again", f.auto ? "; AUTO stays on and answers callers once armed." : ".");
     else if (queued && armed) $n.append("Next: ", $("<b>").text(msg), " in " + inS + " s (every " + (2 * slotS) + " s, our " + (f.proto === 1 ? "15" : f.proto === 0 ? "7.5" : "3.75") + " s slot)", cq ? ", until a station answers or CQ off" : f.rep > 0 ? ", " + f.rep + " more tries without an answer" : "", f.hound ? "; Hound mode, the TX offset is the Fox's" : "", ".");
     else if (queued) $n.append("Queued, not armed: ", $("<b>").text(msg), ". TX off: nothing goes out until TX, CQ or a tap on a call arms it (a dry run).");
+    else if (f.gathering) $n.text("Gatherer is listening for a reply before calling CQ again.");
+    else if (f.gatherer) $n.text("Gatherer ready. Press Start CQ to begin.");
     else if (f.cq) $n.append("CQ armed: the next CQ goes out in " + inS + " s.");
     else if (f.qso) $n.text("In a QSO with no message due: the radio waits for the other station" + (f.auto ? ", AUTO answers its next message" : ", tap its next message to answer") + ".");
     else $n.text("Listening, nothing queued. " + (f.auto ? "AUTO: a station calling you is answered by itself. " : "AUTO off: a station calling you waits for your tap. ") + (armed ? "CQ calls, a tap on a CQ answers it." : "TX off (dry run): CQ or a tap arms it."));
@@ -989,8 +1002,13 @@ body.app h2, body.app #intro, body.app #intro-away { display:none; }
   $("#ft-mode").on("click", function() { act("ft8 mode"); });
   $("#ft-stop").on("click", function() { if (send("ft8 stop")) { ftStopped = true; showFt8(); } });
   $("#ft-txcall").on("click", function() { act("ft8 txcall"); });
-  $("#ft-cq").on("click", function() { act("ft8 cq"); });
+  $("#ft-cq").on("click", function() { if (ft8 && ft8.gathering) send("ft8 stop"); else act("ft8 cq"); });
   $("#ft-auto").on("click", function() { act("ft8 auto"); });
+  $("#ft-gatherer").on("click", function() { if (ft8.gatherer) send("ft8 gatherer 0"); else act("ft8 gatherer 1"); });
+  $("#ft-limit").on("click", function() {
+    const limits = [0, 5, 10, 15, 30, 60];
+    act("ft8 limit " + (limits.find(n => n > ft8.limit) || 0));
+  });
   $("#ft-hold").on("click", function() { act("ft8 hold"); });
   $("#ft-clear").on("click", function() { $ftrows.empty(); ftCount = 0; });
   $("#ft-txf").on("click", function() { if (ft8) popSlider("TX frequency, Hz", 200, 2800, 10, ft8.txf, function(v) { return v + " Hz"; }, function(v) { act("ft8 txfreq " + Math.round(v)); }); });
