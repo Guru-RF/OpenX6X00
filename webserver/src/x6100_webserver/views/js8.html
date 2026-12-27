@@ -417,7 +417,7 @@ open on the radio, the page opens JS8 there by itself.</p>
   const $band = $("#band"), $talk = $("#talk"), $stl = $("#stl"), bandEl = $band[0], talkEl = $talk[0];
   const rows = {};           /* id: {band: $row, talk: $row} */
   const heard = {};          /* call: {c, snr, f, g, t, me} */
-  let nBand = 0, nTalk = 0, showHb = true, lastSep = {band: "", talk: ""};
+  let nBand = 0, nTalk = 0, showHb = true, lastSep = {band: "", talk: ""}, lastWhere = "";
   function sel() { return js8 && js8.sel ? js8.sel : ""; }
   function kind(r) {
     if (r.tx) return "tx";
@@ -466,6 +466,19 @@ open on the radio, the page opens JS8 there by itself.</p>
     (rows[id] = rows[id] || {})[which] = $r;
     $("#" + which + "-empty").remove();
     if (which === "band") $("#n-band").text(++nBand); else $("#n-talk").text(++nTalk);
+  }
+  /* The radio went to another band or frequency: a line of its own under the messages of the one before, as on the
+   * radio's screen. The first name after a connection is where we were already: the messages kept come after it.
+   * Two changes with no message between them: the last one counts */
+  function bandLine(j) {
+    if (!j.open || !j.where || j.where === lastWhere) return;
+    const was = lastWhere; lastWhere = j.where;
+    if (!was || !nBand) return;
+    follow(bandEl, function() {
+      $band.children().last().filter(".moved").remove();
+      $band.append($("<div class='sep moved'>").text(j.where));
+      trim($band, 400);
+    });
   }
   function addMsg(r) {
     chatAdd(r);
@@ -893,13 +906,13 @@ open on the radio, the page opens JS8 there by itself.</p>
       /* the radio sends the messages it kept again: the lists start over */
       $band.children(":not(.thead)").remove(); $talk.children(":not(.thead)").remove();
       Object.keys(rows).forEach(function(k) { delete rows[k]; });
-      lastSep = {band: "", talk: ""}; nBand = nTalk = 0; notes = -1;
+      lastSep = {band: "", talk: ""}; lastWhere = ""; nBand = nTalk = 0; notes = -1;
       $("#n-band, #n-talk").text(0);
       /* a message that was still coming in will come again whole; the ids may start over with the radio's app */
       chat.msgs = chat.msgs.filter(function(m) { return !m.part; }); chat.live = {};
     },
     onText: function(head, body) {
-      if (head === "js8") { js8 = JSON.parse(body); js8At = Date.now(); showNote(js8); showJs8(); autoOpen(); }
+      if (head === "js8") { js8 = JSON.parse(body); js8At = Date.now(); showNote(js8); bandLine(js8); showJs8(); autoOpen(); }
       else if (head === "js8r") addMsg(JSON.parse(body));
       else if (head === "state") { state = Object.assign(state || {}, JSON.parse(body)); autoOpen(); }
     },
