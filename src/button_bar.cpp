@@ -876,9 +876,12 @@ void buttons_screen_rec_update() {
 
 /* ---- spoken feedback (voice.cpp) ---- */
 
+static constexpr size_t button_text_size = 96;
+static constexpr char unavailable[] = ", unavailable";
+
 /* The button's text as shown now, "Name:\nvalue" as "Name, value" */
 static const char *button_text(button_data_t *d) {
-    static char s[96];
+    static char s[button_text_size];
     const char *t = d->type == BTN_TEXT_FN ? d->label_fn() : d->type == BTN_TEXT ? d->label : "";
     const char *c = t ? strstr(t, ":\n") : NULL;
 
@@ -909,12 +912,15 @@ static const char *button_text(button_data_t *d) {
     return s;
 }
 
-void buttons_page_text(char *out, size_t size) {
-    size_t n = 0;
+static void page_keys(char *out, size_t size) {
+    char   labels[5][button_text_size] = {};
+    size_t lengths[5] = {};
+    size_t needed = 1;
+    int    last = -1;
 
     if (!out || !size) return;
     out[0] = 0;
-    for (int i = 0; cur_page && i < 5 && n + 8 < size; i++) {
+    for (int i = 0; cur_page && i < 5; i++) {
         button_data_t *d = cur_page->items[i];
 
         if (!d) continue;
@@ -924,8 +930,33 @@ void buttons_page_text(char *out, size_t size) {
         const char *t = button_text(d);
 
         if (!t || !t[0]) continue;
-        n += snprintf(out + n, size - n, "%sF%d %s", n ? ", " : "", i + 1, t);
+        lengths[i] = strlen(t);
+        memcpy(labels[i], t, lengths[i] + 1);
+        needed += (last < 0 ? 3 : 5) + lengths[i] + (d->disabled ? sizeof(unavailable) - 1 : 0);
+        last = i;
     }
+
+    /* Shorten the longest earlier labels only if necessary, keeping the last key and every "unavailable". */
+    while (needed > size && last > 0) {
+        int i = std::max_element(lengths, lengths + last) - lengths;
+        if (lengths[i] <= 1) break;
+        do {
+            lengths[i]--;
+            needed--;
+        } while (lengths[i] && (labels[i][lengths[i]] & 0xc0) == 0x80);
+        labels[i][lengths[i]] = '\0';
+    }
+    size_t n = 0;
+    for (int i = 0; i <= last && n < size; i++) {
+        if (!labels[i][0]) continue;
+        n += snprintf(out + n, size - n, "%sF%d %s%s", n ? ", " : "", i + 1, labels[i],
+                      cur_page->items[i]->disabled ? unavailable : "");
+    }
+}
+
+void buttons_page_text(char *out, size_t size) {
+    /* voice_focus_read_full reserves 300 bytes for the keys including the prefix added by say_screen. */
+    page_keys(out, std::min(size, 300 - (sizeof(". F-keys: ") - 1)));
 }
 
 /* A page loaded: "(SETTINGS\n1:3)" on its first button is said "SETTINGS page 1" */
@@ -933,7 +964,7 @@ static void say_page(buttons_page_t *page) {
     button_data_t *first = page->items[0];
 
     if (page == &page_dfl && voice_auto_active()) {    /* DFL's one page has no page button to name it */
-        char s2[300];
+        char s2[600];
         size_t n2 = (size_t)snprintf(s2, sizeof(s2), "Filter page");
 
         for (int i = 0; i < 5 && n2 + 8 < sizeof(s2); i++) {
@@ -943,16 +974,17 @@ static void say_page(buttons_page_t *page) {
             const char *t = button_text(d);
 
             if (!t || !t[0]) continue;
-            n2 += snprintf(s2 + n2, sizeof(s2) - n2, "%s F%d %s", i == 0 ? "." : ",", i + 1, t);
+            n2 += snprintf(s2 + n2, sizeof(s2) - n2, "%s F%d %s%s", i == 0 ? "." : ",", i + 1, t,
+                           d->disabled ? unavailable : "");
         }
         voice_say_clean(s2, true);
         return;
     }
     if (voice_auto_active() && (!first || first->type != BTN_TEXT || !first->label || first->label[0] != '(')) {
-        char keys[300];
+        char keys[600];
 
-        cur_page = page;    /* buttons_page_text() reads the one loaded */
-        buttons_page_text(keys, sizeof(keys));
+        cur_page = page;
+        page_keys(keys, sizeof(keys));
         if (keys[0]) voice_focus_hint_add(keys);
         return;
     }
@@ -971,9 +1003,7 @@ static void say_page(buttons_page_t *page) {
     name[n] = '\0';
     while (*p == '\n' || *p == ' ') p++;
     if (sscanf(p, "%d:", &num) == 1 && n) {
-        char s[80];
-
-        char   s2[400];
+        char   s2[600];
         size_t n2;
 
         snprintf(s2, sizeof(s2), "%s page %d", name, num);
@@ -986,9 +1016,9 @@ static void say_page(buttons_page_t *page) {
             const char *t = button_text(d);
 
             if (!t || !t[0]) continue;
-            n2 += snprintf(s2 + n2, sizeof(s2) - n2, "%s F%d %s", i == 1 ? "." : ",", i + 1, t);
+            n2 += snprintf(s2 + n2, sizeof(s2) - n2, "%s F%d %s%s", i == 1 ? "." : ",", i + 1, t,
+                           d->disabled ? unavailable : "");
         }
-        (void)s;
         if (voice_focus_hint_waiting()) {
             voice_focus_hint_add(s2);   /* a window opening: with its name, not cut short by it */
         } else {

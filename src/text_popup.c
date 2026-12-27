@@ -13,12 +13,19 @@
  * which sends, or closing the whole app (#280). */
 
 #include "text_popup.h"
+#include "voice_focus.h"
 #include "gui_events.h"
 #include "radio.h"
 #include "key_input.h"
 #include "gui_styles.h"
 #include "theme.h"
+#include <stdio.h>
 #include <string.h>
+
+#ifdef HOST_BUILD
+/* The standalone keyboard tests link this window without the focus reader. */
+#pragma weak voice_focus_hint
+#endif
 
 static lv_obj_t *window, *title, *field, *kbd;
 
@@ -255,14 +262,27 @@ lv_obj_t *textarea_window_open(textarea_window_cb_t ok_cb, textarea_window_cb_t 
     if (!kbd) {
         lv_group_add_obj(keyboard_group, field);
     }
-    /* the focus here: opened from a list (JS8 APRS, status, saved messages) it stayed on the
-     * list under the window and nothing could be typed */
-    lv_group_focus_obj(kbd ? kbd : field);
+    /* Move focus off the list under the window. An empty group already focused its first object
+     * when it was added, and a second announcement would cut off the title. */
+    lv_obj_t *target = kbd ? kbd : field;
+    if (lv_group_get_focused(keyboard_group) != target) lv_group_focus_obj(target);
     lv_group_set_editing(keyboard_group, true);
     return window;
 }
 
+static void hint_title(const char *text) {
+#ifdef HOST_BUILD
+    if (!voice_focus_hint) return;
+#endif
+    char said[64];
+    snprintf(said, sizeof(said), "%s", text ? text : "");
+    for (size_t n = strlen(said); n > 0 && (said[n - 1] == ' ' || said[n - 1] == ':'); n--) said[n - 1] = '\0';
+    if (said[0]) voice_focus_hint(said);
+}
+
 lv_obj_t *textarea_window_open_w_label(textarea_window_cb_t ok_cb, textarea_window_cb_t cancel_cb, const char *text) {
+    /* Opening the window focuses the field synchronously. Queue the title before that happens. */
+    hint_title(text);
     lv_obj_t *w = textarea_window_open(ok_cb, cancel_cb);
 
     lv_label_set_text(title, text);
