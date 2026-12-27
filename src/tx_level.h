@@ -23,11 +23,22 @@
  *  arithmetic: tests/test_js8.cpp runs it against a model radio,
  *  tools/txlevel against a model X6200 (power_hold: its ALC left out, no
  *  step while its power still comes up after the key) and a model X6100.
+ *
+ *  On the X6200 a signal of one constant level (FT8, FT4) is not ramped up
+ *  (#591). gdyuldin's base scales the audio it gets and never makes it
+ *  louder, so at the level Xiegu's base gives the setting at it gave 0.38 W
+ *  of 2: FT8 climbed 1 dB a second all through each transmission, ended
+ *  short of the setting and began at 0.2 W again. There the power follows
+ *  the drive dB for dB, so what is missing is read, steady over two windows,
+ *  made up in one step, and read again: a step that brought no power goes
+ *  back (tx_level_measured). Two or three steps find the level.
  */
 
 #pragma once
 
 #include <stdbool.h>
+#include <stddef.h>
+#include <stdint.h>
 
 #ifdef __cplusplus
 extern "C" {
@@ -46,6 +57,12 @@ extern "C" {
 /* After a block of silence, this many blocks of sound (about 0.75 s) before a reading counts again: the readings lag
  * the audio (its queue, the base's 2.5 readings a second) */
 #define TX_LEVEL_QUIET_BLOCKS  16
+/* power_hold, a constant level: the most in one step (the power is read again after it), and the blocks (1.1 s) before
+ * a reading counts after it: 0.8 s of audio is queued ahead of it (audio.c), then the base's own lag */
+#define TX_LEVEL_STEP_MAX_DB   6.0f
+#define TX_LEVEL_STEP_BLOCKS   24
+/* Constant is a level that was the same this many blocks in a row (1.2 s): all that the readings of a window show */
+#define TX_LEVEL_CONST_BLOCKS  26
 
 typedef struct {
     float target_w; /* the power asked for */
@@ -66,13 +83,34 @@ typedef struct {
     int   sound;    /* blocks of sound in a row, since the start or the last block of silence */
     int   windows;  /* decisions made this transmission, and its blocks of silence (tx_player.c's log line) */
     int   silent;
+    float room_db;  /* power_hold: the most the drive can go up in this transmission before the samples are full */
+    /* The audio since the last block (tx_level_audio), and the blocks in a row whose level was the same */
+    int64_t audio_sq;
+    int     audio_n, audio_peak, audio_was;
+    int     level_n;
+    /* power_hold, a constant level: the last window's power (under 0 none), whether it was well over the setting, the
+     * blocks to let pass after a step, and whether this transmission's level was found this way */
+    float   even_p;
+    bool    over;
+    int     wait;
+    bool    measured;
 } tx_level_t;
 
 void tx_level_start(tx_level_t *l, float target_w);
 
+/* Audio of the next block as the app made it, before any gain; in parts too. Not told, or an X6100: no constant level */
+void tx_level_audio(tx_level_t *l, const int16_t *buf, size_t n);
+
 /* One block played; `sound` its audio not all zeros, `have` a new reading
  * (power in W, ALC 0-10). Returns the gain change to make now, in dB. */
 float tx_level_block(tx_level_t *l, bool sound, bool have, float pwr_w, float alc);
+
+/* The steps up still on trial, dB: made, and not read yet whether they brought power. A transmission that ends then
+ * (FT2's 2.5 s) hands them to the next one, which starts with them and tells */
+float tx_level_open(const tx_level_t *l);
+/* What the last transmission on this dial at this power left: those steps (0 none), and the power without them (its
+ * trial_p) */
+void  tx_level_resume(tx_level_t *l, float open_db, float level_w);
 
 /* A reading now counts: the PA settled, and no silence in the last TX_LEVEL_QUIET_BLOCKS */
 bool tx_level_counts(const tx_level_t *l);

@@ -1,8 +1,8 @@
 /*
  *  SPDX-License-Identifier: LGPL-2.1-or-later
  *
- *  OpenX6X00 - host test of the digital apps' TX level on the X6200 (src/tx_player.c, src/tx_level.c, #126 #123 #16),
- *  and an X6100's with XARA's keys (#120); see the Makefile.
+ *  OpenX6X00 - host test of the digital apps' TX level on the X6200 (src/tx_player.c, src/tx_level.c, #126 #123 #16
+ *  #591), and an X6100's with XARA's keys (#120); see the Makefile.
  *
  *  The base: a model X6200 behind the real tx_player.c and tx_level.c. What it is driven with is the audio played, the
  *  samples' gain and the codec's (the X6200's AIF1 DA0: -120 to +24 dB in 0.75 dB steps, its output cut at full
@@ -15,6 +15,11 @@
  *  FT8 transmissions of 12.64 s in a row, or XARA's keys that wait out the other station's CW ID in silence first, the
  *  learned level carried from one to the next as on the radio. The clock is the test's own, moved on by the audio
  *  played.
+ *
+ *  gdyuldin's base (#591) is the same model with its knee over the default instead of under it: it scales the audio it
+ *  gets and holds the power down to the setting, never up. Its figures are the bench's (an X6200 on 1.2.4-rfg4 into a
+ *  dummy load, 2 W set): 0.386 W at the default level, 0.24 W until it has measured the band. ours_bench() sends it
+ *  today's FT8 and FT4 audio (src/ft8/gfsk.c) and looks at what was on the air.
  *
  *  Copyright (c) 2026 Joeri Van Dooren ON6URE / Guru-RF
  */
@@ -32,6 +37,7 @@
 
 #include "audio.h"
 #include "cfg/cfg_api.h"
+#include "gfsk.h"
 #include "msg.h"
 #include "params/params.h"
 #include "radio.h"
@@ -84,6 +90,10 @@ void params_float_set(params_float_t *p, float v) {
     p->x = v;
 }
 
+void params_str_set(params_str_t *p, const char *v) {
+    snprintf(p->x, sizeof(p->x), "%s", v);
+}
+
 static int zero_w_said;     /* "TX 0 W" on the screen */
 
 void msg_schedule_text_fmt(const char *fmt, ...) {
@@ -108,6 +118,10 @@ typedef struct {
     float       quiet_s;    /* each key this long in silence, then 2.6 s of audio (XARA after the other's QRT), 0 FT8 */
     float       alc_db;     /* an X6100: its ALC follows the drive, this much a dB over the knee; 0 the X6200's */
     float       lag_s;      /* the readings show the base this long before (the audio queued, the base's own lag) */
+    float       cold_db;    /* gdyuldin's base: this much held back until it has measured the band (COLD_OFF_W) */
+    int         audio;      /* what each transmission sends: the FT8 tone (0), or one of audio_t */
+    float       spike_s;    /* one stray reading in each transmission, the first from here on, 0 none... */
+    float       spike_w;    /* ...reads this */
 } scenario_t;
 
 static const scenario_t *sc;
@@ -119,7 +133,20 @@ static struct {
     float    codec_db;      /* the codec's playback level */
     float    drive_db;      /* the last audio's level, dB from the default's */
     bool     clipped;       /* the codec's output went over full scale */
+    bool     cold;          /* cold_db held back still */
+    const char *ver;        /* the firmware it reports, NULL Xiegu's */
 } base;
+
+/* One transmission as it was on the air, a point each 50 ms from its first audio: how the base was driven, and what the
+ * GUI read then (the power of the audio lag_s before) */
+#define TRACE_MAX 400
+
+static struct {
+    float drive[TRACE_MAX];
+    float pwr[TRACE_MAX];
+    int   n;                /* points */
+    int   audio;            /* those with audio: after them the queue only plays out */
+} trace;
 
 /* One transmission as the meters saw it */
 static struct {
@@ -129,6 +156,7 @@ static struct {
     int   n_last;
     bool  clipped;
     float top_drive;        /* the most the base was driven with, dB from the default's */
+    bool  spiked;           /* its stray reading came */
 } tx;
 
 static uint8_t  reading_id;
@@ -179,8 +207,10 @@ void radio_set_modem(bool on) {
     base.modem = on;
 }
 
+static int32_t dial = 3573000;
+
 int32_t radio_tx_freq(void) {
-    return 3573000;
+    return dial;
 }
 
 void radio_set_tx_freq(int32_t f) {
@@ -199,11 +229,15 @@ unsigned radio_band_stops(void) {
     return band_stops;
 }
 
-/* The X6200's AIF1 DA0 */
+const char *radio_base_ver_str(void) {
+    return base.ver ? base.ver : "1.0.8";
+}
+
+/* The X6200's AIF1 DA0: down to a whole step, as ALSA sets it (audio.c mixer_db) */
 float audio_set_play_vol(float db) {
     float d = db > 24.0f ? 24.0f : db < -120.0f ? -120.0f : db;
 
-    base.codec_db = roundf(d / 0.75f) * 0.75f;
+    base.codec_db = floorf(d / 0.75f + 1e-4f) * 0.75f;
     return base.codec_db;
 }
 
@@ -231,17 +265,28 @@ void audio_gain_db_transition(int16_t *buf, size_t n, float g1, float g2, int16_
 static float    drive_hist[DRIVE_HIST];
 static unsigned drive_ticks;
 
+/* gdyuldin's base gives its full gain once the power is enough to measure the band by. On the bench's FT8 0.2 W until the
+ * first 0.5 dB, then 0.4 W a fifth of a second later */
+#define COLD_OFF_W 0.26f
+
 /* One reading of the base: what it puts out for the drive, after the key, at the band's top */
 static void base_reading(void) {
     float s     = (atomic_load(&virt_ns) - base.key_ns) / 1e9f;
     float set   = base.pwr > 0.0f ? base.pwr : setting;
-    float drive = drive_hist[(drive_ticks - 1 - (unsigned)lrintf(sc->lag_s / 0.05f)) % DRIVE_HIST];
+    float drive = drive_hist[(drive_ticks - 1 - (unsigned)lrintf(sc->lag_s / 0.05f)) % DRIVE_HIST]
+                - (base.cold ? sc->cold_db : 0.0f);
     float p     = drive >= sc->knee_db ? set : set * powf(10.0f, (drive - sc->knee_db) / 10.0f);
+
+    if (p >= COLD_OFF_W) base.cold = false;
 
     if (sc->reach_w > 0.0f && p > sc->reach_w) p = sc->reach_w;
     if (sc->ramp_w_s > 0.0f) p = fminf(p, floorf(s * sc->ramp_w_s * 10.0f) / 10.0f);
     p *= sc->over > 0.0f ? sc->over : 1.0f;
     p += sc->noise_w * (2.0f * rnd01() - 1.0f);
+    if (sc->spike_s > 0.0f && s >= sc->spike_s && !tx.spiked) {
+        p         = sc->spike_w;
+        tx.spiked = true;
+    }
     reading_pwr = p > 0.0f ? floorf(p * 10.0f + 1e-4f) / 10.0f : 0.0f;
     reading_alc = sc->alc_share > 0.0f && rnd01() < sc->alc_share ? sc->alc : 0.0f;
     if (sc->alc_db > 0.0f) reading_alc = fminf(10.0f, fmaxf(reading_alc, (drive - sc->knee_db) * sc->alc_db));
@@ -271,6 +316,19 @@ void tx_info_set_length(float s) {
     (void)s;
 }
 
+/* 50 ms on: the base driven at drive_db, a reading */
+static void base_tick(float drive_db) {
+    static unsigned ticks;
+
+    atomic_fetch_add(&virt_ns, 50000000ULL);
+    drive_hist[drive_ticks++ % DRIVE_HIST] = drive_db;
+    if (base.modem && ++ticks % (unsigned)(sc->read_every > 0 ? sc->read_every : 1) == 0) base_reading();
+    if (trace.n < TRACE_MAX) {
+        trace.drive[trace.n] = drive_db;
+        trace.pwr[trace.n++] = reading_pwr;
+    }
+}
+
 /* The audio goes out in real time: the clock moves on by it, the base reads 20 times a second */
 int audio_play(int16_t *buf, size_t n) {
     static uint64_t carry_ns;
@@ -289,14 +347,11 @@ int audio_play(int16_t *buf, size_t n) {
     base.drive_db = 10.0f * log10f((float)(sum / n) / (DEFAULT_RMS * DEFAULT_RMS) + 1e-12f);
     tx.top_drive  = fmaxf(tx.top_drive, base.drive_db);
 
-    static unsigned ticks;
-
     carry_ns += (uint64_t)n * 1000000000ULL / AUDIO_PLAY_RATE;
     while (carry_ns >= 50000000ULL) {
         carry_ns -= 50000000ULL;
-        atomic_fetch_add(&virt_ns, 50000000ULL);
-        drive_hist[drive_ticks++ % DRIVE_HIST] = base.drive_db;
-        if (base.modem && ++ticks % (unsigned)(sc->read_every > 0 ? sc->read_every : 1) == 0) base_reading();
+        base_tick(base.drive_db);
+        trace.audio = trace.n;
         if (base.modem && stop_at_s > 0.0f && (atomic_load(&virt_ns) - base.key_ns) / 1e9f >= stop_at_s) {
             band_stops++;       /* as band_stop: the count, then the modem bit */
             base.modem = false;
@@ -305,7 +360,9 @@ int audio_play(int16_t *buf, size_t n) {
     return (int)n;
 }
 
+/* The queue plays out, keyed still: the readings of its audio come after the last block was handed over */
 void audio_play_wait(void) {
+    for (int i = 0; i < (int)lrintf(sc->lag_s / 0.05f); i++) base_tick(-99.0f);
 }
 
 /* ---- The transmissions -------------------------------------------------------------------------------------- */
@@ -320,9 +377,69 @@ static int16_t ft8[FT8_SAMPLES];
 
 static int16_t idkey[AUDIO_PLAY_RATE * 4 + ID_SAMPLES];
 
-/* One FT8 transmission, or one such key; the base starts from 0 W, as after each move */
+/* What a transmission sends (scenario_t.audio): the apps' own synthesis (src/ft8/gfsk.c) with any message, and PSK31's
+ * envelope (psk_tx.c mod_fill), whose level goes to nothing and back at each reversal */
+typedef enum { AUDIO_TONE, AUDIO_FT8, AUDIO_FT4, AUDIO_FT2, AUDIO_PSK, AUDIO_KINDS } audio_t;
+
+static struct {
+    int16_t *pcm;
+    uint32_t n;
+} audio[AUDIO_KINDS];
+
+static void audio_make(void) {
+    static const struct {
+        int   symbols, tones;
+        float bt, period;
+    } ftx[AUDIO_KINDS] = {
+        [AUDIO_FT8] = {79, 8, FT8_SYMBOL_BT, 0.160f},   /* 12.64 s */
+        [AUDIO_FT4] = {105, 4, FT4_SYMBOL_BT, 0.048f},  /* 5.04 s */
+        [AUDIO_FT2] = {105, 4, FT4_SYMBOL_BT, 0.024f},  /* 2.52 s */
+    };
+
+    for (uint32_t i = 0; i < FT8_SAMPLES; i++)
+        ft8[i] = (int16_t)lrintf(TONE_AMP * sinf(2.0f * (float)M_PI * TX_PLAYER_AUDIO_HZ * i / AUDIO_PLAY_RATE));
+    audio[AUDIO_TONE].pcm = ft8;
+    audio[AUDIO_TONE].n   = FT8_SAMPLES;
+    for (int k = AUDIO_FT8; k <= AUDIO_FT2; k++) {
+        uint8_t sym[128];
+
+        for (int i = 0; i < ftx[k].symbols; i++) sym[i] = (uint8_t)(rnd01() * ftx[k].tones);
+        audio[k].pcm = gfsk_synth(sym, ftx[k].symbols, TX_PLAYER_AUDIO_HZ, ftx[k].bt, ftx[k].period, AUDIO_PLAY_RATE,
+                                  &audio[k].n);
+    }
+
+    static int16_t psk[FT8_SAMPLES];
+    const uint32_t bit  = AUDIO_PLAY_RATE * 32 / 1000;      /* 31.25 a second */
+    float          sign = 1.0f;
+    bool           one  = false;
+
+    for (uint32_t i = 0; i < FT8_SAMPLES; i++) {
+        if (i % bit == 0) one = rnd01() < 0.6f;
+        psk[i] = (int16_t)lrintf(TONE_AMP * sinf(2.0f * (float)M_PI * TX_PLAYER_AUDIO_HZ * i / AUDIO_PLAY_RATE)
+                                 * sign * (one ? 1.0f : cosf((float)M_PI * (i % bit) / bit)));
+        if (!one && i % bit == bit - 1) sign = -sign;
+    }
+    audio[AUDIO_PSK].pcm = psk;
+    audio[AUDIO_PSK].n   = FT8_SAMPLES;
+}
+
+/* A new row of transmissions: the scenario's radio, base and level */
+static void start(const scenario_t *s) {
+    sc          = s;
+    setting     = s->pwr;
+    base        = (typeof(base)){.cold = s->cold_db > 0.0f};
+    zero_w_said = 0;
+    rnd         = 1;
+    params.ft8_output_gain_offset.x = s->start_db;
+    dial       += 1000;     /* another frequency: nothing left of the scenario before */
+    if (s->cold_db > 0.0f || s->knee_db > 6.0f) base.ver = "1.2.4-rfg4";
+    params_str_set(&params.ft8_output_gain_base, radio_base_ver_str());     /* start_db was found on it */
+}
+
+/* One transmission, or one such key; the base starts from 0 W, as after each move */
 static void send(void) {
     tx = (typeof(tx)){.at2 = -1.0f, .min = 99.0f, .top_drive = -99.0f};
+    trace.n = trace.audio = 0;
     base.drive_db = -99.0f;
     for (int i = 0; i < DRIVE_HIST; i++) drive_hist[i] = -99.0f;
     if (sc->quiet_s > 0.0f) {
@@ -332,7 +449,7 @@ static void send(void) {
         memcpy(idkey + quiet, ft8, ID_SAMPLES * sizeof(int16_t));
         tx_player_play(idkey, quiet + ID_SAMPLES, 1325, tx_player_base_gain_offset(), NULL, NULL);
     } else {
-        tx_player_play(ft8, FT8_SAMPLES, 1325, tx_player_base_gain_offset(), NULL, NULL);
+        tx_player_play(audio[sc->audio].pcm, audio[sc->audio].n, 1325, tx_player_base_gain_offset(), NULL, NULL);
     }
     atomic_fetch_add(&virt_ns, 2360000000ULL);      /* the rest of the slot */
 }
@@ -350,12 +467,7 @@ typedef struct {
 static result_t run(const scenario_t *s, bool verbose) {
     result_t r = {.lowest = 99.0f, .level_top = -99.0f, .drive_top = -99.0f};
 
-    sc          = s;
-    setting     = s->pwr;
-    base        = (typeof(base)){0};
-    zero_w_said = 0;
-    rnd         = 1;
-    params.ft8_output_gain_offset.x = s->start_db;
+    start(s);
     if (verbose) printf("  %s\n", s->name);
     for (int i = 0; i < s->txs; i++) {
         float before = params.ft8_output_gain_offset.x;
@@ -422,11 +534,367 @@ static int level_lines(const char *log, int silent_want, int *bad) {
     return n;
 }
 
+/* ---- gdyuldin's base (#591) ---------------------------------------------------------------------------------- */
+
+/* The raises of the drive in the last transmission. Those less than a second apart are one climb: 0.5 dB each half
+ * second for seven seconds was #591 */
+typedef struct {
+    int   raises;
+    float most_db;      /* the most in one raise */
+    float climb_s;      /* the longest climb, from its first raise to its last */
+    float top_db;       /* the most the base was driven over where the transmission began */
+} climbs_t;
+
+static climbs_t climbs(void) {
+    climbs_t c = {0};
+    float    raise = 0.0f;
+    int      first = -99, last = -99;
+
+    for (int i = 3; i < trace.audio - 2; i++) {     /* its first and last block have the waveform's own ramps */
+        float up = trace.drive[i] - trace.drive[i - 1];
+
+        c.top_db = fmaxf(c.top_db, trace.drive[i] - trace.drive[2]);
+        if (up < 0.03f) continue;
+        if (i - last > 2) {     /* else the same one, its ramp over two points */
+            c.raises++;
+            raise = 0.0f;
+        }
+        if (i - last > 20) first = i;
+        last      = i;
+        raise    += up;
+        c.most_db = fmaxf(c.most_db, raise);
+        c.climb_s = fmaxf(c.climb_s, (last - first) * 0.05f);
+    }
+    return c;
+}
+
+/* The lowest power read for the audio from from_s into the last transmission to to_s (0: to its last block) */
+static float air_min(float from_s, float to_s) {
+    int   lag = (int)lrintf(sc->lag_s / 0.05f);
+    int   end = to_s > 0.0f ? (int)lrintf(to_s / 0.05f) : trace.audio - 2;
+    float w   = 99.0f;
+
+    for (int i = (int)lrintf(from_s / 0.05f); i < end && i + lag < trace.n; i++) w = fminf(w, trace.pwr[i + lag]);
+    return w;
+}
+
+static void say(bool verbose, int k) {
+    climbs_t c = climbs();
+
+    if (verbose)
+        printf("      tx %2d: level then %5.2f dB, %.1f W at first, %.1f W at the end, %d raises, at most %.2f dB, the "
+               "longest climb %.1f s\n", k, params.ft8_output_gain_offset.x, air_min(0.3f, 0.8f),
+               air_min(trace.audio * 0.05f - 0.6f, 0.0f), c.raises, c.most_db, c.climb_s);
+}
+
+/* The bench's radio of #591: an X6200 on gdyuldin's 1.2.4-rfg4, a 50 ohm dummy load, 2.0 W set, read by the GUI. Its
+ * FT8 over at 14.074 MHz read 0.2 W for 2.5 s, then 1 dB a second up to 1.4 W from 10 s on; the FT4 over 40 s later
+ * began at 0.3 W again and got to 0.6 W. The loop as it was does the same on this model, value for value within a
+ * reading's step */
+#define OURS .pwr = 2.0f, .knee_db = 7.14f, .lag_s = 0.85f
+
+static void ours_bench(bool verbose) {
+    static const scenario_t ft8_cold = {.name = "gdyuldin's base (#591), FT8 at 2 W", OURS, .cold_db = 2.0f,
+                                        .audio = AUDIO_FT8};
+    static const scenario_t ft4 = {.name = "the same, FT4", OURS, .audio = AUDIO_FT4};
+    static const scenario_t ft2 = {.name = "the same, FT2 (2.52 s)", OURS, .audio = AUDIO_FT2};
+    climbs_t c;
+    float    end;
+
+    if (verbose) printf("  %s\n", ft8_cold.name);
+    start(&ft8_cold);
+    send();
+    say(verbose, 1);
+    c = climbs();
+    check(c.climb_s < 1.0f, "%s: no climb a second long in the first transmission (%.1f s, %d raises)", ft8_cold.name,
+          c.climb_s, c.raises);
+    check(air_min(5.5f, 0.0f) >= 1.8f, "%s: the first at the setting from 5.5 s on (never under %.1f W)", ft8_cold.name,
+          air_min(5.5f, 0.0f));
+    send();
+    say(verbose, 2);
+    c = climbs();
+    check(air_min(0.3f, 0.0f) >= 1.8f && c.top_db <= 0.5f, "%s: the second there from its start (never under %.1f W, the "
+          "drive up %.2f dB)", ft8_cold.name, air_min(0.3f, 0.0f), c.top_db);
+
+    /* As on the bench: FT4 after FT8, the level theirs both */
+    sc = &ft4;
+    send();
+    say(verbose, 3);
+    check(air_min(0.3f, 0.0f) >= 1.8f, "%s after it: from its start (never under %.1f W)", ft4.name, air_min(0.3f, 0.0f));
+
+    if (verbose) printf("  %s\n", ft4.name);
+    start(&ft4);
+    send();
+    say(verbose, 1);
+    c   = climbs();
+    end = air_min(4.4f, 0.0f);
+    check(c.climb_s < 1.0f && end >= 1.4f, "%s: the first transmission up to %.1f W, no climb a second long (%.1f s)",
+          ft4.name, end, c.climb_s);
+    send();
+    say(verbose, 2);
+    check(air_min(0.3f, 0.0f) >= end, "%s: the second no lower than that (%.1f W)", ft4.name, air_min(0.3f, 0.0f));
+    send();
+    say(verbose, 3);
+    check(air_min(0.3f, 0.0f) >= 1.8f, "%s: the third at the setting from its start (%.1f W)", ft4.name,
+          air_min(0.3f, 0.0f));
+
+    /* Over before a step up can be read in it: the next one goes on with the step */
+    if (verbose) printf("  %s\n", ft2.name);
+    start(&ft2);
+    for (int i = 1; i <= 6; i++) {
+        send();
+        say(verbose, i);
+    }
+    check(air_min(0.3f, 0.0f) >= 1.8f, "%s: at the setting by the sixth (%.1f W)", ft2.name, air_min(0.3f, 0.0f));
+}
+
+/* The drive a second before the end of the last transmission, over where it began */
+static float drive_end(void) {
+    return trace.drive[trace.audio - 20] - trace.drive[2];
+}
+
+/* The seconds the last transmission was driven over where it began */
+static float drive_up_s(void) {
+    int n = 0;
+
+    for (int i = 3; i < trace.audio - 2; i++) n += trace.drive[i] - trace.drive[2] > 0.3f;
+    return n * 0.05f;
+}
+
+/* The most the last transmission's drive rose from one second to the next: PSK's own swings are averaged out */
+static float rise_a_second(void) {
+    float most = 0.0f, was = 0.0f;
+
+    for (int s = 0; (s + 1) * 20 <= trace.audio - 2; s++) {
+        float sum = 0.0f;
+
+        for (int i = 0; i < 20; i++) sum += powf(10.0f, trace.drive[s * 20 + i] / 10.0f);
+        if (s > 0) most = fmaxf(most, 10.0f * log10f(sum / was));
+        was = sum;
+    }
+    return most;
+}
+
+/* What the measured steps leave alone: a base that gives no more (#126), a stray reading, a level that varies, and
+ * another base, dial or power */
+static void ours_bounds(bool verbose) {
+    static const scenario_t steady = {.name = "a steady 0.4 W of the 2 W whatever the drive, FT8", OURS, .reach_w = 0.4f,
+                                      .audio = AUDIO_FT8};
+    static const scenario_t half = {.name = "1.0 W of the 2 W at most, FT8", OURS, .reach_w = 1.0f, .audio = AUDIO_FT8};
+    static const scenario_t edge = {.name = "0.6 W of 1 W at most, on the edge of two readings, 2.5 a second, FT8",
+                                    .pwr = 1.0f, .knee_db = 7.14f, .reach_w = 0.6f, .lag_s = 0.85f, .noise_w = 0.02f,
+                                    .read_every = 8, .audio = AUDIO_FT8};
+    static const scenario_t ft8_at = {.name = "gdyuldin's base, FT8", OURS, .audio = AUDIO_FT8};
+    static const scenario_t ft2 = {.name = "gdyuldin's base, FT2", OURS, .audio = AUDIO_FT2};
+    static const scenario_t psk = {.name = "gdyuldin's base, PSK31", OURS, .audio = AUDIO_PSK};
+    static const scenario_t psk_needy = {.name = "Xiegu's base, a radio that needs 2 dB over the default, PSK31",
+                                         .pwr = 2.0f, .knee_db = 2.0f, .lag_s = 0.85f, .audio = AUDIO_PSK};
+    climbs_t c;
+    int      raises = 0;
+    float    top = 0.0f, up_s = 0.0f, left = 0.0f, level;
+
+    if (verbose) printf("  %s\n", steady.name);
+    start(&steady);
+    for (int i = 1; i <= 10; i++) {
+        send();
+        say(verbose && i < 3, i);
+        c      = climbs();
+        raises = c.raises > raises ? c.raises : raises;
+        top    = fmaxf(top, c.top_db);
+        up_s   = fmaxf(up_s, drive_up_s());
+        left   = fmaxf(left, fabsf(drive_end()));
+    }
+    check(raises <= 1 && top <= TX_LEVEL_STEP_MAX_DB + 0.1f, "%s: no climb, at most one step in a transmission (%d, up "
+          "%.1f dB)", steady.name, raises, top);
+    check(up_s <= 3.0f && left < 0.05f && fabsf(params.ft8_output_gain_offset.x) < 0.05f, "%s: the step back after "
+          "%.1f s, the level %.1f dB after 10", steady.name, up_s, params.ft8_output_gain_offset.x);
+
+    if (verbose) printf("  %s\n", half.name);
+    start(&half);
+    for (int i = 1; i <= 2; i++) {
+        send();
+        say(verbose, i);
+    }
+    level = params.ft8_output_gain_offset.x;
+    check(air_min(0.3f, 0.0f) >= 0.9f, "%s: the second there from its start (never under %.1f W)", half.name,
+          air_min(0.3f, 0.0f));
+    for (int i = 3; i <= 30; i++) send();
+    check(level <= 6.2f && fabsf(params.ft8_output_gain_offset.x - level) < 0.05f, "%s: the level %.1f dB after 2, %.1f "
+          "after 30", half.name, level, params.ft8_output_gain_offset.x);
+
+    if (verbose) printf("  %s\n", edge.name);
+    start(&edge);
+    for (int i = 1; i <= 100; i++) send();
+    say(verbose, 100);
+    check(params.ft8_output_gain_offset.x <= 6.2f, "%s: the level %.1f dB after 100", edge.name,
+          params.ft8_output_gain_offset.x);
+
+    /* Any PWR: found in the first transmission, there from the start of the next */
+    static const float pwrs[] = {0.5f, 1.0f, 5.0f, 7.0f};
+
+    for (size_t i = 0; i < sizeof(pwrs) / sizeof(pwrs[0]); i++) {
+        scenario_t s = ft8_at;
+
+        s.pwr = pwrs[i];
+        start(&s);
+        send();
+        c = climbs();
+        send();
+        check(c.climb_s < 1.0f && air_min(0.3f, 0.0f) >= s.pwr - 0.15f && params.ft8_output_gain_offset.x < 8.0f,
+              "%s at %.1f W: no climb a second long, the second there from its start (never under %.1f W), the level "
+              "%.1f dB", s.name, s.pwr, air_min(0.3f, 0.0f), params.ft8_output_gain_offset.x);
+    }
+
+    /* One stray reading a transmission, wherever it comes: nothing moves at the setting, the level is found all the
+     * same under it */
+    int   moved = 0, n = 0;
+    float low = 99.0f, high = -99.0f, end = 99.0f;
+
+    for (int k = 0; k < 2 * 2 * 3 * 24; k++) {
+        static const float w[] = {0.0f, 4.9f, 9.9f};
+        scenario_t         s   = ft8_at;
+
+        s.read_every = k & 1 ? 8 : 1;
+        s.knee_db    = k & 2 ? 7.14f : -6.0f;
+        s.start_db   = k & 2 ? 7.0f : 0.0f;
+        s.spike_w    = w[k / 4 % 3];
+        s.spike_s    = 1.5f + 0.35f * (k / 12);
+        start(&s);
+        send();
+        n++;
+        moved += climbs().raises > 0 || fabsf(drive_end()) > 0.05f
+              || fabsf(params.ft8_output_gain_offset.x - s.start_db) > 0.05f;
+        if (!(k & 2)) continue;
+        s.start_db = 0.0f;
+        start(&s);
+        send();
+        low  = fminf(low, params.ft8_output_gain_offset.x);
+        high = fmaxf(high, params.ft8_output_gain_offset.x);
+        end  = fminf(end, air_min(trace.audio * 0.05f - 0.6f, 0.0f));
+    }
+    check(moved == 0, "one stray reading (0, 4.9 or 9.9 W) in a transmission at the setting: the drive moved in %d of %d",
+          moved, n);
+    check(low >= 6.0f && high <= 8.0f && end >= 1.8f, "one in the first transmission on gdyuldin's base: the level %.1f to "
+          "%.1f dB all the same, its end never under %.1f W", low, high, end);
+
+    /* A level that varies: the half-second steps as they were, up to where they went, kept only once it is found */
+    if (verbose) printf("  %s\n", psk.name);
+    start(&psk);
+    send();
+    say(verbose, 1);
+    c = climbs();
+    check(rise_a_second() <= 1.5f && c.top_db >= 5.0f && c.top_db <= 5.8f && params.ft8_output_gain_offset.x == 0.0f,
+          "%s: at most %.1f dB a second, %.2f dB up at the end, the level then %.1f dB", psk.name, rise_a_second(),
+          c.top_db, params.ft8_output_gain_offset.x);
+    if (verbose) printf("  %s\n", psk_needy.name);
+    start(&psk_needy);
+    for (int i = 1; i <= 3; i++) {
+        send();
+        say(verbose, i);
+    }
+    level = params.ft8_output_gain_offset.x;
+    check(level >= 2.0f && level <= 4.5f, "%s: found, %.1f dB", psk_needy.name, level);
+
+    /* What gdyuldin's base needed is not for another one, nor what no base is known of; its own version keeps it */
+    start(&ft8_at);
+    send();
+    level = params.ft8_output_gain_offset.x;
+    send();
+    check(level >= 6.0f && fabsf(trace.drive[2] - level) < 0.1f, "%s: the next one from the level found, %.1f dB",
+          ft8_at.name, trace.drive[2]);
+
+    static const scenario_t xiegu = {.name = "Xiegu's base after it", .pwr = 2.0f, .knee_db = -6.0f, .lag_s = 0.85f,
+                                     .audio = AUDIO_FT8};
+
+    sc       = &xiegu;
+    base.ver = "1.0.8";
+    send();
+    check(tx.top_drive < 0.3f && fabsf(params.ft8_output_gain_offset.x) < 0.05f
+              && !strcmp(params.ft8_output_gain_base.x, "1.0.8"),
+          "%s: from the default again, at most %.1f dB, the level %.1f dB", xiegu.name, tx.top_drive,
+          params.ft8_output_gain_offset.x);
+
+    scenario_t down = xiegu;
+
+    down.start_db = -3.0f;
+    start(&down);
+    params_str_set(&params.ft8_output_gain_base, "");
+    send();
+    check(fabsf(params.ft8_output_gain_offset.x + 3.0f) < 0.05f, "a level under the default of a base not known: kept "
+          "(%.1f dB)", params.ft8_output_gain_offset.x);
+
+    /* FT2's step up that could not be read is for the next one like it only */
+    float with, other, moved_pwr, own, after_own;
+
+    start(&ft2);
+    send();
+    send();
+    with = trace.drive[2];
+    start(&ft2);
+    send();
+    dial += 7000;
+    send();
+    other = trace.drive[2];
+    start(&ft2);
+    send();
+    setting = 5.0f;
+    send();
+    moved_pwr = trace.drive[2];
+    start(&ft2);
+    send();
+    tx_player_set_pwr(ft2.pwr);     /* a beacon's or a TUNE's own, the same as PWR */
+    send();
+    own = trace.drive[2];
+    tx_player_set_pwr(0.0f);
+    send();
+    after_own = trace.drive[2];
+    check(with >= 5.9f && fabsf(other) < 0.1f && fabsf(moved_pwr) < 0.1f && fabsf(own) < 0.1f
+              && fabsf(after_own - with) < 0.1f,
+          "%s: the next one from %.1f dB, from %.1f on another dial, %.1f at another PWR, %.1f at an app's own power and "
+          "%.1f after that", ft2.name, with, other, moved_pwr, own, after_own);
+
+    /* That step, and then nothing came out at all: from the default, without the step */
+    static const scenario_t dead = {.name = "", OURS, .reach_w = 0.05f, .audio = AUDIO_FT2};
+
+    start(&ft2);
+    send();
+    sc = &dead;
+    send();
+    sc = &ft2;
+    send();
+    check(zero_w_said == 1 && fabsf(trace.drive[2]) < 0.1f, "%s: after one that read 0 W all along the next from %.1f dB",
+          ft2.name, trace.drive[2]);
+
+    /* FT8's last block fades out: the window it cuts into, with one reading so far, decides nothing. Judged as a
+     * varying signal's it stepped the drive up, for the next transmission to find. A whole window before it */
+    static int16_t fade[2048];
+    tx_level_t     l;
+    float          d = 0.0f;
+
+    for (int i = 0; i < 2048; i++) fade[i] = (int16_t)(ft8[i] * (2047 - i) / 2048);
+    tx_level_start(&l, 2.0f);
+    l.power_hold = true;
+    for (int i = 0; i < 60; i++) {
+        d += fabsf(tx_level_block(&l, true, i == 33 || i == 36 || i == 50, 0.3f, 0.0f));
+        tx_level_audio(&l, i < 59 ? ft8 + (i % 8) * 2048 : fade, 2048);
+    }
+    d += fabsf(tx_level_block(&l, true, false, 0.0f, 0.0f));
+    check(d == 0.0f && l.level_n == 0 && l.windows == 1, "one reading in the window that the fading last block cuts into: the drive moved "
+          "by %.2f dB", d);
+
+    /* Stopped by the radio with the step made: nothing kept (#121) */
+    start(&ft8_at);
+    stop_at_s = 4.0f;
+    send();
+    stop_at_s = 0.0f;
+    check(params.ft8_output_gain_offset.x == 0.0f, "%s stopped by the radio 4 s in: the level stays at %.1f dB",
+          ft8_at.name, params.ft8_output_gain_offset.x);
+}
+
 int main(int argc, char **argv) {
     bool verbose = argc > 1 && !strcmp(argv[1], "-v");
 
-    for (uint32_t i = 0; i < FT8_SAMPLES; i++)
-        ft8[i] = (int16_t)lrintf(TONE_AMP * sinf(2.0f * (float)M_PI * TX_PLAYER_AUDIO_HZ * i / AUDIO_PLAY_RATE));
+    audio_make();
 
     static const scenario_t bench = {"the bench X6200 into a dummy load, 7 W, up in about 1 s", 7.0f, -6.0f, 0, 7.0f,
                                      0, 0, 0, 0, 0.0f, 30};
@@ -605,6 +1073,9 @@ int main(int argc, char **argv) {
     }
     mode_in_use = radio_mode_usb_dig;
     tx_mode_set = -1;
+
+    ours_bench(verbose);
+    ours_bounds(verbose);
 
     printf("TXLEVEL %s: %d of %d cases\n", good == cases ? "OK" : "FAILED", good, cases);
     return good == cases ? 0 : 1;

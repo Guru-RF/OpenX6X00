@@ -40,6 +40,13 @@
  * the default, and every app (TUNE too) went out that way */
 #define TOTAL_TOP_DB        0.0f
 
+/* The codec's volume over the whole gain: what the samples can still go up in a transmission. On the X6200 that is as
+ * far as the half-second steps go; its measured steps (tx_level.c, a constant level) have this much more, to all of
+ * TX_LEVEL_UP_MAX_DB. With 5.65 dB (6 after the codec's rounding) a radio 7 dB short of its setting got there in no
+ * transmission, its level was never found, and each one began at the default again (#591) */
+#define SAMPLES_ROOM_DB     6.0f
+#define STEPS_ROOM_DB       3.0f    /* whole steps of its codec (0.75 dB): the half-second steps end where they did */
+
 #define BLOCK_SAMPLES       2048    /* audio sent per pass, the ALC is read between passes */
 #define STALL_MS            3000    /* keyed this long without a block of audio: unkeyed */
 
@@ -70,6 +77,31 @@ static void *stall_watch(void *arg) {
         }
     }
     return NULL;
+}
+
+/* What the last transmission's measured steps (tx_level.c) leave for the next one on the same dial at the same power, in
+ * this run of the GUI. Used by the thread that has the player (busy) */
+static struct {
+    float   target_w;
+    int32_t dial;
+    float   level_db;   /* the level kept, and the power it gave */
+    float   level_w;
+    float   open_db;    /* a step up made too late to read what it brought (tx_level_open), 0 none: not in the level
+                         * kept, the next one starts with it and tells */
+} last;
+
+/* The level kept was found on another base than the one in the radio: a level over the default is what that one needed.
+ * gdyuldin's wants 7 dB where Xiegu's gives the setting at the default; kept over a change of the base's firmware, it
+ * would drive the other far into its limiter for good, as nothing on the X6200 takes a level down that gives the
+ * setting (#123, #126). Another version of the same base is another base too: it finds its level in one transmission */
+static bool other_base(void) {
+    return strncmp(params.ft8_output_gain_base.x, radio_base_ver_str(), sizeof(params.ft8_output_gain_base.x) - 1) != 0;
+}
+
+/* The level for the next transmission of any app, and on the X6200 the base it was found on */
+static void keep_level(float db, bool no_alc) {
+    params_float_set(&params.ft8_output_gain_offset, db);
+    if (no_alc && other_base()) params_str_set(&params.ft8_output_gain_base, radio_base_ver_str());
 }
 
 static float keep_in_range(float db, float top) {
@@ -172,30 +204,44 @@ bool tx_player_stream(tx_fill_fn_t fill, void *fill_ctx, int32_t offset_hz, floa
 
     if (pwr_set) radio_set_pwr(pwr_w);
 
-    /* Part of the gain goes to the codec volume (6 dB above the total), the rest is applied
-     * to the samples. The whole at most TOTAL_TOP_DB, also as the level climbs: what is learned stays under it */
-    float   was   = params.ft8_output_gain_offset.x;
-    float   kept  = LV_MAX(was, LEARNED_MIN_DB);  /* from the last transmission */
-    float   total = base_gain + LV_MIN(kept, TOTAL_TOP_DB - base_gain);
-    float   codec = audio_set_play_vol(total + 6.0f);
-    float   drive = total - codec;
-    float   top   = LV_MIN(DRIVE_TOP_DB, TOTAL_TOP_DB - codec);
-
     /* The VFO that transmits moves for the tone: the other one in split (a TX shift), the IF shift put back after */
     int32_t dial = radio_tx_freq();
     int     mode = data_mode();
+
+    /* Part of the gain goes to the codec volume (SAMPLES_ROOM_DB above the total, the X6200's STEPS_ROOM_DB more), the
+     * rest is applied to the samples. The whole at most TOTAL_TOP_DB, also as the level climbs: what is learned stays
+     * under it */
+    bool    no_alc  = radio_caps() & HW_CAP_TX_NO_ALC;
+    float   was     = params.ft8_output_gain_offset.x;
+    float   kept    = LV_MAX(was, LEARNED_MIN_DB);  /* from the last transmission */
+
+    if (no_alc && kept > 0.0f && other_base()) kept = 0.0f;
+
+    bool    again   = !own && last.target_w == pwr_w && last.dial == dial && last.level_db == kept;
+    float   open_db = again ? last.open_db : 0.0f;
+
+    kept += open_db;
+
+    float   more  = no_alc ? STEPS_ROOM_DB : 0.0f;
+    float   total = base_gain + LV_MIN(kept, TOTAL_TOP_DB - base_gain);
+    float   codec = audio_set_play_vol(total + SAMPLES_ROOM_DB + more);
+    float   ramp  = LV_MIN(codec - more, TOTAL_TOP_DB);     /* the whole gain at which the half-second steps end */
+    float   drive = total - codec;
+    float   top   = LV_MIN(DRIVE_TOP_DB, TOTAL_TOP_DB - codec);
 
     if (mode >= 0) radio_set_tx_mode(mode);
     radio_set_tx_freq(dial + offset_hz - TX_PLAYER_AUDIO_HZ);
     radio_set_modem(true);      /* keyed, the audio from the GUI */
 
     /* The drive from the ALC and power readback (tx_level.c): ramped up while the ALC reads
-     * zero, held once it shows, kept for the next transmission */
+     * zero, held once it shows, kept for the next transmission; on the X6200 a constant level (FT8) in measured steps */
     static uint8_t  reading;        /* the last tx_info reading seen */
     tx_level_t      level;
 
     tx_level_start(&level, pwr_w);
-    level.power_hold = radio_caps() & HW_CAP_TX_NO_ALC;
+    level.power_hold = no_alc;
+    level.room_db    = top - drive;
+    if (again) tx_level_resume(&level, open_db, last.level_w);
     tx_info_refresh(&reading, NULL, NULL, NULL);    /* what came before this TX is not ours */
 
     /* Baseband r13 at 5 W (2026-10-12): the power holds at the setting from 0 dB down to -36 dB of
@@ -229,7 +275,8 @@ bool tx_player_stream(tx_fill_fn_t fill, void *fill_ctx, int32_t offset_hz, floa
         /* one more each time the audio has gone into a new block: with whole blocks each pass, the short last one
          * too, as before */
         if ((size_t)level.blocks <= (played + BLOCK_SAMPLES - 1) / BLOCK_SAMPLES) {
-            drive = keep_in_range(drive + tx_level_block(&level, !quiet, have, pwr, alc), top);
+            drive += tx_level_block(&level, !quiet, have, pwr, alc);
+            drive = keep_in_range(drive, level.measured ? top : ramp - codec);
             have = false;
             quiet = true;
         }
@@ -243,6 +290,7 @@ bool tx_player_stream(tx_fill_fn_t fill, void *fill_ctx, int32_t offset_hz, floa
 
         if (n == 0) break;
         for (size_t i = 0; quiet && i < n; i++) quiet = block[i] == 0;
+        tx_level_audio(&level, block, n);
         /* the app's stop, or the modem dropped by the SWR protection (radio.c) */
         stopped = (abort && abort(abort_ctx)) || !radio_get_modem();
         if (stopped) break;
@@ -262,7 +310,9 @@ bool tx_player_stream(tx_fill_fn_t fill, void *fill_ctx, int32_t offset_hz, floa
     /* Learned for the next transmission of any app: they share the audio path. With no ALC to go by, a level that
      * was found; one still climbing to the setting only back up towards the default (0), where the X6200 gives 5 W
      * at once. Without that, a level knocked down once (an ALC or power reading over: a mag loop not yet tuned)
-     * climbed its 8 dB a transmission, never reached the setting, was never saved, and FT8 stayed at 0 W (#16) */
+     * climbed its 8 dB a transmission, never reached the setting, was never saved, and FT8 stayed at 0 W (#16).
+     * A level found in measured steps (tx_level.c, FT8's constant level) is kept as far as each of them brought its
+     * power, the setting reached or not: the next transmission goes on from there, not from the default again (#591) */
     float level_db = drive - base_gain + codec;
     float learned = LV_MAX(level_db, LEARNED_MIN_DB);
 
@@ -288,11 +338,19 @@ bool tx_player_stream(tx_fill_fn_t fill, void *fill_ctx, int32_t offset_hz, floa
     } else if (level.power_hold && no_rf) {
         /* Nothing came out: the next transmission from the default, where the X6200 gives the setting at once, not
          * 8 dB a transmission up from a level near the floor */
-        params_float_set(&params.ft8_output_gain_offset, 0.0f);
+        keep_level(0.0f, no_alc);
+        last.open_db = 0.0f;
+    } else if (level.measured) {
+        last.target_w = pwr_w;
+        last.dial     = dial;
+        last.open_db  = tx_level_open(&level);
+        last.level_w  = level.trial_p;
+        last.level_db = LV_MAX(level_db - last.open_db, LEARNED_MIN_DB);
+        keep_level(last.level_db, no_alc);
     } else if (!level.power_hold || level.held) {
-        params_float_set(&params.ft8_output_gain_offset, learned);
+        keep_level(learned, no_alc);
     } else if (params.ft8_output_gain_offset.x < 0.0f && learned > params.ft8_output_gain_offset.x) {
-        params_float_set(&params.ft8_output_gain_offset, LV_MIN(learned, 0.0f));
+        keep_level(LV_MIN(learned, 0.0f), no_alc);
     }
     /* The level all the digital apps share moved: by how many windows, and how much of the key was silent (XARA's wait
      * for the other station's CW ID), so that a bench check or a report tells one key's change from another's. At the
