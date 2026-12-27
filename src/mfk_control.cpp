@@ -57,7 +57,7 @@ void mfk_update(int16_t diff) {
     }
 
     if (show_readout && !knobs_visible()) {
-        msg_update_knob(msg.c_str(), mfk_state == MFK_STATE_EDIT);
+        msg_update_knob(ENCODER_BIND_MFK, msg.c_str(), mfk_state == MFK_STATE_EDIT);
     }
 }
 
