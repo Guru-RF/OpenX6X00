@@ -42,6 +42,14 @@
       <span class="status" id="sstatus"></span>
     </div>
   </div>
+  <div id="qsos" hidden>
+    <div class="dp-body tbl"><div class="table-wrap"><table>
+      <thead><tr><th>Call</th><th>Date and time, UTC</th><th>Band</th><th>Mode</th><th>Your callsign</th><th>State</th></tr></thead>
+      <tbody id="qso-rows"></tbody>
+    </table></div></div>
+    <div class="dp-body"><p class="meta" style="margin:0">These QSOs are saved on the radio; Wavelog has not accepted them. A waiting QSO goes by itself while the upload is on. A refused one goes again only once it is corrected on the <a href="/logs">Logs page</a>.</p></div>
+  </div>
+  <div class="dp-body" id="failed" hidden><p class="meta" style="margin:0">Every QSO Wavelog ever refused is also kept in <a href="/files/field/wavelog.failed.adi" download>wavelog.failed.adi</a>, the ones it took later too.</p></div>
 </section>
 
 <form class="dp-card" id="live">
@@ -145,6 +153,32 @@ var renderState = function(data) {
   $("#state").text((data.queue ? data.queue + " QSO" + (data.queue === 1 ? "" : "s") + " waiting. " : "No QSO waiting. ") +
                    "Last run: " + (res ? data.last.time + ", " + what : "none yet"));
   $("#sync").data("on", data.enabled).prop("disabled", asking || !data.enabled);
+  loadQsos(data);
+}
+
+/* The QSOs waiting and refused (#42): asked for again when the queue or the last run changed */
+var qsosFor = "";
+var qsoState = function(q) {
+  if (q.state === "refused") return "Refused: " + (q.why || "Wavelog gave no reason");
+  const was = q.was ? " (" + q.was + ")" : "";
+  return {waiting: "Waiting", edited: "Waiting: edited after it was sent", again: "Waiting: refused before" + was,
+          corrected: "Waiting: corrected after Wavelog refused it" + was}[q.state] + (q.why ? ", " + q.why : "");
+}
+var loadQsos = function(data) {
+  const now = JSON.stringify([data.queue, data.last]);
+  if (now === qsosFor) return;
+  qsosFor = now;
+  $.get('/api/wavelog/qsos', {}, function(d) {
+    const rows = $("#qso-rows").empty(), all = d.refused.concat(d.waiting);
+    all.forEach(function(q) {
+      const when = q.date.replace(/^(\d{4})(\d\d)(\d\d)$/, "$1-$2-$3") + " " + q.time.replace(/^(\d\d)(\d\d).*$/, "$1:$2");
+      const tr = $("<tr>");
+      [q.call, when, q.band, q.mode, q.station, qsoState(q)].forEach(function(t) { tr.append($("<td>").text(t)); });
+      rows.append(tr);
+    });
+    $("#qsos").prop("hidden", !all.length);
+    $("#failed").prop("hidden", !d.failed);
+  }).fail(function() { qsosFor = ""; });
 }
 
 const form = EditFlow.form($("#conf"), $("#status"), $("#conf button[type=submit]"));
@@ -152,8 +186,8 @@ const liveForm = EditFlow.form($("#live"), $("#lstatus"), $("#live button[type=s
 
 var load = function() { $.get('/api/wavelog', {}, function(d) { render(d); renderLive(d.live); }); }
 load();
-/* The live link's line follows what the radio sends, the fields stay as typed */
-setInterval(function() { $.get('/api/wavelog', {}, function(d) { renderLiveState(d.live); }); }, 5000);
+/* The live link's line and the Status card follow the radio, the fields stay as typed */
+setInterval(function() { $.get('/api/wavelog', {}, function(d) { renderLiveState(d.live); renderState(d); }); }, 5000);
 
 /* Test connection, Load and Send now each run x6100-wavelog on the radio and wait for it: one at a time, their
  * buttons off until the answer. Pressed again while Wavelog was slow to answer, each press started another helper
