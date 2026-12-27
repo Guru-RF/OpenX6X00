@@ -238,7 +238,7 @@ static void redraw(void) {
                 if (ref ? !mark_in_plan(ref, plan) : !cluster_filter_pass(flt, s, now)) continue;
             }
             lv_coord_t w = lv_txt_get_width(text, strlen(text), &SPOT_FONT, 0, LV_TEXT_FLAG_NONE) + 4;
-            lv_coord_t lx;
+            lv_coord_t lx = 0;   /* place_label sets it; a tick with no label never reads it */
             bool alert = s && cluster_alert_match(flt, s) >= 0;
             uint32_t color = user && !theme_shape.mono ? colours[user->colour] :
                              alert ? theme_hex(TC_alert) : SPOT_COLOR;
