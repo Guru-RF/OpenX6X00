@@ -69,6 +69,7 @@ extern "C" {
     #include "countries.h"
     #include "meteo.h"
     #include "tci_server.h"
+    #include "rigctl_server.h"
     #include "remote_server.h"
     #include "cluster/client.h"
     #include "cluster/spots.h"
@@ -133,7 +134,7 @@ static lv_obj_t     *page;      /* scrolling column of cards */
 static lv_coord_t   col_dsc[] = { LV_GRID_FR(1), SMALL_1, SMALL_1, SMALL_1, SMALL_1, SMALL_1, SMALL_1, LV_GRID_TEMPLATE_LAST };
 static lv_coord_t   col_station[] = { LV_GRID_FR(1), SMALL_3, LV_GRID_TEMPLATE_LAST };   /* a label and one control */
 static lv_coord_t   col_datetime[] = { LV_GRID_FR(1), 78, 78, 100, LV_GRID_TEMPLATE_LAST };
-static lv_coord_t   row_pool[9][64];    /* row descriptors: one per card of the page */
+static lv_coord_t   row_pool[9][64];    /* one per card of the page; nine on General on the X6200 */
 static lv_coord_t   *row_dsc = row_pool[0];
 static int          card_n;
 
@@ -3134,6 +3135,15 @@ static uint8_t make_tci(uint8_t row) {
     return row + 1;
 }
 
+static void rigctl_power_cb(lv_event_t *e) {
+    lv_obj_t *sw = lv_event_get_target(e);
+
+    if (!rigctl_server_set_enabled(lv_obj_has_state(sw, LV_STATE_CHECKED))) {
+        lv_obj_clear_state(sw, LV_STATE_CHECKED);
+        msg_update_text_fmt("Cannot start NET rigctl");
+    }
+}
+
 /* Ethernet (wifi.cpp): the fields are a draft, typed one at a time with the keyboard;
  * Apply checks them all and saves. The draft lives across the page rebuilds the keyboard
  * makes, it is read again from the saved profile when the tab opens. */
@@ -4012,6 +4022,12 @@ static void make_general_page() {
     row = card_begin("TCI SERVER");
     row = make_tci(row);
     card_end(row);
+
+    row = card_begin("HAMLIB NET RIGCTL");
+    wl_row_label(row, "Dial and mode");
+    bt_switch_cell(row, 1, cfg_sm.p_rigctl.get(), rigctl_power_cb);
+    lv_label_set_text_fmt(wl_note(row), "TCP %d\nNo login", RIGCTL_PORT);
+    card_end(row + 1);
 
     row = card_begin("BROWSER REMOTE");
     row = make_remote(row);
