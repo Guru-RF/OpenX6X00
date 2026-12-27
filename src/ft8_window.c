@@ -173,7 +173,7 @@ static float reply_limit(void) {
 }
 
 /* Our transmission is on: set under qso_mux as transmit() takes the message, cleared under it by
- * each stop (TX CQ off, TX Call off, Hound, the panel's STOP, decoder_stop), so a stop after the
+ * each stop (TX CQ off, TX Call off, Hound, the panel's STOP, SWR, decoder_stop), so a stop after the
  * message was taken still ends it (tx_stopped_cb). Read anywhere */
 static atomic_bool     sending;
 /* The decoder runs for this window: off from the start of decoder_stop, so that what the thread
@@ -1447,6 +1447,22 @@ static void tx_call_off(void) {
     subject_i_set(tx_enabled, false);
     sending = false;
     qso_unlock();
+}
+
+/* The panel's STOP and an SWR trip also cancel the queued message, even with a keyboard open.
+ * Changing tx_gen keeps transmit() from counting the interrupted attempt as a repeat. */
+static void tx_stop(void) {
+    subject_i_set(cq_enabled, false);
+    qso_lock();
+    subject_i_set(tx_enabled, false);
+    sending = false;
+    tx_msg.msg[0] = '\0';
+    tx_gen++;
+    qso_unlock();
+}
+
+void ft8_window_swr_trip(void) {
+    if (sending && dec_proto == FTX_PROTOCOL_FT8) tx_stop();
 }
 
 static void tx_call_cb(button_data_t *btn) {
@@ -2724,13 +2740,7 @@ bool ft8_window_remote(ft8_rc_t what, int32_t arg, const cell_data_t *cell) {
     switch (what) {
         case FT8_RC_CQ:     tx_cq_cb(NULL); break;
         case FT8_RC_STOP:
-            /* CQ off here, not through tx_cq_cb: that does nothing while a keyboard is open on the radio */
-            subject_i_set(cq_enabled, false);
-            qso_lock();
-            tx_msg.msg[0] = '\0';
-            tx_gen++;
-            qso_unlock();
-            tx_call_off();      /* and the transmission under way */
+            tx_stop();
             msg_schedule_text_fmt("Stopped: nothing transmits until TX Call, CQ or a call is pressed");
             break;
         case FT8_RC_TXCALL: tx_call_cb(NULL); break;

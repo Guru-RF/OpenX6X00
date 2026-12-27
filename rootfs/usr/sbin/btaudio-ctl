@@ -6,7 +6,7 @@
 #
 #   btaudio-ctl status                   headphone audio state (tab separated)
 #   btaudio-ctl save                     copy the pairings to /mnt
-#   btaudio-ctl autoconnect MAC on|off   connect at startup
+#   btaudio-ctl autoconnect MAC on|off [keyboard]   keyboards only on external power
 #   btaudio-ctl rx on|off                RX audio to the headphones (loopback)
 #   btaudio-ctl volume N                 headphone volume, 0..100 %
 #   btaudio-ctl mute on|off              GUI: AF volume to 0 while headphones are connected
@@ -33,10 +33,12 @@ STATE=$RUN/btaudio-hp
 MIC=$RUN/btaudio-mic
 PIDFILE=$RUN/btaudio-monitor.pid
 LST=$RUN/btaudio-lst
+EXT_STATE=$RUN/btaudio-ext
 SOURCE=alsa_input.platform-sound.stereo-fallback
 BTAUDIO_RX=yes
 BTAUDIO_MUTE=yes
 BTAUDIO_AUTOCONNECT=""
+BTKBD_AUTOCONNECT=""
 # shellcheck source=/dev/null
 [ -r $CONF ] && . $CONF
 export PULSE_SERVER="${PULSE_SERVER:-unix:/var/run/pulse/native}"
@@ -170,11 +172,61 @@ save_pairings() {
 	sync
 }
 
-autoconnect() {
+update_list() {
 	l=""
-	for m in $BTAUDIO_AUTOCONNECT; do [ "$m" = "$1" ] || l="$l $m"; done
-	[ "$2" = "on" ] && l="$l $1"
-	set_kv BTAUDIO_AUTOCONNECT "${l# }"
+	for m in $2; do [ "$m" = "$3" ] || l="$l $m"; done
+	[ "$4" = "on" ] && l="$l $3"
+	if [ "${l# }" != "$2" ]; then set_kv "$1" "${l# }"; fi
+}
+
+# Forget passes just the address and off. Remove it from either list.
+autoconnect() {
+	headphones=off
+	keyboard=off
+	if [ "$3" = keyboard ]; then keyboard=$2; else headphones=$2; fi
+	update_list BTAUDIO_AUTOCONNECT "$BTAUDIO_AUTOCONNECT" "$1" "$headphones"
+	update_list BTKBD_AUTOCONNECT "$BTKBD_AUTOCONNECT" "$1" "$keyboard"
+}
+
+# btaudio.cpp reports external power once a second after the base's readings settle.
+external_power() {
+	read -r stamp 2>/dev/null < "$EXT_STATE" || return 1
+	case "$stamp" in ''|*[!0-9]*) return 1;; esac
+	now=$(cut -d. -f1 /proc/uptime) || return 1
+	[ "$stamp" -le "$now" ] && [ "$stamp" -ge "$((now - 2))" ]
+}
+
+connect_startup() {
+	for attempt in 1 2 3; do
+		[ "$attempt" = 1 ] || sleep 10
+		devices=$BTAUDIO_AUTOCONNECT
+		if [ "$1" = keyboard ]; then
+			external_power || return 0
+			# The user may have switched it off or forgotten it during the wait.
+			BTKBD_AUTOCONNECT=""
+			[ -r "$CONF" ] && . "$CONF"
+			devices=$BTKBD_AUTOCONNECT
+		fi
+		[ -n "$devices" ] || return 0
+		for m in $devices; do
+			info=$(bluetoothctl info "$m" 2>/dev/null)
+			printf '%s\n' "$info" | grep -q "Connected: yes" && continue
+			if [ "$1" = keyboard ]; then
+				printf '%s\n' "$info" | grep -q "^[[:space:]]*Paired: yes" || continue
+				external_power || return 0
+			fi
+			bluetoothctl connect "$m" >/dev/null 2>&1
+		done
+	done
+}
+
+keyboard_startup() {
+	# btcat-setup can run before the GUI starts. Give the base time to settle
+	# (15 s after its first voltage) without delaying the headphones.
+	touch "$EXT_STATE" || return 1
+	for i in $(seq 1 45); do external_power && break; sleep 1; done
+	connect_startup keyboard
+	rm -f "$EXT_STATE"
 }
 
 monitor() {
@@ -199,23 +251,19 @@ boot() {
 		monitor </dev/null >/dev/null 2>&1 &
 		echo $! > $PIDFILE
 	fi
-	for _ in 1 2 3; do
-		for m in $BTAUDIO_AUTOCONNECT; do
-			bluetoothctl info "$m" 2>/dev/null | grep -q "Connected: yes" || bluetoothctl connect "$m" >/dev/null 2>&1
-		done
-		sleep 10
-	done
+	if [ -n "$BTKBD_AUTOCONNECT" ]; then keyboard_startup & fi
+	connect_startup headphones
 }
 
 case "$1" in
 	status)      status;;
 	save)        save_pairings;;
-	autoconnect) autoconnect "$2" "$3";;
+	autoconnect) autoconnect "$2" "$3" "$4";;
 	rx)          set_kv BTAUDIO_RX "$(yn "$2")"; apply_rx;;
 	volume)      for s in $(hp_sinks); do pactl set-sink-volume "$s" "$2%"; done;;
 	mute)        set_kv BTAUDIO_MUTE "$(yn "$2")";;
 	boot)        boot;;
 	monitor)     monitor;;
 	sync)        sync_audio;;
-	*) echo "Usage: $0 {status|save|autoconnect MAC on|off|rx on|off|volume N|mute on|off|boot|monitor|sync}"; exit 1;;
+	*) echo "Usage: $0 {status|save|autoconnect MAC on|off [keyboard]|rx on|off|volume N|mute on|off|boot|monitor|sync}"; exit 1;;
 esac

@@ -25,6 +25,12 @@ extern "C" {
 #define CWT_WINDOW 10   /* the last groups the level's score is measured over */
 #define CWT_PASS   90   /* per cent of them right for the next level */
 
+/* Calls: the starting speed and manual steps stay within 10..50 WPM. */
+int cwt_clamp_call_wpm(int wpm);
+
+/* A manual change while answering applies to the next call. Adaptive steps from the speed actually sent. */
+int cwt_next_call_wpm(int sent_wpm, int next_wpm, bool held, bool right);
+
 /* Copy's answer */
 
 /* The trainer's character for a key of the keyboard, as LVGL hands it over (the character typed, ASCII; a letter of

@@ -51,6 +51,7 @@
 #include "paddle_keyer.h"
 #include "cw_encoder.h"
 #include "dialog_msg_voice.h"
+#include "ft8_window.h"
 #include "msg.h"
 #include "base_guard.h"
 #include "base_seen.h"
@@ -274,6 +275,7 @@ static bool             gap_said;       /* a gap of NO_DATA_MS in the base log, 
 static bool             tx_by_gui;      /* the GUI keyed the TX under way (PTT, an app, the CW key): radio thread */
 static uint8_t          pack_vbat, pack_vext;   /* its voltages, 0.1 V */
 static volatile int8_t  bat_pct = -1;   /* the battery %, -1 on external power or not measured yet */
+static atomic_bool      external_power;
 static volatile bool    charger_asked;  /* the charger setting as last applied (Shadow at power-off left out: no bolt then) */
 static bool             mute = false;
 static bool             tci_mute = false;   /* a TCI client transmits: the speaker and the monitor off */
@@ -2747,6 +2749,7 @@ static void swr_trip_cb(void *arg) {
     paddle_keyer_stop();
     dialog_msg_voice_ptt_pressed();
     radio_set_morse_key(false);
+    ft8_window_swr_trip();
     radio_set_modem(false);     /* the digital apps see it and stop (tx_player.c) */
     radio_set_ptt(false);
     msg_schedule_text_fmt("TX stopped: SWR %.1f", *(float *)arg);
@@ -2754,6 +2757,10 @@ static void swr_trip_cb(void *arg) {
 
 int radio_get_battery() {
     return bat_pct;
+}
+
+bool radio_external_power(void) {
+    return atomic_load(&external_power) && !radio_no_data();
 }
 
 unsigned radio_swr_trips(void) {
@@ -2974,6 +2981,7 @@ static bool radio_tick() {
 
             bat_watch_reading(&bat_watch, pack->vbat, pack->vext, pack->vext_flag, pack->charging, pack->bat_missing,
                               pack->tx, now_time);
+            atomic_store(&external_power, bat_watch.counts && bat_watch.ext);
 
             battery_startup_log(&bat_watch, pack);
             battery_model_load();

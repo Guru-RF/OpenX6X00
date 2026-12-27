@@ -2129,6 +2129,7 @@ shift row after a band change, the labels in another language.
 |---|---|
 | STATION | First-start guide (Start runs the [first-start guide](#first-start-guide) again), callsign (an empty field clears it), QTH locator, Country (the country you operate from, "-" for none, the default; the names in the screen's language, from the Unicode CLDR; the MFK goes down the list to the last one, its lines a little closer together than in a short list, where up to v0.3.13 it stopped scrolling at Suriname, issue #310; the band plan's Auto takes its region when the GPS and the locator do not tell, see [Band plan](#band-plan); the [CB](#cb) app takes its plan until one is chosen there), Band plan (Auto, Region 1, 2 or 3, US Extra, Advanced, General or Technician: see [Band plan](#band-plan)), Weather from (where APP > Weather, its notices and the web Weather page ask the weather for: Auto, the default, where the radio is; Locator, the QTH locator whatever the GPS says; Typed, the Weather place below), Weather place (degrees, "50.85, 4.35" or "34.9S 56.16W", or a locator, typed with the keyboard; typing one sets Weather from to Typed, an empty field clears it and Weather from goes back to Auto; see [Weather](#weather)), Units (Per app, the default, Metric or US: the whole radio's distances, speeds and heights, see [Units](#units)), Weather units (Metric, the default, or US: °F, mph, inHg, inches and miles in APP > Weather, its notices and the web Weather page, which sets it too, while Units is Per app; see [Weather](#weather)), Mode from band plan (the knob turned into another band plan segment sets its mode: CW in a CW segment, the band's sideband in a phone segment; SSB and CW only), Independent VFOs (VFO A and VFO B each keep their own band, frequency and mode: a band key moves the VFO you are on only, the VFO key brings the other one's band back, A=B copies everything to the other VFO; off, a band key brings both VFOs of that band, and a VFO tuned into another band leaves the other as it was, see [Band keys](#band-keys)) |
 | DATE / TIME | date, time, time zone, 12-hour clock (the clock at the top right as `1:05:30 PM`, off as `13:05:30`, the default; VISION shows `1:05 PM`, Ops Room's digits the hours 1 to 12 without AM or PM; Field Ops' clock and its QSO times and Walkie Talkie's clock follow it, `1:05 PM`; the logs, FT8 and the other digital modes stay on UTC; #54) |
+| NETWORK GPS | GPS from network and NMEA TCP port (50000 by default). Takes the phone's position for this session. See [GPS / Clock](#gps--clock). |
 | CONTROLS | Freq acceleration, Accel. onset, Charger (Off, On, Shadow), Per band S-meter cal, TX shift of the band the radio is on (see [TX shift](#tx-shift)), Walkie Talkie (see [Walkie Talkie mode](#walkie-talkie-mode)) |
 | TRANSVERTERS | two transverters: from, to, shift in MHz; a shift of 0 is off, the default on both radios (see [Amateur bands only](#amateur-bands-only) and [WR12 receiver](#wr12-receiver-x6200)); TX power limit, W: Off, or 0.1 W up to the radio's top (see [Transverter TX power limit](#transverter-tx-power-limit)) |
 | WR12 RECEIVER | the X6200 only: WR12 on HOST (see [WR12 receiver](#wr12-receiver-x6200)) |
@@ -4072,6 +4073,9 @@ Buttons:
   CQ to call on this frequency"), and one press calls again there. A reply,
   yours or Auto's, takes the CQ's place and turns it off too. TX Call allows
   or stops transmitting; stopping cuts a transmission in progress.
+- If high SWR stops an FT8 transmission, TX Call and TX CQ both switch
+  off and the interrupted message is cleared. Even with Auto on, FT8 waits
+  for you to press TX Call, press TX CQ or select a call before sending again.
 - An FT8 or FT4 transmission starts 0.5 s into its slot, as WSJT-X sends.
   One that can only start later (a press up to 1.5 s into the slot, 1.0 s
   in FT4; an answer after a long last decode; a message waiting for the
@@ -4485,6 +4489,10 @@ conversations. On the right of the TX line: the stations heard and "HB:
 say you're here", then after a heartbeat its time and how many heard it,
 and the board's page. View (page 2) goes to the list of messages, then the
 table of stations, then back to the board.
+
+Turn the main knob to move the TX offset. As you turn, the board or list
+steps aside to show the TX band on the waterfall, then returns about a
+second after you stop.
 
 The conversations: on the left every station you are talking with (a
 message for you, one of yours to them, a heartbeat of yours they heard),
@@ -5983,16 +5991,22 @@ its TX power held at 0 W in every key mode, Manual too (see [CW](#cw)).
   space there does not end the answer, and the spaces are left out when it
   is checked. Up to v0.3.9 the space ended it and the call counted wrong
   (issue #202).
-- Calls keys a callsign and you key it back. Right: the next call comes
-  1 WPM faster. Wrong: 1 WPM slower. 50 calls make a run. TX speed (page 2,
-  in Calls) sets what your own keying does meanwhile (issue #270):
-  - Follows (the default, as before): KEY Speed goes up and down with the
-    calls, so your paddle speeds up and slows down with them. Leaving Calls
-    puts it back.
-  - Fixed: KEY Speed stays at your own sending speed, and only the calls go
-    up and down. The run starts at your speed. Turning the MFK (or the
-    arrow keys) sets it in Calls too; before the run's first call the calls
-    start from the new speed as well. The hint line shows it ("Key back the
+- Calls keys a callsign and you key it back. 50 calls make a run. **Speed**
+  (page 3) controls the incoming calls, from 10 to 50 WPM.
+  - **Adaptive** (the default) makes the next call 1 WPM faster after a
+    right answer and 1 WPM slower after a wrong one.
+  - **Held** keeps the speed steady. Use **WPM +** and **WPM -** on page 3
+    to change it by 1 WPM at a time. Changes apply to the next call.
+    Replay and scoring use the speed you heard.
+  - The trainer remembers Adaptive or Held. Each time you enter Calls the
+    speed starts at KEY Speed, with a minimum of 10 WPM. Starting another
+    run while still in Calls keeps the held speed.
+- **TX speed** (page 2 in Calls) controls your own keying (issue #270).
+  - **Follows** (the default) sets KEY Speed to each call's speed.
+    Leaving Calls puts it back.
+  - **Fixed** keeps your own sending speed. Turn the MFK or use the arrow
+    keys to change it. Before the first call, this also sets the starting
+    speed in Adaptive. The hint line shows your speed ("Key back the
     callsign at your 20 WPM").
   - The decoder listens for each call at the slower of the two speeds,
     and for your answer at yours. A call more than four times faster than
@@ -6766,6 +6780,19 @@ grid, gpsd's state) and the clock: what keeps it, what the FT8 decodes say of
 it, and a time station's minute marker. The clock part is F4OLI's (OlivLoze's
 fork, two views after his mockups), merged with FT8's Auto Sync.
 
+To use a phone for **position only**, start an app on the phone that serves
+NMEA over TCP (GGA or RMC). Join the phone's WiFi hotspot on the radio.
+In **Settings > General > NETWORK GPS**, match the NMEA TCP port to the app
+(default 50000) and switch on **GPS from network**. The radio connects to
+the default gateway, which is the phone on its hotspot. No internet is needed.
+
+APP > GPS / Clock shows **Net GPS**, the locator and the coordinates.
+A USB GPS with a fix less than 10 seconds old takes priority. The radio
+ignores the phone's NMEA time, so FT8 Time Sync remains available when
+nothing else keeps the clock. This is separate from the [Browser panel](#browser-panel)'s
+GPS button. Switching off disconnects the phone and drops its position.
+After a restart the switch is off and the port is back to 50000.
+
 Two views, View changes between them (Listen goes to Station); the MFK steps
 the stations both ways, as Station does:
 
@@ -6799,11 +6826,10 @@ the stations both ways, as Station does:
 
 Which source moves the clock, one rule for all, first to last:
 
-1. NTP (ntpd synchronised to a source, asked directly: the kernel's own flag
-   stays "unsynchronised" for up to 17 minutes after any step) and the GPS (a
-   fix in the last 10 s; ntpd takes the internet's servers before it, the GPS
-   at stratum 4) keep the clock. Nothing on this page moves it then; the
-   others only measure, and learn what a right clock reads by them.
+1. The radio asks ntpd which source it follows. It shows NTP for an
+   internet server and GPS when ntpd uses the USB GPS for time. A position
+   fix alone leaves the clock available for other sources. While ntpd keeps
+   the clock, the others only measure and learn what a right clock reads.
 2. A time station, while it is listened to: it moves the clock to the
    millisecond. After it FT8 moves the clock only when its word is 0.5 s or
    more off, however long since: the FT8 stations' own clocks and the receive
@@ -6816,7 +6842,7 @@ Which source moves the clock, one rule for all, first to last:
    phone's clock (the [Browser panel](#browser-panel)'s GPS button).
 
 Every move goes into the clock chip too. Two minutes after a start with
-neither WiFi nor a GPS, if nothing set the clock, the radio says so ("Clock
+neither NTP nor GPS time, if nothing set the clock, the radio says so ("Clock
 not set since the start").
 
 #### From a time station
@@ -7935,6 +7961,11 @@ pairing and connection in DEVICES, the audio switches in HEADPHONES.
   MFK press, press the keyboard's pairing key when asked; if it asks for a
   code, the code to type (then Enter) shows on the Activity row. A keyboard
   that takes a new address at each pairing is found again by its name.
+  To reconnect at startup, press MFK on the paired keyboard and turn on
+  **Connect at startup**. The radio waits for a stable external power
+  reading before trying, whether you use the built-in Bluetooth or a USB
+  dongle. On battery you can still choose **Connect** or wake the keyboard
+  to let it reconnect by itself.
 - Pairings are kept in a backup on `/mnt` (`backups/bluetooth.tgz`) and
   restored at the first start of a new image (`S39btpairings`), so it does not
   forget them. A radio that has pairings of its own keeps them as they are.
@@ -8521,6 +8552,7 @@ Every QSO the radio logs goes to your [Wavelog](https://github.com/wavelog/wavel
 - From the moment it is switched on: the QSOs logged before are not sent. To send an older log, import its ADIF in Wavelog (Files, Logs page, Export).
 - A CB QSO (a CB callsign on either side, 26AT101: FT8 on 11 m) stays on the radio: Wavelog is an amateur log, with no 11 m band.
 - The display says what happened: "Wavelog: DL1ABC uploaded", "Wavelog: DL1ABC was already there" (Wavelog found it as a duplicate), "Wavelog: no connection, 2 QSOs waiting". A failure is shown once, on the QSO that met it.
+- Open **Operating > QSO uploads** or **View upload status by QSO** under Wavelog's Status. The page lists waiting, sent and refused QSOs, newest first. It shows the QSO time in UTC, the other station, band, mode and your station callsign. Wavelog remembers sent QSOs for seven days, including duplicates. Opening the page sends nothing.
 - Each QSO goes once. The radio tells QSOs apart by the other station, the date and time to the second, the band, the mode and your station callsign: two QSOs with DL1ABC in the same minute, or one as ON6URE and one as ON6URE/P, are two, and both go. Wavelog itself takes a second QSO with the same station, band and mode within 15 minutes, under the same callsign of yours, for a duplicate.
 - The mode goes as ADIF 3.1.8 has it: PSK31 and PSK63 as mode PSK with that submode, FT4, FT2, JS8 and JTTY as mode MFSK with theirs, FT8, OLIVIA, CONTESTI, RTTY, CW, SSB, AM and FM as they are. A QSO logged without a mode (by hand in USB-D or LSB-D with no app open, away from FT8 and FT4) waits on the radio: it goes once the Logs page gives it one, so Wavelog never gets it without a mode and then again with one.
 - Without a network, or behind a WiFi login page, the QSOs wait on the SD card (`/mnt/field/wavelog.queue`) and go at the next QSO, a minute after the next start, every 5 minutes while some wait, or with Send now on the web page.
@@ -8578,6 +8610,12 @@ gives with a paid QRZ.com subscription (XML level or higher).
   already there", "QRZ: no connection, 2 QSOs waiting". The Field Ops page
   shows how many wait, the last run's line and the QSOs sent but not
   confirmed.
+- **Operating > QSO uploads** also lists automatic QRZ uploads by QSO.
+  The same page opens from **Field Ops > Setup > QRZ Logbook**. It shows
+  30 days of QRZ history plus QSOs still in the queue or in the refused
+  and unconfirmed files. A duplicate counts as sent. A refused key leaves
+  the QSO waiting. A dash marks a mode missing from the upload history.
+  The separate Upload QRZ command in Field Ops has no entries here.
 - A QSO QRZ.com refuses (a date outside the logbook's range, a call it does
   not take) is not sent again: "QRZ: refused DL1ABC", followed by what it
   was about when the radio can tell ("the date is outside the logbook's
@@ -9812,8 +9850,8 @@ position. `clk? MS` (MS the client's time in ms since 1970) is answered
 `clk MS OURS`; `clk MS RTT` (operate), the client's time and the round trip
 it measured, sets the radio's clock to MS + RTT / 2 and is answered `clk set
 D`, D the difference in ms, or, leaving the clock alone, `clk ok D` (0.3 s
-or less off), `clk ntp D` (NTP keeps it), `clk gps D` (a GPS fix in the last
-10 s), `clk slow D` (a round trip over a second). After `size` the radio lists its keys (`keys GEN APP
+or less off), `clk ntp D` (NTP keeps it), `clk gps D` (ntpd follows
+the USB GPS), `clk slow D` (a round trip over a second). After `size` the radio lists its keys (`keys GEN APP
 ...`: the X6200 has no PRE, V/M, AGC or LOCK key) and, to a panel, `modes 8|10`
 (the X6200 adds SAM and WFM; `set mode` with one the radio has not is answered
 `err mode: not on this radio`), `volmax 55|100`, the AF volume's range, and `pwrmax 100|80`, the top of
@@ -11785,7 +11823,7 @@ its own pairing agent (log in `/tmp/bt_pair.log`).
 |---|---|
 | `btaudio-ctl status` | Headphone audio state (tab separated) |
 | `btaudio-ctl save` | Copy the pairings to `/mnt/backups/bluetooth.tgz` |
-| `btaudio-ctl autoconnect MAC on\|off` | Connect at startup |
+| `btaudio-ctl autoconnect MAC on\|off [keyboard]` | Connect at startup. Add `keyboard` for a keyboard, which the radio connects only on external power. |
 | `btaudio-ctl rx on\|off` | RX audio to the headphones (loopback) |
 | `btaudio-ctl volume N` | Headphone volume, 0-100 % |
 | `btaudio-ctl mute on\|off` | AF volume and TX monitor 0 while headphones are connected |
@@ -11807,7 +11845,7 @@ The DATA partition, readable on a PC.
 | `tci.conf` | TCI server on/off, port, Clients and Ask before TX |
 | `tci_allowed.conf` | the TCI clients allowed to transmit without asking (Always), one a line: address, name, when allowed, when last seen |
 | `btcat.conf` | Bluetooth power and USB dongle, written by `btcat-ctl` |
-| `btaudio.conf` | headphones settings (RX loopback, speaker mute, Connect at startup devices) |
+| `btaudio.conf` | RX loopback, speaker mute, Connect at startup for headphones and keyboards |
 | `ft_log.adi`, `js8call_log.adi` | FT8/FT4 and JS8 logs (ADIF) |
 | `ft8_udp.conf` | WSJT-X UDP output (FT8/FT4/FT2, and every logged QSO): `enabled=`, `host=`, `port=`, `id=` |
 | `app_freqs` | the last frequency and mode of each digital app |
