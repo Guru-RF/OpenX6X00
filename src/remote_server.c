@@ -51,7 +51,10 @@
  *  the cluster spots as they change ("spots [...]") and the spectrum as binary frames: 16 bytes
  *  header {u16 0xFFFF, u16 bins, u32 centre Hz, u32 width Hz, u32 sequence}, then one int8 dB
  *  per bin (the waterfall's own FFT, up to 15 a second, a kilobyte each where a screen frame is
- *  thirty). "screen 0" stops the screen frames for a client that does not show them. "set NAME
+ *  thirty). "psd?" answers the asking client alone with one frame of the spectrum as the radio had it, before
+ *  the screen's processing: 0xFFFC, int16 tenths of a dB, laid out in remote_psd.h ("err psd: ..." when there is
+ *  none to give; an older radio answers "err unknown command psd?"). Nothing is sent to anyone who does not ask.
+ *  "screen 0" stops the screen frames for a client that does not show them. "set NAME
  *  VALUE" changes the radio on the LVGL thread: freq, mode, agc, pre, att, nb, nr, sql, rfg,
  *  vol, pwr (tenths of a watt), step, zoom, band (+1/-1), vfo (toggle), filter LO HI, atu, lock;
  *  one refused ("err ...") is followed by the whole state, changed or not (audit C13).
@@ -101,6 +104,7 @@
 
 #include <stdio.h>       /* before jpeglib.h, which wants FILE */
 
+#include "remote_psd.h"
 #include "remote_server.h"
 #include "remote_sessions.h"
 #include "control_owner.h"
@@ -2412,6 +2416,35 @@ static void field_ref_apply(void *arg) {
     dialog_field_choose(arg);
 }
 
+/* "psd?": the spectrum as the radio had it, before the screen's processing, as one 0xFFFC frame to this client
+ * alone (remote_psd.h). A question, not a subscription: the client asks again for the next one, so a client that
+ * never asks never gets a frame, and the Panel page, which takes any binary frame but 0xFFFF for a picture of the
+ * screen, sees nothing new. Server thread: its own buffers */
+static void psd_reply(client_t *c) {
+    static float   raw[RPSD_MAX_BINS];
+    static uint8_t frame[RPSD_HEADER + 2 * RPSD_MAX_BINS];
+    dsp_raw_t      ri;
+
+    if (!dsp_raw_snapshot(raw, RPSD_MAX_BINS, &ri)) {
+        client_text(c, "err psd: no spectrum yet");
+        return;
+    }
+    if (ri.center_hz == 0)      /* as the spectrum: the base sent no frequency, the one set */
+        ri.center_hz = cparam_i_get(cfg_fg_freq) - param_i_get(cfg_band_if_shift) + cparam_i_get(cfg_mode_lo_offset);
+    rpsd_info_t info = {ri.n, ri.center_hz, ri.span_hz, ri.seq, ri.kind, ri.flags, ri.zoom};
+    size_t      len  = rpsd_frame(frame, sizeof(frame), &info, raw);
+
+    pthread_mutex_lock(&c->lock);
+    bool room = c->out_len < PANEL_ROOM;
+    pthread_mutex_unlock(&c->lock);
+    if (!len)
+        client_text(c, "err psd: no spectrum yet");
+    else if (!room)
+        client_text(c, "err psd: busy");    /* its queue is full: it asks again later */
+    else
+        client_frame(c, WS_OP_BINARY, frame, len, NULL, 0);
+}
+
 static void handle_text(client_t *c, char *text) {
     char *a[4] = {0};
     int   n    = 0;
@@ -2618,6 +2651,8 @@ static void handle_text(client_t *c, char *text) {
             return;
         }
         panel_conditions(c, NULL);
+    } else if (!strcmp(a[0], "psd?")) {
+        psd_reply(c);                       /* only watching: no role needed */
     } else if (!strcmp(a[0], "ft8") && n >= 2) {
         if (!allowed(c, ROLE_OPERATE, true))
             return;

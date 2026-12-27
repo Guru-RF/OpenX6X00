@@ -82,6 +82,7 @@ target_sources(${PROJECT_NAME} PUBLIC
     dialog_snake.c
     dialog_iradio.c iradio_list.c
     remote_server.c
+    remote_psd.c
     control_owner.c
     winlink.c
     i18n.cpp

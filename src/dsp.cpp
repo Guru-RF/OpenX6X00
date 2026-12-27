@@ -13,6 +13,7 @@
 
 #include "dsp.h"
 #include "dsp_math.h"
+#include "remote_psd.h"
 #include "cat.h"
 
 #include "cfg/settings_manager.h"
@@ -296,6 +297,10 @@ static float    wf_db[WATERFALL_NFFT];
 static float           snap_db[WATERFALL_NFFT];
 static uint32_t        snap_center, snap_width, snap_seq;
 static pthread_mutex_t snap_mux = PTHREAD_MUTEX_INITIALIZER;
+
+/* dsp_raw_snapshot: the last RX data before the screen's processing, under snap_mux too */
+static float     raw_db[WATERFALL_NFFT];
+static dsp_raw_t raw_info;
 static uint64_t wf_time;
 
 static uint32_t cur_freq;
@@ -562,6 +567,15 @@ void dsp_samples(cfloat *buf_samples, uint16_t size, bool tx, uint32_t base_freq
     if (!wf || !waterfall_frame(wf, now))
         return;
 
+    if (!tx) {
+        /* The raw feed: the averaged power as dB, before LEVEL_DB, the zoom lift and any clip */
+        pthread_mutex_lock(&snap_mux);
+        for (size_t i = 0; i < WATERFALL_NFFT; i++)
+            raw_db[i] = dsp_pow_to_db(wf_lin[i]);
+        raw_info = dsp_raw_t{(uint16_t)WATERFALL_NFFT, base_freq ? base_freq : cur_freq, (uint32_t)wf_span(),
+                               raw_info.seq + 1, RPSD_KIND_IQ_DB, 0, zoom};
+        pthread_mutex_unlock(&snap_mux);
+    }
     s_meter();   /* on every frame, also with the waterfall hidden */
     frame_out(now, tx, base_freq);
     if (cu_span && closeup->ready()) {
@@ -590,6 +604,16 @@ void dsp_psd(const float *db, uint16_t n, uint32_t span_hz, bool tx, int16_t sme
 
     PsdFrames *sp = tx ? psd_sp_tx : psd_sp_rx;
     PsdFrames *wf = tx ? psd_wf_tx : psd_wf_rx;
+
+    if (!tx && n > 0 && n <= WATERFALL_NFFT) {
+        /* The raw feed: this packet as the base sent it, dBm per base bin over its own span. Settling while the
+         * screen still skips frames after a tune: the base may still be on the old frequency */
+        pthread_mutex_lock(&snap_mux);
+        memcpy(raw_db, db, n * sizeof(float));
+        raw_info = dsp_raw_t{n, cur_freq, span_hz, raw_info.seq + 1, RPSD_KIND_BASE_DBM,
+                               (uint8_t)(settle || jumped ? RPSD_SETTLING : 0), zoom};
+        pthread_mutex_unlock(&snap_mux);
+    }
 
     pthread_mutex_lock(&mux);
     /* Packets since the last line were averaged as one frequency. A tune in between left the
@@ -897,6 +921,17 @@ void dsp_put_audio_samples(size_t nsamples, int16_t *samples) {
 #endif
     if (out)
         sink(out, audio);
+}
+
+bool dsp_raw_snapshot(float *db, uint16_t max, dsp_raw_t *out) {
+    pthread_mutex_lock(&snap_mux);
+    bool ok = raw_info.seq > 0 && raw_info.n > 0 && raw_info.n <= max && db && out;
+    if (ok) {
+        memcpy(db, raw_db, raw_info.n * sizeof(float));
+        *out = raw_info;
+    }
+    pthread_mutex_unlock(&snap_mux);
+    return ok;
 }
 
 bool dsp_spectrum_snapshot(float *db, uint16_t n, uint32_t *center_hz, uint32_t *width_hz, uint32_t *seq) {
