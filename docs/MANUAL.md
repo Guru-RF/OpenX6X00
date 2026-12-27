@@ -4478,6 +4478,10 @@ say you're here", then after a heartbeat its time and how many heard it,
 and the board's page. View (page 2) goes to the list of messages, then the
 table of stations, then back to the board.
 
+Turn the main knob to move the TX offset. As you turn, the board or list
+steps aside to show the TX band on the waterfall, then returns about a
+second after you stop.
+
 The conversations: on the left every station you are talking with (a
 message for you, one of yours to them, a heartbeat of yours they heard),
 newest first, their flag, last words and unread count; on the right the one
