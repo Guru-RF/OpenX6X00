@@ -8513,6 +8513,7 @@ Every QSO the radio logs goes to your [Wavelog](https://github.com/wavelog/wavel
 - From the moment it is switched on: the QSOs logged before are not sent. To send an older log, import its ADIF in Wavelog (Files, Logs page, Export).
 - A CB QSO (a CB callsign on either side, 26AT101: FT8 on 11 m) stays on the radio: Wavelog is an amateur log, with no 11 m band.
 - The display says what happened: "Wavelog: DL1ABC uploaded", "Wavelog: DL1ABC was already there" (Wavelog found it as a duplicate), "Wavelog: no connection, 2 QSOs waiting". A failure is shown once, on the QSO that met it.
+- Open **Operating > QSO uploads** or **View upload status by QSO** under Wavelog's Status. The page lists waiting, sent and refused QSOs, newest first. It shows the QSO time in UTC, the other station, band, mode and your station callsign. Wavelog remembers sent QSOs for seven days, including duplicates. Opening the page sends nothing.
 - Each QSO goes once. The radio tells QSOs apart by the other station, the date and time to the second, the band, the mode and your station callsign: two QSOs with DL1ABC in the same minute, or one as ON6URE and one as ON6URE/P, are two, and both go. Wavelog itself takes a second QSO with the same station, band and mode within 15 minutes, under the same callsign of yours, for a duplicate.
 - The mode goes as ADIF 3.1.8 has it: PSK31 and PSK63 as mode PSK with that submode, FT4, FT2, JS8 and JTTY as mode MFSK with theirs, FT8, OLIVIA, CONTESTI, RTTY, CW, SSB, AM and FM as they are. A QSO logged without a mode (by hand in USB-D or LSB-D with no app open, away from FT8 and FT4) waits on the radio: it goes once the Logs page gives it one, so Wavelog never gets it without a mode and then again with one.
 - Without a network, or behind a WiFi login page, the QSOs wait on the SD card (`/mnt/field/wavelog.queue`) and go at the next QSO, a minute after the next start, every 5 minutes while some wait, or with Send now on the web page.
@@ -8570,6 +8571,12 @@ gives with a paid QRZ.com subscription (XML level or higher).
   already there", "QRZ: no connection, 2 QSOs waiting". The Field Ops page
   shows how many wait, the last run's line and the QSOs sent but not
   confirmed.
+- **Operating > QSO uploads** also lists automatic QRZ uploads by QSO.
+  The same page opens from **Field Ops > Setup > QRZ Logbook**. It shows
+  30 days of QRZ history plus QSOs still in the queue or in the refused
+  and unconfirmed files. A duplicate counts as sent. A refused key leaves
+  the QSO waiting. A dash marks a mode missing from the upload history.
+  The separate Upload QRZ command in Field Ops has no entries here.
 - A QSO QRZ.com refuses (a date outside the logbook's range, a call it does
   not take) is not sent again: "QRZ: refused DL1ABC", followed by what it
   was about when the radio can tell ("the date is outside the logbook's

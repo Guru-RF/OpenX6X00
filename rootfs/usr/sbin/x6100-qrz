@@ -29,6 +29,7 @@
 #   qrz.outbox         the GUI's upload notes, one JSON object a line, appended before the QSO goes into its log and
 #                      under the same lock: {"v":1,"id","gen","log","adif"}
 #   qrz.queue          JSON: the QSOs waiting, in the order they were logged; it survives a restart
+#                      why="key" if the last INSERT for that QSO was refused for the key
 #   qrz.state          JSON: the QSOs done (key -> time, how, QRZ's logid), the notes taken in, the last result
 #   qrz.failed.adi     QSOs QRZ refused (a bad record): kept for the owner, not sent again
 #   qrz.unconfirmed.adi   QSOs whose request left and whose answer never came: QRZ may or may not hold them. Kept
@@ -521,6 +522,7 @@ def cmd_sync(retry):
                 continue
 
             def before_send(q=q):
+                q.pop("why", None)
                 q["tried"] = 1
                 save_json(QUEUE, queue)   # on the card before the request leaves
 
@@ -545,6 +547,7 @@ def cmd_sync(retry):
                 finish(q, "dupe")
             elif what == "auth" or reason == "key":   # the key, not the QSO: not inserted, it waits
                 q["tried"] = 0
+                q["why"] = "key"   # the run's summary can name a different refusal
                 save_json(QUEUE, queue)
                 held.append(me)
                 bad.append(f"key refused for {me}")
