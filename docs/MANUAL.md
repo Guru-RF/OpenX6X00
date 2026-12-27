@@ -9773,6 +9773,8 @@ browser paired at home on any device.
   has focus" in this browser's PTT options (off by default). Space on
   another button presses that button. Radio shortcuts stay off in fields,
   lists and dialogs.
+  Enter or Space on a key of the Keys tab is a short press of it. On a side
+  tab the arrows go to the next tab and do not tune.
 - Phone in portrait: the radio on top, the Spots, Keys and Screen tabs below.
   Tablet or PC in landscape: side by side. The page follows the screen.
 
