@@ -1009,6 +1009,16 @@ class ServersWords(Case):
         self.assertEqual(self.json("qrz.queue")[0]["tried"], 0)                # it waits, as before
         self.assertEqual(self.sync(), "ok 1 QRZ: DL1ABC uploaded")
 
+    def test_key_after_another_refusal(self):
+        self.switch_on()
+        self.log("DL1ABC")
+        self.log("DL2DEF")
+        self.qrz.script = ["refuse", (200, False, "RESULT=FAIL&REASON=bad key" + self.echo)]
+        self.assertIn("refused DL1ABC", self.sync())
+        waiting, = self.json("qrz.queue")
+        self.assertEqual((waiting["call"], waiting["tried"], waiting["why"]), ("DL2DEF", 0, "key"))
+        self.assertEqual(self.sync(), "ok 1 QRZ: DL2DEF uploaded")
+
     def test_held_after_three(self):
         """The hold and the wait after it as before; what is kept of the hold is when and a word of the helper's"""
         self.switch_on()

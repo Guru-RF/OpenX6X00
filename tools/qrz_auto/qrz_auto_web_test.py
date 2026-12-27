@@ -6,10 +6,12 @@
 /mnt/field is a new folder and the keys are made up. Shown: off on a card that never had it; not switched on without
 a profile that has its callsign and key; each switch on has a new gen (so QSOs that waited are not sent later) and a
 second "on" changes nothing; clearing the last usable profile switches it off; qrz.conf, where the keys are, is
-written as before and no answer holds a key.
+written as before and no answer holds a key. The read-only QSO uploads page (#42) uses the automatic QRZ and
+Wavelog helpers' files, including earlier formats and interrupted writes.
 
 SPDX-License-Identifier: LGPL-2.1-or-later
 """
+import hashlib
 import io
 import json
 import os
@@ -52,9 +54,9 @@ class Web(unittest.TestCase):
         settings.FIELD_DIR = self.saved
         shutil.rmtree(self.root)
 
-    def req(self, method, path, body=None):
+    def req(self, method, path, body=None, query=""):
         data = b"" if body is None else json.dumps(body).encode()
-        env = {"REQUEST_METHOD": method, "PATH_INFO": path, "HTTP_HOST": "192.168.1.10",
+        env = {"REQUEST_METHOD": method, "PATH_INFO": path, "QUERY_STRING": query, "HTTP_HOST": "192.168.1.10",
                "CONTENT_TYPE": "application/json", "CONTENT_LENGTH": str(len(data)), "wsgi.input": io.BytesIO(data)}
         setup_testing_defaults(env)
         got = {}
@@ -62,7 +64,7 @@ class Web(unittest.TestCase):
         data = b"".join(out)
         for key in (KEY_A, KEY_B):
             self.assertNotIn(key.encode(), data)
-        return got["status"], json.loads(data)
+        return got["status"], data.decode() if path == "/uploads" else json.loads(data)
 
     def conf(self, name="qrz_auto.conf"):
         try:
@@ -175,6 +177,105 @@ class Web(unittest.TestCase):
         with open(d + "/logs/20261206.adi") as f:
             self.assertEqual(f.read(), log)
         self.assertEqual(sorted(os.listdir(d)), [".qrz.lock", "logs"])
+
+    def write(self, name, value):
+        with open(os.path.join(settings.FIELD_DIR, name), "w") as f:
+            f.write(value if isinstance(value, str) else json.dumps(value))
+
+    def uploads(self, query=""):
+        def snapshot():
+            return {n: (self.conf(n), os.stat(apps.field_path(n)).st_mtime_ns) for n in os.listdir(settings.FIELD_DIR)}
+        before = snapshot()
+        status, html = self.req("GET", "/uploads", query=query)
+        self.assertEqual(status, 200)
+        self.assertEqual(snapshot(), before)
+        return html
+
+    def test_uploads_empty_and_broken(self):
+        self.assertEqual(self.uploads().count("No automatic uploads recorded"), 2)
+        self.assertEqual(self.req("POST", "/uploads")[0], 405)
+        for name, value in (("qrz.state", {"done": [], "last": 3}), ("wavelog.state", [1]),
+                            ("qrz.outbox", "{"), ("qrz.queue", [None, {"adif": 42}]),
+                            ("wavelog.queue", "broken"), ("qrz.failed.adi", "<eoh><call:3>DL1")):
+            self.write(name, value)
+        self.assertEqual(self.uploads().count("No automatic uploads recorded"), 2)
+
+    def test_wavelog_uploads(self):
+        # The short keys are rollback aliases. A refusal is in sent and revs too.
+        sent = {"DL1ABC|20261206|1212|20M|FT4": 1, "DL1ABC|20261206|121201|20M|FT4|ON6URE": 1,
+                "DL1ABC|20261206|121202|20M|FT4|ON6URE": 1, "DL1ABC|20261206|121202|20M|FT4|ON6URE/P": 1,
+                "F4XYZ|20261206|1115|40M|CW": 1}
+        self.write("wavelog.state", {"sent": sent})
+        rec = ("<CALL:6>DL1ABC<QSO_DATE:8>20261206<TIME_ON:6>121202<BAND:3>20m<MODE:4>MFSK"
+               "<SUBMODE:3>FT4<NAME:7>Jürgen<STATION_CALLSIGN:6>ON6URE<eor>")
+        self.write("wavelog.failed.adi", rec)
+        self.write("wavelog.queue", [{"adif": rec.replace("DL1ABC", "G4TEST")}])
+        html = self.uploads()
+        self.assertEqual(html.count("DL1ABC"), 3)
+        self.assertEqual(html.count("12:12:02"), 3)
+        for text in ("3 sent", "1 refused", "1 waiting", "ON6URE/P", "F4XYZ", "G4TEST", "FT4"):
+            self.assertIn(text, html)
+        self.assertNotIn("Jürgen", html)
+        # A queued edit supersedes the earlier refusal.
+        self.write("wavelog.queue", [{"adif": rec}])
+        self.assertIn("0 refused", self.uploads())
+        # Once the edit goes through, the refused copy is still in the ADIF file.
+        rev = hashlib.sha1(json.dumps(sorted(apps.adif_fields(rec.encode()).items())).encode()).hexdigest()[:12]
+        self.write("wavelog.queue", [])
+        self.write("wavelog.state", {"sent": sent, "revs": {"DL1ABC|20261206|121202|20M|FT4|ON6URE": [rev, "edited"]}})
+        self.assertIn("4 sent", self.uploads())
+
+    def test_qrz_uploads(self):
+        self.profiles(("ON6URE", KEY_A))
+        self.write("qrz_auto.conf", "enabled=1\ngen=abcd\n")
+        rec = ("<CALL:6>DL1ABC<QSO_DATE:8>20261206<TIME_ON:6>121202<BAND:3>20m<MODE:4>MFSK"
+               "<SUBMODE:3>FT4<NAME:7>Jürgen<OPERATOR:6>ON6URE<eor>")
+
+        def item(n):
+            return {"v": 1, "id": str(n), "gen": "abcd", "log": "day.adi", "adif": rec.replace("DL1", f"DL{n}")}
+
+        self.write("qrz.outbox", json.dumps(item(1)) + "\n" + json.dumps(item(2)) + "\n{")
+        self.write("qrz.queue", [item(2), dict(item(3), tried=1), dict(item(4), tried=1),
+                                 dict(item(0), gen="old")])
+        done = {f"DL{n}ABC|20261206|121202|20M|ON6URE": {"how": how, "reason": "SERVER", "logid": "PRIVATE"}
+                for n, how in enumerate(("ok", "dupe", "refused", "refused", "refused", "unconfirmed"), 4)}
+        self.write("qrz.state", {"v": 2, "done": done,
+                                 "last": {"result": "error QRZ: key refused for ON6URE, 2 QSOs waiting"}})
+        header = "OpenX6X00 QRZ upload\n<eoh>\n"
+        stamp = "# 2026-12-06 12:31:00Z QRZ refused it: "
+        self.write("qrz.failed.adi", header + "".join(stamp + why + "\n" + item(n)["adif"] + "\n"
+                   for n, why in enumerate(("the date is outside the logbook's range",
+                                            "the station callsign is not this logbook's",
+                                            f"SERVER <CALL:7>PRIVATE <eor> {KEY_A}"), 6)))
+        self.write("qrz.unconfirmed.adi", header + "# SERVER\n" + item(9)["adif"])
+        html = self.uploads()
+        for n in range(1, 10):
+            self.assertEqual(html.count(f"DL{n}ABC"), 1)
+        for text in ("2 waiting", "2 sent", "3 refused", "2 unconfirmed", "was already there",
+                     "key refused for ON6URE", "the date is outside", "the station callsign is not", "QRZ refused it"):
+            self.assertIn(text, html)
+        for text in ("DL0ABC", "SERVER", "PRIVATE", "Jürgen", "<CALL"):
+            self.assertNotIn(text, html)
+
+        # No usable summary. Only the exact class on a waiting entry may be used.
+        self.write("qrz.state", {"last": {"result": "error QRZ: key refused for ON6URE, SERVER"}})
+        self.write("qrz.queue", [dict(item(1), why="key"), dict(item(2), why="SERVER")])
+        html = self.uploads()
+        self.assertEqual(html.count("key refused for ON6URE"), 1)
+        self.assertNotIn("SERVER", html)
+
+        self.write("qrz.state", {"hold": {"ON6URE": {"reason": "SERVER"}}})
+        html = self.uploads()
+        self.assertIn("ON6URE is held after refusals", html)
+        self.assertNotIn("key refused", html)
+        self.assertNotIn("SERVER", html)
+
+    def test_uploads_older(self):
+        self.write("wavelog.state", {"sent": {f"G4ABC|20261206|1212{n:02}|20M|CW|M0ABC": 1 for n in range(51)}})
+        self.assertEqual(self.uploads().count("G4ABC"), 50)
+        html = self.uploads("wavelog=2")
+        self.assertIn("12:12:00", html)
+        self.assertEqual(html.count("G4ABC"), 1)
 
 
 if __name__ == "__main__":
