@@ -210,12 +210,12 @@ body.app h2, body.app #intro, body.app #intro-away { display:none; }
         <button class="b" id="b-lock"><small>LOCK</small><span>off</span></button>
       </div>
       <div class="row r6">
-        <button class="b tg" data-set="pre" id="b-pre">PRE</button>
-        <button class="b tg" data-set="att" id="b-att">ATT</button>
-        <button class="b tg" data-set="nb" id="b-nb">NB</button>
-        <button class="b tg" data-set="nr" id="b-nr">NR</button>
+        <button class="b tg" data-set="pre" id="b-pre" aria-pressed="false">PRE</button>
+        <button class="b tg" data-set="att" id="b-att" aria-pressed="false">ATT</button>
+        <button class="b tg" data-set="nb" id="b-nb" aria-pressed="false">NB</button>
+        <button class="b tg" data-set="nr" id="b-nr" aria-pressed="false">NR</button>
         <button class="b" id="b-agc"><small>AGC</small><span>--</span></button>
-        <button class="b tg" data-set="atu" id="b-atu">ATU</button>
+        <button class="b tg" data-set="atu" id="b-atu" aria-pressed="false">ATU</button>
       </div>
       <div class="row r5">
         <div class="b lvl" data-lvl="vol">
@@ -468,7 +468,7 @@ body.app h2, body.app #intro, body.app #intro-away { display:none; }
     $("#b-agc span").text(AGCS[s.agc]);
     const ulock = "ulock" in s ? s.ulock : s.lock;     /* the user's LOCK; an app's hold greys the frequency only */
     $("#b-lock span").text(ulock ? "on" : "off"); $("#b-lock").toggleClass("on", !!ulock);
-    ["pre", "att", "nb", "nr", "atu"].forEach(function(k) { $("#b-" + k).toggleClass("on", !!s[k]); });
+    ["pre", "att", "nb", "nr", "atu"].forEach(function(k) { $("#b-" + k).toggleClass("on", !!s[k]).attr("aria-pressed", String(!!s[k])); });
     $("#b-filter span").text(fmtFilter(s));
     if (ptt) ptt.radioTx(!!s.tx);
     if (xtune) xtune.radio(!!state.tune, state.tune_s);     /* TUNE for an external tuner, as the radio has it */
@@ -1118,6 +1118,14 @@ body.app h2, body.app #intro, body.app #intro-away { display:none; }
     if (want !== screenOn) { screenOn = want; send("screen " + (want ? 1 : 0)); }
     pref.tab = t; savePref();
   });
+  /* On a tab the left and right arrows go to the tab beside it (Enter or Space opens it); they do not tune */
+  $(".tabs button").on("keydown", function(e) {
+    const d = e.key === "ArrowRight" ? 1 : e.key === "ArrowLeft" ? -1 : 0;
+    if (!d) return;
+    e.preventDefault();
+    const tabs = Array.from(document.querySelectorAll(".tabs button"));
+    tabs[(tabs.indexOf(this) + d + tabs.length) % tabs.length].focus();
+  });
   const hashTab = location.hash.replace("#", "");
   if (hashTab && $('.tabs button[data-tab="' + hashTab + '"]').length) $('.tabs button[data-tab="' + hashTab + '"]').trigger("click");
   else if (pref.tab && pref.tab !== "spots") $('.tabs button[data-tab="' + pref.tab + '"]').trigger("click");
@@ -1274,7 +1282,7 @@ body.app h2, body.app #intro, body.app #intro-away { display:none; }
   setInterval(function() { showHealth(); view(); logTick(); statusCheck(); if (state && Object.keys(want).length) showState(); }, 1000);
 
   /* ---- Keys (the Keys tab, PTT) ---- */
-  const held = {};
+  const held = {}, KEY_TAP_MS = 80;
   function keyDown(name, el) { if (held[name] || !act("key " + name + " 1")) return; held[name] = true; if (el) el.classList.add("down"); if (navigator.vibrate) navigator.vibrate(8); }
   function keyUp(name, el) { if (!held[name]) return; delete held[name]; send("key " + name + " 0"); if (el) el.classList.remove("down"); }
   function releaseAll() { spaceHeld = false; Object.keys(held).forEach(function(k) { keyUp(k, document.querySelector('[data-key="' + k + '"]')); }); ptt.release(); }
@@ -1287,11 +1295,16 @@ body.app h2, body.app #intro, body.app #intro-away { display:none; }
     const up = function() { if (name !== "PTT") keyUp(name, el); else if (!hands.tap()) ptt.release(); };
     el.addEventListener("pointerup", up); el.addEventListener("pointercancel", up); el.addEventListener("lostpointercapture", up);
     el.addEventListener("contextmenu", function(e) { e.preventDefault(); });
+    if (name === "PTT") return;
+    /* Enter, Space or a screen reader: a short press, once however long Enter is held; a pointer pressed on down */
+    el.addEventListener("keydown", function(e) { if (e.key === "Enter" && e.repeat) e.preventDefault(); });
+    el.addEventListener("click", function(e) { if (e.detail !== 0) return; keyDown(name, el); setTimeout(function() { keyUp(name, el); }, KEY_TAP_MS); });
   });
   document.querySelectorAll("[data-knob]").forEach(function(el) {
     let rep = null;
     const fire = function() { act("knob " + el.dataset.knob + " " + el.dataset.step); };
     el.addEventListener("pointerdown", function(e) { e.preventDefault(); fire(); rep = setInterval(fire, 120); });
+    el.addEventListener("click", function(e) { if (e.detail === 0) fire(); });   /* keyboard or assistive activation */
     const stop = function() { if (rep) { clearInterval(rep); rep = null; } };
     el.addEventListener("pointerup", stop); el.addEventListener("pointercancel", stop); el.addEventListener("pointerleave", stop);
     el.addEventListener("contextmenu", function(e) { e.preventDefault(); });
