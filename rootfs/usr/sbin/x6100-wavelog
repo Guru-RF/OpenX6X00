@@ -19,7 +19,8 @@
 #                   station_id=auto: each QSO goes to the station profile with its STATION_CALLSIGN (DF8MH,
 #                   DF8MH/P...), the one Wavelog marks active when several have it
 #   wavelog.state   JSON: the logs as last read (mtime, size), the QSOs sent (key -> QSO time, under old_key as
-#                   well), the revisions sent of each (revs: key -> [rev]), the last result
+#                   well), the revisions sent of each (revs: key -> [rev]), the QSOs Wavelog refused and its
+#                   reason (refused: key -> QSO, for the web page's list), the last result
 #   wavelog.queue   JSON: the QSOs waiting, in the order they were logged, with the logs that hold them; it
 #                   survives a restart
 #   wavelog.failed.adi   QSOs Wavelog refused (a bad record): kept for the user, not sent again unless edited
@@ -55,6 +56,7 @@ FAILED = os.path.join(FIELD_DIR, "wavelog.failed.adi")
 LOCK = os.path.join(FIELD_DIR, ".wavelog.lock")
 TIMEOUT = 20
 RUN_LIMIT = 300      # the GUI waits for one run at a time
+KEEP_REFUSED = 100   # the newest in the web page's list; wavelog.failed.adi keeps them all
 KEEP_SENT = 7 * 86400   # a QSO sent is remembered a week; older ones Wavelog itself finds as duplicates
 # Wavelog 3.1 and later also make API tokens (wl2_..., API v2), which the API v1 used here refuses as an unknown key
 # (401): before, the line said only "key refused" (#73). The web page refuses them at Save; this is for a token
@@ -318,6 +320,20 @@ def mark_sent(state, q):
     revs.extend(r for r in dict.fromkeys([q["rev"], *q.get("logs", {}).values()]) if r not in revs)
 
 
+def mark_refused(state, q, why):
+    """q in the web page's list (#42) with Wavelog's reason, until it is taken or no log holds it any more"""
+    f = adif_fields(q["adif"])
+    refused = state["refused"]
+    refused.pop(q["key"], None)   # refused again: the newest
+    refused[q["key"]] = {"call": q["call"], "date": f.get("qso_date", ""), "time": f.get("time_on", ""),
+                         "band": f.get("band", ""), "mode": f.get("submode") or f.get("mode", ""),
+                         "station": f.get("station_callsign") or f.get("operator", ""), "why": why,
+                         "rev": q["rev"],
+                         "logs": sorted(q.get("logs", ()))}
+    for key in list(refused)[:-KEEP_REFUSED]:
+        del refused[key]
+
+
 def collect(state, queue, since):
     """The QSOs logged since `since` into the queue: a new one, or one changed since it was sent ("fix"). One that
     waits goes as it stands at the run, and not at all when no log holds it any more (deleted, or its call or time
@@ -326,6 +342,7 @@ def collect(state, queue, since):
     files = state.setdefault("files", {})
     sent = state.setdefault("sent", {})
     revs = state.setdefault("revs", {})
+    refused = state.setdefault("refused", {})
     ours = {old_of(k) for k in revs}   # the old keys written here: the others are of the helper before
     for q in queue:   # left waiting by the helper before the update
         if "rev" not in q:
@@ -383,6 +400,9 @@ def collect(state, queue, since):
         for q in queue:   # waiting, and this log holds it no more: deleted, or its call or time corrected
             if name in q.get("logs", ()) and q["key"] not in held:
                 del q["logs"][name]
+        for key, r in refused.items():   # refused, and deleted since, or its call or time corrected
+            if name in r["logs"] and key not in held:
+                r["logs"].remove(name)
         queue.extend(q for _, q in sorted(found, key=lambda x: x[0]))
         # FAT keeps a file's time in 2 s steps: a log changed again within them to the same size (a report
         # corrected, 59 to 57) has the same stamp, so one this recent is read again at the next run
@@ -393,6 +413,10 @@ def collect(state, queue, since):
     for name in list(files):   # deleted logs
         if name not in names:
             del files[name]
+    for key, r in list(refused.items()):
+        r["logs"] = [n for n in r["logs"] if n in names]
+        if not r["logs"]:
+            del refused[key]
     # A QSO waits while a log holds it in a form not sent yet: deleted, its call or time corrected (no log holds it
     # now), or edited back to what was sent, it does not go. One the helper before queued, in no log read since, goes
     queue[:] = [q for q in queue if "logs" not in q
@@ -417,7 +441,7 @@ def send(conf, rec, station_id):
     if code in (401, 403):   # the key, or a station profile that is not the key's
         raise Fail(why or f"key refused (HTTP {code})")
     if code == 400 and status == "abort":
-        return "dupe" if "duplicate" in full.lower() else f"reject {why}"
+        return "dupe" if "duplicate" in full.lower() else f"reject {one_line(hidden(full, conf), 200)}"
     raise Fail(f"HTTP {code} {why}".strip())   # anything else (a wrong URL): stop, the QSOs wait
 
 def qsos(n):
@@ -454,14 +478,18 @@ def cmd_sync(conf):
                     station_id = profile_for(call, profiles) if call else None
                     if not station_id:   # it waits for a profile made in Wavelog; the others still go
                         nobody.append(call or f"{q['call']} (no station callsign)")
+                        q["why"] = f"no station profile for {call}" if call else "no station callsign"
                         i += 1
                         continue
+                q.pop("why", None)
                 res = send(conf, q["adif"], station_id)
                 if res.startswith("reject"):
-                    bad.append(f"{q['call']}: {res[7:]}")
+                    bad.append(f"{q['call']}: {one_line(res[7:], 60)}")
+                    mark_refused(state, q, res[7:])
                     with open(FAILED, "a") as fh:
                         fh.write(q["adif"] + "\n")
                 else:
+                    state["refused"].pop(q["key"], None)
                     ok, dupe, last = ok + (res == "ok"), dupe + (res == "dupe"), q["call"]
                     if res == "dupe" and q.get("fix"):   # api/qso adds QSOs, it changes none Wavelog has
                         kept.append(q["call"])

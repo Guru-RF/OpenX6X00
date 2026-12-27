@@ -2182,6 +2182,46 @@ def wavelog_state(result=None):
             "live": wavelog_live.page_state(conf)}
 
 
+def adif_record(data):
+    """The fields of one ADIF record; a length counts bytes"""
+    f, i = {}, 0
+    for m in re.finditer(rb"<(\w+):(\d+)(?::\w)?>", data):
+        if m.start() >= i:
+            i = m.end() + int(m.group(2))
+            f[m.group(1).decode().lower()] = data[m.end():i].decode("utf-8", "replace")
+    return f
+
+
+def wavelog_qsos():
+    """The QSOs that wait for Wavelog and those it refused (#42), read only, the first 200 of each. A refused QSO
+    edited since waits again: it is listed once, as waiting, with the reason it was refused for"""
+    queue, state = wavelog_json("wavelog.queue", []), wavelog_json("wavelog.state", {})
+    refused = state.get("refused") if isinstance(state, dict) else None
+    refused = {k: r for k, r in refused.items() if isinstance(r, dict)} if isinstance(refused, dict) else {}
+    queue = [q for q in queue if isinstance(q, dict)] if isinstance(queue, list) else []
+
+    def row(what, get, why="", was=""):
+        return {"state": what, "why": hide_secrets(str(why)), "was": hide_secrets(str(was)),
+                **{k: str(get(k) or "") for k in ("call", "date", "time", "band", "mode", "station")}}
+
+    waiting = []
+    for q in queue[:200]:
+        f = adif_record(str(q.get("adif", "")).encode())
+        f.update(date=f.get("qso_date"), time=f.get("time_on"), mode=f.get("submode") or f.get("mode"),
+                 station=f.get("station_callsign") or f.get("operator"))
+        old = refused.get(q.get("key"))
+        # A QSO refused more than a week ago goes again as it stands when its log is read again (KEEP_SENT)
+        if old:
+            what = "again" if old.get("rev") == q.get("rev") else "corrected"
+        else:
+            what = "edited" if q.get("fix") else "waiting"
+        waiting.append(row(what, f.get, q.get("why", ""), old.get("why", "") if old else ""))
+    keys = {q.get("key") for q in queue}
+    kept = [row("refused", r.get, r.get("why", "")) for k, r in refused.items() if k not in keys]
+    return {"waiting": waiting, "refused": kept[::-1][:200],
+            "failed": os.path.exists(field_path("wavelog.failed.adi"))}
+
+
 def wavelog_run(cmd, form=None, timeout=330):
     """x6100-wavelog's line; form: URL, key and certificate check typed on the page, not saved yet"""
     env = dict(os.environ, X6100_FIELD_DIR=settings.FIELD_DIR)
@@ -2238,6 +2278,11 @@ def wavelog_page():
 @app.get('/api/wavelog')
 def get_wavelog():
     return wavelog_state()
+
+
+@app.get('/api/wavelog/qsos')
+def get_wavelog_qsos():
+    return wavelog_qsos()
 
 
 wavelog_lock = threading.Lock()
