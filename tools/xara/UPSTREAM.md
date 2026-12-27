@@ -110,7 +110,7 @@ and ALSA and had neither our backend nor the `registered` feature.
 
 ## The local patches (`patches/`)
 
-Made with `git format-patch`; `build.sh` applies them in order with `git apply`.
+`build.sh` applies these in order with `git apply`.
 
 - `0001-modem-core-from-xara-0.1.3.patch` (MIT, as XARA): NR5P's branch `upstream-0.1.3-fixes` as it is, its two
   commits by Nathan: x0rro's 0.1.2 and 0.1.3 changes to `xara-arq` and `xara-phy` ("Modem core from upstream xara
@@ -200,15 +200,32 @@ Made with `git format-patch`; `build.sh` applies them in order with `git apply`.
   Its test (`a_receivers_noise_is_not_a_vara_signal` in `crates/xara-phy/tests/busy.rs`): 262 s of noise at
   300-2700 Hz without BUSY (with 20 rows, three times a VARA signal), then VARA transmissions at the noise's level
   and 3 dB under it busy within 0.8 s, as VARA signals.
+- `0008-prepare-psk-during-the-outgoing-frame.patch` (MIT, as XARA, #464). On an incoming BREAK (c49)
+  after a header or data, the first 10 ms block of the reply used to run a new PSK detector over a frame
+  plus a second of history. That is about 15,000 samples at 3 kHz for both 500 Hz level 6 and 2300 Hz
+  level 5. The pump says "while keyed" before asking the PTT thread to key. The GUI can still be sending
+  receiver audio during all that work.
+
+  XARA already knows the level it offered the peer. During the header or final data frame it now filters
+  up to 60 baseband samples per block for that PSK level and saves the search scores. Only `expect`
+  activates the detector, at the same sample as before. A different level or missing history still gets
+  the original search. In particular this change does not address extra levels searched after a missed
+  acknowledgment or establish the cause of the lost connections.
+
+  `prepared_psk_turn` in `crates/xara-phy/tests/rx_loop.rs` compares the timed events and payload with
+  and without preparation, including a frame buffered before the turn and a late start. On x86_64 the
+  peak processing time through the turn, including preparation, fell from 3.63 to 0.08 ms at 500 Hz
+  and from 2.41 to 0.06 ms at 2300 Hz (best of three runs). X6200 timing still needs a bench check.
 
 `cargo test` with the seven patches (Rust 1.99.1, 2026-11-19): the workspace with pulse, alsa, registered and x6x00,
 453 passed (7 ignored); the `xara` crate with `registered` and `x6x00` alone, 173 (5 ignored). With the five
 (2026-11-09): 444 and 169. `make test` here (`build.sh --test`: the pinned source unpacked, `patches/` applied,
 offline from the cache) runs `xara-arq`, `xara-phy` and `xara-host` and the `xara` crate as the radios have it,
-without PulseAudio or ALSA: 387 passed (7 ignored), in 80 s on this PC.
+without PulseAudio or ALSA. With 0008 on 2026-12-27, 388 passed and 7 were ignored.
 
-`tools/winlink`'s `make modems` has not run on this pin yet: it needs a Pat for the PC. Its parts without Pat, and a
-session driven on XARA's host ports as Pat drives it, did on 9 November: two stations through `winlink_host`, started
+The XARA part of `tools/winlink`'s modem test (`winlink_modems_test.py --only xara`, patched Pat v1.1.0,
+2026-12-27) delivered mail at 2300 Hz at free and full speed and 500 Hz at full speed. Neither end reported
+a capture backlog. Earlier tests without Pat on 9 November used two stations through `winlink_host`, started
 as the supervisor starts them; B answered nothing and keyed nothing before its `LISTEN ON`; the cancelled call's ID at
 once, on the call's frequency; 2368 bytes A to B at the free speed (level 4, `LINK UNREGISTERED`, 143 s) and with
 `registered` on A (levels up to 11, `LINK REGISTERED`, 28 s); both stations' CW IDs played whole; no key stopped by

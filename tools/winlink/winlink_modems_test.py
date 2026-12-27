@@ -18,9 +18,10 @@
    its bound and keys no more; with none it stops at once; a second SIGTERM during the goodbye stops it at once;
    a goodbye nobody answers still ends.
 3. XARA (our patched build, its --audio x6x00 on the GUI's socket, protocol version 2 at 12000 Hz) and Pat's varahf,
-   the same way, twice: with the settings x6100-winlink writes for the free speed (no `registered`), B's XARA says
+   the same way. At 2300 Hz with the settings x6100-winlink writes for the free speed (no `registered`), B's XARA says
    LINK UNREGISTERED and no level goes past VARA's free 4; with `registered` on A (the Winlink page's VARA licence
-   tick box), B's says LINK REGISTERED, as VARA's callee follows the caller's bit. Both stop on SIGTERM. First, at
+   tick box), B's says LINK REGISTERED at both 2300 and 500 Hz. Check both ends for capture backlog.
+   Both stop on SIGTERM. First, at
    the free speed and before any Pat: A's XARA calls B's, which neither answers nor keys (on the radio XARA starts
    with listening off; Pat B's listen turns it on). The free run has calls of a European kind (ON4AAA, ON4BBB), the
    registered one US calls. Both XARAs identify in CW as Pat's session closes, with either kind: Pat sends CWID ON,
@@ -337,12 +338,12 @@ class ListenFile:
         self.thread.join()
 
 
-def pat_cmd(pat, d, port, call, *args, listen=False, gate=None):
+def pat_cmd(pat, d, port, call, *args, listen=False, gate=None, bandwidth=2300):
     cfg = os.path.join(d, "config", "config.json")
     with open(cfg, "w") as f:
         json.dump({"mycall": call, "locator": "JO21", "version_reporting_disabled": True,
                    "listen": [], "hamlib_rigs": {},
-                   "varahf": {"addr": f"127.0.0.1:{port}", "bandwidth": 2300, "rig": "", "ptt_ctrl": False}}, f)
+                   "varahf": {"addr": f"127.0.0.1:{port}", "bandwidth": bandwidth, "rig": "", "ptt_ctrl": False}}, f)
     argv = [pat, "--config", cfg, "--mbox", os.path.join(d, "mbox"), "--log", os.path.join(d, "pat.log"),
             "--event-log", os.path.join(d, "events.log")]
     if listen:
@@ -564,10 +565,10 @@ def supervisor(root):
     return mod
 
 
-def xara_conf(path, call, sock, port, registered):
+def xara_conf(path, call, sock, port, registered, bandwidth):
     """xara.conf as x6100-winlink writes it (its own xara_conf), with this test's socket and port"""
     wl = supervisor(os.path.dirname(path))
-    want = {"mycall": call, "xara_bandwidth": 2300, "vara_licence": registered, "xara_path_ms": ""}
+    want = {"mycall": call, "xara_bandwidth": bandwidth, "vara_licence": registered, "xara_path_ms": ""}
     body = wl.xara_conf(want).replace(wl.ARDOP_SOCK, sock).replace(f"port = {wl.MERCURY_PORT}\n", f"port = {port}\n")
     if sock not in body or f"port = {port}\n" not in body:
         fail("x6100-winlink's xara.conf has no socket or port line this test can set")
@@ -575,12 +576,12 @@ def xara_conf(path, call, sock, port, registered):
         f.write(body)
 
 
-def xara_station(procs, tmp, name, call, port, xara, air_in, air_out, registered):
+def xara_station(procs, tmp, name, call, port, xara, air_in, air_out, registered, bandwidth):
     h = host(procs, tmp, name, 14550 + port % 100, air_in, air_out)
     home = os.path.join(tmp, name + "-home")
     os.makedirs(home)
     conf = os.path.join(tmp, name + "-xara.conf")
-    xara_conf(conf, call, h["sock"], port, registered)
+    xara_conf(conf, call, h["sock"], port, registered, bandwidth)
     # As x6100-winlink starts it: no XARA_* or STATE_DIRECTORY (no saved web UI settings), HOME of its own
     env = {k: v for k, v in os.environ.items() if not k.startswith("XARA_") and k != "STATE_DIRECTORY"}
     env.update(HOME=home, XDG_CONFIG_HOME=os.path.join(home, ".config"))
@@ -654,16 +655,18 @@ def levels(log):
     return [int(m) for m in re.findall(r"< BITRATE \((\d+)\)", text(log))]
 
 
-def xara_test(procs, tmp, xara, pat, registered):
-    tag = "full" if registered else "free"
+def xara_test(procs, tmp, xara, pat, registered, bandwidth):
+    tag = f"full-{bandwidth}" if registered else "free"
     # The free run with calls of a European kind, the registered one with US calls: the CW ID differs (below)
     call_a, call_b = (CALL_A, CALL_B) if registered else (CALL_EU_A, CALL_EU_B)
     print(f"XARA through --audio x6x00, protocol 2, and Pat's varahf, two stations ({call_a}, {call_b}), "
           f"{'registered on A (the licence tick box)' if registered else 'the free speed'}")
-    port_a, port_b = (18340, 18350) if registered else (18320, 18330)
+    # Each GUI stays up until teardown and uses a rig port derived from the modem port.
+    port_a = 18320 if not registered else (18340 if bandwidth == 2300 else 18360)
+    port_b = port_a + 10
     air_a, air_b = os.path.join(tmp, "air-xa-" + tag), os.path.join(tmp, "air-xb-" + tag)
-    ha, xa, la = xara_station(procs, tmp, "xa-" + tag, call_a, port_a, xara, air_a, air_b, registered)
-    hb, xb, lb = xara_station(procs, tmp, "xb-" + tag, call_b, port_b, xara, air_b, air_a, False)
+    ha, xa, la = xara_station(procs, tmp, "xa-" + tag, call_a, port_a, xara, air_a, air_b, registered, bandwidth)
+    hb, xb, lb = xara_station(procs, tmp, "xb-" + tag, call_b, port_b, xara, air_b, air_a, False, bandwidth)
     for h, log, n in ((ha, la, "A"), (hb, lb, "B")):
         check(wait_for(lambda: "the modem connected, protocol 2, 12000 Hz, keys of 30 s at most" in text(h["log"]), 15),
               f"station {n}: XARA connected, 12000 Hz, keys of 30 s")
@@ -687,19 +690,19 @@ def xara_test(procs, tmp, xara, pat, registered):
     marks = {la: len(text(la)), lb: len(text(lb))}    # the session's part of the logs, from here
 
     da, db = pat_env(tmp, "xa-" + tag, call_a), pat_env(tmp, "xb-" + tag, call_b)
-    argv, env = pat_cmd(pat, db, port_b, call_b, "interactive", listen=True)
+    argv, env = pat_cmd(pat, db, port_b, call_b, "interactive", listen=True, bandwidth=bandwidth)
     pb = procs.start(argv, os.path.join(db, "out.txt"), env, stdin=subprocess.PIPE)
     check(wait_for(lambda: "Listening for incoming traffic on varahf" in text(os.path.join(db, "out.txt")), 20),
           "Pat B started XARA and listens on varahf")
     subject = f"XARA P2P test {tag} {int(time.time())}"
     body = "Sent by Pat over XARA on the GUI's modem socket.\n" * 30
-    argv, env = pat_cmd(pat, da, port_a, call_a, "compose", "--p2p-only", "-s", subject, call_b)
+    argv, env = pat_cmd(pat, da, port_a, call_a, "compose", "--p2p-only", "-s", subject, call_b, bandwidth=bandwidth)
     r = subprocess.run(argv, input=body, text=True, env=env, capture_output=True, timeout=30)
     check(r.returncode == 0, f"Pat A composed a message to {call_b} ({len(body)} bytes)")
 
-    print("   connecting (VARA HF at 2300 Hz on the PC's two stations)")
+    print(f"   connecting (VARA HF at {bandwidth} Hz on the PC's two stations)")
     out_a = os.path.join(da, "connect.txt")
-    argv, env = pat_cmd(pat, da, port_a, call_a, "connect", f"varahf:///{call_b}?p2p=true")
+    argv, env = pat_cmd(pat, da, port_a, call_a, "connect", f"varahf:///{call_b}?p2p=true", bandwidth=bandwidth)
     t0 = time.time()
     with open(out_a, "w") as f:
         r = subprocess.run(argv, stdout=f, stderr=subprocess.STDOUT, env=env, timeout=600)
@@ -730,6 +733,8 @@ def xara_test(procs, tmp, xara, pat, registered):
     kind = "US" if registered else "European"
     for log, h, n in ((la, ha, "A"), (lb, hb, "B")):
         since = lambda: text(log)[marks[log]:]
+        check(f"< CONNECTED {call_a} {call_b} {bandwidth}" in since(), f"{n} connected at {bandwidth} Hz")
+        check("falling behind real time" not in since(), f"{n} kept up with capture at {bandwidth} Hz")
         check("> Cwid(true)" in since(), f"Pat asked {n}'s XARA for a CW ID (CWID ON)")
         ided = lambda: "  tx cw" in since() and since().rfind("< DISCONNECTED") > since().rfind("  tx cw")
         check(wait_for(ided, 20), f"{n}'s XARA identified in CW as the session closed ({kind} calls)")
@@ -769,8 +774,8 @@ def main():
                  "and tools/xara/build.sh --host for XARA")
     if a.only == "xara" and not a.xara:
         fail("--only xara needs --xara")
-    if any(_port_open(p) for p in (18300, 18515, 18320, 18340)):
-        fail("ports 18300, 18320, 18340 or 18515 are taken")
+    if any(_port_open(p) for p in (18300, 18515, 18320, 18340, 18360)):
+        fail("ports 18300, 18320, 18340, 18360 or 18515 are taken")
     tmp = tempfile.mkdtemp(prefix="winlink-modems-")
     procs = Procs()
     try:
@@ -781,9 +786,9 @@ def main():
         if a.only in (None, "xara") and not a.xara:
             print("XARA: not tested, no --xara (tools/xara/build.sh --host builds it)")
         if a.only in (None, "xara") and a.xara:
-            for registered in (False, True):
+            for registered, bandwidth in ((False, 2300), (True, 2300), (True, 500)):
                 xara_test(procs, tmp, os.path.abspath(a.xara), shutil.which(a.pat) or os.path.abspath(a.pat),
-                          registered)
+                          registered, bandwidth)
     finally:
         procs.stop_all()
         if a.keep:
