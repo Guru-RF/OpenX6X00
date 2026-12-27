@@ -1,10 +1,9 @@
 /*
  *  SPDX-License-Identifier: LGPL-2.1-or-later
  *
- *  DX cluster spots on the main screen: callsign tags in an extra strip
- *  under the frequency labels (SPOT_MARKS_H, 2 staggered rows), each joined
- *  by a line to its frequency (bottom of the spectrum, or top of the
- *  waterfall when the spectrum is off). Coloured by age.
+ *  Main screen marks. DX spots, calling frequencies, custom labels and
+ *  memory channels share two rows on the waterfall. Channel names also
+ *  appear at the bottom of the spectrum when enabled.
  */
 
 #pragma once
@@ -15,7 +14,7 @@
 extern "C" {
 #endif
 
-/* Height of the tag strip the frequency row grows by */
+/* Height of the two label rows */
 #define SPOT_MARKS_H 44
 
 /* Marks on parent (BOARD_DISP_W px wide); call after the waterfall is created so
@@ -25,6 +24,9 @@ void spot_marks_layout(lv_coord_t line_y, lv_coord_t tag_y);
 
 /* Span shown: center - half_width .. center + half_width */
 void spot_marks_update(int32_t center, int32_t half_width);
+
+/* Memory channels on the main spectrum, using its own span in Hz. */
+void spot_marks_spectrum(lv_draw_ctx_t *ctx, const lv_area_t *area, int32_t span);
 
 /* Built-in labels for the resolved plan, including those outside the current
  * span or hidden by a personal label. Start at cursor zero. GUI thread only. */

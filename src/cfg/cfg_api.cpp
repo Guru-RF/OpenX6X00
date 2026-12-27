@@ -50,6 +50,7 @@ ParamInt         *cfg_call_marks          = nullptr;
 ParamInt         *cfg_custom_marks        = nullptr;
 ParamInt         *cfg_marker_hold         = nullptr;
 ParamText        *cfg_marker_list         = nullptr;
+ParamInt         *cfg_channel_marks       = nullptr;
 ParamInt         *cfg_cluster_spots_wf    = nullptr;
 ParamInt         *cfg_walkie              = nullptr;
 ParamInt         *cfg_walkie_mem          = nullptr;
@@ -333,6 +334,7 @@ void cfg_api_init(void (*on_db_error)(const char *)) {
     cfg_custom_marks     = &cfg_sm.p_custom_marks;
     cfg_marker_hold      = &cfg_sm.p_marker_hold;
     cfg_marker_list      = &cfg_sm.p_marker_list;
+    cfg_channel_marks    = &cfg_sm.p_channel_marks;
     cfg_cluster_spots_wf = &cfg_sm.p_cluster_spots_wf;
     cfg_walkie           = &cfg_sm.p_walkie;
     cfg_walkie_mem       = &cfg_sm.p_walkie_mem;

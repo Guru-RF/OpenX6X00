@@ -44,6 +44,7 @@ int freq_strip_step_char(const char *text, int32_t step, bool *big) {
 
 #include "broadcast_db.h"
 #include "cfg/cfg_api.h"
+#include "channel_list.h"
 #include "cluster/spots.h"
 #include "cw_strip_fit.h"
 #include "cw_tune_view.h"
@@ -352,7 +353,7 @@ static void bc_fit(lv_coord_t w) {
     lv_label_set_text_fmt(band_label, "#%06x BC#  %s", theme_hex(TC_info), s + 4);
 }
 
-/* The other themes (not VISION, not deck): the band, an open app's name in front (or a memory's name), cut with
+/* Single-line layouts: the band or a channel, an open app's name in front, cut with
  * dots where it would run into LOCK in front of the frequency, or into the frequency. In a split with an app or
  * Settings open, LOCK covered the band. Cut here, as bc_fit(), not by the label's own dots, which break on the
  * app's colour tag */
@@ -364,7 +365,7 @@ static void band_fit(const char *band) {
 
     lv_obj_update_layout(strip);
 
-    lv_coord_t room = band_end() - lv_obj_get_x(band_label);
+    lv_coord_t room = theme_shape.deck ? 300 : band_end() - lv_obj_get_x(band_label);
 
     if (lv_obj_get_width(band_label) <= room) return;
     snprintf(t, sizeof(t), "%s%s%s", app, a ? " " : "", band);
@@ -377,7 +378,7 @@ static void band_fit(const char *band) {
     if (a && n <= a && lv_txt_get_width(app, a, font, ls, LV_TEXT_FLAG_NONE) <= room) {
         lv_label_set_text_fmt(band_label, "#%06x %s#", theme_hex(TC_accent), app);   /* the app whole, no band */
     } else if (!n || !a) {     /* no colour tag to keep */
-        lv_label_set_text(band_label, s);
+        (lv_label_set_text)(band_label, s);
     } else if (n > a) {
         lv_label_set_text_fmt(band_label, "#%06x %s#%.*s...", theme_hex(TC_accent), app, (int)(n - a), t + a);
     } else {
@@ -410,9 +411,11 @@ static void vision_fit(void) {
     lv_label_set_long_mode(band_label, LV_LABEL_LONG_WRAP);
     lv_obj_set_size(band_label, LV_SIZE_CONTENT, LV_SIZE_CONTENT);
     lv_obj_update_layout(strip);
-    if (!app[0] && lv_obj_get_width(band_label) > room) {   /* the app's two lines are short */
+    if (lv_obj_get_width(band_label) > room) {
+        lv_coord_t h = lv_font_get_line_height(lv_obj_get_style_text_font(band_label, 0));
+        if (app[0]) h = 2 * h + lv_obj_get_style_text_line_space(band_label, 0);
         lv_label_set_long_mode(band_label, LV_LABEL_LONG_DOT);
-        lv_obj_set_size(band_label, room, lv_font_get_line_height(lv_obj_get_style_text_font(band_label, 0)));
+        lv_obj_set_size(band_label, room, h);
     }
 }
 
@@ -491,7 +494,6 @@ static void update_cb(Subject *subj, void *user_data) {
         lv_label_set_text_fmt(other_label, "#%06x %s#  #%06x %i.%03i%s%02i#%s", theme_hex(TC_text), b ? "A" : "B",
                               theme_hex(blocked ? TC_err : TC_text_dim), mhz2, khz2, dot, hz2 / 10, tail);
         lv_label_set_text(vfo_badge, b ? "B" : "A");
-        lv_label_set_text_fmt(band_label, "#%06x %s#", theme_hex(TC_accent), app);   /* the open app only */
     } else if (param_i_get(cfg_band_split)) {
         uint16_t mhz2, khz2, hz2;
         split_freq(cparam_i_get(cfg_bg_freq), &mhz2, &khz2, &hz2);
@@ -503,11 +505,15 @@ static void update_cb(Subject *subj, void *user_data) {
         if (theme_shape.mono) lv_obj_set_style_text_font(freq_label, &pixel_freq_40, 0);
         lv_label_set_text_fmt(freq_label, "%i.%03i%s%03i", mhz, khz, dot, hz);
     }
-    /* An open app: the band (a broadcast has nothing to do with the digital apps) */
-    const char *band = note[0] && f == note_freq ? note : bc[0] && !app[0] ? bc : cluster_band_name(cluster_band_of(f));
+    /* A saved channel takes the band's place only while all five settings match. */
+    const char *channel = channels_current_name();
+    const char *band = channel ? channel : note[0] && f == note_freq ? note :
+                       bc[0] && !app[0] ? bc : cluster_band_name(cluster_band_of(f));
 
     /* The open app in front of the band, so it's clear where the keys go */
-    if (theme_shape.deck) {
+    lv_label_set_recolor(band_label, !channel || app[0]);
+    if (theme_shape.deck && !channel) {
+        lv_label_set_text_fmt(band_label, "#%06x %s#", theme_hex(TC_accent), app);
     } else if (app[0] && theme_shape.vision) {   /* big type: on two lines, or it ran into the frequency */
         lv_obj_set_style_text_font(band_label, &sony_24, 0);
         lv_label_set_text_fmt(band_label, "#%06x %s#\n%s", theme_hex(TC_accent), app, band);
@@ -515,13 +521,14 @@ static void update_cb(Subject *subj, void *user_data) {
         lv_label_set_text_fmt(band_label, "#%06x %s# %s", theme_hex(TC_accent), app, band);
     } else {
         if (theme_shape.vision) lv_obj_set_style_text_font(band_label, &sony_36, 0);
-        lv_label_set_text(band_label, band);
+        if (channel) (lv_label_set_text)(band_label, channel);   /* user text, never translated */
+        else lv_label_set_text(band_label, band);
     }
     bc_tagged = band == bc;
     cw_fit();       /* first: the band's name then has the room the CW group leaves (#308) */
     /* A station: in its tag, on one line up to the frequency (deck: 300 px, before the other
      * VFO), cut with dots */
-    if (theme_shape.deck ? bc[0] && !app[0] : band == bc) {
+    if (theme_shape.deck ? !channel && bc[0] && !app[0] : band == bc) {
         bc_tag(true);
         lv_obj_set_size(band_label, LV_SIZE_CONTENT, LV_SIZE_CONTENT);
         lv_obj_update_layout(strip);
@@ -538,7 +545,7 @@ static void update_cb(Subject *subj, void *user_data) {
     } else {
         lv_obj_add_flag(tx_label, LV_OBJ_FLAG_HIDDEN);
     }
-    if (!theme_shape.deck && !theme_shape.vision && !bc_tagged) band_fit(band);
+    if ((!theme_shape.deck || channel) && !theme_shape.vision && !bc_tagged) band_fit(band);
     call_fit();
     vision_fit();
     if (lock_tag) lock_place();
@@ -773,6 +780,10 @@ lv_obj_t *freq_strip_init(lv_obj_t *parent) {
     subject_subscribe_delayed((Subject *)cfg_tx_ranges, update_cb, NULL);           /* and the TX ranges' (#247) */
     subject_subscribe_delayed((Subject *)cfg_tx_ranges_read, update_cb, NULL);
     subject_subscribe_delayed((Subject *)cfg_cur_mode, update_cb, NULL);
+    subject_subscribe_delayed((Subject *)cfg_cur_agc, update_cb, NULL);
+    subject_subscribe_delayed((Subject *)cfg_cur_pre, update_cb, NULL);
+    subject_subscribe_delayed((Subject *)cfg_cur_att, update_cb, NULL);
+    subject_subscribe_delayed((Subject *)cfg_carrier_offset, update_cb, NULL);
     subject_subscribe_delayed((Subject *)cfg_broadcast_name, bc_setting_cb, NULL);
     subject_subscribe_delayed((Subject *)cfg_freq_one_dot, update_cb, NULL);        /* the second point (#344) */
     subject_subscribe_delayed((Subject *)cfg_mode_freq_step, step_change_cb, NULL);
@@ -798,6 +809,10 @@ lv_obj_t *freq_strip_init(lv_obj_t *parent) {
     qth_update_cb(NULL);
     if (!again) lv_timer_create(qth_update_cb, QTH_POLL_MS, NULL);
     return strip;
+}
+
+void freq_strip_channels_changed(void) {
+    if (strip) update_cb(NULL, NULL);
 }
 
 void freq_strip_set_label(const char *text, int32_t freq_hz) {

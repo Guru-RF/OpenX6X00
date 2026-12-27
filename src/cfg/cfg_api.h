@@ -80,6 +80,7 @@ extern ParamInt         *cfg_call_marks;         // p_call_marks
 extern ParamInt         *cfg_custom_marks;       // p_custom_marks
 extern ParamInt         *cfg_marker_hold;        // p_marker_hold
 extern ParamText        *cfg_marker_list;        // p_marker_list
+extern ParamInt         *cfg_channel_marks;      // p_channel_marks
 extern ParamInt         *cfg_cluster_spots_wf;   // p_cluster_spots_wf
 extern ParamInt         *cfg_walkie;             // p_walkie
 extern ParamInt         *cfg_walkie_mem;         // p_walkie_mem

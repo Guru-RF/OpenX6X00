@@ -5,6 +5,7 @@
 #include "spot_marks.h"
 #include "band_plan.h"
 #include "calling_marks.h"
+#include "channel_list.h"
 #include "custom_markers.h"
 #include "birdie.h"
 
@@ -27,7 +28,7 @@
 #define ROWS     2
 #define ROW_H    (SPOT_MARKS_H / ROWS)
 #define SPOT_LIMIT 24
-#define POOL     (SPOT_LIMIT + MARKER_LIMIT)
+#define POOL     (SPOT_LIMIT + MARKER_LIMIT + CHANNELS_MAX)
 #define GAP      6      /* between labels of a row */
 #define LINE_W   4      /* the line from a call to its frequency */
 #define SPOT_COLOR theme_hex(TC_spot)
@@ -132,13 +133,48 @@ static const uint32_t *marker_palette(void) {
     return luma >= 128000 ? on_light : on_dark;
 }
 
+/* Both views try two rows, first to the right of the tick, then to the left.
+ * The spectrum has its own zoom and no cluster column. */
+typedef struct {
+    lv_coord_t start[ROWS][POOL], end[ROWS][POOL];
+    int        count[ROWS];
+} label_rows_t;
+
+static int place_label(label_rows_t *rows, int bound, int x, int w, bool both_sides, lv_coord_t *lx) {
+    for (int side = 0; side < (both_sides ? 2 : 1); side++) {
+        *lx = side || x + w > bound ? x - w + 1 : x;
+        if (*lx < 0 || *lx + w > bound) continue;
+        for (int row = 0; row < ROWS; row++) {
+            int k;
+            for (k = 0; k < rows->count[row]; k++) {
+                if (*lx < rows->end[row][k] + GAP && *lx + w + GAP > rows->start[row][k]) break;
+            }
+            if (k == rows->count[row]) {
+                rows->start[row][k] = *lx;
+                rows->end[row][k] = *lx + w;
+                rows->count[row]++;
+                return row;
+            }
+        }
+    }
+    return ROWS;    /* tick alone */
+}
+
+/* Shared centre, independent spans. A stored channel can be as high as UINT32_MAX. */
+static lv_coord_t mark_x(int64_t hz, int32_t span, lv_coord_t width) {
+    int64_t off = hz - span_center + span / 2;
+
+    if (off < 0 || off >= span) return -1;
+    return off * width / span;
+}
+
+static mark_t *mark_at(int i);
+
 static void redraw(void) {
-    int      n = 0;
-    lv_coord_t end[ROWS][POOL];
-    lv_coord_t start[ROWS][POOL];
-    int      cnt[ROWS] = {0};
-    int32_t  left = span_center - span_half;
-    uint16_t now  = utc_now_min();
+    int          n = 0;
+    label_rows_t rows = {0};
+    int32_t      left = span_center - span_half;
+    uint16_t     now  = utc_now_min();
     const cluster_filter_t *flt = cluster_filter();
     lv_area_t col;
     /* The cluster column covers the calls' rows on the right: calls keep out of it */
@@ -153,93 +189,76 @@ static void redraw(void) {
     const custom_marker_list_t *list = param_i_get(cfg_custom_marks) ? custom_markers_current() : NULL;
     int own = list ? (int)list->count : 0;
     last_custom_region = own ? band_plan_region() : 0;
+    int memories = param_i_get(cfg_channel_marks) ? channels_count() : 0;
     int other = calling ? CALLING_MARK_COUNT : (param_i_get(cfg_cluster_spots_wf) ? spots_n : 0);
     shown_n = 0;
     if (span_half > 0) {
-        /* Personal labels first. A matching frequency gets one tick. Only
-         * DX spots that survive layout can enter the tuning snap list. */
+        /* Custom markers and channels first. Only DX spots that survive
+         * layout can enter the tuning snap list. */
         const uint32_t *colours = marker_palette();
-        int32_t personal[MARKER_LIMIT];
+        int32_t personal[MARKER_LIMIT + CHANNELS_MAX];
         int used = 0;
-        int count = own + other;
+        int local = own + memories;
+        int count = local + other;
         for (int i = 0; i < count && n < POOL; i++) {
-            const custom_marker_t *user = i < own ? &list->rows[i] : NULL;
-            const calling_mark_t *ref = !user && calling ? &calling_marks[i - own] : NULL;
-            const cluster_spot_t *s = !user && !calling ? &spots[count - i - 1] : NULL;
-            int32_t     hz   = user ? user->hz : ref ? ref->hz : s->freq_hz;
-            const char *text = user ? user->name : ref ? ref->label : s->dx;
-            int64_t     off  = (int64_t)hz - left;
-            int64_t     span = 2 * (int64_t)span_half;
-            if (off < 0 || off >= span) continue;
-            if (user) {
+            const custom_marker_t *user = NULL;
+            const calling_mark_t  *ref = NULL;
+            const cluster_spot_t  *s = NULL;
+            const char *text;
+            int64_t hz;
+
+            if (i < own) {
+                user = &list->rows[i];
                 if (user->region && user->region != last_custom_region) continue;
+                hz = user->hz;
+                text = user->name;
+            } else if (i < local) {
+                hz = channels_get(i - own)->freq;
+                text = channels_display_name(i - own);
+            } else if (calling) {
+                ref = &calling_marks[i - local];
+                hz = ref->hz;
+                text = ref->label;
+            } else {
+                s = &spots[count - i - 1];
+                hz = s->freq_hz;
+                text = s->dx;
+            }
+
+            lv_coord_t x = mark_x(hz, 2 * span_half, WIDTH);
+            if (x < 0) continue;
+            if (i < local) {
                 personal[used++] = hz;
             } else {
-                /* Personal ticks do not consume the DX/calling mark budget. */
+                /* A personal label takes precedence over a DX or calling mark. */
                 if (n - used >= SPOT_LIMIT) break;
                 int k = 0;
                 while (k < used && personal[k] != hz) k++;
                 if (k < used) continue;
                 if (ref ? !mark_in_plan(ref, plan) : !cluster_filter_pass(flt, s, now)) continue;
             }
-            lv_coord_t x = (lv_coord_t)(off * WIDTH / span);
             lv_coord_t w = lv_txt_get_width(text, strlen(text), &SPOT_FONT, 0, LV_TEXT_FLAG_NONE) + 4;
-            lv_coord_t lx = x + w > WIDTH ? x - w + 1 : x;
-            int        row;
-
-            bool     alert = s && cluster_alert_match(flt, s) >= 0;
+            lv_coord_t lx;
+            bool alert = s && cluster_alert_match(flt, s) >= 0;
             uint32_t color = user && !theme_shape.mono ? colours[user->colour] :
                              alert ? theme_hex(TC_alert) : SPOT_COLOR;
 
-            if (has_col && lx + w > col.x1) {
-                if (x < col.x1) {
-                    lx = x - w + 1;     /* ends at its frequency, left of the column */
-                } else {
-                    /* Under the column (which lists it): only the tick down to the column top */
-                    mark_t *m = &marks[n++];
+            bool covered = has_col && x >= col.x1;
+            int row = covered ? ROWS : place_label(&rows, has_col ? col.x1 : WIDTH, x, w, !s, &lx);
+            if (row == ROWS && s && !covered) continue;
 
-                    lv_obj_add_flag(m->label, LV_OBJ_FLAG_HIDDEN);
-                    if (s) shown_hz[shown_n++] = hz;
-                    lv_obj_set_pos(m->line, x - LINE_W / 2, line_y0);
-                    lv_obj_set_height(m->line, LV_MAX(col.y1 - line_y0, 1));
-                    lv_obj_set_style_bg_color(m->line, lv_color_hex(color), 0);
-                    lv_obj_clear_flag(m->line, LV_OBJ_FLAG_HIDDEN);
-                    continue;
-                }
-            }
-
-            /* At a crowded reference (e.g. FT8/FT4), try the other
-             * side of the tick as well. Keep clear of the cluster column. */
-            int bound = has_col ? col.x1 : WIDTH;
-            row = ROWS;
-            for (int side = 0; side < (s ? 1 : 2) && row == ROWS; side++) {
-                if (side) lx = x - w + 1;
-                if (lx < 0 || lx + w > bound) continue;
-                for (row = 0; row < ROWS; row++) {
-                    int k;
-                    for (k = 0; k < cnt[row]; k++) {
-                        if (lx < end[row][k] + GAP && lx + w + GAP > start[row][k]) break;
-                    }
-                    if (k == cnt[row]) break;
-                }
-            }
+            mark_t *m = mark_at(n++);
+            if (s) shown_hz[shown_n++] = hz;
+            lv_coord_t bottom = row == ROWS ? tag_y0 : tag_y0 + row * ROW_H + 2;
+            if (covered) bottom = col.y1;
+            lv_obj_set_pos(m->line, x - LINE_W / 2, line_y0);
+            lv_obj_set_height(m->line, LV_MAX(bottom - line_y0, 1));
+            lv_obj_set_style_bg_color(m->line, lv_color_hex(color), 0);
+            lv_obj_clear_flag(m->line, LV_OBJ_FLAG_HIDDEN);
             if (row == ROWS) {
-                if (!s) {
-                    /* Keep the frequency tick if neither label position fits. */
-                    mark_t *m = &marks[n++];
-                    lv_obj_add_flag(m->label, LV_OBJ_FLAG_HIDDEN);
-                    lv_obj_set_pos(m->line, x - LINE_W / 2, line_y0);
-                    lv_obj_set_height(m->line, LV_MAX(tag_y0 - line_y0, 1));
-                    lv_obj_set_style_bg_color(m->line, lv_color_hex(color), 0);
-                    lv_obj_clear_flag(m->line, LV_OBJ_FLAG_HIDDEN);
-                }
+                lv_obj_add_flag(m->label, LV_OBJ_FLAG_HIDDEN);
                 continue;
             }
-            start[row][cnt[row]] = lx;
-            end[row][cnt[row]++] = lx + w;
-
-            /* Cyan on the waterfall; an alert call stays pink */
-            mark_t  *m     = &marks[n++];
 
             (lv_label_set_text)(m->label, text);    /* user labels and DX calls bypass i18n_hook.h */
             lv_obj_set_pos(m->label, lx, tag_y0 + row * ROW_H);
@@ -249,16 +268,9 @@ static void redraw(void) {
                 lv_obj_set_style_bg_opa(m->label, alert ? LV_OPA_COVER : LV_OPA_TRANSP, 0);
             }
             lv_obj_clear_flag(m->label, LV_OBJ_FLAG_HIDDEN);
-
-            if (s) shown_hz[shown_n++] = hz;
-            /* From the frequency on the top bar down to its call, either row */
-            lv_obj_set_pos(m->line, x - LINE_W / 2, line_y0);
-            lv_obj_set_height(m->line, tag_y0 + row * ROW_H - line_y0 + 2);
-            lv_obj_set_style_bg_color(m->line, lv_color_hex(color), 0);
-            lv_obj_clear_flag(m->line, LV_OBJ_FLAG_HIDDEN);
         }
     }
-    for (; n < POOL; n++) {
+    for (; n < POOL && marks[n].line; n++) {
         lv_obj_add_flag(marks[n].label, LV_OBJ_FLAG_HIDDEN);
         lv_obj_add_flag(marks[n].line, LV_OBJ_FLAG_HIDDEN);
     }
@@ -332,38 +344,88 @@ void spot_marks_layout(lv_coord_t line_y, lv_coord_t tag_y) {
     }
 }
 
+/* The spectrum's ticks point up from its bottom edge. Its span can differ
+ * from the waterfall's when waterfall zoom is off. */
+void spot_marks_spectrum(lv_draw_ctx_t *ctx, const lv_area_t *area, int32_t span) {
+    label_rows_t        rows = {0};
+    lv_coord_t          width = lv_area_get_width(area);
+    lv_draw_label_dsc_t label;
+    lv_draw_rect_dsc_t  tick, bg;
+
+    lv_draw_label_dsc_init(&label);
+    label.font = &SPOT_FONT;
+    label.color = TC(spot);
+    lv_draw_rect_dsc_init(&tick);
+    tick.bg_color = label.color;
+    lv_draw_rect_dsc_init(&bg);
+    bg.bg_color = TC(panel);
+    bg.bg_opa = LV_OPA_80;
+
+    for (uint16_t i = 0; i < channels_count(); i++) {
+        lv_coord_t x = mark_x(channels_get(i)->freq, span, width);
+        if (x < 0) continue;
+
+        lv_coord_t tx = area->x1 + x;
+        lv_area_t line = {tx - LINE_W / 2, area->y2 - 7, tx + LINE_W / 2 - 1, area->y2};
+        /* Contrast against the trace fill as well as the panel. */
+        lv_area_t edge = {line.x1 - 1, line.y1, line.x2 + 1, line.y2};
+        lv_draw_rect(ctx, &bg, &edge);
+        lv_draw_rect(ctx, &tick, &line);
+
+        const char *name = channels_display_name(i);
+        lv_coord_t w = lv_txt_get_width(name, strlen(name), label.font, 0, LV_TEXT_FLAG_NONE) + 4;
+        lv_coord_t lx;
+        int row = place_label(&rows, width, x, w, true, &lx);
+        if (row == ROWS) continue;
+        lv_coord_t y = line.y1 - (row + 1) * ROW_H;
+        lv_area_t box = {area->x1 + lx, y, area->x1 + lx + w - 1, y + ROW_H - 1};
+        lv_draw_rect(ctx, &bg, &box);
+        box.x1 += 2;
+        box.y1 += (ROW_H - lv_font_get_line_height(label.font)) / 2;
+        (lv_draw_label)(ctx, &label, &box, name, NULL);
+    }
+}
+
+/* Allocate only as many pairs as have been visible at once. The layer keeps
+ * the main screen's waterfall child count fixed even in full-screen mode. */
+static lv_obj_t *layer;
+
+static mark_t *mark_at(int i) {
+    mark_t *m = &marks[i];
+    if (m->line) return m;
+
+    m->line = lv_obj_create(layer);
+    lv_obj_remove_style_all(m->line);
+    lv_obj_set_width(m->line, LINE_W);
+    lv_obj_set_style_bg_opa(m->line, LV_OPA_COVER, 0);
+    lv_obj_clear_flag(m->line, LV_OBJ_FLAG_CLICKABLE);
+    lv_obj_move_background(m->line);   /* labels over every line */
+
+    m->label = lv_label_create(layer);
+    lv_obj_set_style_text_font(m->label, &SPOT_FONT, 0);
+    lv_obj_set_style_pad_hor(m->label, 2, 0);
+    lv_obj_add_event_cb(m->label, outline_cb, LV_EVENT_ALL, NULL);
+    lv_obj_refresh_ext_draw_size(m->label);
+    return m;
+}
+
 void spot_marks_init(lv_obj_t *parent, lv_coord_t line_y, lv_coord_t tag_y) {
     line_y0 = line_y;
     tag_y0  = tag_y;
 
-    /* All the lines first: every call is drawn over the lines that cross its row */
-    for (int i = 0; i < POOL; i++) {
-        lv_obj_t *l = lv_obj_create(parent);
-        lv_obj_remove_style_all(l);
-        lv_obj_set_width(l, LINE_W);
-        lv_obj_set_style_bg_opa(l, LV_OPA_COVER, 0);
-        lv_obj_clear_flag(l, LV_OBJ_FLAG_CLICKABLE);
-        lv_obj_add_flag(l, LV_OBJ_FLAG_HIDDEN);
-        marks[i].line = l;
-    }
+    memset(marks, 0, sizeof(marks));
+    layer = lv_obj_create(parent);
+    lv_obj_remove_style_all(layer);
+    lv_obj_set_size(layer, WIDTH, BOARD_DISP_H);
+    lv_obj_clear_flag(layer, LV_OBJ_FLAG_CLICKABLE | LV_OBJ_FLAG_SCROLLABLE);
     for (int i = 0; i < BIRDIE_POOL; i++) {
-        lv_obj_t *t = lv_obj_create(parent);
+        lv_obj_t *t = lv_obj_create(layer);
         lv_obj_remove_style_all(t);
         lv_obj_set_size(t, LINE_W, BIRDIE_H);
         lv_obj_set_style_bg_opa(t, LV_OPA_COVER, 0);
         lv_obj_clear_flag(t, LV_OBJ_FLAG_CLICKABLE);
         lv_obj_add_flag(t, LV_OBJ_FLAG_HIDDEN);
         bticks[i] = t;
-    }
-    for (int i = 0; i < POOL; i++) {
-        lv_obj_t *l = lv_label_create(parent);
-        lv_obj_set_style_text_font(l, &SPOT_FONT, 0);
-        lv_obj_set_style_pad_hor(l, 2, 0);
-        /* Readable on the waterfall in every theme: an outline */
-        lv_obj_add_event_cb(l, outline_cb, LV_EVENT_ALL, NULL);
-        lv_obj_refresh_ext_draw_size(l);
-        lv_obj_add_flag(l, LV_OBJ_FLAG_HIDDEN);
-        marks[i].label = l;
     }
     /* Again on a theme change: drawn by spot_marks_layout(), once the cluster column is there too */
     if (!ready) {
