@@ -477,6 +477,29 @@ static void paddles(void) {
     atomic_store(&cfg_paddle_swap, 0);
 }
 
+/* A 5 ms touch of the opposite paddle during a dit. Release both before the dit ends. */
+static void paddle_bounce(void) {
+    long el;
+
+    printf("Opposite-paddle bounce during a dit\n");
+    for (int mode = radio_iambic_a; mode <= radio_iambic_b; mode++) {
+        atomic_store(&cfg_cur_iambic_mode, mode);
+        on(67);
+        check(key_within(true, 100), "iambic %c: 67 starts a dit", mode == radio_iambic_a ? 'A' : 'B');
+        on(68);
+        sleep_ms(5);
+        off(68);
+        off(67);
+        if (mode == radio_iambic_a) {
+            check(key_within(false, 200) && key_stays(false, 150), "iambic A: no dah after release");
+        } else {
+            el = next_element(400);
+            check(el >= 150 && el <= 220 && key_stays(false, 150), "iambic B: one dah after release (%ld ms)", el);
+        }
+    }
+    atomic_store(&cfg_cur_iambic_mode, radio_iambic_a);
+}
+
 static void two_sources(void) {
     long el;
 
@@ -565,6 +588,7 @@ int main(int argc, char **argv) {
     not_cw();
     learn();
     paddles();
+    paddle_bounce();
     two_sources();
     swr();
     unplugged();

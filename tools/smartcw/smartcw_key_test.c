@@ -96,6 +96,23 @@ static void note_map(void) {
           "0, 1, 2 (its other note preset), 63, 69: as any MIDI note, by the MIDI map");
 }
 
+/* Both presses arrive before the first element. An idle squeeze starts with a dit in either order. */
+static void squeeze_order(void) {
+    iambic_t k = {.mode_b = true};
+
+    printf("Paddle squeeze order\n");
+    iambic_paddles(&k, false, true);
+    iambic_paddles(&k, true, true);
+    check(iambic_next(&k, true, true) == PADDLE_DIT, "dah then dit: start with dit");
+    check(iambic_next(&k, true, true) == PADDLE_DAH, "dah then dit held: alternate to dah");
+
+    k = (iambic_t){.mode_b = true};
+    iambic_paddles(&k, true, false);
+    iambic_paddles(&k, true, true);
+    check(iambic_next(&k, true, true) == PADDLE_DIT, "dit then dah: start with dit");
+    check(iambic_next(&k, true, true) == PADDLE_DAH, "dit then dah held: alternate to dah");
+}
+
 /* ---- The keyed notes as a straight key -------------------------------------------------------------------------- */
 
 static void straight(void) {
@@ -252,6 +269,7 @@ int main(int argc, char **argv) {
     snprintf(root, sizeof(root), "%s/sys", argc > 1 ? argv[1] : "build");
     midi_bytes();
     note_map();
+    squeeze_order();
     straight();
     usb_ids(root);
     printf("%d of %d cases right\n", good, cases);
