@@ -48,7 +48,7 @@ function panel() {
   p.eval(`var $st = $("#st"), radio = document.querySelector(".pn-radio"), tuneWant = null, tuneTimer = null, want = {};
     var state = null, stateAt = 0, ses = null, ptt = null, xtune = null;
     function showState() { if (xtune && state) xtune.radio(!!state.tune, state.tune_s); }
-    function requestDraw() {} function logTick() {} function logReconcile() {} function fmtFreq(hz) { return String(hz); }
+    function gpsSend() {} function requestDraw() {} function logTick() {} function logReconcile() {} function fmtFreq(hz) { return String(hz); }
     function wantDrop() { want = {}; } function keyUp(k) { delete held[k]; }`);
   p.eval(between(src, '  function status(', '  /* An https page'));
   p.eval(between(src, '  function send(s) {', '  function set(name, v, v2)'));

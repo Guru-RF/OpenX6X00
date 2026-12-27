@@ -473,6 +473,13 @@ class Countries(unittest.TestCase):
         self.assertEqual(diff[:10], [], "%d of %d differ" % (len(diff), len(radio)))
 
 
+class PanelKeyboard(unittest.TestCase):
+    @unittest.skipUnless(shutil.which("node"), "no node")
+    def test_radio_shortcuts(self):
+        r = subprocess.run(["node", os.path.join(HERE, "for_radio.js")], capture_output=True, text=True)
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+
+
 class PanelToggles(unittest.TestCase):
     @unittest.skipUnless(shutil.which("node"), "no node")
     def test_ft8_and_setting_commands(self):

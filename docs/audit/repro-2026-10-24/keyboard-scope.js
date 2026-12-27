@@ -9,8 +9,9 @@ function panel() {
   const p = page('panel.html');
   p.run('static/js/radio_session.js');
   p.eval(`var counts = {press: 0, release: 0, tune: 0, vol: 0, sent: []};
+    var hands = RadioPttHands.create({el: document.getElementById("pttopts")});
     var ptt = {press: function() { counts.press++; }, release: function() { counts.release++; }};
-    var state = {freq: 14074000, step: 10, vol: 20}, LVL = {vol: {max: 55}}, $pop = $("#pop");
+    var state = {freq: 14074000, step: 10, vol: 20}, LVL = {vol: {max: 55}};
     function cur(k) { return state[k]; }
     function tuneTo() { counts.tune++; }
     function lvlSend() { counts.vol++; }
@@ -18,6 +19,7 @@ function panel() {
     function act(s) { return send(s); }
     var ses = RadioSession.create({send: send, status: function() {}, el: document.getElementById("ses")});
     ses.role = "operate"; ses.ctl = {who: "browser", name: "other", mine: false};`);
+  p.eval(between(p.source, '  /* ---- Pop-ups ---- */', '  /* ---- Controls ---- */'));
   p.eval(between(p.source, '  /* ---- Keys (the Keys tab, PTT) ---- */', '  /* ---- Audio over TCI'));
   return p;
 }
@@ -25,6 +27,7 @@ function remote() {
   const p = page('remote.html');
   p.run('static/js/radio_session.js');
   p.eval(`var counts = {press: 0, release: 0, sent: []};
+    var hands = RadioPttHands.create({el: document.getElementById("pttopts")});
     var ptt = {press: function() { counts.press++; }, release: function() { counts.release++; }};
     function send(s) { counts.sent.push(s); return true; }
     function act(s) { return send(s); }
@@ -80,13 +83,16 @@ for (const [sel, name] of [['#snd', 'Sound'], ['#theme', 'Light'], ['#appmode', 
   check('Panel, a select focused, the right arrow', {tune: r.counts.tune, prevented: r.down.defaultPrevented}, {tune: 0, prevented: false});
 }
 {
-  const p = panel(); p.$('#pop').prop('hidden', false); p.doc.activeElement.blur();
+  const p = panel(); p.ctx.hands.opt.space = true; p.ctx.popFreq(); p.doc.activeElement.blur();
   check('Panel, its own pop-up open, Space', ptt(press(p, ' ')), {ptt: 0});
 }
 {
   const p = panel();
   let r = press(p, ' ');
-  check('Panel, nothing focused, Space (PTT as before)', {ptt: r.counts.press, released: r.counts.release, prevented: r.down.defaultPrevented}, {ptt: 1, released: 1, prevented: true});
+  check('Panel, nothing focused, Space', {ptt: r.counts.press, released: r.counts.release, prevented: r.down.defaultPrevented}, {ptt: 0, released: 0, prevented: false});
+  p.ctx.hands.opt.space = true;
+  r = press(p, ' ');
+  check('Panel, nothing focused, Space opted in', {ptt: r.counts.press, released: r.counts.release, prevented: r.down.defaultPrevented}, {ptt: 1, released: 1, prevented: true});
   r = press(p, 'ArrowRight');
   check('Panel, nothing focused, the right arrow tunes', {tune: r.counts.tune}, {tune: 1});
   focus(p, '#snd');
@@ -97,20 +103,21 @@ for (const [sel, name] of [['#snd', 'Sound'], ['#theme', 'Light'], ['#appmode', 
   check('Panel, the PTT button focused, Space held', {ptt: p.ctx.counts.press, released: p.ctx.counts.release, prevented: down.defaultPrevented}, {ptt: 1, released: 1, prevented: true});
 }
 {
-  /* A click with the mouse leaves the keyboard where it was (Safari does so for every button): Space after
-   * a click on Sound is PTT, as before; a button reached with Tab keeps Space for itself */
+  /* Allow normal mouse focus on buttons as well as fields and menus. */
   const p = panel();
   const md = new Event('mousedown'); p.doc.querySelector('#snd').dispatchEvent(md);
-  check('Panel, a mouse press on Sound takes no focus', {prevented: md.defaultPrevented}, {prevented: true});
+  check('Panel, a mouse press on Sound allows focus', {prevented: md.defaultPrevented}, {prevented: false});
   const mi = new Event('mousedown'); p.$("<input id='x'>").appendTo(p.doc.body)[0].dispatchEvent(mi);
   check('Panel, a mouse press on a field focuses it as ever', {prevented: mi.defaultPrevented}, {prevented: false});
   /* base.html's menu opens on :focus-within: a tap must still focus its group button */
   const mm = new Event('mousedown'); p.$("<nav><div class='grp'><button type='button'>Remote</button></div></nav>").prependTo(p.doc.body).find('button')[0].dispatchEvent(mm);
   check('Panel, a mouse press on the menu at the top focuses it as ever', {prevented: mm.defaultPrevented}, {prevented: false});
 }
-/* A mouse press on a panel button gives the keyboard back to the page, whatever had it: the menu at the
- * top closes (it is open while it has the focus), a field is left, and Space is PTT */
-const mouseDown = (p, sel) => { const ev = new Event('mousedown'); p.doc.querySelector(sel).dispatchEvent(ev); return ev; };
+/* Simulate the browser's default focus after mousedown. */
+function mouseDown(p, sel) {
+  const button = p.doc.querySelector(sel);
+  if (button.dispatchEvent(new Event('mousedown'))) button.focus();
+}
 const active = p => p.doc.activeElement === p.doc.body ? 'body' : p.doc.activeElement.id || p.doc.activeElement.tagName;
 {
   const p = panel();
@@ -118,21 +125,21 @@ const active = p => p.doc.activeElement === p.doc.body ? 'body' : p.doc.activeEl
   focus(p, '#navbtn');
   mouseDown(p, '#snd');
   const r = press(p, ' ');
-  check('Panel, the menu at the top open, a click on Sound, then Space', {focus: active(p), ptt: r.counts.press}, {focus: 'body', ptt: 1});
+  check('Panel, the menu at the top open, a click on Sound, then Space', {focus: active(p), ptt: r.counts.press}, {focus: 'snd', ptt: 0});
 }
 {
   const p = panel();
   focus(p, '#lg-call');
   mouseDown(p, '#lg-log');
   const r = press(p, ' ');
-  check('Panel, a call typed, a click on LOG, then Space', {focus: active(p), ptt: r.counts.press}, {focus: 'body', ptt: 1});
+  check('Panel, a call typed, a click on LOG, then Space', {focus: active(p), ptt: r.counts.press}, {focus: 'lg-log', ptt: 0});
 }
 {
   const p = panel();
   focus(p, '#snd');
   mouseDown(p, '#theme');
   const r = press(p, ' ');
-  check('Panel, Sound reached with Tab, a click on Light, then Space', {focus: active(p), ptt: r.counts.press}, {focus: 'body', ptt: 1});
+  check('Panel, Sound reached with Tab, a click on Light, then Space', {focus: active(p), ptt: r.counts.press}, {focus: 'theme', ptt: 0});
 }
 
 /* ---- Screen page (remote.html) ---- */
@@ -158,20 +165,24 @@ for (const [sel, name] of [['[data-key="GEN"]', 'GEN'], ['#snd', 'Sound'], ['#fu
 {
   const p = remote();
   let r = press(p, 'Enter');
-  check('Screen, nothing focused, Enter pushes the MFK (as before)', {sent: r.counts.sent, prevented: r.down.defaultPrevented}, {sent: ['key MFK 1', 'key MFK 0'], prevented: true});
+  check('Screen, nothing focused, Enter', {sent: r.counts.sent, prevented: r.down.defaultPrevented}, {sent: [], prevented: false});
   r = press(p, 'F2');
   check('Screen, nothing focused, F2', {sent: r.counts.sent}, {sent: ['key F2 1', 'key F2 0']});
   r = press(p, 'ArrowLeft', {shiftKey: true});
   check('Screen, nothing focused, Shift + the left arrow', {sent: r.counts.sent}, {sent: ['knob main -10']});
   r = press(p, ' ');
-  check('Screen, nothing focused, Space (PTT as before)', ptt(r), {ptt: 1, prevented: true});
+  check('Screen, nothing focused, Space', ptt(r), {ptt: 0, prevented: false});
+  p.ctx.hands.opt.space = true;
+  check('Screen, nothing focused, Enter with Space opted in', {sent: press(p, 'Enter').counts.sent}, {sent: []});
+  r = press(p, ' ');
+  check('Screen, nothing focused, Space opted in', ptt(r), {ptt: 1, prevented: true});
   focus(p, '#pttbtn');
   r = press(p, ' ');
   check('Screen, the PTT button focused, Space', ptt(r), {ptt: 1, prevented: true});
   r = press(p, 'Enter');
   check('Screen, the PTT button focused, Enter is not the MFK', {sent: r.counts.sent}, {sent: []});
   const md = new Event('mousedown'); p.doc.querySelector('#snd').dispatchEvent(md);
-  check('Screen, a mouse press on Sound takes no focus', {prevented: md.defaultPrevented}, {prevented: true});
+  check('Screen, a mouse press on Sound allows focus', {prevented: md.defaultPrevented}, {prevented: false});
 }
 
 {
@@ -180,7 +191,7 @@ for (const [sel, name] of [['[data-key="GEN"]', 'GEN'], ['#snd', 'Sound'], ['#fu
   focus(p, '#navbtn');
   mouseDown(p, '[data-key="GEN"]');
   const r = press(p, 'Enter');
-  check('Screen, the menu at the top open, a click on GEN, then Enter', {focus: active(p), sent: r.counts.sent}, {focus: 'body', sent: ['key MFK 1', 'key MFK 0']});
+  check('Screen, the menu at the top open, a click on GEN, then Enter', {focus: active(p), sent: r.counts.sent}, {focus: 'BUTTON', sent: []});
 }
 /* The picture list picked with the mouse gives the keyboard back to the radio; reached with Tab it keeps it */
 function picture() {
