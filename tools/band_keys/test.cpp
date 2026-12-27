@@ -311,6 +311,57 @@ static void shifted() {
     assert(s.p_band_split.get() && !s.p_tx_outside_bands.get());
 }
 
+// The carrier off the dial, RTTY's with its dial on the mark (#495): what the spectrum and the waterfall place the
+// base's frames by, on receive and TX, in every mode; the dial where it was, and nothing left after.
+static void carrier() {
+    auto &s = cfg_sm;
+    constexpr int dial = 14087330, tone = 700, usb = -575, lsb = 1025;
+    static const struct { uint32_t caps; int cw; } bases[] = {
+        {HW_CAP_TX_IQ_OFFSET, -tone},           // Xiegu's X6100 base up to 1.1.8: in CW centred on the oscillator
+        {HW_CAP_TX_SPECTRUM_ON_DIAL, -tone},    // from 1.1.9 on: on TX that offset over the zoom
+        {HW_CAP_CW_SPECTRUM_ON_DIAL, 0},        // the X6200's: on the dial
+    };
+    int told = 0;
+    auto sub = s.cp_carrier_offset.subscribe([](Subject *, void *n) { ++*static_cast<int *>(n); }, &told);
+
+    s.p_key_tone.set(tone);
+    start(7, dial, radio_mode_usb);
+    for (const auto &base : bases) {
+        cfg_hw_caps_set(base.caps);
+        for (bool on : {true, false}) {
+            cfg_carrier_offset_set(on ? usb : 0, on ? lsb : 0);
+            for (int zoom : {1, 4}) {
+                for (auto m : {radio_mode_usb, radio_mode_lsb, radio_mode_cw, radio_mode_usb_dig, radio_mode_cwr,
+                               radio_mode_lsb_dig, radio_mode_am, radio_mode_nfm}) {
+                    const bool up = m == radio_mode_usb || m == radio_mode_usb_dig;
+                    const bool down = m == radio_mode_lsb || m == radio_mode_lsb_dig;
+                    const int off = !on ? 0 : up ? usb : down ? lsb : 0;
+                    const int lo = m == radio_mode_cw ? base.cw : m == radio_mode_cwr ? -base.cw : off;
+                    s.cp_cur_mode.set(m);
+                    s.p_mode_zoom.set(zoom);
+                    assert(s.cp_carrier_offset.get() == off && cfg_carrier_offset_for(m) == off);
+                    assert(s.cp_mode_lo_offset.get() == lo);
+                    assert(s.cp_mode_tx_lo_offset.get() == (base.caps & HW_CAP_TX_SPECTRUM_ON_DIAL ? lo / zoom : lo));
+                    assert(s.cp_fg_freq.get() == dial);
+                }
+            }
+        }
+    }
+    // Told when it changes only, and by the mode of the VFO in use.
+    s.cp_cur_mode.set(radio_mode_usb);
+    told = 0;
+    cfg_carrier_offset_set(usb, lsb);
+    cfg_carrier_offset_set(usb, lsb);
+    assert(told == 1);
+    s.p_band_vfob_mode.set(radio_mode_lsb);
+    assert(told == 1);
+    s.vfo_toggle();
+    assert(told == 2 && s.cp_carrier_offset.get() == lsb && s.cp_mode_lo_offset.get() == lsb);
+    s.vfo_toggle();
+    cfg_carrier_offset_set(0, 0);
+    assert(told == 4 && s.cp_carrier_offset.get() == 0 && s.cp_mode_lo_offset.get() == 0);
+}
+
 namespace tx_shift {
 // The two controls on the Settings row and the MFK AGC button.
 static lv_obj_t spin, sw;
@@ -937,6 +988,7 @@ int main(int argc, char **argv) {
     else if (which == "us_phone") us_phone();
     else if (which == "shift") shifted();
     else if (which == "tx_shift") tx_shift::test();
+    else if (which == "carrier") carrier();
     else if (which == "split") plain_split();
     else if (which == "outside") outside_plan();
     else if (which == "occupied") occupied_edges();

@@ -94,6 +94,11 @@ class SettingsManager {
     // when they changed: the LO offset and the Iambic mode in use are computed from them. Declared before
     // cp_mode_lo_offset and cp_iambic_mode, whose compute fns read it
     uint32_t hw_caps_ = 0;
+    // The carrier's distance from the dial in USB and in LSB, Hz (cfg_carrier_offset_set, #495): RTTY open with its
+    // dial on the mark, 0 otherwise. Never saved. radio.c reads them on any thread. Declared before
+    // cp_carrier_offset and cp_mode_lo_offset, whose compute fns read them
+    std::atomic<int32_t> carrier_usb_{0};
+    std::atomic<int32_t> carrier_lsb_{0};
 
     // -- Parameters (public for C-API / UI access; live for the whole program) --
     // All regular GLOBAL/BAND/MODE params are declared with NSDMI here (one
@@ -1060,9 +1065,13 @@ class SettingsManager {
     ComputedParameter<int32_t> cp_cur_agc;
     ComputedParameter<int32_t> cp_bg_freq;
 
+    // The carrier's distance from the dial in the mode in use, Hz (carrier_offset): RTTY with its dial on the mark
+    // (#495), in USB and LSB only; 0 otherwise. Driven by cp_cur_mode, carrier_usb_ and carrier_lsb_.
+    ComputedParameter<int32_t> cp_carrier_offset;
     // Computed mode LO offset, where the base's spectrum is centred: CW → -key_tone,
-    // CWR → +key_tone, else 0; 0 in every mode with HW_CAP_CW_SPECTRUM_ON_DIAL.
-    // Driven by cp_cur_mode, p_key_tone and hw_caps_.
+    // CWR → +key_tone, else 0; 0 in every mode with HW_CAP_CW_SPECTRUM_ON_DIAL. The carrier's
+    // distance from the dial (cp_carrier_offset) comes on top.
+    // Driven by cp_cur_mode, p_key_tone, hw_caps_, carrier_usb_ and carrier_lsb_.
     ComputedParameter<int32_t> cp_mode_lo_offset;
     // The same while the base transmits: cp_mode_lo_offset's, over the zoom (p_mode_zoom) with
     // HW_CAP_TX_SPECTRUM_ON_DIAL, Xiegu's X6100 base from 1.1.9 on (lo_offset.h, #191).
@@ -1169,6 +1178,18 @@ class SettingsManager {
         if (p_transverter_1_shift.get() && freq >= p_transverter_1_from.get() && freq <= p_transverter_1_to.get())
             return p_transverter_1_shift.get();
         return 0;
+    }
+
+    // The carrier's distance from the dial in `mode`, Hz: carrier_usb_ in USB and USB-D, carrier_lsb_ in LSB and
+    // LSB-D, 0 in the others. Any thread
+    int32_t carrier_offset(int32_t mode) const {
+        switch (mode) {
+            case radio_mode_usb:
+            case radio_mode_usb_dig: return carrier_usb_.load();
+            case radio_mode_lsb:
+            case radio_mode_lsb_dig: return carrier_lsb_.load();
+            default:                 return 0;
+        }
     }
 
     // The WR12 receives `freq`: on the X6200 with p_wr12 on, 54 MHz-1 GHz, where no transverter with a shift covers it

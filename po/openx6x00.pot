@@ -11570,6 +11570,18 @@ msgid "%g Bd, %i Hz, Reverse %s"
 msgstr ""
 
 #: src/rtty_send.c
+msgid ""
+"Dial:\n"
+"Mark"
+msgstr ""
+
+#: src/rtty_send.c
+msgid ""
+"Dial:\n"
+"Carrier"
+msgstr ""
+
+#: src/rtty_send.c
 #, c-format
 msgid "#%06x No callsign: Settings > General > STATION#"
 msgstr ""

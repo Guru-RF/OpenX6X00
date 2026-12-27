@@ -31,6 +31,10 @@ int32_t lo_offset_rx(int32_t mode, int32_t key_tone, uint32_t caps);
  * v0.3.10), seven eighths of it below the line in CW (#191) */
 int32_t lo_offset_tx(int32_t mode, int32_t key_tone, uint32_t caps, int32_t zoom);
 
+/* lo_offset_tx's from a receive offset known already: RTTY's with its dial on the mark (#495), the carrier the mark's
+ * tone from the dial. As in CW the signal is that tone from the oscillator, so with Xiegu's 1.1.9 it is over the zoom */
+int32_t lo_offset_tx_from(int32_t rx, uint32_t caps, int32_t zoom);
+
 #ifdef __cplusplus
 }
 #endif

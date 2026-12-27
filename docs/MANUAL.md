@@ -5295,8 +5295,8 @@ the text.
   while the card's DATA partition is not mounted.
 - The web configurator's Logs page lists the days under the QSOs: read one
   in the browser, download it, or delete it.
-- To log a contact, press Log QSO on page 6 in RTTY or PSK, or use the
-  [browser panel](#browser-panel) Log tab in any of these modes.
+- To log a contact, press Log QSO on page 7 in RTTY or page 6 in PSK, or use
+  the [browser panel](#browser-panel) Log tab in any of these modes.
 
 ### RTTY
 
@@ -5316,9 +5316,11 @@ under [Waterfall](#waterfall)).
 | 3 macros | CQ, Answer, Report, Stop TX |
 | 4 macros | TNX, 73, QRZ, Stop TX |
 | 5 | Power, Ext tune, Clear, Preset |
-| 6 logging | DX call, RST snt, RST rcv, Log QSO |
+| 6 | Dial |
+| 7 logging | DX call, RST snt, RST rcv, Log QSO |
 
-Up to v0.3.13 RTTY had two pages: the decoder's and Power.
+Up to v0.3.13 RTTY had two pages: the decoder's and Power. Up to v0.3.16 it
+had six, logging on page 6.
 
 - Amateur RTTY is Rate 45.45, Shift 170 and Reverse Off, in LSB (the usual)
   or USB: press Preset (page 5) until it shows Ham. With Reverse off the
@@ -5333,6 +5335,19 @@ Up to v0.3.13 RTTY had two pages: the decoder's and Power.
   gives Ham. Center stays where it is. The decoder follows at once, the
   transmitter from the next transmission, and the three are kept as when
   turned with the knob.
+- Center (page 1) goes from 800 to 2470 Hz, up to v0.3.16 to 1600. On 2210
+  in LSB, with Shift 170 and Reverse Off, the tones are mark 2125 and space
+  2295 Hz, and the dial shows the LSB carrier.
+- Dial (page 6) sets what the dial shows. Carrier, the default: the carrier,
+  as in SSB; the log gets the middle of mark and space. Mark: the mark's
+  radio frequency, which the log gets too. The radio then tunes the mark's
+  tone below the dial in USB and above it in LSB, and Center, Shift, Reverse
+  and Preset leave the mark where it is. A press keeps the number on the
+  dial and moves the radio, so tune the station in again. The setting is
+  kept. It counts only in RTTY, in LSB and USB: closing RTTY or another mode
+  puts the radio back on the dial. Channels hold the carrier with either.
+  With Mark the radio's own tuner does not tune where its carrier, the
+  mark's tone from the dial, falls outside the bands.
 - Send... (page 2) opens a line to type, up to 199 characters; Enter (or
   the on-screen keyboard's tick) sends it and, with nothing typed, only
   closes it. Esc, or the on-screen keyboard's keyboard key (bottom left),
@@ -5369,14 +5384,14 @@ Up to v0.3.13 RTTY had two pages: the decoder's and Power.
   Olivia share the same call and reports. RTTY reads `/mnt/rtty_macros.txt`
   each time it opens. You can also edit it on the web configurator's
   Macros page.
-- DX call on pages 2 and 6 opens a box for typing the call. A decoded
+- DX call on pages 2 and 7 opens a box for typing the call. A decoded
   call such as `9A7B` in `CQ TEST 9A7B 9A7B` fills an empty box. A call
   after `DE` replaces the current call. Hold DX call to clear the call
   and reset both reports.
 - Press RST snt or RST rcv to edit all three digits with the on-screen
   or external keyboard. For example, enter `579` for strength 7. Hold
   the button to reset that report to `599`.
-- Hold F1 on page 1 to reach page 6. Check DX call and both reports,
+- Hold F1 on page 1 to reach page 7. Check DX call and both reports,
   then press Log QSO. Both your station callsign and DX call are
   required. The contact goes into the active Field Ops log or the day's
   log, and the worked list.
@@ -9703,7 +9718,8 @@ filter, the switches and the levels, whenever something changes; `lock` is 1
 while the frequency is locked by the user or held by an app, `ulock` the
 user's lock alone; `kt` the key tone, and `cwrise` 1 where CW's tone rises
 as the dial goes up, as CW-R's does, the X6200: its CW passband lies like
-CW-R's), the
+CW-R's; `carrier` the carrier's distance from the dial in Hz, from where the
+LSB or USB passband lies: 0, but in RTTY with Dial on Mark), the
 S-meter (`m <dB>`, ten a second), the TX meters (`t <W> <SWR> <ALC>`), the
 bands and the band plan (`bands`, `plan`; again when either changes: another
 plan or region, a band edited on the web page), the spots (`spots [...]`) and the

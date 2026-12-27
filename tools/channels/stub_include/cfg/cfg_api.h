@@ -4,4 +4,5 @@
 #include <stdint.h>
 typedef struct ComputedParamInt ComputedParamInt;
 int32_t cparam_i_get(const ComputedParamInt *p);
-extern ComputedParamInt *cfg_fg_freq, *cfg_cur_mode, *cfg_cur_agc, *cfg_cur_pre, *cfg_cur_att;
+extern ComputedParamInt *cfg_fg_freq, *cfg_cur_mode, *cfg_cur_agc, *cfg_cur_pre, *cfg_cur_att,
+                        *cfg_carrier_offset;

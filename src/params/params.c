@@ -77,6 +77,7 @@ params_t params = {
     .rtty_shift = 450, .rtty_rate = 5000, .rtty_reverse = true,
     .rtty_bits              = 5,
     .rtty_snr               = 3.0f,
+    .rtty_mark              = { .x = false,     .name = "rtty_mark" },
 
     .ft8_tx_freq            = { .x = 1325,      .name = "ft8_tx_freq" },
     .js8_tx_freq           = { .name = "js8_tx_freq", .x = 1500 },
@@ -335,6 +336,7 @@ static bool params_load() {
         if (params_load_bool(&params.icon_menus, name, i)) continue;
         if (params_load_js8(&params, name, i)) continue;
         if (params_load_cw_beacon(&params, name, i)) continue;
+        if (params_load_bool(&params.rtty_mark, name, i)) continue;
         if (params_load_bool(&params.sstv_denoise, name, i)) continue;
         if (params_load_bool(&params.sstv_reply_rx, name, i)) continue;
         if (params_load_uint8(&params.sstv_tx_mode, name, i)) continue;
@@ -500,6 +502,7 @@ static bool params_save() {
     params_save_bool(&params.icon_menus);
     params_save_js8(&params);
     params_save_cw_beacon(&params);
+    params_save_bool(&params.rtty_mark);
     params_save_bool(&params.sstv_denoise);
     params_save_bool(&params.sstv_reply_rx);
     params_save_uint8(&params.sstv_tx_mode);

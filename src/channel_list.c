@@ -325,7 +325,8 @@ bool channels_add_current(void) {
     channel_t *c = &list[list_len];
 
     memset(c, 0, sizeof(*c));
-    c->freq = cparam_i_get(cfg_fg_freq);
+    /* The carrier's: the dial, but in RTTY with the dial on the mark (#495) */
+    c->freq = cparam_i_get(cfg_fg_freq) + cparam_i_get(cfg_carrier_offset);
     c->mode = cparam_i_get(cfg_cur_mode);
     c->agc = cparam_i_get(cfg_cur_agc);
     c->pre = cparam_i_get(cfg_cur_pre) != 0;

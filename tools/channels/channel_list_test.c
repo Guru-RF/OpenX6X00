@@ -32,9 +32,10 @@
 
 /* The radio's settings, for Add */
 struct ComputedParamInt { int32_t v; };
-static ComputedParamInt freq = {14074000}, mode = {radio_mode_usb}, agc = {radio_agc_auto}, pre = {0}, att = {1};
+static ComputedParamInt freq = {14074000}, mode = {radio_mode_usb}, agc = {radio_agc_auto}, pre = {0}, att = {1},
+                        carrier = {0};
 ComputedParamInt *cfg_fg_freq = &freq, *cfg_cur_mode = &mode, *cfg_cur_agc = &agc, *cfg_cur_pre = &pre,
-                 *cfg_cur_att = &att;
+                 *cfg_cur_att = &att, *cfg_carrier_offset = &carrier;
 
 int32_t cparam_i_get(const ComputedParamInt *p) {
     return p->v;
@@ -238,6 +239,11 @@ int main(void) {
           channels_get(10)->freq == 14074000 && channels_get(10)->att, "Add: the radio's settings, no app");
     check(channels_load() && !strcmp(channels_get(2)->app, "RTTY") && !channels_get(10)->app[0],
           "all of it on the card");
+    /* RTTY with its dial on the mark (#495): the radio is tuned the mark's tone off the dial, and so is the channel */
+    freq.v = 14088000, carrier.v = -885;
+    check(channels_add_current() && channels_get(11)->freq == 14087115 && channels_delete(11),
+          "Add with the carrier off the dial: the carrier's frequency");
+    freq.v = 14074000, carrier.v = 0;
 
     /* a recall: 2 is DDK2 (RTTY), 0 PLAIN (none), 4 LATER (HELL) */
     check(!strcmp(recall(2, true, &opened), "app=RTTY freq=4582200 mode=USB-D agc=SLOW pre=0 att=1") && opened,

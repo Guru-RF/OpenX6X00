@@ -11,7 +11,8 @@
  *    3 and 4 the six macros (press sends, hold edits), Stop TX next to them
  *    5 Power, Ext tune, Clear, Preset (Ham: 45.45 baud, 170 Hz, Reverse off; Weather: the defaults, 50 baud, 450 Hz,
  *      Reverse on, for the weather stations)
- *    6 DX call, sent and received RST, Log QSO
+ *    6 Dial (Carrier, as in SSB, or Mark: the frequency on the dial and in the log is the RF mark's, #495)
+ *    7 DX call, sent and received RST, Log QSO; the last, so that a hold on page 1 reaches it
  *
  *  With a USB or Bluetooth keyboard a letter or digit typed on the main screen opens the line with it in, as CW's
  *  line does in CW (cw_field.c), and CapsLock+1 to 6 send the macros. The macros' tokens are the PSK and Olivia
@@ -66,23 +67,27 @@ static void rst_hold(button_data_t *b);
 static void clear_press(button_data_t *b);
 static const char *preset_label(void);
 static void preset_press(button_data_t *b);
+static const char *dial_label(void);
+static void dial_press(button_data_t *b);
 static void macro_press(int idx);
 static void macro_hold(int idx);
 
 /* ---- the pages ---- */
 
-static buttons_page_t page_3, page_4, page_5;
+static buttons_page_t page_3, page_4, page_5, page_6;
 
-static button_data_t btn_p2 = {.type = BTN_TEXT, .label = "(RTTY 2:6)", .press = button_next_page_cb,
+static button_data_t btn_p2 = {.type = BTN_TEXT, .label = "(RTTY 2:7)", .press = button_next_page_cb,
                                .hold = button_prev_page_cb, .next = &page_3, .prev = &buttons_page_rtty};
-static button_data_t btn_p3 = {.type = BTN_TEXT, .label = "(RTTY 3:6)", .press = button_next_page_cb,
+static button_data_t btn_p3 = {.type = BTN_TEXT, .label = "(RTTY 3:7)", .press = button_next_page_cb,
                                .hold = button_prev_page_cb, .next = &page_4, .prev = &rtty_page_send};
-static button_data_t btn_p4 = {.type = BTN_TEXT, .label = "(RTTY 4:6)", .press = button_next_page_cb,
+static button_data_t btn_p4 = {.type = BTN_TEXT, .label = "(RTTY 4:7)", .press = button_next_page_cb,
                                .hold = button_prev_page_cb, .next = &page_5, .prev = &page_3};
-static button_data_t btn_p5 = {.type = BTN_TEXT, .label = "(RTTY 5:6)", .press = button_next_page_cb,
-                               .hold = button_prev_page_cb, .next = &rtty_page_log, .prev = &page_4};
-static button_data_t btn_p6 = {.type = BTN_TEXT, .label = "(RTTY 6:6)", .press = button_next_page_cb,
-                               .hold = button_prev_page_cb, .next = &buttons_page_rtty, .prev = &page_5};
+static button_data_t btn_p5 = {.type = BTN_TEXT, .label = "(RTTY 5:7)", .press = button_next_page_cb,
+                               .hold = button_prev_page_cb, .next = &page_6, .prev = &page_4};
+static button_data_t btn_p6 = {.type = BTN_TEXT, .label = "(RTTY 6:7)", .press = button_next_page_cb,
+                               .hold = button_prev_page_cb, .next = &rtty_page_log, .prev = &page_5};
+static button_data_t btn_p7 = {.type = BTN_TEXT, .label = "(RTTY 7:7)", .press = button_next_page_cb,
+                               .hold = button_prev_page_cb, .next = &buttons_page_rtty, .prev = &page_6};
 
 static button_data_t btn_send  = {.type = BTN_TEXT, .label = "Send...", .press = send_press};
 static button_data_t btn_stop  = {.type = BTN_TEXT, .label = "Stop\nTX", .press = stop_press};
@@ -92,6 +97,7 @@ static button_data_t btn_rcvd  = {.type = BTN_TEXT_FN, .label_fn = rcvd_label, .
 static button_data_t btn_log   = {.type = BTN_TEXT, .label = "Log QSO", .press = log_press};
 static button_data_t btn_clear = {.type = BTN_TEXT, .label = "Clear", .press = clear_press};
 static button_data_t btn_preset = {.type = BTN_TEXT_FN, .label_fn = preset_label, .press = preset_press};
+static button_data_t btn_dial  = {.type = BTN_TEXT_FN, .label_fn = dial_label, .press = dial_press};
 
 /* button_data_t has no user pointer: a press and a hold for each */
 #define MACRO_BTN(n)                                                                                          \
@@ -117,7 +123,8 @@ buttons_page_t        rtty_page_send = {{&btn_p2, &btn_send, &btn_stop, &btn_dx,
 static buttons_page_t page_3 = {{&btn_p3, &btn_macro0, &btn_macro1, &btn_macro2, &btn_stop}};
 static buttons_page_t page_4 = {{&btn_p4, &btn_macro3, &btn_macro4, &btn_macro5, &btn_stop}};
 static buttons_page_t page_5 = {{&btn_p5, &btn_dig_pwr, &btn_ext_tune, &btn_clear, &btn_preset}};
-buttons_page_t        rtty_page_log = {{&btn_p6, &btn_dx, &btn_rst, &btn_rcvd, &btn_log}};
+static buttons_page_t page_6 = {{&btn_p6, &btn_dial}};
+buttons_page_t        rtty_page_log = {{&btn_p7, &btn_dx, &btn_rst, &btn_rcvd, &btn_log}};
 
 /* A BTN_TEXT_FN without a subject never repaints by itself; one not on the page shown has nothing to repaint */
 static void refresh(button_data_t *b) {
@@ -249,6 +256,18 @@ static void preset_press(button_data_t *b) {
 
     rtty_preset_set(i);
     msg_update_text_fmt("%g Bd, %i Hz, Reverse %s", p->rate / 100.0, p->shift, p->reverse ? _("On") : _("Off"));
+    refresh(b);
+}
+
+/* ---- the dial (#495) ---- */
+
+/* What the dial shows: the carrier, as in SSB, or the mark (rtty_mark_dial) */
+static const char *dial_label(void) {
+    return rtty_mark_dial() ? N_("Dial:\nMark") : N_("Dial:\nCarrier");
+}
+
+static void dial_press(button_data_t *b) {
+    rtty_mark_dial_set(!rtty_mark_dial());
     refresh(b);
 }
 

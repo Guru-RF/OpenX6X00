@@ -31,7 +31,9 @@ static const char *station_qth(void) { return "JO31JG"; }
 #define cparam_i_get(p) 14085330 /* RX VFO in split */
 #define radio_tx_freq() 14087330
 #define psk_tx_get_center() 1451
-static enum { radio_mode_lsb, radio_mode_lsb_dig } cur_mode = radio_mode_lsb;
+static enum {
+    radio_mode_lsb, radio_mode_lsb_dig, radio_mode_usb, radio_mode_usb_dig, radio_mode_cw
+} cur_mode = radio_mode_lsb;
 #include "build/rtty_freq.inc"
 static struct { bool active; } st;
 
@@ -85,11 +87,14 @@ typedef void lv_timer_t;
 #define keyboard_ready() true
 #define scheduler_put(fn, arg, size) fn(arg)
 #define _(s) (s)
+#define N_(s) (s)
 #define theme_hex(c) 0u
 #define RTTY_OFF 0
 #define rtty_get_state() 1
 #define rtty_preset_now() 0
 #define rtty_preset_set(i) ((void)0)
+#define rtty_mark_dial() params.rtty_mark.x
+#define rtty_mark_dial_set(on) ((void)(params.rtty_mark.x = (on)))
 #define rtty_tx_stop() ((void)0)
 #define rtty_tx_on() false
 /* The front keys that close a text box: tools/rtty_keyboard has them */
@@ -308,10 +313,48 @@ static bool manual(void) {
     return true;
 }
 
+/* RTTY's logged frequency (#495): the middle of mark and space, the centre off the dial on the sideband's side; with
+ * the dial on the mark (the Dial button) the dial's. Where the tones then are: tools/rtty_tx */
+static bool frequency(void) {
+    static const struct { int mode; uint32_t middle; } modes[] = {
+        {radio_mode_lsb, 14086130}, {radio_mode_lsb_dig, 14086130},
+        {radio_mode_usb, 14088530}, {radio_mode_usb_dig, 14088530},
+    };
+    button_data_t *dial = find_button("Dial:"), *log = find_button("Log QSO");
+    CHECK(dial && dial->press && log && !strcmp(dial->label_fn(), "Dial:\nCarrier"));
+    for (int i = 0; i < 4; i++) {
+        cur_mode = modes[i].mode;
+        CHECK(rtty_log_freq() == modes[i].middle && rtty_signal_freq(14085330) == modes[i].middle - 2000);
+        dial->press(dial);
+        CHECK(!strcmp(dial->label_fn(), "Dial:\nMark"));
+        CHECK(rtty_log_freq() == 14087330 && rtty_signal_freq(14085330) == 14085330);
+        dial->press(dial);
+        CHECK(!strcmp(dial->label_fn(), "Dial:\nCarrier") && rtty_log_freq() == modes[i].middle);
+    }
+    /* A saved QSO, in USB: the middle, then the mark */
+    st.active = false;
+    qso_log_record_t *r = NULL;
+    int skipped, before = adif_read("build/day.adi", &r, &skipped);
+    free(r);
+    digi_qso_set_dx("K1ABC");
+    log->press(log);
+    dial->press(dial);
+    digi_qso_set_dx("K2ABC");
+    log->press(log);
+    dial->press(dial);
+    CHECK(adif_read("build/day.adi", &r, &skipped) == before + 2);
+    CHECK(r[before].freq_mhz == 14088530 / 1e6 && !strcmp(r[before].remote_call, "K1ABC"));
+    CHECK(r[before + 1].freq_mhz == 14087330 / 1e6 && !strcmp(r[before + 1].remote_call, "K2ABC"));
+    free(r);
+    cur_mode = radio_mode_lsb;
+    return true;
+}
+
 int main(void) {
     if (!qso_log_init()) return 2;
-    bool a = pickup(), b = report(), c = logging(), d = psk_logging(), e = manual();
-    printf("#489 DX pickup %s\n#490 RST %s\n#491 RTTY Log QSO %s\n#491 PSK Log QSO %s\n",
-           a ? "PASS" : "FAIL", b ? "PASS" : "FAIL", c ? "PASS" : "FAIL", d ? "PASS" : "FAIL");
-    return !(a && b && c && d && e);
+    bool a = pickup(), b = report(), c = logging(), d = psk_logging(), e = manual(), f = frequency();
+    printf("#489 DX pickup %s\n#490 RST %s\n#491 RTTY Log QSO %s\n#491 PSK Log QSO %s\n#495 RTTY frequency %s\n",
+           a ? "PASS" : "FAIL", b ? "PASS" : "FAIL", c ? "PASS" : "FAIL", d ? "PASS" : "FAIL",
+           f ? "PASS" : "FAIL");
+    return !(a && b && c && d && e && f);
 }

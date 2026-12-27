@@ -18,6 +18,7 @@
 #include "radio.h"
 #include "tx_player.h"
 #include "digi_textlog.h"
+#include "scheduler.h"
 #include "rtty_send.h"
 #include "rtty_tx.h"            /* the ITA2 table and the transmitter */
 
@@ -31,6 +32,7 @@
 #include <string.h>
 #include <pthread.h>
 #include <time.h>
+#include <unistd.h>
 
 #define SYMBOL_OVER 8
 #define SYMBOL_FACTOR 2
@@ -73,6 +75,7 @@ static bool           rx_letter     = true;
 static bool         ready = false;
 /* The LVGL thread opens and closes the app, the TX thread takes it from TX back to RX */
 static _Atomic rtty_state_t state = RTTY_OFF;
+static atomic_bool          tx_on;      /* the TX thread runs: from the first line queued to the end */
 
 static radio_mode_t cur_mode;
 
@@ -228,10 +231,12 @@ static int side(void) {
     }
 }
 
-/* The text log's frequency: the middle of mark and space, the RTTY centre the dial's side of the audio */
+/* The text log's frequency: the middle of mark and space, the RTTY centre the dial's side of the audio; with the dial
+ * on the mark (#495, in a sideband) the mark's, which is the dial's */
 static uint32_t rtty_signal_freq(uint32_t dial) {
     bool lsb = cur_mode == radio_mode_lsb || cur_mode == radio_mode_lsb_dig;
 
+    if (params.rtty_mark.x && side() != 0) return dial;
     return lsb ? dial - params.rtty_center : dial + params.rtty_center;
 }
 
@@ -407,6 +412,37 @@ bool rtty_scope_get(float *x, float *y, float *offset) {
     return tuned;
 }
 
+/* The dial on the mark (#495): while RTTY is open the carrier the mark's tone off the dial, for each sideband, so that
+ * the mark is on the dial; on the dial with the setting off or RTTY closed. The dial stays where it is: Center, Shift
+ * and Reverse turned move the carrier, not the mark. A change of mode needs no call: the radio takes the sideband's
+ * own, none in another mode (radio_set_carrier_offset). Not while our transmission is on: its tones were made for the
+ * carrier as it is, and tx_thread asks again at its end. Closed under one it goes at once, as the dial does.
+ * LVGL thread */
+static void carrier_apply(void) {
+    int32_t usb = 0, lsb = 0;
+
+    if (state != RTTY_OFF && atomic_load(&tx_on)) return;
+    if (state != RTTY_OFF && params.rtty_mark.x) {
+        usb = rtty_carrier_offset(1, params.rtty_center, params.rtty_shift, params.rtty_reverse);
+        lsb = rtty_carrier_offset(-1, params.rtty_center, params.rtty_shift, params.rtty_reverse);
+    }
+    radio_set_carrier_offset(usb, lsb);
+}
+
+static void carrier_apply_cb(void *arg) {
+    (void)arg;
+    carrier_apply();
+}
+
+bool rtty_mark_dial(void) {
+    return params.rtty_mark.x;
+}
+
+void rtty_mark_dial_set(bool on) {
+    params_bool_set(&params.rtty_mark, on);
+    carrier_apply();
+}
+
 /* A shortcut's rate, shift and reverse for RTTY's next opening (rtty_open_with), and the operator's own while RTTY
  * is open on them. LVGL thread, as rtty_set_state */
 static struct {
@@ -442,6 +478,7 @@ void rtty_preset_set(int preset) {
     if (preset < 0 || preset >= RTTY_PRESETS) return;
     p = &rtty_presets[preset];
     settings_set(p->rate, p->shift, p->reverse, true);
+    carrier_apply();
 }
 
 void rtty_open_with(uint16_t rate, uint16_t shift, bool reverse) {
@@ -471,6 +508,7 @@ void rtty_set_state(rtty_state_t x) {
         settings_set(next_settings.rate, next_settings.shift, next_settings.reverse, false);
     }
     state = x;
+    carrier_apply();
 }
 
 rtty_state_t rtty_get_state() {
@@ -559,6 +597,7 @@ uint16_t rtty_change_shift(int16_t df) {
 
     params_unlock(&params.dirty.rtty_shift);
     update();
+    carrier_apply();
 
     return params.rtty_shift;
 }
@@ -569,12 +608,13 @@ uint16_t rtty_change_center(int16_t df) {
     }
 
     params_lock();
-    params.rtty_center = limit(align_int(params.rtty_center + df * 10, 10), 800, 1600);
+    params.rtty_center = limit(align_int(params.rtty_center + df * 10, 10), RTTY_CENTER_MIN, RTTY_CENTER_MAX);
     params_unlock(&params.dirty.rtty_center);
 
     pthread_mutex_lock(&rtty_mux);
     update_nco();
     pthread_mutex_unlock(&rtty_mux);
+    carrier_apply();
 
     return params.rtty_center;
 }
@@ -587,6 +627,7 @@ bool rtty_change_reverse(int16_t df) {
     params_lock();
     params.rtty_reverse = !params.rtty_reverse;
     params_unlock(&params.dirty.rtty_reverse);
+    carrier_apply();
 
     return params.rtty_reverse;
 }
@@ -604,7 +645,6 @@ static void on_cur_mode_change(Subject *subj, void *user_data) {
 
 static pthread_mutex_t tx_mux = PTHREAD_MUTEX_INITIALIZER;
 static char            tx_queue[TX_QUEUE_MAX + 1];  /* what is still to go, each line with its '\n' */
-static atomic_bool     tx_on;           /* the TX thread runs: from the first line queued to the end */
 static atomic_bool     tx_stop;         /* Stop TX */
 static atomic_bool     tx_filled;       /* the player asked for audio: the transmission went ahead */
 static uint32_t        tx_freq;         /* for the text log, as rtty_log_freq() at the start */
@@ -700,6 +740,15 @@ static void *tx_thread(void *arg) {
         pthread_mutex_unlock(&tx_mux);
     } while (again);
     free(cfg);
+    /* Center, Shift, Reverse or the dial's setting changed meanwhile: the carrier goes where they put it now. The
+     * queue full: again, up to a second */
+    for (int i = 0; !scheduler_put_coalesced(carrier_apply_cb); i++) {
+        if (i == 100) {
+            LV_LOG_ERROR("RTTY: the carrier not looked at after TX (the next change does)");
+            break;
+        }
+        usleep(10000);
+    }
     return NULL;
 }
 
@@ -742,6 +791,7 @@ bool rtty_tx_send(const char *text) {
         pthread_mutex_unlock(&tx_mux);
         return false;
     }
+    carrier_apply();    /* for the tones made here: one asked for as the last transmission ended is still to come */
     cfg->rate = AUDIO_PLAY_RATE;
     cfg->baud = params.rtty_rate / 100.0f;
     rtty_tones(params.rtty_center, params.rtty_shift, rtty_mark_high(side(), params.rtty_reverse), &cfg->mark_hz,

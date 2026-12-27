@@ -141,10 +141,11 @@ static void notch_release(void) {
     param_i_set(cfg_dnf_center, notch_was_center);
 }
 
-/* The birdie in the passband, as an audio frequency: USB above the VFO, LSB below it. CW, AM
- * and FM are left alone: their passband sits elsewhere. 0 when none. */
+/* The birdie in the passband, as an audio frequency: USB above the VFO, LSB below it, from the
+ * carrier where RTTY has its dial on the mark (#495). CW, AM and FM are left alone: their passband
+ * sits elsewhere. 0 when none. */
 static int32_t notch_wanted(void) {
-    int32_t vfo  = cparam_i_get(cfg_fg_freq);
+    int32_t vfo  = cparam_i_get(cfg_fg_freq) + cparam_i_get(cfg_carrier_offset);
     int32_t mode = cparam_i_get(cfg_cur_mode);
     int32_t low  = cparam_i_get(cfg_cur_filter_low), high = cparam_i_get(cfg_cur_filter_high);
     bool    usb  = mode == radio_mode_usb || mode == radio_mode_usb_dig;
@@ -364,6 +365,7 @@ void birdie_init(void) {
     list_load();
     subject_subscribe_delayed((Subject *)cfg_fg_freq, notch_cb, NULL);
     subject_subscribe_delayed((Subject *)cfg_cur_mode, notch_cb, NULL);
+    subject_subscribe_delayed((Subject *)cfg_carrier_offset, notch_cb, NULL);
     subject_subscribe_delayed((Subject *)cfg_cur_filter_low, notch_cb, NULL);
     subject_subscribe_delayed((Subject *)cfg_cur_filter_high, notch_cb, NULL);
     subject_subscribe_delayed((Subject *)cfg_birdie_marks, notch_cb, NULL);

@@ -310,7 +310,7 @@ static std::atomic<bool> floor_reset{true};
 
 static int32_t      filter_from = 0;
 static int32_t      filter_to   = 3000;
-static int32_t      dial_at     = 0;     /* the dial from the IQ's centre: the IF shift */
+static int32_t      dial_at     = 0;     /* the dial from the IQ's centre: the IF shift (RTTY on the mark: the carrier) */
 static radio_mode_t cur_mode;
 #ifdef BOARD_X6200
 static std::atomic<float> own_tone_gain{1.0f};  /* cw_own_tone_gain() at the KEY Volume, for the audio thread */
@@ -715,6 +715,12 @@ static void on_mode_change(Subject *subj, void *user_data) {
     cur_mode = (radio_mode_t)cfg_sm.cp_cur_mode.get();
 }
 
+/* Where a base that does not say so in its data is tuned: the dial, and the carrier's distance from it (#495) */
+static void tuned_freq() {
+    if (base_ver.rev < 8)
+        cur_freq = cfg_sm.cp_fg_freq.get() + cfg_sm.cp_carrier_offset.get();
+}
+
 static void on_freq_change(Subject *subj, void *user_data) {
     static uint64_t last_ms;
     uint64_t        now = get_time();
@@ -726,8 +732,20 @@ static void on_freq_change(Subject *subj, void *user_data) {
     tune_break.store(true, std::memory_order_relaxed);
     settle = now - last_ms > TURNING_MS ? settle_frames() : 0;
     last_ms = now;
-    if (base_ver.rev < 8)
-        cur_freq = static_cast<SubjectT<int32_t> *>(subj)->get();
+    tuned_freq();
+}
+
+/* RTTY with its dial on the mark (#495): the carrier moved, the dial did not. As a tune, but while a knob turns
+ * (Center) what is left of the first step's drop stays, neither renewed nor cut short */
+static void on_carrier_change(Subject *subj, void *user_data) {
+    static uint64_t last_ms;
+    uint64_t        now = get_time();
+
+    tune_break.store(true, std::memory_order_relaxed);
+    if (now - last_ms > TURNING_MS)
+        settle = settle_frames();
+    last_ms = now;
+    tuned_freq();
 }
 
 #ifdef BOARD_X6200
@@ -777,6 +795,7 @@ void dsp_init() {
     cfg_sm.cp_cur_mode.subscribe_and_notify(on_filter_change);
     cfg_sm.cp_cur_mode.subscribe_and_notify(on_mode_change);
     cfg_sm.cp_fg_freq.subscribe(on_freq_change);
+    cfg_sm.cp_carrier_offset.subscribe(on_carrier_change);
 #ifdef BOARD_X6200
     cfg_sm.p_key_vol.subscribe_and_notify(on_key_vol_change);
 #endif

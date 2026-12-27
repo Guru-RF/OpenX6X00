@@ -61,8 +61,10 @@ SettingsManager::SettingsManager()
       cp_cur_pre([this]() { return cur_pre_get(); }, [this](int32_t pre) { cur_pre_set(pre); }),
       cp_cur_agc([this]() { return cur_agc_get(); }, [this](int32_t agc) { cur_agc_set(agc); }),
 
+      // The carrier's distance from the dial (RTTY with its dial on the mark), 0 otherwise. One-way.
+      cp_carrier_offset([this]() { return carrier_offset(cp_cur_mode.get()); }),
       // Mode LO offset: CW→-key_tone, CWR→+key_tone, else 0 (0 also in CW where the base's
-      // spectrum is centred on the dial). One-way (no reverse).
+      // spectrum is centred on the dial), and the carrier's distance from the dial. One-way (no reverse).
       cp_mode_lo_offset([this]() { return lo_offset_compute(); }),
       cp_mode_tx_lo_offset([this]() { return tx_lo_offset_compute(); }),
 
@@ -196,6 +198,9 @@ void SettingsManager::init_load(void (*on_db_error)(const char *msg)) {
     cp_bg_freq.bind(p_band_vfob_freq);
     cp_bg_freq.bind(p_band_current_vfo);
     cp_bg_freq.recompute();
+
+    cp_carrier_offset.bind(cp_cur_mode);
+    cp_carrier_offset.recompute();
 
     cp_mode_lo_offset.bind(cp_cur_mode);
     cp_mode_lo_offset.bind(p_key_tone);
@@ -1352,15 +1357,18 @@ std::string SettingsManager::apps_hidden_validate(const std::string &val) {
 }
 
 /* Where the base's frames are centred, Hz from the dial (lo_offset.h): the X6100's in CW and CW-R on the oscillator
- * the tone is heard from, the X6200's on the dial in every mode (#115) */
+ * the tone is heard from, the X6200's on the dial in every mode (#115); in RTTY with the dial on the mark either
+ * radio's on the carrier, where the base is tuned (#495) */
 int32_t SettingsManager::lo_offset_compute() {
-    return lo_offset_rx(cp_cur_mode.get(), p_key_tone.get(), hw_caps_);
+    int32_t mode = cp_cur_mode.get();
+
+    return lo_offset_rx(mode, p_key_tone.get(), hw_caps_) + carrier_offset(mode);
 }
 
 /* The same while the base transmits, at the zoom the picture is drawn at: on Xiegu's X6100 base from 1.1.9 on the
  * receive offset over the zoom, where the carrier is drawn on the line (lo_offset.h, #191) */
 int32_t SettingsManager::tx_lo_offset_compute() {
-    return lo_offset_tx(cp_cur_mode.get(), p_key_tone.get(), hw_caps_, p_mode_zoom.get());
+    return lo_offset_tx_from(lo_offset_compute(), hw_caps_, p_mode_zoom.get());
 }
 
 /* What the base got for KEY > Iambic: B for Ultimatic when its keyer has none (hw_x6200.c, HW_IAMBIC_MODE) */
