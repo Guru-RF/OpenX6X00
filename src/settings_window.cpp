@@ -6471,6 +6471,11 @@ static lv_obj_t   *upd_note, *upd_btn;
 static lv_timer_t *upd_timer;
 static bool        upd_busy;
 static char        upd_latest[24];     /* a newer version found by Check, "" none */
+static struct {
+    struct stat previous;
+    char        step[16];
+    int         quarter;
+} upd_speech;
 
 /* on the screen only: the row's standing note, read with the row */
 static void upd_show(const char *t) {
@@ -6491,30 +6496,52 @@ static void upd_timer_cb(lv_timer_t *t) {
     FILE *f = fopen(UPD_PROGRESS, "r");
     char  step[16], s[64];
     long  got = 0, total = 0;
-    static char last_step[16];   /* spoken: each new step, and the download every quarter */
-    static int  last_quarter;
 
     if (!f) return;
     if (fscanf(f, "%15s %ld %ld", step, &got, &total) >= 1) {
-        if (!strcmp(step, "download")) {
+        bool download = !strcmp(step, "download");
+        bool verify   = !strcmp(step, "verify");
+        bool install  = !strcmp(step, "install");
+
+        if (download) {
             if (total > 0) snprintf(s, sizeof(s), "Downloading %.1f of %.1f MB", got / 1e6, total / 1e6);
             else snprintf(s, sizeof(s), "Downloading %.1f MB", got / 1e6);
-        } else if (!strcmp(step, "verify")) {
+        } else if (verify) {
             snprintf(s, sizeof(s), "Checking the files: %ld of %ld", got, total);
-        } else if (!strcmp(step, "install")) {
+        } else if (install) {
             snprintf(s, sizeof(s), "Installing: %ld of %ld files", got, total);
         } else {
             snprintf(s, sizeof(s), "Finishing...");
         }
         upd_show(s);
-        int quarter = (!strcmp(step, "download") && total > 0) ? (int)(got * 4 / total) : 0;
-        if (strcmp(step, last_step)) {
-            snprintf(last_step, sizeof(last_step), "%s", step);
-            last_quarter = 0;
-            if (strcmp(step, "download")) voice_say_text_fmt("%s", s);
-        } else if (quarter > last_quarter && quarter < 4) {
-            last_quarter = quarter;
-            voice_say_text_fmt("Downloaded %d percent", quarter * 25);
+
+        /* The helper replaces the progress file. Until then it can still describe an interrupted attempt. */
+        if (!upd_speech.step[0]) {
+            struct stat now;
+            const struct stat &old = upd_speech.previous;
+            if (fstat(fileno(f), &now) == 0 && now.st_ino == old.st_ino &&
+                now.st_mtim.tv_sec == old.st_mtim.tv_sec && now.st_mtim.tv_nsec == old.st_mtim.tv_nsec) {
+                fclose(f);
+                return;
+            }
+        }
+        int quarter = (download || verify || install) && total > 0 ? (int)(got * 4LL / total) : 0;
+        if (strcmp(step, upd_speech.step)) {
+            if (verify) {
+                voice_say_text_fmt("%s", total > 0 ? s : "Checking the files");
+            } else if (install) {
+                if (total > 0) voice_say_text_fmt("Installing %ld files", total);
+                else voice_say_text_fmt("Installing files");
+            } else if (!strcmp(step, "done") && !strcmp(upd_speech.step, "install")) {
+                voice_say_text_fmt("%s", s);
+            }
+            snprintf(upd_speech.step, sizeof(upd_speech.step), "%s", step);
+            upd_speech.quarter = 0;
+        } else if (quarter > upd_speech.quarter && quarter < 4) {
+            upd_speech.quarter = quarter;
+            if (download) voice_say_text_fmt("Downloaded %d percent", quarter * 25);
+            else if (verify) voice_say_text_fmt("Checking, %d percent", quarter * 25);
+            else voice_say_text_fmt("Installing, %d percent", quarter * 25);
         }
     }
     fclose(f);
@@ -6596,6 +6623,8 @@ static void upd_btn_cb(lv_event_t *e) {
     if (upd_busy) return;
     upd_busy = true;
     if (upd_latest[0]) {
+        upd_speech = {};
+        stat(UPD_PROGRESS, &upd_speech.previous);
         upd_say("Downloading...");
         sh_run(UPD_CTL " upgrade", upd_install_done, NULL);
         if (!upd_timer) upd_timer = lv_timer_create(upd_timer_cb, 500, NULL);
