@@ -7950,6 +7950,11 @@ pairing and connection in DEVICES, the audio switches in HEADPHONES.
   MFK press, press the keyboard's pairing key when asked; if it asks for a
   code, the code to type (then Enter) shows on the Activity row. A keyboard
   that takes a new address at each pairing is found again by its name.
+  To reconnect at startup, press MFK on the paired keyboard and turn on
+  **Connect at startup**. The radio waits for a stable external power
+  reading before trying, whether you use the built-in Bluetooth or a USB
+  dongle. On battery you can still choose **Connect** or wake the keyboard
+  to let it reconnect by itself.
 - Pairings are kept in a backup on `/mnt` (`backups/bluetooth.tgz`) and
   restored at the first start of a new image (`S39btpairings`), so it does not
   forget them. A radio that has pairings of its own keeps them as they are.
@@ -11807,7 +11812,7 @@ its own pairing agent (log in `/tmp/bt_pair.log`).
 |---|---|
 | `btaudio-ctl status` | Headphone audio state (tab separated) |
 | `btaudio-ctl save` | Copy the pairings to `/mnt/backups/bluetooth.tgz` |
-| `btaudio-ctl autoconnect MAC on\|off` | Connect at startup |
+| `btaudio-ctl autoconnect MAC on\|off [keyboard]` | Connect at startup. Add `keyboard` for a keyboard, which the radio connects only on external power. |
 | `btaudio-ctl rx on\|off` | RX audio to the headphones (loopback) |
 | `btaudio-ctl volume N` | Headphone volume, 0-100 % |
 | `btaudio-ctl mute on\|off` | AF volume and TX monitor 0 while headphones are connected |
@@ -11829,7 +11834,7 @@ The DATA partition, readable on a PC.
 | `tci.conf` | TCI server on/off, port, Clients and Ask before TX |
 | `tci_allowed.conf` | the TCI clients allowed to transmit without asking (Always), one a line: address, name, when allowed, when last seen |
 | `btcat.conf` | Bluetooth power and USB dongle, written by `btcat-ctl` |
-| `btaudio.conf` | headphones settings (RX loopback, speaker mute, Connect at startup devices) |
+| `btaudio.conf` | RX loopback, speaker mute, Connect at startup for headphones and keyboards |
 | `ft_log.adi`, `js8call_log.adi` | FT8/FT4 and JS8 logs (ADIF) |
 | `ft8_udp.conf` | WSJT-X UDP output (FT8/FT4/FT2, and every logged QSO): `enabled=`, `host=`, `port=`, `id=` |
 | `app_freqs` | the last frequency and mode of each digital app |

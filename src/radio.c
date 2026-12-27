@@ -274,6 +274,7 @@ static bool             gap_said;       /* a gap of NO_DATA_MS in the base log, 
 static bool             tx_by_gui;      /* the GUI keyed the TX under way (PTT, an app, the CW key): radio thread */
 static uint8_t          pack_vbat, pack_vext;   /* its voltages, 0.1 V */
 static volatile int8_t  bat_pct = -1;   /* the battery %, -1 on external power or not measured yet */
+static atomic_bool      external_power;
 static volatile bool    charger_asked;  /* the charger setting as last applied (Shadow at power-off left out: no bolt then) */
 static bool             mute = false;
 static bool             tci_mute = false;   /* a TCI client transmits: the speaker and the monitor off */
@@ -2756,6 +2757,10 @@ int radio_get_battery() {
     return bat_pct;
 }
 
+bool radio_external_power(void) {
+    return atomic_load(&external_power) && !radio_no_data();
+}
+
 unsigned radio_swr_trips(void) {
     return atomic_load(&swr_trips);
 }
@@ -2974,6 +2979,7 @@ static bool radio_tick() {
 
             bat_watch_reading(&bat_watch, pack->vbat, pack->vext, pack->vext_flag, pack->charging, pack->bat_missing,
                               pack->tx, now_time);
+            atomic_store(&external_power, bat_watch.counts && bat_watch.ext);
 
             battery_startup_log(&bat_watch, pack);
             battery_model_load();
