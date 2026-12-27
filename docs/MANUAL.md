@@ -31,6 +31,7 @@ Settings. Button and option names are written as the radio shows them.
 - [Browser panel](#browser-panel)
 - [Browser remote](#browser-remote)
 - [Browser apps](#browser-apps): [FT8](#ft8-in-the-browser), [JS8](#js8-in-the-browser), [WeFax](#wefax-in-the-browser)
+- [Hamlib NET rigctl](#hamlib-net-rigctl)
 - [TCI server](#tci-server)
 - [Network name](#network-name): [the radio's own names](#the-radios-own-names)
 - [SSH](#ssh): [a key on Windows](#a-key-on-windows), [on a Mac or on Linux](#a-key-on-a-mac-or-on-linux), [in PuTTY](#a-key-in-putty), [on a security key](#a-key-on-a-security-key), [adding the key on the radio](#adding-the-key-on-the-radio), [the first login](#the-first-login), [after a new card image](#after-a-new-card-image), [when SSH does not let you in](#when-ssh-does-not-let-you-in)
@@ -2133,6 +2134,7 @@ shift row after a band change, the labels in another language.
 | TRANSVERTERS | two transverters: from, to, shift in MHz; a shift of 0 is off, the default on both radios (see [Amateur bands only](#amateur-bands-only) and [WR12 receiver](#wr12-receiver-x6200)); TX power limit, W: Off, or 0.1 W up to the radio's top (see [Transverter TX power limit](#transverter-tx-power-limit)) |
 | WR12 RECEIVER | the X6200 only: WR12 on HOST (see [WR12 receiver](#wr12-receiver-x6200)) |
 | TCI SERVER | on/off, Port / Status (the port, "connected" while a client is), Connected from (the address of each client connected), Clients (Operate or Listen only), Ask before TX (on by default) and Allowed with Forget all (see [TCI server](#tci-server)) |
+| HAMLIB NET RIGCTL | Dial and mode enables [Hamlib NET rigctl](#hamlib-net-rigctl) on TCP port 4533. Off by default |
 | TEXT LOG | Keyboard modes (on by default), Size limit (1-100 MB, 10 MB by default): what PSK, Olivia, Contestia, JTTY and RTTY receive and send, on the card (see [Text log of the keyboard modes](#text-log-of-the-keyboard-modes)) |
 
 #### Units
@@ -10385,6 +10387,29 @@ Apps > WeFax (`http://x6100.local/wefax`) shows the radio's
 
 The page receives only: the WeFax transmitter ([WeFax TX](#wefax-tx))
 stays on the radio.
+
+## Hamlib NET rigctl
+
+A logger on the same WiFi network can read and set the radio's dial frequency
+and mode directly. **There is no login.** The server listens on all IPv4
+interfaces. Anyone who can reach the port can retune the radio. Use it
+only on a trusted network.
+
+1. Turn on **Settings > General > HAMLIB NET RIGCTL > Dial and mode**.
+   The switch is off by default. The radio saves your choice. Turning it
+   off disconnects all clients.
+2. On the PC choose **Hamlib NET rigctl** (model 2), the radio's IPv4
+   address and TCP port **4533**. Leave PTT off. Winlink's separate
+   listener at `127.0.0.1:4532` is for Pat.
+3. To check the connection from a terminal, substitute the radio's address
+   in `rigctl -m 2 -r 192.168.1.42:4533 f m`. The three lines give the
+   frequency in Hz, mode and filter width in Hz.
+
+Use `F 14074000` to tune to 14.074 MHz and `M PKTUSB 0` to select USB-D.
+LSB-D is `PKTLSB`, CW-R is `CWR` and NFM is `FM`. The radio keeps its own
+filter setting for each mode. Changes are refused during transmission,
+while Winlink is busy, while another remote holds control or when a lock
+prevents the change. This port offers no PTT, split, meters or audio.
 
 ## TCI server
 
