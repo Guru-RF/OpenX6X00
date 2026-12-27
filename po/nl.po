@@ -7682,9 +7682,13 @@ msgstr "http://%s.local, in een browser op hetzelfde netwerk"
 msgid "Web configurator"
 msgstr "Webconfigurator"
 
-#: src/first_start.c src/knob_info.cpp
-msgid "Manual"
+#: src/first_start.c
+msgid "User manual"
 msgstr "Handleiding"
+
+#: src/knob_info.cpp
+msgid "Manual"
+msgstr "Handmatig"
 
 #: src/first_start.c
 msgid "github.com/Guru-RF/OpenX6X00, and a PDF with each release"

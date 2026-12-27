@@ -7254,7 +7254,11 @@ msgstr ""
 msgid "Web configurator"
 msgstr ""
 
-#: src/first_start.c src/knob_info.cpp
+#: src/first_start.c
+msgid "User manual"
+msgstr ""
+
+#: src/knob_info.cpp
 msgid "Manual"
 msgstr ""
 
