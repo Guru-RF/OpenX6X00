@@ -23,7 +23,10 @@
 
 #include <pthread.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
+#include <sys/ioctl.h>
+#include <sys/socket.h>
 #include <unistd.h>
 
 /* Written by btcat: the number of connected Bluetooth CAT clients. */
@@ -69,6 +72,7 @@ static SubjectInt   *mode_locked;     /* an app holds the mode: shown soft */
 
 static void wifi_state_change_cb(void *s, lv_msg_t *m);
 static void wifi_icon_update(void *arg);
+static void status_update(void *arg);
 static void *status_thread(void *arg);
 static void vfo_update(Subject *subj, void *user_data);
 static void mode_update(Subject *subj, void *user_data);
@@ -153,6 +157,7 @@ lv_obj_t *info_init(lv_obj_t *parent) {
 
     if (again) {
         wifi_icon_update(NULL);
+        status_update(NULL);
     } else {
         lv_msg_subscribe(MSG_WIFI_STATE_CHANGED, wifi_state_change_cb, NULL);
 
@@ -492,7 +497,10 @@ static void set_icon(info_items_t item, status_t st, uint32_t on_color) {
 }
 
 static void status_update(void *arg) {
-    info_status_t *st = arg;
+    /* A theme change rebuilds the icons, but the polling thread only sends changes. */
+    static info_status_t displayed;
+    if (arg) displayed = *(info_status_t *)arg;
+    const info_status_t *st = &displayed;
 
     set_icon(INFO_BT, st->bt, COLOR_ICON_BT);
     set_icon(INFO_HEADPHONES, st->headphones, COLOR_ICON_BT);
@@ -501,43 +509,138 @@ static void status_update(void *arg) {
     set_icon(INFO_CLUSTER, st->cluster, theme_hex(TC_ok));
 }
 
+/* Linux HCI ioctls, so an idle adapter needs no shell or helper processes.
+ * As in bt_avkey.h, the GUI builds without BlueZ headers. */
+#define TURBO_AF_BLUETOOTH      31
+#define TURBO_BTPROTO_HCI       1
+#define TURBO_HCIGETDEVINFO     _IOR('H', 211, int)
+#define TURBO_HCIGETCONNLIST    _IOR('H', 212, int)
+#define TURBO_HCI_UP            (1u << 0)
+#define TURBO_HCI_RUNNING       (1u << 2)
+#define TURBO_ACL_LINK          1
+
+struct turbo_hci_dev_info {
+    uint16_t dev_id;
+    char     name[8];
+    uint8_t  bdaddr[6];
+    uint32_t flags;
+    uint8_t  type;
+    uint8_t  features[8];
+    uint32_t pkt_type;
+    uint32_t link_policy;
+    uint32_t link_mode;
+    uint16_t acl_mtu;
+    uint16_t acl_pkts;
+    uint16_t sco_mtu;
+    uint16_t sco_pkts;
+    uint32_t stat[10];
+};
+
+struct turbo_hci_conn_info {
+    uint16_t handle;
+    uint8_t  bdaddr[6];
+    uint8_t  type;
+    uint8_t  out;
+    uint16_t state;
+    uint32_t link_mode;
+};
+
+struct turbo_hci_conn_list_req {
+    uint16_t dev_id;
+    uint16_t conn_num;
+    struct turbo_hci_conn_info conn_info[16];
+};
+
+static bool poll_bt_hci_fast(const char *hci, int *up_out, int *con_out) {
+    int dev_id = 0;
+    if (strncmp(hci, "hci", 3) == 0)
+        dev_id = atoi(hci + 3);
+    int fd = socket(TURBO_AF_BLUETOOTH, SOCK_RAW | SOCK_CLOEXEC, TURBO_BTPROTO_HCI);
+    if (fd < 0)
+        return false;
+
+    struct turbo_hci_dev_info di = {.dev_id = (uint16_t)dev_id};
+    if (ioctl(fd, TURBO_HCIGETDEVINFO, &di) != 0) {
+        close(fd);
+        return false;
+    }
+
+    const uint32_t mask = TURBO_HCI_UP | TURBO_HCI_RUNNING;
+    int up = (di.flags & mask) == mask, con = 0;
+    if (up) {
+        struct turbo_hci_conn_list_req cl = {.dev_id = di.dev_id};
+        const size_t capacity = sizeof(cl.conn_info) / sizeof(cl.conn_info[0]);
+
+        cl.conn_num = capacity;
+        if (ioctl(fd, TURBO_HCIGETCONNLIST, &cl) != 0 || cl.conn_num > capacity) {
+            close(fd);
+            return false;
+        }
+        for (uint16_t i = 0; i < cl.conn_num; i++) {
+            if (cl.conn_info[i].type == TURBO_ACL_LINK)
+                con++;
+        }
+    }
+    close(fd);
+    *up_out = up;
+    *con_out = con;
+    return true;
+}
+
+/* Return -1 on a failed command or read. The HCI tools always print a header,
+ * even for a down adapter or an empty connection list. */
+static int bt_tool_match(const char *cmd, const char *needle, bool allow_empty) {
+    FILE *f = popen(cmd, "r");
+    if (!f) return -1;
+
+    char line[256];
+    bool seen = false, match = false;
+    while (fgets(line, sizeof(line), f)) {
+        seen = true;
+        if (strstr(line, needle)) match = true;
+    }
+    bool ok = !ferror(f) && (seen || allow_empty);
+    return pclose(f) == 0 && ok ? match : -1;
+}
+
 /* Bluetooth: adapter up, any device connected, an A2DP headset among them (or one hands-free on a dongle).
- * The adapter in use: hci0, or a USB dongle that took over (bt_adapter_sys). The tools are skipped while it is down. */
+ * The adapter in use: hci0, or a USB dongle that took over (bt_adapter_sys). */
 static void poll_bluetooth(info_status_t *st) {
-    int  up = 0, con = 0, a2dp = 0;
-    char hci[16] = "hci0", cmd[320];
+    int  up, con;
+    char hci[16] = "hci0";
 
     bt_adapter_sys(hci, sizeof(hci), NULL);
-    snprintf(cmd, sizeof(cmd), "up=$(hciconfig %s 2>/dev/null | grep -c 'UP RUNNING'); echo $up; "
-             "[ \"$up\" = 1 ] && { hcitool con 2>/dev/null | grep -c ACL; "
-             "pactl list sinks short 2>/dev/null | grep -c bluez_sink; }", hci);
-    FILE *f = popen(cmd, "r");
-
-    if (f) {
-        if (fscanf(f, "%d %d %d", &up, &con, &a2dp) < 3) {
-            con = a2dp = 0;
-        }
-        pclose(f);
+    if (!poll_bt_hci_fast(hci, &up, &con)) {
+        char cmd[64];
+        snprintf(cmd, sizeof(cmd), "hciconfig %s 2>/dev/null", hci);
+        up = bt_tool_match(cmd, "UP RUNNING", false);
+        con = up > 0 ? bt_tool_match("hcitool con 2>/dev/null", "ACL", false) : 0;
     }
-    st->bt = !up ? STATUS_OFF : con ? STATUS_ON : STATUS_IDLE;
-    st->headphones = up && a2dp ? STATUS_ON : STATUS_OFF;
+
+    /* Keep the last reading if the fallback also failed. */
+    if (up >= 0 && con >= 0) {
+        st->bt = !up ? STATUS_OFF : con ? STATUS_ON : STATUS_IDLE;
+        int a2dp = con > 0 ? bt_tool_match("pactl list sinks short 2>/dev/null", "bluez_sink", true) : 0;
+        if (a2dp >= 0) st->headphones = a2dp ? STATUS_ON : STATUS_OFF;
+    }
 
     /* The file exists while btcat runs */
     int clients = 0;
-    f = fopen(BTCAT_CLIENTS_FILE, "r");
+    FILE *f = fopen(BTCAT_CLIENTS_FILE, "r");
     if (f) {
         if (fscanf(f, "%d", &clients) != 1) {
             clients = 0;
         }
         fclose(f);
-        st->cat = clients > 0 ? STATUS_ON : up ? STATUS_IDLE : STATUS_OFF;
+        st->cat = clients > 0 ? STATUS_ON : st->bt != STATUS_OFF ? STATUS_IDLE : STATUS_OFF;
     } else {
         st->cat = STATUS_OFF;
     }
 }
 
 static void *status_thread(void *arg) {
-    info_status_t st;
+    info_status_t st = {0}, posted;
+    bool          any = false;     /* posted holds the last one the GUI was given */
     double lat, lon;
     int age;
 
@@ -562,7 +665,14 @@ static void *status_thread(void *arg) {
                 break;
         }
 
-        scheduler_put(status_update, &st, sizeof(st));
+        /* The icons again only when one changed: set every 3 s they were restyled and drawn again for nothing. A put
+         * that found the queue full is tried again with the next poll */
+        if (!any || memcmp(&st, &posted, sizeof(st))) {
+            if (scheduler_put(status_update, &st, sizeof(st))) {
+                posted = st;
+                any    = true;
+            }
+        }
         sleep(STATUS_POLL_S);
     }
     return NULL;
