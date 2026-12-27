@@ -152,7 +152,7 @@ the TX level first, because the ALC figures further down assume it is set.
 Use a dummy load and a power meter, on a band where you may transmit.
 
 Which settings you have depends on the base, the radio board's own firmware
-(see [The baseband](../README.md#the-baseband) in the README). OpenX6X00
+(see [The baseband](BASEBAND.md)). OpenX6X00
 hides a setting the base can't do. The patched base is gdyuldin's
 x6100_base_patch, which you install apart from OpenX6X00; Settings > Info >
 Baseband shows which base the radio runs.
@@ -917,7 +917,7 @@ The X6200's window and checks (the X6100's base:
 [below](#the-x6100s-base-firmware)). The update above brings OpenX6X00; the
 base, the radio board's own firmware from Xiegu, is updated apart from it,
 and Xiegu's way takes its own system (two card swaps and its UPGRADE menu,
-see the README's [baseband](../README.md#the-baseband) section). Here it is
+see [The baseband](BASEBAND.md)). Here it is
 done while OpenX6X00 runs, with Xiegu's own steps: the writer does on the
 radio what Xiegu's app 1.0.8 does from MENU > SYSTEM > UPGRADE. More, and how
 it was worked out and tested: [tools/base_update](../tools/base_update/README.md).
@@ -7904,7 +7904,7 @@ station when the pointer is on its dot.
   why they ended, the calls heard; never the password.
 
 The voice is decoded on the radio by mbelib, an independent decoder of the
-AMBE+2 voice, receive only (see the README's Licences).
+AMBE+2 voice, receive only (see [Licences](../CREDITS.md#licences)).
 
 ### Weather
 
@@ -11873,10 +11873,9 @@ Meanwhile:
   switches the radio off (up to v0.3.8 it said "Power off" and saved, but
   the radio stayed on).
 
-Look at Settings > Info > Baseband and at the table of bases in the
-[README](../README.md#the-baseband). An X6200 base older than 1.0.7 sends
-its data in a form OpenX6X00 does not read: update it (README, Updating the
-baseband). On an X6200 with base 1.0.6 (issues #94 and #95) the waterfall
+Look at Settings > Info > Baseband and at the tables in
+[The baseband](BASEBAND.md). An X6200 base older than 1.0.7 sends
+its data in a form OpenX6X00 does not read: update it (the same page). On an X6200 with base 1.0.6 (issues #94 and #95) the waterfall
 stayed black, the needle at S1, with no battery reading and no tuner, until
 the base update.
 
