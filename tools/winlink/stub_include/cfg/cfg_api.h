@@ -15,6 +15,7 @@ const char *cfg_tx_refusal(int32_t freq);
 float   cfg_pwr_max_get(void);
 float   cfg_pwr_xvtr_get(void);
 extern ParamInt *cfg_band_current_vfo, *cfg_band_vfoa_mode, *cfg_band_vfob_mode;
+extern ParamInt *cfg_mail_monitor;
 extern ParamInt *cfg_xit, *cfg_rit, *cfg_band_tx_shift, *cfg_band_split, *cfg_tx_filter_low, *cfg_tx_filter_high;
 extern ComputedParamInt *cfg_fg_freq, *cfg_cur_mode, *cfg_cur_filter_low, *cfg_cur_filter_high;
 extern ParamFloat *cfg_pwr;

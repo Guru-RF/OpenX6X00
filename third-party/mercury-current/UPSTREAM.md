@@ -40,8 +40,10 @@ listens for both, and the radio never changes the choice by itself.
 
 - `0001-tnc-ports-on-loopback-only.patch`: the TNC ports on 127.0.0.1 only, and the log line that says so.
 - `0002-version-line-names-mercury.patch`: the VERSION reply says `VERSION Mercury 1.9.27`, which Pat logs.
+- `0003-mail-listen-monitor.patch` routes Mercury's monitor reports to the GUI socket. Only Mail Listen can
+  enable the monitor workers.
 
-Both are Legacy's own two changes (`../mercury/UPSTREAM.md`), made again on 1.9.27's `tcp_interfaces.c`.
+These are Legacy's changes (`../mercury/UPSTREAM.md`), made again on 1.9.27's `tcp_interfaces.c`.
 
 ## Moving Current to a later release
 

@@ -116,6 +116,11 @@ void winlink_listen_stop(void);
 /* The frequency listened on, 0 when off */
 int32_t winlink_listen_hz(void);
 
+/* Mail Listen, LVGL thread. Apply the saved Monitor switch when Pat is listening on Mercury
+ * and idle. The two most recent identified stations for the Listen page, empty when off. */
+void winlink_monitor_update(bool ready);
+void winlink_monitor_text(char *out, size_t n);
+
 #ifdef __cplusplus
 }
 #endif

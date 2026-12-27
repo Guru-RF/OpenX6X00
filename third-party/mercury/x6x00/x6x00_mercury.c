@@ -77,6 +77,9 @@ extern _Atomic bool mercury_stop;
  * or answering a call; 1 up; 2 its DISCONNECT sent). Neither is in host/mercury_host.h */
 void mercury_say_goodbye(void);
 int  arq_goodbye_progress(void);
+/* modem/modem.h: the separate passive decoders, independent of the ARQ receiver. */
+void modem_set_monitor_enabled(bool enabled);
+bool modem_get_monitor_enabled(void);
 
 static atomic_bool        bye_done;             /* the goodbye returned */
 
@@ -125,10 +128,40 @@ static bool get_frequency(uint64_t *hz, void *user) {
 
 /* ---- The GUI's socket, on the audio thread ------------------------------------------ */
 
+/* R's arg identifies this stretch of Mail Listen, zero unless monitoring. The monitor workers
+ * may send while the audio thread reconnects: revoke their socket before closing it. */
+static pthread_mutex_t monitor_lock = PTHREAD_MUTEX_INITIALIZER;
+static uint8_t         monitor_id;
+
+static void monitor_set(uint8_t id) {
+    if (id != monitor_id) {
+        pthread_mutex_lock(&monitor_lock);
+        monitor_id = id;
+        pthread_mutex_unlock(&monitor_lock);
+    }
+    if ((id != 0) != modem_get_monitor_enabled())
+        modem_set_monitor_enabled(id != 0);
+}
+
+/* tnc_send_monitor(), on a decoder thread. One packet, never blocking or ending a connection
+ * for a missed display update. Same header as audio, n in 16-bit words. */
+void x6x00_monitor_line(const char *line) {
+    msg_t m = {.type = 'M', .n = 64};
+
+    snprintf((char *)m.s, 128, "%s", line);
+    pthread_mutex_lock(&monitor_lock);
+    if (monitor_id) {
+        m.arg = monitor_id;
+        send(fd, &m, MSG_HDR + 128, MSG_DONTWAIT | MSG_NOSIGNAL);
+    }
+    pthread_mutex_unlock(&monitor_lock);
+}
+
 static void gui_close(const char *why) {
     if (fd < 0)
         return;
     fprintf(stderr, "x6x00-mercury: the GUI's socket closed: %s\n", why);
+    monitor_set(0);
     close(fd);
     fd   = -1;
     told = false;   /* the rest of a key goes nowhere, not to the next connection */
@@ -189,6 +222,7 @@ static void gui_read(bool keyed) {
             continue;   /* not the receiver, or cut */
         if (keyed)
             continue;   /* the receiver before the radio went on air: Mercury sends, the clock feeds it */
+        monitor_set(m.arg);
         mercury_host_audio_exchange(m.s, tx, m.n);  /* unkeyed: its TX side is silence */
     }
 }

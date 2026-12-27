@@ -1,0 +1,31 @@
+OpenX6X00: only Mail Listen enables monitoring and receives the reports, via the GUI socket.
+
+--- a/data_interfaces/tcp_interfaces.c
++++ b/data_interfaces/tcp_interfaces.c
+@@ -720,5 +720,5 @@
+     {
+         /* VARA-style passive monitor: decode every mode and report each frame.
+-         * MONITOR ON / MONITOR OFF toggle it; MONITOR alone reports the state.
++         * OpenX6X00: only Mail Listen can enable it, via the GUI socket.
+          * The mode is read-only with respect to the link -- the monitor
+          * decoders never feed the ARQ FSM, so nothing is ACKed or keyed. */
+@@ -731,9 +731,7 @@
+                       on ? 11 : 12);
+         }
+-        else if (n == 2 &&
+-                 (!strcasecmp(words[1], "ON") || !strcasecmp(words[1], "OFF")))
+-        {
+-            /* Case-insensitive whole-word match, not the second letter. */
+-            modem_set_monitor_enabled(!strcasecmp(words[1], "ON"));
++        else if (n == 2 && !strcasecmp(words[1], "OFF"))
++        {
++            modem_set_monitor_enabled(false);
+             tcp_write(CTL_TCP_PORT, (uint8_t *)"OK\r", 3);
+         }
+@@ -3107,3 +3105,5 @@
+              mode_name, kind, detail, (double)snr_db);
+-    (void)tnc_queue_line(buffer);
++    /* OpenX6X00: these lines belong to Mail Listen. Pat owns the control port. */
++    extern void x6x00_monitor_line(const char *line);
++    x6x00_monitor_line(buffer);
+ }

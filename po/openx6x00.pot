@@ -16340,7 +16340,19 @@ msgstr ""
 
 #: src/winlink_mail.c
 #, c-format
+msgid ""
+"Heard: %s\n"
+"Last call: %s"
+msgstr ""
+
+#: src/winlink_mail.c
+#, c-format
 msgid "Last call: %s"
+msgstr ""
+
+#: src/winlink_mail.c
+#, c-format
+msgid "Heard: %s"
 msgstr ""
 
 #: src/winlink_mail.c
@@ -16575,6 +16587,18 @@ msgstr ""
 #: src/winlink_mail.c
 msgid ""
 "Listen:\n"
+"Off"
+msgstr ""
+
+#: src/winlink_mail.c
+msgid ""
+"Monitor:\n"
+"On"
+msgstr ""
+
+#: src/winlink_mail.c
+msgid ""
+"Monitor:\n"
 "Off"
 msgstr ""
 

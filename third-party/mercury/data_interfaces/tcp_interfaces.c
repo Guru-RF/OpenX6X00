@@ -577,19 +577,14 @@ static void execute_control_command(char *buffer)
     if (!strncmp(buffer, "MONITOR", 7) && (buffer[7] == '\0' || buffer[7] == ' '))
     {
         /* VARA-style passive monitor: decode every mode and report each frame.
-         * MONITOR ON / MONITOR OFF toggle it; MONITOR alone reports the state.
+         * OpenX6X00: only Mail Listen can enable it, via the GUI socket.
          * The mode is read-only with respect to the link -- the monitor
          * decoders never feed the ARQ FSM, so nothing is ACKed or keyed. */
         char arg[16] = {0};
         if (sscanf(buffer + 7, " %15s", arg) == 1)
         {
             /* Case-insensitive whole-word match, not the second letter. */
-            if (!strcasecmp(arg, "ON"))
-            {
-                modem_set_monitor_enabled(true);
-                tcp_write(CTL_TCP_PORT, (uint8_t *)"OK\r", 3);
-            }
-            else if (!strcasecmp(arg, "OFF"))
+            if (!strcasecmp(arg, "OFF"))
             {
                 modem_set_monitor_enabled(false);
                 tcp_write(CTL_TCP_PORT, (uint8_t *)"OK\r", 3);
@@ -2686,7 +2681,9 @@ void tnc_send_monitor(const char *mode_name, const char *kind,
 
     snprintf(buffer, sizeof(buffer), "MONITOR %s %s %s SNR=%.1f\r",
              mode_name, kind, detail, (double)snr_db);
-    (void)tnc_queue_line(buffer);
+    /* OpenX6X00: these lines belong to Mail Listen. Pat owns the control port. */
+    extern void x6x00_monitor_line(const char *line);
+    x6x00_monitor_line(buffer);
 }
 
 float tnc_get_last_snr(void)

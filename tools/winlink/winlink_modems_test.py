@@ -115,7 +115,7 @@ class Procs:
             self.stop(p, 5.0)
 
 
-def host(procs, tmp, name, rig_port, air_in=None, air_out=None):
+def host(procs, tmp, name, rig_port, air_in=None, air_out=None, monitor=None):
     """A winlink_host: its socket, its log, what it played."""
     h = {"sock": os.path.join(tmp, name + ".sock"), "log": os.path.join(tmp, name + "-gui.log"),
          "played": os.path.join(tmp, name + ".played"), "rig": rig_port}
@@ -124,6 +124,8 @@ def host(procs, tmp, name, rig_port, air_in=None, air_out=None):
         env["WL_AIR_IN"] = air_in
     if air_out:
         env["WL_AIR_OUT"] = air_out
+    if monitor:
+        env["WL_MONITOR"] = monitor
     procs.start([os.path.join(HERE, "winlink_host")], h["log"], env)
     if not wait_for(lambda: os.path.exists(h["sock"]), 5):
         fail(f"winlink_host {name} made no socket")
@@ -256,8 +258,8 @@ def _port_open(port):
         return False
 
 
-def mercury_station(procs, tmp, name, call, port, mercury, air_in, air_out):
-    h = host(procs, tmp, name, 14550 + port % 100, air_in, air_out)
+def mercury_station(procs, tmp, name, call, port, mercury, air_in, air_out, monitor=None):
+    h = host(procs, tmp, name, 14550 + port % 100, air_in, air_out, monitor)
     home = os.path.join(tmp, name + "-home")
     os.makedirs(home)
     ini = os.path.join(tmp, name + "-mercury.ini")
@@ -375,6 +377,9 @@ def version_check(port):
     line = next((l for l in got.split(b"\r") if l.startswith(b"VERSION")), b"").decode()
     check(line == f"VERSION Mercury {MERCURY_VERSION}",
           f"and VERSION with a VERSION line, what Pat waits for ({line!r})")
+    c.sendall(b"MONITOR ON\rMONITOR\r")
+    got = read_until(c, lambda g: b"MONITOR OFF\r" in g, 3)
+    check(b"WRONG\r" in got and b"MONITOR OFF\r" in got, "the control port cannot bypass Mail's switch")
     c.close()
 
 
@@ -382,7 +387,8 @@ def mercury_test(procs, tmp, mercury, pat):
     print("Mercury through x6x00-mercury, protocol 2, and Pat's varahf, two stations")
     air_a, air_b = os.path.join(tmp, "air-a"), os.path.join(tmp, "air-b")
     ha, ma, la = mercury_station(procs, tmp, "a", CALL_A, 18300, mercury, air_a, air_b)
-    hb, mb, lb = mercury_station(procs, tmp, "b", CALL_B, 18310, mercury, air_b, air_a)
+    monitor = os.path.join(tmp, "monitor")
+    hb, mb, lb = mercury_station(procs, tmp, "b", CALL_B, 18310, mercury, air_b, air_a, monitor)
     for h, n in ((ha, "A"), (hb, "B")):
         check(wait_for(lambda: "the modem connected, protocol 2, 8000 Hz, keys of 40 s at most" in text(h["log"]), 15),
               f"station {n}: x6x00-mercury connected, 8000 Hz, keys of 40 s")
@@ -405,6 +411,17 @@ def mercury_test(procs, tmp, mercury, pat):
     listen = ListenFile(gate, "varahf")
     check(wait_for(lambda: "Listening for incoming traffic on varahf" in text(out_b), 20),
           "Pat B started Mercury and listens on varahf once the file is there (APP > Mail's Listen on)")
+
+    check("Monitor mode ON" not in text(lb), "Listen alone starts no monitor decoders")
+    open(monitor, "w").close()
+    check(wait_for(lambda: "Monitor mode ON: decoding" in text(lb), 10), "B's Monitor starts Mercury's workers")
+    with socket.create_connection(("127.0.0.1", 18300), timeout=5) as c:
+        c.sendall(f"CQFRAME {CALL_A} 2300\r".encode())
+        check(wait_for(lambda: f"Heard: {CALL_A} CQ" in text(hb["log"]), 15),
+              "A's CQ reached B's Listen page through the passive decoders")
+    check("[stub] keyed" not in text(hb["log"]), "B did not key for a monitored CQ")
+    os.remove(monitor)
+    check(wait_for(lambda: "Monitor mode OFF" in text(lb), 10), "Monitor off stops the workers")
 
     # A's message to B, peer to peer only
     subject = f"Mercury P2P test {int(time.time())}"

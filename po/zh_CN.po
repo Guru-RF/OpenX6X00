@@ -17161,8 +17161,22 @@ msgstr "守听: 有电台点对点 (P2P) 呼叫 %s 时 Pat 应答, 频率 %s, %s
 
 #: src/winlink_mail.c
 #, c-format
+msgid ""
+"Heard: %s\n"
+"Last call: %s"
+msgstr ""
+"听到: %s\n"
+"上次呼叫: %s"
+
+#: src/winlink_mail.c
+#, c-format
 msgid "Last call: %s"
 msgstr "上次呼叫: %s"
+
+#: src/winlink_mail.c
+#, c-format
+msgid "Heard: %s"
+msgstr "听到: %s"
 
 #: src/winlink_mail.c
 msgid "Only with you at the radio: listening ends as this app closes or another opens, the dial or the mode changes, the screen goes dark, Winlink goes off or the radio restarts. Tune and set the power first: every check of a connection applies."
@@ -17407,6 +17421,22 @@ msgid ""
 "Off"
 msgstr ""
 "守听:\n"
+"关"
+
+#: src/winlink_mail.c
+msgid ""
+"Monitor:\n"
+"On"
+msgstr ""
+"监听:\n"
+"开"
+
+#: src/winlink_mail.c
+msgid ""
+"Monitor:\n"
+"Off"
+msgstr ""
+"监听:\n"
 "关"
 
 #: src/winlink_mail.c
