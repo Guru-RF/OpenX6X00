@@ -1,5 +1,23 @@
 # To do
 
+## X6200: FT8 and FT4 at the set power from the start of a transmission, on a radio (#591)
+
+On gdyuldin's base (1.2.4-rfg4) at 2 W into a dummy load, FT8 went from 0.2 W up 1 dB a second to 1.4 W, and the FT4
+after it from 0.3 W again. That base scales the audio and never makes it louder, and the level that gives the setting
+on Xiegu's is about 7 dB short on it; one transmission could go up 5.65 dB, so the level was never found nor kept. Now
+a constant level goes up in measured steps (src/tx_level.c, `tx_level_measured`) with room for all of it, and what they
+brought is kept. Host test: tools/txlevel (`ours_bench`, `ours_bounds`), its model fitted to that bench's readings; the
+PC build with a stub radio that answers as that base. Nothing has run on a radio.
+
+- **On the X6200 with gdyuldin's base, a dummy load, 2.0 W**, as on that bench: FT8 on 14.074 twice, then FT4 on 14.080
+  twice. The first FT8 at 0.2 W for about 3 s, 1.5 W, then at the setting from about 5.5 s on; every one after it there
+  from its start. In the log one "tx_player: level 0.00 -> A dB" line, A about 7; the figure is one radio's, note
+  yours. The same at 0.5 and 5 W, and on 80 and 10 m: the level goes up at most once more on a band that needs more.
+- **On an X6200 with Xiegu's base**: no line at all, the power as before. After a change from the one base to the other,
+  the first FT8 starts from the level 0 dB.
+- **PSK31, and a Winlink session** on both bases: the level as before this change. A weak supply (the battery nearly
+  empty at 7 W): one step up and back in a transmission at most, the level the same after ten.
+
 ## Winlink: the mode from before a connection, back after it, on a radio (#466)
 
 Winlink set USB-D for a connection and left it there, on the gateway's band and on the one Pat tuned back to. Now the

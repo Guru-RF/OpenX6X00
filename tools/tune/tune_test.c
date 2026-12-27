@@ -105,6 +105,15 @@ void params_float_set(params_float_t *p, float v) {
     params_writes++;
 }
 
+void params_str_set(params_str_t *p, const char *v) {
+    snprintf(p->x, sizeof(p->x), "%s", v);
+    params_writes++;
+}
+
+const char *radio_base_ver_str(void) {
+    return "1.0.8";
+}
+
 static int pointers;     /* "Baseband: Settings > Info" lines asked (#152) */
 
 void msg_schedule_text_fmt(const char *fmt, ...) {

@@ -15,3 +15,4 @@ uint32_t      radio_caps(void);
 unsigned      radio_band_stops(void);
 void          radio_set_tx_mode(int mode);
 int           radio_tx_mode(void);
+const char   *radio_base_ver_str(void);

@@ -3908,6 +3908,18 @@ WeFax) set their audio level by themselves.
   0.1 W steps and wobbles, and taken one by one it let the level creep up a
   little each transmission where the power reads around or under the
   setting.
+- On the X6200 the modes that send at one constant level (FT8, FT4, FT2,
+  JS8, JTTY, RTTY, SSTV, WeFax) do not climb (issue #591). The radio reads
+  the power until it is steady, about 2.5 s into the transmission, makes up
+  what is missing in one step of at most 6 dB and reads it again. A step that
+  brought no more power goes back about 2 s later. FT8 finds its level in one
+  transmission, FT4 in two, and the next ones start with it. PSK, Olivia and
+  the Winlink modems, whose level varies, still go up slowly.
+- On the X6200 the level belongs to the version of the base's firmware.
+  gdyuldin's base needs about 7 dB more than Xiegu's for the same power
+  (measured on one radio at 2 W). After a change of the base's firmware, and
+  once after an update from a version that did not keep this, a level over the
+  default (0 dB) is not used: it is found again.
 - The level never goes so high that the audio would be clipped. Up to
   v0.3.8 the X6200's could climb there over many transmissions (seen:
   33.4 dB, the audio a square wave 14 dB over the default); since then every

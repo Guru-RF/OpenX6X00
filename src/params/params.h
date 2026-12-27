@@ -209,6 +209,7 @@ typedef struct {
 
     // FT8 gain offset for different radios/bands/modes
     params_float_t      ft8_output_gain_offset;
+    params_str_t        ft8_output_gain_base;   /* X6200: the version of the base it was found on (tx_player.c) */
 
     /* Long press actions */
 

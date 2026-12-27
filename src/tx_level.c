@@ -7,10 +7,50 @@
 #include "tx_level.h"
 
 #include <math.h>
+#include <stdlib.h>
 
 void tx_level_start(tx_level_t *l, float target_w) {
     *l          = (tx_level_t){0};
     l->target_w = target_w;
+    l->room_db  = TX_LEVEL_UP_MAX_DB;
+    l->even_p   = -1.0f;
+}
+
+void tx_level_audio(tx_level_t *l, const int16_t *buf, size_t n) {
+    for (size_t i = 0; i < n; i++) {
+        int v = abs(buf[i]);
+
+        if (v > l->audio_peak) l->audio_peak = v;
+        l->audio_sq += (int64_t)v * v;
+    }
+    l->audio_n += (int)n;
+}
+
+/* The block's level: as a sine's, whose mean square is half its peak's, and the peak of the block before. So is all
+ * that only changes its frequency: FT8, FT4, FT2, JS8, JTTY, RTTY, SSTV, WeFax, a tune. PSK and Olivia fade from one
+ * symbol to the next, and the peaks of OFDM are far over its mean: their power says less than their level needs */
+static void tx_level_even(tx_level_t *l) {
+    bool even = l->audio_n > 0 && l->audio_peak > 0
+             && (float)l->audio_sq / l->audio_n >= 0.45f * l->audio_peak * l->audio_peak
+             && abs(l->audio_peak - l->audio_was) <= l->audio_was / 20;
+
+    l->level_n    = even ? l->level_n + 1 : 0;
+    l->audio_was  = l->audio_peak;
+    l->audio_peak = l->audio_n = 0;
+    l->audio_sq   = 0;
+}
+
+static bool tx_level_constant(const tx_level_t *l) {
+    return l->power_hold && l->level_n >= TX_LEVEL_CONST_BLOCKS;
+}
+
+float tx_level_open(const tx_level_t *l) {
+    return l->held ? 0.0f : l->up_db - l->trial_db;
+}
+
+void tx_level_resume(tx_level_t *l, float open_db, float level_w) {
+    l->trial_db = -open_db;
+    l->trial_p  = level_w;
 }
 
 static float tx_level_decide(tx_level_t *l);
@@ -26,23 +66,36 @@ float tx_level_block(tx_level_t *l, bool sound, bool have, float pwr_w, float al
      * the ALC reads 3, on the X6200 to the codec's top. No readings in it, nor in the sound's first blocks after it,
      * and the window it cut into starts again */
     l->sound = sound ? l->sound + 1 : 0;
-    if (!sound) {
-        l->silent++;
+    if (!sound) l->silent++;
+
+    /* A window is of one kind of signal too: FT8 fades out in its last block, and the window it cut into was judged
+     * as a varying signal's, on the one reading it had */
+    bool constant = tx_level_constant(l);
+
+    tx_level_even(l);
+    if (!sound || tx_level_constant(l) != constant) {
         l->n = l->wb = 0;
         l->sum_pwr = l->sum_alc = 0.0f;
+        l->even_p = -1.0f;
     }
     if (!tx_level_counts(l)) return 0.0f;
+    if (l->wait > 0) {      /* a measured step on its way to the base: what is read now is the power before it */
+        l->wait--;
+        return 0.0f;
+    }
     /* A decision every half second of blocks, on the readings that came in it: the radio sends
      * about 2.5 a second, so counting readings made a window of 5 s and the drive crept down
      * by 1-2 dB a transmission */
     l->wb++;
-    if (!have) return l->wb >= TX_LEVEL_WINDOW_BLOCKS && l->n ? tx_level_decide(l) : 0.0f;
-    if (alc < 0.0f) alc = 0.0f;
-    if (alc > 10.0f) alc = 10.0f;
-    l->n++;
-    l->sum_pwr += pwr_w;
-    l->sum_alc += alc;
-    if (l->wb < TX_LEVEL_WINDOW_BLOCKS) return 0.0f;
+    if (have) {
+        if (alc < 0.0f) alc = 0.0f;
+        if (alc > 10.0f) alc = 10.0f;
+        l->n++;
+        l->sum_pwr += pwr_w;
+        l->sum_alc += alc;
+    }
+    /* A constant level's steps are large: never on one reading, so its window goes on until it has two */
+    if (l->wb < TX_LEVEL_WINDOW_BLOCKS || l->n < (tx_level_constant(l) ? 2 : 1)) return 0.0f;
     return tx_level_decide(l);
 }
 
@@ -83,6 +136,70 @@ static bool tx_level_idle(const tx_level_t *l, float p, float trial, float shoul
         && p - l->trial_p < fminf(share * should, 2.0f * TX_LEVEL_PWR_STEP_W);
 }
 
+/* power_hold, a constant level, p a window's power: the step to make now. Nothing on one window: two in a row have to
+ * read the same, four readings at least, so neither a stray reading nor a power that still comes up by itself (#126)
+ * moves the drive. Then the last step is judged, and the next one is what is missing to the setting. The reading is cut
+ * off to 0.1 W, so the power is up to that much more: the step is for the most it can be, and does not go over */
+static float tx_level_measured(tx_level_t *l, float p) {
+    float was = l->even_p;
+
+    l->even_p   = p;
+    l->measured = true;
+    if (was < 0.0f || fabsf(p - was) > fmaxf(0.5f * TX_LEVEL_PWR_STEP_W, 0.03f * p)) return 0.0f;
+    p = 0.5f * (p + was);
+
+    float trial = l->up_db - l->trial_db, before = l->trial_p;
+
+    if (trial > 0.0f && (p >= TX_LEVEL_PWR_STEP_W || before >= TX_LEVEL_PWR_STEP_W)) {
+        /* The step on trial, against the power before it. It brought its power: kept. The power stopped rising on the
+         * way (a weak supply, a poor antenna: the base holds it lower): the part that was read stays, the rest goes
+         * back. It brought next to nothing: all of it goes back (#126). After either no more steps. Under 0.1 W before
+         * and after it, it can't be told yet */
+        float rose   = p - before;
+        float should = fmaxf(before * (powf(10.0f, trial / 10.0f) - 1.0f), TX_LEVEL_PWR_STEP_W);
+        float most   = 10.0f * log10f((p + TX_LEVEL_PWR_STEP_W) / fmaxf(before, 0.01f)); /* the readings cut off */
+
+        if (rose < 0.5f * should || most < trial - TX_LEVEL_TRIAL_DB) {
+            l->held = true;
+            if (rose < 0.25f * should || rose < TX_LEVEL_PWR_STEP_W) return -trial;
+            l->trial_p = p;
+            return fminf(10.0f * log10f((p + 0.5f * TX_LEVEL_PWR_STEP_W) / (before + 0.5f * TX_LEVEL_PWR_STEP_W))
+                         - trial, 0.0f);
+        }
+        trial = 0.0f;
+    } else if (trial <= 0.0f && before > p && before - p < 1.1f * TX_LEVEL_PWR_STEP_W) {
+        /* This level read up to 0.1 W more before: the power is at the edge of two readings, and the higher one counts.
+         * By the lower one a step that brought nothing passed now and then, once the higher one was read after it, and
+         * the level went up a dB in some transmissions and never down again (#126) */
+        p = before;
+    }
+    if (trial <= 0.0f) {
+        l->trial_db = l->up_db;
+        l->trial_p  = p;
+    }
+
+    /* What is missing, and the least a 0.1 W reading shows: a smaller step could not be judged. Under half of that it is
+     * there, the setting read or next to it */
+    float missing = 10.0f * log10f(l->target_w / (p + TX_LEVEL_PWR_STEP_W));
+    float least   = p >= TX_LEVEL_PWR_STEP_W ? 10.0f * log10f((p + TX_LEVEL_PWR_STEP_W) / p) : 0.0f;
+
+    least = fmaxf(least, TX_LEVEL_UP_SLOW_DB);
+    if (missing < 0.5f * least) {
+        l->held = true;
+        return 0.0f;
+    }
+
+    float d = fminf(fmaxf(missing, least), TX_LEVEL_STEP_MAX_DB);
+
+    d = fminf(d, fminf(l->room_db, TX_LEVEL_UP_MAX_DB) - l->up_db);
+    if (d < least) return 0.0f;     /* no room for it */
+    l->up_db  += d;
+    l->last_up = d;
+    l->wait    = TX_LEVEL_STEP_BLOCKS;
+    l->even_p  = -1.0f;             /* the readings from here on are another level's */
+    return d;
+}
+
 static float tx_level_decide(tx_level_t *l) {
     /* power_hold: the ALC does not follow the drive (the X6200's reads about 0 whatever it gets), so what it reads is
      * not ours: an ALC over 3 now and then (RF picked up, a base's own state) took the level down 0.75 dB a window and
@@ -92,7 +209,12 @@ static float tx_level_decide(tx_level_t *l) {
     l->n = l->wb = 0;
     l->sum_pwr = l->sum_alc = 0.0f;
 
-    float d = 0.0f;
+    /* Well over the setting. A constant level's power does not jump: in one window alone it was a stray reading */
+    bool  over  = l->target_w > 0.0f && p > l->target_w * 1.25f + TX_LEVEL_PWR_STEP_W;
+    bool  stray = over && !l->over && tx_level_constant(l);
+    float d     = 0.0f;
+
+    l->over = over;
     if (a > TX_LEVEL_ALC_HIGH) {
         /* Overdriven: half the old formula a window (ALC 1: -0.2 dB,
          * 3: -0.6, 5: -1.2, more: the limit). */
@@ -100,10 +222,12 @@ static float tx_level_decide(tx_level_t *l) {
         if (d > 0.0f) d = 0.0f;
         if (d < -TX_LEVEL_DOWN_MAX_DB) d = -TX_LEVEL_DOWN_MAX_DB;
         l->held = true;
-    } else if (l->target_w > 0.0f && p > l->target_w * 1.25f + TX_LEVEL_PWR_STEP_W) {
-        d = -10.0f * log10f(p / l->target_w) * 0.5f; /* well over the setting */
+    } else if (over && !stray) {
+        d = -10.0f * log10f(p / l->target_w) * 0.5f;
         if (d < -TX_LEVEL_DOWN_MAX_DB) d = -TX_LEVEL_DOWN_MAX_DB;
         l->held = true;
+    } else if (!l->held && tx_level_constant(l)) {
+        d = tx_level_measured(l, p);
     } else if (!l->held) {
         float trial = 0.0f, should = 0.0f;
 
