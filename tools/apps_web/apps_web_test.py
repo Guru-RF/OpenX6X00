@@ -552,6 +552,11 @@ class AutoOpen(unittest.TestCase):
             self.assertIn("/static/js/radio_session.js?v=9", page, app)
         self.assertIn("autoOpen: autoOpen", open(os.path.join(STATIC, "js", "radio_session.js")).read())
 
+    @unittest.skipUnless(shutil.which("node"), "no node")
+    def test_js8_band_line(self):
+        r = subprocess.run(["node", os.path.join(HERE, "js8_band.js")], capture_output=True, text=True)
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+
     def test_ft8_waits_for_open(self):
         """FT8 has one explicit Open action and leaves other running apps alone."""
         with open(os.path.join(TOP, "webserver", "src", "x6100_webserver", "views", "ft8.html")) as f:

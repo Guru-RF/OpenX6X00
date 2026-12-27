@@ -10398,6 +10398,8 @@ buttons, as on the FT8 page.
   instead (those that called us first) with their flag and how far they are:
   from the locator they sent, or about (≈) from their country's centre. A tap on a message or a station selects it on the radio, as its map
   does.
+  When the radio changes band or frequency, a line with the new one sets the
+  messages apart, as on the radio. Loading the page again clears these lines.
 - Conversation: our messages, those to us and those of the station
   selected, and a box to write in (500 characters, Enter sends). With a
   station selected, chips fill in the usual questions (SNR?, GRID?, INFO?,
