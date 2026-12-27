@@ -240,6 +240,7 @@ extern ParamInt   *cfg_paddle_serial;       // p_paddle_serial
 // CW decoder
 extern ParamInt   *cfg_cwt_level;           // p_cwt_level
 extern ParamInt   *cfg_cwt_group;           // p_cwt_group
+extern ParamInt   *cfg_cwt_speed_held;      // p_cwt_speed_held
 extern ParamInt   *cfg_cwt_tx_fixed;        // p_cwt_tx_fixed
 extern ParamInt   *cfg_cwt_copy_level;      // p_cwt_copy_level
 extern ParamInt   *cfg_cwt_copy_group;      // p_cwt_copy_group

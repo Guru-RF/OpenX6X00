@@ -5979,16 +5979,22 @@ its TX power held at 0 W in every key mode, Manual too (see [CW](#cw)).
   space there does not end the answer, and the spaces are left out when it
   is checked. Up to v0.3.9 the space ended it and the call counted wrong
   (issue #202).
-- Calls keys a callsign and you key it back. Right: the next call comes
-  1 WPM faster. Wrong: 1 WPM slower. 50 calls make a run. TX speed (page 2,
-  in Calls) sets what your own keying does meanwhile (issue #270):
-  - Follows (the default, as before): KEY Speed goes up and down with the
-    calls, so your paddle speeds up and slows down with them. Leaving Calls
-    puts it back.
-  - Fixed: KEY Speed stays at your own sending speed, and only the calls go
-    up and down. The run starts at your speed. Turning the MFK (or the
-    arrow keys) sets it in Calls too; before the run's first call the calls
-    start from the new speed as well. The hint line shows it ("Key back the
+- Calls keys a callsign and you key it back. 50 calls make a run. **Speed**
+  (page 3) controls the incoming calls, from 10 to 50 WPM.
+  - **Adaptive** (the default) makes the next call 1 WPM faster after a
+    right answer and 1 WPM slower after a wrong one.
+  - **Held** keeps the speed steady. Use **WPM +** and **WPM -** on page 3
+    to change it by 1 WPM at a time. Changes apply to the next call.
+    Replay and scoring use the speed you heard.
+  - The trainer remembers Adaptive or Held. Each time you enter Calls the
+    speed starts at KEY Speed, with a minimum of 10 WPM. Starting another
+    run while still in Calls keeps the held speed.
+- **TX speed** (page 2 in Calls) controls your own keying (issue #270).
+  - **Follows** (the default) sets KEY Speed to each call's speed.
+    Leaving Calls puts it back.
+  - **Fixed** keeps your own sending speed. Turn the MFK or use the arrow
+    keys to change it. Before the first call, this also sets the starting
+    speed in Adaptive. The hint line shows your speed ("Key back the
     callsign at your 20 WPM").
   - The decoder listens for each call at the slower of the two speeds,
     and for your answer at yours. A call more than four times faster than

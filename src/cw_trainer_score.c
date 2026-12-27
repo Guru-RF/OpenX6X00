@@ -12,6 +12,16 @@
 #include <string.h>
 
 #define LEN_MAX 32      /* places checked: a group is 5 at most, an answer as long */
+#define CALLS_MIN 10    /* WPM */
+#define CALLS_MAX 50
+
+int cwt_clamp_call_wpm(int wpm) {
+    return wpm < CALLS_MIN ? CALLS_MIN : (wpm > CALLS_MAX ? CALLS_MAX : wpm);
+}
+
+int cwt_next_call_wpm(int sent_wpm, int next_wpm, bool held, bool right) {
+    return cwt_clamp_call_wpm(held ? next_wpm : sent_wpm + (right ? 1 : -1));
+}
 
 char cwt_copy_char(uint32_t key, const char *set) {
     char c;

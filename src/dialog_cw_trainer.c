@@ -6,7 +6,7 @@
  *  back with the paddle and the decoder (listening to the sidetone) tells
  *  if it was right. Practice: the keyed text is shown large.
  *  Calls (RufzXP style): the radio keys a callsign, the user keys it back;
- *  right: speed +1 WPM, wrong: -1 WPM. 50 calls make a run.
+ *  Adaptive: right +1 WPM, wrong -1 WPM. Held: set by hand. 50 calls make a run.
  *  Copy (#290): the radio keys a group, the user types it on a USB or
  *  Bluetooth keyboard (or picks it with the MFK from keys on screen). Learn
  *  could be passed by keying back the dits and dahs heard, the character
@@ -73,8 +73,6 @@
 #define TARGET_MAX  16
 #define HIST_N      CWT_HIST    /* tries kept per character */
 #define CALLS_RUN   50
-#define CALLS_MIN   10      /* WPM */
-#define CALLS_MAX   50
 #define RESET_MS    3000    /* second press of Reset stats within this time */
 
 #ifndef CWT_STATS_FILE
@@ -168,8 +166,7 @@ static uint32_t reset_t;
 /* Calls */
 static int      call_no;        /* 1..CALLS_RUN, 0 before the first */
 static int      call_wpm;       /* speed of the current call */
-static int      next_wpm;
-static int      prev_wpm;       /* result line: speed before the change */
+static int      next_wpm;       /* may be adjusted while this call is still being answered */
 static int      base_wpm;       /* the user's keyer speed, given back on leaving */
 static bool     speed_saved;
 static uint32_t score;
@@ -207,6 +204,8 @@ static void close_cb(button_data_t *b);
 static void level_up_cb(button_data_t *b);
 static void level_down_cb(button_data_t *b);
 static void group_cb(button_data_t *b);
+static void call_speed_cb(button_data_t *b);
+static void call_step_cb(button_data_t *b);
 static bool tx_fixed(void);
 static void stats_cb(button_data_t *b);
 static void reset_cb(button_data_t *b);
@@ -216,6 +215,7 @@ static const char *mode_label(void);
 static const char *level_up_label(void);
 static const char *level_down_label(void);
 static const char *group_label(void);
+static const char *call_speed_label(void);
 static const char *skip_label(void);
 static const char *stats_label(void);
 static const char *reset_label(void);
@@ -234,11 +234,15 @@ static button_data_t btn_close2 = {.type = BTN_TEXT, .label = "Close", .press = 
 static button_data_t btn_stats = {.type = BTN_TEXT_FN, .label_fn = stats_label, .press = stats_cb};
 static button_data_t btn_reset = {.type = BTN_TEXT_FN, .label_fn = reset_label, .press = reset_cb};
 static button_data_t btn_clear = {.type = BTN_TEXT, .label = "Clear", .press = clear_cb};
+static button_data_t btn_speed = {.type = BTN_TEXT_FN, .label_fn = call_speed_label, .press = call_speed_cb};
+static button_data_t btn_faster = {.type = BTN_TEXT, .label = "WPM +", .press = call_step_cb, .ctrl = 1};
+static button_data_t btn_slower = {.type = BTN_TEXT, .label = "WPM -", .press = call_step_cb, .ctrl = -1};
 static button_data_t btn_close3 = {.type = BTN_TEXT, .label = "Close", .press = close_cb};
 
 static buttons_page_t page_1 = {{&btn_p1, &btn_play, &btn_skip, &btn_mode, &btn_close}};
 static buttons_page_t page_2 = {{&btn_p2, &btn_lvl_u, &btn_lvl_d, &btn_group, &btn_close2}};
 static buttons_page_t page_3 = {{&btn_p3, &btn_stats, &btn_reset, &btn_clear, &btn_close3}};
+static buttons_page_t page_3_calls = {{&btn_p3, &btn_speed, &btn_faster, &btn_slower, &btn_close3}};
 
 static dialog_t dialog = {
     .run          = false,
@@ -679,9 +683,13 @@ static bool tx_fixed(void) {
     return param_i_get(cfg_cwt_tx_fixed) != 0;
 }
 
+static bool speed_held(void) {
+    return param_i_get(cfg_cwt_speed_held) != 0;
+}
+
 static void calls_enter(void) {
-    /* A new run keeps the speed saved when Calls was entered; with TX speed Fixed the key speed is the user's all
-     * along, and the new run starts from it */
+    /* Enter Calls at the user's key speed. A new run in Held keeps the selected speed. */
+    bool keep_speed = speed_saved && speed_held();
     if (!speed_saved || tx_fixed()) {
         base_wpm    = param_i_get(cfg_key_speed);
         speed_saved = true;
@@ -690,8 +698,8 @@ static void calls_enter(void) {
     score       = 0;
     calls_right = 0;
     run_done    = false;
-    next_wpm    = base_wpm < CALLS_MIN ? CALLS_MIN : (base_wpm > CALLS_MAX ? CALLS_MAX : base_wpm);
-    call_wpm    = next_wpm;
+    if (!keep_speed) next_wpm = cwt_clamp_call_wpm(base_wpm);
+    call_wpm = next_wpm;
 }
 
 /* The key speed is also the paddle speed: give the user's back (TX speed Fixed never moved it) */
@@ -711,8 +719,7 @@ static void tx_speed_toggle(void) {
     else base_wpm = param_i_get(cfg_key_speed);
 }
 
-/* Next call of the run, keyed at the speed the last answer earned: at once after a result, PRESS_MS after the press
- * of Start (pressed) */
+/* Latch the speed for this call, its replays and its score. */
 static void start_call(bool pressed) {
     call_no++;
     call_wpm = next_wpm;
@@ -728,14 +735,11 @@ static void start_call(bool pressed) {
 
 static void evaluate_call(void) {
     last_ok  = strcmp(heard, target) == 0;
-    prev_wpm = call_wpm;
+    next_wpm = cwt_next_call_wpm(call_wpm, next_wpm, speed_held(), last_ok);
     if (last_ok) {
         calls_right++;
         score += strlen(target) * call_wpm;
-        next_wpm = call_wpm < CALLS_MAX ? call_wpm + 1 : CALLS_MAX;
         if (call_wpm > stats.best_wpm) stats.best_wpm = call_wpm;
-    } else {
-        next_wpm = call_wpm > CALLS_MIN ? call_wpm - 1 : CALLS_MIN;
     }
     if (score > stats.best_score) stats.best_score = score;
     roll_today();
@@ -1027,14 +1031,26 @@ static void group_cb(button_data_t *b) {
     refresh_ui();
 }
 
-/* The key speed is also the paddle speed of the keyer. Calls sets it itself, but with TX speed Fixed: there it is the
- * user's own, and before the run's first call the calls start from it too */
+static void call_speed_cb(button_data_t *b) {
+    (void)b;
+    param_i_set(cfg_cwt_speed_held, !speed_held());
+    refresh_ui();
+}
+
+static void call_step_cb(button_data_t *b) {
+    if (!speed_held()) return;
+    next_wpm = cwt_clamp_call_wpm(next_wpm + b->ctrl);
+    if (voice_auto_active()) voice_say_text_fmt("%i W P M", next_wpm);
+    refresh_ui();
+}
+
+/* With TX speed Fixed the knob sets the user's key speed. Adaptive starts from it before the first call. */
 static void change_speed(int d) {
     if (mode == MODE_CALLS && !tx_fixed()) return;
     int v = param_i_get(cfg_key_speed) + d;
     if (v < 5 || v > 50) return;
     param_i_set(cfg_key_speed, v);
-    if (mode == MODE_CALLS && call_no == 0) next_wpm = v < CALLS_MIN ? CALLS_MIN : v;
+    if (mode == MODE_CALLS && call_no == 0 && !speed_held()) next_wpm = cwt_clamp_call_wpm(v);
     refresh_ui();
 }
 
@@ -1116,6 +1132,10 @@ static const char *group_label(void) {
     return label_buf[2];
 }
 
+static const char *call_speed_label(void) {
+    return speed_held() ? "Speed:\nHeld" : "Speed:\nAdaptive";
+}
+
 /* Screen */
 
 static void set_btn(button_data_t *b, bool disabled) {
@@ -1153,10 +1173,16 @@ static void fmt_num(uint32_t v, char *out, size_t size) {
 
 static void refresh_calls(void) {
     char buf[200], n1[16], n2[16], shown[HEARD_MAX * 3], one[2];
+    bool held = speed_held();
     bool rev  = st == ST_RESULT;
     int  done = (st == ST_PLAYING || st == ST_LISTEN) ? call_no - 1 : call_no;
 
-    lv_label_set_text_fmt(head, "CW TRAINER - #%06x Calls#", theme_hex(TC_text));
+    set_btn(&btn_faster, !held);
+    set_btn(&btn_slower, !held);
+    refresh_btn(&btn_speed);
+
+    if (held) lv_label_set_text_fmt(head, "CW TRAINER - #%06x Calls# - Held %i WPM", theme_hex(TC_text), next_wpm);
+    else lv_label_set_text_fmt(head, "CW TRAINER - #%06x Calls#", theme_hex(TC_text));
     snprintf(buf, sizeof(buf), "Call %i/%i - %i WPM", call_no, CALLS_RUN, call_no ? call_wpm : next_wpm);
     lv_label_set_text(head_right, buf);
 
@@ -1182,7 +1208,9 @@ static void refresh_calls(void) {
 
     buf[0] = 0;
     if (rev) {
-        snprintf(buf, sizeof(buf), "%s - speed %i -> %i WPM", last_ok ? "Right" : "Wrong", prev_wpm, next_wpm);
+        const char *result = last_ok ? "Right" : "Wrong";
+        if (held) snprintf(buf, sizeof(buf), "%s - %i WPM", result, call_wpm);
+        else snprintf(buf, sizeof(buf), "%s - speed %i -> %i WPM", result, call_wpm, next_wpm);
         if (run_done) {
             fmt_num(score, n1, sizeof(n1));
             size_t n = strlen(buf);
@@ -1211,12 +1239,19 @@ static void refresh_calls(void) {
                 voice_say_text_fmt("Wrong, it was %s, %i W P M%s", sp, next_wpm, fin);
         }
     }
-    if (run_done && rev) lv_label_set_text(hint, "Start: a new run of 50 callsigns");
-    else if (rev && strchr(heard, CWT_NO_CHAR)) lv_label_set_text(hint, CWT_NO_CHAR_SHOWN " = not a character. Right: +1 WPM, wrong: -1 WPM.");
-    else if (tx_fixed())
-        lv_label_set_text_fmt(hint, "Key back the callsign at your %i WPM. Right: +1 WPM, wrong: -1 WPM.",
+    if (run_done && rev) {
+        lv_label_set_text(hint, "Start: a new run of 50 callsigns");
+    } else if (rev && strchr(heard, CWT_NO_CHAR)) {
+        lv_label_set_text(hint, held ? CWT_NO_CHAR_SHOWN " = not a character."
+                                     : CWT_NO_CHAR_SHOWN " = not a character. Right: +1 WPM, wrong: -1 WPM.");
+    } else if (tx_fixed()) {
+        lv_label_set_text_fmt(hint, held ? "Key back the callsign at your %i WPM. WPM + / - on page 3."
+                                         : "Key back the callsign at your %i WPM. Right: +1 WPM, wrong: -1 WPM.",
                               (int)param_i_get(cfg_key_speed));
-    else lv_label_set_text(hint, "Key back the callsign with the paddle. Right: +1 WPM, wrong: -1 WPM.");
+    } else {
+        lv_label_set_text(hint, held ? "Key back the callsign with the paddle. WPM + / - on page 3."
+                                     : "Key back the callsign with the paddle. Right: +1 WPM, wrong: -1 WPM.");
+    }
 
     fmt_num(score, n1, sizeof(n1));
     lv_label_set_text(c_score, n1);
@@ -1407,6 +1442,7 @@ static void refresh_ui(void) {
     int  wpm   = param_i_get(cfg_key_speed);
     char buf[160], shown[HEARD_MAX * 3];
 
+    btn_p1.prev = btn_p2.next = calls ? &page_3_calls : &page_3;
     set_btn(&btn_play, mode == MODE_PRACTICE || sv);
     set_btn(&btn_skip, mode == MODE_PRACTICE || sv);
     set_btn(&btn_lvl_u, !koch_m);
@@ -1646,8 +1682,6 @@ static void construct_cb(lv_obj_t *parent) {
     stats_load();
 
     btn_p1.next = &page_2;
-    btn_p1.prev = &page_3;
-    btn_p2.next = &page_3;
     btn_p2.prev = &page_1;
     btn_p3.next = &page_1;
     btn_p3.prev = &page_2;
