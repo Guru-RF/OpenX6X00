@@ -74,6 +74,8 @@ typedef int lv_res_t;
 typedef int lv_log_level_t;
 typedef int16_t lv_coord_t;
 typedef struct _lv_obj_t lv_obj_t;
+typedef struct _lv_draw_ctx_t lv_draw_ctx_t;
+typedef struct _lv_area_t lv_area_t;
 typedef void (*lv_async_cb_t)(void *);
 #define LV_RES_OK 1
 #define LV_LOG_ERROR(...) ((void)0)

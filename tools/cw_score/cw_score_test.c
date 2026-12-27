@@ -2,6 +2,7 @@
  *  SPDX-License-Identifier: LGPL-2.1-or-later
  *
  *  Host test of how the CW Trainer scores (src/cw_trainer_score.c; issue #290).
+ *  - Calls: Adaptive and Held, including an adjustment during a call and both speed limits.
  *  - The keys that type a place of Copy's answer: the trainer's 40 characters as typed (lower case as capitals, ? .
  *    , / and the digits), and nothing for Space, = # * (the trainer's "not a character"), a letter of two bytes
  *    (Å), LVGL's Enter, Backspace, Esc, Del and arrows, and the radio's own key codes. A set narrower than the 40
@@ -59,6 +60,23 @@ static void check_copy(const char *sent, const char *typed, int copied, const ch
     snprintf(what, sizeof(what), "%s typed %s: %d copied %s %s, wanted %d %s %s", sent, typed, n,
              marks(s, strlen(sent)), marks(t, strlen(typed)), copied, sent_m, typed_m);
     check(n == copied && !strcmp(marks(s, strlen(sent)), sent_m) && !strcmp(marks(t, strlen(typed)), typed_m), what);
+}
+
+static void test_calls(void) {
+    check(cwt_clamp_call_wpm(5) == 10, "Calls starts at 10 WPM with a slower key");
+    check(cwt_next_call_wpm(20, 20, false, true) == 21, "Adaptive speeds up after a right answer");
+    check(cwt_next_call_wpm(20, 20, false, false) == 19, "Adaptive slows down after a wrong answer");
+    check(cwt_next_call_wpm(50, 50, false, true) == 50, "Adaptive stops at 50 WPM");
+    check(cwt_next_call_wpm(10, 10, false, false) == 10, "Adaptive stops at 10 WPM");
+
+    check(cwt_next_call_wpm(20, 20, true, true) == 20, "Held stays put after a right answer");
+    check(cwt_next_call_wpm(20, 20, true, false) == 20, "Held stays put after a wrong answer");
+    int next = cwt_clamp_call_wpm(20 + 1);
+    check(cwt_next_call_wpm(20, next, true, false) == 21, "a wrong answer keeps the manual increase");
+    next = cwt_clamp_call_wpm(20 - 1);
+    check(cwt_next_call_wpm(20, next, true, true) == 19, "a right answer keeps the manual decrease");
+    check(cwt_next_call_wpm(20, next, false, true) == 21, "back to Adaptive steps from the speed sent");
+    check(cwt_clamp_call_wpm(50 + 1) == 50 && cwt_clamp_call_wpm(10 - 1) == 10, "manual steps stop at 10 and 50 WPM");
 }
 
 static void test_keys(void) {
@@ -252,6 +270,7 @@ static void test_session(void) {
 }
 
 int main(void) {
+    test_calls();
     test_keys();
     test_answer();
     test_check();

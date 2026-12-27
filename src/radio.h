@@ -214,5 +214,8 @@ void radio_set_rec_moni(bool on);
 
 int8_t radio_get_audio_in_lvl();
 
+/* True only with settled readings from the base showing external power. Any thread. */
+bool radio_external_power(void);
+
 /* The battery % as on the screen, -1 on external power or before the base measured it. Any thread. */
 int radio_get_battery();

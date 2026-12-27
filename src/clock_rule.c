@@ -9,10 +9,10 @@
 
 #include <math.h>
 
-clock_by_t clock_sync_keeper_of(bool gps_recent, int ntpd, bool kernel_synced) {
-    if (gps_recent)
+clock_by_t clock_sync_keeper_of(ntpd_source_t ntpd, bool kernel_synced) {
+    if (ntpd == NTPD_GPS)
         return CLOCK_BY_GPS;
-    if (ntpd > 0 || (ntpd < 0 && kernel_synced))
+    if (ntpd == NTPD_SYNCED || (ntpd == NTPD_UNKNOWN && kernel_synced))
         return CLOCK_BY_NTP;
     return CLOCK_BY_NONE;
 }
@@ -31,15 +31,20 @@ bool clock_sync_may_step(clock_by_t by, clock_by_t keeper, clock_by_t last_by, d
     }
 }
 
-int clock_sync_ntpd_reply(const uint8_t *r, size_t n) {
-    /* a response (bit 7 of the op byte) in mode 6, to READVAR (op 2) */
-    if (n < 12 || (r[0] & 7) != 6 || !(r[1] & 0x80) || (r[1] & 0x1f) != 2)
-        return -1;
+ntpd_source_t clock_sync_ntpd_reply(const uint8_t *r, size_t n) {
+    /* Mode 6 READVAR reply, no error, system association (0). */
+    if (n < 12 || (r[0] & 7) != 6 || (r[1] & 0xdf) != 0x82 || r[6] || r[7])
+        return NTPD_UNKNOWN;
 
     int leap   = r[4] >> 6;     /* the system status word: leap bits, then the sync source */
     int source = r[4] & 0x3f;
 
-    return leap != 3 && source != 0 && source != 5;     /* 0 unspecified, 5 its local clock: no source */
+    if (leap == 3 || source == 0 || source == 5)    /* alarm, unspecified or local clock */
+        return NTPD_UNSYNCED;
+
+    /* ntpd reports the SHM driver as sync_uhf_radio (4). The radio's only reference clock
+     * is gpsd on SHM 0 (ntp.conf). A position alone says nothing about the selected peer. */
+    return source == 4 ? NTPD_GPS : NTPD_SYNCED;
 }
 
 bool clock_sync_learn(clock_learned_t *l, float v, float far) {

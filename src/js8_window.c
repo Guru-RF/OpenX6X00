@@ -504,6 +504,7 @@ static char    spot_note[32];
 
 /* Widgets */
 static lv_obj_t *waterfall, *finder, *table, *status;
+static lv_timer_t *restore_view_timer;               /* board or list after turning the main knob */
 
 /* Filters: ours while the app is open, the user's put back on close */
 static int32_t filter_low, filter_high;              /* in use, Hz */
@@ -2234,6 +2235,27 @@ static void hb_interval_turn(int32_t steps)
     update_status(); /* and the next HB time */
 }
 
+static void restore_view_cb(lv_timer_t *timer)
+{
+    LV_UNUSED(timer);
+    restore_view_timer = NULL;
+    lv_obj_clear_flag(board_on ? board : table, LV_OBJ_FLAG_HIDDEN);
+}
+
+/* Leave the TX line in place and uncover the band until a second after the last turn. */
+static void show_tx_band(void)
+{
+    if (composing || conv_root || any_popup()) return;
+    if (restore_view_timer) {
+        lv_timer_reset(restore_view_timer);
+        return;
+    }
+    restore_view_timer = lv_timer_create(restore_view_cb, 1000, NULL);
+    if (!restore_view_timer) return;
+    lv_timer_set_repeat_count(restore_view_timer, 1);
+    lv_obj_add_flag(board_on ? board : table, LV_OBJ_FLAG_HIDDEN);
+}
+
 /* Main knob. Normally it moves our TX offset, as in the FT8 app (the dial
  * frequency doesn't move); it zooms the map when that is open and sets an
  * interval while one is being set. */
@@ -2252,6 +2274,7 @@ static void rotary_cb(int32_t steps)
         if (pace >= 6) steps *= 10;
         else if (pace >= 4) steps *= 5;
         set_tx_offset((int32_t)params.js8_tx_freq.x + steps);
+        if (steps) show_tx_band();
     }
 }
 
@@ -3298,14 +3321,9 @@ static void board_show(bool on)
 {
     board_on = on;
     if (!board) return;
-    if (on) {
-        lv_obj_clear_flag(board, LV_OBJ_FLAG_HIDDEN);
-        lv_obj_add_flag(table, LV_OBJ_FLAG_HIDDEN);
-        board_update();
-    } else {
-        lv_obj_add_flag(board, LV_OBJ_FLAG_HIDDEN);
-        lv_obj_clear_flag(table, LV_OBJ_FLAG_HIDDEN);
-    }
+    lv_obj_add_flag(on ? table : board, LV_OBJ_FLAG_HIDDEN);
+    if (!restore_view_timer) lv_obj_clear_flag(on ? board : table, LV_OBJ_FLAG_HIDDEN);
+    if (on) board_update();
 }
 
 static void build_board(void) {
@@ -3498,7 +3516,7 @@ static void destruct_cb(void) { /* the app closes: the radio goes back to how it
      * the memory slot is restored. */
     tx_stop_all(); /* waits for the TX thread */
 
-    lv_timer_t **timers[] = {&tx_timer, &wf_timer};
+    lv_timer_t **timers[] = {&tx_timer, &wf_timer, &restore_view_timer};
     for (size_t i = 0; i < sizeof(timers) / sizeof(timers[0]); i++) {
         if (!*timers[i]) continue;
         lv_timer_del(*timers[i]);

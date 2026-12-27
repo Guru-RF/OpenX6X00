@@ -13,7 +13,7 @@ GPSD   ?= $(firstword $(wildcard $(TOP)/../AetherX6200Buildroot/build/build/gpsd
 PORT   ?= 52947
 LIBGPS := ais_json bits gpsdclient gps_maskdump gpsutils hex json libgps_core libgps_json libgps_shm libgps_sock \
           netlib ntpshmread os_compat rtcm2_json rtcm3_json shared_json timespec_str
-COPIED := gps.c gps.h usb_devices.h pubsub_ids.h
+COPIED := gps.c gps.h gps_network.h usb_devices.h pubsub_ids.h
 TIMES  := -DQUIET_MS=400 -DQUIET_MAX_MS=1600 -DRETRY_MAX_MS=2000 -DRESTART_MS=1500 -DRESTART_MAX_MS=3000
 CFLAGS := -std=gnu11 -Wall -Wextra -Wno-unused-parameter -O1 -g -pthread -I stub_include -I build/gpsd/include \
           -DHAVE_LIBGPS=1 -DTEST_PORT=$(PORT) -DGPSD_HOST='"127.0.0.1"' -DGPSD_PORT='"$(PORT)"' \
@@ -39,11 +39,22 @@ build/src/.copied: $(addprefix $(SRC)/,$(COPIED))
 gps_test: gps_test.c build/src/.copied build/libgps.a $(wildcard stub_include/*.h stub_include/*/*.h)
 	$(CC) $(CFLAGS) -o $@ gps_test.c build/src/gps.c build/libgps.a -lm -Wl,--wrap=gps_open
 
-test: gps_test
+# "make network" needs no libgps or Buildroot tree. Read a fake routing table and
+# connect to a phone on loopback. Keep the GUI and the real clock out of the test.
+build/network_test: network_test.c build/src/.copied $(SRC)/gps_network.c $(SRC)/default_gateway.h \
+                    $(SRC)/clock_rule.c $(SRC)/clock_sync.h $(SRC)/qth/qth.c $(SRC)/qth/qth.h
+	$(CC) -std=gnu11 -Wall -Wextra -Wno-unused-parameter -O1 -g -pthread -I stub_include -I build/src \
+	    -DROUTE_FILE='"build/route"' -DGPS_NETWORK_RETRY_MS=50 -o $@ network_test.c build/src/gps.c \
+	    $(SRC)/gps_network.c $(SRC)/clock_rule.c $(SRC)/qth/qth.c -lm -Wl,--wrap=clock_gettime
+
+network: build/network_test
+	./build/network_test
+
+test: gps_test network
 	./gps_test
 	sh s50gpsd_test.sh $(TOP)/rootfs
 
 clean:
 	rm -rf gps_test gps_test.log build test.d
 
-.PHONY: all test clean
+.PHONY: all test network clean

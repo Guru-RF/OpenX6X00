@@ -7,7 +7,7 @@
 SRC    := ../../src
 DATA   := $(CURDIR)/build/data
 CFLAGS := -std=gnu11 -Wall -Wextra -O1 -g -DHOST_BUILD=1 -DBOARD_DATA='"$(DATA)"'
-COPIED := ft8_udp.c ft8_udp.h board.h
+COPIED := ft8_udp.c ft8_udp.h board.h default_gateway.h
 
 all: test
 

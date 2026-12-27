@@ -6,6 +6,7 @@
 
 #include "ft8_udp.h"
 #include "board.h"
+#include "default_gateway.h"
 
 #include <arpa/inet.h>
 #include <errno.h>
@@ -216,39 +217,6 @@ static void conf_read(void) {
  *  Socket setup
  * ==================================================================== */
 
-/* Default gateway from the routing table. On a phone hotspot this is the
- * phone, which is exactly where the packets need to go. */
-static bool default_gateway(char *out, size_t out_sz) {
-    FILE *f = fopen("/proc/net/route", "r");
-    if (!f) return false;
-
-    char line[256];
-    bool found = false;
-    /* skip header */
-    if (fgets(line, sizeof(line), f)) {
-        while (fgets(line, sizeof(line), f)) {
-            char iface[32];
-            unsigned long dst = 0, gw = 0;
-            if (sscanf(line, "%31s %lx %lx", iface, &dst, &gw) != 3) continue;
-            if (dst != 0 || gw == 0) continue;          /* want 0.0.0.0 */
-            struct in_addr a;
-            a.s_addr = (in_addr_t)gw;                   /* already net order */
-            snprintf(out, out_sz, "%s", inet_ntoa(a));
-            found = true;
-            break;
-        }
-    }
-    fclose(f);
-    return found;
-}
-
-static bool is_multicast(const char *ip) {
-    struct in_addr a;
-    if (inet_aton(ip, &a) == 0) return false;
-    uint32_t h = ntohl(a.s_addr);
-    return (h >= 0xE0000000U && h <= 0xEFFFFFFFU);   /* 224.0.0.0/4 */
-}
-
 static void socket_open(void) {
     if (sock_fd >= 0) { close(sock_fd); sock_fd = -1; }
 
@@ -281,19 +249,16 @@ static void socket_open(void) {
          tok = strtok(NULL, ",")) {
         while (*tok == ' ') tok++;
 
-        char resolved[64];
-        if (strcmp(tok, "gateway") == 0) {
-            if (!default_gateway(resolved, sizeof(resolved))) continue;
-        } else {
-            snprintf(resolved, sizeof(resolved), "%s", tok);
-        }
-
         struct sockaddr_in *d = &dest[dest_n];
         d->sin_family = AF_INET;
         d->sin_port   = htons(port);
-        if (inet_aton(resolved, &d->sin_addr) == 0) continue;
+        if (strcmp(tok, "gateway") == 0) {
+            if (!default_gateway(&d->sin_addr)) continue;
+        } else if (inet_aton(tok, &d->sin_addr) == 0) {
+            continue;
+        }
 
-        if (is_multicast(resolved)) {
+        if (IN_MULTICAST(ntohl(d->sin_addr.s_addr))) {
             unsigned char ttl = 2;
             setsockopt(sock_fd, IPPROTO_IP, IP_MULTICAST_TTL, &ttl, sizeof(ttl));
             unsigned char loop = 1;
