@@ -1810,9 +1810,54 @@ static void story_400(void) {
     check(next_is("A1AAA " ME " R-10"), "our R-report stays queued (%s)", tx.msg);
 }
 
+static void typed_call(void) {
+    begin("#467: call without a decode, Auto on", true, 4, ME, true, "jo21cv");
+    const char *invalid[] = {"", ME, "CQ", "QRZ", "RR73", "JO21", "<...>", "HELLO", "1234", "A1", "A1AAA?",
+                             "A1AAA B1BBB", "A1AAA//P", "A1AAA/", "/A1AAA", "PA/A1AAA/123",
+                             "3D0ABC"};  /* decodes as 3DA0ABC */
+    for (auto call : invalid)
+        check(!ftx_qso_processor_start_call(qso, call, &tx) && !tx.msg[0] && !ftx_qso_processor_has_current(qso),
+              "refused '%s' without starting a QSO", call);
+
+    check(ftx_qso_processor_start_call(qso, "A1AAA", &tx) && next_is("A1AAA " ME " JO21") && tx.repeats == 4,
+          "normal CQ answer with our grid and retries (%s)", tx.msg);
+    our_slot();
+    check(!ftx_qso_processor_start_call(qso, "HELLO", &tx) && next_is("A1AAA " ME " JO21") && tx.repeats == 3,
+          "bad entry leaves the QSO and queued retries alone");
+    rx(ME " A1AAA -05", -9);
+    slot_end();
+    check(next_is("A1AAA " ME " R-09"), "report uses the real decode (%s)", tx.msg);
+    our_slot();
+    rx(ME " A1AAA RR73");
+    slot_end();
+    check(next_is("A1AAA " ME " 73") && tx.repeats == 1 && logged_once("A1AAA", "", -5, -9, false),
+          "73 once, logged with the exchanged reports and no invented grid");
+
+    begin("#467: no locator, Auto off", false, 3, ME, true, "");
+    check(ftx_qso_processor_start_call(qso, "A1AAA/P", &tx) && next_is("A1AAA/P " ME), "portable call without grid");
+    our_slot();
+    auto report = rx(ME " A1AAA/P -03", -8);
+    slot_end();
+    check(next_is("A1AAA/P " ME), "Auto still off");
+    press(report);
+    check(next_is("A1AAA/P " ME " R-08"), "pressed report advances the QSO");
+
+    begin("#467: compound calls");
+    check(ftx_qso_processor_start_call(qso, "PA/DL1ABC/P", &tx) && next_is("PA/DL1ABC/P " ME " JO21"),
+          "11-character compound destination");
+    begin("#467: compound station call", true, 3, "PA/" ME, false);
+    check(ftx_qso_processor_start_call(qso, "A1AAA", &tx) && next_is("<A1AAA> PA/" ME), "type 4 answer");
+    begin("#467: incompatible suffixes", true, 3, "K1A/R", true, "");
+    check(!ftx_qso_processor_start_call(qso, "W1B/P", &tx) && !tx.msg[0] && !ftx_qso_processor_has_current(qso),
+          "no fallback for /P and /R together");
+    begin("#467: missing station call", true, 3, "");
+    check(!ftx_qso_processor_start_call(qso, "W1AW", &tx) && !tx.msg[0], "no call without our own callsign");
+}
+
 int main(int argc, char **argv) {
     verbose = argc > 1 && !strcmp(argv[1], "-v");
     good_paths();
+    typed_call();
     incomplete();
     moved_on();
     report_out();

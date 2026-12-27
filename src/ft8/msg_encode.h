@@ -17,6 +17,11 @@
 extern "C" {
 #endif
 
+#define FTX_CALL_MAX 11     /* plain text in a type 4 message */
+
+/* A single callsign that can be sent in full, including a compound call. */
+bool ftx_call_valid(const char *call);
+
 /* A call FT8/FT4 packs in 28 bits: a base call, with /P or /R at most. It goes with a grid or a report in one
  * message. Any other (KF0QGT/6Y, PA/ON6URE, ON6URE/MM, OT4ABCD) goes as plain text only in a "type 4" message, which
  * holds one more call (as a hash) and RRR, RR73 or 73, but no grid and no report; elsewhere it goes as a hash */
