@@ -25,9 +25,9 @@
 #include <string.h>
 
 /* The release a card image brings now, the one before it and one after it; Xiegu's latest */
-#define NOW     "1.2.4-rfg1"
-#define BEFORE  "1.2.4-rfg0"
-#define AFTER   "1.2.4-rfg2"
+#define NOW     "1.2.4-rfg3"
+#define BEFORE  "1.2.4-rfg1"
+#define AFTER   "1.2.4-rfg4"
 #define STOCK   "1.0.8"
 
 static int fails, checks;
@@ -211,9 +211,10 @@ static void versions(void) {
         {OURS, "1.1.9", 1},
         {OURS, "0.9.9", 1},
         {OURS, "1.2.4-rfg0", 1},
-        {OURS, "1.2.4-rfg1", 0},        /* the very one */
-        {ZEROS, "1.2.4-rfg1", 0},       /* its page not told, but it says what it is */
-        {OURS, "1.2.4-rfg2", 0},        /* later: this one would be a step back */
+        {OURS, BEFORE, 1},
+        {OURS, NOW, 0},                 /* the very one */
+        {ZEROS, NOW, 0},                /* its page not told, but it says what it is */
+        {OURS, AFTER, 0},               /* later: this one would be a step back */
         {OURS, "1.2.4-rfg5", 0},
         {OURS, "1.2.4-rfg10", 0},       /* by the number, not by the letters */
         {OURS, "1.2.5", 0},
@@ -221,14 +222,14 @@ static void versions(void) {
         {OURS, "1.2.10", 0},
         {OURS, "1.10.0", 0},
         {OURS, "2.0.0", 0},
-        {ZEROS, "1.2.4-rfg2", 0},
+        {ZEROS, AFTER, 0},
         {ZEROS, "1.2.5", 0},
         {OURS, "1.2.4-rfg99999999999999999999", 0},     /* too long for a number: no small one of it */
         {OURS, "1.2.4-rfg", 1},         /* no release's form: not a later one */
         {OURS, "1.2.5-rfg", 1},
-        {OURS, "1.2.4-rfg1-test", 1},
-        {OURS, "V1.2.4-rfg1", 1},
-        {OURS, "1.2.4-rfg2-test", 1},
+        {OURS, "1.2.4-rfg3-test", 1},
+        {OURS, "V1.2.4-rfg3", 1},
+        {OURS, "1.2.4-rfg4-test", 1},
         {OURS, "V1.2.5", 1},
         {OURS, "1.2.4-f57b812", 1},
         {OURS, "1.3", 1},
@@ -282,8 +283,8 @@ static void flash_now(void) {
         if (!base_ours_now(name, ver)) continue;
         chosen++;
         CHECK(of_ours == 1, "Flash now: %s is not the first of ours in the list", ver);
-        CHECK(!strcmp(ver, NOW) && !strcmp(name, "x6200_bb_fw_1.2.4-rfg1.xgf") && size == 690272
-                  && !strcmp(sha, "f739861151f32f7385c96d686d7dd5f4188146c11d12f157b1f1ee85a88b52cc"),
+        CHECK(!strcmp(ver, NOW) && !strcmp(name, "x6200_bb_fw_1.2.4-rfg3.xgf") && size == 690208
+                  && !strcmp(sha, "454dba83697b75a7975490dcd5c7c3156327e768627c90476c788d945e97af20"),
               "Flash now: %s, %s, %ld bytes, %s", ver, name, size, sha);
     }
     if (f) fclose(f);

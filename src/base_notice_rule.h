@@ -64,7 +64,7 @@ static inline bool base_ver_split(const char *s, long v[4]) {
     return *s == '\0';
 }
 
-/* A later release than BASE_OURS_VER, number by number: 1.2.4-rfg2, 1.2.4-rfg10, 1.2.5. A text in no release's form is
+/* A later release than BASE_OURS_VER, number by number: 1.2.4-rfg4, 1.2.4-rfg10, 1.2.5. A text in no release's form is
  * not one */
 static inline bool base_ver_later(const char *ver) {
     long base[4], ours[4];
