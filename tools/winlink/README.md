@@ -132,7 +132,9 @@ it, the first time with a download of about 150 MB, then it only gives the path;
   `VERSION VARA HF v4.9.0`. First, at the free speed and before any Pat, A's XARA
   calls B's (`CONNECT` on its host port): B neither answers nor keys, since on the
   radio XARA starts with listening off, and A gives the call up on `ABORT`. Pat B
-  listens on varahf (its `LISTEN ON`); Pat A sends B a message peer to peer, twice. At
+  listens on varahf (its `LISTEN ON`). Pat A sends B a message peer to peer at 2300 Hz
+  at both speeds and at 500 Hz at full speed. Both modems must report the requested
+  bandwidth on connection and neither may report falling behind the receiver. At
   the free speed (no `registered`): A's XARA says `REGISTERED` without a call, B's
   `LINK UNREGISTERED`, no level past VARA's free 4. With `registered` on A, as the
   Winlink page's VARA HF licence box asks: A's says `REGISTERED N0AAA`, B's `LINK
@@ -156,8 +158,8 @@ it, the first time with a download of about 150 MB, then it only gives the path;
   5.6 to 5.9 s (B's, which waits out A's ID first), the longest. The whole `make
   modems`: 257, 266 and 266 s. With the cancelled-call patch and the cancelled call,
   2026-11-04: 258 s, its ID 2.8 s; without that patch it fails there, the ID on the
-  frequency tuned to. Not run yet on NR5P's XARA, pinned since 2026-11-09
-  (`tools/xara/UPSTREAM.md`).
+  frequency tuned to. For the PSK timing and decode comparison on NR5P's XARA,
+  see patch 0008 in `tools/xara/UPSTREAM.md`.
 
 It prints `MODEMS OK`; `--keep DIR` (run the script by hand) keeps the logs, `--only
 ardop|mercury|xara` runs one.
