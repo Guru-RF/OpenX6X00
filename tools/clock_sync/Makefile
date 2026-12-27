@@ -1,5 +1,5 @@
 # Host test of the clock in the field: `make` builds and runs clock_test. The rule (src/clock_rule.c): what keeps the
-# clock (a GPS fix, ntpd's word, the kernel's), who may move it (GPS and NTP keep it, a time station moves it and holds
+# clock (ntpd's source, the kernel's flag), who may move it (GPS and NTP keep it, a time station moves it and holds
 # FT8 off an hour, FT8 only with Auto Sync, Time Sync by hand), ntpd's mode 6 answers made up here, a learned value.
 # The time station's minute marker (src/time_station.c) on audio made up here: RWM's carrier keyed with its second
 # pulses, WWV's 1000 Hz tone with its ticks, CHU's 500 ms tone among its 300 ms seconds, WWVH's 1200 Hz unheard by a

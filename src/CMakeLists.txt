@@ -10,7 +10,7 @@ target_sources(${PROJECT_NAME} PUBLIC
     mic_keys.c clock.c bat_est.c bat_watch.c info_bar.c smeter.c audio_meter.c
     band_names.cpp tx_meters.c
     audio.c audio_owner.c mfk_control.cpp cw.cpp cw_decoder.c cw_parse.c text_panel.cpp
-    rtty.c rtty_tx.c rtty_send.c rtty_macro.c screen_shot.c screen_rec.c avi_writer.c screen_light.c screen_idle.c screen_saver.c gps.c
+    rtty.c rtty_tx.c rtty_send.c rtty_macro.c screen_shot.c screen_rec.c avi_writer.c screen_light.c screen_idle.c screen_saver.c gps.c gps_network.c
     cat.cpp tci_ws.c tci_audio.c tci_server.c tci_ask.c cfg_socket.cpp wavelog_cat.c
     app_window.c settings_window.cpp settings_place.c swrscan_window.c ft8_window.c
     freq_entry.c gps_window.c cw_messages.c
@@ -143,7 +143,7 @@ find_package(Threads REQUIRED)
 pkg_check_modules(deps REQUIRED IMPORTED_TARGET
     libnm dbus-glib-1 sqlite3 libpng sndfile libudev libpulse libpulse-simple alsa libjpeg gio-unix-2.0
 )
-# gpsd's library: the radio has it; a PC without it builds without GPS (gps.c)
+# gpsd's library: the radio has it; a PC without it builds without USB GPS (gps.c)
 pkg_check_modules(gps IMPORTED_TARGET libgps)
 if(gps_FOUND)
     target_compile_definitions(${PROJECT_NAME} PRIVATE HAVE_LIBGPS=1)

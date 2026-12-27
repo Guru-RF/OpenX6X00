@@ -2129,6 +2129,7 @@ shift row after a band change, the labels in another language.
 |---|---|
 | STATION | First-start guide (Start runs the [first-start guide](#first-start-guide) again), callsign (an empty field clears it), QTH locator, Country (the country you operate from, "-" for none, the default; the names in the screen's language, from the Unicode CLDR; the MFK goes down the list to the last one, its lines a little closer together than in a short list, where up to v0.3.13 it stopped scrolling at Suriname, issue #310; the band plan's Auto takes its region when the GPS and the locator do not tell, see [Band plan](#band-plan); the [CB](#cb) app takes its plan until one is chosen there), Band plan (Auto, Region 1, 2 or 3, US Extra, Advanced, General or Technician: see [Band plan](#band-plan)), Weather from (where APP > Weather, its notices and the web Weather page ask the weather for: Auto, the default, where the radio is; Locator, the QTH locator whatever the GPS says; Typed, the Weather place below), Weather place (degrees, "50.85, 4.35" or "34.9S 56.16W", or a locator, typed with the keyboard; typing one sets Weather from to Typed, an empty field clears it and Weather from goes back to Auto; see [Weather](#weather)), Units (Per app, the default, Metric or US: the whole radio's distances, speeds and heights, see [Units](#units)), Weather units (Metric, the default, or US: °F, mph, inHg, inches and miles in APP > Weather, its notices and the web Weather page, which sets it too, while Units is Per app; see [Weather](#weather)), Mode from band plan (the knob turned into another band plan segment sets its mode: CW in a CW segment, the band's sideband in a phone segment; SSB and CW only), Independent VFOs (VFO A and VFO B each keep their own band, frequency and mode: a band key moves the VFO you are on only, the VFO key brings the other one's band back, A=B copies everything to the other VFO; off, a band key brings both VFOs of that band, and a VFO tuned into another band leaves the other as it was, see [Band keys](#band-keys)) |
 | DATE / TIME | date, time, time zone, 12-hour clock (the clock at the top right as `1:05:30 PM`, off as `13:05:30`, the default; VISION shows `1:05 PM`, Ops Room's digits the hours 1 to 12 without AM or PM; Field Ops' clock and its QSO times and Walkie Talkie's clock follow it, `1:05 PM`; the logs, FT8 and the other digital modes stay on UTC; #54) |
+| NETWORK GPS | GPS from network and NMEA TCP port (50000 by default). Takes the phone's position for this session. See [GPS / Clock](#gps--clock). |
 | CONTROLS | Freq acceleration, Accel. onset, Charger (Off, On, Shadow), Per band S-meter cal, TX shift of the band the radio is on (see [TX shift](#tx-shift)), Walkie Talkie (see [Walkie Talkie mode](#walkie-talkie-mode)) |
 | TRANSVERTERS | two transverters: from, to, shift in MHz; a shift of 0 is off, the default on both radios (see [Amateur bands only](#amateur-bands-only) and [WR12 receiver](#wr12-receiver-x6200)); TX power limit, W: Off, or 0.1 W up to the radio's top (see [Transverter TX power limit](#transverter-tx-power-limit)) |
 | WR12 RECEIVER | the X6200 only: WR12 on HOST (see [WR12 receiver](#wr12-receiver-x6200)) |
@@ -6758,6 +6759,19 @@ grid, gpsd's state) and the clock: what keeps it, what the FT8 decodes say of
 it, and a time station's minute marker. The clock part is F4OLI's (OlivLoze's
 fork, two views after his mockups), merged with FT8's Auto Sync.
 
+To use a phone for **position only**, start an app on the phone that serves
+NMEA over TCP (GGA or RMC). Join the phone's WiFi hotspot on the radio.
+In **Settings > General > NETWORK GPS**, match the NMEA TCP port to the app
+(default 50000) and switch on **GPS from network**. The radio connects to
+the default gateway, which is the phone on its hotspot. No internet is needed.
+
+APP > GPS / Clock shows **Net GPS**, the locator and the coordinates.
+A USB GPS with a fix less than 10 seconds old takes priority. The radio
+ignores the phone's NMEA time, so FT8 Time Sync remains available when
+nothing else keeps the clock. This is separate from the [Browser panel](#browser-panel)'s
+GPS button. Switching off disconnects the phone and drops its position.
+After a restart the switch is off and the port is back to 50000.
+
 Two views, View changes between them (Listen goes to Station); the MFK steps
 the stations both ways, as Station does:
 
@@ -6791,11 +6805,10 @@ the stations both ways, as Station does:
 
 Which source moves the clock, one rule for all, first to last:
 
-1. NTP (ntpd synchronised to a source, asked directly: the kernel's own flag
-   stays "unsynchronised" for up to 17 minutes after any step) and the GPS (a
-   fix in the last 10 s; ntpd takes the internet's servers before it, the GPS
-   at stratum 4) keep the clock. Nothing on this page moves it then; the
-   others only measure, and learn what a right clock reads by them.
+1. The radio asks ntpd which source it follows. It shows NTP for an
+   internet server and GPS when ntpd uses the USB GPS for time. A position
+   fix alone leaves the clock available for other sources. While ntpd keeps
+   the clock, the others only measure and learn what a right clock reads.
 2. A time station, while it is listened to: it moves the clock to the
    millisecond. After it FT8 moves the clock only when its word is 0.5 s or
    more off, however long since: the FT8 stations' own clocks and the receive
@@ -6808,7 +6821,7 @@ Which source moves the clock, one rule for all, first to last:
    phone's clock (the [Browser panel](#browser-panel)'s GPS button).
 
 Every move goes into the clock chip too. Two minutes after a start with
-neither WiFi nor a GPS, if nothing set the clock, the radio says so ("Clock
+neither NTP nor GPS time, if nothing set the clock, the radio says so ("Clock
 not set since the start").
 
 #### From a time station
@@ -9804,8 +9817,8 @@ position. `clk? MS` (MS the client's time in ms since 1970) is answered
 `clk MS OURS`; `clk MS RTT` (operate), the client's time and the round trip
 it measured, sets the radio's clock to MS + RTT / 2 and is answered `clk set
 D`, D the difference in ms, or, leaving the clock alone, `clk ok D` (0.3 s
-or less off), `clk ntp D` (NTP keeps it), `clk gps D` (a GPS fix in the last
-10 s), `clk slow D` (a round trip over a second). After `size` the radio lists its keys (`keys GEN APP
+or less off), `clk ntp D` (NTP keeps it), `clk gps D` (ntpd follows
+the USB GPS), `clk slow D` (a round trip over a second). After `size` the radio lists its keys (`keys GEN APP
 ...`: the X6200 has no PRE, V/M, AGC or LOCK key) and, to a panel, `modes 8|10`
 (the X6200 adds SAM and WFM; `set mode` with one the radio has not is answered
 `err mode: not on this radio`), `volmax 55|100`, the AF volume's range, and `pwrmax 100|80`, the top of

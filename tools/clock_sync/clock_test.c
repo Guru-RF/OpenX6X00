@@ -29,12 +29,12 @@ static int fails, checks;
 /* ---- the rule ---- */
 
 static void test_keeper(void) {
-    CHECK(clock_sync_keeper_of(true, 0, false) == CLOCK_BY_GPS, "a recent GPS fix keeps the clock");
-    CHECK(clock_sync_keeper_of(true, 1, true) == CLOCK_BY_GPS, "the GPS first");
-    CHECK(clock_sync_keeper_of(false, 1, false) == CLOCK_BY_NTP, "ntpd synchronised: NTP, the kernel unsure (a step)");
-    CHECK(clock_sync_keeper_of(false, 0, true) == CLOCK_BY_NONE, "ntpd says no source: nothing, whatever the kernel");
-    CHECK(clock_sync_keeper_of(false, -1, true) == CLOCK_BY_NTP, "no ntpd answer: the kernel's word");
-    CHECK(clock_sync_keeper_of(false, -1, false) == CLOCK_BY_NONE, "no answer, the kernel unsynced: nothing");
+    CHECK(clock_sync_keeper_of(NTPD_GPS, false) == CLOCK_BY_GPS, "ntpd selected GPS");
+    CHECK(clock_sync_keeper_of(NTPD_UNSYNCED, false) == CLOCK_BY_NONE, "no source, even with a position");
+    CHECK(clock_sync_keeper_of(NTPD_SYNCED, false) == CLOCK_BY_NTP, "ntpd synchronised: NTP, the kernel unsure (a step)");
+    CHECK(clock_sync_keeper_of(NTPD_UNSYNCED, true) == CLOCK_BY_NONE, "ntpd says no source: nothing, whatever the kernel");
+    CHECK(clock_sync_keeper_of(NTPD_UNKNOWN, true) == CLOCK_BY_NTP, "no ntpd answer: the kernel's word");
+    CHECK(clock_sync_keeper_of(NTPD_UNKNOWN, false) == CLOCK_BY_NONE, "no answer, the kernel unsynced: nothing");
 }
 
 static void test_may_step(void) {
@@ -75,7 +75,7 @@ static void test_may_step(void) {
 }
 
 /* ntpd's answer: a mode 6 header, its status word's first byte the leap bits and the sync source */
-static int ntpd(uint8_t mode_byte, uint8_t op_byte, int leap, int source, size_t n) {
+static ntpd_source_t ntpd(uint8_t mode_byte, uint8_t op_byte, int leap, int source, size_t n) {
     uint8_t r[48] = {0};
 
     r[0] = mode_byte;
@@ -86,16 +86,21 @@ static int ntpd(uint8_t mode_byte, uint8_t op_byte, int leap, int source, size_t
 }
 
 static void test_ntpd(void) {
-    CHECK(ntpd(0x16, 0x82, 0, 6, 48) == 1, "synchronised to a server (source 6, NTP)");
-    CHECK(ntpd(0x16, 0x82, 0, 2, 48) == 1, "synchronised to a reference clock (source 2, the GPS through SHM)");
-    CHECK(ntpd(0x16, 0x82, 1, 6, 48) == 1, "a leap second announced: still synchronised");
-    CHECK(ntpd(0x16, 0x82, 3, 6, 48) == 0, "leap bits 3: not synchronised");
-    CHECK(ntpd(0x16, 0x82, 0, 5, 48) == 0, "its local clock: no source");
-    CHECK(ntpd(0x16, 0x82, 0, 0, 48) == 0, "source unspecified: none");
-    CHECK(ntpd(0x16, 0x02, 0, 6, 48) == -1, "a question, not an answer");
-    CHECK(ntpd(0x24, 0x82, 0, 6, 48) == -1, "mode 4, not 6");
-    CHECK(ntpd(0x16, 0x81, 0, 6, 48) == -1, "an answer to another op");
-    CHECK(ntpd(0x16, 0x82, 0, 6, 8) == -1, "too short");
+    CHECK(ntpd(0x16, 0x82, 0, 6, 48) == NTPD_SYNCED, "synchronised to a server (source 6, NTP)");
+    CHECK(ntpd(0x16, 0x82, 0, 4, 48) == NTPD_GPS, "gpsd through SHM (sync_uhf_radio)");
+    CHECK(ntpd(0x16, 0xa2, 0, 4, 48) == NTPD_GPS, "first fragment of a GPS response");
+    uint8_t peer[12] = {0x16, 0x82, 0, 1, 4, 0, 0, 1};
+    CHECK(clock_sync_ntpd_reply(peer, sizeof(peer)) == NTPD_UNKNOWN, "peer status is not system status");
+    CHECK(ntpd(0x16, 0x82, 3, 4, 48) == NTPD_UNSYNCED, "GPS with leap alarm");
+    CHECK(ntpd(0x16, 0xc2, 0, 4, 48) == NTPD_UNKNOWN, "error reply");
+    CHECK(ntpd(0x16, 0x82, 1, 6, 48) == NTPD_SYNCED, "a leap second announced: still synchronised");
+    CHECK(ntpd(0x16, 0x82, 3, 6, 48) == NTPD_UNSYNCED, "leap bits 3: not synchronised");
+    CHECK(ntpd(0x16, 0x82, 0, 5, 48) == NTPD_UNSYNCED, "its local clock: no source");
+    CHECK(ntpd(0x16, 0x82, 0, 0, 48) == NTPD_UNSYNCED, "source unspecified: none");
+    CHECK(ntpd(0x16, 0x02, 0, 6, 48) == NTPD_UNKNOWN, "a question, not an answer");
+    CHECK(ntpd(0x24, 0x82, 0, 6, 48) == NTPD_UNKNOWN, "mode 4, not 6");
+    CHECK(ntpd(0x16, 0x81, 0, 6, 48) == NTPD_UNKNOWN, "an answer to another op");
+    CHECK(ntpd(0x16, 0x82, 0, 6, 8) == NTPD_UNKNOWN, "too short");
 }
 
 static void test_learn(void) {

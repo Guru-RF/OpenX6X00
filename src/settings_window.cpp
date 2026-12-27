@@ -53,6 +53,7 @@ extern "C" {
     #include "paddle_keyer.h"
     #include "cfg/kbd_devices.h"
     #include "clock.h"
+    #include "gps_network.h"
     #include "bat_est.h"
     #include "card_space.h"
     #include "load_stat.h"
@@ -132,7 +133,7 @@ static lv_obj_t     *page;      /* scrolling column of cards */
 static lv_coord_t   col_dsc[] = { LV_GRID_FR(1), SMALL_1, SMALL_1, SMALL_1, SMALL_1, SMALL_1, SMALL_1, LV_GRID_TEMPLATE_LAST };
 static lv_coord_t   col_station[] = { LV_GRID_FR(1), SMALL_3, LV_GRID_TEMPLATE_LAST };   /* a label and one control */
 static lv_coord_t   col_datetime[] = { LV_GRID_FR(1), 78, 78, 100, LV_GRID_TEMPLATE_LAST };
-static lv_coord_t   row_pool[8][64];    /* row descriptors: one per card of the page */
+static lv_coord_t   row_pool[9][64];    /* row descriptors: one per card of the page */
 static lv_coord_t   *row_dsc = row_pool[0];
 static int          card_n;
 
@@ -3936,6 +3937,21 @@ static void bat_10w_cb(lv_event_t *e) {
     });
 }
 
+static void network_gps_cb(lv_event_t *e) {
+    /* Port events carry the switch as user data. The switch itself uses the current port. */
+    lv_obj_t *sw   = (lv_obj_t *)lv_event_get_user_data(e);
+    lv_obj_t *obj  = lv_event_get_target(e);
+    int       port = sw ? lv_spinbox_get_value(obj) : gps_network_port();
+
+    if (!sw)
+        sw = obj;
+
+    if (!gps_network_set(lv_obj_has_state(sw, LV_STATE_CHECKED), port)) {
+        lv_obj_clear_state(sw, LV_STATE_CHECKED);
+        msg_update_text_fmt("Could not start network GPS");
+    }
+}
+
 static void make_general_page() {
     time_t  now = time(NULL);
     uint8_t row;
@@ -3953,6 +3969,15 @@ static void make_general_page() {
     row = make_zone(row);
     wl_row_label(row, "12-hour clock");     /* the clock at the top right as 1:05 PM (#54) */
     bool_switch(row++, 3, 1, 100, &params.clock_12h);    /* the 100 px column of col_datetime */
+    card_end(row);
+
+    row = card_begin("NETWORK GPS");
+    wl_row_label(row, "GPS from network");
+    lv_obj_t *sw = row_switch(row, 1, 3, SMALL_3, gps_network_enabled(), network_gps_cb, NULL);
+    lv_label_set_text(wl_note(row++), "Position only");
+    wl_row_label(row, "NMEA TCP port");
+    lv_obj_t *port = row_spin(row++, 4, 3, SMALL_3, gps_network_port(), 1, 65535, 5);
+    lv_obj_add_event_cb(port, network_gps_cb, LV_EVENT_VALUE_CHANGED, sw);
     card_end(row);
 
     row = card_begin("CONTROLS");

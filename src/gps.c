@@ -7,6 +7,7 @@
  */
 
 #include "gps.h"
+#include "gps_network.h"
 
 #include "lvgl/lvgl.h"
 #include "events.h"
@@ -82,11 +83,15 @@ static pthread_mutex_t lock = PTHREAD_MUTEX_INITIALIZER;
 static pthread_cond_t  cond;
 static bool            woken;
 
-/* Positions handed to other threads: gpsd's last 2D/3D fix */
+/* Positions handed to other threads. Network NMEA never touches gpsdata. */
+typedef struct {
+    double  lat, lon;
+    int64_t at;
+    bool    valid;
+} position_t;
+
 static pthread_mutex_t pos_lock = PTHREAD_MUTEX_INITIALIZER;
-static double          gpsd_lat, gpsd_lon;
-static int64_t         gpsd_time;    /* when it came */
-static bool            gpsd_fix;     /* one came */
+static position_t      local_fix, network_fix;
 
 /* The monotonic clock in ms: the wall clock jumps when NTP or the GPS first sets it, the radio having no RTC battery */
 static int64_t now_ms(void) {
@@ -148,10 +153,7 @@ static void report(void) {
     }
     if (gpsdata.fix.mode >= MODE_2D && isfinite(gpsdata.fix.latitude) && isfinite(gpsdata.fix.longitude)) {
         pthread_mutex_lock(&pos_lock);
-        gpsd_lat = gpsdata.fix.latitude;
-        gpsd_lon = gpsdata.fix.longitude;
-        gpsd_time = now_ms();
-        gpsd_fix = true;
+        local_fix = (position_t){gpsdata.fix.latitude, gpsdata.fix.longitude, now_ms(), true};
         pthread_mutex_unlock(&pos_lock);
     }
     win_set |= gpsdata.set;
@@ -375,7 +377,7 @@ void gps_init() {
     pthread_create(&thread, NULL, gps_thread, NULL);
     pthread_detach(thread);
 #else
-    LV_LOG_WARN("Built without libgps: no GPS");
+    LV_LOG_WARN("Built without libgps: no USB GPS");
 #endif
     lv_msg_subscribe(MSG_USB_DEVICE_CHANGED, on_usb_device_change, NULL);
 }
@@ -385,18 +387,30 @@ gps_status_t gps_status() {
     return status;
 }
 
-bool gps_last_fix(double *lat, double *lon, int *age) {
-    bool have;
-
+void gps_network_report(bool valid, double lat, double lon) {
     pthread_mutex_lock(&pos_lock);
-    have = gpsd_fix;
-    if (have) {
-        *lat = gpsd_lat;
-        *lon = gpsd_lon;
-        *age = (int)((now_ms() - gpsd_time) / 1000);
-    }
+    network_fix = (position_t){lat, lon, now_ms(), valid};
     pthread_mutex_unlock(&pos_lock);
-    return have;
+}
+
+gps_source_t gps_position(double *lat, double *lon, int *age) {
+    pthread_mutex_lock(&pos_lock);
+    int64_t now = now_ms();
+    bool network = network_fix.valid && now - network_fix.at < GPS_FRESH_S * 1000 &&
+                   (!local_fix.valid || now - local_fix.at >= GPS_FRESH_S * 1000);
+    position_t fix = network ? network_fix : local_fix;
+    pthread_mutex_unlock(&pos_lock);
+
+    if (!fix.valid)
+        return GPS_FIX_NONE;
+    *lat = fix.lat;
+    *lon = fix.lon;
+    *age = (int)((now - fix.at) / 1000);
+    return network ? GPS_FIX_NETWORK : GPS_FIX_GPSD;
+}
+
+bool gps_last_fix(double *lat, double *lon, int *age) {
+    return gps_position(lat, lon, age) != GPS_FIX_NONE;
 }
 
 void gps_phone_set(double lat, double lon, int acc) {
