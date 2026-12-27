@@ -3,12 +3,14 @@
 Applied by `buildroot/local-build.sh` to U-Boot 2023.01, the version the X6200's buildroot tree builds. The X6100
 builds U-Boot 2026.07 and gets none of this.
 
-The card image has another SPL now (`../spl`). Both patches change code that only the SPL has, so they are still in the
-U-Boot 2023.01 that buildroot builds, but not on the card any more.
+The card image has another SPL now (`../spl`). All three patches change code that only the SPL has, so they are still
+in the U-Boot 2023.01 that buildroot builds, but not on the card any more.
 
 - `0001`: the SPL changes the processor's PLL gated, with M = 1, and waits for its lock, for the X6200s that stay
   dark with the card in (issue #47).
 - `0002`: if all 100000 reads miss the lock bit, keep the CPU on the 24 MHz oscillator and stop the SPL.
+- `0003`: before the DRAM training the SPL reads the two byte lanes' control registers (DXnGCR0) back and writes one
+  again that does not hold its value. That is what made one radio stay dark (below).
 
 ## Why
 
@@ -48,3 +50,23 @@ tested `0002` or recorded the bit during the wait. An affected unit that starts 
 Buildroot records applied names in `build/build/uboot-2023.01/.applied_patches_list`. The local build also records
 the overlay patch hashes there in `.openx6x00-patches` after patching succeeds. A missing or changed record causes
 a clean U-Boot patch step. Use separate build trees for other branches; their build scripts may keep this overlay.
+
+## 0003: what makes one radio stay dark
+
+Found on one X6200 (hardware V1.0.1) with a console on its DEV port (#47). In a dark start one of the two DXnGCR0
+writes under "Set ODT" in `mctl_channel_init()` is not taken as sent: the register reads `0x00001c70`, not
+`0x7c000881`, and that byte lane is off. Training and size detection pass on the other lane, the SPL prints
+`DRAM: 1024 MiB` and hangs at its first real use of DRAM. One more write of the value is taken, and the radio starts.
+
+Whether a build is hit, and in which lane, follows from where `sunxi_dram_init()` sits in the SPL, modulo 32 bytes.
+Of 31 builds run on that radio, the 4 with it at one position started and the 27 others stayed dark. `0001` moved
+that code, and that is why this radio started with it: a build with the unpatched clock code at that position
+started too, and builds with `0001`'s clock code at other positions stayed dark, v0.3.15 among them (4 of 4).
+
+With `0003` that radio starts from the SPL of `0001` to `0003` together, as this folder builds it, 2 of 2. Without
+`DEBUG` the check prints nothing. With `DEBUG` set in `dram_sun8i_a33.c` the same SPL started 2 of 2 and showed
+lane 0's register at `0x00001c70` and one write putting it right, both times. v0.3.14's SPL with `0003` and `DEBUG`
+started 2 of 2 and showed the same in lane 1.
+
+Why the write is lost is not known. No other radio was tried. The SPL of 2017.11 that is on the card now has the same
+two writes and no check; it starts that radio.

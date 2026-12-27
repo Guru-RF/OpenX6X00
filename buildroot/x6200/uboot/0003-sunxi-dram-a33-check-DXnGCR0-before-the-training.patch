@@ -1,0 +1,77 @@
+From: OpenX6X00 <noreply@rf.guru>
+Subject: [PATCH] sunxi: dram: a33: check DXnGCR0 before the training
+
+On one Xiegu X6200 (R16) that stays dark with an OpenX6X00 card in
+(OpenX6X00 issue 47), one of the two DXnGCR0 writes under "Set ODT" in
+mctl_channel_init() is not taken as sent. The register then reads
+0x00001c70, not 0x7c000881: that byte lane is disabled and powered down.
+Training and size detection pass on the other lane, the SPL prints
+"DRAM: 1024 MiB" and hangs at its first real use of DRAM.
+
+Whether it happens, and to which lane, follows from where this code sits
+in the SPL: the same source starts or stays dark as it is moved by a few
+bytes.
+
+So mctl_channel_init() now reads both registers back before the training
+is set up, and writes one again that does not hold its value. On that
+radio one more write is taken, and it starts.
+
+A start whose registers hold their value gets two more reads and nothing
+else. Why the write is lost is not known. Tested on that one radio.
+---
+diff --git a/arch/arm/mach-sunxi/dram_sun8i_a33.c b/arch/arm/mach-sunxi/dram_sun8i_a33.c
+index 367b7406..034dcf72 100644
+--- a/arch/arm/mach-sunxi/dram_sun8i_a33.c
++++ b/arch/arm/mach-sunxi/dram_sun8i_a33.c
+@@ -200,6 +200,38 @@
+ 	return ((readl(&mctl_ctl->pgsr0) >> 20) & 0xff) ? -EIO : 0;
+ }
+ 
++/*
++ * A write to a byte lane's DXnGCR0 under "Set ODT" below is not always taken
++ * as sent. Seen on a Xiegu X6200 (R16): the register then reads 0x00001c70,
++ * which is the value of MR0, with the lane disabled and powered down.
++ * Training and size detection still pass on the other lane, the full DRAM
++ * size is reported and the board hangs at its first real use of DRAM.
++ * Whether it happens depends on the timing of the register accesses around
++ * the write, down to where this code sits in memory.
++ *
++ * So make sure both registers hold their value before the training is set
++ * up, and write one again that does not.
++ */
++#define DXnGCR0_ODT_OFF	0x7c000881	/* as read on an R16 with both ODT bits clear */
++
++static void mctl_check_dx_gcr0(u32 val)
++{
++	int lane, i;
++
++	for (lane = 0; lane < 2; lane++) {
++		for (i = 0; i < 8; i++) {
++			u32 reg = readl(DXnGCR0(lane));
++
++			if (reg == val)
++				break;
++			debug("DRAM: lane %d DXnGCR0 is %08x, not %08x: writing it again\n",
++			      lane, reg, val);
++			writel(val, DXnGCR0(lane));
++			udelay(10);
++		}
++	}
++}
++
+ static int mctl_channel_init(struct dram_para *para)
+ {
+ 	struct sunxi_mctl_ctl_reg * const mctl_ctl =
+@@ -239,6 +271,12 @@
+ 	clrbits_le32(&mctl_ctl->pgcr2, (0x3 << 6));
+ 	clrbits_le32(&mctl_ctl->dqsgmr, (0x1 << 8) | (0x7));
+ 
++	/* The DXnGCR0 writes under "Set ODT" are not always taken */
++	if ((CONFIG_DRAM_CLK > 400) && IS_ENABLED(CONFIG_DRAM_ODT_EN))
++		mctl_check_dx_gcr0(DXnGCR0_ODT_OFF | (0x3 << 9));
++	else
++		mctl_check_dx_gcr0(DXnGCR0_ODT_OFF);
++
+ 	mctl_data_train_cfg(para);
+ 
+ 	/* ZQ calibration */

@@ -5,7 +5,8 @@
 # U-Boot the file needs around it. See spl_pll1_test.c for the cases.
 # UBOOT: the tarball, by default the one in the X6200's buildroot tree next to this repository (its SHA-256 is checked
 # against local-build.sh's). PATCHES: what goes on it, by default every patch in buildroot/x6200/uboot; the test fails
-# without 0002 (PATCHES="$(ls ../../buildroot/x6200/uboot/0001-*)"), and without any (PATCHES=)
+# without 0002 (PATCHES="$(ls ../../buildroot/x6200/uboot/0001-*)"), and without any (PATCHES=). 0003 changes
+# dram_sun8i_a33.c, which is unpacked only for the patch to apply: the test does not build it
 TOP     := ../..
 V       := u-boot-2023.01
 UBOOT   ?= $(TOP)/../AetherX6200Buildroot/buildroot/dl/uboot/$(V).tar.bz2
@@ -22,7 +23,7 @@ build/clock_sun6i.o:
 	@echo "$(SHA)  $(UBOOT)" | sha256sum -c --quiet -
 	rm -rf build && mkdir -p build/include/asm
 	tar -xjf $(UBOOT) -C build $(V)/arch/arm/mach-sunxi/clock_sun6i.c $(V)/arch/arm/include/asm/arch-sunxi \
-	    $(V)/include/linux/kconfig.h $(V)/include/hang.h
+	    $(V)/include/linux/kconfig.h $(V)/include/hang.h $(V)/arch/arm/mach-sunxi/dram_sun8i_a33.c
 	@set -e; for p in $(PATCHES); do echo "patch: $$p"; \
 	    patch -s -p1 -d build/$(V) -t -N --no-backup-if-mismatch < "$$p"; done
 	ln -s ../../$(V)/arch/arm/include/asm/arch-sunxi build/include/asm/arch
