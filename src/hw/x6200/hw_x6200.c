@@ -803,15 +803,16 @@ radio_base_kind_t hw_base_kind(void) {
 /* The base narrows its spectrum for the zoom, finds the notch's carrier itself, sends the
  * spectrum ready-made, and has a compressor with a ratio. No IF shift, no TX calibration of
  * the X6100's kind. In CW and CW-R its spectrum stays centred on the
- * dial, and the tone rises as the dial goes up in both: a broadcast carrier on the dial sounded
- * at the key tone and sat in the middle of the base's spectrum, base 1.0.8 (#115).
+ * dial, and with Xiegu's the tone rises as the dial goes up in both: a broadcast carrier on the dial sounded
+ * at the key tone and sat in the middle of the base's spectrum, base 1.0.8 (#115). With gdyuldin's CW is the upper
+ * sideband and the tone falls, as on the X6100 (its sdr_cw.c, Sdr_CW_Demod; #606).
  * CESSB, the TX filter and the CW peak only with gdyuldin's base firmware, through its extended page (ext_detect);
  * Xiegu's has none of them, nor Ultimatic, which gdyuldin's has from 1.1.0 on (ultimatic_detect). Valid once hw_start
  * ran; a page found only later (ext_detect) adds them then */
 uint32_t hw_caps(void) {
     return HW_CAP_ZOOM | HW_CAP_DNF_AUTO | HW_CAP_PSD | HW_CAP_COMP | HW_CAP_TX_LEVEL | HW_CAP_SAM_WFM | HW_CAP_KEEPALIVE
-         | HW_CAP_TX_NO_ALC | HW_CAP_CW_SPECTRUM_ON_DIAL | HW_CAP_CW_TONE_RISES
-         | (ext.present ? HW_CAP_CESSB | HW_CAP_TX_FILTER | HW_CAP_CW_PEAK : 0)
+         | HW_CAP_TX_NO_ALC | HW_CAP_CW_SPECTRUM_ON_DIAL
+         | (ext.present ? HW_CAP_CESSB | HW_CAP_TX_FILTER | HW_CAP_CW_PEAK : HW_CAP_CW_TONE_RISES)
          | (atomic_load(&ultimatic) ? HW_CAP_ULTIMATIC : 0);
 }
 

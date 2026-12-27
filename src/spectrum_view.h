@@ -22,6 +22,9 @@ void spectrum_clear();
 /* Drawn again now, from what is there: the screen seen again after the dark or the screensaver (screen_light.c) */
 void spectrum_redraw();
 
+/* What the base can do changed (HW_CAP_CW_TONE_RISES): the passband and CW's oscillator placed again. Main thread */
+void spectrum_caps_changed();
+
 /* The vertical scale: from the band's settings, or (auto levels) from the DSP */
 void spectrum_min_max_reset();
 void spectrum_update_min(float db);

@@ -699,6 +699,7 @@ static void ext_xiegu(int kind, const char *what, int reads, int more) {
           "%s: after the start whose base %d, the notice %d times", what, hw_base_kind(), notices);
     check(!strcmp(hw_base_ver_str(), "V1.0.8") && !(hw_caps() & EXT_CAPS),
           "%s: base %s, hw_caps 0x%x (V1.0.8, no CESSB, TX filter or CW peak)", what, hw_base_ver_str(), hw_caps());
+    check((hw_caps() & HW_CAP_CW_TONE_RISES), "%s: CW's tone falls as the dial goes up (rises, #115)", what);
     check(ext_info_reads - before == reads, "%s: the info block read %d times (%d)", what, ext_info_reads - before,
           reads);
     check(!hw_set_i(HW_CESSB, 0) && !hw_set_i(HW_CESSB, 1) && !hw_set_f(HW_CESSB_POWER_UP_F, 4.0f),
@@ -757,6 +758,9 @@ static void ext_cases(void) {
     hw_start();
     check(!strcmp(hw_base_ver_str(), ext_version) && (hw_caps() & EXT_CAPS) == EXT_CAPS, "gdyuldin's base: base %s, "
           "hw_caps 0x%x (%s, CESSB, TX filter, CW peak)", hw_base_ver_str(), hw_caps(), ext_version);
+    check(!(hw_caps() & HW_CAP_CW_TONE_RISES) && (hw_caps() & HW_CAP_CW_SPECTRUM_ON_DIAL),
+          "gdyuldin's base: hw_caps 0x%x (CW's tone falls as the dial goes up, #606; the spectrum on the dial)",
+          hw_caps());
     check(ext_writes == 0 && log_lines(EXT_LINE) == 1, "gdyuldin's base: %d writes by the start (none), its line %d "
           "times (once)", ext_writes, log_lines(EXT_LINE));
     notice_start();

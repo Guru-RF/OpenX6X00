@@ -63,14 +63,20 @@ ToneFinder::~ToneFinder() {
 void ToneFinder::set_band(float lo_hz, float hi_hz) {
     first_ = static_cast<size_t>(lo_hz * static_cast<float>(FFT_LEN) / RX_RATE);
     last_  = std::min(FFT_BINS - 1, static_cast<size_t>(hi_hz * static_cast<float>(FFT_LEN) / RX_RATE));
+    /* A wide filter goes down to 0 Hz: no CW tone there, but the audio's offset and hum */
+    first_ = std::max(first_, std::min(last_, static_cast<size_t>(TONE_MIN_HZ / BIN_HZ)));
 }
 
 void ToneFinder::set_apf(bool on, float tone_hz, float q) {
     apf_on_ = on;
     if (on) {
+        /* Taken out only so far down its skirts: beyond that a bin holds what came into the audio after the filter,
+         * and raised by all of the filter's loss that beat every station (#606: a wide filter, down to 0 Hz) */
+        float least = apf_gain2(tone_hz, q, tone_hz) * from_db(-APF_SKIRT_DB);
+
         for (size_t i = 0; i < FFT_BINS; i++) {
             float g2   = apf_gain2(tone_hz, q, static_cast<float>(i) * BIN_HZ);
-            apf_g2_[i] = g2 > 1e-8f ? g2 : 1e-8f;  /* a tone outside the band must not divide by 0 */
+            apf_g2_[i] = std::max(g2, std::max(least, 1e-8f));  /* never divided by 0 */
         }
     }
     /* The floor was measured in other units: start again */

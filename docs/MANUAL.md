@@ -5563,7 +5563,10 @@ In CW and CW-R a station on the dial sounds at the key tone (KEY > Tone),
 on the X6100 and the X6200 alike, and the waterfall, the spectrum and the
 browser Panel draw it on the VFO line, in the middle of the passband. Up to
 v0.3.8 the X6200 drew it a key tone off the line, below it in CW and above
-it in CW-R, and in CW its ZAP and Tuner went the wrong way (#115).
+it in CW-R, and in CW its ZAP and Tuner went the wrong way (#115). Up to
+v0.3.16 they still did in CW with
+[OpenX6X00's own base](#openx6x00s-own-x6200-base), and in v0.3.16 the Tuner
+and the decoder could stay dead with CW PEAK on and a wide CW filter (#606).
 
 - ZAP tunes to the station the decoder follows, to 10 Hz: it then sounds at
   the key tone. The decoder follows keyed signals, not a steady carrier.
@@ -9811,8 +9814,8 @@ the https page at `wss://<address>/ws/remote`, which the web server hands on):
 filter, the switches and the levels, whenever something changes; `lock` is 1
 while the frequency is locked by the user or held by an app, `ulock` the
 user's lock alone; `kt` the key tone, and `cwrise` 1 where CW's tone rises
-as the dial goes up, as CW-R's does, the X6200: its CW passband lies like
-CW-R's; `carrier` the carrier's distance from the dial in Hz, from where the
+as the dial goes up, as CW-R's does, the X6200 with Xiegu's base: its CW
+passband lies like CW-R's; `carrier` the carrier's distance from the dial in Hz, from where the
 LSB or USB passband lies: 0, but in RTTY with Dial on Mark), the
 S-meter (`m <dB>`, ten a second), the TX meters (`t <W> <SWR> <ALC>`), the
 bands and the band plan (`bands`, `plan`; again when either changes: another

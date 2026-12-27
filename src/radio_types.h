@@ -56,7 +56,7 @@ typedef enum {
      * oscillator the tone is heard from, the key tone below the dial in CW and above it in CW-R, and CW's tone
      * falls as the dial goes up. A station on the dial sounds at the key tone on both radios (#115) */
     HW_CAP_CW_SPECTRUM_ON_DIAL = 1 << 16,   /* the spectrum centred on the dial in CW and CW-R too (the X6200) */
-    HW_CAP_CW_TONE_RISES       = 1 << 17,   /* CW's tone rises as the dial goes up, as CW-R's does (the X6200) */
+    HW_CAP_CW_TONE_RISES       = 1 << 17,   /* CW's tone rises with the dial, as CW-R's does (X6200, Xiegu's base) */
     /* While it transmits, the frames as if unzoomed: drawn over the zoom's span, the carrier a key tone over the zoom
      * off the line in CW and CW-R, and nothing in the data to say so (cfg/lo_offset.h): Xiegu's X6100 base from 1.1.9
      * on. Its 1.1.8 centres them on the oscillator as in receive, and the GUI zooms them itself (#191) */
