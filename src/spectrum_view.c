@@ -802,6 +802,11 @@ static void on_bfo_change(Subject *subj, void *user_data) {
           cparam_i_get(cfg_carrier_offset);
 }
 
+void spectrum_caps_changed() {
+    on_filter_change(NULL, NULL);
+    on_bfo_change(NULL, NULL);
+}
+
 static void on_if_shift_change(Subject *subj, void *user_data) {
     if_shift = subject_i_get((SubjectInt *)subj);
     kept_settle();

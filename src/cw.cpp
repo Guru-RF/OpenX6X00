@@ -41,7 +41,7 @@ static std::atomic<bool> tune_on{false};
 static std::atomic<bool> trainer{false};
 static std::atomic<int>  trainer_own{-1};      /* cw_trainer_own's count for the audio thread, -1 none */
 static std::atomic<int>  trainer_wpm{0};       /* cw_trainer_speed's for the audio thread, 0 none */
-static std::atomic<bool> tune_turned{false};   /* the bars' offset turned round: CW on the X6200 */
+static std::atomic<bool> mode_cw{false};       /* CW, not CW-R */
 static std::atomic<int>  key_wpm{0};           /* the KEY Speed, for the audio thread */
 static int32_t key_tone = 0;
 static int32_t band_lo;
@@ -322,7 +322,10 @@ static void on_frame() {
     if (++frame_counter >= TUNE_UPDATE_FRAMES) {
         frame_counter = 0;
         if (tuned) {
-            cw_tune_set_freq(tune_turned ? tone_freq - key_tone : key_tone - tone_freq);
+            /* Asked each time: an X6200's base may be known only some seconds after the start */
+            bool turned = mode_cw && radio_cw_tone_dir(radio_mode_cw) > 0;
+
+            cw_tune_set_freq(turned ? tone_freq - key_tone : key_tone - tone_freq);
         }
     }
 }
@@ -366,12 +369,13 @@ static void on_key_speed(Subject *subj, void *user_data) {
 }
 
 /* The tune bars as the X6100 lights them: in CW on the station's side of the dial (the key tone minus the tone,
- * CW's tone falling as the dial goes up), in CW-R the other way round. The X6200's CW tone rises as the dial
- * goes up, as CW-R's does: there the offset is turned round in CW, the bars the same way up on both radios (#115) */
+ * CW's tone falling as the dial goes up), in CW-R the other way round. With Xiegu's base the X6200's CW
+ * tone rises as the dial goes up, as CW-R's does: there the offset is turned round in CW, the bars the same way up on
+ * both radios (#115) */
 static void on_mode_change(Subject *subj, void *user_data) {
     radio_mode_t mode = (radio_mode_t)cfg_sm.cp_cur_mode.get();
 
-    tune_turned = mode == radio_mode_cw && radio_cw_tone_dir(mode) > 0;
+    mode_cw = mode == radio_mode_cw;
 }
 
 static void on_rx_param_change(Subject *subj, void *user_data) {

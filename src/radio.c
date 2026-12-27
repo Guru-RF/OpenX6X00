@@ -66,6 +66,7 @@
 #include "pa_bias.h"
 #include "freq_strip.h"
 #include "smeter.h"
+#include "spectrum_view.h"
 
 /*********************
  *      DEFINES
@@ -3421,9 +3422,10 @@ static void guard_events() {
 
 /* What the base can do, to the settings again when it changed: an X6200's extended page found late, with the block
  * below (hw_x6200.c, ext_keepalive), and KEY > Iambic and the GUI's own keyer go from B to the Ultimatic set
- * (cp_iambic_mode). A full queue: with a later block */
+ * (cp_iambic_mode); and the way CW's tone goes, to the spectrum. A full queue: with a later block */
 static void caps_cb(void *arg) {
     cfg_hw_caps_set(radio_caps());
+    spectrum_caps_changed();
 }
 
 static void caps_follow() {

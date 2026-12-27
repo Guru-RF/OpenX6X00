@@ -44,6 +44,10 @@ constexpr float  NOISE_4STEPS  = 7.0f / 16.0f;
 /* A peak this far above the noise (dB) may move the lock: tracking does not
  * depend on the user's decode floor */
 constexpr float  PEAK_STRONG_DB  = 15.5f;
+/* The tone is searched from here up, whatever the filter lets through */
+constexpr float  TONE_MIN_HZ     = 100.0f;
+/* The radio's peak filter is taken out of the spectrum down to this far under its peak (dB) */
+constexpr float  APF_SKIRT_DB    = 20.0f;
 /* Frames in a row the peak must hold its bin before the lock follows it */
 constexpr int    PEAK_STEADY_MIN = 2;
 

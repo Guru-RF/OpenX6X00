@@ -455,6 +455,9 @@ void cfg_hw_caps_set(uint32_t now) {
     caps.n++;
 }
 
+void spectrum_caps_changed(void) {
+}
+
 uint32_t __real_hw_caps(void);
 
 uint32_t __wrap_hw_caps(void) {
