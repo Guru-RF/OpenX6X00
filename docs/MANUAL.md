@@ -4061,10 +4061,10 @@ Buttons:
 | Page | Buttons |
 |---|---|
 | 1 operate | TX CQ, TX Call (hold to type a callsign), Show: All / CQ (held: the For you strip on / off), View: Traffic / Tiles |
-| 2 the QSO | Auto, Hold Freq, Retries, Force QSO save |
+| 2 the QSO | Auto (hold for Gatherer), Hold Freq, Retries, Force QSO save |
 | 3 the band | Mode: FT8 / FT4 / FT2, Freq: Preset / 14.091, Hound: Off / On, Power |
 | 4 tools | CQ Modifier, Time Sync, Live Map (held: the Log Map), Ext tune (see [TUNE for an external tuner](#tune-for-an-external-tuner)) |
-| 5 | Log Map, For you, CQ rows: Edge / Filled |
+| 5 | Log Map, For you, CQ rows: Edge / Filled, CQ limit |
 
 - Show: CQ shows the CQs and the messages to you; All shows all traffic. It
   filters the tiles and the lane as it does the list: a station seen in
@@ -4074,7 +4074,7 @@ Buttons:
 - TX CQ calls CQ. A band key, Freq or Mode ends the CQ: TX CQ goes to
   Disabled (after a band key or Freq the radio also says "CQ off: press TX
   CQ to call on this frequency"), and one press calls again there. A reply,
-  yours or Auto's, takes the CQ's place and turns it off too. TX Call allows
+  yours or Auto's, ends an ordinary CQ too. TX Call allows
   or stops transmitting; stopping cuts a transmission in progress.
 - If high SWR stops an FT8 transmission, TX Call and TX CQ both switch
   off and the interrupted message is cleared. Even with Auto on, FT8 waits
@@ -4102,6 +4102,21 @@ Buttons:
   nothing moves on by itself: press the station's row for each next message
   (its report, its RR73). Until then the message queued goes out again, up
   to its Retries, and the other station may give up.
+- **Gatherer** (FT8 and FT4 only). Hold **Auto** on page 2 to select it,
+  then press **TX CQ** on page 1 once to start. Gatherer keeps calling CQ
+  until someone answers. It takes the first caller in decode order, carries
+  the QSO through and logs it as usual. After your RR73 or 73 it listens
+  for another message. If nobody calls, it sends your CQ again in your
+  next slot. If a caller goes quiet, the usual Retries apply to your
+  report before CQ resumes. Gatherer never answers other stations' CQs.
+- Set **CQ limit** on page 5 before starting. The choices are 5, 10, 15
+  (default), 30 or 60 minutes and **Off** for unlimited operation. The
+  clock starts at TX CQ and runs across contacts. At the limit the radio
+  stops transmitting and disarms TX. Press **Stop** in place of TX CQ,
+  turn TX Call off or press Auto to end the run early. Choosing a station
+  by hand takes over from Gatherer. Changing band, dial frequency or mode,
+  switching to Hound or leaving the app ends the run too. The radio keeps
+  your limit and ordinary Auto setting. Gatherer starts off each time.
 - Retries: how many times a message goes out with no answer before the QSO is
   dropped (its late RR73 still logs it, see Log). Each press steps 3, 4, 5, 6,
   8, 10, 12, 15 and back to 3; 6 by default.
@@ -9815,9 +9830,13 @@ gets no `err`, but the whole `state` goes to every panel client. The keys
 and knobs go as on the Screen page. The apps: the FT8 list's rows come as `ft8r {...}` (id, type,
 text, call, grid, audio Hz, SNR, to me, worked, distance, country and
 `flag`, the number of its flag as the radio's list draws it, -1 for none), the app's
-state as `ft8 {...}` (open, proto, cq, tx, auto, hold, sending, txf, next),
+state as `ft8 {...}` (open, proto, cq, tx, auto, hold, sending, txf, next,
+gatherer selected, gathering while running, limit in minutes),
 the CW decoder's text as `cw "..."`; `ft8 open|close|cq|stop|auto|hold|mode`,
-`ft8 txcall`, `ft8 txfreq HZ` and `ft8 reply ID` work the app; `wefax
+`ft8 txcall`, `ft8 txfreq HZ` and `ft8 reply ID` work the app.
+`ft8 gatherer 1` selects Gatherer, `ft8 cq` starts it and `ft8 gatherer 0`
+turns it off. Set `ft8 limit 0|5|10|15|30|60` before starting (0 is unlimited).
+`wefax
 open|close|auto|cont|save|clear|plan|unplan` works the WeFax app as its buttons
 do (RX Auto, RX Cont, Save, Clear, Auto Plan on and off; operate and control, `err wefax WHAT` for one it
 does not know), and the panel state's `app` names the digital app open
@@ -10146,8 +10165,13 @@ CQ, a tap on a call or TX itself arms it, and the radio says so on its
 screen as well ("TX off: receive only until TX Call, CQ or a call is
 pressed").
 
+For FT8 or FT4, set **CQ limit** and select **Gatherer** beside AUTO.
+**Ready** means it is selected. Press **Start CQ** to begin. **Running**
+stays lit through each contact and the next CQ. **End run** or **STOP**
+disarms TX. The limit covers the entire run, even if the browser disconnects.
+
 The decodes are listed under the buttons, the newest at the bottom as on
-the radio. The wide button under the others, "Newest at the bottom", turns
+the radio. The button "Newest at the bottom" turns
 the list round to "Newest on top": each new decode then comes in right under
 the buttons, which stay in view (on a tablet in portrait the list is taller
 than the screen). This browser keeps the choice. At the bottom, the list

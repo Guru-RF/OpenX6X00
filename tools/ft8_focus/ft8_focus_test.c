@@ -17,12 +17,18 @@
 
 static int simulated_tx;
 static time_t simulated_time;
+static int mono_elapsed;
+static bool expire_in_player;
 static bool trip_swr;
 void fixture_swr_trip(void);
-
 bool __wrap_tx_player_stream(tx_fill_fn_t fill, void *data, int32_t hz, float gain, tx_abort_fn_t abort, void *ctx) {
     int16_t block[256];
     assert(!abort(ctx) && fill(block, 256, data) == 256);
+    if (expire_in_player) {
+        mono_elapsed += 300;
+        assert(abort(ctx));
+        return false;
+    }
     simulated_tx++;
     if (trip_swr) {
         fixture_swr_trip();
@@ -222,7 +228,9 @@ int __wrap_clock_gettime(clockid_t id, struct timespec *now) {
         *now = (struct timespec){.tv_sec = simulated_time};
         return 0;
     }
-    return __real_clock_gettime(id, now);
+    int rc = __real_clock_gettime(id, now);
+    if (id == CLOCK_MONOTONIC) now->tv_sec += mono_elapsed;
+    return rc;
 }
 
 bool fixture_wspr(time_t start);
@@ -285,6 +293,7 @@ static void check_display(void) {
 }
 
 bool fixture_command(const char *command, const char *arg);
+void fixture_status(char *buf, size_t size);
 uint32_t fixture_last_id(void);
 
 static void bands(void) {
@@ -367,6 +376,151 @@ static void replies(void) {
     ft8_window_remote(FT8_RC_AUTO, 0, NULL);
     ft8_window_remote(FT8_RC_STOP, 0, NULL);
     close_ft8();
+}
+
+/* One receive slot, then our slot. Run the real encoder and player up to the
+ * stub, including the slot boundaries at which Gatherer may resume CQ. */
+static void gather_send(const char *message) {
+    slot_info_t rx = {.odd = true}, tx = {0};
+    int before = simulated_tx;
+    on_slot_end(&rx, NULL);
+    expect(!strcmp(tx_msg.msg, message), message);
+    expect(!transmit(&rx, 1, true), "never in the caller's slot");
+    expect(transmit(&tx, 1, true) && simulated_tx == before + 1, "message reaches player");
+    on_slot_end(&tx, NULL);
+    simulated_time += cur_proto() == FTX_PROTOCOL_FT8 ? 30 : 15;
+    step();
+}
+
+static void gather_contacts(int mode) {
+    scenario = mode == FTX_PROTOCOL_FT8 ? "FT8 Gatherer" : "FT4 Gatherer";
+    param_i_set(cfg_ft8_protocol, mode);
+    ftx_worker_init(12000, mode);
+    open_ft8();
+    simulated_time = 1767395160; /* select the even slot before FT4's 1 s cutoff */
+    slot_info_t rx = {.odd = true};
+    char line[512], cq[sizeof(tx_msg.msg)];
+    strcpy(params.ft8_cq_modifier.x, "DX");
+    assert(!fixture_command("gatherer", "2") && !fixture_command("limit", "3") && !fixture_command("limit", "00"));
+    assert(fixture_command("limit", "5") && fixture_command("gatherer", "1"));
+    step();
+    fixture_status(line, sizeof(line));
+    expect(strstr(line, "\"gatherer\":1,\"gathering\":0,\"limit\":5") && !subject_i_get(tx_enabled) &&
+           !tx_msg.msg[0], "browser selection alone leaves TX off");
+    assert(fixture_command("cq", NULL));
+    step();
+    simulated_time++;
+    assert(!strncmp(tx_msg.msg, "CQ_DX ON6URE", 12));
+    strcpy(cq, tx_msg.msg);
+    gather_send(cq);
+    add_rx_text(8, "CQ W1ABC FN31", &rx, 1300, 0);
+    gather_send(cq);
+    mono_elapsed = 120; /* later contacts must not extend the five-minute run */
+    time_t now = time(NULL);
+    strftime(line, sizeof(line), "DX de T0RX: 14074.0 W1ABC POTA US-1234 %H%MZ", gmtime(&now));
+    cluster_client_feed_line(line);
+    assert(pota_spotted("W1ABC"));
+    add_rx_text(-14, "ON6URE G4ABC IO91", &rx, 1200, 0);
+    add_rx_text(8, "ON6URE W1ABC FN31", &rx, 1300, 0);
+    gather_send("G4ABC ON6URE -14");
+    fixture_status(line, sizeof(line));
+    expect(strstr(line, "\"gatherer\":1,\"gathering\":1") && strstr(line, "\"qso\":1"), "running during QSO");
+    add_rx_text(-12, "ON6URE G4ABC R-10", &rx, 1200, 0);
+    expect(!strcmp(last_logged, "G4ABC"), "first caller logged");
+    /* A delayed slot did not send the sign-off. It must still be sent. */
+    slot_info_t tx = {0};
+    on_slot_end(&rx, NULL);
+    simulated_time += 3;
+    expect(!transmit(&tx, 4, true), "late sign-off stays queued");
+    on_slot_end(&tx, NULL);
+    simulated_time += (mode == FTX_PROTOCOL_FT8 ? 30 : 15) - 3;
+    gather_send("G4ABC ON6URE RR73");
+    add_rx_text(-12, "ON6URE G4ABC 73", &rx, 1200, 0);
+    gather_send(cq);
+
+    /* A direct report, then no further reply after our 73. */
+    add_rx_text(-5, "ON6URE K1ABC -07", &rx, 1200, 0);
+    gather_send("K1ABC ON6URE R-05");
+    add_rx_text(-6, "ON6URE K1ABC RR73", &rx, 1200, 0);
+    expect(!strcmp(last_logged, "K1ABC"), "second caller logged");
+    gather_send("K1ABC ON6URE 73");
+    /* A caller before the next CQ takes that slot. */
+    set_retries(3);
+    add_rx_text(-11, "ON6URE M0ABC IO91", &rx, 1600, 0);
+    for (int i = 0; i < 3; i++) gather_send("M0ABC ON6URE -11");
+    gather_send(cq);
+    expect(!strcmp(last_logged, "K1ABC"), "no log for unanswered reports");
+    expect(!ft8_window_remote(FT8_RC_LIMIT, 0, NULL), "cannot remove a running limit");
+    mono_elapsed = 300;
+    expect(!transmit(&tx, 1, true), "deadline enforced before GUI tick");
+    heard_timer_cb(NULL);
+    on_slot_end(&rx, NULL);
+    expect(gatherer == GATHER_OFF && !subject_i_get(cq_enabled) && !subject_i_get(tx_enabled) && !tx_msg.msg[0],
+           "limit disarms, no restart");
+    mono_elapsed = 0;
+    assert(gather_select(true));
+    simulated_time--;
+    tx_cq_cb(NULL);
+    simulated_time++;
+    expire_in_player = true;
+    assert(transmit(&tx, 1, true));
+    expire_in_player = false;
+    gather_check();
+    expect(!gatherer && !tx_msg.msg[0] && !subject_i_get(tx_enabled), "deadline cuts TX in progress");
+    mono_elapsed = 0;
+    simulated_time = 0;
+    params.ft8_cq_modifier.x[0] = '\0';
+    close_ft8();
+    ftx_worker_free();
+}
+
+static void gather_controls(void) {
+    scenario = "Gatherer controls";
+    param_i_set(cfg_ft8_protocol, FTX_PROTOCOL_FT8);
+    open_ft8();
+    assert(!gatherer && !param_i_get(cfg_ft8_auto));
+    assert(fixture_command("limit", "60"));
+    step();
+    button_limit.press(NULL);
+    expect(!param_i_get(cfg_ft8_gather_min), "limit cycles to Off");
+    key(BTN_TRIGGER_HAPPY13); /* page 2 */
+    input(keys_fd, EV_KEY, BTN_TRIGGER_HAPPY14, 1); /* hold Auto */
+    lv_tick_mono_now += 1500;
+    step();
+    input(keys_fd, EV_KEY, BTN_TRIGGER_HAPPY14, 0);
+    expect(gatherer == GATHER_READY && !tx_msg.msg[0], "hold Auto selects without starting");
+    for (int i = 0; i < 4; i++) key(BTN_TRIGGER_HAPPY13);
+    key(BTN_TRIGGER_HAPPY14); /* TX CQ */
+    mono_elapsed = 7200;
+    gather_check();
+    expect(gatherer == GATHER_RUNNING && !gather_deadline, "unlimited");
+    assert(fixture_command("stop", NULL));
+    step();
+    expect(!gatherer && !tx_msg.msg[0] && !subject_i_get(tx_enabled), "Panel STOP");
+    mono_elapsed = 0;
+    for (int i = 0; i < 5; i++) {
+        button_auto.hold(NULL);
+        button_tx_cq.press(NULL);
+        assert(gatherer == GATHER_RUNNING);
+        if (i == 0) button_tx_cq.press(NULL);
+        if (i == 1) button_tx_call.press(NULL);
+        if (i == 2) button_auto.press(NULL);
+        if (i == 3) lv_event_send(dialog.obj, EVENT_BAND_UP, NULL);
+        if (i == 4) ft8_window_remote(FT8_RC_MODE, 0, NULL);
+        expect(!gatherer && !tx_msg.msg[0] && !subject_i_get(tx_enabled), "operator cancels run");
+    }
+    close_ft8();
+    param_i_set(cfg_ft8_protocol, FTX_PROTOCOL_FT8);
+    open_ft8();
+    hound_cb(NULL);
+    expect(!gather_select(true), "no Gatherer with Hound");
+    hound_cb(NULL);
+    close_ft8();
+    param_i_set(cfg_ft8_protocol, FTX_PROTOCOL_FT2);
+    open_ft8();
+    expect(!gather_select(true), "no Gatherer in FT2");
+    close_ft8();
+    param_i_set(cfg_ft8_protocol, FTX_PROTOCOL_FT8);
 }
 
 static void hold_tx_call(void) {
@@ -632,6 +786,10 @@ int __wrap_main(void) {
     swr_stop(true);
     swr_stop(false);
     ftx_worker_free();
+    assert(param_i_get(cfg_ft8_gather_min) == 15);
+    gather_contacts(FTX_PROTOCOL_FT8);
+    gather_contacts(FTX_PROTOCOL_FT4);
+    gather_controls();
     scenario = "fresh Traffic";
     open_ft8();
     traffic();

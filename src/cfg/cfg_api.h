@@ -155,6 +155,7 @@ extern ParamInt *cfg_mail_monitor;   // Mail > Listen, Mercury
 extern ParamInt *cfg_ft8_show_all;   // p_ft8_show_all
 extern ParamInt *cfg_ft8_protocol;   // p_ft8_protocol
 extern ParamInt *cfg_ft8_auto;       // p_ft8_auto
+extern ParamInt *cfg_ft8_gather_min;
 extern ParamInt *cfg_ft8_hold_freq;  // p_ft8_hold_freq
 extern ParamInt *cfg_ft8_foryou;     // p_ft8_foryou
 extern ParamInt *cfg_ft8_cq_rows;    // p_ft8_cq_rows: CQ rows Edge / Filled (#359)

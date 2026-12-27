@@ -1658,7 +1658,8 @@ static void ft8_status_line(char *buf, size_t n, const ft8_status_t *s) {
     k += snprintf(buf + k, n - k, ",\"in\":%d,\"slot\":%d,\"rep\":%d,\"qso\":%d,\"hound\":%d,\"nocall\":%d,\"logged\":",
                   s->in_ms, s->slot_ms, s->repeats, s->qso, s->hound, s->nocall);
     k += json_str(buf + k, n - k, s->logged);
-    snprintf(buf + k, n - k, ",\"logged_s\":%d,\"maxrep\":%d}", s->logged_s, s->max_repeats);
+    snprintf(buf + k, n - k, ",\"logged_s\":%d,\"maxrep\":%d,\"gatherer\":%d,\"gathering\":%d,\"limit\":%d}",
+             s->logged_s, s->max_repeats, s->gatherer, s->gathering, s->gather_min);
 }
 
 /* What the panel asks of the apps, on the LVGL thread */
@@ -1830,7 +1831,8 @@ static void app_apply(void *arg) {
     }
 }
 
-/* "ft8 open|close|cq|stop|auto|hold|mode|txcall|bandup|banddown", "ft8 txfreq HZ", "ft8 reply ID", "ft8 retries N" */
+/* "ft8 open|close|cq|stop|auto|hold|mode|txcall|bandup|banddown", "ft8 txfreq HZ", "ft8 reply ID",
+ * "ft8 retries N", "ft8 gatherer 0|1", "ft8 limit MINUTES" */
 static bool app_ft8_cmd(const char *what, const char *arg) {
     static const struct {
         const char *name;
@@ -1840,12 +1842,20 @@ static bool app_ft8_cmd(const char *what, const char *arg) {
                {"bandup", FT8_RC_BAND_UP}, {"banddown", FT8_RC_BAND_DOWN}};
     acmd_t a = {.id = A_FT8};
 
-    if (!strcasecmp(what, "retries")) {
-        if (!arg || !*arg || strlen(arg) > 2 || *arg == '0' || strspn(arg, "0123456789") != strlen(arg))
+    if (!strcasecmp(what, "retries") || !strcasecmp(what, "gatherer") || !strcasecmp(what, "limit")) {
+        if (!arg || !*arg || strlen(arg) > 2 || (*arg == '0' && arg[1]) || strspn(arg, "0123456789") != strlen(arg))
             return false;
-        a.what = FT8_RC_RETRIES;
         a.arg  = atoi(arg);
-        if (!ft8_retries_valid(a.arg)) return false;
+        if (!strcasecmp(what, "gatherer")) {
+            a.what = FT8_RC_GATHERER;
+            if (a.arg > 1) return false;
+        } else if (!strcasecmp(what, "limit")) {
+            a.what = FT8_RC_LIMIT;
+            if (!ft8_limit_valid(a.arg)) return false;
+        } else {
+            a.what = FT8_RC_RETRIES;
+            if (!ft8_retries_valid(a.arg)) return false;
+        }
     } else if (!strcasecmp(what, "open")) {
         a.id = A_FT8_OPEN;
     } else if (!strcasecmp(what, "close")) {
@@ -2655,7 +2665,8 @@ static void handle_text(client_t *c, char *text) {
     } else if (!strcmp(a[0], "ft8") && n >= 2) {
         if (!allowed(c, ROLE_OPERATE, true))
             return;
-        if ((!strcasecmp(a[1], "retries") && n != 3) || !app_ft8_cmd(a[1], n >= 3 ? a[2] : NULL))
+        if ((n != 3 && (!strcasecmp(a[1], "retries") || !strcasecmp(a[1], "gatherer") || !strcasecmp(a[1], "limit"))) ||
+            !app_ft8_cmd(a[1], n >= 3 ? a[2] : NULL))
             client_textf(c, "err ft8 %s", a[1]);
     } else if (!strcmp(a[0], "wefax") && n >= 3 && !strcmp(a[1], "rows")) {
         c->fax = atoi(a[2]) != 0;           /* only watching: no role needed */

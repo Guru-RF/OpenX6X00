@@ -474,6 +474,9 @@ class SettingsManager {
         StorageType::GLOBAL, pending_writes_, &global_params_};
     Parameter<int32_t> p_ft8_auto{"ft8_auto", true, 0, 1,
         StorageType::GLOBAL, pending_writes_, &global_params_};
+    // Minutes per Gatherer run, 0 unlimited. Never store the selection or the running state.
+    Parameter<int32_t> p_ft8_gather_min{"ft8_gather_min", 15, 0, 60,
+        StorageType::GLOBAL, pending_writes_, &global_params_};
     Parameter<int32_t> p_ft8_hold_freq{"ft8_hold_freq", true, 0, 1,
         StorageType::GLOBAL, pending_writes_, &global_params_};
     /* "For you": the callers pinned under the list (off: the list only) */
