@@ -169,10 +169,13 @@ Baseband shows which base the radio runs.
 
 #### OpenX6X00's own X6200 base
 
-An X6200 that runs OpenX6X00's own base (1.2.4-rfg1; how to get and write it:
-[The X6200's base firmware](#the-x6200s-base-firmware)) has three settings
-that Xiegu's base has not. With Xiegu's base they are hidden and nothing of
-them is sent.
+OpenX6X00's current X6200 base is **1.2.4-rfg3**. The previous release,
+1.2.4-rfg1, is still available. See
+[The X6200's base firmware](#the-x6200s-base-firmware) for how to get and
+write either release.
+
+OpenX6X00's own base adds three settings. With Xiegu's base, the radio hides
+these settings and sends nothing to the base for them.
 
 - **TX filter** (Settings > Audio > TX AUDIO): the transmitted audio's
   passband, low edge 50-400 Hz, high edge 2000-4000 Hz. 180 and 2900 Hz by
@@ -979,7 +982,7 @@ setting is kept with the others.
 From a computer over SSH, the same steps: `tools/base_update/fetch.sh`
 (`fetch.sh ours` for OpenX6X00's own), then `tools/base_update/build.sh` and
 `tools/base_update/flash.sh root@<radio> --check` or `--flash` (`--to 1.0.7`,
-`--to 1.2.4-rfg1`, `--file FILE.xgf`, `--recover`).
+`--to 1.2.4-rfg3`, `--file FILE.xgf`, `--recover`).
 
 ### The X6100's base firmware
 

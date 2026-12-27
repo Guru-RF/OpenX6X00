@@ -16,11 +16,14 @@ Bench results for v1.2.4 (2026-12-20) are in Guru-RF/X6200-Baseband#1. The code 
   firmware and speaks the same I2C register protocol to the Linux side (bus `/dev/i2c-0`, address 0x72), so stock
   OpenX6X00 runs on it unchanged.
 - **Flash layout:** bootloader 0x08000000-0x0801FFFF (Xiegu's own, kept); application from 0x08020000, up to 896 KiB.
-- **Release file:** the `.xgf` is encrypted for Xiegu's bootloader like Xiegu's own files. The one OpenX6X00 lists is
-  its own build, from Guru-RF/X6200-Baseband's releases: `x6200_bb_fw_1.2.4-rfg1.xgf`, 690272 bytes, sha256
-  `f739861151f32f7385c96d686d7dd5f4188146c11d12f157b1f1ee85a88b52cc`. The release before it, 1.2.4-rfg0, stays in the
-  list.
-- **Version string:** the base reports its version ("1.2.4-rfg1"; gdyuldin's own build "1.2.4") in the same info block
+- **Release file:** the `.xgf` is encrypted for Xiegu's bootloader like Xiegu's own files. OpenX6X00's current base is
+  [1.2.4-rfg3](https://github.com/Guru-RF/X6200-Baseband/releases/tag/v1.2.4-rfg3). Its file is
+  `x6200_bb_fw_1.2.4-rfg3.xgf`, 690208 bytes, SHA-256
+  `454dba83697b75a7975490dcd5c7c3156327e768627c90476c788d945e97af20`. The previous release, 1.2.4-rfg1, and 1.2.4-rfg0
+  remain in the list.
+- For **DEV-port USB receive**, 1.2.4-rfg3 feeds the left line output from the same right DAC as the speaker
+  and unmutes it at the USB line-out gain.
+- **Version string:** the base reports its version ("1.2.4-rfg3"; gdyuldin's own build "1.2.4") in the same info block
   Xiegu's firmware uses (string at 0x41 of the 128 bytes `x6200_control_get_fw_version()` returns).
 - **Extended page:** on top of Xiegu's protocol it has an extended register page (`App/app_hostlink_ext.h`):
 

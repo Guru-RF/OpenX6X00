@@ -17,8 +17,8 @@ mkdir -p "$W"
 cd "$W" || exit 1
 X8=$TOP/build/base_update/x6200_mcu_20260820141208.xgf
 X7=$TOP/build/base_update/x6200_mcu_20260116092100.xgf
-OURS=$TOP/build/base_update/x6200_bb_fw_1.2.4-rfg1.xgf     # tools/base_update/fetch.sh ours
-BEFORE=$TOP/build/base_update/x6200_bb_fw_1.2.4-rfg0.xgf   # the release before it: fetch.sh 1.2.4-rfg0
+OURS=$TOP/build/base_update/x6200_bb_fw_1.2.4-rfg3.xgf     # tools/base_update/fetch.sh ours
+BEFORE=$TOP/build/base_update/x6200_bb_fw_1.2.4-rfg1.xgf   # the release before it: fetch.sh 1.2.4-rfg1
 KNOWN=()
 [ -f "$X8" ] && KNOWN+=("$X8")
 [ -f "$X7" ] && KNOWN+=("$X7")
