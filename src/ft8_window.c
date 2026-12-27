@@ -213,7 +213,6 @@ static bool        fading;
 static lv_timer_t *fade_back_timer;
 
 static bool kb_open;                /* a keyboard window: the buttons wait */
-static bool kb_freq;                /* that keyboard is for the dial frequency, else the CQ modifier */
 
 static audio_worker_t  *audio_worker;
 static int              dec_proto;  /* the mode the decoder runs in: set before its thread starts */
@@ -232,7 +231,9 @@ static button_data_t button_freq, button_hound, button_foryou;
 
 static void add_info(const char *fmt, ...);
 static void list_pressed(const cell_data_t *cd);
-static bool kb_ok_cb(void);
+static bool modifier_typed(void);
+static bool freq_typed(void);
+static bool call_typed(void);
 static bool kb_cancel_cb(void);
 static void kb_close(void);
 
@@ -1460,6 +1461,31 @@ static void tx_call_cb(button_data_t *btn) {
     }
 }
 
+static void tx_call_hold_cb(button_data_t *btn) {
+    if (kb_open) return;
+    if (hound_on) {
+        msg_schedule_text_fmt("Hound mode: select the Fox's CQ");
+        return;
+    }
+    if (sending) {
+        msg_schedule_text_fmt("Not while sending");
+        return;
+    }
+    if (!params.callsign.x[0]) {
+        msg_schedule_text_fmt("Call sign required");
+        return;
+    }
+    if (!ftx_call_valid(params.callsign.x)) {
+        msg_schedule_text_fmt("Your callsign does not fit %s", mode_name());
+        return;
+    }
+    lv_group_remove_obj(table_view_obj());
+    /* Check the whole entry on OK. Filtering or truncating it could call a different station. */
+    textarea_window_open_w_label(call_typed, kb_cancel_cb, "Call: ");
+    lv_textarea_set_placeholder_text(textarea_window_text(), "Their callsign");
+    kb_open = true;
+}
+
 static void hold_cb(button_data_t *btn) {
     if (kb_open) return;
     param_i_set(cfg_ft8_hold_freq, !param_i_get(cfg_ft8_hold_freq));
@@ -1485,7 +1511,7 @@ static void force_save_cb(button_data_t *btn) {
 static void cq_modifier_cb(button_data_t *btn) {
     if (kb_open) return;
     lv_group_remove_obj(table_view_obj());
-    textarea_window_open(kb_ok_cb, kb_cancel_cb);
+    textarea_window_open(modifier_typed, kb_cancel_cb);
 
     lv_obj_t *text = textarea_window_text();
 
@@ -1787,7 +1813,7 @@ static void freq_hold_cb(button_data_t *btn) {
     freq_close();
     if (!freq_allowed()) return;
     lv_group_remove_obj(table_view_obj());
-    textarea_window_open(kb_ok_cb, kb_cancel_cb);
+    textarea_window_open(freq_typed, kb_cancel_cb);
     lv_obj_t *text = textarea_window_text();
     lv_textarea_set_accepted_chars(text, "0123456789.");
     lv_textarea_set_placeholder_text(text, " 14091 or 14.091, empty: presets");
@@ -1796,7 +1822,6 @@ static void freq_hold_cb(button_data_t *btn) {
         format_mhz(params.ft8_custom_hz.x, mhz, sizeof(mhz));
         textarea_window_set(mhz);
     }
-    kb_freq = true;
     kb_open = true;
     msg_schedule_text_fmt("Dial frequency (14091 or 14.091), empty for the presets");
 }
@@ -1876,7 +1901,7 @@ static buttons_page_t page_1, page_2, page_3, page_4, page_5;
  * GPS / Clock page */
 static button_data_t button_page_1  = {.type = BTN_TEXT, .label = "(FT8 1:5)", .press = button_next_page_cb, .next = &page_2};
 static button_data_t button_tx_cq   = {.type = BTN_TEXT_FN, .label_fn = tx_cq_label, .press = tx_cq_cb};
-static button_data_t button_tx_call = {.type = BTN_TEXT_FN, .label_fn = tx_call_label, .press = tx_call_cb};
+static button_data_t button_tx_call = {.type = BTN_TEXT_FN, .label_fn = tx_call_label, .press = tx_call_cb, .hold = tx_call_hold_cb};
 static button_data_t button_show    = {.type = BTN_TEXT_FN, .label_fn = show_label, .press = show_cb, .hold = show_hold_cb};
 static button_data_t button_view    = {.type = BTN_TEXT_FN, .label_fn = view_label, .press = view_cb, .hold = newest_cb};
 
@@ -1915,7 +1940,6 @@ static void kb_close(void) {
     /* A map or preset picker under the editor keeps the knobs. On app close the spectrum gets them back. */
     if (dialog.run && !lv_group_get_focused(keyboard_group)) give_list_the_mfk();
     kb_open = false;
-    kb_freq = false;
 }
 
 static bool kb_cancel_cb(void) {
@@ -1946,9 +1970,7 @@ static bool freq_typed(void) {
     return true;
 }
 
-static bool kb_ok_cb(void) {
-    if (kb_freq) return freq_typed();
-
+static bool modifier_typed(void) {
     char *mod = (char *)textarea_window_get();
 
     if (mod[0] && !is_cq_modifier(mod)) {
@@ -1957,6 +1979,52 @@ static bool kb_ok_cb(void) {
     }
     params_str_set(&params.ft8_cq_modifier, mod);
     kb_close();
+    return true;
+}
+
+static void show_qso_start(const char *call, const char *next) {
+    cell_data_t row = {.cell_type = CELL_START_QSO};
+
+    snprintf(row.text, sizeof(row.text), "Start QSO with %s", call);
+    row_post(&row);
+    msg_schedule_text_fmt("Next TX: %s", next);
+}
+
+static bool call_typed(void) {
+    const char *text = textarea_window_get();
+    char        call[FTX_CALL_MAX + 1], next[sizeof(tx_msg.msg)];
+    size_t      n = strlen(text);
+
+    if (n > FTX_CALL_MAX) {
+        msg_schedule_text_fmt("Callsign too long for %s", mode_name());
+        return false;
+    }
+    for (size_t i = 0; i <= n; i++)
+        call[i] = text[i] >= 'a' && text[i] <= 'z' ? text[i] - 'a' + 'A' : text[i];
+
+    qso_lock();
+    if (sending) {
+        qso_unlock();
+        msg_schedule_text_fmt("Not while sending");
+        return false;
+    }
+    if (!ftx_qso_processor_start_call(qso, call, &tx_msg)) {
+        qso_unlock();
+        msg_schedule_text_fmt("Invalid %s call. Enter the other station's callsign", mode_name());
+        return false;
+    }
+    /* No received slot or audio frequency to follow. Use the CQ timing and our TX marker. */
+    tx_odd = first_tx_slot_odd();
+    first_reply = false;
+    tx_gen++;
+    strcpy(next, tx_msg.msg);
+    qso_unlock();
+
+    kb_close();
+    lv_finder_clear_cursor(finder);
+    subject_i_set(cq_enabled, false);
+    subject_i_set(tx_enabled, true);
+    show_qso_start(call, next);
     return true;
 }
 
@@ -2032,11 +2100,7 @@ static void answer_row(const cell_data_t *cd, bool browser) {
      * (CQ7X). A 73 addressed to me leaves the message as it was, and the CQ goes on */
     if (strcmp(was, next)) subject_i_set(cq_enabled, false);
 
-    cell_data_t row = {.cell_type = CELL_START_QSO};
-
-    snprintf(row.text, sizeof(row.text), "Start QSO with %s", cd->meta.call_de);
-    row_post(&row);
-    msg_schedule_text_fmt("Next TX: %s", next);
+    show_qso_start(cd->meta.call_de, next);
 }
 
 static void list_pressed(const cell_data_t *cd) {

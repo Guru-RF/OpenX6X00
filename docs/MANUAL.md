@@ -4056,7 +4056,7 @@ Buttons:
 
 | Page | Buttons |
 |---|---|
-| 1 operate | TX CQ, TX Call, Show: All / CQ (held: the For you strip on / off), View: Traffic / Tiles |
+| 1 operate | TX CQ, TX Call (hold to type a callsign), Show: All / CQ (held: the For you strip on / off), View: Traffic / Tiles |
 | 2 the QSO | Auto, Hold Freq, Retries, Force QSO save |
 | 3 the band | Mode: FT8 / FT4 / FT2, Freq: Preset / 14.091, Hound: Off / On, Power |
 | 4 tools | CQ Modifier, Time Sync, Live Map (held: the Log Map), Ext tune (see [TUNE for an external tuner](#tune-for-an-external-tuner)) |
@@ -4224,6 +4224,14 @@ following new messages. Dragging the list leaves the MFK on the row you let
 go on. A row with no call in it (free text, shown with Show: All, or a call
 shown as `<...>`, see below) has no station to answer: the radio says "No
 call to answer in that message" and sends nothing.
+
+Calling by callsign. To call a station before you decode its CQ, set your
+TX offset with the main knob, hold **TX Call** on page 1, type the other
+station's callsign and press Enter or the tick. The radio turns TX Call on,
+replaces any queued CQ and sends the usual CQ answer at your offset in the
+first available slot. Auto and Retries work as for a reply from the list.
+If the call doesn't fit, the editor stays open for correction and no new
+message is queued. Esc cancels. In Hound mode, select the Fox's CQ instead.
 
 The "For you" strip. Stations that call you stay pinned in a strip under the
 list, so they do not scroll away.
