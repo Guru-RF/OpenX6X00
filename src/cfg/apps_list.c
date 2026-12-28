@@ -17,6 +17,7 @@ static const struct {
 } apps[APPID_COUNT] = {
     [APPID_MODES]       = {"modes", "Modes"},
     [APPID_CLUSTER]     = {"cluster", "Cluster"},
+    [APPID_XOTA]        = {"xota", "xOTA Hunter"},
     [APPID_FIELD]       = {"field", "Field Ops"},
     [APPID_BANDS]       = {"bands", "Bands"},
     [APPID_PROPAGATION] = {"propagation", "Propagation"},

@@ -183,17 +183,22 @@ static void log_deleted_cb(lv_event_t *e) {
     }
 }
 
-static bool log_ok(void) {
-    cw_field_log_qso(textarea_window_get());
+static bool log_done(void) {
     textarea_window_close();
-    main_screen_keys_enable(true);
+    lv_obj_t *app = dialog_obj();
+    if (app) {
+        lv_group_add_obj(keyboard_group, app);
+        lv_group_focus_obj(app);
+        lv_group_set_editing(keyboard_group, true);
+    } else {
+        main_screen_keys_enable(true);
+    }
     return true;
 }
 
-static bool log_cancel(void) {
-    textarea_window_close();
-    main_screen_keys_enable(true);
-    return true;
+static bool log_ok(void) {
+    cw_field_log_qso(textarea_window_get());
+    return log_done();
 }
 
 /* The box closed as with Esc, nothing logged; false: the text window open, if any, is not the log's */
@@ -218,8 +223,12 @@ bool cw_field_log_front_key(keypad_key_t key) {
 
 void cw_field_log_open(void) {
     log_close();    /* never two: no key closed the first one any more (#381) */
-    main_screen_keys_enable(false);
-    log_window = textarea_window_open_w_label(log_ok, log_cancel, "Call [sent [rcvd]]: ");
+    /* In xOTA Hunter the list has the knob. Leave only the keyboard
+     * in the group until the operator saves or cancels. */
+    lv_obj_t *app = dialog_obj();
+    if (app) lv_group_remove_obj(app);
+    else main_screen_keys_enable(false);
+    log_window = textarea_window_open_w_label(log_ok, log_done, "Call [sent [rcvd]]: ");
     lv_obj_add_event_cb(log_window, log_deleted_cb, LV_EVENT_DELETE, NULL);
 
     char spot[16], ref[16], line[24];

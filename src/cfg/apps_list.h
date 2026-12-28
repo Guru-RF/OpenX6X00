@@ -34,6 +34,7 @@ extern "C" {
 typedef enum {
     APPID_MODES = 0,
     APPID_CLUSTER,
+    APPID_XOTA,
     APPID_FIELD,
     APPID_BANDS,
     APPID_PROPAGATION,

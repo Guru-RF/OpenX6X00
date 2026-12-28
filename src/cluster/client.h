@@ -118,6 +118,10 @@ uint8_t cluster_spot_mode_class(const cluster_spot_t *s);
  * "WWFF" or a flora/fauna reference (ONFF-0123). */
 uint8_t cluster_spot_activity(const cluster_spot_t *s);
 
+/* The same activity bits plus the first cluster_spot_ref, falling back to
+ * a reference recognised by the WWFF filter. Empty when only tagged. */
+uint8_t cluster_spot_details(const cluster_spot_t *s, char *ref, size_t size);
+
 /* The activity reference in a spot's comment, the first word that is one: a park (US-1234), a summit (I/LO-123), a
  * bunker (B/G-0070), a HOTA one (RO-H0390) or a WWFF one (ONFF-0123), in capitals into ref. False, ref "", when there
  * is none. The Field Ops log files it under its programme by its shape (field_ref_prog, #245) */

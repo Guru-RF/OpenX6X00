@@ -475,7 +475,8 @@ static bool wwff_activity_ref(const char *w, bool labelled) {
 
 /* Check the entire whitespace-delimited group before accepting any part. A slash in
  * POTA/WWFF joins two tags, but the rest of a URL or portable callsign is not a tag. */
-static bool wwff_activity_group(char *word) {
+static bool wwff_activity_group(char *word, char *out, size_t size) {
+    const char *first = NULL;
     word += strspn(word, "([\"'");
     size_t n = strlen(word);
     while (n && strchr(".,;:!?)]\"'", word[n - 1])) word[--n] = '\0';
@@ -490,16 +491,22 @@ static bool wwff_activity_group(char *word) {
         if (!strncmp(part, "REF=", 4) || !strncmp(part, "REF:", 4)) ref += 4;
         if (!strncmp(part, "WWFF=", 5) || !strncmp(part, "WWFF:", 5)) ref += 5;
         if (wwff_activity_ref(ref, ref != part)) {
+            if (!first) first = ref;
             found = true;
             continue;
         }
         if (strcmp(part, "POTA") && strcmp(part, "SOTA") && strcmp(part, "WWBOTA") && strcmp(part, "BOTA") &&
             strcmp(part, "HOTA") && strcmp(part, "CW") && strcmp(part, "SSB")) return false;
     }
+    if (first && strlen(first) < size) memcpy(out, first, strlen(first) + 1);
     return found;
 }
 
 uint8_t cluster_spot_activity(const cluster_spot_t *s) {
+    return cluster_spot_details(s, NULL, 0);
+}
+
+uint8_t cluster_spot_details(const cluster_spot_t *s, char *ref, size_t size) {
     char    text[sizeof(s->comment)];
     uint8_t bits = 0;
 
@@ -508,6 +515,9 @@ uint8_t cluster_spot_activity(const cluster_spot_t *s) {
         if (!text[i]) break;
     }
     text[sizeof(text) - 1] = '\0';
+    /* Keep Quick Log's first reference on mixed spots. The WWFF filter also
+     * recognises labelled and longer references that Quick Log skips. */
+    if (size && cluster_spot_ref(s, ref, size)) size = 0;
     if (strstr(text, "POTA")) bits |= CLUSTER_ACT_POTA;
     if (strstr(text, "SOTA")) bits |= CLUSTER_ACT_SOTA;
     if (strstr(text, "BOTA")) bits |= CLUSTER_ACT_WWBOTA;
@@ -521,9 +531,9 @@ uint8_t cluster_spot_activity(const cluster_spot_t *s) {
         wwff[end] = '\0';
     }
     for (char *save, *w = strtok_r(wwff, " \t\r\n", &save); w; w = strtok_r(NULL, " \t\r\n", &save)) {
-        if (wwff_activity_group(w)) {
+        if (wwff_activity_group(w, ref, size)) {
             bits |= CLUSTER_ACT_WWFF;
-            break;
+            if (!size || ref[0]) break;
         }
     }
     for (char *save, *w = strtok_r(text, " ,;:()[]!?\t", &save); w; w = strtok_r(NULL, " ,;:()[]!?\t", &save)) {

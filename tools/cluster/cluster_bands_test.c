@@ -12,6 +12,7 @@
 #include "cluster/client.h"
 #include "cluster/spots.h"
 #include "field/flog.h"
+#include "field/hunter.h"
 
 #include <stdio.h>
 #include <string.h>
@@ -140,6 +141,50 @@ static void modes_of_spots(void) {
                  names[got], names[want[i].mode]);
         check(got == want[i].mode, what);
     }
+}
+
+/* The Hunter uses the same comment for display and tuning. A plain DX
+ * spot must stay out even if its call matches an alert. */
+static void hunter_rows(void) {
+    static const struct {
+        const char *comment, *type, *ref, *mode;
+    } cases[] = {
+        {"POTA US-23235 SSB", "POTA", "US-23235", "USB"},
+        {"[w7w/kg-001] cw", "SOTA", "W7W/KG-001", "CW"},
+        {"BOTA b/g-0070 FM", "WWBOTA", "B/G-0070", "FM"},
+        {"HOTA RO-H0390 FT8", "HOTA", "RO-H0390", "USB-D"},
+        {"ONFF-0123", "WWFF", "ONFF-0123", "USB"},
+        {"wwff ref=EA8FF-0001 AM", "WWFF", "EA8FF-0001", "AM"},
+        {"DLFF-10001.", "WWFF", "DLFF-10001", "USB"},
+        {"POTA/WWFF KFF-1234 US-1234", "WWFF", "KFF-1234", "USB"},
+        {"SOTA portable", "SOTA", "", "USB"},
+        {"LLOTA LLPL-0123 SSB", "LLOTA", "LLPL-0123", "USB"},
+        {"TOTA OKR-0150 CW", "TOTA", "OKR-0150", "CW"},
+        {"WCA DL-01156 LSB", "WCA", "DL-01156", "LSB"},
+        {"MOTA X42018", "MOTA", "X42018", "USB"},
+        {"LH ARLHS BEL 002", "LH", "BEL 002", "USB"},
+        {"TILES JO20ab", "TILES", "JO20AB", "USB"},
+        {"GMA DA/NI-001", "GMA", "DA/NI-001", "USB"},
+        {"FT8 -12DB JO20AB", NULL, NULL, NULL},
+        {"RX cutoff-2400 Hz", NULL, NULL, NULL},
+        {"https://log.invalid/?ref=ONFF-0123", NULL, NULL, NULL},
+    };
+    hunter_row_t row;
+    for (int i = 0; i < LEN(cases); ++i) {
+        cluster_spot_t s = spot(14285000, "K7RAN", cases[i].comment);
+        bool show = hunter_row(&s, 720, &row);
+        check(cases[i].type ? show && !strcmp(row.type, cases[i].type) && !strcmp(row.ref, cases[i].ref) &&
+                              !strcmp(row.mode, cases[i].mode) && !row.age_min : !show, cases[i].comment);
+    }
+    cluster_spot_t s;
+    check(cluster_parse_line("DX de T0RX: 7145.5 W7ABC/P US-23235 SSB 2359Z", &s) &&
+          hunter_row(&s, 2, &row) && row.age_min == 3 && !strcmp(row.mode, "LSB") &&
+          s.freq_hz == 7145500 && !strcmp(s.dx, "W7ABC/P"), "Hunter across midnight");
+    check(hunter_row(&s, 3, &row) && row.age_min == 4, "age advances without a new spot");
+    check(hunter_row(&s, 1438, &row) && !row.age_min, "one minute ahead is clock skew");
+    cluster_filter_t f = {.alert_count = 1, .alerts = {{.pattern = "T0DX"}}};
+    s = spot(14285000, "T0DX", "good signal");
+    check(cluster_filter_pass(&f, &s, 720) && !hunter_row(&s, 720, &row), "ordinary alert stays out of Hunter");
 }
 
 /* The activity filter's POTA is a park's reference, not the other programmes' that look like one (issue #81: the
@@ -410,6 +455,7 @@ static void login_of_cb_call(void) {
 int main(void) {
     bands_of_frequencies();
     modes_of_spots();
+    hunter_rows();
     activity_of_spots();
     wwff_filter();
     reference_of_spots();

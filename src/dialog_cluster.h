@@ -8,6 +8,7 @@ extern "C" {
 #endif
 
 extern dialog_t *dialog_cluster;
+extern dialog_t *dialog_xota;
 
 /* Starts the DX cluster client in the background (after the params are
  * loaded); it runs when a callsign is set. */
