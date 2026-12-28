@@ -361,6 +361,11 @@ control and its value (Settings > Display > INTERFACE > Knob info; with it
 off, or while Hide buttons has hidden them, the value shows on the message
 line, unless Keep knob lines is on). A filled highlight behind the control name means a turn
 chooses another control. Behind the value, it means a turn adjusts that value.
+
+At the next start each knob returns to the control you last chose for it
+on the main screen if it is still available and bound to that knob.
+Otherwise VOL starts its list at Volume and the MFK at Spectrum Zoom.
+Apps and the cluster column can take a knob temporarily.
 - A press of the knob switches it between changing the value and choosing
   the control: while it chooses, a turn goes to the next control on its list
   (the name lit), and the next press changes that one again.

@@ -427,6 +427,12 @@ class SettingsManager {
     Parameter<std::string> p_encoder_bind{"encoder_bind", make_default_encoder_bind(), encoder_bind_validate,
         StorageType::GLOBAL, pending_writes_, {}, &global_params_};
 
+    // Ordinary knob selections. Missing rows and out-of-range values use the boot defaults.
+    Parameter<int32_t> p_vol_last_ctrl{"vol_last_ctrl", -1, -1, CTRL_FAST_ACCESS_LAST,
+        StorageType::GLOBAL, pending_writes_, &global_params_};
+    Parameter<int32_t> p_mfk_last_ctrl{"mfk_last_ctrl", -1, -1, CTRL_FAST_ACCESS_LAST,
+        StorageType::GLOBAL, pending_writes_, &global_params_};
+
     // VOX
     Parameter<int32_t> p_vox_en{"vox_en", false, 0, 1,
         StorageType::GLOBAL, pending_writes_, &global_params_};

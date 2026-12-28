@@ -41,7 +41,7 @@ void mfk_say_state() {
 }
 
 void mfk_init() {
-    mfk_ctrl = controls_encoder_get_next(ENCODER_BIND_MFK, mfk_ctrl, 0);   /* the first one bound */
+    mfk_ctrl = controls_encoder_start(ENCODER_BIND_MFK);
     show_ctrl();
 }
 
@@ -61,14 +61,19 @@ void mfk_update(int16_t diff) {
     }
 }
 
+static void step_ctrl(int16_t dir) {
+    mfk_ctrl = controls_encoder_get_next(ENCODER_BIND_MFK, mfk_ctrl, dir);
+    show_ctrl();
+    mfk_update(0);
+}
+
 void mfk_change_ctrl(int16_t dir) {
     if (dir == 0) {
         LV_LOG_ERROR("Unknown direction for change control (0)");
         return;
     }
-    mfk_ctrl = controls_encoder_get_next(ENCODER_BIND_MFK, mfk_ctrl, dir);
-    show_ctrl();
-    mfk_update(0);
+    step_ctrl(dir);
+    controls_encoder_remember(ENCODER_BIND_MFK, mfk_ctrl);
 }
 
 /* Without the popup: a control the screen takes and gives back, not one the user chose */
@@ -88,6 +93,6 @@ void mfk_set_ctrl(cfg_ctrl_t ctrl) {
 void mfk_cluster_gone() {
     if (mfk_ctrl == CTRL_CLUSTER || mfk_ctrl == CTRL_CLUSTER_ORDER || mfk_ctrl == CTRL_CLUSTER_BANDS ||
         mfk_ctrl == CTRL_CLUSTER_MODES) {
-        mfk_change_ctrl(+1);
+        step_ctrl(+1);
     }
 }

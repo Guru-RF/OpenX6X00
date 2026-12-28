@@ -76,8 +76,10 @@ static void knob_press(button_data_t *d) {
 
     if (ctrl < CTRL_FAST_ACCESS_LAST && vol_by_default(ctrl) && !walkie_on()) {
         vol_set_ctrl(ctrl);
+        controls_encoder_remember(ENCODER_BIND_VOL, ctrl);
     } else {
         mfk_set_ctrl(ctrl);
+        controls_encoder_remember(ENCODER_BIND_MFK, ctrl);
     }
 }
 

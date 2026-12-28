@@ -22,6 +22,7 @@
 extern "C" {
 #include "cluster/client.h"
 #include "cluster_column.h"
+#include "cw_field.h"
 #include "msg_box.h"
 #include "rtty.h"
 #include "screen_idle.h"
@@ -338,6 +339,44 @@ bool controls_encoder_update(cfg_ctrl_t ctrl, int32_t diff, std::string &msg) {
     return true;
 }
 
+static bool cluster_ctrl(cfg_ctrl_t ctrl) {
+    return ctrl == CTRL_CLUSTER || ctrl == CTRL_CLUSTER_ORDER || ctrl == CTRL_CLUSTER_BANDS || ctrl == CTRL_CLUSTER_MODES;
+}
+
+static bool encoder_bound(encoder_binds_t encoder, cfg_ctrl_t ctrl, const std::string &binds) {
+    if (cluster_ctrl(ctrl)) {
+        return encoder == ENCODER_BIND_MFK && cfg_sm.p_cluster_column.get();
+    }
+    if ((ctrl == CTRL_CW_PEAK_ON || ctrl == CTRL_CW_PEAK_Q) && !cw_peak_supported()) {
+        return false;
+    }
+    return binds[ctrl] == encoder;
+}
+
+static Parameter<int32_t> &last_ctrl(encoder_binds_t encoder) {
+    return encoder == ENCODER_BIND_VOL ? cfg_sm.p_vol_last_ctrl : cfg_sm.p_mfk_last_ctrl;
+}
+
+cfg_ctrl_t controls_encoder_start(encoder_binds_t encoder) {
+    int32_t saved = last_ctrl(encoder).get();
+    const auto binds = cfg_sm.p_encoder_bind.get();
+    if (saved >= 0 && static_cast<size_t>(saved) < binds.size()) {
+        auto ctrl = static_cast<cfg_ctrl_t>(saved);
+        if (!cluster_ctrl(ctrl) && encoder_bound(encoder, ctrl, binds)) {
+            return ctrl;
+        }
+    }
+    auto first = encoder == ENCODER_BIND_VOL ? CTRL_VOL : CTRL_SPECTRUM_FACTOR;
+    return controls_encoder_get_next(encoder, first, 0);
+}
+
+void controls_encoder_remember(encoder_binds_t encoder, cfg_ctrl_t ctrl) {
+    if (ctrl < CTRL_FAST_ACCESS_LAST && !cluster_ctrl(ctrl) && main_screen_has_keys() &&
+        rtty_get_state() == RTTY_OFF && (encoder != ENCODER_BIND_MFK || !cw_field_visible())) {
+        last_ctrl(encoder).set(ctrl);
+    }
+}
+
 /* The next control (dir > 0) or the one before bound to this knob, round the list;
  * dir 0: this one if it is bound, else the next. The cluster items are on the MFK while
  * the cluster column is shown, whatever the binds say; the CW peak's are left out where the
@@ -346,18 +385,8 @@ cfg_ctrl_t controls_encoder_get_next(encoder_binds_t encoder, cfg_ctrl_t current
     std::string binds = cfg_sm.p_encoder_bind.get();
     size_t      n     = binds.size();
 
-    auto bound = [&](size_t c) {
-        if (c == CTRL_CLUSTER || c == CTRL_CLUSTER_ORDER || c == CTRL_CLUSTER_BANDS || c == CTRL_CLUSTER_MODES) {
-            return encoder == ENCODER_BIND_MFK && cfg_sm.p_cluster_column.get();
-        }
-        if ((c == CTRL_CW_PEAK_ON || c == CTRL_CW_PEAK_Q) && !cw_peak_supported()) {
-            return false;
-        }
-        return binds[c] == encoder;
-    };
-
     if (dir == 0) {
-        if (current < n && bound(current)) {
+        if (current < n && encoder_bound(encoder, current, binds)) {
             return current;
         }
         dir = 1;
@@ -365,7 +394,7 @@ cfg_ctrl_t controls_encoder_get_next(encoder_binds_t encoder, cfg_ctrl_t current
     for (size_t k = 1; k <= n; k++) {
         size_t c = (dir > 0 ? current + k : 2 * n + current - k) % n;
 
-        if (bound(c)) {
+        if (encoder_bound(encoder, static_cast<cfg_ctrl_t>(c), binds)) {
             return (cfg_ctrl_t)c;
         }
     }

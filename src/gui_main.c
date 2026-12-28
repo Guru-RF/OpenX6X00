@@ -263,8 +263,6 @@ static void settings_load(void) {
     display_settings_check();
     audio_set_play_vol(params.play_gain_db_f.x);
     audio_set_rec_vol(params.rec_gain_db_f.x);
-    mfk_init();
-    vol_init();
 #if !USE_SDL
     keyboard_layout_start();    /* the keyboard opened before the settings were read: its layout now */
 #endif
@@ -525,6 +523,9 @@ int main(void) {
     lv_obj_t *screen = main_screen();
     start_trace("screen built");
     radio_start();
+    /* Restore only controls the base offers. The X6200 detects CW peak support in radio_start(). */
+    mfk_init();
+    vol_init();
     services_start();
     start_trace("services started");
 
