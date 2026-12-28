@@ -123,6 +123,10 @@ static void messages() {
     assert(std::string(groups) == "@ONE @TWO");
     assert(alert_word_hit("K1ABC: (SOTA), 73", "K1ABC", {"SOTA"}) == "SOTA");
     assert(alert_word_hit("K1ABC: @SOTA", "K1ABC", {"SOTA"}).empty());
+    assert(alert_word_hit("K1ABC: qrz? de K1ABC", "K1ABC", {"QRZ?"}) == "QRZ?");
+    assert(alert_word_hit("K1ABC: TNX 73!", "K1ABC", {"73!"}) == "73!");
+    assert(alert_word_hit("K1ABC: QRZ?", "K1ABC", {"QRZ"}) == "QRZ");
+    assert(alert_word_hit("K1ABC: QRZ", "K1ABC", {"QRZ?"}).empty());
     assert(find_grid("K2XYZ GRID DN17AB TNX") == "DN17AB");
     assert(find_grid("@ALLCALL CQ CQ FN42") == "FN42");
     assert(find_grid("K2XYZ VISITING FN42").empty());

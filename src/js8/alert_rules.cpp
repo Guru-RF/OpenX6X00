@@ -57,7 +57,8 @@ std::string format_alert_words(const std::vector<std::string> &list) {
 std::string alert_word_hit(const std::string &text, const std::string &sender,
                            const std::vector<std::string> &list) {
     if (list.empty()) return std::string();
-    auto seen = tokens_of(text, ":> \t");
+    const auto written = tokens_of(text, ":> \t");  // as sent: a word may end in punctuation itself ("QRZ?", "73!")
+    auto seen = written;
     // Match "SOTA," or "(SOTA)" while keeping groups and portable calls distinct.
     auto edge = [](unsigned char ch) { return std::ispunct(ch) && ch != '@' && ch != '/'; };
     for (auto &token : seen) {
@@ -65,7 +66,7 @@ std::string alert_word_hit(const std::string &text, const std::string &sender,
         token.erase(token.begin(), std::find_if_not(token.begin(), token.end(), edge));
     }
     for (const std::string &w : list) {
-        if (contains(seen, w)) return w;
+        if (contains(written, w) || contains(seen, w)) return w;
         /* A word with a digit that isn't a @group is taken for a call. */
         const bool is_call = std::any_of(w.begin(), w.end(), [](char c) { return std::isdigit((unsigned char)c); });
         if (is_call && w[0] != '@' && !sender.empty() && base_callsign(w) == base_callsign(sender)) return w;
