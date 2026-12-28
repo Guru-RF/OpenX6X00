@@ -17,7 +17,7 @@ extern "C" {
 /* Opened from the Modes menu */
 extern dialog_t *dialog_ft8;
 
-/* GUI thread, before the modem drops so the active FT8 transmission is still identifiable. */
+/* GUI thread, before the modem drops so the active FT8 or FT4 transmission is still identifiable. */
 void ft8_window_swr_trip(void);
 
 /* The app as the browser panel shows it (remote_server.c). Any thread */

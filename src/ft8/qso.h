@@ -134,12 +134,14 @@ class FTxQsoProcessor {
     void start_new_slot();
     void reset();
     void clear();
-    void start_qso(ftx_msg_meta_t *meta, ftx_tx_msg_t *tx_msg);
+    void start_qso(const ftx_msg_meta_t *meta, ftx_tx_msg_t *tx_msg);
+    bool can_call(const char *call);
     bool start_call(const char *call, ftx_tx_msg_t *tx_msg);
 
     bool can_save_qso();
     bool force_save_qso();
     bool has_current();
+    bool ready_for_cq();
 
   private:
     bool          _auto    = true;
@@ -202,13 +204,17 @@ extern void ftx_qso_processor_start_new_slot(FTxQsoProcessor *p);
 extern void ftx_qso_processor_reset(FTxQsoProcessor *p);
 /* Hound on or off: no current QSO, the ones put aside still logged at their late message */
 extern void ftx_qso_processor_set_hound(FTxQsoProcessor *p, bool on);
-extern void ftx_qso_processor_start_qso(FTxQsoProcessor *p, ftx_msg_meta_t *meta, ftx_tx_msg_t *tx_msg);
+extern void ftx_qso_processor_start_qso(FTxQsoProcessor *p, const ftx_msg_meta_t *meta, ftx_tx_msg_t *tx_msg);
+/* Can we encode an opening message to this other station? Leaves the sequence alone. */
+extern bool ftx_qso_processor_can_call(FTxQsoProcessor *p, const char *call);
 /* Call a station without a decode. On failure the current QSO and queued message are unchanged. */
 extern bool ftx_qso_processor_start_call(FTxQsoProcessor *p, const char *call, ftx_tx_msg_t *tx_msg);
 
 extern bool ftx_qso_processor_can_save_qso(FTxQsoProcessor *p);
 extern bool ftx_qso_processor_force_save_qso(FTxQsoProcessor *p);
 extern bool ftx_qso_processor_has_current(FTxQsoProcessor *p);
+/* No exchange in progress, or a logged one past its sign-off slot. */
+extern bool ftx_qso_processor_ready_for_cq(FTxQsoProcessor *p);
 
 #ifdef __cplusplus
 }
