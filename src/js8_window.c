@@ -88,11 +88,14 @@
 #define LANE_SHOW_MS     (3 * 60 * 1000)           /* a call stays in the lane this long after its last decode */
 #define TX_BAR_H         30                        /* the TX line above the list */
 /* The small texts of the board and the chat, one font size up from v0.3.13's 14, 16 and 18 (#345). Not in VISION,
- * whose type is a quarter larger already: there they fill their rows as they are */
-#define SMALL_UP(a, b)   (theme_shape.vision ? &(a) : &(b))
-#define SMALL_NOTE       SMALL_UP(sony_14, sony_16) /* a chat row's last words and time, the bubbles' times, the way back */
-#define SMALL_INFO       SMALL_UP(sony_16, sony_18) /* a card's country and distance, the chat's line on its station */
-#define SMALL_STATUS     SMALL_UP(sony_18, sony_20) /* the line over the waterfall, the last HB at the TX line's right */
+ * whose type is a quarter larger already: there they fill their rows as they are. Settings..., Small text: Larger
+ * (params.js8_text_large) takes each one size further, in VISION too (but for SMALL_TAG) */
+#define SMALL_UP(a, b, c) (params.js8_text_large.x ? (theme_shape.vision ? &(b) : &(c)) : (theme_shape.vision ? &(a) : &(b)))
+#define SMALL_NOTE       SMALL_UP(sony_14, sony_16, sony_18) /* a chat row's last words and time, the bubbles' times, the way back */
+#define SMALL_INFO       SMALL_UP(sony_16, sony_18, sony_20) /* a card's country and distance, the chat's line on its station */
+#define SMALL_STATUS     SMALL_UP(sony_18, sony_20, sony_22) /* the line over the waterfall, the last HB at the TX line's right */
+/* a card's tag, the calls over the waterfall: VISION's fill their place as they are */
+#define SMALL_TAG        (params.js8_text_large.x && !theme_shape.vision ? &sony_18 : &sony_16)
 
 /* Audio and waterfall */
 #define SAMPLE_RATE      (AUDIO_CAPTURE_RATE / AUDIO_DECIM) /* what audio_cb gets */
@@ -204,7 +207,7 @@ static void key_cb(lv_event_t *ev), rotary_cb(int32_t steps);
 static const char *cq_label_getter(void), *show_label_getter(void), *hold_label_getter(void),
     *stations_label_getter(void), *inbox_label_getter(void), *auto_label_getter(void), *hb_label_getter(void),
     *hb_ack_label_getter(void), *act_label_getter(void), *prompt_label_getter(void), *speed_label_getter(void),
-    *decode_label_getter(void), *freq_label_getter(void);
+    *decode_label_getter(void), *freq_label_getter(void), *small_text_label_getter(void);
 
 /* The buttons' press and hold actions, page by page */
 static void js8_next_page_cb(button_data_t *btn);
@@ -624,6 +627,8 @@ static button_data_t btn_speed  = {.type = BTN_TEXT_FN, .label_fn = speed_label_
                                    .press = speed_cb, .hold = speed_hold_cb};
 static button_data_t btn_decode = {.type = BTN_TEXT_FN, .label_fn = decode_label_getter, .press = decode_cb};
 static button_data_t btn_freq   = {.type = BTN_TEXT_FN, .label_fn = freq_label_getter, .press = freq_cb};
+static void          small_text_cb(button_data_t *btn);
+static button_data_t btn_small  = {.type = BTN_TEXT_FN, .label_fn = small_text_label_getter, .press = small_text_cb};
 
 static dialog_t dialog = {.run           = false,
                           .construct_cb  = construct_cb,
@@ -2946,7 +2951,7 @@ static void lane_draw_cb(lv_event_t *ev)
 
     lv_draw_label_dsc_t ld;
     lv_draw_label_dsc_init(&ld);
-    ld.font = &sony_16;
+    ld.font = SMALL_TAG;
 
     /* TX first: the calls give way to it on its line */
     for (int k = -1; k < lane_n; k++) {
@@ -3038,6 +3043,12 @@ static void build_waterfall(void) {
     lv_obj_align(s, LV_ALIGN_TOP_RIGHT, -4, 4);
 }
 
+/* The last HB and who heard it, in the middle of the TX line's height, whose top is at y */
+static void hb_info_place(lv_coord_t y)
+{
+    lv_obj_align(hb_info, LV_ALIGN_TOP_RIGHT, -20, y + (TX_BAR_H - lv_font_get_line_height(SMALL_STATUS)) / 2);
+}
+
 /* The line between waterfall and messages that says what's being sent */
 static void build_tx_bar(void) {
     lv_obj_t *bar = tx_bar = lv_label_create(dialog.obj);
@@ -3054,13 +3065,14 @@ static void build_tx_bar(void) {
     hb_info = lv_label_create(dialog.obj);
     lv_obj_set_style_text_font(hb_info, SMALL_STATUS, LV_PART_MAIN);
     lv_obj_set_style_text_color(hb_info, TC(text_dim), LV_PART_MAIN);
-    lv_obj_align(hb_info, LV_ALIGN_TOP_RIGHT, -20, WF_VISIBLE + 13 + (TX_BAR_H - lv_font_get_line_height(SMALL_STATUS)) / 2);
+    hb_info_place(WF_VISIBLE + 13);
     lv_label_set_text(hb_info, "");
 }
 
 
 /* ---- The board: the stations of the band as cards, the main view. Those that heard us come first (a HB
- * answered, a call), then the others, newest first. A card: flag, call, signal, country and distance, and a
+ * answered, a call), then the others, newest first. A card: flag, call and a tag on its top line, country,
+ * distance and signal on its bottom line (#345: the tag was at the bottom right and took the country's room). The
  * tag: messages for us not read yet, "heard you" with their report, else what they sent last (CQ, HB,
  * X6100). The MFK goes from card to card (the station selected for Reply, Query >...), its press opens the
  * conversations on that one. A card is red for a minute after its station's message to us, or until the MFK
@@ -3071,6 +3083,8 @@ static void build_tx_bar(void) {
 #define BOARD_ROWS  3
 #define BOARD_N     (BOARD_COLS * BOARD_ROWS)
 #define BARS        5
+#define BARS_W      (BARS * 6 - 2)   /* 4 px each, 2 px between */
+#define CARD_CALL_X 40
 
 typedef struct {
     lv_obj_t *box, *flag, *call, *info, *tag, *bar[BARS];
@@ -3231,12 +3245,36 @@ static void card_show(card_t *c, const js8_station_t *st, bool sel)
     lv_obj_set_style_text_color(c->tag, col, LV_PART_MAIN);
     lv_obj_set_style_bg_opa(c->tag, tag[0] ? LV_OPA_60 : LV_OPA_TRANSP, LV_PART_MAIN);
 
-    /* The country and the distance (#345): on a red card in the callsign's colour, the dim one is hard to read on
-     * it in every theme; and all the room up to the tag, which a short one ("HB", "1 new") leaves wider than the
-     * 110 px kept for the longest ("heard you -12") */
+    /* The tag beside the callsign and the bars at the bottom right (#345), so the country and the distance have
+     * the bottom line up to the bars. Where the callsign leaves its tag no room beside it ("MM0VIK/P" with "heard
+     * you -12", and VISION's larger type), the card is as it was: the bars at the top right, the tag at the bottom
+     * right and the country up to it */
+    lv_coord_t cw = lv_obj_get_width(c->box), ch = lv_obj_get_height(c->box);
+    lv_coord_t tag_w   = text_w(tag, SMALL_TAG) + 12;
+    bool       beside  = CARD_CALL_X + text_w(st->call, &sony_22) + 8 + tag_w + 6 <= cw;
+    lv_coord_t info_to = beside ? cw - 8 - BARS_W : tag[0] ? cw - 4 - tag_w : cw;
+
+    for (int b = 0; b < BARS; b++) {
+        if (beside) lv_obj_set_pos(c->bar[b], cw - 8 - BARS_W + b * 6, ch - 6 - (4 + b * 3));
+        else lv_obj_set_pos(c->bar[b], cw - 44 + b * 6, 22 - b * 3);
+    }
+    if (beside) {
+        lv_obj_align(c->tag, LV_ALIGN_TOP_RIGHT, -6,
+                     2 + (lv_font_get_line_height(&sony_22) - lv_font_get_line_height(SMALL_TAG)) / 2);
+    } else {
+        lv_obj_align(c->tag, LV_ALIGN_BOTTOM_RIGHT, -6, -3);
+    }
+    /* on a red card in the callsign's colour, the dim one is hard to read on it in every theme */
     lv_obj_set_style_text_color(c->info, fresh ? TC(text) : TC(text_dim), LV_PART_MAIN);
-    lv_obj_update_layout(c->box);
-    lv_obj_set_width(c->info, (tag[0] ? lv_obj_get_x(c->tag) - 6 : lv_obj_get_width(c->box) - 8) - 8);
+    lv_obj_set_width(c->info, info_to - 8 - 8);
+}
+
+/* The sizes of a card's small texts, and what they place: at the build, and when Small text changes */
+static void card_fonts(card_t *c)
+{
+    lv_obj_set_style_text_font(c->info, SMALL_INFO, LV_PART_MAIN);
+    lv_obj_set_y(c->info, lv_obj_get_height(c->box) - 3 - lv_font_get_line_height(SMALL_INFO));
+    lv_obj_set_style_text_font(c->tag, SMALL_TAG, LV_PART_MAIN);
 }
 
 static void board_update(void)
@@ -3358,29 +3396,27 @@ static void build_board(void) {
         c->call = lv_label_create(box);
         lv_obj_set_style_text_font(c->call, &sony_22, LV_PART_MAIN);
         lv_obj_set_style_text_color(c->call, TC(text), LV_PART_MAIN);
-        lv_obj_set_pos(c->call, 40, 2);
+        lv_obj_set_pos(c->call, CARD_CALL_X, 2);
 
         for (int k = 0; k < BARS; k++) {
             lv_obj_t *bar = c->bar[k] = lv_obj_create(box);
             lv_obj_remove_style_all(bar);
             lv_obj_set_size(bar, 4, 4 + k * 3);
-            lv_obj_set_pos(bar, cw - 44 + k * 6, 22 - k * 3);
+            lv_obj_set_pos(bar, cw - 44 + k * 6, 22 - k * 3); /* card_show() places them */
             lv_obj_set_style_bg_opa(bar, LV_OPA_COVER, LV_PART_MAIN);
         }
 
         c->info = lv_label_create(box);
         lv_label_set_long_mode(c->info, LV_LABEL_LONG_DOT);
-        lv_obj_set_width(c->info, cw - 110);
-        lv_obj_set_style_text_font(c->info, SMALL_INFO, LV_PART_MAIN);
+        lv_obj_set_width(c->info, cw - 8 - BARS_W - 16);
         lv_obj_set_style_text_color(c->info, TC(text_dim), LV_PART_MAIN);
-        lv_obj_set_pos(c->info, 8, ch - 3 - lv_font_get_line_height(SMALL_INFO));
+        lv_obj_set_x(c->info, 8);
 
         c->tag = lv_label_create(box);
-        lv_obj_set_style_text_font(c->tag, &sony_16, LV_PART_MAIN);
         lv_obj_set_style_bg_color(c->tag, lv_color_black(), LV_PART_MAIN);
         lv_obj_set_style_radius(c->tag, 8, LV_PART_MAIN);
         lv_obj_set_style_pad_hor(c->tag, 6, LV_PART_MAIN);
-        lv_obj_align(c->tag, LV_ALIGN_BOTTOM_RIGHT, -6, -3);
+        card_fonts(c);
         lv_obj_add_flag(box, LV_OBJ_FLAG_HIDDEN);
     }
 
@@ -4192,6 +4228,7 @@ static const setting_t settings[] = {
     {&btn_hb, false, false, "Send a heartbeat now"},
     {&btn_alerts, false, false, NULL},       {&btn_aprs, false, false, NULL},
     {&btn_texts, false, false, "Groups, INFO, STATUS, Relay..."},
+    {&btn_small, false, true, NULL},
     {&btn_clear, false, true, "Clear the list"},
 };
 #define SETTINGS_N (sizeof(settings) / sizeof(settings[0]))
@@ -4590,7 +4627,7 @@ static void tx_line_up(bool up)
 {
     lv_coord_t y = up ? 13 + LANE_H : WF_VISIBLE + 13;
     if (tx_bar) lv_obj_set_y(tx_bar, y);
-    if (hb_info) lv_obj_align(hb_info, LV_ALIGN_TOP_RIGHT, -20, y + 6);
+    if (hb_info) hb_info_place(y);
 }
 
 static void conv_close(void)
@@ -7317,6 +7354,29 @@ static void decode_cb(button_data_t *b) {
     buttons_refresh(b);
     if (all) p3_say("Decoding every speed (Normal, Fast, Turbo, Slow)");
     else msg_update_text_fmt("Decoding %s only", js8_speed_name(cur_speed())); /* My speed */
+}
+
+/* Small text: Larger (#345): the small texts of the board, the conversations, the line over the waterfall and the
+ * calls over it one font size up from Normal, at once. The cards and rows stay as many and as large */
+static const char *small_text_label_getter(void) { return params.js8_text_large.x ? "Small text:\nLarger" : "Small text:\nNormal"; }
+
+static void small_text_cb(button_data_t *b) {
+    if (p3_press_closes_popup()) return;
+    params_bool_set(&params.js8_text_large, !params.js8_text_large.x);
+    buttons_refresh(b);
+    if (status) lv_obj_set_style_text_font(status, SMALL_STATUS, LV_PART_MAIN);
+    if (hb_info) {
+        lv_obj_set_style_text_font(hb_info, SMALL_STATUS, LV_PART_MAIN);
+        hb_info_place(conv_root ? 13 + LANE_H : WF_VISIBLE + 13);
+    }
+    if (board) {
+        for (int i = 0; i < BOARD_N; i++) card_fonts(&cards[i]);
+        lv_obj_set_style_text_font(board_page, SMALL_INFO, LV_PART_MAIN);
+        board_update(); /* each tag beside its callsign, or under it: the size decides */
+    }
+    if (lane) lv_obj_invalidate(lane);
+    if (conv_root) conv_fill();
+    p3_say(params.js8_text_large.x ? "Small text larger" : "Small text normal");
 }
 
 /* ---- Dial frequencies: JS8Call's, GhostNet's or your own ---------------- */

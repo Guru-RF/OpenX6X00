@@ -10084,6 +10084,26 @@ msgstr ""
 
 #: src/js8_window.c
 msgid ""
+"Small text:\n"
+"Larger"
+msgstr ""
+
+#: src/js8_window.c
+msgid ""
+"Small text:\n"
+"Normal"
+msgstr ""
+
+#: src/js8_window.c
+msgid "Small text larger"
+msgstr ""
+
+#: src/js8_window.c
+msgid "Small text normal"
+msgstr ""
+
+#: src/js8_window.c
+msgid ""
 "Freq:\n"
 "GhostNet"
 msgstr ""

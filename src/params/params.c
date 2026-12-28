@@ -93,6 +93,7 @@ params_t params = {
     .js8_alerts            = { .name = "js8_alerts", .x = 7, .min = 0, .max = 31 }, /* beep, to me, inbox */
     .js8_speed             = { .name = "js8_speed", .x = 0, .min = 0, .max = 3 },   /* Normal */
     .js8_rx_all            = { .name = "js8_rx_all", .x = true },
+    .js8_text_large        = { .name = "js8_text_large", .x = false },
     .js8_ghostnet          = { .name = "js8_ghostnet", .x = false },
     .js8_custom_on         = { .name = "js8_custom_on", .x = false },
     .js8_custom_hz         = { .name = "js8_custom_hz", .x = 0 },
@@ -207,6 +208,7 @@ static bool params_load_js8(params_t *p, const char *name, int32_t i) {
         params_load_uint8(&p->js8_alerts, name, i) ||
         params_load_uint8(&p->js8_speed, name, i) ||
         params_load_bool(&p->js8_rx_all, name, i) ||
+        params_load_bool(&p->js8_text_large, name, i) ||
         params_load_bool(&p->js8_ghostnet, name, i) ||
         params_load_bool(&p->js8_custom_on, name, i) ||
         params_load_int32(&p->js8_custom_hz, name, i) ||
@@ -419,6 +421,7 @@ static void params_save_js8(params_t *p) {
     params_save_uint8(&p->js8_alerts);
     params_save_uint8(&p->js8_speed);
     params_save_bool(&p->js8_rx_all);
+    params_save_bool(&p->js8_text_large);
     params_save_bool(&p->js8_ghostnet);
     params_save_bool(&p->js8_custom_on);
     params_save_int32(&p->js8_custom_hz);

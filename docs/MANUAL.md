@@ -4585,9 +4585,11 @@ Buttons (the first one of each row turns the page, hold to go back):
 
 The board, the main view: a card for each station of the band, nine a page,
 those that heard you first (a heartbeat answered, a call), then the others,
-newest first. A card shows the flag, the call, the signal as you hear it,
+newest first. A card shows the flag, the call and a tag on its top line, and
 the country and distance (from their locator, else from their country's
-middle, "~"), and a tag: "2 new" (messages for you not read; a heartbeat's
+middle, "~") with the signal as you hear it, as bars, on its bottom line
+(the bars above the tag where the tag has no room beside the call). The
+tag: "2 new" (messages for you not read; a heartbeat's
 answer, the SNR report, is not one), "heard you
 -12" (their report, in grey), else what they sent last (CQ, HB, X6100). A card is red for a
 minute after a message to you, or until the MFK selects it or you open its
@@ -4625,6 +4627,21 @@ its tag, and the rows of the list of stations are as tall as the list lets
 them be. VISION, whose type is larger already, keeps its sizes and takes the
 colours.
 
+Settings..., Small text: Normal / Larger (issue #345). Larger draws those
+small texts one font size larger again, and with them a card's tag and the
+calls in the lane over the waterfall (those two not in VISION, where they
+fill their place as they are); it is kept. The cards and the rows stay as
+many and as large as they are, so a long country and distance may end in dots
+("Shetland Islands 1031..."). Normal is the default.
+
+Up to v0.3.17 a card's tag was at its bottom right and the signal bars at its
+top right, and the country and distance ended in dots where the tag began
+("Netherlands ~1121..." beside "heard you -1"). Now the tag is beside the
+callsign and the bars are at the bottom right, so the country and distance
+have the bottom line up to the bars. Where the callsign leaves no room for
+its tag beside it (a long one as MM0VIK/P with "heard you -12", and VISION's
+larger type with any "heard you"), that card is as it was.
+
 The message window (Reply, Send..., Write...): Enter sends. ESC, the MFK
 held (with a keyboard), the on-screen keyboard's keyboard key, or the same
 button again closes it without sending; what you typed is kept ("Not sent:
@@ -4644,7 +4661,8 @@ Show: No HB / Directed / All, Speed and the selected station's speed,
 Decode: All speeds / My speed, Freq: JS8 / GhostNet / kHz (and
 GhostNet's nets, reminder and RTTY),
 Activation: Off / POTA / SOTA and its reference, Log prompt, Log QSO, a
-heartbeat now, Alerts, APRS, Groups / INFO / STATUS / Relay, and Clear the
+heartbeat now, Alerts, APRS, Groups / INFO / STATUS / Relay, Small text:
+Normal / Larger, and Clear the
 list. A switch shows its new value on its row; ESC or Settings... closes it.
 
 The screen: over the waterfall a lane of the calls heard in the last 3

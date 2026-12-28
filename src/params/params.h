@@ -192,6 +192,7 @@ typedef struct {
     params_uint8_t      js8_alerts;      /* JS8_ALERT_* bits in js8_window.c */
     params_uint8_t      js8_speed;       /* the js8_speed_t sent at */
     params_bool_t       js8_rx_all;      /* every speed decoded, as JS8Call's multi-decoder */
+    params_bool_t       js8_text_large;  /* the board's and the conversations' small texts one size larger (#345) */
     params_bool_t       js8_ghostnet;    /* band keys go through the GhostNet frequencies */
     params_bool_t       js8_custom_on;   /* on js8_custom_hz rather than a preset */
     params_int32_t      js8_custom_hz;   /* the last custom dial frequency, 0 none */
