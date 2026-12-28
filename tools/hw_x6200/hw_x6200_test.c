@@ -73,6 +73,7 @@
 #define LOG         "hw_x6200_test.log"
 #define FD          100             /* the bus's descriptor */
 #define BASE_ADDR   0x72
+#define XFER_US     1000            /* duration of one bus transfer on the test clock */
 #define REG32_ADDR  (x6200_reg_32 * 4)
 #define BLOCK_LEN   (2 + (x6200_last + 1) * 4)
 
@@ -101,6 +102,9 @@ static int      blocks, block_at;   /* the whole register block: how many, the l
 static uint32_t block_reg32;        /* register 32 in the last block */
 static int      reg32s, reg32_at;   /* register 32 written alone: how many, the last one's number */
 static int      host_at;            /* the last host command (0xfffe) */
+static int      off_at;             /* the base's power-off command (#622) */
+static int64_t  off_start_us;
+static bool     reject_off;
 static int      block_fails;        /* whole-block writes to fail, including the library's retry */
 static const char *stock_version = "V1.0.8";
 static const char *ext_version = BASE_OURS_VER;     /* the base with the extended page's (EXT_GDYULDIN) */
@@ -274,10 +278,11 @@ int __wrap_close(int fd) {
 
 static bool lend_during_wait, clock_failed;
 static int  interrupt_wait;
-static int  poweroffs;
+static int  poweroffs, poweroff_at;
 
 /* Stand in for the library here: the real power-off signals PID 1. */
 void x6200_control_poweroff(void) {
+    poweroff_at = xfers;
     poweroffs++;
 }
 
@@ -366,7 +371,7 @@ int __wrap_ioctl(int fd, unsigned long req, ...) {
     struct i2c_msg *m    = d->msgs;
     unsigned        addr = (unsigned)m[0].buf[0] << 8 | m[0].buf[1];
 
-    clock_us += 1000;
+    clock_us += XFER_US;
     if (d->nmsgs == 2) {
         return base_read(addr, m[1].buf, m[1].len);
     }
@@ -396,6 +401,14 @@ int __wrap_ioctl(int fd, unsigned long req, ...) {
         reg32_at = xfers;
     } else if (addr == 0xfffe) {
         host_at = xfers;
+        if (len == 2 && sent[addr] == 0x09 && sent[addr + 1] == 0x80) {
+            off_at = xfers;
+            off_start_us = clock_us - XFER_US;
+            if (reject_off) {
+                errno = EIO;
+                return -1;
+            }
+        }
     } else if (addr >= 0x4000 && addr < 0x4200) {
         if (ext_write_fails > 0) {
             ext_write_fails--;
@@ -1128,9 +1141,15 @@ static void poweroff_after(int elapsed, int wait, const char *what) {
 
     clock_us += elapsed;
     hw_poweroff();
-    check(clock_us - start == elapsed + wait && poweroffs == calls + 1 && xfers == writes,
-          "%s: waited %lld us (expected %d), %d power-offs, %d extra writes", what,
-          (long long)(clock_us - start - elapsed), wait, poweroffs - calls, xfers - writes);
+    check(off_at == writes + 1 && xfers == off_at && poweroff_at == off_at && poweroffs == calls + 1,
+          "%s: expected just ff fe 09 80 before the library power-off, writes: %d, power-offs: %d",
+          what, xfers - writes, poweroffs - calls);
+    if (off_at > writes) {
+        int64_t waited = off_start_us - start - elapsed;
+        check(waited == wait && clock_us == off_start_us + XFER_US,
+              "%s: waited %lld us before the command (expected %d), %lld us after",
+              what, (long long)waited, wait, (long long)(clock_us - off_start_us - XFER_US));
+    }
 }
 
 static void poweroff_cases(void) {
@@ -1184,19 +1203,20 @@ static void poweroff_cases(void) {
     poweroff_after(0, 0, "power-off bit already set");
     x6200_control_cmd(x6200_sple_atue_trx, 0);
     hw_resend_all();
-    int before = poweroffs;
+    int before = poweroffs, writes = xfers;
     lend_during_wait = true;
     hw_poweroff();
     lend_during_wait = false;
     hw_poweroff();
-    check(poweroffs == before, "power-off while the base was lent");
+    check(poweroffs == before && xfers == writes, "power-off while the base was lent");
     hw_base_hold(false);
     hw_resend_all();
+    writes = xfers;
     lend_during_wait = true;
     interrupt_wait = 1;
     int64_t start = clock_us;
     hw_poweroff();
-    check(poweroffs == before && clock_us - start == 50000, "retry after base hold");
+    check(poweroffs == before && xfers == writes && clock_us - start == 50000, "retry after base hold");
     lend_during_wait = false;
     hw_base_hold(false);
 
@@ -1231,7 +1251,10 @@ static void poweroff_cases(void) {
     stock_version = "V1.0.8";
     hw_start();
     hw_resend_all();
-    poweroff_after(902, 0, "other firmware");
+    poweroff_after(902, 0, "stock 1.0.8");
+    reject_off = true;
+    poweroff_after(0, 0, "stock 1.0.8, host command failed");
+    reject_off = false;
 
     /* A delayed answer from the extended page takes precedence over the version. */
     ext_kind = EXT_NAK;
