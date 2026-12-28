@@ -920,6 +920,15 @@ static bool pota_spotted(const char *call) {
     return false;
 }
 
+/* GUI thread, under qso_mux. The run or the selection ends, the sequence as the settings have it again */
+static void gather_end_locked(void) {
+    if (gatherer == GATHER_RUNNING) {
+        ftx_qso_processor_set_is_pota(qso, pota_spotted);
+        ftx_qso_processor_set_auto(qso, param_i_get(cfg_ft8_auto));
+    }
+    gatherer = GATHER_OFF;
+}
+
 /* GUI thread, under qso_mux. A late decode cannot restart a stopped run. */
 static void stop_tx_locked(void) {
     sending = false;
@@ -927,12 +936,8 @@ static void stop_tx_locked(void) {
     tx_gen++;
     subject_i_set(tx_enabled, false);
     subject_i_set(cq_enabled, false);
-    if (gatherer == GATHER_RUNNING) {
-        ftx_qso_processor_reset(qso);
-        ftx_qso_processor_set_is_pota(qso, pota_spotted);
-        ftx_qso_processor_set_auto(qso, param_i_get(cfg_ft8_auto));
-    }
-    gatherer = GATHER_OFF;
+    if (gatherer == GATHER_RUNNING) ftx_qso_processor_reset(qso);
+    gather_end_locked();
 }
 
 static void gather_off_locked(void) {
@@ -2172,12 +2177,15 @@ static bool call_typed(void) {
         msg_schedule_text_fmt("Invalid %s call. Enter the other station's callsign", mode_name());
         return false;
     }
+    bool was_gatherer = gatherer != GATHER_OFF;
+    gather_end_locked();    /* a station chosen by hand ends the run, as a row pressed does */
     /* No received slot or audio frequency to follow. Use the CQ timing and our TX marker. */
     tx_odd = first_tx_slot_odd();
     first_reply = false;
     tx_gen++;
     strcpy(next, tx_msg.msg);
     qso_unlock();
+    if (was_gatherer) gather_refresh();
 
     kb_close();
     lv_finder_clear_cursor(finder);

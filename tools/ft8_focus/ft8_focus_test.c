@@ -588,6 +588,33 @@ static void typed_call(void) {
     close_ft8();
 }
 
+static void typed_call_ends_run(void) {
+    scenario = "typed call during a Gatherer run";
+    open_ft8();
+    simulated_time = 1767395160;
+    assert(gather_select(true));
+    tx_cq_cb(NULL);
+    assert(gatherer == GATHER_RUNNING);
+    hold_tx_call();
+    textarea_window_set("HELLO");
+    lv_event_send(textarea_window_text(), LV_EVENT_READY, NULL);
+    expect(gatherer == GATHER_RUNNING, "a refused call leaves the run alone");
+    textarea_window_set("W1AW");
+    lv_event_send(textarea_window_text(), LV_EVENT_READY, NULL);
+    step();
+    expect(gatherer == GATHER_OFF && !subject_i_get(cq_enabled) && subject_i_get(tx_enabled) &&
+           !strcmp(tx_msg.msg, "W1AW ON6URE JO21"), "typed call ends the run and is queued");
+    qso_lock();
+    tx_msg.msg[0] = '\0'; /* its retries are over */
+    qso_unlock();
+    slot_info_t rx = {.odd = !tx_odd};
+    on_slot_end(&rx, NULL);
+    expect(!tx_msg.msg[0], "no CQ by itself afterwards");
+    simulated_time = 0;
+    ft8_window_remote(FT8_RC_STOP, 0, NULL);
+    close_ft8();
+}
+
 static void swr_stop(bool cq) {
     scenario = cq ? "SWR during TX CQ" : "SWR during TX Call";
     open_ft8();
@@ -783,6 +810,7 @@ int __wrap_main(void) {
     bands();
     replies();
     typed_call();
+    typed_call_ends_run();
     swr_stop(true);
     swr_stop(false);
     ftx_worker_free();
