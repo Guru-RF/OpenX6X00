@@ -6,7 +6,7 @@
     <p class="fo-hint" id="refs"></p>
     <button type="button" class="fo-btn go" id="update"><svg class="i"><use href="#i-sync"/></svg>Update the lists</button>
     <span class="status" id="ustatus"></span>
-    <p class="fo-hint">The radio downloads them on its own WiFi: POTA, SOTA, WWBOTA, HOTA, WWFF, TOTA, WCA, MOTA, lighthouses and LLOTA.</p>
+    <p class="fo-hint">The radio downloads them on its own WiFi: POTA, SOTA, WWBOTA, HOTA, WWFF, TOTA, WCA, MOTA, lighthouses, LLOTA and GMA.</p>
   </div>
 </details>
 
@@ -145,7 +145,7 @@
     $(".kclear[data-name=wwff]").prop("disabled", !data.wwff_key);
     const r = data.refs;
     const k = function(n) { return Number(n).toLocaleString(); };
-    $("#refs").text(r ? `${k(r.parks)} parks, ${k(r.summits)} summits, ${k(r.bunkers)} bunkers, ${k(r.hota)} HOTA, ${k(r.wwff)} WWFF, ${k(r.towers)} towers, ${k(r.castles)} castles, ${k(r.mills)} mills, ${k(r.lights)} lighthouses, ${k(r.lakes)} lakes · ${r.size}` : "No list yet: Update (needs internet on the radio).");
+    $("#refs").text(r ? `${k(r.parks)} parks, ${k(r.summits)} summits, ${k(r.bunkers)} bunkers, ${k(r.hota)} HOTA, ${k(r.wwff)} WWFF, ${k(r.towers)} towers, ${k(r.castles)} castles, ${k(r.mills)} mills, ${k(r.lights)} lighthouses, ${k(r.lakes)} lakes, ${k(r.mountains)} GMA mountains · ${r.size}` : "No list yet: Update (needs internet on the radio).");
     $("#refs-date").text(r ? r.date : "None").toggleClass("ok", !!r);
     $("#update").prop("disabled", data.update.running);
     if (data.update.running) showStatus("#ustatus", data.update.progress ? "Downloading " + data.update.progress : "Downloading…");

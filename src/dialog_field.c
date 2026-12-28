@@ -3,7 +3,7 @@
  *
  *  Xiegu X6100 LVGL GUI - Field Ops
  *
- *  Screens: home (a scrolling row of tiles: Log, NOTA, SOTA, POTA, WWBOTA, HOTA, WWFF, TOTA, WCA, MOTA, LH, Tiles,
+ *  Screens: home (a scrolling row of tiles: Log, NOTA, SOTA, GMA, POTA, WWBOTA, HOTA, WWFF, TOTA, WCA, MOTA, LH, Tiles,
  *  LLOTA, XOTA, Bands), a program (the reference where you are and the nearest ones; during an activation the activation screen:
  *  frequency, S-meter, CQ, QSO count and time), Bands (activity and who hears you, from RBN) and
  *  the activation log. The dialog covers the whole screen above the buttons; the main
@@ -129,7 +129,7 @@ static struct {
     screen_t    screen;
     int         home_sel;
     char        prog;       /* 'S' SOTA, 'P' POTA, 'B' WWBOTA, 'H' HOTA, 'F' WWFF, 'T' TOTA, 'C' WCA, 'M' MOTA, 'L' LH,
-                             * 'G' Tiles, 'K' LLOTA, 'X' XOTA; 'N' NOTA, every list at once (its rows open in their own) */
+                             * 'G' Tiles, 'K' LLOTA, 'X' XOTA, 'A' GMA; 'N' NOTA, every list at once (its rows open in their own) */
     bool        have_ref;
     field_ref_t ref;
     bool        active;
@@ -247,6 +247,10 @@ static const prog_t progs[] = {
      * activator's login there: the DX clusters, "LLOTA LLPL-0001 SSB"; llota.app's spots come in with the others
      * (x6100-pota-spots) */
     {'K', "LLOTA",  "llota",  "Lakes and\nLagoons",  "LAKE",   10, false, false},
+    /* Global Mountain Activity (gma.rocks): the mountains SOTA does not have. A SOTA summit counts for GMA too, by its
+     * SOTA reference, and is activated in SOTA. 4 QSOs, each with another station. Its spots go on its own site: the DX
+     * clusters, "GMA DA/NI-001 SSB" */
+    {'A', "GMA",    "gma",    "Mountain\nActivity",  "PEAK",   4,  true,  false},
     /* XOTA: a list of your own places (bunkers, ruins, remains, abandoned places, spots of your own), XOTA-W13ZWYH,
      * in xota.tsv beside refs.tsv, made on a PC and copied to the card: Update list leaves it alone. Nobody else
      * knows these references: never spotted, anywhere. One QSO activates one, as in Tiles */
@@ -255,7 +259,7 @@ static const prog_t progs[] = {
      * wherever you are; a row is activated and spotted in its own programme (nota_take) */
     {'N', "NOTA",   "nota",   "All places\nnearby",  "REF",    1,  false, false},
 };
-#define PROG_LETTERS "SPBHFTCMLGKXN"
+#define PROG_LETTERS "SPBHFTCMLGKAXN"
 
 /* The programme of a letter; SOTA for one that is none (a damaged file): DX cluster spots only, never a site's */
 static const prog_t *prog_of(char p) {
@@ -280,6 +284,7 @@ static lv_color_t prog_color(char p) {
         case 'L': return TC(err);                                       /* the red of the bands */
         case 'G': return lv_color_mix(TC(ok), TC(warn), LV_OPA_50);     /* lime */
         case 'K': return lv_color_mix(TC(vfo), TC(text), LV_OPA_60);    /* water, lighter than WWFF's blue */
+        case 'A': return lv_color_mix(TC(warn), TC(text_soft), LV_OPA_50);  /* sand */
         case 'X': return lv_color_mix(TC(alert), TC(digi), LV_OPA_50);   /* mauve */
         case 'N': return TC(text);                                      /* every colour: none of its own */
         default: return TC(text);
@@ -294,7 +299,7 @@ static const struct {
 } tiles[] = {
     {SCR_LOG, 0, "LOG", "log", "Activation\nlog"},
     {SCR_PROG, 'N'},
-    {SCR_PROG, 'S'}, {SCR_PROG, 'P'}, {SCR_PROG, 'B'}, {SCR_PROG, 'H'}, {SCR_PROG, 'F'},
+    {SCR_PROG, 'S'}, {SCR_PROG, 'A'}, {SCR_PROG, 'P'}, {SCR_PROG, 'B'}, {SCR_PROG, 'H'}, {SCR_PROG, 'F'},
     {SCR_PROG, 'T'}, {SCR_PROG, 'C'}, {SCR_PROG, 'M'}, {SCR_PROG, 'L'}, {SCR_PROG, 'G'}, {SCR_PROG, 'K'},
     {SCR_PROG, 'X'},
     {SCR_BANDS, 0, "BANDS", "bands", "Activity\nRBN, beacon"},
@@ -518,14 +523,14 @@ static const char *prog_icon(void) {
     return prog_of(st.prog)->icon;
 }
 
-/* What the activation needs (progs[]): QSOs, or (HOTA, MOTA) different calls; WWBOTA 10 in S5 and Z3 */
+/* What the activation needs (progs[]): QSOs, or (HOTA, MOTA, LH, GMA) different calls; WWBOTA 10 in S5 and Z3 */
 static int prog_needs(void) {
     if (st.ref.type == 'B' && (!strncmp(st.ref.ref, "B/S5-", 5) || !strncmp(st.ref.ref, "B/Z3-", 5)))
         return 10;
     return prog_of(st.ref.type)->needs;
 }
 
-/* The activation's count: QSOs, or different calls (HOTA, MOTA) */
+/* The activation's count: QSOs, or different calls (HOTA, MOTA, LH, GMA) */
 static int act_count(void) {
     int n = 0;
 
@@ -1745,6 +1750,8 @@ static void prog_info_update(void) {
     if (st.have_ref && st.ref.type == 'S' && st.prog == 'S')
         snprintf(alt, sizeof(alt), "#%06x ALT#  %d m     #%06x PTS#  %d\n", theme_hex(TC_text_dim), st.ref.alt_m,
                  theme_hex(TC_text_dim), st.ref.points);
+    else if (st.have_ref && st.ref.type == 'A' && st.prog == 'A' && st.ref.alt_m)
+        snprintf(alt, sizeof(alt), "#%06x ALT#  %d m\n", theme_hex(TC_text_dim), st.ref.alt_m);
     if (map_obj) {      /* the map shows where: the distance and the heading to the chosen row instead */
         char d[48];
 
@@ -3279,14 +3286,25 @@ bool dialog_field_qso_log(const char *text) {
     return dialog_field_qso_log_ref(text, NULL);
 }
 
+/* 'A' for a GMA mountain, which only the list tells from a SOTA summit (DA/NI-001), a lighthouse (CEM-001) or a park
+ * (UNM-SH001); 0 for any other: its shape tells it (field_qso_t.their_prog) */
+static char gma_ref(const char *ref) {
+    char        shape = field_ref_prog(ref);
+    field_ref_t r;
+
+    return (shape == 'S' || shape == 'L' || shape == 'P') && field_refs_find(REFS_PATH, ref, &r) && r.type == 'A' ? 'A' : 0;
+}
+
 bool dialog_field_qso_log_ref(const char *text, const char *their_ref) {
     field_qso_t     q   = {.t = time(NULL), .freq_hz = log_frequency()};
     const char     *rst = is_cw() ? "599" : "59";
     char            call[32] = "", rs[8] = "", rr[8] = "";
 
     parse_log_text(text, call, sizeof(call), rs, rr, &q);
-    if (their_ref && field_ref_prog(their_ref))     /* a shape the log files under a programme, nothing else */
+    if (their_ref && field_ref_prog(their_ref)) {   /* a shape the log files under a programme, nothing else */
         snprintf(q.their_ref, sizeof(q.their_ref), "%s", their_ref);
+        q.their_prog = gma_ref(their_ref);
+    }
     if (!ref_ok(call)) {
         msg_update_text_fmt("Log from the phone: \"%s\" not logged", call);
         return false;
@@ -3344,6 +3362,7 @@ static bool log_add(const char *call_in, const char *rst_s, const char *rst_r, c
         memcpy(q.grid, more->grid, sizeof(q.grid));
         memcpy(q.country, more->country, sizeof(q.country));
         memcpy(q.their_ref, more->their_ref, sizeof(q.their_ref));
+        q.their_prog = more->their_prog;
         memcpy(q.comment, more->comment, sizeof(q.comment));
     }
     return activation_log_add(&q, true);
@@ -3427,6 +3446,11 @@ static bool log_ok(void) {
                 lh_word = true;
                 continue;
             }
+            if (!lh_word && gma_ref(w)) {   /* before the lighthouses: CEM-001 is not CEM 001 */
+                snprintf(more.their_ref, sizeof(more.their_ref), "%s", w);
+                more.their_prog = 'A';
+                continue;
+            }
             snprintf(two, sizeof(two), "%s %s", w, i + 1 < nw ? words[i + 1] : "");
             prog = field_ref_prog(w);
             const char *num = i + 1 < nw ? words[i + 1] : "";
@@ -3462,7 +3486,7 @@ static bool log_ok(void) {
             }
             lh_word = false;
             if (field_ref_prog(w))
-                snprintf(more.their_ref, sizeof(more.their_ref), "%s", w);
+                snprintf(more.their_ref, sizeof(more.their_ref), "%s", w), more.their_prog = 0;
             else if (n_rst == 0)
                 snprintf(rs, sizeof(rs), "%s", w), n_rst++;
             else if (n_rst == 1)
@@ -3626,14 +3650,14 @@ static void update_done(const char *line) {
     }
     update_text[0] = 0;
     if (!strncmp(line, "ok", 2)) {
-        int         p = 0, s = 0, b = 0, h = 0, w = 0, t = 0, c = 0, m = 0, l = 0, k = 0;
+        int         p = 0, s = 0, b = 0, h = 0, w = 0, t = 0, c = 0, m = 0, l = 0, k = 0, a = 0;
         const char *partial = strstr(line, " partial ");
 
         /* x6100-field's LISTS order; named by programme: the message holds 127 characters (some 120 with six
-         * digits of summits) */
-        sscanf(line, "ok %d %d %d %d %d %d %d %d %d %d", &p, &s, &b, &h, &w, &t, &c, &m, &l, &k);
-        msg_update_text_fmt("Lists: %d POTA, %d SOTA, %d WWBOTA, %d HOTA, %d WWFF, %d TOTA, %d WCA, %d MOTA, %d LH, "
-                            "%d LLOTA", p, s, b, h, w, t, c, m, l, k);
+         * digits of summits, and no commas) */
+        sscanf(line, "ok %d %d %d %d %d %d %d %d %d %d %d", &p, &s, &b, &h, &w, &t, &c, &m, &l, &k, &a);
+        msg_update_text_fmt("Lists: %d POTA %d SOTA %d WWBOTA %d HOTA %d WWFF %d TOTA %d WCA %d MOTA %d LH "
+                            "%d LLOTA %d GMA", p, s, b, h, w, t, c, m, l, k, a);
         if (partial)    /* a list that could not be fetched kept its previous entries */
             msg_schedule_text_ms(6000, "Not updated, kept as it was: %s", partial + 9);
         near_lookup(true);

@@ -58,6 +58,20 @@ WWBOTA = ('Reference,Name,Lat,Long,Type\n'
           'B/G-0001,Pillbox One,51.5,-0.12,Pillbox\n'
           'B/G-0002,No position,,,Pillbox\n')
 
+GMA = ('created: 28.12.2026 - 06.03.37\n'
+       'Reference,Name,"Height (m)",Longitude,Latitude,"Maidenhead Locator","valid from","valid to",deleted,Activations,'
+       '"last activated by","last date"\n'
+       'DA/NI-001,Wurmberg,971,10.61,51.75,JO51HS,20100101,21991231,0,5,DL1ABC,01/05/2026\n'
+       '9A0/PH-001,"Velo Tusto \u00c4\u0152elo",190,14.95857,44.55418,JN74LN,20240522,21991231,0,1,,\n'
+       'CEM-1728,"Cerro, del Medio",,-70.5,-33.5,FF46,20180101,20991231,0,0,,\n'
+       'DA/NI-002,Last day,500,10.1,51.1,JO51,20100101,20261107,0,0,,\n'
+       'DA/NI-003,Expired,500,10.1,51.1,JO51,20100101,20261106,0,0,,\n'
+       'DA/NI-004,Not yet,500,10.1,51.1,JO51,20261108,21991231,0,0,,\n'
+       'DA/NI-005,Deleted,500,10.1,51.1,JO51,20100101,21991231,1,0,,\n'
+       'VE9/YK`-001,Typing error,500,-60.1,45.1,FN85,20100101,21991231,0,0,,\n'
+       'DA/NI-006,No position,500,0,0,,20100101,21991231,0,0,,\n'
+       'DA/NI-007,Short row\n')
+
 NO_COLUMNS = 'id,title\n1,Nothing useful\n'
 
 EXPECTED = {
@@ -66,6 +80,11 @@ EXPECTED = {
     "summits": (1, "S\tW1/HA-001\tMount Washington\t44.27060\t-71.30330\t1917\t10\n"),
     "wwff": (2, "F\tKFF-0001\tAcadia National Park\t44.31000\t-68.20000\t\t\n"
                 "F\tKFF-0003\tQuoted, comma\t43.50000\t-69.75000\t\t\n"),
+    "mountains": (5, "A\tDA/NI-001\tWurmberg\t51.75000\t10.61000\t971\t\n"
+                     "A\t9A0/PH-001\tVelo Tusto Čelo\t44.55418\t14.95857\t190\t\n"
+                     "A\tCEM-1728\tCerro, del Medio\t-33.50000\t-70.50000\t\t\n"
+                     "A\tDA/NI-002\tLast day\t51.10000\t10.10000\t500\t\n"
+                     "A\tDA/NI-006\tNo position\t\t\t500\t\n"),
     "bunkers": (1, "B\tB/G-0001\tPillbox One\t51.50000\t-0.12000\t\t\n"),
 }
 
@@ -80,6 +99,7 @@ def main():
         "summits": run(lambda s, o: m.write_summits(s, o, today), SOTA),
         "wwff": run(wwff, WWFF),
         "bunkers": run(bunkers, WWBOTA),
+        "mountains": run(lambda s, o: m.write_mountains(s, o, today), GMA),
     }
     bad = 0
     for name, want in EXPECTED.items():

@@ -5,7 +5,7 @@ CFLAGS := -std=gnu11 -O1 -g -Wall -Wextra -Wno-sign-compare -Wno-address -Wno-fo
           -I ../qso_log/stub_include -I $(SRC) -DBOARD_DATA='"build"'
 FILES := build/rtty_freq.inc build/rtty_send.inc build/digi_qso.inc build/psk.inc build/day.inc \
          build/psk_macro.c build/qso_log.c ../qso_log/build/canon.c \
-         $(SRC)/rtty_macro.c $(SRC)/rtty_tx.c $(SRC)/cw_parse.c $(SRC)/qth/qth.c $(SRC)/adif.c $(SRC)/field/flog.c
+         $(SRC)/rtty_macro.c $(SRC)/rtty_tx.c $(SRC)/cw_parse.c $(SRC)/qth/qth.c $(SRC)/adif.c $(SRC)/field/flog.c $(SRC)/field/refs.c
 
 test: build/digi_qso_test
 	rm -f build/qso_log.db build/day.adi build/activation.adi
@@ -23,7 +23,7 @@ build/psk.inc: $(SRC)/dialog_psk.c
 
 build/day.inc: $(SRC)/dialog_field.c
 	mkdir -p build
-	awk '/^static int32_t log_frequency\(/,/^}$$/; /^bool dialog_field_qso_log_ref\(/,/^}$$/; /^(void|bool) dialog_field_day_log\(/,/^}$$/' $< > $@
+	awk '/^static int32_t log_frequency\(/,/^}$$/; /^static char gma_ref\(/,/^}$$/; /^bool dialog_field_qso_log_ref\(/,/^}$$/; /^(void|bool) dialog_field_day_log\(/,/^}$$/' $< > $@
 
 # The screen and radio headers pull in LVGL, liquid and ft8lib.
 build/%.inc: $(SRC)/%.c

@@ -112,6 +112,48 @@ static void records(void) {
     }
 }
 
+/* GMA's mountains, told from SOTA summits, lighthouses and parks by the list, not their shape: a QSO with their_prog 'A' is
+ * SIG GMA in the record, never SOTA_REF, a lighthouse's ARLHS or POTA_REF, and is the same when the log is read back;
+ * without it, the shape's programme as before */
+static void gma(void) {
+    static const char *const refs[] = {"DA/NI-001", "CEM-1728", "UNM-SH001"};
+    const char     *path = "field_refs_test.adi";
+    field_station_t sta  = {.call = "OK1DOC", .grid = "JO70", .prog = 'A', .ref = "OL/US-001"};
+    char            rec[768], has[64], what[96];
+
+    for (int i = 0; i < LEN(refs); i++) {
+        field_qso_t q = {.t = 1793000000, .call = "DL1ABC", .freq_hz = 7154000, .mode = "SSB", .rst_s = "59",
+                         .rst_r = "57", .their_prog = 'A'};
+        field_qso_t back[1];
+
+        snprintf(q.their_ref, sizeof(q.their_ref), "%s", refs[i]);
+        field_adif_record(rec, sizeof(rec), &q, &sta);
+        snprintf(has, sizeof(has), " <SIG:3>GMA <SIG_INFO:%zu>%s ", strlen(refs[i]), refs[i]);
+        snprintf(what, sizeof(what), "GMA record with %s", refs[i]);
+        check(strstr(rec, "<MY_SIG:3>GMA <MY_SIG_INFO:9>OL/US-001 ") && strstr(rec, has) && !strstr(rec, "SOTA_REF")
+                  && !strstr(rec, "POTA_REF") && !strstr(rec, "ARLHS"), what);
+        check(!strcmp(field_qso_tag(&q), "S2S"), "GMA to GMA: not S2S");
+        remove(path);
+        memset(back, 'x', sizeof(back));
+        check(field_log_add(path, &q, &sta) && field_log_read(path, back, 1) == 1 && field_qso_prog(&back[0]) == 'A'
+                  && !strcmp(back[0].their_ref, refs[i]), "GMA QSO read back: not GMA");
+        remove(path);
+    }
+
+    field_qso_t q = {.t = 1793000000, .call = "DL1ABC", .freq_hz = 7154000, .mode = "SSB", .their_ref = "DL/AL-001"};
+    field_qso_t back[1];
+    field_adif_record(rec, sizeof(rec), &q, &sta);
+    check(strstr(rec, "<SOTA_REF:9>DL/AL-001 ") && !strstr(rec, " <SIG:"), "a SOTA summit in a GMA activation: SOTA_REF");
+    remove(path);
+    memset(back, 'x', sizeof(back));
+    check(field_log_add(path, &q, &sta) && field_log_read(path, back, 1) == 1 && field_qso_prog(&back[0]) == 'S',
+          "a SOTA QSO read back: not SOTA");
+    remove(path);
+    q.their_ref[0] = 0;
+    q.their_prog   = 'A';
+    check(field_qso_prog(&q) == 0 && !field_qso_tag(&q)[0], "no reference: no programme");
+}
+
 /* A mode name of 8 characters, Contestia's CONTESTI, is kept whole in the record and when the log is read back
  * (#154) */
 static void modes(void) {
@@ -257,6 +299,7 @@ int main(void) {
     nearest();
     tags();
     records();
+    gma();
     modes();
     extra();
     printf("%d cases, %d wrong\n", cases, bad);
