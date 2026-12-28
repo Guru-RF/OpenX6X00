@@ -138,7 +138,7 @@ size_t field_adif_record(char *buf, size_t size, const field_qso_t *q, const fie
     n = field(buf, size, n, "NAME", q->name);
     n = field(buf, size, n, "QTH", q->qth);
     /* A tile they gave (tile to tile) is where they are, closer than a logbook's locator */
-    char their = field_ref_prog(q->their_ref);
+    char their = field_qso_prog(q);
     n = field(buf, size, n, "GRIDSQUARE", their == 'G' ? q->their_ref : q->grid);
     n = field(buf, size, n, "COUNTRY", q->country);
     n = field(buf, size, n, "COMMENT", q->comment);
@@ -510,6 +510,8 @@ int field_log_read(const char *path, field_qso_t *out, int max) {
         get(line, "SOTA_REF", q->their_ref, sizeof(q->their_ref));
         if (!q->their_ref[0])
             get(line, "SIG_INFO", q->their_ref, sizeof(q->their_ref));
+        get(line, "SIG", v, sizeof(v));
+        q->their_prog = strcasecmp(v, "GMA") ? 0 : 'A';
         n++;
     }
     fclose(f);
@@ -698,12 +700,18 @@ const char *field_prog_sig(char prog) {
         case 'G': return "TILES";   /* Tiles reads the tile from MY_GRIDSQUARE; MY_SIG names the activation here */
         case 'K': return "LLOTA";   /* llota.app finds the lake by MY_SIG LLOTA / MY_SIG_INFO in the upload */
         case 'X': return "XOTA";
+        case 'A': return "GMA";     /* GMA takes the reference from its upload form */
         default:  return NULL;
     }
 }
 
+char field_qso_prog(const field_qso_t *q) {
+    return q->their_ref[0] && q->their_prog ? q->their_prog : field_ref_prog(q->their_ref);
+}
+
 const char *field_qso_tag(const field_qso_t *q) {
-    switch (field_ref_prog(q->their_ref)) {
+    switch (field_qso_prog(q)) {
+        case 'A':                   /* mountain to mountain: GMA's rules call it S2S too */
         case 'S': return "S2S";
         case 'P': return "P2P";
         case 'F': return "F2F";

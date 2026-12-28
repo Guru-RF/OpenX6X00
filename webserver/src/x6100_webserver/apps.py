@@ -12,6 +12,7 @@ import hashlib
 import io
 import ipaddress
 import json
+import mmap
 import os
 import re
 import secrets
@@ -1622,7 +1623,7 @@ def ghostnet_set():
 
 field_lock = threading.Lock()
 field_update = {"running": False, "result": ""}
-field_refs_counts = (None, {})   # (mtime, size), {"P": parks, "S": summits, "B": bunkers, "H": HOTA, "F": WWFF, "T": towers, "C": castles, "M": mills, "L": lights, "K": lakes}
+field_refs_counts = (None, {})   # (mtime, size), {"P": parks, "S": summits, "B": bunkers, "H": HOTA, "F": WWFF, "T": towers, "C": castles, "M": mills, "L": lights, "K": lakes, "A": GMA mountains}
 
 
 def field_path(*names):
@@ -1872,7 +1873,8 @@ def field_refs():
     return {"date": time.strftime("%Y-%m-%d %H:%M", time.localtime(st.st_mtime)), "size": fmt_size(st.st_size),
             "parks": c.get(b"P", 0), "summits": c.get(b"S", 0), "bunkers": c.get(b"B", 0), "hota": c.get(b"H", 0),
             "wwff": c.get(b"F", 0), "towers": c.get(b"T", 0), "castles": c.get(b"C", 0), "mills": c.get(b"M", 0),
-            "lights": c.get(b"L", 0), "lakes": c.get(b"K", 0)}
+            "lights": c.get(b"L", 0), "lakes": c.get(b"K", 0),
+            "mountains": c.get(b"A", 0)}
 
 
 def field_logs():
@@ -2412,7 +2414,7 @@ SOTA_REF = r'[A-Z0-9]{1,4}/[A-Z]{2}-[0-9]{3}'     # I/LO-123 ([0-9]: \d takes an
 POTA_REF = r'[A-Z0-9]{1,4}-[0-9]{4,5}'            # IT-1234
 # The ADIF SIG of each programme but SOTA (SOTA_REF), by the letter ref_prog gives
 REF_SIG = {"P": "POTA", "B": "WWBOTA", "H": "HOTA", "F": "WWFF", "T": "TOTA", "C": "WCA", "M": "MOTA", "L": "ARLHS",
-           "G": "TILES", "K": "LLOTA", "X": "XOTA"}
+           "G": "TILES", "K": "LLOTA", "X": "XOTA", "A": "GMA"}
 TILE = r'[A-R]{2}[0-9]{2}[A-X]{2}'                # a Tiles tile, JO20ab (the references come here in capitals)
 
 
@@ -2450,6 +2452,19 @@ def ref_prog(ref):
     return "P" if re.fullmatch(POTA_REF, ref) else ""                 # US-1234
 
 
+def gma_ref(ref):
+    """Whether ref is one of GMA's mountains: only the list tells them from a SOTA summit (DA/NI-001), a lighthouse
+    (CEM-001) or a park (UNM-SH001), as on the radio (src/dialog_field.c gma_ref)"""
+    if "-" not in ref:
+        return False
+    try:
+        with open(field_path("refs.tsv"), "rb") as f, mmap.mmap(f.fileno(), 0, access=mmap.ACCESS_READ) as m:
+            line = b"A\t" + ref.encode() + b"\t"
+            return m[:len(line)] == line or m.find(b"\n" + line) >= 0
+    except (OSError, ValueError):     # no list, or an empty one
+        return False
+
+
 def ref_norm(ref):
     """A lighthouse as the radio writes it (src/field/flog.c field_ref_lh): BEL-2, BEL002, ARLHS BEL 002, LH BEL 2 and
     SCO-0144 are BEL 002 and SCO 144; a tile as Tiles writes it (field_ref_tile): JO20AB is JO20ab; any other
@@ -2466,12 +2481,17 @@ def set_ref(rec, ref):
     """The other station's reference (its programme by its form, ref_prog); "" removes it. Written as the
     radio writes it (src/field/flog.c): SOTA_REF; SIG and SIG_INFO, with POTA_REF for a park and GRIDSQUARE for a
     tile."""
+    if ref and adif_get(rec, "SIG").upper() == "GMA" and adif_get(rec, "SIG_INFO").upper() == ref:
+        return rec                                # the same mountain, whether the list is there or not
     if adif_get(rec, "SIG").upper() == "TILES" and adif_get(rec, "GRIDSQUARE").upper() == adif_get(rec, "SIG_INFO").upper():
         rec = adif_del(rec, "GRIDSQUARE")         # the tile they gave goes with it
     for name in ("SOTA_REF", "POTA_REF", "SIG", "SIG_INFO"):
         rec = adif_del(rec, name)
-    ref = ref_norm(ref) if ref else ""   # a lighthouse as GMA's list and the radio write it: BEL 002
-    prog = ref_prog(ref) if ref else ""
+    if ref and gma_ref(ref):
+        prog = "A"
+    else:
+        ref = ref_norm(ref) if ref else ""   # a lighthouse as GMA's list and the radio write it: BEL 002
+        prog = ref_prog(ref) if ref else ""
     if prog == "S":
         return adif_set(rec, "SOTA_REF", ref)
     if prog in REF_SIG:
@@ -2776,7 +2796,7 @@ def put_qso(name, n):
     ref = data.get("ref")
     if ref is not None:
         ref = str(ref).strip().upper()
-        if ref and not ref_prog(ref_norm(ref)):
+        if ref and not ref_prog(ref_norm(ref)) and not gma_ref(ref):
             return api_error(400, "Invalid reference")
 
     def change(rec):
@@ -2942,7 +2962,7 @@ def put_log_qso(name, n):
         v = str(v).strip()
         v = v if k in ("name", "qth", "comment") else v.upper()
         if k not in LOG_FIELDS or not re.fullmatch(LOG_FIELDS[k], v) or (k in ("call", "qso_date", "time_on") and not v) \
-                or (k in ("ref", "sota_ref", "pota_ref") and v and not ref_prog(ref_norm(v))):
+                or (k in ("ref", "sota_ref", "pota_ref") and v and not ref_prog(ref_norm(v)) and not gma_ref(v)):
             return api_error(400, f"Invalid {k.upper()}: {v}")
         clean[k] = v
     # The other station's reference: "ref", or the sota_ref / pota_ref pair older pages send (one of

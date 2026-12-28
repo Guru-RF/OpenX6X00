@@ -7,7 +7,7 @@
 Open firmware for the **Xiegu X6100** and **X6200**: a complete microSD image
 with every digital mode decoded on the radio itself, and sent where the mode
 transmits; the DX cluster on the waterfall; portable activations (SOTA, POTA,
-WWBOTA, HOTA, WWFF, TOTA, WCA, MOTA, lighthouses, Tiles, LLOTA) with big outdoor tiles;
+WWBOTA, HOTA, WWFF, TOTA, WCA, MOTA, lighthouses, Tiles, LLOTA, GMA) with big outdoor tiles;
 themes; Bluetooth headphones and CAT; the radio worked from a browser, as a
 panel of its own or with its own screen live; a web configurator; an update
 from inside the radio; and a **TCI server** so the
@@ -177,7 +177,7 @@ X6100-Baseband test release (its TESTING.md, with the way back to Xiegu's base).
 | **Digital modes** | FT8, FT4 and FT2 (CQ, reply, auto sequence, Hound, POTA tag, ADIF log), JS8 (JS8Call compatible, all four speeds at once, inbox, relays, heartbeats, APRS), WSPR (decode and beacon, WSPRnet upload), PSK31, PSK63, Olivia, Contestia, JTTY, RTTY, SSTV (receive with VIS, transmit with templates, denoise), WeFax, and NavTex with DSC (receive only). FT8, FT4, FT2, JS8, PSK, Olivia, Contestia and JTTY decodes go to PSK Reporter (on by default), and the FT8 app sends WSJT-X UDP for GridTracker and loggers. No PC, no sound card cable: APP > Modes. |
 | **CW** | A decoder that copies down to about 0 dB SNR with Parse splitting run-together words, CW as you type (a line on the main screen from a USB or Bluetooth keyboard, and the [CW Keyboard](docs/MANUAL.md#cw-keyboard) app, APP > CW Keyboard, with one or with the on-screen keyboard) with a send queue and Live mode that keys each letter as it is typed, messages with `{CALL}` and `{HIS}`, USB and Bluetooth paddles, a CW trainer. |
 | **DX Cluster** | Spots on the waterfall, in a column beside it and in a full app that follows the VFO; filters by mode, band, activity (POTA, SOTA, WWBOTA, HOTA) and the spotter's country (only the spots heard in PA and ON, say), alerts on calls and prefixes, spot snap when turning slowly; fifteen public servers built in, DXFUN by default. One login, a Link switch, and a login of its own if you set one (your call with `-2`, on the web Cluster page) so a logger can use the call at the same time. |
-| **Field Ops** | A second interface for SOTA, POTA, WWBOTA, HOTA, WWFF, TOTA, WCA, MOTA, lighthouse (LH, ARLHS) and LLOTA (lakes and lagoons) activations with big tiles for gloves: the summit or park found from the GPS or the locator, the references of the whole world offline after one Update list with internet, CQ, a log straight to ADIF with the references, self-spots to pota.app, wwbota.org, cqhota.app and the WWFF Spotline (the last two with your own key) and to the DX cluster (the only spot for SOTA, TOTA, WCA, MOTA, LH and LLOTA), QRZ Logbook upload. Tiles on the Air: the 6-character locator square you are in, from the GPS, with the eight around it. |
+| **Field Ops** | A second interface for SOTA, GMA, POTA, WWBOTA, HOTA, WWFF, TOTA, WCA, MOTA, lighthouse (LH, ARLHS) and LLOTA (lakes and lagoons) activations with big tiles for gloves: the summit or park found from the GPS or the locator, the references of the whole world offline after one Update list with internet, CQ, a log straight to ADIF with the references, self-spots to pota.app, wwbota.org, cqhota.app and the WWFF Spotline (the last two with your own key) and to the DX cluster (the only spot for SOTA, TOTA, WCA, MOTA, LH and LLOTA), QRZ Logbook upload. Tiles on the Air: the 6-character locator square you are in, from the GPS, with the eight around it. |
 | **Wavelog** | Every QSO the radio logs, in every mode, goes to your own [Wavelog](https://github.com/wavelog/wavelog) a few seconds later: a queue on the SD card while there is no network, the station profile chosen by the radio's callsign (DF8MH, DF8MH/P), the result on the display. |
 | **QRZ Logbook** | Switched on, every QSO logged on the radio goes to your QRZ.com logbook a few seconds later, to the logbook of its station callsign: a queue on the SD card while there is no network, each QSO sent once at most, never the log from before or an imported one. Needs a QRZ.com Logbook API key (paid subscription). |
 | **World Radio League** | On the Field Ops web page, choose a verified WRL logbook and opt in to upload each new day or activation QSO. The radio keeps an offline queue and lists uncertain uploads for review. [Setup and upload history](docs/MANUAL.md#world-radio-league) |
@@ -680,7 +680,7 @@ come from the Reverse Beacon Network, the broadcast schedule from the EiBi
 list by Eike Bierwirth, and the Propagation app's solar data and band forecast from
 N0NBH (hamqsl.com). The Field Ops reference lists come from POTA, SOTA,
 WWBOTA, cqhota.app, WWFF, TOTA (OK2IH, wwtota.com), the WCA castle list as
-ON4VT keeps it, GMA (gma.rocks) for the mills and the lighthouses, and LLOTA
+ON4VT keeps it, GMA (gma.rocks) for its mountains, the mills and the lighthouses, and LLOTA
 (llota.app) for the lakes and lagoons.
 OpenX6X00 is maintained by RF.Guru (Joeri Van Dooren ON6URE).
 

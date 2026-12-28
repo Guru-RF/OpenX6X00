@@ -4072,6 +4072,16 @@ msgstr ""
 
 #: src/dialog_field.c
 msgid ""
+"Mountain\n"
+"Activity"
+msgstr ""
+
+#: src/dialog_field.c
+msgid "PEAK"
+msgstr ""
+
+#: src/dialog_field.c
+msgid ""
 "Lakes and\n"
 "Lagoons"
 msgstr ""
@@ -4691,8 +4701,8 @@ msgstr ", 第 %d/5 次重试"
 
 #: src/dialog_field.c
 #, c-format
-msgid "Lists: %d POTA, %d SOTA, %d WWBOTA, %d HOTA, %d WWFF, %d TOTA, %d WCA, %d MOTA, %d LH, %d LLOTA"
-msgstr "列表: %d POTA, %d SOTA, %d WWBOTA, %d HOTA, %d WWFF, %d TOTA, %d WCA, %d MOTA, %d LH, %d LLOTA"
+msgid "Lists: %d POTA %d SOTA %d WWBOTA %d HOTA %d WWFF %d TOTA %d WCA %d MOTA %d LH %d LLOTA %d GMA"
+msgstr "列表: %d POTA %d SOTA %d WWBOTA %d HOTA %d WWFF %d TOTA %d WCA %d MOTA %d LH %d LLOTA %d GMA"
 
 #: src/dialog_field.c
 #, c-format

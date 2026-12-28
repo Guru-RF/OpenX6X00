@@ -12,6 +12,7 @@
 #include "../../src/adif.h"
 #include "cw_parse.h"
 #include "digi_qso.h"
+#include "field/refs.h"
 #include "params/params.h"
 #include "psk_macro.h"
 #include "qth/qth.h"
@@ -59,6 +60,7 @@ static const char *active_app;
 #define msg_schedule_text_ms(...) ((void)0)
 #define olivia_tx_get_center() 1450
 #define jtty_tx_get_freq() 900
+#define REFS_PATH "build/refs.tsv"
 #include "build/day.inc"
 #include "build/digi_qso.inc"
 

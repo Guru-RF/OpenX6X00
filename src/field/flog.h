@@ -2,8 +2,8 @@
  *  SPDX-License-Identifier: LGPL-2.1-or-later
  *
  *  Xiegu X6100 LVGL GUI - Field Ops: the activation log, one ADIF file per activation
- *  (MY_SOTA_REF, MY_SIG POTA / MY_POTA_REF, MY_SIG WWBOTA, HOTA, WWFF, TOTA, WCA, MOTA, ARLHS, TILES, LLOTA or
- *  XOTA / MY_SIG_INFO; a Tiles activation's tile in MY_GRIDSQUARE too)
+ *  (MY_SOTA_REF, MY_SIG POTA / MY_POTA_REF, MY_SIG WWBOTA, HOTA, WWFF, TOTA, WCA, MOTA, ARLHS, TILES, LLOTA,
+ *  XOTA or GMA / MY_SIG_INFO; a Tiles activation's tile in MY_GRIDSQUARE too)
  */
 
 #pragma once
@@ -28,6 +28,8 @@ typedef struct {
     char    rst_s[4], rst_r[4];
     char    name[48], qth[48], grid[8], country[32];   /* the other station, from a logbook lookup; "" unknown */
     char    their_ref[16];  /* the other station's reference: park to park, summit to summit...; "" none */
+    char    their_prog;     /* their_ref's programme when its shape does not tell it: 'A', a GMA mountain, most of which
+                             * look like SOTA summits (DA/NI-001); 0: by its shape (field_ref_prog) */
     char    comment[64];    /* ADIF COMMENT: typed after the last comma in a log box (field_log_extra, #195) */
 } field_qso_t;
 
@@ -35,7 +37,7 @@ typedef struct {
     char call[16];
     char grid[8];
     char prog;          /* 'S' SOTA, 'P' POTA, 'B' WWBOTA, 'H' HOTA, 'F' WWFF, 'T' TOTA, 'C' WCA, 'M' MOTA, 'L' LH,
-                         * 'G' Tiles, 'K' LLOTA, 'X' XOTA */
+                         * 'G' Tiles, 'K' LLOTA, 'X' XOTA, 'A' GMA */
     char ref[16];
 } field_station_t;
 
@@ -43,7 +45,8 @@ typedef struct {
  * 'B' WWBOTA (B/G-0070), 'H' HOTA (RO-H0390), 'T' TOTA (OKR-0150), 'C' WCA (DL-01156), 'M' MOTA (X42018),
  * 'L' a lighthouse's ARLHS number (BEL 002, also BEL-002, USA 1286, AUS 079H), 'G' a Tiles tile (a 6-character
  * locator, JO20ab, in either case), 'K' an LLOTA lake (LLPL-0001, LLIE-10001), 'X' one of your own places (XOTA-W13ZWYH,
- * XOTA- and 2 to 10 letters and digits); 0 when it is none of them */
+ * XOTA- and 2 to 10 letters and digits); 0 when it is none of them. A GMA mountain has
+ * no shape of its own (DA/NI-001 as a SOTA summit, CEM-001 as a lighthouse): only the list tells it */
 char field_ref_prog(const char *ref);
 
 /* A tile as Tiles on the Air writes it, "JO20ab" (the field in capitals, the subsquare in small letters), from a
@@ -57,7 +60,10 @@ bool field_ref_lh(const char *in, char *out, size_t size);
 /* The ADIF SIG of a programme ("POTA", "WWBOTA"...), NULL for SOTA (its own SOTA_REF fields) and unknown letters */
 const char *field_prog_sig(char prog);
 
-/* "S2S", "P2P", "F2F", "B2B", "H2H", "T2T", "C2C", "M2M", "L2L", "T3" (tile to tile), "LL2LL" (lake to lake) for a
+/* The programme of their_ref: their_prog, or by its shape without one; 0 with no reference */
+char field_qso_prog(const field_qso_t *q);
+
+/* "S2S" (GMA's mountains too), "P2P", "F2F", "B2B", "H2H", "T2T", "C2C", "M2M", "L2L", "T3" (tile to tile), "LL2LL" (lake to lake) for a
  * QSO with their reference, "" without */
 const char *field_qso_tag(const field_qso_t *q);
 

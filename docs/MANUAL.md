@@ -6326,7 +6326,7 @@ or a long-press action. GEN or Radio goes back to the normal screen.
 | **Logbook** | |
 | ![Field Ops logbook](screenshots/field_log.png) | |
 
-Home: a row of fifteen tiles, LOG first, then NOTA, SOTA, POTA, WWBOTA, HOTA,
+Home: a row of sixteen tiles, LOG first, then NOTA, SOTA, GMA, POTA, WWBOTA, HOTA,
 WWFF, TOTA, WCA, MOTA, LH, Tiles, LLOTA, XOTA and Bands. Six and a half fit on the screen (five and a half
 with VISION): the row scrolls along as the MFK moves, and Bands is one MFK
 step left of LOG. A press opens. On the PC a drag scrolls the row and a click
@@ -6348,12 +6348,12 @@ SOTA / POTA, before the activation:
 - Update list (page 2) downloads the reference lists of all the programmes; then it
   works offline. Also from the web configurator's Field Ops page. The radio
   says "Downloading the reference lists: up to half an hour on a slow WiFi",
-  then each list with its progress, "Updating POTA (1/10): x.x / y.y MB" up
-  to LLOTA (10/10),
+  then each list with its progress, "Updating POTA (1/11): x.x / y.y MB" up
+  to GMA (11/11),
   and "reading it..." once it is downloaded. A download that stops goes on
   from where it stopped, up to 5 tries ("retry 2 of 5"). At the end:
-  "Lists: N POTA, N SOTA, N WWBOTA, N HOTA, N WWFF, N TOTA, N WCA, N MOTA,
-  N LH, N LLOTA". A list
+  "Lists: N POTA N SOTA N WWBOTA N HOTA N WWFF N TOTA N WCA N MOTA N LH
+  N LLOTA N GMA". A list
   that could not be fetched keeps its previous entries and is named after:
   "Not updated, kept as it was: <list>: <reason>". A run that hangs (a
   connection that never answers) ends after 45 minutes with "timed out".
@@ -6673,6 +6673,29 @@ has its own tile too, a light blue lake with reeds.
 - The log goes to llota.app (your profile, ADIF upload, within 30 days of
   the activation). Download it from the web configurator's Field Ops page.
 
+GMA (Global Mountain Activity, gma.rocks) has its own tile too, next to SOTA:
+two mountains with a mast.
+
+- Update list downloads GMA's mountains (gma.rocks) with the other lists,
+  some 35,000; the list heading says PEAK. A mountain is `DA/NI-001`, or
+  `CEM-001` in Chile.
+- They are the mountains SOTA does not have. A SOTA summit counts for GMA
+  too, by its SOTA reference, and is not in this list: activate it with the
+  SOTA tile, and upload the same log to GMA as well.
+- A valid activation: QSOs with 4 different stations, portable, with no
+  part of the station connected to a vehicle and no mains or generator
+  power. QSOs through repeaters and with others on the same summit don't
+  count. The activation screen counts `CALLS / 4`; it can't tell those apart.
+- The log has `MY_SIG GMA` and `MY_SIG_INFO DA/NI-001`. A QSO with another
+  GMA mountain (its reference typed after the call) logs theirs as `SIG GMA`
+  and `SIG_INFO`, and the log shows S2S. Most GMA references look like a
+  SOTA summit's: the radio knows them by the list, so without the list it
+  takes `DA/NI-001` for a SOTA summit.
+- Spot posts `GMA DA/NI-001 SSB` on the DX cluster. Nothing is spotted by
+  itself. The radio does not post on gma.rocks: spot yourself there as well.
+- The log goes to GMA (ADIF upload, the reference typed in the upload
+  form). Download it from the web configurator's Field Ops page.
+
 XOTA has its own tile too, a concrete bunker with a pennant: a list of
 places of your own (bunkers, ruins, remains, abandoned places, spots you
 found) that no programme lists. Nobody else knows these references, so the
@@ -6700,7 +6723,7 @@ radio never spots them.
 
 NOTA, the tile after LOG (a radar with the programmes' colours around you),
 is no programme of its own: the nearest places of every list at once,
-SOTA, POTA, WWBOTA, HOTA, WWFF, TOTA, WCA, MOTA, LH, LLOTA and XOTA, nearest
+SOTA, GMA, POTA, WWBOTA, HOTA, WWFF, TOTA, WCA, MOTA, LH, LLOTA and XOTA, nearest
 first, to find what is near wherever you are.
 
 - Each row has its programme before its name (`POTA Forest park`); the
