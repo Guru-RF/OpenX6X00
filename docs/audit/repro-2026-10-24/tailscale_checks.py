@@ -60,7 +60,8 @@ class LocalAPI(http.server.BaseHTTPRequestHandler):
             self.send_header(k, v)
         self.send_header('Content-Length', str(len(body)))
         self.end_headers()
-        self.wfile.write(body)
+        if body:        # with none the client may be gone by now: a traceback in what the check reads
+            self.wfile.write(body)
 
     def do_GET(self):
         assert self.headers.get('Sec-Tailscale') == 'localapi'

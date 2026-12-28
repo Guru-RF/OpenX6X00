@@ -528,6 +528,235 @@ static int run_tune(void) {
     return 0;
 }
 
+/* Issue #46: a browser as it is paired, its session's key its own (sess_key) */
+static void paired(int i, const char *name) {
+    memset(sessions[i].hash, 7 + i, sizeof(sessions[i].hash));
+    snprintf(sessions[i].name, sizeof(sessions[i].name), "%s", name);
+    nsessions = i + 1;
+}
+
+static bool told(int page, const char *all) { return !strcmp(said[page], all); }
+static void forget(void) { for (int i = 0; i < MAX_CLIENTS; i++) said[i][0] = 0; }
+static int  times(int page, const char *what) {
+    int n = 0;
+    for (const char *p = said[page]; (p = strstr(p, what)); p++) n++;
+    return n;
+}
+
+/* Issue #46: a page goes (closed, its link gone) with its commands still in the GUI thread's queue. The start of its
+ * TUNE starts nothing, nor for the page that takes its place on the radio before it runs. A tune on the air stops, as
+ * the page gone, its PTT is let go, once, and control is free. Its QSO is written all the same, once: the browser's
+ * other tab hears of it, and the page opened again neither writes it twice nor is left without its answer */
+static int run_close(void) {
+    client_t  *a = open_client(0, ROLE_OPERATE, true), *b = open_client(1, ROLE_OPERATE, true);
+    ctl_info_t o;
+
+    paired(0, "Shack PC");
+    say(a, "tune 1 1");
+    int queued = njobs;
+    client_close(a);
+    gui_run();
+    printf("its TUNE queued as the page goes: queued=%d, started=%d\n", queued, tune_starts);
+    a = open_client(0, ROLE_OPERATE, true);
+    say(a, "tune 1 1");
+    client_close(a);
+    a = open_client(0, ROLE_OPERATE, true);
+    gui_run();
+    printf("another page in its place before the GUI thread got to it: started=%d\n", tune_starts);
+    say(a, "tune 1 1");
+    gui_run();
+    int on = tune_who == TUNE_BY_PANEL;
+    client_close(a);
+    ctl_get(&o);
+    printf("a tune on the air: on=%d, stopped=%d, as the page gone=%d, control free=%d\n", on, tune_who < 0, tune_gone == 1,
+           o.kind == CTL_NONE);
+
+    a = open_client(0, ROLE_OPERATE, true);
+    say(a, "key PTT 1 1");
+    on = keyed;
+    client_close(a);
+    int off = !keyed;
+    ptt_lease(a, fake_ms + 10000);
+    ctl_get(&o);
+    printf("its PTT held: keyed=%d, let go at once=%d, times=%d, control free=%d\n", on, off, key_ups, o.kind == CTL_NONE);
+
+    a = open_client(0, ROLE_OPERATE, true);
+    forget();
+    say(a, "logq 11 ON4AAA|59|59|Anna");
+    client_close(a);
+    say(b, "logq? 11 ON4AAA|59|59|Anna");
+    int pending = told(1, "logged 11 pending\n");
+    gui_run(); log_flush();
+    printf("its QSO queued: the other tab told pending=%d, then ok=%d, the page gone told nothing=%d, writes=%d\n", pending,
+           told(1, "logged 11 pending\nlogged 11 ok\n"), told(0, ""), writes);
+    a = open_client(0, ROLE_OPERATE, true);
+    say(a, "logq? 11 ON4AAA|59|59|Anna");
+    say(a, "logq 11 ON4AAA|59|59|Anna");
+    gui_run(); log_flush();
+    printf("the page opened again, it asks and sends it again: ok=%d, writes=%d\n", told(0, "logged 11 ok\nlogged 11 ok\n"),
+           writes);
+    return 0;
+}
+
+/* Issue #46: two browsers with two tabs each, the radio's four places taken. A receipt goes to the tabs of the browser
+ * that sent the QSO, not to the other's, though both number theirs 1. Control, the PTT and the TUNE lease are a tab's
+ * own: neither the browser's other tab nor another browser changes a thing, keys, lets go or stops, nor by closing */
+static int run_tabs(void) {
+    client_t *a = open_client(0, ROLE_OPERATE, true), *a2 = open_client(1, ROLE_OPERATE, true);
+    client_t *b = open_client(2, ROLE_OPERATE, true), *b2 = open_client(3, ROLE_OPERATE, true);
+
+    paired(0, "Shack PC");
+    paired(1, "Kitchen phone");
+    b->sess = b2->sess = 1;
+    say(a, "logq 1 ON4AAA|59|59|Anna");
+    say(b, "logq 1 |57|55|no call sign");
+    gui_run(); log_flush();
+    printf("each browser's QSO 1, one written, one refused: Shack PC's tabs told ok=%d %d, Kitchen phone's told no=%d %d, "
+           "writes=%d\n", told(0, "logged 1 ok\n"), told(1, "logged 1 ok\n"), told(2, "logged 1 no\n"),
+           told(3, "logged 1 no\n"), writes);
+
+    puts("        -- Shack PC transmits from its first tab");
+    say(a, "key PTT 1 1");
+    forget();
+    say(a2, "set vol 20");
+    say(a2, "key PTT 1 1");
+    say(a2, "tune 1 1");
+    say(b, "key PTT 1 1");
+    const char *why = "err controlled by Shack PC: take control first\n";
+    printf("its other tab refused=%d of 3, the other browser=%d of 1: key downs=%d, queued=%d\n", times(1, why), times(2, why),
+           key_downs, njobs);
+    forget();
+    say(a2, "key PTT 0");
+    say(b, "key PTT 0");
+    say(b, "control take");
+    client_close(a2);
+    client_close(b2);
+    printf("the others let go, take control and close: still keyed=%d, in control=%d, told busy=%d\n", keyed,
+           ctl_holds(CTL_BROWSER, 0), times(2, "err busy: the radio is transmitting, control stays where it is\n"));
+    say(a, "key PTT 0");
+    say(a, "tune 1 1");
+    gui_run();
+    a2 = open_client(1, ROLE_OPERATE, true);
+    say(a2, "tune 0");
+    say(b, "tune 0");
+    client_close(a2);
+    printf("a TUNE of its own, the others' tune 0 and a close: still on=%d\n", tune_who == TUNE_BY_PANEL);
+    say(a, "tune 0");
+    say(a, "control release");
+    say(b, "key PTT 1 2");
+    client_close(a);
+    printf("control released, the other browser transmits, Shack PC closes: keyed=%d, in control=%d\n", keyed,
+           ctl_holds(CTL_BROWSER, 2));
+    return 0;
+}
+
+/* Issue #46: letters beyond ASCII in a QSO from the browser reach the log as sent, byte for byte. The number is bound
+ * to those bytes: sent again it is not written twice, and a text with one such letter different is another QSO, a
+ * conflict under this number and written under the next */
+static int run_unicode(void) {
+    const char *one = "DL1ABC|59|59|J\xc3\xbcrgen|\xc5\x81\xc3\xb3" "d\xc5\xba|JO91|\xc3\x96sterreich|73 \xe2\x9c\x93";
+    const char *two = "DL1ABC|59|59|J\xc3\xbbrgen|\xc5\x81\xc3\xb3" "d\xc5\xba|JO91|\xc3\x96sterreich|73 \xe2\x9c\x93";
+    client_t   *c = open_client(0, ROLE_OPERATE, true);
+    char        cmd[256];
+
+    paired(0, "Shack PC");
+    snprintf(cmd, sizeof(cmd), "logq 21 %s", one);
+    say(c, cmd);
+    gui_run(); log_flush();
+    int same = !strcmp(written, one);
+    say(c, cmd);
+    gui_run(); log_flush();
+    snprintf(cmd, sizeof(cmd), "logq? 21 %s", one);
+    say(c, cmd);
+    printf("as sent=%d, sent again and asked about: ok=%d, writes=%d\n", same,
+           told(0, "logged 21 ok\nlogged 21 ok\nlogged 21 ok\n"), writes);
+    forget();
+    snprintf(cmd, sizeof(cmd), "logq 21 %s", two);
+    say(c, cmd);
+    gui_run(); log_flush();
+    printf("one letter different, the same number: conflict=%d, writes=%d\n", told(0, "logged 21 conflict\n"), writes);
+    snprintf(cmd, sizeof(cmd), "logq 22 %s", two);
+    say(c, cmd);
+    gui_run(); log_flush();
+    printf("under a number of its own: as sent=%d, writes=%d\n", !strcmp(written, two), writes);
+    return 0;
+}
+
+/* Issue #46: a command the radio refuses changes nothing, and the page is told: from a browser that only watches, with
+ * control elsewhere, with no room in the GUI thread's queue, or one that does not exist. A QSO refused for want of room
+ * stays refused under its number, sent again or not: the operator's next try has a number of its own */
+static int refused(client_t *c, const char *cmd, const char *why) {
+    int n = (int)(c - clients), downs = key_downs, starts = tune_starts, before = writes;
+
+    said[n][0] = 0;
+    say(c, cmd);
+    int queued = njobs;
+    gui_run(); log_flush();
+    int ok = !strncmp(said[n], why, strlen(why)) && !queued && !c->nheld && key_downs == downs && tune_starts == starts &&
+             writes == before;
+    if (!ok) printf("NOT REFUSED: %s: queued=%d, told: %s\n", cmd, queued, said[n]);
+    return ok;
+}
+
+static int run_refused(void) {
+    static const char *const air[] = {"set freq 14075000", "key PTT 1 1", "key F1 1", "knob main 1", "tune 1 1", "ft8 cq",
+                                      "wefax start", "js8 cq", "js8 send CQ CQ"};
+    static const char *const own[] = {"log ON4AAA|59|59|Anna", "logq 31 ON4AAA|59|59|Anna", "control take", "field ref US-1234",
+                                      "conditions refresh", "pos 50.9 4.2"};
+    static const char *const admin[] = {"sessions", "revoke 0", "revoke tci 192.0.2.20"};
+    client_t *v = open_client(0, ROLE_VIEW, false), *c = open_client(1, ROLE_OPERATE, true);
+    int       n = 0, all = 0;
+
+    v->sess = -1;
+    paired(0, "Shack PC");
+    for (size_t i = 0; i < sizeof(air) / sizeof(air[0]); i++, all++) n += refused(v, air[i], "err view only: pair");
+    for (size_t i = 0; i < sizeof(own) / sizeof(own[0]); i++, all++) n += refused(v, own[i], "err view only: pair");
+    for (size_t i = 0; i < sizeof(admin) / sizeof(admin[0]); i++, all++) n += refused(c, admin[i], "err admin only");
+    printf("a browser that only watches, an operator's admin commands: refused %d of %d\n", n, all);
+
+    ctl_claim(CTL_LOCAL, 0, "", true);
+    n = all = 0;
+    for (size_t i = 0; i < sizeof(air) / sizeof(air[0]); i++, all++) {
+        c->ptt_hold = c->tune_hold = 0;
+        n += refused(c, air[i], "err controlled by the radio's operator: take control first");
+    }
+    ctl_release(CTL_LOCAL, 0);
+    printf("control at the radio: refused %d of %d\n", n, all);
+    printf("no such command: refused %d of 3\n", refused(c, "bogus 1", "err unknown command bogus") +
+           refused(c, "key BOGUS 1", "err unknown key BOGUS") + refused(c, "logq ON4AAA|59|59|Anna", "err logq ID TEXT"));
+
+    puts("        -- no room in the GUI thread's queue");
+    queue_full = true;
+    n = refused(c, "logq 32 ON4AAA|59|59|Anna", "logged 32 no") + refused(c, "log ON4AAA|59|59|Anna", "logged no") +
+        refused(c, "tune 1 5", "err tune: the radio is busy, try again");
+    queue_full = false;
+    int again = refused(c, "logq 32 ON4AAA|59|59|Anna", "logged 32 no");
+    say(c, "tune 1 5");
+    gui_run();
+    printf("refused %d of 3; with room again, the same QSO refused=%d, the tune's renewal starts=%d\n", n, again, tune_starts);
+    forget();
+    say(c, "logq 33 ON4AAA|59|59|Anna");
+    say(c, "tune 1 6");
+    gui_run(); log_flush();
+    printf("a new try of each: logged=%d, writes=%d, tune starts=%d\n", told(1, "logged 33 ok\n"), writes, tune_starts);
+    return 0;
+}
+
+/* Issue #46, not fixed yet: "Choose on the radio" of the Field Operations page is told "field sent" whether the GUI
+ * thread's queue took it or not */
+static int run_busy(void) {
+    client_t *c = open_client(0, ROLE_OPERATE, true);
+
+    paired(0, "Shack PC");
+    queue_full = true;
+    say(c, "field ref US-1234");
+    queue_full = false;
+    gui_run();
+    bool lost = !field_refs && !strncmp(said[0], "field sent", 10);
+    printf("a reference with no room for it: %s\n", lost ? "told as sent, and lost" : "the page is told");
+    return lost;
+}
+
 int main(int argc, char **argv) {
     setvbuf(stdout, NULL, _IOLBF, 0);
     ctl_init();
@@ -542,6 +771,11 @@ int main(int argc, char **argv) {
     if (argc >= 2 && !strcmp(argv[1], "set")) return run_set();
     if (argc >= 2 && !strcmp(argv[1], "pair")) return run_pair();
     if (argc >= 2 && !strcmp(argv[1], "tune")) return run_tune();
-    fprintf(stderr, "remote ptt|ping|log|set|pair|tokens|sha|funnel|away|tune\n");
+    if (argc >= 2 && !strcmp(argv[1], "close")) return run_close();
+    if (argc >= 2 && !strcmp(argv[1], "tabs")) return run_tabs();
+    if (argc >= 2 && !strcmp(argv[1], "unicode")) return run_unicode();
+    if (argc >= 2 && !strcmp(argv[1], "refused")) return run_refused();
+    if (argc >= 2 && !strcmp(argv[1], "busy")) return run_busy();
+    fprintf(stderr, "remote ptt|ping|log|set|pair|tokens|sha|funnel|away|tune|close|tabs|unicode|refused|busy\n");
     return 2;
 }

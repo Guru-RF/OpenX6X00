@@ -35,14 +35,15 @@ int main(void) {
     RUN("base at 0-3 %",
         {82, 3}, {81, 2}, {80, 1}, {79, 0}, {78, 0}, {77, 0}, {76, 0}, {75, 0}, {74, 0}, {73, 0}, {72, 0}, {73, 0},
         {72, 0}, {71, 0}, {70, 0}, {69, 0}, {68, 0}, {65, 0});
-    /* The same radio on 26 October: its base counted too high, 70 % at 6.8 V and 0 % two minutes before the end */
+    /* The same radio on 26 October: its base counted too high, 70 % at 6.8 V and 0 % two minutes before the end. Shown
+     * as it is since 24 November, as any base higher than the voltage's: a worn pack sags under load */
     RUN("base too high",
         {78, 91}, {77, 90}, {76, 88}, {75, 86}, {74, 80}, {73, 78}, {72, 72}, {71, 71}, {70, 70}, {68, 70}, {66, 51},
         {65, 0});
     /* A base that counts right, as on the bench X6100 (1.1.8): never more than 10 from the voltage's */
     RUN("base that counts right",
         {83, 100}, {82, 97}, {80, 90}, {78, 78}, {76, 63}, {74, 45}, {73, 26}, {72, 12}, {71, 4}, {69, 1}, {65, 0});
-    /* A base stuck higher: it would have stayed at 15 % to the end, under the 10 % warning never */
+    /* A base stuck higher, likewise (the caps from 6.5 V down: tools/battery) */
     RUN("base at 15 %", {75, 15}, {74, 15}, {73, 15}, {72, 15}, {71, 15}, {69, 15});
     /* #49's radio switched on with the pack at 7.3 V, its base at 0 %: never 25 apart from here down. And a base
      * that counts right, switched on there: shown as it is, its 0 % at 6.8 V too */

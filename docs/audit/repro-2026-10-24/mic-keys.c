@@ -16,6 +16,10 @@
 #include <stdlib.h>
 #include <string.h>
 
+#ifdef BOARD_X6200
+bool base_update_waiting(void) { return false; }
+#endif
+
 uint32_t    EVENT_HKEY = 0x1000;
 lv_group_t *keyboard_group;
 

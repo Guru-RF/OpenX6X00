@@ -9,6 +9,7 @@ import json
 import os
 import random
 import re
+import runpy
 import secrets
 import shutil
 import sqlite3
@@ -251,11 +252,11 @@ def backup_checks():
         mnt = td / "mnt"
         mnt.mkdir()
         s = ns["settings"]
-        for name in ("CHANNELS_FILE", "CLUSTER_CONF", "TCI_CONF", "QSO_LOG_DB", "CW_TRAINER_FILE", "DB_PATH"):
-            setattr(s, name, str(mnt / name.lower()))
-        s.VOICE_DIR, s.WIFI_DIR = str(mnt / "msg"), str(td / "wifi")
-        s.BACKUP_WORK, s.BACKUP_SAFETY = str(mnt / "backup_work"), str(mnt / "backup_before_restore")
-        s.BOOT_PICTURE = str(mnt / "bootlogo.png")
+        # settings.py's own paths, the DATA partition's (/mnt) in this folder: a file the Backup gains is among them
+        for name, path in runpy.run_path(str(APPS.with_name("settings.py"))).items():
+            if name.isupper() and isinstance(path, str) and path.startswith("/mnt/"):
+                setattr(s, name, str(mnt / path[len("/mnt/"):]))
+        s.DB_PATH, s.WIFI_DIR = str(mnt / "params.db"), str(td / "wifi")
         kept = Path(s.BOOT_PICTURE)
         parts = lambda: json.dumps(ns["describe_backup"](ns["backup_current"]()))
         check("Backup, none of the owner's: the parts on the radio", parts(), "{}")

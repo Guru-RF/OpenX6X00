@@ -110,7 +110,7 @@ static void say_band(void) {}
 static void say_vfo(void) {}
 static void voice_mode_now(char *out, size_t size) { *out = 0; }
 void voice_freq_text(uint64_t freq, char *out, size_t size) { *out = 0; }
-static void knob_turn(int16_t diff, uint16_t dt) { note("tune %+d", diff); }
+static void knob_turn(int16_t diff, uint16_t dt, bool main_dial) { note("tune %+d", diff); }
 static bool toggle_atu(void) { note("ATU"); return true; }
 static void radio_start_atu(void) { note("ATU tune"); }
 static bool dialog_channels_recall_relative(int d) { note("channel %+d", d); return false; }

@@ -1,43 +1,176 @@
 #!/usr/bin/env python3
-"""Reproduce the defects recorded at 00f91e1; every mutation stays in temporary state."""
+"""The audits' findings and the ownership and lifetime cases of issue #46 as regression checks on a PC: no radio, no
+network, nothing written in the checkout. Every check runs, in a temporary folder of its own, and ends as
+  passed        the code does what it should
+  known defect  it does not, in the way this check has on record: not fixed yet
+  FAILED        it does not, or the defect on record is gone
+  NOT BUILT     nothing was checked: the harness does not compile, or the code it needs has changed
+Exit status: 0 with passed and known defects only, 1 with one FAILED, 2 with none FAILED but one NOT BUILT."""
 
+import argparse
+from concurrent.futures import ProcessPoolExecutor, as_completed
+import contextlib
+import io
 import os
 from pathlib import Path
 import re
 import shlex
+import shutil
+import signal
+import socket
 import subprocess
 import sys
 import tempfile
+import traceback
 
 HERE = Path(__file__).resolve().parent
 REPO = HERE.parents[2]
 CC = shlex.split(os.environ.get("CC", "cc"))
 CXX = shlex.split(os.environ.get("CXX", "c++"))
+# stub_include: of ft8lib only the protocols reach these checks, of liquid-dsp nothing (util.h includes it)
+common = ["-g", "-O1", "-DLV_DRAW_NEON=0", "-ffunction-sections",
+          "-fdata-sections", "-I.", "-Isrc", "-Ilvgl", "-I" + str(HERE / "stub_include")]
+cflags = ["-std=c11", "-D_GNU_SOURCE", *common]
+san = ["-fsanitize=address", "-fno-omit-frame-pointer"]
+gc = ["-Wl,--gc-sections"]
+
+TIMEOUT = 180   # s, for one program: the longest takes 42 s
+PASSED, KNOWN, FAILED, NOT_BUILT = "passed", "known defect", "FAILED", "NOT BUILT"
+CHECKS = {}     # by name: what it checks, its function, the defect on record
+# How a script ends that lacks something the code uses now, looks for something the code no longer has, or runs a
+# program that is not installed
+STALE = re.compile(r"""^(?:NameError|ImportError|ModuleNotFoundError|SyntaxError|ReferenceError):\ .*
+                     | ^AttributeError:\ 'types\.SimpleNamespace'\ object\ has\ no\ attribute\ .*
+                     | ^AssertionError:\ .*\ changed\ its\ names$
+                     | ^Error:\ browser-dom:\ .*
+                     | ^FileNotFoundError:\ .*:\ '[^/']+'$
+                     | \['(\w+)'\](?:\(|\.__globals__).*\n(?:[ ~^]*\n)?KeyError:\ '\1'$""", re.M | re.X)
 
 
-def command(args, env, *, failure=False, contains=()):
-    result = subprocess.run([str(a) for a in args], cwd=REPO, env=env,
-                            text=True, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
-    ok = result.returncode != 0 if failure else result.returncode == 0
-    if not ok or any(marker not in result.stdout for marker in contains):
-        print(result.stdout, end="")
-        raise SystemExit("Unexpected result: " + shlex.join(str(a) for a in args))
-    return result.stdout
+class Failed(Exception):
+    """The code under test does not do what the check expects"""
 
 
-def main():
-    env = os.environ.copy()
-    # LeakSanitizer needs tracing permissions; this audit uses access checks only.
-    env["ASAN_OPTIONS"] = "detect_leaks=0"
+class NotBuilt(Exception):
+    """The harness is at fault: nothing was checked"""
+
+
+def check(name, what, known=None):
+    """Registers a check. known: what the output says of a defect not fixed yet, the only way the check may fail"""
+    def register(function):
+        CHECKS[name] = what, function, known
+        return function
+    return register
+
+
+@contextlib.contextmanager
+def workspace():
     with tempfile.TemporaryDirectory(prefix="openx6x00-audit-") as directory:
-        work = Path(directory)
+        env = os.environ.copy()
+        # LeakSanitizer needs tracing permissions; this audit uses access checks only.
+        env["ASAN_OPTIONS"] = "detect_leaks=0"
         env["AUDIT_TMP"] = directory
-        common = ["-g", "-O1", "-DLV_DRAW_NEON=0", "-ffunction-sections",
-                  "-fdata-sections", "-I.", "-Isrc", "-Ilvgl", "-Ibuild-host/deps/include"]
-        cflags = ["-std=c11", "-D_GNU_SOURCE", *common]
-        san = ["-fsanitize=address", "-fno-omit-frame-pointer"]
-        gc = ["-Wl,--gc-sections"]
+        yield Path(directory), env
 
+
+def run(args, env):
+    with subprocess.Popen([str(a) for a in args], cwd=REPO, env=env, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
+                          stderr=subprocess.STDOUT, encoding="utf-8", errors="replace", start_new_session=True) as process:
+        try:
+            output = process.communicate(timeout=TIMEOUT)[0]
+        except subprocess.TimeoutExpired:
+            os.killpg(process.pid, signal.SIGKILL)      # with what it started
+            output = process.communicate()[0] + f"\nended after {TIMEOUT} s"
+    return process.returncode, output
+
+
+def build(args, env):
+    """A step that makes the harness"""
+    status, output = run(args, env)
+    if status:
+        raise NotBuilt(output + "\nDid not build: " + shlex.join(str(a) for a in args))
+
+
+def command(args, env, *, contains=()):
+    """What a program of the harness says: it must end with 0 and say every text in contains"""
+    status, output = run(args, env)
+    stale = STALE.search(output) if status else None
+    if stale:
+        raise NotBuilt(output + "\nThe harness lacks something: " + stale[0].strip().splitlines()[-1])
+    missing = [marker for marker in contains if marker not in output]
+    if status or missing:
+        raise Failed("\n".join([output, "Unexpected result: " + shlex.join(str(a) for a in args), f"exit status {status}",
+                                *("not said: " + marker.strip() for marker in missing)]))
+    return output
+
+
+def taken(source, *names):
+    """Types (NAME_t) and static functions as a file in src/ has them"""
+    text = (REPO / "src" / source).read_text()
+    out = []
+    for name in names:
+        start = re.search((r"^typedef struct \{[^{}]*\} %s;" if name.endswith("_t") else r"^static [^\n;]*\b%s\([^;{]*\{")
+                          % name, text, re.M)
+        if not start:
+            raise NotBuilt(f"src/{source} has no {name} any more")
+        end, level = start.end(), not name.endswith("_t")
+        while level:
+            level += (text[end] == "{") - (text[end] == "}")
+            end += 1
+        out.append(text[start.start():end] + "\n")
+    return "\n".join(out)
+
+
+def suite(work, name, *settings):
+    """make for a test in tools/, on a copy: it builds and writes beside its sources"""
+    folder = shutil.copytree(REPO / "tools" / name, work / name,
+                             ignore=shutil.ignore_patterns("build", "*_test", "tci_host", "played.raw", ".pid"))
+    return ["make", "-s", "--no-print-directory", "-C", folder, f"SRC={REPO / 'src'}", *settings]
+
+
+def script(name, what, file, *contains):
+    """A check that is a script of its own"""
+    def function():
+        with workspace() as (_, env):
+            print(command([sys.executable if file.endswith(".py") else "node", HERE / file], env, contains=contains).strip())
+    check(name, what)(function)
+
+
+# ---- the checks. The two that wait in real time come first: they start first ----
+
+@check("tci-client", "TCI over sockets with a client, 40 s in real time (tools/tci)")
+def tci_client():
+    with workspace() as (work, env):
+        with socket.socket() as free:
+            free.bind(("127.0.0.1", 0))
+            port = free.getsockname()[1]
+        make = suite(work, "tci", f"CONF={work / 'tci.conf'}", f"PORT={port}")
+        build([*make, "tci_audio_test", "tci_own_test", "tci_host"], env)
+        print(command([*make, "test"], env, contains=("OWNER OK", "ALL OK")).strip().splitlines()[-1])
+
+
+script("tailscale", "#58 Tailscale Funnel, the radio's own tool", "tailscale_checks.py")
+
+
+@check("tci", "C01 who owns a transmission, a start that waits, a close with work queued; the audio (tools/tci)")
+def tci():
+    with workspace() as (work, env):
+        make = suite(work, "tci", f"CONF={work / 'tci.conf'}")
+        build([*make, "tci_audio_test", "tci_own_test"], env)
+        print(command([*make, "audio_test", "own_test"], env, contains=("OWNER OK",)).strip().splitlines()[-1])
+
+
+@check("audio-owner", "who has the speaker (tools/audio_owner)")
+def audio_owner():
+    with workspace() as (work, env):
+        make = suite(work, "audio_owner")
+        build([*make, "audio_owner_test"], env)
+        print(command([*make, "test"], env, contains=(" 0 failed",)).strip().splitlines()[-1])
+
+
+@check("mic-keys", "#56 the hand mics' keys, each radio's GUI")
+def mic_keys():
+    with workspace() as (work, env):
         # The X6100's GUI knows its mic's codes only; the X6200's the H-22's besides (#56: its table off a radio),
         # a key sent with one of them marked as the H-22's, the X6100 mic's keys not (#145)
         for board, flags, known, h22 in (
@@ -62,7 +195,7 @@ def main():
                     "X6200, 0x14 held: press VOL+ (H-22), long VOL+ (H-22), long release VOL+ (H-22); "
                     "VOL+ down while held: 1, after: 0"))):
             binary = work / ("mic-keys-" + board.lower())
-            command([*CC, *cflags, *flags, *san, HERE / "mic-keys.c", "src/mic_keys.c", *gc, "-o", binary], env)
+            build([*CC, *cflags, *flags, *san, HERE / "mic-keys.c", "src/mic_keys.c", *gc, "-o", binary], env)
             print(f"#56 hand mic keys, the {board}'s GUI: every code into the log, each key of both mics:\n" + command(
                 [binary], env, contains=(
                     "main screen, 0xE4: press 3, release 3; log: hand mic: key 0xE4 (3)",
@@ -73,6 +206,10 @@ def main():
                     "codes 0x01-0xFF: logged 255, " + known,
                     board + ", the X6100 mic: 25 of 25 keys as they should be", *h22)).strip())
 
+
+@check("mic-screen", "#56 the hand mics' keys on the main screen")
+def mic_screen():
+    with workspace() as (work, env):
         # What the main screen does with the H-22's own keys (#56): ab_key(), the VOL+/VOL- repeat and mic_key_cb()
         # cut out of screen_main.c, each from where it starts to the end of the function named
         screen = (REPO / "src/screen_main.c").read_text()
@@ -97,8 +234,8 @@ def main():
                     "the H-22's 0 (50) let go: 6 m", "the H-22's dot held: nothing",
                     "74 of 74 cases as they should be"))):
             binary = work / ("mic-screen-" + board.lower())
-            command([*CC, *cflags, *flags, *san, "-I" + str(work), HERE / "mic-screen.c",
-                     "tools/speech/silent.c", *gc, "-o", binary], env)
+            build([*CC, *cflags, *flags, *san, "-I" + str(work), HERE / "mic-screen.c",
+                   "tools/speech/silent.c", *gc, "-o", binary], env)
             output = command([binary], env, contains=(
                 "F3 let go: action 3", "F3 held: action 13",
                 "VOL+ held 0.4 s: volume 32, \"Volume: 32\", every 100 ms",
@@ -110,32 +247,34 @@ def main():
                 "dot (50 MHz) let go: 6 m", "0 (144 MHz) let go: 2 m", *digits))
             print(f"Hand mic keys on the main screen, the {board}'s GUI:\n" + output.strip())
 
-        if sys.argv[1:] == ["--mic-only"]:
-            return
 
-        for script in ("web_checks.py", "log_checks.py", "updater_checks.py", "backup_checks.py", "tailscale_checks.py"):
-            output = command([sys.executable, HERE / script], env)
-            print(script + ":\n" + output.strip())
+script("web", "B08/B13 uploads and the cluster's alerts; #58 requests over Funnel", "web_checks.py")
+script("log", "B09/B17/C10 the Logs page's edits", "log_checks.py")
+script("updater", "A02/A03 an update interrupted", "updater_checks.py")
+script("backup", "A10/A22 a restore refused", "backup_checks.py")
+script("ptt-renewal", "B10 the Panel's PTT renewed", "ptt-renewal.js")
+script("keyboard-scope", "C09 the pages' keyboard", "keyboard-scope.js", "keyboard cases as they should be")
+script("edit-flow", "C12 the pages' edits", "edit-flow.js", "edit-flow cases as they should be")
+script("funnel-pages", "#58 Tailscale Funnel, the pages", "funnel-pages.js", "funnel page cases as they should be")
+script("status-line", "#58 the status line of the Panel and the Screen page", "status-line.js",
+       "status line cases as they should be")
+script("tune-page", "#85 TUNE for an external tuner, the Panel's side", "tune-page.js", "All tune page cases as they should be")
+script("ptt-hold", "C02 PTT hold, the page", "ptt-hold.js")
 
-        print("B10 PTT renewal:\n" + command(["node", HERE / "ptt-renewal.js"], env).strip())
-        print("C09 keyboard scope:\n" + command(["node", HERE / "keyboard-scope.js"], env,
-              contains=("keyboard cases as they should be",)).strip())
-        print("C12 edit flow:\n" + command(["node", HERE / "edit-flow.js"], env,
-              contains=("edit-flow cases as they should be",)).strip())
-        print("#58 Tailscale Funnel, the pages:\n" + command(["node", HERE / "funnel-pages.js"], env,
-              contains=("funnel page cases as they should be",)).strip())
-        print("#58 the status line of the Panel and the Screen page:\n" + command(["node", HERE / "status-line.js"], env,
-              contains=("status line cases as they should be",)).strip())
-        print("#85 TUNE for an external tuner, the Panel's side:\n" + command(["node", HERE / "tune-page.js"], env,
-              contains=("All tune page cases as they should be",)).strip())
 
-        # 26 October audit: the browser remote's commands, on the page and in the radio
-        print("C02 PTT hold, the page:\n" + command(["node", HERE / "ptt-hold.js"], env).strip())
-        command([sys.executable, HERE / "make-remote-harness.py"], env)
-        remote = work / "remote"
-        binary = remote / "remote"
-        command([*CC, *cflags, "-I" + str(remote), "-I" + str(HERE), remote / "remote-commands.c",
-                 remote / "control_owner.c", "src/tci_ws.c", "-pthread", "-o", binary], env)
+def remote_harness(work, env):
+    """The remote server's commands with their stand-ins (make-remote-harness.py), one scenario a run"""
+    build([sys.executable, HERE / "make-remote-harness.py"], env)
+    remote = work / "remote"
+    build([*CC, *cflags, "-I" + str(remote), "-I" + str(HERE), remote / "remote-commands.c",
+           remote / "control_owner.c", "src/tci_ws.c", "-pthread", "-lm", "-o", remote / "remote"], env)
+    return remote / "remote"
+
+
+@check("remote", "C02/C03/C13, #58, #85 the browser remote's commands, in the radio")
+def remote_commands():
+    with workspace() as (work, env):
+        binary = remote_harness(work, env)
         print("C02 ping numbers, the radio (fixed):\n" + command([binary, "ping"], env, contains=(
             "pongs: pong|pong 7|pong 9007199254740991|",)).strip())
         print("C02 PTT hold, the radio (fixed):\n" + command([binary, "ptt"], env, contains=(
@@ -204,23 +343,139 @@ def main():
             "read again: 2 sessions, the PC paired before: admin",
             "a new pairing: token handed out=1, in the file=0, its hash in the file=1")).strip())
 
-        command([sys.executable, HERE / "make-unkey-harness.py"], env)
+
+@check("remote-clients", "#46 two browsers with two tabs, a page gone with jobs queued, refused commands")
+def remote_clients():
+    with workspace() as (work, env):
+        binary = remote_harness(work, env)
+        print("a page gone with its commands queued:\n" + command([binary, "close"], env, contains=(
+            "its TUNE queued as the page goes: queued=1, started=0",
+            "another page in its place before the GUI thread got to it: started=0",
+            "a tune on the air: on=1, stopped=1, as the page gone=1, control free=1",
+            "its PTT held: keyed=1, let go at once=1, times=1, control free=1",
+            "its QSO queued: the other tab told pending=1, then ok=1, the page gone told nothing=1, writes=1",
+            "the page opened again, it asks and sends it again: ok=1, writes=1")).strip())
+        print("two browsers with two tabs each:\n" + command([binary, "tabs"], env, contains=(
+            "each browser's QSO 1, one written, one refused: Shack PC's tabs told ok=1 1, Kitchen phone's told no=1 1, writes=1",
+            "its other tab refused=3 of 3, the other browser=1 of 1: key downs=1, queued=0",
+            "the others let go, take control and close: still keyed=1, in control=1, told busy=1",
+            "a TUNE of its own, the others' tune 0 and a close: still on=1",
+            "control released, the other browser transmits, Shack PC closes: keyed=1, in control=1")).strip())
+        print("letters beyond ASCII in a QSO:\n" + command([binary, "unicode"], env, contains=(
+            "as sent=1, sent again and asked about: ok=1, writes=1",
+            "one letter different, the same number: conflict=1, writes=1",
+            "under a number of its own: as sent=1, writes=2")).strip())
+        print("refused commands:\n" + command([binary, "refused"], env, contains=(
+            "a browser that only watches, an operator's admin commands: refused 18 of 18",
+            "control at the radio: refused 9 of 9", "no such command: refused 3 of 3",
+            "refused 3 of 3; with room again, the same QSO refused=1, the tune's renewal starts=0",
+            "a new try of each: logged=1, writes=1, tune starts=1")).strip())
+
+
+@check("field-ref-busy", "#46 a reference from the browser with no room in the GUI thread's queue",
+       known="a reference with no room for it: told as sent, and lost")
+def field_ref_busy():
+    with workspace() as (work, env):
+        print(command([remote_harness(work, env), "busy"], env).strip())
+
+
+@check("ft8-worker", "C04 the FT8 decoder's thread let go before it runs, started twice, stopped twice")
+def ft8_worker():
+    with workspace() as (work, env):
+        binary = work / "ft8-worker"
+        build([*CC, *cflags, *san, HERE / "ft8-worker.c", *gc, "-pthread", "-lm", "-o", binary], env)
+        print(command([binary], env, contains=(
+            "let go before its first instruction: made=1 joined=1, left behind=0",
+            "started twice: 0 then -1, made=1 joined=1",
+            "stopped twice and started again: 0, made=2 joined=2",
+            "no thread to be had: -1, joined=0; tried again: 0, made=1 joined=1",
+            "running: made=1 joined=1, called the window after its join=0, left behind=0")).strip())
+
+
+@check("ft8-window", "C05/C06 the FT8 window closed with rows queued, a QSO saved while the sequence is reset")
+def ft8_window():
+    with workspace() as (work, env):
+        (work / "ft8_window_types.inc").write_text(
+            taken("ft8_window.c", "row_job_t", "ui_job_t", "done_qso_t", "saved_job_t", "wf_row_t"))
+        (work / "ft8_window_code.inc").write_text(
+            taken("ft8_window.c", "row_apply", "row_post", "gui_post", "ui_apply", "ui_post", "save_qso_apply", "save_qso",
+                  "qso_completed", "qso_lock", "qso_unlock", "decoder_stop", "wf_row_add", "cmp_float", "on_psd"))
+        build([*CXX, "-std=c++20", *common, *san, "-c", "src/scheduler.cpp", "-o", work / "scheduler.o"], env)
+        build([*CC, *cflags, *san, "-I" + str(work), "-c", HERE / "ft8-window.c", "-o", work / "ft8-window.o"], env)
+        binary = work / "ft8-window"
+        build([*CXX, *san, work / "ft8-window.o", work / "scheduler.o", *gc, "-pthread", "-lm", "-o", binary], env)
+        print(command([binary], env, contains=(
+            "open: list=1 waterfall=1 page=1 cursor=1, into a closed window=0, memory held=0",
+            "closed with jobs queued, more from the decoder's last turn: list=0 waterfall=0 page=0 cursor=0, "
+            "into a closed window=0, memory held=0",
+            "closed and opened again before the GUI ran them: list=0 waterfall=0 page=0 cursor=0, "
+            "into a closed window=0, memory held=0",
+            "the new window's own: list=1 waterfall=1 page=1 cursor=1, into a closed window=0, memory held=0",
+            "the queue full (64 jobs): the row taken=0, memory held=0",
+            "a QSO completed, the sequence reset while it is logged: ADIF=1 database=1 UDP=1, the sequence locked "
+            "meanwhile=0, DL1ABC JO31 sent -12 rcvd -7 on 14.0755 MHz",
+            "the day's log, from the GUI: 1",
+            "a QSO from the decoder's last turn, the window closed: ADIF=1 database=1 UDP=1 day's log=1, "
+            "into a closed window=0")).strip())
+
+
+def log_unicode(work, env):
+    (work / "parse_log_text.inc").write_text(taken("dialog_field.c", "parse_log_text"))
+    binary = work / "log-unicode"
+    build([*CC, *cflags, *san, "-I" + str(work), HERE / "log-unicode.c", "src/field/flog.c", *gc, "-o", binary], env)
+    return binary
+
+
+@check("log-unicode", "#46 letters beyond ASCII from the browser into the day's ADIF log")
+def log_unicode_whole():
+    with workspace() as (work, env):
+        print(command([log_unicode(work, env), "whole", work / "day.adi"], env, contains=(
+            "in the log as sent: name=1 QTH=1 country=1 comment=1; the radio reads 2 QSOs, the one after it OK1CCC",)).strip())
+
+
+@check("log-unicode-long", "#46 such letters in a field longer than the radio keeps", known=", cut inside a letter")
+def log_unicode_long():
+    with workspace() as (work, env):
+        print(command([log_unicode(work, env), "long"], env).strip())
+
+
+@check("unkey", "B01 a TCI unkey after the radio's own input")
+def unkey():
+    with workspace() as (work, env):
+        build([sys.executable, HERE / "make-unkey-harness.py"], env)
         binary = work / "unkey"
-        command([*CC, *cflags, "-I" + directory, work / "unkey-ownership.c",
-                 work / "control_owner.c", "-pthread", "-o", binary], env)
+        build([*CC, *cflags, "-I" + str(work), work / "unkey-ownership.c",
+               work / "control_owner.c", "-pthread", "-o", binary], env)
         print("B01 TCI unkey (fixed):\n" + command([binary], env,
               contains=("after local input and explicit unkey: keyed=0, tx_session_end_calls=1",
                         "after listen-only and explicit unkey: keyed=0, tx_session_end_calls=2",
                         "after listen-only and its CW's unkey: keyed=0, tx_session_end_calls=3")).strip())
 
-        command([sys.executable, HERE / "make-log-harness.py"], env)
+
+@check("log-receipts", "B07 the receipts of the browsers' QSOs")
+def log_receipts():
+    with workspace() as (work, env):
+        build([sys.executable, HERE / "make-log-harness.py"], env)
         binary = work / "log-identities"
-        command([*CC, *cflags, work / "log-identities.c", "-pthread", "-o", binary], env)
+        build([*CC, *cflags, work / "log-identities.c", "-pthread", "-o", binary], env)
         print("B07 log receipts (fixed):\n" + command([binary], env,
               contains=("browser 0: logged 1 ok", "browser 1: logged 1 unknown", "writes=2")).strip())
 
-        cfg = ["src/cfg/settings_manager.cpp", "src/cfg/subject.cpp", "src/cfg/pending_writes.cpp",
-               "src/cfg/storage_policy.cpp", "src/cfg/db.cpp", "src/cfg/smeter_att.c"]
+
+@check("settings", "B11/B12, #91, #104, #137, #168 the VFOs, bands, filters and a transverter's power as kept")
+def settings():
+    with workspace() as (work, env):
+        # The GUI's band query (src/cfg/db.cpp) has a FULL OUTER JOIN: with an older SQLite no settings are read at all
+        (work / "sqlite.c").write_text("#include <sqlite3.h>\n#if SQLITE_VERSION_NUMBER < 3039000\n"
+                                       "#error the settings need SQLite 3.39 or later\n#endif\n")
+        build([*CC, "-fsyntax-only", work / "sqlite.c"], env)
+        cfg = []
+        for source in ("settings_manager.cpp", "subject.cpp", "pending_writes.cpp", "storage_policy.cpp",
+                       "db.cpp", "smeter_att.c", "kbd_devices.c", "apps_list.c", "lo_offset.c"):
+            compiler = [*CXX, "-std=c++20", *common] if source.endswith(".cpp") else [*CC, *cflags]
+            obj = work / (source + ".o")
+            build([*compiler, "-c", "src/cfg/" + source, "-o", obj], env)
+            cfg.append(obj)
         for source, markers in (
             ("vfo.cpp", ("after B=7100000: band=7 A=14100000 B=7100000 mode=2", "persisted B=7100000",
                          "after toggle: band=4 A=14100000 B=7100000 vfo=1",
@@ -258,8 +513,8 @@ def main():
                                 "on battery, off 2 m: restored pwr=5 held=0 top=5")),
         ):
             binary = work / Path(source).stem
-            command([*CXX, "-std=c++20", *common, HERE / source, *cfg, *gc,
-                     "-pthread", "-lsqlite3", "-o", binary], env)
+            build([*CXX, "-std=c++20", *common, HERE / source, *cfg, *gc,
+                   "-pthread", "-lsqlite3", "-o", binary], env)
             print(source + ":\n" + command([binary], env, contains=markers).strip())
 
         # Issue #91: the Panel's Filter pop-up against the radio's filter rules: the production SettingsManager
@@ -268,8 +523,8 @@ def main():
         start = server.index("        case P_FILTER:")
         (work / "panel_filter.inc").write_text(server[start:server.index("        case P_ATU:", start)])
         binary = work / "filter-rules"
-        command([*CXX, "-std=c++20", *common, "-I" + directory, HERE / "filter-rules.cpp", *cfg,
-                 "src/cfg/computed_api.cpp", *gc, "-pthread", "-lsqlite3", "-o", binary], env)
+        build([*CXX, "-std=c++20", *common, "-I" + str(work), HERE / "filter-rules.cpp", *cfg,
+               "src/cfg/computed_api.cpp", *gc, "-pthread", "-lsqlite3", "-o", binary], env)
         print("#91 the Panel's filter presets and edges, as the radio keeps them:\n" + command(
             ["node", HERE / "panel-filter.js", binary], env, contains=("filter cases as they should be",)).strip())
 
@@ -282,12 +537,12 @@ def main():
             "static void panel_band(const pcmd_t *p) {\n    switch (p->id) {\n"
             + server[start:server.index("        case P_VFO:", start)] + "    }\n}\n\n"
             + screen[step:screen.index("\n}\n", step) + 3])
-        command([*CC, *cflags, "-c", "src/cfg/ham_bands.c", "-o", work / "ham_bands.o"], env)
-        command([*CC, *cflags, "-c", "src/cfg/tx_ranges.c", "-o", work / "tx_ranges.o"], env)   # the TX ranges (#247)
+        build([*CC, *cflags, "-c", "src/cfg/ham_bands.c", "-o", work / "ham_bands.o"], env)
+        build([*CC, *cflags, "-c", "src/cfg/tx_ranges.c", "-o", work / "tx_ranges.o"], env)   # the TX ranges (#247)
         binary = work / "band-keys"
-        command([*CXX, "-std=c++20", *common, "-I" + directory, HERE / "band-keys.cpp", *cfg,
-                 "src/cfg/settings_manager_api.cpp", work / "ham_bands.o", work / "tx_ranges.o", *gc, "-pthread",
-                 "-lsqlite3", "-o", binary], env)
+        build([*CXX, "-std=c++20", *common, "-I" + str(work), HERE / "band-keys.cpp", *cfg,
+               "src/cfg/settings_manager_api.cpp", work / "ham_bands.o", work / "tx_ranges.o", *gc, "-pthread",
+               "-lsqlite3", "-o", binary], env)
         every_band = "80m, 60m, 40m CW, 40m SSB, 30m, 20m CW, 20m SSB, 17m, 15m, 12m, CB A, CB B, CB C, CB D, 10m, 6m"
         every_band_down = ", ".join(every_band.split(", ")[-2::-1]) + ", 160m"
         print("#168 the band keys from the browser and on the radio:\n" + command([binary], env, contains=(
@@ -307,21 +562,35 @@ def main():
             "locked: 20m SSB state again=1",
             "REV with a TX shift on 10m, away and back: vfo=1 B=30000000 A=29500000 band=10m")).strip())
 
+
+@check("adif-frequency", "B03 a frequency in the day's log")
+def adif_frequency():
+    with workspace() as (work, env):
         binary = work / "adif-frequency"
-        command([*CC, *cflags, *san, HERE / "adif-frequency.c", "src/field/flog.c", *gc, "-o", binary], env)
+        build([*CC, *cflags, *san, HERE / "adif-frequency.c", "src/field/flog.c", *gc, "-o", binary], env)
         command([binary], env)
         print("B03 (fixed): the ADIF formatter writes 145.5 MHz within its buffer (since #174 the day's log's)")
 
+
+@check("ws-handshake", "C08, #58, #105 which pages may open a WebSocket")
+def ws_handshake():
+    with workspace() as (work, env):
         binary = work / "ws-handshake"
-        command([*CC, *cflags, *san, HERE / "ws-handshake.c", *gc, "-o", binary], env)
+        build([*CC, *cflags, *san, HERE / "ws-handshake.c", *gc, "-o", binary], env)
         print("C08 WebSocket names (26 October audit, fixed), Tailscale Funnel's requests (#58), the radio's own "
               "names (#105), Pat's mailbox (port 8080) refused on the radio (#105 review) and the https page's "
               "sockets on its own port (#58):\n" + command(
             [binary], env, contains=("63 of 63 cases as they should be",)).strip())
         binary = work / "ws-handshake-pc"
-        command([*CC, *cflags, *san, "-DHOST_BUILD", HERE / "ws-handshake.c", *gc, "-o", binary], env)
+        build([*CC, *cflags, *san, "-DHOST_BUILD", HERE / "ws-handshake.c", *gc, "-o", binary], env)
         print("The same on the PC build, whose web configurator is on port 8080:\n" + command(
             [binary], env, contains=("58 of 58 cases as they should be",)).strip())
+
+
+@check("freq-lock", "#111 the frequency lock and an app's hold")
+def freq_lock():
+    with workspace() as (work, env):
+        screen = (REPO / "src/screen_main.c").read_text()
 
         # Issue #111: the user's frequency lock and an app's hold, cut out of screen_main.c: from the end of
         # cw_mode() to the end of toggle_freq_lock(), and main_screen_lock_freq() to main_screen_freq_locked()
@@ -338,14 +607,16 @@ def main():
             "typedef struct SubjectInt SubjectInt;\n"
             "int32_t subject_i_get(SubjectInt *s);\nvoid subject_i_set(SubjectInt *s, int32_t v);\n"
             "void freq_strip_set_lock(bool user_lock);\nvoid info_lock_mode(bool lock);\n"
-            "static SubjectInt *freq_lock;\nstatic bool user_lock, app_lock;\n"
+            '#include "dial_lock.h"\n'
+            "static SubjectInt *freq_lock;\nstatic dial_lock_t dial;\nstatic int cfg_dial_lock;\n"
+            "#define param_i_get(p) (p)\n#define param_i_set(p, v) ((p) = (v))\n"
             "static bool band_lock, mode_lock, ab_lock;\n" +
             screen[end_of("static bool cw_mode("):end_of("toggle_freq_lock(void) {")] + "\n" +
             screen[screen.index("void main_screen_lock_freq("):end_of("bool main_screen_freq_locked(")] + "\n"
             "void lock_key(void) { toggle_freq_lock(); }\n"
             "void lock_init(SubjectInt *s) { freq_lock = s; }\n")
         binary = work / "freq-lock"
-        command([*CC, *cflags, *san, HERE / "freq-lock.c", work / "freq_lock_cut.c", "-o", binary], env)
+        build([*CC, *cflags, *san, HERE / "freq-lock.c", work / "freq_lock_cut.c", "-o", binary], env)
         print("#111 the user's frequency lock and an app's hold:\n" + command([binary], env, contains=(
             "FT8 closed, the lock set before it: locked 1, user's lock 1, LOCK shown 1",
             "FT8 opened, no lock: locked 1, user's lock 0, LOCK shown 0",
@@ -353,31 +624,39 @@ def main():
             "JS8 closed: locked 1, user's lock 1, LOCK shown 1",
             "16 of 16 cases as they should be")).strip())
 
+
+@check("bat-cap", "#49 the battery % shown")
+def bat_cap():
+    with workspace() as (work, env):
         # Issue #49: the battery % shown, the base's or the voltage's; down at the steep end of the curve the
         # voltage's stays, where it met a base stuck at 0 % and gave 0 % with half an hour still in the pack,
         # and is taken there for a base at 0 % from the start (the radio switched on at 7.3 V); #160: back up 0.1 V
         # only after a minute, so 9 % stays on the 7.3/7.2 V step
         binary = work / "bat-cap"
-        command([*CC, *cflags, *san, HERE / "bat-cap.c", "src/bat_watch.c", *gc, "-o", binary], env)
+        build([*CC, *cflags, *san, HERE / "bat-cap.c", "src/bat_watch.c", *gc, "-o", binary], env)
         print("#49 the battery % shown:\n" + command([binary], env, contains=(
             "base at 0-3 %: 8.2 V 98, 8.1 V 94, 8.0 V 88, 7.9 V 84, 7.8 V 80, 7.7 V 73, 7.6 V 65, 7.5 V 56, 7.4 V 42, "
             "7.3 V 24, 7.2 V 9, 7.3 V 9, 7.2 V 9, 7.1 V 3, 7.0 V 1, 6.9 V 1, 6.8 V 0, 6.5 V 0\n",
-            "base too high: 7.8 V 91, 7.7 V 90, 7.6 V 88, 7.5 V 56, 7.4 V 42, 7.3 V 24, 7.2 V 9, 7.1 V 3, 7.0 V 1, "
-            "6.8 V 0, 6.6 V 0, 6.5 V 0\n",
+            "base too high: 7.8 V 91, 7.7 V 90, 7.6 V 88, 7.5 V 86, 7.4 V 80, 7.3 V 78, 7.2 V 72, 7.1 V 71, 7.0 V 70, "
+            "6.8 V 70, 6.6 V 51, 6.5 V 0\n",
             "base that counts right: 8.3 V 100, 8.2 V 97, 8.0 V 90, 7.8 V 78, 7.6 V 63, 7.4 V 45, 7.3 V 26, 7.2 V 12, "
             "7.1 V 4, 6.9 V 1, 6.5 V 0\n",
-            "base at 15 %: 7.5 V 56, 7.4 V 42, 7.3 V 24, 7.2 V 9, 7.1 V 3, 6.9 V 1\n",
+            "base at 15 %: 7.5 V 56, 7.4 V 42, 7.3 V 24, 7.2 V 15, 7.1 V 15, 6.9 V 15\n",
             "base at 0 % from 7.3 V: 7.3 V 24, 7.2 V 9, 7.3 V 9, 7.2 V 9, 7.1 V 3, 7.0 V 1, 6.8 V 0\n",
             "base that counts right from 7.3 V: 7.3 V 26, 7.2 V 12, 7.2 V 5, 7.1 V 3, 6.9 V 1, 6.8 V 0, 6.5 V 0\n",
             "base back after a charge: 8.1 V 94, 8.1 V 95, 8.0 V 90\n",
             "base back at 7.4 V: 7.5 V 56, 7.4 V 42, 7.4 V 35, 7.3 V 22\n")).strip())
 
+
+@check("bat-est", "#108 the time to full")
+def bat_est():
+    with workspace() as (work, env):
         # Issue #108: on external power, battery_log.csv rows replayed through bat_est.c one by one; with the charger
         # off the plug from the first row (it was the lightning sign and a time to full for a minute), a flag that
         # comes one row late keeps its time to full from the second, at 90 % and more too, and two rows late there
         # from the third (the end of a charge does not count the row a stretch starts with)
         binary = work / "bat-est"
-        command([*CC, *cflags, *san, HERE / "bat-est.c", "src/bat_est.c", *gc, "-o", binary], env)
+        build([*CC, *cflags, *san, HERE / "bat-est.c", "src/bat_est.c", *gc, "-o", binary], env)
         print("#108 the time to full on the supply:\n" + command([binary], env, contains=(
             "Charger Off at 60 %: 60 % plug, 60 % plug, 60 % plug, 60 % plug, 60 % plug\n",
             "Charger Off at 92 %: 92 % plug, 92 % plug, 92 % plug, 92 % plug, 92 % plug\n",
@@ -391,6 +670,11 @@ def main():
             "charging at 70 %, the flag off for a row: 70 % bolt ~4h03, 70 % bolt ~4h03, 71 % bolt ~3h54, "
             "71 % bolt ~3h54, 71 % bolt ~3h54\n",
             "charged to 97 %: 96 % bolt ~0h33, 97 % bolt ~0h25, 97 % plug, 97 % plug, 97 % plug, 97 % plug\n")).strip())
+
+
+@check("boot-picture", "#101 the boot picture")
+def boot_picture():
+    with workspace() as (work, env):
         # Issue #101: bootanim/bootanim.c on the PC for each radio, its framebuffer a file and the radio's libraries
         # stand-ins (bootanim-host.c): the owner's boot picture, and ours when that one can't be read
         include = work / "bootanim-include"
@@ -402,30 +686,45 @@ def main():
         animations = []
         for board, flags in (("x6100", []), ("x6200", ["-DBOARD_X6200"])):
             animations.append(work / ("bootanim-" + board))
-            command([*CC, *cflags, *flags, "-U_FORTIFY_SOURCE", "-I" + str(include), "-I" + str(HERE),
-                     "bootanim/bootanim.c", HERE / "bootanim-host.c", "-Wl," + wraps, "-lpng", "-lsqlite3", "-lasound",
-                     "-lm", "-pthread", "-o", animations[-1]], env)
+            build([*CC, *cflags, *flags, "-U_FORTIFY_SOURCE", "-I" + str(include), "-I" + str(HERE),
+                   '-DBOOT_SOFTWARE="audit"', '-DBASE_SEEN="/dev/null"', "bootanim/bootanim.c", "bootanim/boot_call.c",
+                   "src/boot_cw.c", "src/cw_decoder/morse_code.c", HERE / "bootanim-host.c",
+                   "-Wl," + wraps, "-lpng", "-lsqlite3", "-lasound",
+                   "-lm", "-pthread", "-o", animations[-1]], env)
         print("#101 the boot picture:\n" + command([sys.executable, HERE / "boot_picture_checks.py", *animations], env,
               contains=("The boot picture (#101): 76 of 76 cases as they should be",)).strip())
 
+
+@check("adif-input", "B04 an ADIF file cut short")
+def adif_input():
+    with workspace() as (work, env):
         fixture = work / "truncated.adi"
         fixture.write_bytes(b"<CALL:5")
         binary = work / "adif-input"
-        command([*CC, *cflags, *san, HERE / "adif-input.c", HERE / "guard-malloc.c",
-                 "src/adif.c", *gc, "-Wl,--wrap=malloc", "-Wl,--wrap=free", "-o", binary], env)
+        build([*CC, *cflags, *san, HERE / "adif-input.c", HERE / "guard-malloc.c",
+               "src/adif.c", *gc, "-Wl,--wrap=malloc", "-Wl,--wrap=free", "-o", binary], env)
         command([binary, fixture], env, contains=("records=0",))
         print("B04 (fixed): a file ending in a length's digits is read within its bytes")
 
+
+@check("field-input", "B06 a record of the day's log cut short")
+def field_input():
+    with workspace() as (work, env):
+        fixture = work / "truncated.adi"
         fixture.write_bytes(b"<eor>" + b" " * 1009 + b"<CALL:15>")
         binary = work / "field-input"
-        command([*CC, *cflags, *san, HERE / "field-input.c", "src/field/flog.c", *gc,
-                 "-o", binary], env)
+        build([*CC, *cflags, *san, HERE / "field-input.c", "src/field/flog.c", *gc,
+               "-o", binary], env)
         command([binary, fixture], env, contains=("records=0",))
         print("B06 (fixed): the Field Ops reader skips a record whose field runs past it")
 
+
+@check("qso-mode", "#92 the mode of a QSO logged by hand")
+def qso_mode():
+    with workspace() as (work, env):
         # Issue #92: the mode of a QSO logged by hand, the app open naming it; no FT8 in USB-D without one
         binary = work / "qso-mode"
-        command([*CC, *cflags, *san, HERE / "qso-mode.c", "src/field/flog.c", *gc, "-o", binary], env)
+        build([*CC, *cflags, *san, HERE / "qso-mode.c", "src/field/flog.c", *gc, "-o", binary], env)
         print("#92 the mode of a QSO logged by hand:\n" + command([binary], env, contains=(
             "PSK31, USB-D, 14070.000 kHz: PSK31", "PSK31, USB-D, 14074.500 kHz: PSK31",
             "Olivia, USB-D, 14071.000 kHz: OLIVIA", "JTTY, USB-D, 14090.000 kHz: JTTY",
@@ -446,8 +745,109 @@ def main():
                 "FT8 -> FT8", "FT4 -> FT4", "FT2 -> FT2", "JS8 -> JS8", "PSK31 -> PSK31", "PSK63 -> PSK63",
                 "Olivia -> OLIVIA", "JTTY -> JTTY", "RTTY -> RTTY", "SSTV -> SSTV", "WSPR -> WSPR")).strip())
 
-    print("All reproduced findings and the selected original-fix checks matched the audits.")
+
+@check("runner", "#46 this runner: a defect told apart from a harness that no longer builds")
+def runner():
+    with workspace() as (work, env):
+        good, defect = "int main(void) { return 0; }\n", '#include <stdio.h>\nint main(void) { puts("the defect"); return 1; }\n'
+        broken, lacks = "#error the defect\n", "print('the defect')\nnew_helper()\n"
+        wrong = 0
+        for what, source, known, want in (
+                ("a program that does as it should", good, None, PASSED),
+                ("one that does not", defect, None, FAILED),
+                ("one that does not compile", broken, None, NOT_BUILT),
+                ("a script that lacks a helper", lacks, None, NOT_BUILT),
+                ("one whose function is gone", "code = {}\ncode['gone']()\n", None, NOT_BUILT),
+                ("one whose program is not installed", "import subprocess\nsubprocess.run(['no-such-tool'])\n", None, NOT_BUILT),
+                ("a known defect", defect, "the defect", KNOWN),
+                ("one that fails in another way", defect, "another defect", FAILED),
+                ("one that is gone", good, "the defect", FAILED),
+                ("one whose harness does not compile", broken, "the defect", NOT_BUILT),
+                ("one whose script lacks a helper", lacks, "the defect", NOT_BUILT)):
+            def case():
+                c = source.startswith(("int", "#"))
+                file = work / ("case.c" if c else "case.py")
+                file.write_text(source)
+                if c:
+                    build([*CC, file, "-o", work / "case"], env)
+                command([work / "case"] if c else [sys.executable, file], env)
+            state = outcome(case, known)[0]
+            print(f"{what}: {state}")
+            wrong += state != want
+        for what, case, want in (
+                ("a text not said", lambda: command(["echo", "one"], env, contains=("two",)), FAILED),
+                ("a function gone from src/", lambda: taken("ft8_window.c", "no_such_function"), NOT_BUILT),
+                ("a tool that is not installed", lambda: command([work / "no-such-tool"], env), NOT_BUILT)):
+            state = outcome(case)[0]
+            print(f"{what}: {state}")
+            wrong += state != want
+        if wrong:
+            raise Failed(f"{wrong} not told as they should be")
+
+
+# ---- the runner ----
+
+def outcome(function, known=None):
+    """How a check ends, and what it said"""
+    said = io.StringIO()
+    with contextlib.redirect_stdout(said):
+        try:
+            function()
+            state = FAILED if known else PASSED
+            if known:
+                print("The defect on record is gone: take known= out of this check")
+        except Failed as failure:
+            state = KNOWN if known and known in str(failure) else FAILED
+            print(failure)
+        except NotBuilt as why:
+            state = NOT_BUILT
+            print(why)
+        except Exception:       # the check's own steps: its place in the sources is gone, a tool is missing
+            state = NOT_BUILT
+            print(traceback.format_exc())
+    return state, said.getvalue().strip()
+
+
+def judged(name):
+    _, function, known = CHECKS[name]
+    return outcome(function, known)
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    parser.add_argument("names", nargs="*", metavar="NAME", help="run only these checks")
+    parser.add_argument("--list", action="store_true", help="name the checks and run none")
+    parser.add_argument("--mic-only", action="store_true", help="run only the hand mics' checks")
+    parser.add_argument("-j", "--jobs", type=int, default=min(8, len(os.sched_getaffinity(0))),
+                        help="how many checks at the same time (%(default)s)")
+    options = parser.parse_args()
+    if options.list:
+        for name, (what, _, known) in CHECKS.items():
+            print(f"{name:18}{what}" + (" (known defect)" if known else ""))
+        return 0
+    names = options.names or (["mic-keys", "mic-screen"] if options.mic_only else list(CHECKS))
+    if not set(names) <= set(CHECKS):
+        parser.error("no such check: " + ", ".join(sorted(set(names) - set(CHECKS))) + " (--list names them)")
+    if not (REPO / "lvgl/lvgl.h").exists():
+        print("LVGL is not checked out: git submodule update --init lvgl")
+        return 2
+
+    states = {}
+    with ProcessPoolExecutor(options.jobs) as pool:
+        jobs = {pool.submit(judged, name): name for name in names}
+        for job in as_completed(jobs):
+            name = jobs[job]
+            states[name], said = job.result()
+            print(f"==== {name}: {CHECKS[name][0]}\n{said}\n---- {name}: {states[name]}\n", flush=True)
+    count = {state: [name for name in names if states[name] == state] for state in (PASSED, KNOWN, FAILED, NOT_BUILT)}
+    for state, which in count.items():
+        print(f"{len(which)} {state}" + ("" if state == PASSED or not which else ": " + ", ".join(which)))
+    if count[FAILED] or count[NOT_BUILT]:
+        return 1 if count[FAILED] else 2
+    if set(names) == set(CHECKS):
+        print("All reproduced findings and the selected original-fix checks matched the audits.")
+    return 0
 
 
 if __name__ == "__main__":
-    main()
+    sys.exit(main())

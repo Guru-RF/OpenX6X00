@@ -145,3 +145,7 @@ void x6100_control_record_set(bool on) { (void)on; touched("the base"); }
 bool x6200_control_init(void) { touched("the base"); return false; }
 void x6200_control_rxvol_set(uint8_t vol) { (void)vol; touched("the base"); }
 void x6200_control_record_set(bool on) { (void)on; touched("the base"); }
+
+/* Compare the fallback picture pixel for pixel, without the version overlay. */
+#include "bootanim/boot_ver.h"
+bool boot_ver_draw(uint8_t *logo, int w, int h, const char *software, const char *base) { return true; }

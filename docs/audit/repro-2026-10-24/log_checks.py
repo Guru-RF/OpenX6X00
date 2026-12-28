@@ -4,6 +4,7 @@ import fcntl
 import hashlib
 import io
 import json
+import mmap
 import os
 import re
 import runpy
@@ -14,7 +15,7 @@ from types import SimpleNamespace
 
 path=Path(__file__).resolve().parents[3] / 'webserver/src/x6100_webserver/apps.py'
 tree=ast.parse(path.read_text())
-needed={'field_path','adif_split','adif_tag','adif_set','adif_del','adif_get','edit_qso','adif_fields','log_records','api_error','put_log_qso','rec_id','set_ref','ref_prog','ref_norm','log_unchanged','export_logs'}
+needed={'field_path','adif_split','adif_tag','adif_set','adif_del','adif_get','edit_qso','edit_records','ok_noted','gma_ref','adif_fields','log_records','api_error','put_log_qso','rec_id','set_ref','ref_prog','ref_norm','log_unchanged','export_logs'}
 selected=[]
 for node in tree.body:
     if isinstance(node,ast.FunctionDef) and node.name in needed:
@@ -22,6 +23,8 @@ for node in tree.body:
     elif isinstance(node,ast.Assign) and any(isinstance(t,ast.Name) and t.id in ('SOTA_REF','POTA_REF','REF_SIG','TILE','LOG_FIELDS','SUBMODE_OF') for t in node.targets):selected.append(node)
 bottle=SimpleNamespace(request=SimpleNamespace(),response=SimpleNamespace())
 ns={'fcntl':fcntl,'hashlib':hashlib,'json':json,'os':os,'re':re,'bottle':bottle,'settings':SimpleNamespace()}
+# No secondary QSO database or app logs in these fixtures.
+ns.update(mmap=mmap, follow_qsos=lambda changed: [])
 exec(compile(ast.Module(body=selected,type_ignores=[]),str(path),'exec'),ns)
 with tempfile.TemporaryDirectory(prefix='x6log-') as td:
     ns['settings'].FIELD_DIR=td
@@ -34,7 +37,7 @@ with tempfile.TemporaryDirectory(prefix='x6log-') as td:
     result_b=ns['edit_qso']('day.adi',1,lambda _:None,ids[1])   # the row number is stale, the id says K1BBB
     remaining=[ns['adif_fields'](r)['call'] for r in ns['log_records']('day.adi')]
     print('delete tab A index 0, tab B stale index 1 with its id; errors:',result_a,result_b,'remaining:',remaining)
-    assert result_a is None and result_b is None and remaining==['K1CCC']
+    assert result_a == result_b == {"status": "OK"} and remaining==['K1CCC']
     stale=ns['edit_qso']('day.adi',0,lambda _:None,ids[0])      # K1AAA is gone: a conflict, nothing deleted
     print('delete a QSO no longer there:',stale,'HTTP',bottle.response.status)
     assert bottle.response.status==409 and [ns['adif_fields'](r)['call'] for r in ns['log_records']('day.adi')]==['K1CCC']
