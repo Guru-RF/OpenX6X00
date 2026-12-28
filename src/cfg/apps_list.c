@@ -27,6 +27,7 @@ static const struct {
     [APPID_RECORDER]    = {"recorder", "Recorder"},
     [APPID_CWTRAINER]   = {"cwtrainer", "CW Trainer"},
     [APPID_CW_KBD]      = {"cwkbd", "CW Keyboard"},
+    [APPID_CW_CONSOLE]  = {"cwconsole", "CW Console"},
     [APPID_MAIL]        = {"mail", "Mail"},
     [APPID_GPS]         = {"gps", "GPS / Clock"},
     [APPID_SCREEN_REC]  = {"screenrec", "Screen Rec"},

@@ -54,6 +54,7 @@
 #include "charger_step.h"
 #include "dial_lock.h"
 #include "dialog_cw_kbd.h"
+#include "dialog_cw_console.h"
 #include "winlink.h"
 #include "winlink_mail.h"
 #include "voice_messages.h"
@@ -676,6 +677,7 @@ static const char *app_name(press_action_t a) {
         case ACTION_APP_CWTRAINER:  return "CW Trainer";
         case ACTION_APP_WSPR:       return "WSPR";
         case ACTION_APP_CW_KBD:     return "CW Keyboard";
+        case ACTION_APP_CW_CONSOLE: return "CW Console";
         case ACTION_APP_FIELD:      return "Field Ops";
         case ACTION_APP_BANDS:      return "Bands";
         case ACTION_APP_SNAKE:      return "Snake";
@@ -791,6 +793,7 @@ static void start_app(press_action_t app_action, int32_t rtty_freq, int32_t rtty
         {ACTION_APP_CWTRAINER, &dialog_cw_trainer},
         {ACTION_APP_WSPR, &dialog_wspr},
         {ACTION_APP_CW_KBD, &dialog_cw_kbd},
+        {ACTION_APP_CW_CONSOLE, &dialog_cw_console},
         {ACTION_APP_FIELD, &dialog_field},
         {ACTION_APP_BANDS, &dialog_bands},
         {ACTION_APP_SNAKE, &dialog_snake},
@@ -900,7 +903,7 @@ void main_screen_action(press_action_t action) {
                 action == ACTION_APP_SCAN || action == ACTION_APP_IRADIO || action == ACTION_APP_ZELLO ||
                 action == ACTION_APP_FLIGHTS || action == ACTION_APP_AERO || action == ACTION_APP_CB ||
                 action == ACTION_APP_METEO || action == ACTION_APP_MAIL || action == ACTION_APP_HFDL ||
-                action == ACTION_APP_XOTA) {
+                action == ACTION_APP_XOTA || action == ACTION_APP_CW_CONSOLE) {
                 main_screen_start_app(action);
             }
             break;

@@ -27,6 +27,13 @@ float cw_get_tone_freq(void);
 /* Decoded speed (WPM), the last one measured */
 int cw_get_wpm(void);
 
+/* The last decoded character's signal over the noise (dB), as the squelch measures it */
+float cw_get_snr(void);
+
+/* The CW Console is open: the decoder runs whatever the Decoder setting says, its text to the console's sink
+ * (cw_decoder_set_sink). The squelch and the speed range stay the band's. Any thread */
+void cw_console_set(bool on);
+
 /* CW trainer: decode always (the decoder listens to the sidetone), its speed down to 5 WPM, the lowest key speed (10
  * on the band) */
 void cw_trainer_set(bool on);

@@ -768,6 +768,9 @@ class SettingsManager {
     // CW keyboard and the main screen CW line: each letter keyed as typed
     Parameter<int32_t> p_cw_live{"cw_live", false, 0, 1,
         StorageType::GLOBAL, pending_writes_, &global_params_};
+    // CW Console: its received text read by DeepCW (src/deepcw), not by the CW decoder
+    Parameter<int32_t> p_cw_console_deep{"cw_console_deep", true, 0, 1,
+        StorageType::GLOBAL, pending_writes_, &global_params_};
 
     // AGC
     Parameter<int32_t> p_agc_hang{"agc_hang", false, 0, 1,

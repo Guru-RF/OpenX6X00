@@ -25,6 +25,7 @@ closed v0.129, finds the same things under these names:
 | SWR Scan, "Sweep, transmits" | SWR scan, "SWR sweep, transmits" | |
 | Recorder, "RX audio" | Recorder, "Record and play RX" | the RX recorder |
 | CW Trainer, "Learn CW" | CW Trainer, "Learn CW" | |
+| CW Console, "Read, tune, send" | - | the [CW Console](MANUAL.md#cw-console): the station read live (DeepCW or the CW decoder), tuning, the calls and report heard, QSO messages, typed CW |
 | CW Keyboard, "CW as you type" | - | the CW Keyboard app: with Live each letter is keyed as it is typed |
 | Mail, "Winlink, no phone" | - | Winlink mail on the radio: read, write, connect to a gateway |
 | GPS / Clock, "Position, time" | GPS, "Position and time" | the position, the satellites and the clock: NTP, GPS or a time station |

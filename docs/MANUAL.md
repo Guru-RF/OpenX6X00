@@ -20,7 +20,7 @@ Settings. Button and option names are written as the radio shows them.
 - [Settings](#settings): [General](#general-tab), [Display](#display-tab) ([screensaver](#screensaver), [panel stripes fix](#panel-stripes-fix)), [Audio](#audio-tab), [Wireless](#wireless-tab), [Bluetooth](#bluetooth-tab), [Keys](#keys-tab), [Cluster](#cluster-tab), [TX Cal](#tx-cal-tab), [Info](#info-tab), [Walkie](#walkie-tab), [Voice](#voice-tab)
 - [Transmitting](#transmitting): [amateur bands only](#amateur-bands-only), [no TX without data from the base](#no-tx-without-data-from-the-base), [TX shift](#tx-shift), [transverter TX power limit](#transverter-tx-power-limit), [SWR scan and the tuner](#swr-scan-and-the-tuner), [TUNE for an external tuner](#tune-for-an-external-tuner), [digital-mode TX level](#digital-mode-tx-level), [recording voice messages](#recording-voice-messages), [ALC in CW](#alc-in-cw), [PA bias](#pa-bias-x6200), [register 32](#register-32-x6200)
 - [Digital modes](#digital-modes): [opening a mode](#opening-a-mode), [FT8 and FT4](#ft8-and-ft4), [JS8](#js8) ([GhostNet](#ghostnet)), [WSPR](#wspr) ([band hopping](#band-hopping)), [SSTV, WeFax and NavTex](#sstv-wefax-and-navtex), [RADE (FreeDV)](#rade-freedv), [PSK31, PSK63 and Olivia](#psk31-psk63-and-olivia), [JTTY](#jtty), [frequencies of PSK, Olivia and JTTY](#frequencies-of-psk-olivia-and-jtty), [text log of the keyboard modes](#text-log-of-the-keyboard-modes), [RTTY](#rtty), [WeFax TX](#wefax-tx)
-- [CW](#cw): [CW decoder](#cw-decoder), [CW from the keyboard](#cw-from-the-keyboard), [CW Keyboard](#cw-keyboard), [USB paddle](#usb-paddle), [SmartCW](#smartcw), [CW messages](#cw-messages) ([beacon](#cw-beacon), [QRSS3](#qrss3)), [CW Trainer](#cw-trainer)
+- [CW](#cw): [CW decoder](#cw-decoder), [CW from the keyboard](#cw-from-the-keyboard), [CW Keyboard](#cw-keyboard), [CW Console](#cw-console), [USB paddle](#usb-paddle), [SmartCW](#smartcw), [CW messages](#cw-messages) ([beacon](#cw-beacon), [QRSS3](#qrss3)), [CW Trainer](#cw-trainer)
 - [Apps](#apps): [DX Cluster](#dx-cluster), [xOTA Hunter](#xota-hunter), [Field Ops (SOTA / POTA)](#field-ops-sota--pota), [Bands](#bands), [Propagation](#propagation), [GPS / Clock](#gps--clock), [Channels](#channels), [Scanner](#scanner), [HF Air Band](#hf-air-band), [HFDL](#hfdl), [CB](#cb), [Flights](#flights), [Internet radio](#internet-radio), [Zello](#zello), [SVXConnect](#svxconnect), [DMR](#dmr), [Weather](#weather)
 - [Bluetooth](#bluetooth): [headphones](#bluetooth-headphones), [CAT](#bluetooth-cat), [TCI over Bluetooth](#tci-over-bluetooth), [a PC on Bluetooth](#a-pc-on-bluetooth)
 - [Speech](#speech)
@@ -315,7 +315,7 @@ With all apps visible, the APP button opens seven pages of apps and tools.
 | APP 4:7 | Propagation, Scanner, Internet radio, Zello |
 | APP 5:7 | SVXConnect, Flights, HF Air Band, CB |
 | APP 6:7 | Weather, Mail, DMR, HFDL |
-| APP 7:7 | xOTA Hunter |
+| APP 7:7 | xOTA Hunter, CW Console |
 
 With Icon menus on (Settings > Display > INTERFACE, on by default) APP also
 opens the same apps as a grid of tiles over these pages, with Walkie and
@@ -511,7 +511,7 @@ press time counted as held: a tap of F1 did its long action (#233).
 |---|---|
 | Quick | none, screenshot, RX recorder on/off, screen rec on/off, mute, Charger Off/On/Shadow (the [Charger](#general-tab) setting to its next state, shown on the screen, #276), frequency lock on/off, step up, step down, WF mode, WF 3D on/off, WF full screen on/off (the waterfall over the whole screen, and back: see [Waterfall](#waterfall)), CW decoder on/off, CW ZAP (in CW and CW-R, the dial onto the signal the CW Tuner hears, as the CW 1:2 ZAP button; up to v0.3.9 neither was a key action, #196), SWL panel (as the X6100 hand mic's GENE: the broadcast stations on the air within 2 kHz, again the next one), SWL: save channel (as its NW: the station shown saved as a channel; up to v0.3.11 neither was a key action, so an X6200 could not open the panel, #155), ATT on/off, PRE on/off, tuner on/off, tuner tune (transmits a carrier), TUNE ext. tuner on/off (a carrier for a tuner at the antenna, see [TUNE for an external tuner](#tune-for-an-external-tuner)) |
 | Digital modes | RTTY, FT8, WSPR, JS8, SSTV, WeFax, NavTex, RADE |
-| Tools | Cluster, CW Trainer, CW Keyboard, Field Ops, Bands, Propagation, Channels, Scanner, Internet radio, RX recorder, SWR Scan, GPS / Clock, QTH grid, Settings |
+| Tools | Cluster, CW Trainer, CW Keyboard, CW Console, Field Ops, Bands, Propagation, Channels, Scanner, Internet radio, RX recorder, SWR Scan, GPS / Clock, QTH grid, Settings |
 
 The hand mic F1 and F2 keys (and the H-22's F3 on the X6200), short and long
 press, are set in the same tab, from the quick actions (all but the
@@ -3105,7 +3105,7 @@ the settings are kept, nothing is spoken.
 Which apps the APP key shows (issue #351). Every app of the APP grid and of
 the APP button pages has a switch, in the grid's order: Modes, Cluster, xOTA Hunter,
 Field Ops, Bands, Propagation, Channels, Scanner, SWR Scan, Recorder, CW Trainer,
-CW Keyboard, Mail, GPS / Clock, Screen Rec, Walkie, Birdie Cal, Web radio
+CW Console, CW Keyboard, Mail, GPS / Clock, Screen Rec, Walkie, Birdie Cal, Web radio
 (the Internet radio), Zello, SVXConnect, DMR, Flights, HF Air Band, HFDL, CB and
 Weather. All are on by default.
 
@@ -5836,6 +5836,142 @@ default. The same setting drives the CW line of the main screen (above).
   with a short QSK time the relay may click between them. Not yet tried on
   the air.
 
+
+### CW Console
+
+The CW Console is a CW QSO on one screen, the same on the X6100 and the
+X6200: what the station sends is read and shown as it comes, how well it is
+tuned and read stands over it, and what you send is typed or picked from
+ready messages and keyed. Where: APP > CW Console (APP 7:7 with all apps
+visible); a long press can open it too (Settings > Keys > FRONT KEYS, LONG
+PRESS: APP CW Console). New, and not yet tried on a radio: see the limits
+at the end.
+
+The idea comes from YO2CR CW, the Windows program of Liviu Robert
+Corseanschi YO2CR (<https://yo2cr.ro>): one CW screen with a neural decoder,
+the station's call and report picked out of the text, and QSO messages
+filled in with them. None of its code is used (it is not published), and
+its own decoder, which YO2CR trained further, is not what runs here.
+
+| | |
+|---|---|
+| ![CW Console: a CQ being read](screenshots/cw_console.png) | ![CW Console: the Call message on the key](screenshots/cw_console_tx.png) |
+
+(The PC build, with keyed CW played as its receive audio: left a CQ as it
+is read, the last letters still grey; right the Call message on the key.)
+
+The screen, from the top:
+
+- The head: CW CONSOLE and your keyer speed; the reader in use with its
+  load, the station's speed and how well it is read ("DeepCW 20%  RX 24
+  WPM  good 21 dB": good from 20 dB, fair from 12 dB, weak below); the
+  tuning bar. The bar's middle is your key tone and the mark is the
+  station, on the side the main screen's Tuner bars light: green within
+  10 Hz ("on tone"), yellow within 20 Hz, red further off ("35 Hz off").
+  No mark and "no tone" while no station is followed.
+- The text, the newest at the bottom, each turn on a line of its own: the
+  station's in white with callsigns in the accent colour, reports bright
+  and the usual words (CQ, DE, UR, 73) dim; yours behind ">" in the TX
+  colour. The line on the key is bright up to the key and highlighted
+  after it, lines that wait are grey. With DeepCW the last second or two
+  of the station's text stands grey at the end: read once, it can still
+  change until it turns white. A station that was silent for 4 s starts a
+  new line.
+- DX, RST and rcvd: the station you work, the report you send, and the
+  last report heard ("5NN" is shown as 599). After them the other calls
+  heard, the newest first, grey while they came only once.
+- The line you type, and READY, ON AIR or NOT CW.
+
+Reading. The Decoder button (page 3) chooses who reads the station:
+
+- DeepCW, the default: a small neural network, e04's DeepCW ([Credits](../CREDITS.md)),
+  run on the radio by the GUI's own C code. It listens to a band of
+  37.5 Hz around the tone and reads the last 8 s again every second, so
+  it reads through noise and fading where the CW decoder gives up, and a
+  character can still be corrected by what follows. The price is time:
+  text shows grey about a second after it was sent and white 2 to 3 s
+  after. It knows A to Z, 0 to 9 and , . / ? only: no prosigns, no "=",
+  no Å Ä Ö.
+- Classic: the radio's [CW decoder](#cw-decoder), character by character
+  as on the main screen, with its squelch and Parse's word splitting.
+- The CW decoder runs beside DeepCW in any case, whatever CW 2:2 > Decoder
+  says, for as long as the console is open: it follows the tone (the bar,
+  Zero, and the tone DeepCW listens on), measures the speed, and reads
+  your own keying off the sidetone when you send by hand (shown as yours,
+  in the TX colour).
+- Tune as for the CW decoder: the station near your key tone, a CW filter
+  that leaves it in. DeepCW listens only around the tone the CW decoder
+  follows, or around your key tone while none is followed. After a turn
+  of the dial what it had not yet shown is dropped and it starts again.
+- While the radio transmits DeepCW does not listen; what the station sent
+  up to there is shown at once.
+
+Sending. Nothing is keyed by itself and nothing from what was read: only
+your line and the buttons you press.
+
+- Type the line; Enter (or Send, or a press of the MFK) keys it. Lines
+  sent while one is on the key wait in a queue. Backspace corrects. Esc or
+  Stop stops what is on the key and drops what waits; the text then shows
+  only what went out. Esc with nothing to stop closes the console.
+- Without a keyboard: Send or an MFK press with the line empty opens the
+  on-screen keyboard; OK keys the line.
+- It keys in CW or CW-R only: in another mode the box reads NOT CW,
+  "Set CW mode to transmit", and the line stays. Everything else is the
+  keyer's and the radio's as for the [CW Keyboard](#cw-keyboard): where
+  the radio may not transmit nothing is keyed, KEY > Train keys the
+  sidetone only.
+- Turning the MFK (or the arrow keys) sets your speed, 5 to 60 WPM, as
+  KEY > Speed.
+
+The buttons:
+
+| Page | Buttons |
+|---|---|
+| CONSOLE 1 | Send; Stop; Zero; DX |
+| CONSOLE 2 | CQ; Call; Report; 73 |
+| CONSOLE 3 | RST; Log QSO; Decoder; Clear |
+| CONSOLE 4, 5 | the MSG > CW messages, up to eight |
+
+- Zero moves the dial onto the station that is followed, so that it sounds
+  at your key tone (the same as [CW ZAP](#cw-decoder)); "No tone to zero
+  on" without one.
+- DX sets the station you work. A station that signs after DE ("... DE
+  DL1ABC") is taken by itself while none is set. With a callsign typed on
+  the line, DX takes that one; otherwise each press takes the next of the
+  calls heard, and after the last one none.
+- CQ, Call, Report and 73 key "CQ CQ DE {CALL} {CALL} K", "{DX} DE {CALL}
+  {CALL} K", "{DX} DE {CALL} UR {RST} {RST} BK" and "{DX} TU 73 DE {CALL}
+  E E": {CALL} is your callsign, {DX} the station, {RST} your report with
+  9 sent as N. A message with {DX} is not sent while no station is set
+  ("Set the DX call first"), and none with {CALL} while the radio has no
+  callsign.
+- RST: each press takes the strength of the report you send a step down
+  (599, 589 ... 519, then 599 again); held, 599.
+- Log QSO opens the log box with the station, your report and the one
+  heard ("DL1ABC 599 579") to look over, change and save, as the [quick QSO log](#quick-qso-log)
+  takes it; nothing is logged before you save.
+- The MSG > CW messages are keyed as typed lines; in them {HIS} is the
+  console's station.
+- Clear empties the text, the station, the calls heard and the line.
+
+Limits, as of this version:
+
+- Not yet run on a radio. On the PC build it reads keyed CW from the
+  receive audio live, and the same C code built for the radios' processor
+  gives the same result in an emulator; how much of the processor DeepCW
+  takes on a radio is not measured. The head shows it (the share of one
+  of the processor's cores). The reader never takes more than half of one
+  core: on a slow radio the text comes in bigger pieces, later. If that
+  is too slow, Decoder: Classic.
+- In tests with keyed CW in noise DeepCW read a QSO's text without an
+  error at 15, 22 and 32 WPM down to 0 dB (signal over the noise in
+  2.5 kHz), with at most one wrong character at -4 dB, and gave nothing on
+  noise alone; the CW decoder read the same audio to about -4 dB and lost
+  the first letters of a transmission. Hand keying, fading and two
+  stations on one tone were not tested.
+- The main screen's decoder is unchanged: DeepCW is the console's only.
+- If the weight file is missing from the card (`/usr/share/x6100/deepcw/narrow.bin`)
+  the console says so and reads with Classic.
 
 ### TinyMIDI / Bluetooth paddle
 

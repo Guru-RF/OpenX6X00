@@ -208,6 +208,13 @@ def i_text(p):       # a keyboard
         for x in (22, 36, 50, 64, 78):
             p.dot(x, y, 3.5)
 
+def i_cwconsole(p):  # a screen with Morse on it: what is heard, and the line to send
+    p.box(8, 16, 92, 84, r=8)
+    p.dot(25, 40, 4)
+    p.line([(38, 40), (56, 40)])
+    p.dot(69, 40, 4)
+    p.line([(24, 62), (46, 62)], w=p.w * 3 // 4)
+
 def i_image(p):      # a picture
     p.box(10, 16, 90, 84, r=6)
     p.line([(16, 76), (40, 48), (56, 64), (68, 54), (84, 76)])
