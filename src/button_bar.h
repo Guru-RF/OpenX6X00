@@ -56,6 +56,7 @@ typedef struct button_data_t {
     Observer              *observer;
     bool                   mark;
     bool                   disabled;
+    bool                   mark_ok;     /* use the theme's OK colours when marked */
 } button_data_t;
 
 typedef struct buttons_page_t {

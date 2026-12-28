@@ -75,7 +75,7 @@ extern lv_color_t      bg_color;
 extern lv_style_t background_style, spectrum_style, freq_style, waterfall_style;
 
 /* Buttons and their encoder marks (active: the control the encoder is on now) */
-extern lv_style_t btn_style, btn_active_style, btn_disabled_style;
+extern lv_style_t btn_style, btn_active_style, btn_ok_style, btn_disabled_style;
 extern lv_style_t btn_mark_style, btn_mark_assigned_style, btn_mark_active_style;
 
 /* Top bar boxes and the messages */
