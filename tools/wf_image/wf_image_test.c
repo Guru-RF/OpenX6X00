@@ -32,15 +32,12 @@
  *  - in CW and CW-R, on an X6100 base that sends no frequency with its data (Xiegu's): a station on the dial in
  *    receive and the carrier in TX on the line, the rows placed by the LO offsets as the settings give them for each
  *    base (cfg/lo_offset.c). Xiegu's 1.1.8 centres its frames on the oscillator in TX as in receive. Its 1.1.9 sends
- *    its TX frames as if unzoomed, as the reporter's screens show them at zoom 8 (#191): centred on the oscillator,
- *    the carrier a key tone from their middle, drawn over the zoom's span, so the key tone over the zoom from it;
- *    with the receive offset in TX (up to v0.3.10) the carrier was 7/8 of a key tone below the line in CW, with the
- *    frames on the dial (v0.3.11 to v0.3.13) an eighth of it above. At Speed 1 a line holds frames of TX or of
- *    receive, not of both, there apart. A patched base's rows as before. With an IF shift 1.1.9 is tuned that far
- *    from the dial, its receive frames centred there, its TX ones not: a station on the dial in receive and the
- *    carrier in TX on the line in USB, CW and CW-R, with +1.5 kHz and with the reporter's -3 kHz; placed from where
- *    the base was tuned the TX rows were the IF shift off the line (#191). At Speed 1 a line holds frames of TX or
- *    of receive there too
+ *    its TX frames over 100 kHz at every zoom, centred on the oscillator (#191). A 3125 Hz signal on the first
+ *    TX row at zoom 2, 4 and 8 has the same width as one recorded at zoom 1 and zoomed afterwards (#619).
+ *    At Speed 1 a line holds frames of TX or of receive, even at the same centre. A patched base's rows as before.
+ *    With an IF shift 1.1.9 is tuned that far from the dial. The shift applies only to receive. A station on the
+ *    dial in receive and the carrier in TX stay on the line in USB, CW and CW-R, with +1.5 kHz and with the
+ *    reporter's -3 kHz (#191). At Speed 1 a line holds frames of TX or of receive there too
  *  - RTTY with its dial on the mark (#495), the carrier the mark's tone off it: on USB and on LSB, for each base, a
  *    station's mark on the dial is on the line in receive and on TX, and the passband is the filter's from the
  *    carrier, shaded there; with the dial still, two rows of where the base was are dropped, as at a tune; the carrier
@@ -115,6 +112,11 @@ static int32_t filter_high = 2700, cur_mode = radio_mode_lsb, cur_zoom = 1;
 static int32_t lo_rx, lo_tx;        /* the LO offsets, in receive and in TX (lo_offsets()) */
 static int32_t if_shift_hz;         /* the band's IF shift (if_shift_to()) */
 static int32_t carrier_hz;          /* the carrier off the dial (carrier_to()) */
+static uint32_t base_caps;
+
+uint32_t radio_caps(void) {
+    return base_caps;
+}
 
 int32_t param_i_get(const ParamInt *p) {
     if (p == cfg_waterfall_speed) return speed;
@@ -422,7 +424,7 @@ static void x6100_frame(bool tx, int32_t centre, uint32_t at) {
 
 /* A TX frame of Xiegu's 1.1.9 at the zoom z, as the reporter's screens show it (#191): as if unzoomed, the whole
  * 100 kHz centred on the oscillator a key tone from the dial (lo, the receive LO offset), the carrier on the dial;
- * the GUI takes it as the zoom's span, as it does every frame of that base. No frequency with it */
+ * the DSP reports the receive span and no frequency with it */
 static void x6100_119_tx_frame(int32_t lo, int32_t z) {
     float db[WATERFALL_NFFT];
     int   carrier = WATERFALL_NFFT / 2 - lround((double)lo * WATERFALL_NFFT / SPAN_HZ);
@@ -431,6 +433,30 @@ static void x6100_119_tx_frame(int32_t lo, int32_t z) {
         db[i] = i != carrier ? TX_MIN : TX_MAX;
     }
     waterfall_data(db, WATERFALL_NFFT, true, 0, SPAN_HZ / z);
+}
+
+/* A 3125 Hz signal on 1.1.9 occupies 1/32 of the TX bins. Only RX is zoomed by the base. */
+static void x6100_119_band(bool tx, int scale) {
+    float db[WATERFALL_NFFT];
+    int   bins = WATERFALL_NFFT / 32 * (tx ? 1 : scale);
+
+    for (int i = 0; i < WATERFALL_NFFT; i++) {
+        int  offset = i - WATERFALL_NFFT / 2;
+        bool signal = offset >= 0 && offset < bins;
+        db[i] = tx ? (signal ? TX_MAX : TX_MIN) : (signal ? 255 : 0);
+    }
+    waterfall_data(db, WATERFALL_NFFT, tx, 0, SPAN_HZ / scale);
+}
+
+/* Count the bright columns in a line of the rendered image, above half the colour scale. */
+static int signal_width(int y) {
+    const lv_color_t *px = (const lv_color_t *)frame->data + y * WIDTH;
+    int n = 0;
+
+    for (int x = 0; x < WIDTH; x++) {
+        if (px[x].ch.red >= 128) n++;
+    }
+    return n;
 }
 
 /* Where the newest row has its carrier, Hz from the dial: the frequency of its highest value */
@@ -866,6 +892,7 @@ int main(void) {
     } cws[] = {{"CW", radio_mode_cw}, {"CW-R", radio_mode_cwr}};
 
     /* Measured on the bench X6100, 1.1.8: the carrier on the line in CW and CW-R */
+    base_caps = v118;
     for (size_t i = 0; i < 2; i++) {
         int32_t rx = lo_offset_rx(cws[i].mode_id, 700, v118), at;
 
@@ -879,8 +906,35 @@ int main(void) {
         check(LV_ABS(at) < bin, "Xiegu's 1.1.8, %s, TX: the carrier on the line (%+d Hz)", cws[i].mode, at);
     }
 
+    printf("Xiegu's 1.1.9: start TX at each zoom with a 3125 Hz signal (#619)\n");
+    base_caps = v119;
+    theme_shape.mono = false;
+    on_palette_change(NULL, NULL);
+    params.waterfall_zoom.x = true;
+    lo_offsets(0, 0);
+
+    /* Each RX/TX pair moves the original zoom 1 TX row down two lines. */
+    for (int scale = 1, age = 0; scale <= 8; scale *= 2, age += 2) {
+        cur_zoom = scale;
+        on_zoom_changed((Subject *)cfg_mode_zoom, NULL);
+        x6100_119_band(false, scale);
+        x6100_119_band(true, scale);
+        loop(2 * STEP);
+        int width = signal_width(0), rx_width = signal_width(1), rezoomed = signal_width(age);
+        check(LV_ABS(rx_width - 25 * scale) <= 1, "zoom %d: RX row %d px, expected %d px", scale, rx_width, 25 * scale);
+        check(LV_ABS(width - 25 * scale) <= 1 && width == rezoomed,
+              "zoom %d: first TX row %d px, TX at zoom 1 then zoomed %d px, expected %d px",
+              scale, width, rezoomed, 25 * scale);
+    }
+    params.waterfall_zoom.x = false;
+    cur_zoom = 1;
+    on_zoom_changed((Subject *)cfg_mode_zoom, NULL);
+    loop(2 * STEP);
+
     printf("Xiegu's 1.1.9 at zoom 8, as the reporter's: its TX frames as if unzoomed\n");
     const int32_t z = 8, zbin = SPAN_HZ / z / WATERFALL_NFFT;
+    /* Nearest TX bin in 100 kHz: up to half a bin from the carrier, rounded to whole Hz. */
+    const int32_t tx_error = bin / 2 + 1;
     const int32_t tones[] = {500, 700, 1200};
 
     for (size_t i = 0; i < 2; i++) {
@@ -894,13 +948,13 @@ int main(void) {
                   tones[t], at);
             x6100_119_tx_frame(rx, z);
             at = carrier_at();
-            check(LV_ABS(at) < zbin, "%s, %d Hz, TX: the carrier on the line (%+d Hz)", cws[i].mode, tones[t], at);
-            /* As v0.3.11 to v0.3.13 placed it: on the dial, the carrier the key tone over the zoom off the line */
-            lo_offsets(rx, 0);
+            check(LV_ABS(at) <= tx_error, "%s, %d Hz, TX: the carrier on the line (%+d Hz)", cws[i].mode, tones[t], at);
+            /* With the oscillator offset missing the carrier is a full key tone off the line. */
+            lo_offsets(0, 0);
             x6100_119_tx_frame(rx, z);
             at = carrier_at();
-            check(LV_ABS(at + rx / z) < zbin, "%s, %d Hz, TX placed on the dial: %+d Hz off the line (%+d Hz)",
-                  cws[i].mode, tones[t], -rx / z, at);
+            check(LV_ABS(at + rx) <= tx_error, "%s, %d Hz, TX placed on the dial: %+d Hz off the line (%+d Hz)",
+                  cws[i].mode, tones[t], -rx, at);
         }
     }
 
@@ -914,7 +968,7 @@ int main(void) {
     uint16_t was_newest = newest;
 
     x6100_119_tx_frame(lo_rx_cw, z);
-    check(newest != was_newest && noise_level() == 0 && LV_ABS(carrier_at()) < zbin,
+    check(newest != was_newest && noise_level() == 0 && LV_ABS(carrier_at()) <= tx_error,
           "the first TX frame: a line of it alone, the carrier on the line (%+d Hz, beside it %d)", carrier_at(),
           noise_level());
     x6100_119_tx_frame(lo_rx_cw, z);
@@ -952,7 +1006,7 @@ int main(void) {
                   shifts[s], shifted[i].mode, shifted[i].tone, at);
             x6100_119_tx_frame(rx, z);
             at = carrier_at();
-            check(LV_ABS(at) < zbin, "%+d Hz, %s, %d Hz, TX: the carrier on the line, as the spectrum has it (%+d Hz)",
+            check(LV_ABS(at) <= tx_error, "%+d Hz, %s, %d Hz, TX: the carrier on the line, as the spectrum has it (%+d Hz)",
                   shifts[s], shifted[i].mode, shifted[i].tone, at);
         }
     }
@@ -981,11 +1035,14 @@ int main(void) {
     if_shift_to(0);
 
     printf("A patched base, which sends where it is tuned: its rows as before, with an IF shift too\n");
+    base_caps = HW_CAP_TX_IQ_OFFSET | HW_CAP_ZOOM;
     lo_offsets(-700, -700);
     x6100_frame(false, -700, fg_freq - 700);
     check(rows[newest].center_freq == (uint32_t)fg_freq - 700, "receive: the row centred on the frequency it sent");
     x6100_frame(true, -700, fg_freq);
     check(rows[newest].center_freq == (uint32_t)fg_freq - 700, "TX: the row centred the key tone below the dial it sent");
+    x6100_frame_z(true, -700, fg_freq, z);
+    check(LV_ABS(carrier_at()) < zbin, "TX at zoom 8: the base already zoomed the row, carrier at %+d Hz", carrier_at());
     if_shift_to(shift);
     x6100_frame(false, -700 - shift, fg_freq - 700 - shift);
     check(rows[newest].center_freq == (uint32_t)(fg_freq - 700 - shift),
@@ -1024,6 +1081,7 @@ int main(void) {
             int32_t  off = marks[i].carrier, near = SPAN_HZ / its[b].z / WATERFALL_NFFT, at, tx_at;
             uint32_t sent = its[b].sends ? fg_freq + off : 0;
 
+            base_caps = its[b].caps;
             cur_mode = marks[i].mode_id;
             cur_zoom = its[b].z;
             on_zoom_changed((Subject *)cfg_mode_zoom, NULL);
@@ -1043,7 +1101,7 @@ int main(void) {
                 x6100_frame_z(true, off, sent, its[b].z);
             }
             tx_at = carrier_at();
-            check(LV_ABS(at) < near && LV_ABS(tx_at) < near,
+            check(LV_ABS(at) < near && LV_ABS(tx_at) <= tx_error,
                   "%s, %s: the mark on the line in receive (%+d Hz) and on TX (%+d Hz)", its[b].what, marks[i].what, at,
                   tx_at);
 

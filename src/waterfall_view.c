@@ -302,24 +302,30 @@ void waterfall_data(float *db, uint16_t size, bool tx, uint32_t base_freq, uint3
     static int      acc_n, acc_frames;     /* the frames in the line, and since the line before */
     static bool     acc_fresh;
     static uint32_t acc_freq;
+    static bool     acc_full_tx;
     int             frames = speed_frames[LV_CLAMP(1, param_i_get(cfg_waterfall_speed), 5) - 1];
-    /* Where the frame was taken: with no frequency from the base (the OEM X6100 base) the GUI's,
-     * else a line averaged frames of several tuning steps. In TX where the frame is drawn centred
-     * then: the key tone over the zoom from the dial with Xiegu's X6100 base from 1.1.9 on
-     * (cfg/lo_offset.h), not where it receives in CW, so a line holds frames of TX or of receive,
-     * not of both (#191). From the dial in TX, not
-     * from where the base is tuned the IF shift away (radio_center_freq): the frames it receives are
-     * centred there, its TX ones on the dial it transmits on, where the spectrum has its TX trace.
-     * The TX rows were the IF shift off the line, the spectrum's carrier on it (#191) */
-    int32_t         lo = tx ? if_shift + tx_lo_offset : mode_lo_offset;     /* Hz from radio_center_freq */
-    uint32_t        at = base_freq ? base_freq : radio_center_freq + lo;
+
+    /* Without a frequency from the base, TX is relative to the dial, RX to the shifted centre. */
+    int32_t lo = tx ? if_shift + tx_lo_offset : mode_lo_offset;
+
+    /* Xiegu's X6100 base from 1.1.9 sends the full 100 kHz in TX even when the DSP reports
+     * the zoomed receive span. Keep the actual span for row_pixels() at any zoom (#619).
+     * At that span the oscillator offset is the full key tone (or RTTY mark), too (#191). */
+    bool full_tx = tx && !base_freq && width_hz < SPAN_HZ && (radio_caps() & HW_CAP_TX_SPECTRUM_ON_DIAL);
+    if (full_tx) {
+        width_hz = SPAN_HZ;
+        lo = if_shift + mode_lo_offset;
+    }
+
+    uint32_t at = base_freq ? base_freq : radio_center_freq + lo;
 
     if (frames > 1 && size <= WATERFALL_NFFT) {
-        if (acc_n == 0 || at != acc_freq) {
-            /* first frame, or the radio moved: the line again from this frame (one frequency in it) */
+        if (acc_n == 0 || at != acc_freq || full_tx != acc_full_tx) {
+            /* RX and full-span TX can share a centre even when their bins cover different frequencies. */
             memcpy(acc, db, size * sizeof(float));
             acc_n = 1;
             acc_freq = at;
+            acc_full_tx = full_tx;
             acc_fresh = fresh;
         } else {
             liquid_vectorf_add(acc, db, size, acc);
