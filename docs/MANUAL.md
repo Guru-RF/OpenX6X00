@@ -9869,7 +9869,11 @@ When it does not work:
   back all at once. XARA hears silence for that moment, drops the audio that
   came late, so its timing stays the air's, and does not count it as falling
   behind. Nor is one "falling behind" line of 100 to 300 ms: a block that took
-  long, as when XARA makes its own frame to send, and drained at once.
+  long, as when XARA makes its own frame to send, and drained at once. From
+  400 ms on, the line after it says where XARA's time went while it fell
+  behind: the processor time it had, its wait for the radio's audio, and the
+  time it did not run at all (something else had the processor). "dropped
+  unread" is receiver audio that waited 2 s and was thrown away.
 - XARA's log is `/run/winlink/xara.log` (in the logs download too), its
   settings `/run/winlink/xara.conf`, written at each start: its commands on
   127.0.0.1:8300 and its data on 8301 (which Tailscale's userspace mode also

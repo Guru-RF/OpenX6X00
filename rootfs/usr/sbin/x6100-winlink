@@ -227,7 +227,10 @@ MERCURY_BEHIND_SAID = ("decoder ring full", "RX backlog exceeded")
 # XARA's (our patch's audio/x6x00.rs, as 0.1.3's audio::Behind): the capture waiting to be read grew past 100 ms,
 # said again at each doubling. Only from XARA_BEHIND_MS on is it the processor short: one block that took long, as
 # when XARA makes its own frame to send (133 ms on the bench X6100, 19 Nov), leaves some 120 ms that drains at once,
-# and was shown as XARA not keeping up; a processor short for XARA keeps it growing, past 200 and 400 ms in seconds
+# and was shown as XARA not keeping up; a processor short for XARA keeps it growing, past 200 and 400 ms in seconds.
+# From 400 ms on XARA says it again after it drained, and with it, in a line of its own, where its audio loop's time
+# went (the processor time it had, its wait for capture, the time it did not run), and it says capture it dropped
+# unread after 2 s (tools/xara 0009, #464): lines for the log only
 XARA_BEHIND_SAID = ("xara is falling behind real time",)
 XARA_BEHIND_MS = 400
 XARA_BEHIND_MS_RE = re.compile(r"audio: (\d+) ms of capture waiting to be read")

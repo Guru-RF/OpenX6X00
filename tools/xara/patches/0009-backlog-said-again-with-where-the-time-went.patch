@@ -1,0 +1,299 @@
+Subject: [PATCH] x6x00: a capture backlog is said again after it drained,
+ with where the audio loop's time went
+
+The backlog's report doubles its threshold each time and never came
+back down. XARA runs from the radio's start, so after one backlog of
+1.6 s the next threshold was 3.2 s, past the 2 s that are kept, and no
+later backlog was said for as long as XARA ran. Once the backlog has
+drained under 100 ms, one of 400 ms or more is now said again.
+
+From 400 ms on a second line says where the audio loop's time went
+while the backlog grew: the processor time the loop's thread had, its
+wait for capture, and the time it did not run. The pump's "audio loop
+slow" names one block of 30 ms or more, at most once a second, and
+only its read and its processing. A backlog that grows over seconds
+with no such line was not told from one of XARA's own work.
+
+Capture that waited 2 s was dropped unread without a word, 1.9 s at a
+time. It is now said.
+
+diff --git i/crates/xara/src/audio/x6x00.rs w/crates/xara/src/audio/x6x00.rs
+index 1eac71d..9ce2577 100644
+--- i/crates/xara/src/audio/x6x00.rs
++++ w/crates/xara/src/audio/x6x00.rs
+@@ -19,6 +19,9 @@
+ //! XARA allows for the path by latency(), the round trip, and capture_latency(), its capture side, which the PTT
+ //! is not held for (PATH_MS until they are measured on the radios). A capture waiting to be read past 100 ms is
+ //! said, and again at each doubling, as xara 0.1.3 did for every backend: the radio's processor short for XARA.
++//! Once it has drained, one of 400 ms or more is said again, each time with where the audio loop's time went as it
++//! grew (Spent): the processor time the loop had, its wait for capture, and the time it did not run. Capture that
++//! waited KEEP is dropped unread, and said.
+ //!
+ //! The receiver late: the reads keep the wall clock, so when no R comes for JITTER while XARA listens, it hears
+ //! silence in its place. When that audio comes after all, in a rush as the GUI's or the system's stall ends, its
+@@ -66,6 +69,9 @@ static PATH: Mutex<[usize; 3]> = Mutex::new(PATH_MS);
+ 
+ // The capture waiting to be read that is said first (then at each doubling): xara 0.1.3's audio::Behind
+ const BEHIND: usize = RATE as usize / 10;
++// From here on it is said again after it drained, and with where the loop's time went: below it, one block that
++// took long, which the pump's "audio loop slow" names
++const BEHIND_AGAIN: usize = 4 * BEHIND;
+ 
+ /// capture, keying and out of the path, in ms: `--x6x00-path-ms`
+ pub fn set_path_ms(ms: [usize; 3]) {
+@@ -81,7 +87,9 @@ fn ms(n: usize) -> usize {
+ }
+ 
+ /// The capture backlog's reports, as xara 0.1.3's pump made them for every backend: past 100 ms, then each time
+-/// it doubles; a backlog there at the start only once it has drained or grown by 100 ms
++/// it doubles; a backlog there at the start only once it has drained or grown by 100 ms. Drained, the next of
++/// BEHIND_AGAIN or more is said again: XARA runs from the radio's start, and without that one backlog of 1.6 s
++/// was the last one said (the next doubling is past KEEP), whatever came in the sessions after it
+ struct Behind {
+     report: usize,
+     start: Option<usize>,
+@@ -96,6 +104,9 @@ impl Behind {
+     fn over(&mut self, n: usize) -> Option<usize> {
+         let start = *self.start.get_or_insert(n);
+         self.armed |= n < BEHIND || n >= start + BEHIND;
++        if n < BEHIND {
++            self.report = self.report.min(BEHIND_AGAIN);
++        }
+         if !self.armed || n < self.report {
+             return None;
+         }
+@@ -106,6 +117,40 @@ impl Behind {
+     }
+ }
+ 
++/// The processor time this thread has had
++fn thread_cpu() -> Duration {
++    let mut t = libc::timespec { tv_sec: 0, tv_nsec: 0 };
++    // SAFETY: t is a timespec to fill; the clock is this thread's own.
++    if unsafe { libc::clock_gettime(libc::CLOCK_THREAD_CPUTIME_ID, &mut t) } != 0 {
++        return Duration::ZERO;
++    }
++    Duration::new(t.tv_sec as u64, t.tv_nsec as u32)
++}
++
++/// Where the audio loop's time went while a capture backlog grew: from the last read that left less than BEHIND
++/// waiting (or the last report) to the report. The loop is the thread that reads: its processor time is XARA's own
++/// work, its time in read() the wait for capture, and the rest it did not run: something else had the processor,
++/// or a send to the GUI held it
++struct Spent {
++    from: Instant,
++    cpu: Duration,
++    waited: Duration,
++}
++
++impl Spent {
++    fn new(now: Instant) -> Self {
++        Self { from: now, cpu: thread_cpu(), waited: Duration::ZERO }
++    }
++
++    /// In ms: the time it took, the processor time the loop had, its wait for capture, and the rest
++    fn said(&self, now: Instant) -> [u128; 4] {
++        let took = now - self.from;
++        let cpu = thread_cpu().saturating_sub(self.cpu).min(took);
++        let waited = self.waited.min(took - cpu);
++        [took, cpu, waited, took - cpu - waited].map(|d| d.as_millis())
++    }
++}
++
+ fn message(kind: u8, arg: u8, s: &[i16]) -> Vec<u8> {
+     let mut m = Vec::with_capacity(HDR + 2 * s.len());
+     m.extend_from_slice(&[kind, arg]);
+@@ -163,6 +208,8 @@ struct Rx {
+     late: Late,
+     // the reads' block, for Late
+     block: usize,
++    // capture that waited KEEP and was dropped unread, until it is said
++    lost: usize,
+ }
+ 
+ struct Link {
+@@ -180,7 +227,7 @@ impl Link {
+         Self {
+             path: path.into(),
+             tx: Mutex::new(Tx { fd: None, on: false, held: Vec::new(), closed: false }),
+-            rx: Mutex::new(Rx { pcm: VecDeque::new(), up, heard: None, late: Late::default(), block: 0 }),
++            rx: Mutex::new(Rx { pcm: VecDeque::new(), up, heard: None, late: Late::default(), block: 0, lost: 0 }),
+             ready: Condvar::new(),
+             keyed: AtomicBool::new(false),
+             stop: AtomicBool::new(false),
+@@ -258,6 +305,7 @@ impl Link {
+         if rx.pcm.len() > KEEP {
+             let n = rx.pcm.len() - KEEP_AFTER_DROP;
+             rx.pcm.drain(..n);
++            rx.lost += n;
+         }
+         self.ready.notify_all();
+     }
+@@ -407,6 +455,11 @@ pub struct X6x00Io {
+     last: Option<Instant>,
+     x: Vec<f64>,
+     behind: Behind,
++    spent: Option<Spent>,
++    // the last one said, in ms (Spent::said)
++    spent_said: Option<[u128; 4]>,
++    // capture dropped unread so far, in samples
++    lost: usize,
+ }
+ 
+ impl X6x00Io {
+@@ -427,7 +480,19 @@ impl X6x00Io {
+         let l = link.clone();
+         let reader = Some(thread::Builder::new().name("x6x00".into()).spawn(move || l.run())?);
+         let down = Resampler::new(f64::from(RATE), f64::from(GUI_RATE)).expect("the GUI's rate");
+-        Ok(Self { link, playback, radio, reader, down, last: None, x: Vec::new(), behind: Behind::new() })
++        Ok(Self {
++            link,
++            playback,
++            radio,
++            reader,
++            down,
++            last: None,
++            x: Vec::new(),
++            behind: Behind::new(),
++            spent: None,
++            spent_said: None,
++            lost: 0,
++        })
+     }
+ 
+     /// The capture waiting to be read, at 48 kHz
+@@ -439,7 +504,8 @@ impl X6x00Io {
+ impl Audio for X6x00Io {
+     fn read(&mut self, x: &mut [i16]) -> io::Result<()> {
+         let block = Duration::from_secs_f64(x.len() as f64 / f64::from(RATE));
+-        let due = self.last.map_or_else(Instant::now, |t| t + block);
++        let begun = Instant::now();
++        let due = self.last.map_or(begun, |t| t + block);
+         let idle = !self.link.keyed.load(Ordering::SeqCst);
+         let mut rx = lock(&self.link.rx);
+         if !idle {
+@@ -472,9 +538,15 @@ impl Audio for X6x00Io {
+             rx.late.owed += x.len() - n;
+         }
+         let left = rx.pcm.len();
++        let lost = std::mem::take(&mut rx.lost);
+         drop(rx);
+         let now = Instant::now();
+         self.last = Some(if n == x.len() || now > due + STREAMING { now } else { due });
++        if left < BEHIND {
++            self.spent = None;
++        }
++        let spent = self.spent.get_or_insert_with(|| Spent::new(now));
++        spent.waited += now - begun;
+         if let Some((silence, dropped)) = late {
+             say!(
+                 "audio: no receiver audio from the GUI for {} ms (XARA heard silence in its place){}",
+@@ -490,6 +562,23 @@ impl Audio for X6x00Io {
+                 "audio: {} ms of capture waiting to be read (xara is falling behind real time: CPU overload?)",
+                 n * 1000 / RATE as usize
+             );
++            if n >= BEHIND_AGAIN {
++                let [took, cpu, waited, rest] = spent.said(now);
++                say!(
++                    "audio: in the {took} ms that took, the audio loop had {cpu} ms of processor time and waited \
++                     {waited} ms for capture; the other {rest} ms it did not run"
++                );
++                self.spent_said = Some([took, cpu, waited, rest]);
++                self.spent = Some(Spent::new(now));
++            }
++        }
++        if lost > 0 {
++            self.lost += lost;
++            say!(
++                "audio: {} ms of capture waited {} s to be read and was dropped unread",
++                lost * 1000 / RATE as usize,
++                KEEP / RATE as usize
++            );
+         }
+         Ok(())
+     }
+@@ -846,6 +935,16 @@ mod tests {
+         assert_eq!(reports(&[300, 320, 390, 400, 420, 800]), [400, 800]);
+     }
+ 
++    #[test]
++    fn a_backlog_that_drained_is_said_again_from_400_ms() {
++        // 1.6 s said: the next doubling, 3.2 s, is past what is kept (KEEP), so nothing after it was ever said
++        assert!(ms(3200) > KEEP);
++        assert_eq!(reports(&[0, 800, 1600, 1900, 50, 390, 450, 900, 0, 1700]), [800, 1600, 450, 900, 1700]);
++        // not while it still waits, and one block that took long (under 400 ms) once only, as before
++        assert_eq!(reports(&[0, 1600, 500, 1700, 120, 1700]), [1600]);
++        assert_eq!(reports(&[0, 120, 0, 130, 250, 0, 260, 399, 0, 400, 0, 400]), [120, 250, 400, 400]);
++    }
++
+     // R k at 12 kHz: a level of its own (a step the resampler brings up to 48 kHz as it is), to tell them apart
+     fn level(k: usize) -> Vec<i16> {
+         vec![(100 * (k % 300)) as i16; 240]
+@@ -976,5 +1075,67 @@ mod tests {
+         io.read(&mut x).unwrap();
+         assert!(io.backlog() > BEHIND && io.backlog() < 2 * BEHIND, "{}", io.backlog());
+         assert_eq!(io.behind.report, 2 * BEHIND, "past 100 ms waiting to be read: said, next at 200 ms");
++        assert_eq!(io.spent_said, None, "under 400 ms: without where the time went");
++    }
++
++    // 500 ms of R at once, the loop away from its reads meanwhile as `away` has it; then the report
++    fn behind_by_half_a_second(name: &str, away: impl Fn(Duration)) -> [u128; 4] {
++        let (gui, mut io, _ptt) = connected(name);
++        gui.take(WAIT);
++        let mut x = [0i16; BLOCK];
++        io.read(&mut x).unwrap();
++        (0..25).for_each(|k| gui.rx(&level(k + 1)));
++        away(Duration::from_millis(500));
++        io.read(&mut x).unwrap();
++        assert!(io.backlog() >= BEHIND_AGAIN, "{} waiting", io.backlog());
++        assert_eq!(io.behind.report, 8 * BEHIND, "said at 400 ms, next at 800 ms");
++        let said = io.spent_said.expect("with where the time went");
++        assert!(said[0].abs_diff(said[1] + said[2] + said[3]) <= 2, "{said:?}");
++        assert!((500..900).contains(&said[0]), "{said:?}");
++        // drained and behind again: said again, the time counted from the drain
++        while io.backlog() >= BLOCK {
++            io.read(&mut x).unwrap();
++        }
++        assert_eq!(io.behind.report, BEHIND_AGAIN);
++        (0..25).for_each(|k| gui.rx(&level(k + 1)));
++        thread::sleep(SOON);
++        io.read(&mut x).unwrap();
++        assert_eq!(io.behind.report, 8 * BEHIND, "said again");
++        let again = io.spent_said.unwrap();
++        assert!(again[0] < 300 && again != said, "{again:?}");
++        said
++    }
++
++    #[test]
++    fn a_loop_that_did_not_run_is_told_from_one_that_worked() {
++        // asleep: neither processor time nor a wait for capture
++        let [took, cpu, waited, rest] = behind_by_half_a_second("away", thread::sleep);
++        assert!(cpu < 100 && waited < 100 && rest >= 400, "asleep: {:?}", [took, cpu, waited, rest]);
++        // at work: the processor time it had
++        let [took, cpu, waited, rest] = behind_by_half_a_second("busy", |d| {
++            let until = Instant::now() + d;
++            while Instant::now() < until {
++                std::hint::black_box((0..1000).map(|v| f64::from(v).sqrt()).sum::<f64>());
++            }
++        });
++        assert!(cpu >= 300 && rest < 200, "at work: {:?}", [took, cpu, waited, rest]);
++    }
++
++    #[test]
++    fn capture_kept_too_long_is_dropped_and_said() {
++        let (gui, mut io, _ptt) = connected("kept");
++        gui.take(WAIT);
++        let mut x = [0i16; BLOCK];
++        io.read(&mut x).unwrap();
++        assert_eq!(io.lost, 0);
++        // 2.2 s of R with no read, in the GUI's 20 ms messages, the reader thread taking each as it comes
++        for k in 0..110 {
++            gui.rx(&level(k + 1));
++            thread::sleep(Duration::from_millis(1));
++        }
++        thread::sleep(SOON);
++        assert!(io.backlog() < KEEP, "{} waiting", io.backlog());
++        io.read(&mut x).unwrap();
++        assert!(io.lost > KEEP - KEEP_AFTER_DROP - 2 * R48 && io.lost <= KEEP, "{} dropped", io.lost);
+     }
+ }
