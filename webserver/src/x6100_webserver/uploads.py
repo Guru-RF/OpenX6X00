@@ -83,6 +83,8 @@ def wavelog_rows():
     state = apps.wavelog_json("wavelog.state", {})
     sent = mapping(state.get("sent"))
     revs = mapping(state.get("revs"))
+    taken = state.get("taken")
+    taken = taken if isinstance(taken, list) else []
     rows = {}
     # Each modern key also appears under a rollback alias (minute, no station).
     # Keep genuinely old entries, without inventing a station or seconds for them.
@@ -101,6 +103,9 @@ def wavelog_rows():
             rev = hashlib.sha1(json.dumps(sorted(fields.items())).encode()).hexdigest()[:12]
             if rev in history[:-1] and rev != history[-1]:
                 continue
+        # Taken since, and longer ago than x6100-wavelog remembers what it sent
+        elif parts not in rows and "|".join(parts) in taken:
+            continue
         rows[parts] = ("Refused", "")
     for item in apps.wavelog_json("wavelog.queue", []):
         parts = queued(mapping(item))

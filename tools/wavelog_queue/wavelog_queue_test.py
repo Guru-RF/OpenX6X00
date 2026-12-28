@@ -41,7 +41,7 @@ try:
     import bottle  # noqa: F401
 except ImportError:
     sys.exit("bottle not found: give BOTTLE=<a folder with bottle.py>, to make or in the environment")
-from x6100_webserver import apps, settings  # noqa: E402
+from x6100_webserver import apps, settings, uploads  # noqa: E402
 
 KEY = "wl" + secrets.token_hex(7)   # made up at each run
 TODAY = time.strftime("%Y%m%d", time.gmtime())   # a QSO sent is remembered a week
@@ -162,6 +162,26 @@ class QueueTest(unittest.TestCase):
         self.conf()
         self.assertTrue(self.sync().startswith("ok 1 "))
         self.assertEqual(self.listed(), [("G4ABC", "refused")])
+
+    def test_uploads_page_after_a_week(self):
+        """Refused, corrected and taken: the QSO uploads page must not say Refused once the week of "sent" is over"""
+        def rows():
+            return {parts[0]: state for parts, (state, _) in uploads.wavelog_rows().items()}
+
+        old = time.strftime("%Y%m%d", time.gmtime(time.time() - 8 * 86400))
+        self.log(qso("DL1ABC", "120000", date=old), qso("G4ABC", "120200", date=old))
+        self.sync()
+        self.assertEqual(rows(), {"DL1ABC": "Refused", "G4ABC": "Refused"})
+        self.log(qso("DL1ABC", "120000", "fixed", date=old), qso("G4ABC", "120200", date=old))
+        self.sync()
+        self.sync()
+        self.assertEqual(rows(), {"G4ABC": "Refused"})
+        Wavelog.refuse = {"DL1ABC": "no", "G4ABC": "Bad band"}
+        self.log(qso("DL1ABC", "120000", "BAD", date=old), qso("G4ABC", "120200", date=old))
+        self.sync()   # changed once more, and refused again
+        self.assertEqual(rows(), {"DL1ABC": "Refused", "G4ABC": "Refused"})
+        self.write("wavelog.state", '{"taken": 3}')   # damaged
+        self.assertEqual(rows(), {"DL1ABC": "Refused", "G4ABC": "Refused"})
 
     def test_edited_after_sent(self):
         self.log(qso("ON4ABC", "120000", "ok"))

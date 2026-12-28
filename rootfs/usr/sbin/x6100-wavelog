@@ -20,7 +20,8 @@
 #                   DF8MH/P...), the one Wavelog marks active when several have it
 #   wavelog.state   JSON: the logs as last read (mtime, size), the QSOs sent (key -> QSO time, under old_key as
 #                   well), the revisions sent of each (revs: key -> [rev]), the QSOs Wavelog refused and its
-#                   reason (refused: key -> QSO, for the web page's list), the last result
+#                   reason (refused: key -> QSO, for the web page's list), the QSOs it took after refusing them
+#                   (taken: [key]; wavelog.failed.adi keeps those too), the last result
 #   wavelog.queue   JSON: the QSOs waiting, in the order they were logged, with the logs that hold them; it
 #                   survives a restart
 #   wavelog.failed.adi   QSOs Wavelog refused (a bad record): kept for the user, not sent again unless edited
@@ -57,6 +58,7 @@ LOCK = os.path.join(FIELD_DIR, ".wavelog.lock")
 TIMEOUT = 20
 RUN_LIMIT = 300      # the GUI waits for one run at a time
 KEEP_REFUSED = 100   # the newest in the web page's list; wavelog.failed.adi keeps them all
+KEEP_TAKEN = 500     # the newest QSOs taken after a refusal
 KEEP_SENT = 7 * 86400   # a QSO sent is remembered a week; older ones Wavelog itself finds as duplicates
 # Wavelog 3.1 and later also make API tokens (wl2_..., API v2), which the API v1 used here refuses as an unknown key
 # (401): before, the line said only "key refused" (#73). The web page refuses them at Save; this is for a token
@@ -325,6 +327,7 @@ def mark_refused(state, q, why):
     f = adif_fields(q["adif"])
     refused = state["refused"]
     refused.pop(q["key"], None)   # refused again: the newest
+    state["taken"] = [k for k in state.get("taken", []) if k != q["key"]]
     refused[q["key"]] = {"call": q["call"], "date": f.get("qso_date", ""), "time": f.get("time_on", ""),
                          "band": f.get("band", ""), "mode": f.get("submode") or f.get("mode", ""),
                          "station": f.get("station_callsign") or f.get("operator", ""), "why": why,
@@ -489,7 +492,8 @@ def cmd_sync(conf):
                     with open(FAILED, "a") as fh:
                         fh.write(q["adif"] + "\n")
                 else:
-                    state["refused"].pop(q["key"], None)
+                    if state["refused"].pop(q["key"], None):   # "sent" says so for a week only
+                        state["taken"] = (state.get("taken", []) + [q["key"]])[-KEEP_TAKEN:]
                     ok, dupe, last = ok + (res == "ok"), dupe + (res == "dupe"), q["call"]
                     if res == "dupe" and q.get("fix"):   # api/qso adds QSOs, it changes none Wavelog has
                         kept.append(q["call"])
