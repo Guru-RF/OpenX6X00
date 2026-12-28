@@ -139,27 +139,32 @@ static void ep_close(int i) {
     if (was_bt) write_clients();
 }
 
-/* extract one CI-V frame (FE FE ... FD) from buffer; returns length or 0 */
+/* Start again at each FE FE, as the GUI does (cat_link.h). The USB UART stays open across a
+ * replug: a request left halfway must not consume the next one, in particular PTT off (#663). */
 static size_t take_frame(uint8_t *b, size_t *len, uint8_t *out) {
-    size_t s = 0;
-    while (s + 1 < *len && !(b[s] == 0xFE && b[s + 1] == 0xFE)) s++;
-    if (s) {                                   /* drop garbage */
-        memmove(b, b + s, *len - s);
-        *len -= s;
-    }
-    if (*len < 5) return 0;
-    size_t st = 2;
-    while (st < *len && b[st] == 0xFE) st++;   /* extra preambles */
-    for (size_t i = st; i < *len; i++) {
-        if (b[i] == 0xFD) {
-            size_t fl = i + 1 - (st - 2);
-            memcpy(out, b + st - 2, fl);
+    size_t start = *len;
+    for (size_t i = 1; i < *len; i++) {
+        if (b[i - 1] == 0xFE && b[i] == 0xFE) {
+            start = i - 1;                      /* also handles extra preambles */
+        } else if (b[i] == 0xFD && start < i) {
+            size_t fl = i + 1 - start;
+            if (fl < 6) {                       /* need FE FE dst src cmd FD */
+                start = *len;
+                continue;
+            }
+            memcpy(out, b + start, fl);
             memmove(b, b + i + 1, *len - i - 1);
             *len -= i + 1;
             return fl;
         }
     }
-    if (*len == BUF_SZ) *len = 0;              /* overflow: reset */
+    /* Keep an incomplete frame or just the first byte of a split preamble, even at overflow. */
+    if (start == *len || (!start && *len == BUF_SZ))
+        start = *len - (*len && b[*len - 1] == 0xFE);
+    if (start) {
+        memmove(b, b + start, *len - start);
+        *len -= start;
+    }
     return 0;
 }
 
@@ -207,15 +212,6 @@ static void release(void) {
         for (int j = 0; j < ep[i].hold_n; j++) write_all(ep[i].fd, ep[i].hold[j], ep[i].hold_fl[j]);
         ep[i].hold_n = 0;
     }
-}
-
-/* Whether the GUI reads this as a request (src/cat_link.h): FE FE dst src cmd .. FD, 6 bytes at least, in its
- * buffer, no FE FE inside (it would start again there). It echoes and answers each one it reads (#387) */
-static int gui_reads(const uint8_t *f, size_t n) {
-    if (n < 6 || n > GUI_MAX) return 0;
-    for (size_t i = 2; i + 2 < n; i++)
-        if (f[i] == 0xFE && f[i + 1] == 0xFE) return 0;
-    return 1;
 }
 
 /* An echo (from a tag) or an answer (from the radio to a tag) goes to the program whose request it is, with its
@@ -272,7 +268,7 @@ static void dispatch(void) {
         if (ep[i].fd < 0) continue;
         uint8_t f[BUF_SZ];
         size_t n;
-        while ((n = take_frame(ep[i].buf, &ep[i].len, f)) && !gui_reads(f, n)) {}  /* the GUI would not answer */
+        while ((n = take_frame(ep[i].buf, &ep[i].len, f)) > GUI_MAX) {}  /* too long for the GUI */
         if (n) {
             unsigned s = tx_next++;
             txq[s % TXQ_N] = (tx_t){ i, ep[i].gen, f[3], tag_next };

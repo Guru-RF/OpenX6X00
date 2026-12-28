@@ -42,6 +42,7 @@ struct item_t {
 
 static std::deque<item_t> queue;
 static std::mutex m_mutex;
+static std::condition_variable space;
 
 static pthread_t gui_thread;
 static bool      gui_thread_known = false;
@@ -56,7 +57,7 @@ bool scheduler_on_gui_thread() {
 }
 
 static bool put(scheduler_fn_t fn, void *arg, sync_t *sync, bool urgent, bool coalesced = false) {
-    std::lock_guard<std::mutex> lock(m_mutex);
+    std::unique_lock<std::mutex> lock(m_mutex);
     /* One already waiting covers this ask: it shows what is there when it runs. A redraw asked at each DSP
      * frame (3 jobs every ~95 ms on the X6200) took all 64 places while the GUI thread was behind at the start,
      * and every other job was dropped for seconds (#33) */
@@ -68,7 +69,11 @@ static bool put(scheduler_fn_t fn, void *arg, sync_t *sync, bool urgent, bool co
         }
     }
     size_t limit = urgent ? QUEUE_MAX_SIZE + QUEUE_URGENT : QUEUE_MAX_SIZE;
-    if (queue.size() >= limit) {
+    if (urgent && sync) {
+        /* A synchronous release already waits for the GUI. If even the reserve is full,
+         * wait for a place too, without dropping the release or overtaking an earlier key. */
+        space.wait(lock, [limit] { return queue.size() < limit; });
+    } else if (queue.size() >= limit) {
         LV_LOG_ERROR("Scheduler queue overflow");
         return false;
     }
@@ -108,18 +113,26 @@ bool scheduler_put_coalesced(scheduler_fn_t fn) {
     return put(fn, nullptr, nullptr, false, true);
 }
 
-bool scheduler_call(scheduler_fn_t fn, void *arg) {
+static bool call(scheduler_fn_t fn, void *arg, bool urgent) {
     if (scheduler_on_gui_thread()) {
         fn(arg);
         return true;
     }
     sync_t sync;
-    if (!put(fn, arg, &sync, false)) {
+    if (!put(fn, arg, &sync, urgent)) {
         return false;
     }
     std::unique_lock<std::mutex> lock(sync.m);
     sync.cv.wait(lock, [&sync]() { return sync.done; });
     return true;
+}
+
+bool scheduler_call(scheduler_fn_t fn, void *arg) {
+    return call(fn, arg, false);
+}
+
+void scheduler_call_urgent(scheduler_fn_t fn, void *arg) {
+    call(fn, arg, true);
 }
 
 void scheduler_work() {
@@ -132,6 +145,7 @@ void scheduler_work() {
             if (queue.empty()) break;
             item = queue.front();
             queue.pop_front();
+            space.notify_one();
         }
         item.fn(item.arg);
         if (item.sync) {

@@ -58,6 +58,12 @@ bool scheduler_put_coalesced(scheduler_fn_t fn);
 bool scheduler_call(scheduler_fn_t fn, void *arg);
 
 /**
+ * Like scheduler_call, using the urgent reserve and waiting for room if it too is full.
+ * The caller must be able to wait for the GUI, as for scheduler_call.
+ */
+void scheduler_call_urgent(scheduler_fn_t fn, void *arg);
+
+/**
  * Run what is queued, up to a budget per call; the rest waits for the next loop
  */
 void scheduler_work();
