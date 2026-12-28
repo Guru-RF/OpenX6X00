@@ -945,8 +945,9 @@ static void notice_cases(void) {
     } v[] = {
         {EXT_GDYULDIN, "1.2.4-rfg1", false, 1}, {EXT_GDYULDIN, "1.2.4-rfg0", false, 1},
         {EXT_GDYULDIN, "1.2.4", false, 1},      {EXT_GDYULDIN, "1.2.3", false, 1},
-        {EXT_GDYULDIN, "1.2.4-rfg3", false, 0}, {EXT_GDYULDIN, "1.2.4-rfg3", true, 0},
-        {EXT_GDYULDIN, "1.2.4-rfg4", false, 0}, {EXT_GDYULDIN, "1.2.4-rfg10", false, 0},
+        {EXT_GDYULDIN, "1.2.4-rfg3", false, 1}, {EXT_GDYULDIN, "1.2.4-rfg4", false, 1},
+        {EXT_GDYULDIN, BASE_OURS_VER, false, 0}, {EXT_GDYULDIN, BASE_OURS_VER, true, 0},
+        {EXT_GDYULDIN, "1.2.4-rfg10", false, 0},
         {EXT_GDYULDIN, "1.2.5", false, 0},      {EXT_GDYULDIN, "1.2.4-rfg1", true, 0},
         {EXT_ZEROS, "1.0.8", false, 1},         {EXT_ZEROS, "1.0.8", true, 1},
     };
