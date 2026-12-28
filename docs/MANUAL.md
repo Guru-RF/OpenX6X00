@@ -2286,7 +2286,7 @@ Per band S-meter cal: see [S-meter](#s-meter). TCI SERVER: see
 | BACKLIGHT | Timeout (0 off), Brightness (see below), buttons brightness (Always Off, Always On, Temporarily On), Screensaver (None, Matrix rain), Screensaver (min) (with a screensaver: 1-120 minutes without use), Rain speed (Normal, Slow, Very slow), Screen off (min) (minutes without use, 0 never; the key that wakes it does nothing else), Screen always off (the screen stays dark for a radio run from the VFO-Knob or a browser, no screensaver; POWER shows it for the blank time, a minute at least); see [Screensaver](#screensaver); Panel stripes fix (off by default; see [Panel stripes fix](#panel-stripes-fix)) |
 | SPECTRUM | Spectrum; with it on Fill, Peaks, Fill gradient, Fill by level, Filter colour, Filter shade, Shaded part, Height (see [Waterfall](#waterfall)) |
 | WATERFALL | see [Waterfall](#waterfall) |
-| MAIN SCREEN | Band plan, Calling marks, Custom markers, Edit markers, Hold VOL to mark, Memory channels, Cluster spots, Cluster column, Broadcast names, S-meter type, S-meter colours, Needle lamp, Birdies (see [Birdie Cal](#birdie-cal)), Zoom and step per mode, Step per zoom, Tuning steps from, to (see [Waterfall](#waterfall)), Power display (% + time, Volts, Alternate, % + V; see [battery time](#battery-time)), Callsign (see below), CW tune and WPM (Spectrum, Frequency strip; see [CW decoder](#cw-decoder)) |
+| MAIN SCREEN | Band plan, Calling marks, Custom markers, Edit markers, Hold VOL to mark, Memory channels, Cluster spots, Cluster column, Broadcast names, S-meter type, S-meter colours, Needle lamp, Birdies (see [Birdie Cal](#birdie-cal)), Zoom and step per mode, Step per zoom, Tuning steps from, to (see [Waterfall](#waterfall)), Power display (% + time, Volts, Alternate, % + V; see [battery time](#battery-time)), Callsign (see below), CW tune and WPM (Spectrum, Frequency strip), [CW bar position](#cw-decoder) (Top, Middle, Bottom) |
 | INTERFACE | Popups Freq/Info/TX, Icon menus, Knob info, Hide buttons (Off, After 3 s, After 5 s, After 10 s), Keep knob lines, Knob press: next control, Theme, Font, Language, Decoder text, FT8/FT4 info |
 
 - Timeout (0 off), Brightness: the seconds without a key or a knob before
@@ -2394,6 +2394,10 @@ Per band S-meter cal: see [S-meter](#s-meter). TCI SERVER: see
   keeps them over the spectrum or the waterfall, as before. Frequency strip
   puts them in the strip between the band and the frequency; see
   [CW decoder](#cw-decoder).
+- If the trace covers the tuning bars, use CW bar position to move them.
+  With the spectrum on and CW tune and WPM set to Spectrum, choose Top
+  (the default), Middle or Bottom. The radio remembers your choice when
+  you switch to Frequency strip and back. The WPM reading stays in place.
 
 All these options are also on the web configurator's Display page.
 
@@ -5779,14 +5783,15 @@ to just under twice the key tone: 100-1399 Hz at 700.
   tone and fades back to the others in half a second. The others stay
   faint. Up to v0.3.9 the lit bar was see-through as well, and on the
   waterfall it hardly showed (#232).
-- Where the bars are: with the spectrum off, at the top of the waterfall,
-  under the band plan (under the frequency scale with the band plan off);
-  with the spectrum on, at the top of the spectrum. Up to v0.3.17 they
-  stood 14 px lower there, and their box was half see-through: on a busy
-  band the spectrum's fill, which has the colour of the bars at rest,
-  covered them (#606). Now the box is nearly solid, so the bars show on the
-  fill too. They start right of the
-  decoder's WPM, clear of it. VISION has them on the decoder panel's top
+- With the spectrum on, the bars start at the top. To move them, go to
+  Settings > Display > MAIN SCREEN > CW bar position and choose Middle
+  or Bottom. With the spectrum off they stay at the top of the waterfall,
+  under the band plan or, if that is off, under the frequency scale.
+  Up to v0.3.17 the bars sat 14 px below the current Top position on the
+  spectrum, and their box was half see-through. On a busy band the fill
+  covered them because it has the same colour as the bars at rest (#606).
+  The box is now nearly solid, so the bars show on the fill too. They sit
+  to the right of the WPM reading. VISION has them on the decoder panel's top
   line while the decoder is on; with it off, at the top of the waterfall or
   the spectrum, at the left. Amber Trey shows them as CWT on its bar graph.
   Up to v0.3.9, with the spectrum off, they were drawn over the frequency
@@ -8940,7 +8945,7 @@ them.
 | Backlight | Brightness, Brightness when idle (greyed with Idle after Off), Idle after (Off, 5-120 s), Button lights (Always off, Always on, Temporarily on), Screensaver (None, Matrix rain), Screensaver after (1-120 min, greyed with None), Rain speed (Normal, Slow, Very slow; greyed with None), Screen off after (0-120 min), Screen always off (the screensaver's rows greyed while it is on); see [Screensaver](#screensaver); Panel stripes fix (see [Panel stripes fix](#panel-stripes-fix)) |
 | Receiver | the X6200 only: WR12 on HOST (see [WR12 receiver](#wr12-receiver-x6200)) |
 | Transmitter | TX ranges (Ham bands, South Korea, Own list), TX outside ham bands (Settings > TX Cal), and the own list as a text field: Save writes `tx_ranges.conf` and the radio reads it at once, the ranges it took and a line it could not read said under it (see [Amateur bands only](#amateur-bands-only)) |
-| Text and info | Independent VFOs, Birdies (Off, Marks, Marks + notch), Mode from band plan, Zoom and step per mode, Step per zoom, Tuning steps from, Tuning steps to (see [Waterfall](#waterfall)), Power display (% + time, Volts, Alternate, % + V; see [battery time](#battery-time)), Callsign (see [Display tab](#display-tab)), Frequency (14.074.000, 14.074000; see [Display tab](#display-tab)), CW tune and WPM (Spectrum, Frequency strip; see [CW decoder](#cw-decoder)), 12-hour clock, Icon menus, Knob info, Hide buttons (Off, 3 s, 5 s, 10 s; see [Buttons and knobs](#buttons-and-knobs)), Keep knob lines, Decoder text (Large, Compact), Magnify frequency, Magnify info, TX panel (the radio's Popups TX) |
+| Text and info | Independent VFOs, Birdies (Off, Marks, Marks + notch), Mode from band plan, Zoom and step per mode, Step per zoom, Tuning steps from, Tuning steps to (see [Waterfall](#waterfall)), Power display (% + time, Volts, Alternate, % + V; see [battery time](#battery-time)), Callsign (see [Display tab](#display-tab)), Frequency (14.074.000, 14.074000; see [Display tab](#display-tab)), CW tune and WPM (Spectrum, Frequency strip), [CW bar position](#cw-decoder) (Top, Middle, Bottom), 12-hour clock, Icon menus, Knob info, Hide buttons (Off, 3 s, 5 s, 10 s; see [Buttons and knobs](#buttons-and-knobs)), Keep knob lines, Decoder text (Large, Compact), Magnify frequency, Magnify info, TX panel (the radio's Popups TX) |
 | Apps | a switch for each app of the radio's APP grid and APP button pages, Show all (see [Apps tab](#apps-tab)) |
 | Boot picture | the picture the radio starts with, Upload, Default; kept by the web server, not a Settings option, so it works with the radio's screen down too (see [Boot picture](#boot-picture)) |
 

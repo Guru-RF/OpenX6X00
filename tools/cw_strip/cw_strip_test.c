@@ -1,8 +1,8 @@
 /*
  *  SPDX-License-Identifier: LGPL-2.1-or-later
  *
- *  OpenX6X00 - host test of how the CW Tuner's bars and the decoder's speed fit the frequency strip
- *  (src/cw_strip_fit.h, #308). With the sizes of DejaVu, the default font, in the 50 px strip and in VISION's 70 px
+ *  OpenX6X00 - host test of the CW Tuner's positions on the spectrum (#606) and how its bars and the decoder's
+ *  speed fit the frequency strip (src/cw_strip_fit.h, #308). With DejaVu in the 50 px strip and in VISION's 70 px
  *  one: the room of the 20 m band beside 14.100.000 takes the row at the spectrum's size, LOCK in front of the
  *  frequency the row with the narrower bars, a split's two frequencies the stacked form, a split with LOCK none
  *  (back on the spectrum); VISION's room takes the stacked form. The bars alone and the speed alone, nothing to
@@ -61,10 +61,34 @@ static bool inside(const cw_strip_in_t *in, const cw_strip_fit_t *f) {
     return true;
 }
 
+static void spectrum_positions(void) {
+    /* Standard layout: the 66 px top bar and 50 px frequency strip above the spectrum. */
+    const int y = 66 + 50;
+
+    check(cw_tune_spectrum_y(y, 76, false, 0) == 120, "default position on a radio with no saved choice");
+    for (int pos = CW_TUNE_TOP; pos <= CW_TUNE_BOTTOM; pos++) {
+        check(cw_tune_spectrum_y(y, 0, false, pos) == 120, "spectrum off keeps the same position before the floor");
+    }
+    for (int h = 60; h <= 160; h++) {
+        int top = cw_tune_spectrum_y(y, h, false, CW_TUNE_TOP);
+        int middle = cw_tune_spectrum_y(y, h, false, CW_TUNE_MIDDLE);
+        int bottom = cw_tune_spectrum_y(y, h, false, CW_TUNE_BOTTOM);
+
+        check(top == 120, "Top stays 4 px below the frequency strip");
+        check(top < middle && middle < bottom, "three distinct positions in order");
+        check(middle == y + (h - CW_STRIP_BARS_H) / 2, "Middle centres the bars");
+        check(bottom + CW_STRIP_BARS_H == y + h - 4, "Bottom clears the scale by 4 px");
+        for (int pos = CW_TUNE_TOP; pos <= CW_TUNE_BOTTOM; pos++) {
+            check(cw_tune_spectrum_y(y, h, true, pos) == top, "Frequency strip ignores the choice even during fallback");
+        }
+    }
+}
+
 int main(void) {
     cw_strip_in_t  in;
     cw_strip_fit_t f;
 
+    spectrum_positions();
     check(cw_strip_bars_w(5, 4) == 139, "the bars at the spectrum's size: 139 px, as cw_tune_view.c's box");
     check(cw_strip_bars_w(2, 3) == 78, "the narrower bars: 78 px");
 

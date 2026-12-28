@@ -19,7 +19,7 @@ void cw_tune_init(lv_obj_t *parent);
  * as the dial goes up, sends it turned round */
 void cw_tune_set_freq(float hz);
 
-/* VISION: the bars at y (the CW decoder panel's top line), -1 back where the style puts them */
+/* VISION: the bars at y (the CW decoder panel's top line), -1 back at the chosen spectrum position */
 void cw_tune_set_y(lv_coord_t y);
 
 /* The highest it goes where no panel places it: under the band plan, on the waterfall */

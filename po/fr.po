@@ -14430,6 +14430,20 @@ msgstr ""
 " Bandeau fréquence "
 
 #: src/settings_window.cpp
+msgid "CW bar position"
+msgstr "Position des barres CW"
+
+#: src/settings_window.cpp
+msgid ""
+" Top \n"
+" Middle \n"
+" Bottom "
+msgstr ""
+" Haut \n"
+" Milieu \n"
+" Bas "
+
+#: src/settings_window.cpp
 msgid "INTERFACE"
 msgstr "INTERFACE"
 

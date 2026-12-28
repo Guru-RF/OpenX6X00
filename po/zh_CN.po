@@ -14465,6 +14465,20 @@ msgstr ""
 " 频率栏 "
 
 #: src/settings_window.cpp
+msgid "CW bar position"
+msgstr "CW 调谐条位置"
+
+#: src/settings_window.cpp
+msgid ""
+" Top \n"
+" Middle \n"
+" Bottom "
+msgstr ""
+" 顶部 \n"
+" 中间 \n"
+" 底部 "
+
+#: src/settings_window.cpp
 msgid "INTERFACE"
 msgstr "界面"
 

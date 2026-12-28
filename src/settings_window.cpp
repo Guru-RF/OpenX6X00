@@ -1038,6 +1038,13 @@ static uint8_t make_tx_shift(uint8_t row) {
     return row + 1;
 }
 
+static void cw_position_follow(Subject *, void *data) {
+    lv_obj_t *choice = (lv_obj_t *)data;
+
+    if (cfg_sm.p_cw_tune_place.get() || !cfg_sm.p_spectrum_show.get()) lv_obj_add_state(choice, LV_STATE_DISABLED);
+    else lv_obj_clear_state(choice, LV_STATE_DISABLED);
+}
+
 /* Spectrum above the waterfall on/off; the waterfall takes its place */
 
 /* The main screen follows it live (main_screen.c); the page again, with or without the spectrum
@@ -5617,6 +5624,11 @@ static void make_display_page() {
     wl_row_label(row, "CW tune and WPM");
     row_choice(row++, 1, 4, SMALL_4, " Spectrum \n Frequency strip ", cfg_sm.p_cw_tune_place.get(), int_choice_cb,
                &cfg_sm.p_cw_tune_place);
+    wl_row_label(row, "CW bar position");
+    lv_obj_t *position = row_choice(row++, 1, 3, SMALL_3, " Top \n Middle \n Bottom ", cfg_sm.p_cw_tune_position.get(),
+                                    int_choice_cb, &cfg_sm.p_cw_tune_position);
+    observers.emplace_back(cfg_sm.p_cw_tune_place.subscribe_and_notify(cw_position_follow, position));
+    observers.emplace_back(cfg_sm.p_spectrum_show.subscribe(cw_position_follow, position));
     card_end(row);
 
     row = card_begin("INTERFACE");

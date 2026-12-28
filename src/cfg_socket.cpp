@@ -172,6 +172,7 @@ static const struct {
     {"callsign_show", &cfg_sm.p_callsign_show, 0, 1},  /* Main screen (#292): live, main_call.c follows it */
     {"freq_one_dot", &cfg_sm.p_freq_one_dot, 0, 1},    /* Main screen (#344): live, freq_strip.c follows it */
     {"cw_tune_place", &cfg_sm.p_cw_tune_place, 0, 1},  /* Main screen (#308): live, freq_strip.c follows it */
+    {"cw_tune_position", &cfg_sm.p_cw_tune_position, 0, 2},
     {"tx_outside_bands", &cfg_sm.p_tx_outside_bands, 0, 1},   /* TX Cal (#121): live, radio.c, info_bar.c and
                                                                  * freq_strip.c follow it */
     {"tx_ranges", &cfg_sm.p_tx_ranges, TX_RANGES_BANDS, TX_RANGES_OWN},  /* TX Cal (#247): the same; Own list reads

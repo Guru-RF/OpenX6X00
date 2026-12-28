@@ -225,9 +225,6 @@ static void top_bar_styles(void) {
 
     lv_style_set_radius(&cw_tune_style, 5);
     lv_style_set_x(&cw_tune_style, theme_shape.vision ? 30 : CENTRED(795) + 10 + wpm_w + 16);
-    /* At the spectrum's top edge, where the trace is seldom: 18 px down it stood in the noise of a busy band (#606).
-     * VISION: under the S-meter's row */
-    lv_style_set_y(&cw_tune_style, FREQ_STRIP_Y + FREQ_STRIP_H + METER_ROW_H + 4);
 }
 
 /* Deck (Black Metal, Total Black): rows and panel the full width, the clock drawn on the rows,

@@ -24,6 +24,20 @@
 #define CW_STRIP_BARS_H_MIN 24      /* lower, the bars at the ends are 4 px: no shape left to read */
 #define CW_STRIP_GAP        8       /* between the speed and the bars */
 
+/* CW bar position (#606). Keep the original 4 px margin at either edge. A hidden spectrum (height 0)
+ * or a temporary return from a crowded frequency strip keeps the old position. */
+enum { CW_TUNE_TOP, CW_TUNE_MIDDLE, CW_TUNE_BOTTOM };
+
+static inline int16_t cw_tune_spectrum_y(int16_t y, int16_t height, bool frequency_strip, int position) {
+    const int margin = 4;
+    int       travel = height - CW_STRIP_BARS_H - 2 * margin;
+
+    if (frequency_strip || travel <= 0) return y + margin;
+    if (position == CW_TUNE_MIDDLE) return y + margin + travel / 2;
+    if (position == CW_TUNE_BOTTOM) return y + margin + travel;
+    return y + margin;
+}
+
 /* The forms, in the order they are tried */
 enum { CW_STRIP_NONE, CW_STRIP_ROW, CW_STRIP_STACK };
 

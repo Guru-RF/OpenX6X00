@@ -82,15 +82,18 @@ void cw_tune_set_y(lv_coord_t y) {
     if (!box || !lv_obj_is_valid(box) || in_strip) {
         return;     /* not made yet, or gone with the old theme; in the strip it is the strip's to place */
     }
-    if (y >= 0) {
-        lv_obj_set_y(box, y);
-    } else {
-        lv_obj_remove_local_style_prop(box, LV_STYLE_Y, 0);
-        /* Without the spectrum the style's place is on the frequency scale and the band plan */
-        if (floor_y >= 0 && lv_obj_get_style_y(box, 0) < floor_y) {
-            lv_obj_set_y(box, floor_y);
-        }
+    if (y < 0) {
+        int height = param_i_get(cfg_spectrum_show) ? param_i_get(cfg_spectrum_height) : 0;
+
+        y = cw_tune_spectrum_y(FREQ_STRIP_Y + FREQ_STRIP_H + METER_ROW_H, height,
+                               param_i_get(cfg_cw_tune_place), param_i_get(cfg_cw_tune_position));
+        if (y < floor_y) y = floor_y;   /* without the spectrum, below the scale and band plan */
     }
+    lv_obj_set_y(box, y);
+}
+
+static void position_cb(Subject *subj, void *user_data) {
+    cw_tune_set_y(want_y);
 }
 
 void cw_tune_set_floor(lv_coord_t y) {
@@ -98,7 +101,7 @@ void cw_tune_set_floor(lv_coord_t y) {
     cw_tune_set_y(want_y);
 }
 
-/* The strip's place, or the spectrum's again: the style's, where VISION's panel and the floor put it. In the strip
+/* The strip's place, or the spectrum's again, subject to VISION's panel and the floor. In the strip
  * the box is not drawn, the bars stand on the strip as its text does, at the opacity they have over a panel */
 static void place(void) {
     static const lv_style_prop_t props[] = {LV_STYLE_X, LV_STYLE_Y, LV_STYLE_WIDTH, LV_STYLE_HEIGHT, LV_STYLE_BG_OPA,
@@ -223,6 +226,8 @@ void cw_tune_init(lv_obj_t *parent) {
     lv_anim_set_time(&fade, FADE_MS);
 
     place();    /* the strip laid out before the box was made: freq_strip_init() comes first */
+    subject_subscribe_delayed((Subject *)cfg_cw_tune_position, position_cb, NULL);
+    subject_subscribe_delayed((Subject *)cfg_cw_tune_place, position_cb, NULL);  /* even when the strip has no room */
     subject_subscribe_delayed((Subject *)cfg_cur_mode, show_cb, NULL);
     subject_subscribe_delayed_and_notify((Subject *)cfg_cw_tune, show_cb, NULL);
 }
