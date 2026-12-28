@@ -508,6 +508,11 @@ class Countries(unittest.TestCase):
 
 class PanelKeyboard(unittest.TestCase):
     @unittest.skipUnless(shutil.which("node"), "no node")
+    def test_frequency_and_filters(self):
+        r = subprocess.run(["node", os.path.join(HERE, "panel_tuning.js")], capture_output=True, text=True)
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+
+    @unittest.skipUnless(shutil.which("node"), "no node")
     def test_radio_shortcuts(self):
         r = subprocess.run(["node", os.path.join(HERE, "for_radio.js")], capture_output=True, text=True)
         self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
