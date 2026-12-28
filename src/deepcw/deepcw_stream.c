@@ -12,8 +12,8 @@
  *
  *    - the audio is the CW receiver's, 4 kHz: 320 samples a frame every 60, the model's 80 ms and 15 ms and its
  *      12.5 Hz bins (the example's are 256 and 48 at 3200 Hz);
- *    - only the three bins around the tone are worked out, the narrow model's input, as web-deep-cw-decoder gives it
- *      a station picked out of a pile-up;
+ *    - only the bins around the tone are worked out, and three of them are the narrow model's input, as
+ *      web-deep-cw-decoder gives it a station picked out of a pile-up: which three is looked for in the audio (follow);
  *    - a step reads 8 s at most (the example 12): the model's work grows faster than the audio it is given;
  *    - a word's space is given when the pause is settled, not with the next word's first character.
  *
@@ -44,6 +44,12 @@
 #define UNCOVERED   -30.0f
 #define ROWS        1024                            /* frames not yet given: 30 s */
 #define OUT_MAX     (WINDOW / OUT_HOP + 2)
+#define NEAR        4                               /* bins on each side of the tone where a station may be: 50 Hz */
+#define TONES       (2 * NEAR + 1)
+#define NEAR_BINS   (TONES + DEEPCW_BINS - 1)       /* and those around the outer ones */
+#define HEARD_OVER  7.0f                            /* a frame's strongest tone is a station's from so far over the noise */
+#define HEARD_NEAR  40                              /* frames, 0.6 s */
+#define HEARD_MIN   5                               /* frames of the 1.2 s around */
 
 typedef struct {
     int cls, start, end;
@@ -68,7 +74,9 @@ struct deepcw {
 
     /* A step's work */
     float  seg[WINDOW + FFT + HOP];
-    float  spec[DEEPCW_FRAMES * DEEPCW_BINS], sorted[DEEPCW_FRAMES * DEEPCW_BINS];
+    float  near[DEEPCW_FRAMES][NEAR_BINS];
+    int    top[DEEPCW_FRAMES];
+    float  spec[DEEPCW_FRAMES * DEEPCW_BINS], sorted[DEEPCW_FRAMES * TONES];
     float  logp[OUT_MAX * DEEPCW_CLASSES], dil[OUT_MAX * DEEPCW_CLASSES];
     float  win[FFT];
     int    arg[ROWS], idx[ROWS];
@@ -117,15 +125,66 @@ static int cmp_float(const void *a, const void *b) {
     return (x > y) - (x < y);
 }
 
-/* The audio from start on, len samples, as the model's input: the magnitudes of the three bins around tone_hz, each
- * frame centred on a multiple of HOP (the audio mirrored at both ends), as log(1 + magnitude / noise level); the
- * noise level from the value nine tenths of them stay under. Returns the frames */
+/* The three bins the model reads, frame by frame, out of the near ones: around the tone asked for wherever that is
+ * heard within 0.6 s, however strong another station beside it is; where it is silent for longer, around the tone near
+ * it that is heard there. The tone asked for is where the CW decoder's lock is now, and that is not always the
+ * station's in all of the audio: the lock can hold a station 31 Hz beside its tone (its PLL compares phases 32 ms
+ * apart), and in a QSO it is on the tone of the one that answers while the last letters of the one before are still
+ * to be settled */
+static void follow(deepcw_t *d, int frames) {
+    int   heard[TONES] = {0}, at = NEAR, n = 0;
+    float noise;
+
+    for (int f = 0; f < frames; f++) {
+        for (int k = 1; k <= TONES; k++) {
+            d->sorted[n++] = d->near[f][k] * d->near[f][k];
+        }
+    }
+    qsort(d->sorted, n, sizeof(float), cmp_float);
+    noise = d->sorted[n / 2] / 0.69f;       /* the median of noise power is that much of its mean */
+
+    for (int f = 0; f < frames; f++) {
+        const float *m = d->near[f] + 1;
+        int          k = 0;
+
+        for (int j = 1; j < TONES; j++) {
+            k = m[j] > m[k] ? j : k;
+        }
+        d->top[f] = m[k] * m[k] > HEARD_OVER * noise ? k : -1;
+    }
+    for (int f = -HEARD_NEAR; f < frames; f++) {
+        int in = f + HEARD_NEAR, out = f - HEARD_NEAR - 1, k = 0;
+
+        if (in < frames && d->top[in] >= 0) {
+            heard[d->top[in]]++;
+        }
+        if (out >= 0 && d->top[out] >= 0) {
+            heard[d->top[out]]--;
+        }
+        if (f < 0) {
+            continue;
+        }
+        for (int j = 1; j < TONES; j++) {
+            k = heard[j] > heard[k] ? j : k;
+        }
+        if (heard[NEAR - 1] + heard[NEAR] + heard[NEAR + 1] >= HEARD_MIN) {
+            at = NEAR;
+        } else if (heard[k] >= HEARD_MIN) {
+            at = k;
+        }
+        memcpy(d->spec + f * DEEPCW_BINS, d->near[f] + at, sizeof(float) * DEEPCW_BINS);
+    }
+}
+
+/* The audio from start on, len samples, as the model's input: the magnitudes of the station's three bins at or near
+ * tone_hz, each frame centred on a multiple of HOP (the audio mirrored at both ends), as log(1 + magnitude / noise
+ * level); the noise level from the value nine tenths of them stay under. Returns the frames */
 static int spectrogram(deepcw_t *d, uint64_t start, int len, float tone_hz) {
     int   pad = FFT / 2, frames = 1 + len / HOP, bin = lroundf(tone_hz / BIN_HZ);
     float *a = d->seg + pad;
-    float cs[DEEPCW_BINS][FFT], sn[DEEPCW_BINS][FFT];
+    float cs[NEAR_BINS][FFT], sn[NEAR_BINS][FFT];
 
-    bin = bin < 2 ? 2 : bin > FFT / 2 - 2 ? FFT / 2 - 2 : bin;
+    bin = bin < NEAR + 2 ? NEAR + 2 : bin > FFT / 2 - 2 - NEAR ? FFT / 2 - 2 - NEAR : bin;
     for (int i = 0; i < len; i++) {
         a[i] = d->ring[(start + i) % RING];
     }
@@ -133,9 +192,9 @@ static int spectrogram(deepcw_t *d, uint64_t start, int len, float tone_hz) {
         d->seg[i]             = a[pad - i];
         d->seg[pad + len + i] = a[len - 2 - i];
     }
-    for (int b = 0; b < DEEPCW_BINS; b++) {
+    for (int b = 0; b < NEAR_BINS; b++) {
         for (int i = 0; i < FFT; i++) {
-            float ph = 2.0f * (float)M_PI * (bin - 1 + b) * i / FFT;
+            float ph = 2.0f * (float)M_PI * (bin - NEAR - 1 + b) * i / FFT;
 
             cs[b][i] = d->win[i] * cosf(ph);
             sn[b][i] = d->win[i] * sinf(ph);
@@ -145,21 +204,24 @@ static int spectrogram(deepcw_t *d, uint64_t start, int len, float tone_hz) {
     for (int f = 0; f < frames; f++) {
         const float *x = d->seg + f * HOP;
 
-        for (int b = 0; b < DEEPCW_BINS; b++) {
+        for (int b = 0; b < NEAR_BINS; b++) {
             float re = 0.0f, im = 0.0f;
 
             for (int i = 0; i < FFT; i++) {
                 re += x[i] * cs[b][i];
                 im += x[i] * sn[b][i];
             }
-            d->spec[f * DEEPCW_BINS + b] = sqrtf(re * re + im * im);
+            d->near[f][b] = sqrtf(re * re + im * im);
         }
     }
+    follow(d, frames);
 
     int   n = frames * DEEPCW_BINS;
     float noise;
 
-    memcpy(d->sorted, d->spec, sizeof(float) * n);
+    for (int i = 0; i < n; i++) {
+        d->sorted[i] = d->spec[i];
+    }
     qsort(d->sorted, n, sizeof(float), cmp_float);
     noise = d->sorted[(int)floorf(0.9f * (n - 1))] / sqrtf(-2.0f * logf(0.1f));
     noise = fmaxf(noise, fmaxf(d->sorted[n - 1] * 1e-3f, 1e-5f));

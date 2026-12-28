@@ -51,6 +51,9 @@ enum ModeGroup {
     MODE_GROUP_WFM = radio_mode_wfm,    /* its own filter width */
 };
 
+// Who reads CW on the main screen (cp_cw_reader), in the order the Decoder button goes through them
+enum { CW_READER_OFF, CW_READER_DEEP, CW_READER_CLASSIC, CW_READER_COUNT };
+
 // The writes of the S-meter figures the parts of 40 m and 20 m share (#125): each one to every part of the band
 // (SettingsManager::smeter_parts), so a set on 40m SSB, by the slider or by Measure, sets 40m CW too
 class SmeterShareSink : public WriteSink {
@@ -768,8 +771,9 @@ class SettingsManager {
     // CW keyboard and the main screen CW line: each letter keyed as typed
     Parameter<int32_t> p_cw_live{"cw_live", false, 0, 1,
         StorageType::GLOBAL, pending_writes_, &global_params_};
-    // CW Console: its received text read by DeepCW (src/deepcw), not by the CW decoder
-    Parameter<int32_t> p_cw_console_deep{"cw_console_deep", true, 0, 1,
+    // CW text read by DeepCW (src/deepcw), not by the classic decoder: on the main screen and in the CW Console,
+    // which had it first (the key)
+    Parameter<int32_t> p_cw_deep{"cw_console_deep", true, 0, 1,
         StorageType::GLOBAL, pending_writes_, &global_params_};
 
     // AGC
@@ -1108,6 +1112,11 @@ class SettingsManager {
     // setting itself stays Ultimatic, for a base that has it. A set goes to the setting. Driven by p_iambic_mode and
     // hw_caps_.
     ComputedParameter<int32_t> cp_iambic_mode;
+
+    // Who reads CW on the main screen (CW_READER_*), what the Decoder button and the knob show and step through: Off
+    // by p_cw_decoder, else DeepCW or the classic decoder by p_cw_deep, the CW Console's too. A set goes to those two;
+    // Off leaves p_cw_deep as it is.
+    ComputedParameter<int32_t> cp_cw_reader;
 
     // Computed current filter params for the active MODE category. The compute
     // fns map the MODE-scoped filter_low/filter_high (and key_tone for CW)
@@ -1477,6 +1486,9 @@ class SettingsManager {
     int32_t lo_offset_compute();
     int32_t tx_lo_offset_compute();
     int32_t iambic_mode_compute();
+
+    int32_t cw_reader_compute();
+    void    cw_reader_reverse(int32_t v);
 
     // reverse fns for cp_cur_filter_{low,high,bw}: map back into
     // p_mode_filter_low/high per the current mode category.

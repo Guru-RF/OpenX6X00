@@ -1,8 +1,8 @@
 # Host test of the CW Console (src/dialog_cw_console.c, src/cw_console_qso.c): `make` builds it and runs it.
 # The real dialog, its text model, cw_parse.c and recolor_rows.c on the PC build's LVGL (LVGL_LIB, as host/build.sh
-# leaves it in build-host/lib), as tools/cw_kbd does for the CW Keyboard. The decoder, DeepCW's thread, the keyer and
-# the rest of the GUI are stood in for: the test plays the decoder and counts what reaches the keyer. See
-# cw_console_test.c for the cases.
+# leaves it in build-host/lib), as tools/cw_kbd does for the CW Keyboard. The keyer, the rest of the GUI and what reads
+# the band (cw.cpp: DeepCW or the classic decoder, tools/cw_reader) are stood in for: the test gives the text read and
+# counts what reaches the keyer. See cw_console_test.c for the cases.
 TOP      := ../..
 SRC      := $(TOP)/src
 DEPS     ?= $(TOP)/build-host/deps

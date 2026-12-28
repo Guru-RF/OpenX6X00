@@ -138,7 +138,8 @@ OpenX6X00 is maintained by RF.Guru (Joeri Van Dooren ON6URE).
 
 ## Licences
 
-The [CW Console](docs/MANUAL.md#cw-console)'s neural reader is [DeepCW](https://github.com/e04/deepcw-engine) by e04
+The neural [CW decoder](docs/MANUAL.md#cw-decoder), the main screen's and the [CW Console](docs/MANUAL.md#cw-console)'s,
+is [DeepCW](https://github.com/e04/deepcw-engine) by e04
 (MIT, Copyright (c) 2026 e04): its narrow model's weights (`model_narrow.onnx` of deepcw-engine a0ec8524, the same file
 [web-deep-cw-decoder](https://github.com/e04/web-deep-cw-decoder) ships), taken out unchanged as plain numbers by
 `tools/deepcw/export_weights.py` into `/usr/share/x6100/deepcw/narrow.bin` with e04's licence beside it, and the way the

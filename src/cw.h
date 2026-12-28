@@ -3,7 +3,8 @@
  *
  *  Xiegu X6100 LVGL GUI
  *
- *  CW receive: the decoder and the tuning indicator fed from the RX audio.
+ *  CW receive: the decoders and the tuning indicator fed from the RX audio. DeepCW reads the text by default, the
+ *  classic decoder where it was chosen (p_cw_deep), on the main screen and in the CW Console alike.
  */
 
 #pragma once
@@ -30,12 +31,17 @@ int cw_get_wpm(void);
 /* The last decoded character's signal over the noise (dB), as the squelch measures it */
 float cw_get_snr(void);
 
-/* The CW Console is open: the decoder runs whatever the Decoder setting says, its text to the console's sink
- * (cw_decoder_set_sink). The squelch and the speed range stay the band's. Any thread */
-void cw_console_set(bool on);
+/* DeepCW is the one that reads the text in CW: chosen, and not known to be missing from this card. Else the classic
+ * decoder does. LVGL thread */
+bool cw_reads_deep(void);
 
-/* CW trainer: decode always (the decoder listens to the sidetone), its speed down to 5 WPM, the lowest key speed (10
- * on the band) */
+/* The CW Console is open: the text is read whatever the Decoder setting says, and goes to the console's sink
+ * (cw_decoder_set_sink). The squelch and the speed range stay the band's. ahead gets what DeepCW reads of the last 2
+ * to 3 s for now ("" when nothing), from its thread. NULL: closed again. LVGL thread */
+void cw_console_set(void (*ahead)(const char *text));
+
+/* CW trainer: the classic decoder always (it listens to the sidetone), its speed down to 5 WPM, the lowest key speed
+ * (10 on the band). LVGL thread */
 void cw_trainer_set(bool on);
 /* The CW trainer is open (cw_trainer_set): any thread */
 bool cw_trainer_on(void);

@@ -71,6 +71,9 @@ SettingsManager::SettingsManager()
       // Iambic as the base keys it: B for an Ultimatic it lacks. The reverse fn sets the setting.
       cp_iambic_mode([this]() { return iambic_mode_compute(); }, [this](int32_t mode) { p_iambic_mode.set(mode); }),
 
+      // CW's reader out of the Decoder switch and the DeepCW setting.
+      cp_cw_reader([this]() { return cw_reader_compute(); }, [this](int32_t v) { cw_reader_reverse(v); }),
+
       // Computed current filter params. The compute fns derive the effective
       // filter edges/bw from the MODE-scoped filter params (and key_tone for
       // CW) according to the active mode's category; the reverse fns write
@@ -212,6 +215,10 @@ void SettingsManager::init_load(void (*on_db_error)(const char *msg)) {
 
     cp_iambic_mode.bind(p_iambic_mode);
     cp_iambic_mode.recompute();
+
+    cp_cw_reader.bind(p_cw_decoder);
+    cp_cw_reader.bind(p_cw_deep);
+    cp_cw_reader.recompute();
 
     // Bind the computed filter params to their sources (filter_low/high +
     // key_tone) so reverse writes to them propagate to the sibling cur_* and
@@ -1376,4 +1383,15 @@ int32_t SettingsManager::iambic_mode_compute() {
     int32_t mode = p_iambic_mode.get();
 
     return mode == radio_iambic_ultimatic && !(hw_caps_ & HW_CAP_ULTIMATIC) ? radio_iambic_b : mode;
+}
+
+int32_t SettingsManager::cw_reader_compute() {
+    return !p_cw_decoder.get() ? CW_READER_OFF : p_cw_deep.get() ? CW_READER_DEEP : CW_READER_CLASSIC;
+}
+
+/* The reader before the switch: from Off the decoder comes on with the right one */
+void SettingsManager::cw_reader_reverse(int32_t v) {
+    if (v != CW_READER_OFF)
+        p_cw_deep.set(v == CW_READER_DEEP);
+    p_cw_decoder.set(v != CW_READER_OFF);
 }

@@ -100,7 +100,6 @@ static const struct {
     {CTRL_DNF_AUTO, &cfg_sm.p_dnf_auto, "DNF auto: %s", "Off", "On"},
     {CTRL_NB, &cfg_sm.p_nb, "NB: %s", "Off", "On"},
     {CTRL_NR, &cfg_sm.p_nr, "NR: %s", "Off", "On"},
-    {CTRL_CW_DECODER, &cfg_sm.p_cw_decoder, "CW decoder: %s", "Off", "On"},
     {CTRL_CW_TUNE, &cfg_sm.p_cw_tune, "CW tune: %s", "Off", "On"},
     {CTRL_WF_MODE, &cfg_sm.p_wf_mode, "Waterfall: %s", "Centered", "Fixed"},
     {CTRL_WF_3D, &cfg_sm.p_wf_3d, "Waterfall 3D: %s", "Off", "On"},
@@ -233,6 +232,11 @@ bool controls_encoder_update(cfg_ctrl_t ctrl, int32_t diff, std::string &msg) {
         case CTRL_IAMBIC_MODE:  /* A, B, Ultimatic where the base has it */
             i = cycle(cfg_sm.cp_iambic_mode, iambic_modes(), diff);
             snprintf(buf, size, "Iambic mode: %s", params_iambic_mode_str_ger((radio_iambic_mode_t)i));
+            break;
+
+        case CTRL_CW_DECODER:   /* Off, DeepCW, classic */
+            cycle(cfg_sm.cp_cw_reader, CW_READER_COUNT, diff);
+            snprintf(buf, size, "CW decoder: %s", controls_cw_decoder_text());
             break;
 
         case CTRL_RTTY_RATE:
@@ -416,8 +420,15 @@ void controls_cycle_key_iambic_mode(button_data_t *data) {
     cfg_sm.cp_iambic_mode.set((cfg_sm.cp_iambic_mode.get() + 1) % iambic_modes());
 }
 
-void controls_toggle_cw_decoder(button_data_t *data) {
-    flip(cfg_sm.p_cw_decoder);
+void controls_cycle_cw_decoder(button_data_t *data) {
+    cycle(cfg_sm.cp_cw_reader, CW_READER_COUNT, 1);
+    if (cfg_sm.cp_cw_reader.get() == CW_READER_DEEP && !cw_reads_deep()) {
+        msg_update_text_fmt("DeepCW is not on this card: Classic");
+    }
+}
+
+const char *controls_cw_decoder_text(void) {
+    return cfg_sm.cp_cw_reader.get() == CW_READER_OFF ? "Off" : cw_reads_deep() ? "DeepCW" : "Classic";
 }
 
 void controls_toggle_cw_tuner(button_data_t *data) {

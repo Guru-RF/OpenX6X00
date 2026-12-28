@@ -16,6 +16,7 @@
 #include "cluster/client.h"
 #include "cluster_column.h"
 #include "mfk_control.h"
+#include "radio_controls.h"
 #include "vol_control.h"
 #include "voice.h"
 
@@ -133,7 +134,7 @@ static const std::map<int, Knob> knobs = {
     {CTRL_KEY_VOL, num("Key vol", cfg_sm.p_key_vol)},
     {CTRL_QSK_TIME, num("QSK time", cfg_sm.p_qsk_time)},
     {CTRL_KEY_RATIO, num("Key ratio", cfg_sm.p_key_ratio)},
-    {CTRL_CW_DECODER, on_off("CW decoder", cfg_sm.p_cw_decoder)},
+    {CTRL_CW_DECODER, {"CW decoder", &cfg_sm.cp_cw_reader, [] { return std::string(controls_cw_decoder_text()); }}},
     {CTRL_CW_TUNE, on_off("CW tuner", cfg_sm.p_cw_tune)},
     {CTRL_CW_DECODER_SNR, num("CW decoded snr", cfg_sm.p_cw_decoder_snr)},
     {CTRL_CW_PEAK_ON, on_off("CW peak", cfg_sm.p_cw_peak_on)},

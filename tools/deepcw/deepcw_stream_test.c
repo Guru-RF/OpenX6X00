@@ -1,8 +1,8 @@
 /*
  *  SPDX-License-Identifier: LGPL-2.1-or-later
  *
- *  OpenX6X00 - host test of the CW Console's DeepCW reader as it runs on the radio (src/deepcw): the model in C with
- *  the weight file of the image, fed keyed CW in noise at the receiver's 4 kHz, a step each second.
+ *  OpenX6X00 - host test of the DeepCW reader as it runs on the radio (src/deepcw): the model in C with the weight
+ *  file of the image, fed keyed CW in noise at the receiver's 4 kHz, a step each second.
  *
  *    deepcw_stream_test <narrow.bin>
  *
@@ -11,7 +11,11 @@
  *  - the text comes out exactly at 15, 22 and 32 WPM, at +20 and 0 dB, each character once, in order, though every
  *    second of audio is read eight times (the steps overlap); at -4 dB with one character wrong at most (with this
  *    noise: none at 15 and 22 WPM, one at 32 WPM);
- *  - also with the tone 10 Hz beside the one asked for (the tracker is never exact);
+ *  - also with the tone 10 Hz beside the one asked for (the tracker is never exact), and 31 Hz beside it, where the
+ *    CW decoder's lock can hold a station for as long as it sends;
+ *  - a QSO of two stations 40 Hz apart, the tone asked for the second's as soon as it answers: the first's last
+ *    letters, not settled yet, are not lost;
+ *  - a stronger station 50 Hz beside ours keys at the same time: ours is read;
  *  - a minute of noise alone gives no text;
  *  - deepcw_flush() gives the end of the text at once (when we start to transmit), and nothing is left after it;
  *  - what is shown ahead (pending) is the text that then comes, at a good signal.
@@ -54,13 +58,14 @@ static double normal(void) {
     return sqrt(-2.0 * log(uniform())) * cos(2.0 * M_PI * uniform());
 }
 
-/* text keyed at wpm and hz, a second of noise before it and tail_s after; the count of samples */
-static size_t keyed(float **out, const char *text, double wpm, double hz, double snr_db, double tail_s) {
+#define SIGMA 0.05      /* the noise */
+
+/* text keyed into x, which has room for it, from sample n on; the sample after its last pause */
+static size_t station(float *x, size_t n, const char *text, double wpm, double hz, double snr_db) {
     int     dit = (int)(FS * 1.2 / wpm);
-    size_t  cap = FS * (size_t)(2 + tail_s) + strlen(text) * 20 * dit, n = FS;
+    size_t  cap = n + strlen(text) * 24 * dit + 1;
     char   *env = calloc(cap, 1);
-    float  *x   = malloc(cap * sizeof(float));
-    double  sigma = 0.05, amp = sigma * sqrt(2 * pow(10, snr_db / 10) / 0.8), e = 0;
+    double  amp = SIGMA * sqrt(2 * pow(10, snr_db / 10) / 0.8), e = 0;
 
     for (const char *c = text; *c; c++) {
         if (*c == ' ') {
@@ -73,14 +78,29 @@ static size_t keyed(float **out, const char *text, double wpm, double hz, double
         }
         n += 2 * dit;
     }
-    n += (size_t)(tail_s * FS);
     for (size_t i = 0; i < n; i++) {
-        e   += (env[i] - e) * 0.05;     /* the key's edges: about 5 ms */
-        x[i] = (float)(amp * e * sin(2 * M_PI * hz * i / FS) + sigma * normal());
+        e    += (env[i] - e) * 0.05;    /* the key's edges: about 5 ms */
+        x[i] += (float)(amp * e * sin(2 * M_PI * hz * i / FS));
     }
     free(env);
-    *out = x;
     return n;
+}
+
+/* s of noise */
+static float *noise(double s) {
+    size_t n = (size_t)(s * FS);
+    float *x = malloc(n * sizeof(float));
+
+    for (size_t i = 0; i < n; i++) {
+        x[i] = (float)(SIGMA * normal());
+    }
+    return x;
+}
+
+/* text keyed at wpm and hz, a second of noise before it and tail_s after; the count of samples */
+static size_t keyed(float **out, const char *text, double wpm, double hz, double snr_db, double tail_s) {
+    *out = noise(2 + tail_s + strlen(text) * 24 * 1.2 / wpm);
+    return station(*out, FS, text, wpm, hz, snr_db) + (size_t)(tail_s * FS);
 }
 
 static int cases, good;
@@ -195,6 +215,42 @@ int main(int argc, char **argv) {
     free(x);
     trim(got);
     check(!strcmp(got, QSO), "the tone 10 Hz beside the one read", got);
+
+    seed = 6;
+    n    = keyed(&x, QSO, 18, 738, 10, 5);
+    deepcw_reset(d);
+    got[0] = 0;
+    run(d, x, n, 707, got, sizeof(got), NULL);
+    free(x);
+    trim(got);
+    check(!strcmp(got, QSO), "the tone 31 Hz beside the one read", got);
+
+    /* the first station's K ends in the second before the other one answers */
+    static const char *const one = "CQ CQ DE ON6URE ON6URE K", *const other = "ON6URE DE G4AAA G4AAA K";
+
+    seed = 8;
+    x    = noise(60);
+    n    = station(x, FS, one, 20, 690, 10);
+    n    = n - n % FS + FS;
+    station(x, n, other, 24, 730, 10);
+    deepcw_reset(d);
+    got[0] = 0;
+    run(d, x, n, 690, got, sizeof(got), NULL);
+    run(d, x + n, 60 * FS - n, 730, got, sizeof(got), NULL);
+    free(x);
+    trim(got);
+    check(!strcmp(got, "CQ CQ DE ON6URE ON6URE K ON6URE DE G4AAA G4AAA K"), "two stations 40 Hz apart: both whole", got);
+
+    /* it ends before ours: after ours it would be read */
+    seed = 4;
+    n    = keyed(&x, QSO, 20, 700, 6, 5);
+    check(station(x, FS / 2, "TEST TEST DE F5XYZ F5XYZ TEST TEST DE F5XYZ", 17, 750, 12) < n - 6 * FS, "the other one ends first", "");
+    deepcw_reset(d);
+    got[0] = 0;
+    run(d, x, n, 700, got, sizeof(got), NULL);
+    free(x);
+    trim(got);
+    check(!strcmp(got, QSO), "a station 6 dB stronger 50 Hz beside: ours", got);
 
     seed = 9;
     n    = keyed(&x, "", 22, 700, 0, 60);

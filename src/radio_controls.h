@@ -35,7 +35,9 @@ void controls_set_band_m(int32_t m);
 /* Button actions */
 void controls_toggle_key_train(button_data_t *data);
 void controls_cycle_key_iambic_mode(button_data_t *data);
-void controls_toggle_cw_decoder(button_data_t *data);
+void controls_cycle_cw_decoder(button_data_t *data);
+/* Who reads CW on the main screen, as the Decoder button and the knob show it: "Off", "DeepCW", "Classic" */
+const char *controls_cw_decoder_text(void);
 void controls_toggle_cw_tuner(button_data_t *data);
 void controls_toggle_cw_peak(button_data_t *data);
 

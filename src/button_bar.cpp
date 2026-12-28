@@ -388,8 +388,8 @@ static button_data_t btn_cw_peak_q = knob(
 static button_data_t btn_cw_log = {.type = BTN_TEXT, .label = "Log\nQSO",
                                    .press = [](button_data_t *) { cw_field_log_open(); }};
 static button_data_t btn_cw_decoder = knob_toggle(
-    [] { return text("Decoder:\n%s", on_off(cfg_sm.p_cw_decoder.get())); },
-    controls_toggle_cw_decoder, CTRL_CW_DECODER, &cfg_sm.p_cw_decoder);
+    [] { return text("Decoder:\n%s", controls_cw_decoder_text()); },
+    controls_cycle_cw_decoder, CTRL_CW_DECODER, &cfg_sm.cp_cw_reader);
 static button_data_t btn_cw_tuner = knob_toggle([] { return text("Tuner:\n%s", on_off(cfg_sm.p_cw_tune.get())); },
                                                 controls_toggle_cw_tuner, CTRL_CW_TUNE, &cfg_sm.p_cw_tune);
 static button_data_t btn_cw_snr = knob([] { return text("Dec SNR:\n%0.1f dB", cfg_sm.p_cw_decoder_snr.get()); },

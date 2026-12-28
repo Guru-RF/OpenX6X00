@@ -10,9 +10,10 @@
  *  manual describes it; none of its code is here (it is not published). The neural reader is e04's DeepCW (MIT),
  *  run by our own C code (src/deepcw, cw_deep.c).
  *
- *  Reading: DeepCW, or the radio's own CW decoder (cw.cpp) with the Decoder button. The CW decoder always runs
- *  beside it: it follows the tone (the tuning bar, Zero, the bins DeepCW reads), measures the speed and reads our
- *  own keying off the sidetone while we send by hand.
+ *  Reading: DeepCW, or the classic CW decoder with the Decoder button. That is the main screen's setting and the main
+ *  screen's reader (cw.cpp): while the console is open their text comes here. The classic decoder always runs beside
+ *  DeepCW: it follows the tone (the tuning bar, Zero, the bins DeepCW reads), measures the speed and reads our own
+ *  keying off the sidetone while we send by hand.
  *
  *  Sending: only what the operator sends: a typed line with Enter or Send, a message button. Nothing is keyed by
  *  itself, and never from what was decoded. It goes through the keyer (cw_encoder.c) as the CW Keyboard's does,
@@ -78,10 +79,9 @@ static void clear_btn_cb(button_data_t *btn);
 static void msg_btn_cb(button_data_t *btn);
 static void timer_cb(lv_timer_t *t);
 
-/* The station worked, the report we send, and how the text is read */
+/* The station worked, the report we send */
 static char dx[CWQ_CALL];
 static char rst_sent[4] = "599";
-static bool deep;               /* DeepCW reads, and runs */
 
 static const char *rst_label(void) {
     static char l[16];
@@ -91,7 +91,7 @@ static const char *rst_label(void) {
 }
 
 static const char *deep_label(void) {
-    return deep ? "Decoder:\nDeepCW" : "Decoder:\nClassic";
+    return cw_reads_deep() ? "Decoder:\nDeepCW" : "Decoder:\nClassic";
 }
 
 /* The QSO's usual turns: {DX} the station's call, {RST} our report, {CALL} our own call */
@@ -191,7 +191,7 @@ static int      shown_sent = -1;
 /* What DeepCW reads of the last 2 s for now, shown ahead of the text */
 static char ahead[128];
 
-/* The decoder's speed and the time the radio was last seen transmitting (audio thread and timer) */
+/* The time the radio was last seen transmitting (audio thread and timer) */
 static _Atomic int64_t  tx_seen_ms;
 static int64_t          rx_ms;          /* heard text last came then */
 static int64_t          console_tx_ms;  /* a line of the console's was on the key then */
@@ -216,9 +216,8 @@ static bool busy(void) {
 /* ---- The text heard ---- */
 
 typedef struct {
-    bool own;       /* decoded while we transmit: our sidetone */
-    bool neural;    /* DeepCW's */
-    char text[62];
+    bool own;       /* our keying, read off the sidetone */
+    char text[63];
 } rx_text_t;
 
 /* The station worked, when none is set: the one that signed after DE */
@@ -229,8 +228,8 @@ static void rx_added(void) {
     dirty = true;
 }
 
-/* LVGL thread. Our own keying comes from the CW decoder whichever reads the band: by hand it is shown as keyed, the
- * console's own lines are there already as sent */
+/* LVGL thread. Our own keying comes from the classic decoder whichever reads the band: by hand it is shown as keyed,
+ * the console's own lines are there already as sent */
 static void rx_text(void *arg) {
     const rx_text_t *t = arg;
 
@@ -239,11 +238,11 @@ static void rx_text(void *arg) {
     }
     if (t->own) {
         /* the decoder gives a line's last letters a moment after the keyer is done with it */
-        if (!sending[0] && now_ms() - console_tx_ms > 1500 && !t->neural) {
+        if (!sending[0] && now_ms() - console_tx_ms > 1500) {
             cwq_add(CWQ_KEY, t->text);
             dirty = true;
         }
-    } else if (t->neural == deep) {
+    } else {
         int64_t now = now_ms();
 
         if (now - rx_ms > PAUSE_MS) {   /* the station was silent: its next turn on a new line */
@@ -255,33 +254,26 @@ static void rx_text(void *arg) {
     }
 }
 
-static void put_text(const char *text, bool neural, bool own) {
-    rx_text_t t = {.neural = neural};
+/* The text read, from the audio thread or DeepCW's. While DeepCW reads, our own keying comes marked (cw.cpp), and what
+ * the station sent before our transmission may come in it. The classic decoder reads both: its text is ours in TX and
+ * a moment after */
+static void sink_text(const char *text, bool own) {
+    rx_text_t t;
     int64_t   now = now_ms();
 
     if (radio_get_state() == RADIO_TX) {
         atomic_store(&tx_seen_ms, now);
     }
-    t.own = !neural && (own || now - atomic_load(&tx_seen_ms) < OWN_MS);
+    t.own = own || (!cw_deep_running() && now - atomic_load(&tx_seen_ms) < OWN_MS);
     for (size_t at = 0, n = strlen(text); at < n; at += sizeof(t.text) - 1) {
         snprintf(t.text, sizeof(t.text), "%s", text + at);
         scheduler_put(rx_text, &t, sizeof(t));
     }
 }
 
-/* Audio thread: the CW decoder's text and speed */
-static void sink_text(const char *text, bool own) {
-    put_text(text, false, own);
-}
-
 /* The decoder tells a speed only when it changes: the head asks for it (cw_get_wpm) */
 static void sink_wpm(int wpm) {
     (void)wpm;
-}
-
-/* DeepCW's thread */
-static void deep_text(const char *text) {
-    put_text(text, true, false);
 }
 
 static void ahead_set(void *arg) {
@@ -291,6 +283,7 @@ static void ahead_set(void *arg) {
     }
 }
 
+/* DeepCW's thread */
 static void deep_ahead(const char *text) {
     char a[sizeof(ahead)];
 
@@ -298,17 +291,11 @@ static void deep_ahead(const char *text) {
     scheduler_put(ahead_set, a, strlen(a) + 1);
 }
 
-static void deep_set(bool on) {
-    if (on && !cw_deep_start(deep_text, deep_ahead)) {
+/* DeepCW chosen, and it could not start */
+static void deep_note(void) {
+    if (param_i_get(cfg_cw_deep) && !cw_reads_deep()) {
         msg_update_text_fmt("DeepCW is not on this card: Classic");
-        on = false;
     }
-    if (!on) {
-        cw_deep_stop();
-    }
-    deep     = on;
-    ahead[0] = 0;
-    dirty    = true;
 }
 
 /* ---- The view ---- */
@@ -377,7 +364,7 @@ static void show_text(void) {
                 runs[n++] = (recolor_run_t){sending + sent, (size_t)(n_send - sent), theme_hex(TC_accent)};
                 runs[n++] = (recolor_run_t){" ", 1, tx};
                 runs[n++] = (recolor_run_t){queue, strlen(queue), faint};
-            } else if (ahead[0] && deep) {
+            } else if (ahead[0]) {
                 if (k && who != CWQ_RX) {   /* after our turn: theirs, on the next line */
                     len += recolor_rows(buf + len, sizeof(buf) - len - 2, runs, n, lv_obj_get_style_text_font(log_lbl, 0),
                                         lv_obj_get_style_text_letter_space(log_lbl, 0), w);
@@ -426,6 +413,7 @@ static void show_state(void) {
     char  line[96];
     int   wpm = cw_get_wpm(), hz = 0, n;
     bool  tone = cw_tune_recent(&hz);
+    bool  deep = cw_reads_deep();
     float snr  = cw_get_snr();
 
     lv_label_set_text_fmt(head, "CW CONSOLE  #%06x %i WPM#", (unsigned)theme_hex(TC_text), (int)param_i_get(cfg_key_speed));
@@ -780,9 +768,10 @@ static void log_btn_cb(button_data_t *btn) {
     cw_field_log_open_with(line);
 }
 
+/* The main screen's reader too: cw.cpp follows the setting */
 static void deep_btn_cb(button_data_t *btn) {
-    deep_set(!deep);
-    param_i_set(cfg_cw_console_deep, deep);
+    param_i_set(cfg_cw_deep, !cw_reads_deep());
+    deep_note();
     buttons_refresh(btn);
 }
 
@@ -898,11 +887,11 @@ static void construct_cb(lv_obj_t *parent) {
     lv_group_focus_obj(dialog.obj);
     lv_group_set_editing(keyboard_group, true);
 
-    /* The decoder reads for the console whatever the Decoder setting is, its text here and not on the panel */
+    /* The band is read for the console whether the main screen's decoder is on or off, the text here and not on the
+     * panel */
     cw_decoder_set_sink(sink_text, sink_wpm);
-    cw_console_set(true);
-    deep = false;
-    deep_set(param_i_get(cfg_cw_console_deep));
+    cw_console_set(deep_ahead);
+    deep_note();
     buttons_refresh(&btn_deep);
 
     dirty = true;
@@ -912,9 +901,7 @@ static void construct_cb(lv_obj_t *parent) {
 
 static void destruct_cb(void) {
     cw_encoder_stop();
-    cw_deep_stop();
-    deep = false;
-    cw_console_set(false);
+    cw_console_set(NULL);
     cw_decoder_set_sink(NULL, NULL);
     if (on_screen_kbd) {
         textarea_window_close();

@@ -5615,12 +5615,58 @@ Train is for practice: the key, the paddle, the CW messages and the
 ### CW decoder
 
 In CW mode the decoder buttons are on the CW pages: CW 1:2 has ZAP, CW
-peak, CW peak Q and Log QSO (the [quick QSO log](#quick-qso-log)), CW 2:2 Decoder on/off, Tuner (tuning
+peak, CW peak Q and Log QSO (the [quick QSO log](#quick-qso-log)), CW 2:2 Decoder (DeepCW,
+Classic, Off), Tuner (tuning
 indicator), Dec SNR and Parse. On an X6200 the CW peak and its Q are there with
 [OpenX6X00's own base](#openx6x00s-own-x6200-base) only. Text and speed (WPM) appear in the panel
 over the waterfall, or over the whole screen: held DFL once for the
 full-screen waterfall, again for the text (see Full-screen text under
 [Waterfall](#waterfall)).
+
+Who reads the text: DeepCW, a neural decoder, is the default. To go back to
+the classic decoder, press CW 2:2 > Decoder once: it reads Classic. The
+next press switches the decoder Off, the one after that is DeepCW again.
+The choice is kept, and it is the [CW Console](#cw-console)'s too: one
+setting for both screens. Up to v0.3.17 there was only the classic decoder;
+after an update DeepCW reads, and a decoder that was off stays off. The key
+action CW decoder on/off goes between Off and the one chosen.
+
+- DeepCW (e04's, [Credits](../CREDITS.md)) is a small neural network that
+  the radio itself runs. It listens to a band of 37.5 Hz around the
+  station's tone and reads the last 8 s again every second, so it reads
+  through noise where the classic decoder gives up. The price is time: a
+  letter shows 2 to 3 s after it was sent. It knows A to Z, 0 to 9 and
+  , . / ? only: no prosigns, no "=", no Å Ä Ö.
+- Classic shows each letter as it ends, the prosigns and the letters below
+  too.
+- In a test on the PC with 200 keyed stations in noise (12 to 35 WPM, -5
+  to 20 dB SNR in 2.5 kHz) DeepCW read 198 without an error and the classic
+  decoder 140: it often missed a station's first letters. Of 200 between -9
+  and -4 dB DeepCW read 162 and the classic decoder none. Hand keying and
+  fading were not tested.
+
+With DeepCW:
+
+- The classic decoder works along: the tuning bars, ZAP and the WPM are
+  its, and so is the tone DeepCW reads at. That is the station the bars
+  follow, or your key tone while none is followed. Where that tone is
+  silent, a station up to 50 Hz beside it is read, as the one that answers
+  a little off. Dec SNR is the classic decoder's; DeepCW has no such
+  setting.
+- What you key while the radio shows ON AIR is read by the classic decoder,
+  off the sidetone, and shown after what the station sent before it. It is
+  not read aloud ([Speech](#speech)).
+- After a small turn of the dial what was heard before it is still shown.
+  After a jump of more than 1.5 kHz (another band, a channel), and when you
+  change the decoder, the last 2 to 3 s are dropped.
+- It takes at most half of one of the processor's cores. If a radio needs
+  longer for it, the text comes later, in bigger pieces; if that is too
+  slow, use Classic. The console was tried on an X6200; neither the main
+  screen's DeepCW nor an X6100 with it was tried yet.
+- Without its weight file on the card (`/usr/share/x6100/deepcw/narrow.bin`)
+  the classic decoder reads, and the button says Classic.
+
+The classic decoder:
 
 - The receiver comes from gdyuldin x6100_gui 1.0.1: a coherent tone tracker
   that follows the station inside the CW filter, a detector with a noise
@@ -5844,8 +5890,8 @@ X6200: what the station sends is read and shown as it comes, how well it is
 tuned and read stands over it, and what you send is typed or picked from
 ready messages and keyed. Where: APP > CW Console (APP 7:7 with all apps
 visible); a long press can open it too (Settings > Keys > FRONT KEYS, LONG
-PRESS: APP CW Console). New, and not yet tried on a radio: see the limits
-at the end.
+PRESS: APP CW Console). New: tried on an X6200, not yet on an X6100; see
+the limits at the end.
 
 The idea comes from YO2CR CW, the Windows program of Liviu Robert
 Corseanschi YO2CR (<https://yo2cr.ro>): one CW screen with a neural decoder,
@@ -5882,29 +5928,21 @@ The screen, from the top:
   heard, the newest first, grey while they came only once.
 - The line you type, and READY, ON AIR or NOT CW.
 
-Reading. The Decoder button (page 3) chooses who reads the station:
+Reading. The Decoder button (page 3) chooses who reads the station, DeepCW
+(the default) or Classic. It is the main screen's setting: see
+[CW decoder](#cw-decoder) for what each one does. Here:
 
-- DeepCW, the default: a small neural network, e04's DeepCW ([Credits](../CREDITS.md)),
-  run on the radio by the GUI's own C code. It listens to a band of
-  37.5 Hz around the tone and reads the last 8 s again every second, so
-  it reads through noise and fading where the CW decoder gives up, and a
-  character can still be corrected by what follows. The price is time:
-  text shows grey about a second after it was sent and white 2 to 3 s
-  after. It knows A to Z, 0 to 9 and , . / ? only: no prosigns, no "=",
-  no Å Ä Ö.
-- Classic: the radio's [CW decoder](#cw-decoder), character by character
-  as on the main screen, with its squelch and Parse's word splitting.
-- The CW decoder runs beside DeepCW in any case, whatever CW 2:2 > Decoder
-  says, for as long as the console is open: it follows the tone (the bar,
-  Zero, and the tone DeepCW listens on), measures the speed, and reads
-  your own keying off the sidetone when you send by hand (shown as yours,
-  in the TX colour).
-- Tune as for the CW decoder: the station near your key tone, a CW filter
-  that leaves it in. DeepCW listens only around the tone the CW decoder
-  follows, or around your key tone while none is followed. After a turn
-  of the dial what it had not yet shown is dropped and it starts again.
+- The console reads also while the main screen's decoder is Off.
+- With DeepCW the text shows grey about a second after it was sent, and
+  white 2 to 3 s after: until then what follows can still correct it.
+- With Classic it comes letter by letter, with that decoder's squelch and
+  Parse's word splitting.
+- Your own keying is shown as yours, in the TX colour, when you send by
+  hand.
+- Tune as on the main screen: the station near your key tone, a CW filter
+  that leaves it in.
 - While the radio transmits DeepCW does not listen; what the station sent
-  up to there is shown at once.
+  up to there is still shown.
 
 Sending. Nothing is keyed by itself and nothing from what was read: only
 your line and the buttons you press.
@@ -5956,22 +5994,15 @@ The buttons:
 
 Limits, as of this version:
 
-- Not yet run on a radio. On the PC build it reads keyed CW from the
-  receive audio live, and the same C code built for the radios' processor
-  gives the same result in an emulator; how much of the processor DeepCW
-  takes on a radio is not measured. The head shows it (the share of one
-  of the processor's cores). The reader never takes more than half of one
-  core: on a slow radio the text comes in bigger pieces, later. If that
-  is too slow, Decoder: Classic.
+- Tried on an X6200, not yet on an X6100. How much of the processor DeepCW
+  takes on a radio is not measured; the head shows it (the share of one of
+  the processor's cores).
 - In tests with keyed CW in noise DeepCW read a QSO's text without an
   error at 15, 22 and 32 WPM down to 0 dB (signal over the noise in
   2.5 kHz), with at most one wrong character at -4 dB, and gave nothing on
-  noise alone; the CW decoder read the same audio to about -4 dB and lost
-  the first letters of a transmission. Hand keying, fading and two
+  noise alone; the classic decoder read the same audio to about -4 dB and
+  lost the first letters of a transmission. Hand keying, fading and two
   stations on one tone were not tested.
-- The main screen's decoder is unchanged: DeepCW is the console's only.
-- If the weight file is missing from the card (`/usr/share/x6100/deepcw/narrow.bin`)
-  the console says so and reads with Classic.
 
 ### TinyMIDI / Bluetooth paddle
 
@@ -10092,7 +10123,8 @@ browser paired at home on any device.
   FT2, TX Hz sets the audio frequency. The QSO logs itself as always. The
   last rows are kept, so a page that opens later sees them. What the app
   does now and next is a timeline above the list, see below.
-- CW: the radio's CW decoder's text as it comes (in CW mode, Settings > CW);
+- CW: the text of the radio's [CW decoder](#cw-decoder) as it comes, DeepCW's
+  or the classic decoder's (in CW mode);
   LOG takes the last call sign in it to the Log tab.
 - Log: a QSO by hand (voice, CW, or a keyboard mode such as PSK31): call,
   RST sent and received, a name, LOG. During Field Ops the Panel shows
