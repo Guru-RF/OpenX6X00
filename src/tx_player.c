@@ -17,6 +17,7 @@
 #include "lvgl/lvgl.h"           /* LV_MIN, LV_MAX */
 
 #include "audio.h"               /* audio_play, audio_gain_db */
+#include "base_notice_rule.h"    /* base_ver_split */
 #include "cfg/cfg_api.h"         /* param_f_get, the mode in use */
 #include "msg.h"                 /* the watchdog's and the 0 W notes */
 #include "params/params.h"       /* the learned gain offset */
@@ -93,9 +94,19 @@ static struct {
 /* The level kept was found on another base than the one in the radio: a level over the default is what that one needed.
  * gdyuldin's wants 7 dB where Xiegu's gives the setting at the default; kept over a change of the base's firmware, it
  * would drive the other far into its limiter for good, as nothing on the X6200 takes a level down that gives the
- * setting (#123, #126). Another version of the same base is another base too: it finds its level in one transmission */
+ * setting (#123, #126; but where alc_follows). Another version of the same base is another base too: it finds its level
+ * in one transmission */
 static bool other_base(void) {
     return strncmp(params.ft8_output_gain_base.x, radio_base_ver_str(), sizeof(params.ft8_output_gain_base.x) - 1) != 0;
+}
+
+/* 1.2.4-rfg8 and the rfg after it: that base takes the audio 8 dB louder (its codec's input gain,
+ * Guru-RF/X6200-Baseband 02dfac38), is a little into its limiter at the default level, and its ALC says so
+ * (tx_level.h). Not the rfg before it, nor Xiegu's: there the ALC stays out of it (#123) */
+static bool alc_follows(void) {
+    long v[4];
+
+    return base_ver_split(radio_base_ver_str(), v) && v[0] == 1 && v[1] == 2 && v[2] == 4 && v[3] >= 8;
 }
 
 /* The level for the next transmission of any app, and on the X6200 the base it was found on */
@@ -239,8 +250,9 @@ bool tx_player_stream(tx_fill_fn_t fill, void *fill_ctx, int32_t offset_hz, floa
     tx_level_t      level;
 
     tx_level_start(&level, pwr_w);
-    level.power_hold = no_alc;
-    level.room_db    = top - drive;
+    level.power_hold  = no_alc;
+    level.alc_follows = no_alc && alc_follows();
+    level.room_db     = top - drive;
     if (again) tx_level_resume(&level, open_db, last.level_w);
     tx_info_refresh(&reading, NULL, NULL, NULL);    /* what came before this TX is not ours */
 

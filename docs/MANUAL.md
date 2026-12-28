@@ -3905,7 +3905,8 @@ WeFax) set their audio level by themselves.
 - The level found is kept for the next transmission. Not from a WSPR beacon,
   which has its own power (0.2 W by default): its level would pull the one
   FT8 starts from down.
-- On the X6200 the ALC reading does not follow the audio level, so the level
+- On the X6200, with Xiegu's base and gdyuldin's up to 1.2.4-rfg7, the ALC
+  reading does not follow the audio level, so the level
   goes up until the power reaches the setting and stays there. The ALC it
   reads changes nothing. After the key the X6200's power comes up from 0 by
   itself; while it is still coming up the level waits. Steps up that bring
@@ -3920,11 +3921,18 @@ WeFax) set their audio level by themselves.
   brought no more power goes back about 2 s later. FT8 finds its level in one
   transmission, FT4 in two, and the next ones start with it. PSK, Olivia and
   the Winlink modems, whose level varies, still go up slowly.
+- From 1.2.4-rfg8 on, gdyuldin's base takes the apps' audio 8 dB louder, and
+  its ALC reading does follow the level. The default level (0 dB) usually
+  gives the setting there. With the power at the setting nothing goes up, and
+  an ALC of 1 or more that stays for about a second takes the level down a
+  little, and again until the ALC reads under 1. The level kept is then
+  usually a little under 0 dB. The power can read a little under the setting
+  (0.9 W of 1 W, 6.8 W of 7 W): within 3 % of it the base leaves it alone.
 - On the X6200 the level belongs to the version of the base's firmware.
-  gdyuldin's base needs about 7 dB more than Xiegu's for the same power
-  (measured on one radio at 2 W). After a change of the base's firmware, and
-  once after an update from a version that did not keep this, a level over the
-  default (0 dB) is not used: it is found again.
+  gdyuldin's base up to 1.2.4-rfg7 needs about 7 dB more than Xiegu's for the
+  same power (measured on one radio at 2 W). After a change of the base's
+  firmware, and once after an update from a version that did not keep this, a
+  level over the default (0 dB) is not used: it is found again.
 - The level never goes so high that the audio would be clipped. Up to
   v0.3.8 the X6200's could climb there over many transmissions (seen:
   33.4 dB, the audio a square wave 14 dB over the default); since then every
@@ -11592,7 +11600,9 @@ ID, so it can be added.
 
 No. The TX level settles with the ALC working a little, with the power at the
 setting. It comes down by itself over 3. On the X6200 the ALC reading does not
-follow the level and changes nothing. See [Digital-mode TX level](#digital-mode-tx-level).
+follow the level and changes nothing; with gdyuldin's base from 1.2.4-rfg8 on
+it does, and the level comes down until it reads under 1. See
+[Digital-mode TX level](#digital-mode-tx-level).
 
 #### The ALC reads about 5 in CW. Is it too high?
 

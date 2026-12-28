@@ -32,6 +32,14 @@
  *  the drive dB for dB, so what is missing is read, steady over two windows,
  *  made up in one step, and read again: a step that brought no power goes
  *  back (tx_level_measured). Two or three steps find the level.
+ *
+ *  From 1.2.4-rfg8 on that base takes the audio 8 dB louder: the level
+ *  Xiegu's gives the setting at gives it there too, a little into its
+ *  limiter (bench: 1.0 W of 1, ALC 1.8 through a whole FT8 transmission),
+ *  and its ALC tells how far (alc_follows). With the power at the setting
+ *  nothing goes up, and an ALC of 1 or more in most readings of two windows
+ *  in a row takes the drive down a step, read again before the next, until
+ *  it reads less.
  */
 
 #pragma once
@@ -58,7 +66,8 @@ extern "C" {
  * the audio (its queue, the base's 2.5 readings a second) */
 #define TX_LEVEL_QUIET_BLOCKS  16
 /* power_hold, a constant level: the most in one step (the power is read again after it), and the blocks (1.1 s) before
- * a reading counts after it: 0.8 s of audio is queued ahead of it (audio.c), then the base's own lag */
+ * a reading counts after it: 0.8 s of audio is queued ahead of it (audio.c), then the base's own lag. alc_follows waits
+ * them after a step down too */
 #define TX_LEVEL_STEP_MAX_DB   6.0f
 #define TX_LEVEL_STEP_BLOCKS   24
 /* Constant is a level that was the same this many blocks in a row (1.2 s): all that the readings of a window show */
@@ -73,6 +82,9 @@ typedef struct {
     float sum_alc;
     bool  held;     /* the level was found (or had to come down): no more ramping up */
     bool  power_hold; /* the ALC does not follow the drive (HW_CAP_TX_NO_ALC): held once the power reaches the setting */
+    bool  alc_follows; /* power_hold, but on this base it does (tx_player.c): with the power at the setting it counts */
+    int   alc_n;      /* alc_follows: the window's readings with an ALC that shows */
+    float alc_was;    /* alc_follows: the last window's ALC, 0 when it did not count */
     float prev_p;     /* power_hold: the last window's power, and the step up made after it */
     float last_up;
     int   flat_n;     /* power_hold: steps up in a row that brought no more power, and their sum */

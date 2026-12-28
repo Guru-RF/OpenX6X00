@@ -74,9 +74,10 @@ float tx_level_block(tx_level_t *l, bool sound, bool have, float pwr_w, float al
 
     tx_level_even(l);
     if (!sound || tx_level_constant(l) != constant) {
-        l->n = l->wb = 0;
+        l->n = l->wb = l->alc_n = 0;
         l->sum_pwr = l->sum_alc = 0.0f;
         l->even_p = -1.0f;
+        l->alc_was = 0.0f;
     }
     if (!tx_level_counts(l)) return 0.0f;
     if (l->wait > 0) {      /* a measured step on its way to the base: what is read now is the power before it */
@@ -93,10 +94,28 @@ float tx_level_block(tx_level_t *l, bool sound, bool have, float pwr_w, float al
         l->n++;
         l->sum_pwr += pwr_w;
         l->sum_alc += alc;
+        l->alc_n   += alc >= TX_LEVEL_ALC_SHOWS;
     }
     /* A constant level's steps are large: never on one reading, so its window goes on until it has two */
     if (l->wb < TX_LEVEL_WINDOW_BLOCKS || l->n < (tx_level_constant(l) ? 2 : 1)) return 0.0f;
     return tx_level_decide(l);
+}
+
+/* alc_follows: the power is at the setting. That base's limiter leaves it alone from 0.97 to 1.03 times the setting, so
+ * after a step down it stays up to 3 % under, and the reading is cut off to 0.1 W on top of that (7 W: 6.7). 0 W read
+ * is never the setting, at 0.1 W neither */
+static bool tx_level_there(const tx_level_t *l, float p) {
+    return l->alc_follows && p > fmaxf(0.97f * l->target_w - TX_LEVEL_PWR_STEP_W, 0.0f);
+}
+
+/* power_hold: the ALC to go by, 0 none. alc_follows: one that showed in two windows in a row, the lower of them, and in
+ * most readings of each: a stray one now and then, or a few together, are not the drive's (#123). Only with the power
+ * at the setting: a high SWR or an amplifier's ALC line shows in it too, with less power, and less drive is no help */
+static float tx_level_alc(tx_level_t *l, float p, float a) {
+    float was = l->alc_was;
+
+    l->alc_was = a >= TX_LEVEL_ALC_SHOWS && 2 * l->alc_n > l->n && tx_level_there(l, p) ? a : 0.0f;
+    return fminf(was, l->alc_was);
 }
 
 /* power_hold: the last step up raised the power by under a quarter of what it should have. Judged only near the
@@ -184,7 +203,7 @@ static float tx_level_measured(tx_level_t *l, float p) {
     float least   = p >= TX_LEVEL_PWR_STEP_W ? 10.0f * log10f((p + TX_LEVEL_PWR_STEP_W) / p) : 0.0f;
 
     least = fmaxf(least, TX_LEVEL_UP_SLOW_DB);
-    if (missing < 0.5f * least) {
+    if (missing < 0.5f * least || tx_level_there(l, p)) {
         l->held = true;
         return 0.0f;
     }
@@ -203,10 +222,12 @@ static float tx_level_measured(tx_level_t *l, float p) {
 static float tx_level_decide(tx_level_t *l) {
     /* power_hold: the ALC does not follow the drive (the X6200's reads about 0 whatever it gets), so what it reads is
      * not ours: an ALC over 3 now and then (RF picked up, a base's own state) took the level down 0.75 dB a window and
-     * kept it, from the setting to 0 W in two or three transmissions, then "TX 0 W" and back from the default (#123) */
-    float p = l->sum_pwr / l->n, a = l->power_hold ? 0.0f : l->sum_alc / l->n;
+     * kept it, from the setting to 0 W in two or three transmissions, then "TX 0 W" and back from the default (#123).
+     * On a base where it does follow it (alc_follows) tx_level_alc says what counts */
+    float p = l->sum_pwr / l->n, a = l->sum_alc / l->n;
+    if (l->power_hold) a = tx_level_alc(l, p, a);
     l->windows++;
-    l->n = l->wb = 0;
+    l->n = l->wb = l->alc_n = 0;
     l->sum_pwr = l->sum_alc = 0.0f;
 
     /* Well over the setting. A constant level's power does not jump: in one window alone it was a stray reading */
@@ -215,13 +236,18 @@ static float tx_level_decide(tx_level_t *l) {
     float d     = 0.0f;
 
     l->over = over;
-    if (a > TX_LEVEL_ALC_HIGH) {
+    if (a > (l->power_hold ? 0.0f : TX_LEVEL_ALC_HIGH)) {
         /* Overdriven: half the old formula a window (ALC 1: -0.2 dB,
          * 3: -0.6, 5: -1.2, more: the limit). */
         d = (log10f(log10f(11.1f - a)) * 20.0f - 0.38f) * 0.5f;
         if (d > 0.0f) d = 0.0f;
         if (d < -TX_LEVEL_DOWN_MAX_DB) d = -TX_LEVEL_DOWN_MAX_DB;
         l->held = true;
+        if (l->power_hold) {
+            /* Not again before two windows read the base with it. The power read so far was without it */
+            l->wait    = TX_LEVEL_STEP_BLOCKS;
+            l->alc_was = l->trial_p = 0.0f;
+        }
     } else if (over && !stray) {
         d = -10.0f * log10f(p / l->target_w) * 0.5f;
         if (d < -TX_LEVEL_DOWN_MAX_DB) d = -TX_LEVEL_DOWN_MAX_DB;
@@ -233,7 +259,8 @@ static float tx_level_decide(tx_level_t *l) {
 
         if (l->power_hold) tx_level_trial(l, p, &trial, &should);
         if (a >= TX_LEVEL_ALC_SHOWS || (l->target_w > 0.0f && p > l->target_w + TX_LEVEL_PWR_STEP_W)
-            || (l->power_hold && l->target_w > 0.0f && p >= l->target_w - TX_LEVEL_PWR_STEP_W)) {
+            || (l->power_hold && l->target_w > 0.0f && p >= l->target_w - TX_LEVEL_PWR_STEP_W)
+            || tx_level_there(l, p)) {
             /* power_hold: the reading got there by itself (its noise, its 0.1 W steps), not by the steps on trial:
              * they go back. Kept, they added up a transmission at a time with the power a hair under the setting */
             if (l->power_hold && tx_level_idle(l, p, trial, should, 0.5f)) d = -trial;
