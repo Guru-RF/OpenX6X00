@@ -10,6 +10,8 @@ Exit status: 0 with passed and known defects only, 1 with one FAILED, 2 with non
 import argparse
 from concurrent.futures import ProcessPoolExecutor, as_completed
 import contextlib
+from ctypes.util import find_library
+from functools import partial
 import io
 import os
 from pathlib import Path
@@ -45,6 +47,9 @@ STALE = re.compile(r"""^(?:NameError|ImportError|ModuleNotFoundError|SyntaxError
                      | ^Error:\ browser-dom:\ .*
                      | ^FileNotFoundError:\ .*:\ '[^/']+'$
                      | \['(\w+)'\](?:\(|\.__globals__).*\n(?:[ ~^]*\n)?KeyError:\ '\1'$""", re.M | re.X)
+
+# What make says when a file or a program that a test needs is not there
+MAKE_STALE = re.compile(r"^make.*: (?:\*\*\* No rule to make target|\S+: No such file or directory)|: (?:command )?not found$", re.M)
 
 
 class Failed(Exception):
@@ -746,6 +751,49 @@ def qso_mode():
                 "Olivia -> OLIVIA", "JTTY -> JTTY", "RTTY -> RTTY", "SSTV -> SSTV", "WSPR -> WSPR")).strip())
 
 
+# ---- the tests in tools/ that need no more than the checks above and the packages the README names ----
+
+TOOLS = """apps_hide audio_meter band_cache base_guard battery beacon boot_cw broadcast bt_button bt_dongle btcat
+calling_marks card_space charger_step clock_sync cluster countries cpu_power ctcss cw_score cw_strip d3_colmajor
+dial_lock digi_qso dsp_math eqsl field filter_shade freedv_report freq_form front_keys ft8_rows ft8_tiles ft8_udp
+ham_bands i18n itu_region js8_board keyboard knob_press lo_offset load_meter maps mfk_rings multiboot olivia pa_bias
+panel_stripes propagation remote_psd rigctl screen_idle smeter_att speech tailscale test_base textlog tune tx_ranges
+txlevel update wavelog_cb wefax_plan wf3d wspr_hop wspr_tx x6200_ext_page zello""".split()
+QUIET = ["cat_link", "wr12"]    # they measure times: run after the others, on a PC with nothing else to do
+
+
+def tools_test(name):
+    """make test of tools/NAME, on a copy of tools/ with the rest of the checkout linked beside it"""
+    if name == "zello" and not find_library("opus"):    # half of its test passes without
+        raise NotBuilt("libopus is not installed")
+    with workspace() as (work, env):
+        repo = work / "repo"
+        repo.mkdir()
+        shutil.copytree(REPO / "tools", repo / "tools", symlinks=True)
+        for entry in REPO.iterdir():
+            if entry.name not in ("tools", ".git"):
+                (repo / entry.name).symlink_to(entry)
+        (work / "tmp").mkdir()
+        # make ends alike when a test fails and when it does not compile: the compilers leave a mark when they fail
+        mark = work / "not-built"
+        for tool, real in (("cc", CC), ("c++", CXX)):
+            (work / tool).write_text(f'#!/bin/sh\n{shlex.join(real)} "$@" || {{ : > {shlex.quote(str(mark))}; exit 1; }}\n')
+            (work / tool).chmod(0o755)
+        env |= {"TMPDIR": str(work / "tmp"), "PYTHONDONTWRITEBYTECODE": "1"}
+        make = ["make", "--no-print-directory", "-C", repo / "tools" / name, f"CC={work / 'cc'}", f"CXX={work / 'c++'}", "test"]
+        try:
+            output = command(make, env)
+        except Failed as failure:
+            if mark.exists() or MAKE_STALE.search(str(failure)):
+                raise NotBuilt(failure) from None
+            raise
+        print(output.strip().splitlines()[-1])
+
+
+for tool in TOOLS + QUIET:
+    check("tools/" + tool, f"make -C tools/{tool} test")(partial(tools_test, tool))
+
+
 @check("runner", "#46 this runner: a defect told apart from a harness that no longer builds")
 def runner():
     with workspace() as (work, env):
@@ -823,7 +871,7 @@ def main():
     options = parser.parse_args()
     if options.list:
         for name, (what, _, known) in CHECKS.items():
-            print(f"{name:18}{what}" + (" (known defect)" if known else ""))
+            print(f"{name:22}{what}" + (" (known defect)" if known else ""))
         return 0
     names = options.names or (["mic-keys", "mic-screen"] if options.mic_only else list(CHECKS))
     if not set(names) <= set(CHECKS):
@@ -833,12 +881,14 @@ def main():
         return 2
 
     states = {}
-    with ProcessPoolExecutor(options.jobs) as pool:
-        jobs = {pool.submit(judged, name): name for name in names}
-        for job in as_completed(jobs):
-            name = jobs[job]
-            states[name], said = job.result()
-            print(f"==== {name}: {CHECKS[name][0]}\n{said}\n---- {name}: {states[name]}\n", flush=True)
+    quiet = [name for name in names if name.removeprefix("tools/") in QUIET]
+    for batch in ([name for name in names if name not in quiet], quiet):
+        with ProcessPoolExecutor(options.jobs) as pool:
+            jobs = {pool.submit(judged, name): name for name in batch}
+            for job in as_completed(jobs):
+                name = jobs[job]
+                states[name], said = job.result()
+                print(f"==== {name}: {CHECKS[name][0]}\n{said}\n---- {name}: {states[name]}\n", flush=True)
     count = {state: [name for name in names if states[name] == state] for state in (PASSED, KNOWN, FAILED, NOT_BUILT)}
     for state, which in count.items():
         print(f"{len(which)} {state}" + ("" if state == PASSED or not which else ": " + ", ".join(which)))

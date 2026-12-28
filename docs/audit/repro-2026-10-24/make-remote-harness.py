@@ -55,6 +55,9 @@ names = ['role_name', 'sess_key', 'log_sum', 'log_slot', 'log_queued', 'log_answ
          'wall_s', 'token_hash', 'from_hex', 'sess_save_locked', 'sess_load', 'random_hex', 'sess_add_locked', 'sess_new',
          'sess_find', 'sess_revoke', 'sess_held_locked', 'sess_away_of', 'sess_away', 'client_release_keys',
          'client_close', 'handle_text']
+targets = re.search(r'^typedef enum \{[^{}]*\} settings_target_t;', Path('src/settings_window.h').read_text(), re.M)
+if not targets:
+    raise SystemExit('no settings_target_t in src/settings_window.h')
 pre = r'''
 #include <ctype.h>
 #include <fcntl.h>
@@ -107,6 +110,12 @@ static bool wefax_window_remote(wefax_rc_t rc) { return false; }
 static bool app_js8_cmd(const char *what, const char *arg) { return false; }
 static bool js8_window_running(void) { return false; }
 static bool js8_window_remote(remote_js8_rc_t rc, int32_t arg, const char *text) { return false; }
+/* Remote's shortcuts to the settings (#44): their names are settings_window.h's own, no window here */
+@SETTINGS_TARGETS@
+static void settings_window_readiness(settings_target_t target) { (void)target; }
+static bool main_screen_has_keys(void) { return true; }
+static const char *main_screen_digital_app(void) { return NULL; }
+static void msg_update_text_fmt(const char *fmt, ...) { (void)fmt; }
 static int  field_refs;     /* references the GUI thread was given */
 static void field_ref_apply(void *arg) { (void)arg; field_refs++; }
 static bool radio_get_modem(void) { return false; }
@@ -223,7 +232,7 @@ static void panel_conditions(client_t *c, unsigned *seen) {}
 static void psd_reply(client_t *c) {}
 static void clock_from_phone(client_t *c, const char *ms, const char *rtt) {}
 '''
-(p / 'remote-commands.c').write_text(pre + '\n'.join(parts) + post + '\n'.join(fn(n) for n in names)
+(p / 'remote-commands.c').write_text(pre.replace('@SETTINGS_TARGETS@', targets[0]) + '\n'.join(parts) + post + '\n'.join(fn(n) for n in names)
                                     + '\n#include "remote-scenarios.c"\n')
 (p / 'radio.h').write_text('#pragma once\ntypedef enum { RADIO_RX = 0, RADIO_TX } radio_state_t;\nradio_state_t radio_get_state(void);\n')
 (p / 'control_owner.c').write_text(Path('src/control_owner.c').read_text())    # the real one, with the stand-in radio.h

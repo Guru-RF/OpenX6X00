@@ -143,7 +143,7 @@ static const proto_info_t *proto_of(int p) { static const proto_info_t ft8 = {MO
 static int     cur_proto(void) { return FTX_PROTOCOL_FT8; }
 static int64_t clock_ns(clockid_t id) { (void)id; return 0; }
 static ftx_tx_settings_t tx_settings(void) { return (ftx_tx_settings_t){0}; }
-static void gather_off(void) {}
+static void run_off(void) {}
 static void diag_line(const char *text, void *ctx) { (void)text; (void)ctx; }
 
 /* The decoder's thread: its last turn, whatever the window asks meanwhile, ends before its join does */
