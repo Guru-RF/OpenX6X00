@@ -104,7 +104,7 @@ typedef enum {
     HW_FM_EMP,
     HW_TX_FILTER_LOW,
     HW_TX_FILTER_HIGH,
-    HW_FILTER1_LOW,
+    HW_FILTER1_LOW,     /* the RX filter's edges in the audio: in CW and CW-R with the key tone in them */
     HW_FILTER1_HIGH,
     HW_FILTER2_LOW,
     HW_FILTER2_HIGH,

@@ -5595,6 +5595,11 @@ it in CW-R, and in CW its ZAP and Tuner went the wrong way (#115). Up to
 v0.3.16 they still did in CW with
 [OpenX6X00's own base](#openx6x00s-own-x6200-base), and in v0.3.16 the Tuner
 and the decoder could stay dead with CW PEAK on and a wide CW filter (#606).
+Up to v0.3.17 the CW filter, and the S-meter with it, was off by the key tone
+with that base: with a 500 Hz filter at a key tone of 700 Hz a station on the
+dial was cut off, and came in with the dial 450 Hz or more below it (#606).
+However wide you set it, the CW filter goes no further there than from 100 Hz
+to just under twice the key tone: 100-1399 Hz at 700.
 
 - ZAP tunes to the station the decoder follows, to 10 Hz: it then sounds at
   the key tone. The decoder follows keyed signals, not a steady carrier.
