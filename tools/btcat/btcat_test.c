@@ -11,6 +11,7 @@
  *  back first (the CI-V echo), then the answer, where a transceive frame may come first.
  *
  *  Cases:
+ *    0. USB after boot: Test CAT, PTT on, an interrupted request and a complete PTT off, then a fresh session (#663)
  *    1. USB: 40 requests with the knob turning, each reads its echo first, then its answer
  *    2. Bluetooth: the same
  *    3. a Bluetooth client that only listens follows the knob while USB polls, and ends on the last frequency
@@ -131,6 +132,7 @@ static atomic_int  answer_delay;            /* ms from a request's echo to its a
 static atomic_int  burst;                   /* with the next request: 20 frequencies, a mode, 5 frequencies */
 static atomic_int  read_replies;            /* answer a read: the command and one byte of data, not FB */
 static atomic_int  drop_next;               /* the next request is read and lost: no echo, no answer */
+static atomic_int  ptt, presses;            /* PTT seen at the GUI, and how many times it was asked on */
 static atomic_uint freq = 14074000;         /* the last frequency sent */
 
 static void put_bcd(uint8_t *p, uint32_t hz) {
@@ -199,6 +201,10 @@ static void *gui_thread(void *arg) {
                 continue;
             }
             gui_write(rx + s, e + 1 - s);    /* the echo */
+            if (e == s + 7 && rx[s + 4] == 0x1C && rx[s + 5] == 0 && rx[s + 6] <= 1) {
+                atomic_store(&ptt, rx[s + 6]);
+                if (rx[s + 6]) atomic_fetch_add(&presses, 1);
+            }
             ans[0] = 0xFE; ans[1] = 0xFE; ans[2] = rx[s + 3]; ans[3] = 0xA4;    /* to the request's address */
             if (atomic_load(&read_replies)) {     /* a read: the command and its data */
                 ans[4] = rx[s + 4]; ans[5] = rx[s + 4] ^ 0x5A; ans[6] = 0xFD; ans_len = 7;
@@ -355,10 +361,46 @@ int main(void) {
     tcgetattr(gui_fd, &t);
     cfmakeraw(&t);
     tcsetattr(gui_fd, TCSANOW, &t);
-    pthread_create(&gt, NULL, gui_thread, NULL);
-
     host_t *usb = calloc(1, sizeof(host_t)), *bt1 = calloc(1, sizeof(host_t)), *bt2 = calloc(1, sizeof(host_t));
     usb->fd = usb_host;
+
+    /* 0. After the X6200's post-update power-off, S94btcat has the UART before S95gui starts reading.
+     * Let Test CAT arrive in that gap. No serial trace in #663: model a first release interrupted
+     * before its end byte, then a complete retry. */
+    for (int session = 1; session <= 2; session++) {
+        int echo = 0, answer = 0;
+        if (session == 2) {
+            /* A last poll at disconnect. The UART stays open across a USB replug. Its late answer
+             * must not reach Test CAT in a fresh session using the same controller address. */
+            atomic_store(&answer_delay, 450);
+            host_write_paced(usb, rd04, sizeof(rd04), 3);
+            CHECK(host_frame(usb, f, 500) == sizeof(rd04) && !memcmp(f, rd04, sizeof(rd04)), "last poll echo");
+            sleep_ms(330);   /* past the bridge's 300 ms request timeout */
+        }
+        host_flush(usb);
+        atomic_store(&read_replies, 1);
+        host_write_paced(usb, rd03, sizeof(rd03), 3);
+        if (session == 1) pthread_create(&gt, NULL, gui_thread, NULL);
+        own_frames(usb, rd03, 500, &echo, &answer, NULL);
+        atomic_store(&read_replies, 0);
+        CHECK(echo && answer, "USB session %d Test CAT: echo %d, answer %d", session, echo, answer);
+
+        for (int on = 1; on >= 0; on--) {
+            uint8_t req[] = {0xFE, 0xFE, 0x70, 0xE0, 0x1C, 0x00, on, 0xFD};
+            const uint8_t ok[] = {0xFE, 0xFE, 0xE0, 0xA4, 0xFB, 0xFD};
+            if (session == 1 && !on) {
+                host_write_paced(usb, req, sizeof(req) - 1, 3);
+                sleep_ms(1050);    /* past the bridge's wait for a partial request */
+                host_flush(usb);
+            }
+            host_write_paced(usb, req, sizeof(req), 3);
+            echo = host_frame(usb, f, 500) == sizeof(req) && !memcmp(f, req, sizeof(req));
+            answer = host_frame(usb, f, 500) == sizeof(ok) && !memcmp(f, ok, sizeof(ok));
+            CHECK(echo && answer && ptt == on && presses == session,
+                  "USB session %d PTT %d: echo %d, answer %d, GUI PTT %d, presses %d",
+                  session, on, echo, answer, atomic_load(&ptt), atomic_load(&presses));
+        }
+    }
 
     /* 1. USB */
     {

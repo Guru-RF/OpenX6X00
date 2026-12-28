@@ -841,29 +841,14 @@ static Frame *process_req(const Frame *req) {
             break;
 
         case C_CTL_PTT:
-            if ((data_size >= 1) && (req->data[0] == 0x00)) {
-                if (data_size == 1) {
-                    resp->set_payload_len(3);
-                    resp->data[1] = (radio_get_state() == RADIO_RX) ? 0 : 1;
-                } else {
-                    bool ok = true;
-
-                    switch (req->data[1]) {
-                        case 0:
-                            radio_set_ptt(false);
-                            break;
-
-                        case 1:
-                            ok = radio_set_ptt(true);   /* refused where the radio may not transmit (#121) */
-                            break;
-                    }
-                    if (ok) {
-                        resp->set_payload_len(3);
-                        resp->data[1] = CODE_OK;
-                    } else {
-                        resp->set_code(CODE_NG);    /* the client shows the refusal, not a TX that never was */
-                    }
-                }
+            if (data_size == 1 && req->data[0] == 0x00) {
+                resp->set_payload_len(3);
+                resp->data[1] = (radio_get_state() == RADIO_RX) ? 0 : 1;
+            } else if (data_size == 2 && req->data[0] == 0x00 && req->data[1] <= 1) {
+                /* As for other setters, FB alone on success, FA on a refused key (#121). */
+                resp->set_code(radio_set_ptt(req->data[1] == 1) ? CODE_OK : CODE_NG);
+            } else {
+                set_unsupported(req, resp);
             }
             break;
 
@@ -1058,7 +1043,11 @@ static void cat_thread() {
     /* The transceive frames wait for a quiet line (cat_link.h, #387) */
     cat_link_run(*conn, send_queue, [](const Frame *req) {
         req_job_t job = {req, nullptr};
-        if (!scheduler_call(process_req_cb, &job)) {
+        /* Only an explicit release gets the reserve. Wait for it before replying or
+         * taking another request, including one from a new CAT session (#663). */
+        if (req->command == C_CTL_PTT && req->data.size() == 2 && req->data[0] == 0 && req->data[1] == 0) {
+            scheduler_call_urgent(process_req_cb, &job);
+        } else if (!scheduler_call(process_req_cb, &job)) {
             job.resp = new Frame(req);
             job.resp->set_code(CODE_NG);
         }
