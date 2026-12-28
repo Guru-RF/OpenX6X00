@@ -34,10 +34,12 @@
 #include "radio_key_part.h"
 #include "util.h"
 
-/* A send in QRSS, by the dot in seconds, and a key-down with a limit of its own; and QRSS3 alone, as it was before */
+/* A send in QRSS, by the dot in seconds, and a key-down with a limit of its own; QRSS3 alone, as it was before; and a
+ * send in Opera, by its speed */
 bool cw_encoder_send_qrss(const char *text, int dot_s, bool beacon) __attribute__((weak));
 bool radio_set_morse_key_for(uint32_t ms) __attribute__((weak));
 bool cw_encoder_send_qrss3(const char *text, bool beacon) __attribute__((weak));
+bool cw_encoder_send_opera(const char *call, int op, bool beacon) __attribute__((weak));
 
 /* From what QRSS is, not from the sources: a dash is three dots */
 #define LIMIT_MS    10000   /* every key-down of QRSS but the one below */
@@ -134,12 +136,12 @@ int __wrap_pthread_join(pthread_t t, void **ret) {
 
 static struct {
     uint64_t down, up;  /* ms, up 0 while it is down */
-} keyed[64];
+} keyed[128];
 static int  n_keyed;
 static bool line;
 
 void key_pin(bool on) {
-    if (on && !line && n_keyed < 64) {
+    if (on && !line && n_keyed < 128) {
         keyed[n_keyed].down = get_time();
         keyed[n_keyed++].up = 0;
     } else if (!on && line) {
@@ -363,9 +365,31 @@ static void test_keyer(void) {
           "the keyer stuck in a QRSS3 dash: let go at 10 s, as before QRSS6");
 }
 
+static void test_opera(void) {
+    int longest = 0;
+
+    puts("Opera sent by src/cw_encoder.c under it");
+
+    fresh();
+    cw_encoder_send_opera("ON6URE", 8, false);
+    for (int i = 0; i < n_keyed; i++) {
+        if (down_ms(i) > longest) longest = down_ms(i);
+    }
+    check(n_keyed > 80 && longest == 4096 && !line && radio_morse_key_cuts() == cuts && said_is(""),
+          "ON6URE in OP8, the slowest: whole, the key never down over 4.1 s");
+
+    fresh();
+    stuck_at(1000);
+    check(cw_encoder_send_opera("ON6URE", 8, false) && n_keyed == 1 && let_go_at(0, LIMIT_MS) &&
+          said_is("Opera stopped: key held 10 s"), "the keyer stuck in an element of Opera: let go at 10 s, said so");
+}
+
 int main(void) {
     test_limit();
     test_keyer();
+    if (cw_encoder_send_opera) {
+        test_opera();
+    }
     printf("%d of %d cases ok\n", good, cases);
     return good == cases ? 0 : 1;
 }

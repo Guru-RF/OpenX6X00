@@ -2124,6 +2124,10 @@ msgstr ""
 msgid "%s stopped: %s"
 msgstr ""
 
+#: src/cw_encoder.c src/cw_messages.c
+msgid "Opera"
+msgstr ""
+
 #: src/cw_encoder.c
 #, c-format
 msgid "Beacon over: %i send%s"
@@ -2221,6 +2225,12 @@ msgstr ""
 
 #: src/cw_messages.c
 msgid ""
+"Opera\n"
+"On"
+msgstr ""
+
+#: src/cw_messages.c
+msgid ""
 "QRSS3\n"
 "On"
 msgstr ""
@@ -2271,6 +2281,13 @@ msgid ""
 msgstr ""
 
 #: src/cw_messages.c
+#, c-format
+msgid ""
+"Opera\n"
+"OP%i"
+msgstr ""
+
+#: src/cw_messages.c
 msgid ""
 "Freq\n"
 "30/80 m"
@@ -2281,6 +2298,11 @@ msgstr ""
 msgid ""
 "Freq\n"
 "%s"
+msgstr ""
+
+#: src/cw_messages.c
+#, c-format
+msgid "CW KEYER - #%06x Opera OP%i#"
 msgstr ""
 
 #: src/cw_messages.c
@@ -2364,8 +2386,18 @@ msgid "New: write the first message"
 msgstr "Neu: erste Nachricht schreiben"
 
 #: src/cw_messages.c
+msgid ""
+"Opera cannot send\n"
+"this callsign"
+msgstr ""
+
+#: src/cw_messages.c
 msgid "On 30 m or 80 m only"
 msgstr "Nur auf 30 m oder 80 m"
+
+#: src/cw_messages.c
+msgid "Your callsign only"
+msgstr ""
 
 #: src/cw_messages.c
 #, c-format
@@ -2412,6 +2444,11 @@ msgstr ""
 #: src/cw_messages.c
 msgid "Empty message"
 msgstr "Leere Nachricht"
+
+#: src/cw_messages.c
+#, c-format
+msgid "Opera cannot send %s"
+msgstr ""
 
 #: src/cw_messages.c
 #, c-format

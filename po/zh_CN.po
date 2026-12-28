@@ -2219,6 +2219,10 @@ msgstr "电键按住 19 s"
 msgid "%s stopped: %s"
 msgstr "%s 已停止: %s"
 
+#: src/cw_encoder.c src/cw_messages.c
+msgid "Opera"
+msgstr ""
+
 #: src/cw_encoder.c
 #, c-format
 msgid "Beacon over: %i send%s"
@@ -2318,6 +2322,14 @@ msgstr ""
 
 #: src/cw_messages.c
 msgid ""
+"Opera\n"
+"On"
+msgstr ""
+"Opera\n"
+"开"
+
+#: src/cw_messages.c
+msgid ""
 "QRSS3\n"
 "On"
 msgstr ""
@@ -2384,6 +2396,13 @@ msgstr ""
 "停止"
 
 #: src/cw_messages.c
+#, c-format
+msgid ""
+"Opera\n"
+"OP%i"
+msgstr ""
+
+#: src/cw_messages.c
 msgid ""
 "Freq\n"
 "30/80 m"
@@ -2399,6 +2418,11 @@ msgid ""
 msgstr ""
 "频率\n"
 "%s"
+
+#: src/cw_messages.c
+#, c-format
+msgid "CW KEYER - #%06x Opera OP%i#"
+msgstr "CW 键控器 - #%06x Opera OP%i#"
 
 #: src/cw_messages.c
 #, c-format
@@ -2481,8 +2505,20 @@ msgid "New: write the first message"
 msgstr "新建: 写第一条消息"
 
 #: src/cw_messages.c
+msgid ""
+"Opera cannot send\n"
+"this callsign"
+msgstr ""
+"Opera 无法发送\n"
+"此呼号"
+
+#: src/cw_messages.c
 msgid "On 30 m or 80 m only"
 msgstr "仅限 30 m 或 80 m"
+
+#: src/cw_messages.c
+msgid "Your callsign only"
+msgstr "仅发送您的呼号"
 
 #: src/cw_messages.c
 #, c-format
@@ -2537,6 +2573,11 @@ msgstr "%s%s%s, 第 %i 项, 共 %i 项"
 #: src/cw_messages.c
 msgid "Empty message"
 msgstr "空消息"
+
+#: src/cw_messages.c
+#, c-format
+msgid "Opera cannot send %s"
+msgstr "Opera 无法发送 %s"
 
 #: src/cw_messages.c
 #, c-format

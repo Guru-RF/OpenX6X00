@@ -2219,6 +2219,10 @@ msgstr "manipulador presionado 19 s"
 msgid "%s stopped: %s"
 msgstr "%s detenido: %s"
 
+#: src/cw_encoder.c src/cw_messages.c
+msgid "Opera"
+msgstr ""
+
 #: src/cw_encoder.c
 #, c-format
 msgid "Beacon over: %i send%s"
@@ -2319,6 +2323,12 @@ msgstr ""
 
 #: src/cw_messages.c
 msgid ""
+"Opera\n"
+"On"
+msgstr ""
+
+#: src/cw_messages.c
+msgid ""
 "QRSS3\n"
 "On"
 msgstr ""
@@ -2379,6 +2389,13 @@ msgstr ""
 "Detener"
 
 #: src/cw_messages.c
+#, c-format
+msgid ""
+"Opera\n"
+"OP%i"
+msgstr ""
+
+#: src/cw_messages.c
 msgid ""
 "Freq\n"
 "30/80 m"
@@ -2394,6 +2411,11 @@ msgid ""
 msgstr ""
 "Frec.\n"
 "%s"
+
+#: src/cw_messages.c
+#, c-format
+msgid "CW KEYER - #%06x Opera OP%i#"
+msgstr "MENSAJES CW - #%06x Opera OP%i#"
 
 #: src/cw_messages.c
 #, c-format
@@ -2476,8 +2498,20 @@ msgid "New: write the first message"
 msgstr "Nuevo: escriba el primer mensaje"
 
 #: src/cw_messages.c
+msgid ""
+"Opera cannot send\n"
+"this callsign"
+msgstr ""
+"Opera no puede enviar\n"
+"este indicativo"
+
+#: src/cw_messages.c
 msgid "On 30 m or 80 m only"
 msgstr "Solo en 30 m u 80 m"
+
+#: src/cw_messages.c
+msgid "Your callsign only"
+msgstr "Solo su indicativo"
 
 #: src/cw_messages.c
 #, c-format
@@ -2532,6 +2566,11 @@ msgstr "%s%s%s, %i de %i"
 #: src/cw_messages.c
 msgid "Empty message"
 msgstr "Mensaje vacío"
+
+#: src/cw_messages.c
+#, c-format
+msgid "Opera cannot send %s"
+msgstr "Opera no puede enviar %s"
 
 #: src/cw_messages.c
 #, c-format

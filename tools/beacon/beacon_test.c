@@ -27,6 +27,7 @@
 #include "cw_beacon.h"
 #include "cw_encoder.h"
 #include "msg_box.h"
+#include "opera.h"
 #include "panel.h"
 #include "params/params.h"
 #include "radio.h"
@@ -207,7 +208,9 @@ static uint32_t limit_ms;       /* radio_set_morse_key_limit */
 static uint32_t limit_max;      /* the highest asked in the test */
 static unsigned cuts;
 static int      qsk_set[64];    /* radio_set_qsk_time, in order */
+static int      qsk_key[64];    /* and how often the key had gone up or down by then */
 static int      n_qsk;
+static int      qsk_now;        /* the last one, also when the log is full */
 static bool     refuse;         /* a key down refused, as radio.c refuses one where the radio may not transmit (#121) */
 
 static bool key(bool on, uint32_t own_ms) {
@@ -242,7 +245,11 @@ radio_state_t radio_get_state(void) {
 }
 
 void radio_set_qsk_time(uint16_t ms) {
-    if (n_qsk < 64) qsk_set[n_qsk++] = ms;
+    if (n_qsk < 64) {
+        qsk_key[n_qsk]   = n_key;
+        qsk_set[n_qsk++] = ms;
+    }
+    qsk_now = ms;
 }
 
 void radio_set_morse_key_limit(uint32_t ms) {
@@ -379,7 +386,7 @@ static bool same_plan(const cw_el_t *a, int na, const cw_el_t *b, int nb) {
 }
 
 static bool key_left_up(void) {
-    return !key_on && limit_ms == 0 && !cw_encoder_qrss();
+    return !key_on && limit_ms == 0 && !cw_encoder_slow();
 }
 
 /* ---- The rules alone ------------------------------------------------------------------------------------------- */
@@ -513,7 +520,7 @@ static void test_qrss_send(void) {
 
     reset();
     nw = qrss_plan("ET E", 3, want, 64);
-    check(cw_encoder_send_qrss("ET E", 3, false) && cw_encoder_qrss(), "started");
+    check(cw_encoder_send_qrss("ET E", 3, false) && cw_encoder_slow(), "started");
     check(wait_idle(), "done by itself");
     ng = log_elements(got, 64);
     check(same_plan(got, ng, want, nw), "the key as planned: dot 3 s, 9 s, dash 9 s, 21 s, dot 3 s");
@@ -561,7 +568,7 @@ static void test_qrss6(void) {
 
     reset();
     nw = qrss_plan("ET E", 6, want, 256);
-    check(cw_encoder_send_qrss("ET E", 6, false) && cw_encoder_qrss() == 6, "started");
+    check(cw_encoder_send_qrss("ET E", 6, false) && cw_encoder_slow(), "started");
     check(wait_idle(), "done by itself");
     ng = log_elements(got, 256);
     check(same_plan(got, ng, want, nw), "the key as planned: dot 6 s, 18 s, dash 18 s, 42 s, dot 6 s");
@@ -606,6 +613,75 @@ static void test_qrss6(void) {
     reset();
     check(!cw_encoder_send_qrss("E", 10, false) && !cw_encoder_send_qrss("E", 0, false) && n_key == 0 && key_left_up(),
           "no other dot is sent");
+}
+
+/* Opera goes the way of QRSS: the same timing, stops and TX time limit (opera_test.c: which elements) */
+static void test_opera(void) {
+    puts("Opera sent by cw_encoder.c");
+
+    cw_el_t want[128], got[128];
+    int     nw, ng;
+
+    for (int op = 1; op <= 8; op *= 2) {
+        bool held = true;
+
+        reset();
+        nw = opera_plan("ON6URE", op, want, 128);
+        check(cw_encoder_send_opera("ON6URE", op, false) && cw_encoder_slow() && wait_idle(), "ON6URE in OP%d", op);
+        ng = log_elements(got, 128);
+        check(same_plan(got, ng, want, nw) && said_is("") && key_left_up(), "its %d elements as planned", ng);
+        check(limit_max == 10000 && !own_limits(NULL), "the TX time limit 10 s, for every element");
+        if (op <= 2) {
+            held = n_qsk == 3 && qsk_set[0] == 662 && qsk_key[0] == 0 && qsk_set[1] == qsk &&
+                   qsk_key[1] == 2 * ng - 1 && qsk_set[2] == qsk;
+        } else {
+            for (int i = 0; i < n_qsk; i++) held &= qsk_set[i] == qsk;
+        }
+        check(held, op <= 2 ? "the transmitter held through gaps of 0.5 s, the break-in delay back in the last element"
+                            : "the break-in delay left as set: the radio receives in every gap");
+    }
+
+    /* A beacon in OP1: the send, the pause with the break-in delay as set, tuned away 5 s into the next send */
+    uint32_t len, again;
+
+    reset();
+    nw    = opera_plan("ON6URE", 1, want, 128);
+    len   = cw_plan_ms(want, nw);
+    again = len + 10000;
+    at(again + 5000, EV_FREQ);
+    cw_encoder_send_opera("ON6URE", 1, true);
+    check(wait_idle() && n_key > 2 * nw && keylog[2 * nw - 1].t == len && keylog[2 * nw].t == again &&
+          keylog[n_key - 1].t <= again + 5050, "a beacon in OP1: again 10 s after its end, tuned away 5 s into it");
+    check(n_qsk > 4 && qsk_set[2] == qsk && qsk_key[2] == 2 * nw && qsk_set[3] == 662 && qsk_key[3] == 2 * nw &&
+          qsk_now == qsk, "the break-in delay as set in the pause, and after it stopped");
+    check(said_is("Opera stopped: tuned away") && key_left_up(), "said so, nothing keyed after");
+
+    /* Another TX in a gap of OP8 (2 or 4 s): the first one after 20 s */
+    reset();
+    at(20000, EV_OTHER_TX);
+    cw_encoder_send_opera("ON6URE", 8, false);
+    check(wait_idle() && n_key % 2 == 0 && keylog[n_key - 1].t < 30000 && said_is("Opera stopped: other TX") &&
+          key_left_up(), "the radio in TX in a gap of OP8, from elsewhere: stopped, no element after");
+
+    reset();
+    cw_encoder_send_opera("ON6URE", 2, true);
+    usleep(2000);
+    cw_encoder_ptt_pressed();
+    check(cw_encoder_state() == CW_ENCODER_IDLE && said_is("Opera stopped: PTT") && key_left_up() && qsk_now == qsk,
+          "the front PTT key: stopped, said so, the key up, the break-in delay back");
+
+    reset();
+    check(!cw_encoder_send_opera("ON6URE/P", 2, false) && !cw_encoder_send_opera("", 2, true) &&
+          !cw_encoder_send_opera("ON6URE", 3, false) && !cw_encoder_send_opera("ON6URE", 0, false) && n_key == 0 &&
+          key_left_up(), "a callsign or a speed it does not have: not started, nothing keyed");
+
+    /* The next send is not in Opera: at the keyer's speed, and in QRSS */
+    reset();
+    cw_encoder_send("E", false);
+    check(wait_idle() && n_key == 2 && keylog[1].t == 60 && limit_max == 0, "CW after it: at the keyer's speed");
+    reset();
+    cw_encoder_send_qrss("E", 3, false);
+    check(wait_idle() && n_key == 2 && keylog[1].t == 3000 && qsk_set[0] == qsk, "QRSS3 after it: a dot of 3 s");
 }
 
 static void test_qrss_stops(void) {
@@ -993,6 +1069,7 @@ int main(void) {
     test_key_limit();
     test_qrss_send();
     test_qrss6();
+    test_opera();
     test_qrss_stops();
     test_cw();
     test_cw_wpm();

@@ -6,9 +6,9 @@
  *  Copyright (c) 2026 Giovanni Ricciardi IU1WXY
  *
  *  CW keyer: memory texts sent with the morse key, once or as a beacon.
- *  Page 1: TX, New, Edit; page 2: Beacon, Delete, QRSS; page 3: the
- *  beacon's start and end, the QRSS frequency. Same layout as the voice
- *  keyer.
+ *  Page 1: TX, New, Edit; page 2: Beacon, Delete, QRSS or Opera; page 3:
+ *  the beacon's start and end, the QRSS frequency or Opera's speed. Same
+ *  layout as the voice keyer.
  */
 
 #include <stdlib.h>
@@ -31,6 +31,7 @@
 #include "radio.h"
 #include "theme.h"
 #include "cw_beacon.h"
+#include "opera.h"
 #include "voice.h"
 #include "voice_focus.h"
 
@@ -60,6 +61,8 @@ static int      sel;
 static bool     beacon_on;
 static int      qrss;           /* TX and Beacon in QRSS, its dot in seconds (3 or 6), 0 off: not kept, after a restart
                                  * they send at the keyer's speed */
+static bool     opera;          /* or in Opera, the callsign of Settings alone: not kept either */
+static int      opera_op = 2;   /* its speed: OP1, OP2, OP4 or OP8 */
 static edit_t   editing;
 static adj_t    adjusting;
 static uint32_t delete_armed;
@@ -146,8 +149,15 @@ static const char *sel_text(void) {
     return count > 0 ? texts[sel] : NULL;
 }
 
-/* Seconds to key a text as sent ({CALL} filled in): PARIS timing, 50 dits a word; in QRSS its elements */
+/* What TX and Beacon send in: "QRSS3", "QRSS6", "Opera"; NULL at the keyer's speed */
+static const char *slow_name(void) {
+    return opera ? "Opera" : qrss_name(qrss);
+}
+
+/* Seconds to key a text as sent ({CALL} filled in): PARIS timing, 50 dits a word; in QRSS its elements; in Opera every
+ * callsign the same */
 static float text_secs(const char *text) {
+    if (opera) return OPERA_SYMBOLS * OPERA_SYMBOL_MS(opera_op) / 1000.0f;
     text = cw_encoder_expand(text);
     if (qrss) {
         int      n  = qrss_plan(text, qrss, NULL, 0);
@@ -253,7 +263,7 @@ static const char *beacon_label(void) {
 }
 
 static const char *qrss_label(void) {
-    return qrss == 3 ? "QRSS3\nOn" : qrss == 6 ? "QRSS6\nOn" : "QRSS\nOff";
+    return opera ? "Opera\nOn" : qrss == 3 ? "QRSS3\nOn" : qrss == 6 ? "QRSS6\nOn" : "QRSS\nOff";
 }
 
 static const char *start_label(void) {
@@ -283,6 +293,10 @@ static const char *qfreq_label(void) {
     char        f[16];
     int         band = qrss_band();
 
+    if (opera) {
+        snprintf(buf, sizeof(buf), "Opera\nOP%i", opera_op);
+        return buf;
+    }
     if (band < 0) return "Freq\n30/80 m";
     snprintf(buf, sizeof(buf), "Freq\n%s", mhz(f, qrss_hz(band)));
     return buf;
@@ -304,7 +318,7 @@ static void update_buttons(void) {
     bool busy  = sending();
     bool empty = count == 0;
 
-    set_btn(&btn_tx, !busy && empty);
+    set_btn(&btn_tx, !busy && empty && !opera);     /* Opera needs no message */
     set_btn(&btn_new, busy);
     set_btn(&btn_edit, busy || empty);
     set_btn(&btn_beacon, busy);
@@ -323,7 +337,7 @@ static void update_buttons(void) {
         tx_l = now;
         if (btn_tx.disp_btn) buttons_refresh(&btn_tx);
     }
-    /* the band's frequency, or none, as the radio moves */
+    /* the band's frequency, or none, as the radio moves; Opera's speed */
     static char qf_l[32];
     if (strcmp(qf_l, qfreq_label())) {
         snprintf(qf_l, sizeof(qf_l), "%s", qfreq_label());
@@ -340,25 +354,27 @@ static void set_state(const char *text, uint32_t bg, uint32_t fg) {
 }
 
 static void update_status(void) {
-    const char *text = sel_text();
+    const char *text = opera ? params.callsign.x : sel_text();
     int         wpm  = param_i_get(cfg_key_speed);
     int         band = qrss_band();
     char        f[16], lo[16], hi[16];
 
-    if (!qrss)
+    if (opera)
+        lv_label_set_text_fmt(head, "CW KEYER - #%06x Opera OP%i#", theme_hex(TC_text), opera_op);
+    else if (!qrss)
         lv_label_set_text_fmt(head, "CW KEYER - #%06x %i WPM#", theme_hex(TC_text), wpm);
     else if (band >= 0)
         lv_label_set_text_fmt(head, "CW KEYER - #%06x %s %s MHz#", theme_hex(TC_text), qrss_name(qrss),
                               mhz(f, qrss_hz(band)));
     else
         lv_label_set_text_fmt(head, "CW KEYER - #%06x %s: 30 m or 80 m#", theme_hex(TC_text), qrss_name(qrss));
-    lv_label_set_text(text_lbl, text ? text : "-");
+    lv_label_set_text(text_lbl, text && *text ? text : "-");
 
     switch (cw_encoder_state()) {
         case CW_ENCODER_SEND:
         case CW_ENCODER_BEACON:
             set_state("ON AIR", theme_hex(TC_tx_bg), theme_hex(TC_text));
-            if (cw_encoder_qrss()) {
+            if (cw_encoder_slow()) {
                 int left = cw_encoder_send_left();
                 lv_label_set_text_fmt(hint, "TX or PTT: stop - %i:%02i to go", left / 60, left % 60);
             } else {
@@ -408,18 +424,22 @@ static void update_status(void) {
             break;
     }
 
-    if (text && qrss) {
+    if (opera && !opera_plan(text, opera_op, NULL, 0)) {
+        lv_label_set_text(info_lbl, "Opera cannot send\nthis callsign");
+    } else if (text && slow_name()) {
         float secs = text_secs(text);
         char  win[48] = "On 30 m or 80 m only";
 
         if (beacon_on)
             snprintf(win, sizeof(win), "%s", sched_words());
+        else if (opera)
+            snprintf(win, sizeof(win), "Your callsign only");
         else if (band >= 0)
             snprintf(win, sizeof(win), "Window %s-%s", mhz(lo, qrss_bands[band].win_lo_hz),
                      mhz(hi, qrss_bands[band].win_hi_hz));
         lv_label_set_text_fmt(info_lbl, secs < 120.0f ? "About %.0f s in %s\nBeacon: %s\n%s"
                                                       : "About %.0f min in %s\nBeacon: %s\n%s",
-                              secs < 120.0f ? secs : secs / 60.0f, qrss_name(qrss), beacon_on ? "on" : "off (page 2)",
+                              secs < 120.0f ? secs : secs / 60.0f, slow_name(), beacon_on ? "on" : "off (page 2)",
                               win);
     } else if (text) {
         lv_label_set_text_fmt(info_lbl, "About %.0f s at %i WPM\nBeacon: %s%s%s", text_secs(text), wpm,
@@ -606,18 +626,26 @@ static void open_editor(edit_t what) {
 /* Button actions */
 
 /* QRSS where the radio is: CW or CW-R on 30 m or 80 m, moved onto the band's QRSS frequency, which it must transmit
- * on (no split, no TX shift, no XIT) */
-static void qrss_start(const char *text) {
-    const char  *name = qrss_name(qrss);
+ * on (no split, no TX shift, no XIT). Opera so too, but on any band and on the frequency the radio is on */
+static void slow_start(const char *text) {
+    const char  *name = slow_name();
     radio_mode_t mode = cparam_i_get(cfg_cur_mode);
     int          band = qrss_band();
     int32_t      hz;
 
+    if (opera && !*text) {
+        msg_update_text_fmt("Set your callsign in Settings");
+        return;
+    }
+    if (opera && !opera_plan(text, opera_op, NULL, 0)) {
+        msg_update_text_fmt("Opera cannot send %s", text);
+        return;
+    }
     if (mode != radio_mode_cw && mode != radio_mode_cwr) {
         msg_update_text_fmt("%s: in CW or CW-R only", name);
         return;
     }
-    if (band < 0) {
+    if (!opera && band < 0) {
         msg_update_text_fmt("%s: on 30 m or 80 m only", name);
         return;
     }
@@ -632,7 +660,7 @@ static void qrss_start(const char *text) {
     if (radio_say_no_data("No TX", true)) {     /* none from the base (#152): before the dial moves */
         return;
     }
-    hz = qrss_hz(band);
+    hz = opera ? cparam_i_get(cfg_fg_freq) : qrss_hz(band);
     if (cparam_i_get(cfg_fg_freq) != hz) {
         if (main_screen_freq_locked()) {
             msg_update_text_fmt("%s: frequency locked", name);
@@ -651,7 +679,8 @@ static void qrss_start(const char *text) {
         bcn_sched_t s = sched_set();
         cw_encoder_schedule(&s);
     }
-    if (!cw_encoder_send_qrss(text, qrss, beacon_on)) msg_update_text_fmt("%s: not started", name);
+    if (!(opera ? cw_encoder_send_opera(text, opera_op, beacon_on) : cw_encoder_send_qrss(text, qrss, beacon_on)))
+        msg_update_text_fmt("%s: not started", name);
 }
 
 /* A message or a beacon not started where the radio may not transmit (#121), nor while the base sends no data (#152):
@@ -661,7 +690,8 @@ static void tx_btn_cb(button_data_t *btn) {
 
     (void)btn;
     if (sending()) cw_encoder_stop();
-    else if (sel_text() && qrss) qrss_start(cw_encoder_expand(sel_text()));
+    else if (opera) slow_start(params.callsign.x);
+    else if (sel_text() && qrss) slow_start(cw_encoder_expand(sel_text()));
     else if (sel_text() && radio_key_refused(&f))     /* where the key goes out, on the X6200 in split the dial too */
         radio_say_no_tx("No TX", f, true);
     else if (sel_text() && !radio_say_no_data("No TX", true)) {
@@ -713,11 +743,18 @@ static void beacon_cb(button_data_t *btn) {
     timer_cb(NULL);
 }
 
-/* Off, QRSS3, QRSS6, off */
+/* Off, QRSS3, QRSS6, Opera, off */
 static void qrss_cb(button_data_t *btn) {
     (void)btn;
     if (sending()) return;
-    qrss = qrss == 0 ? 3 : qrss == 3 ? 6 : 0;
+    if (opera) {
+        opera = false;
+    } else if (qrss == 6) {
+        qrss  = 0;
+        opera = true;
+    } else {
+        qrss += 3;
+    }
     buttons_refresh(&btn_qrss);
     timer_cb(NULL);
 }
@@ -746,10 +783,17 @@ static void until_cb(button_data_t *btn) {
     timer_cb(NULL);
 }
 
-/* The QRSS frequency of the band the radio is on: the MFK changes it while the button is marked */
+/* The QRSS frequency of the band the radio is on: the MFK changes it while the button is marked. In Opera its speed,
+ * the next one at each press */
 static void qfreq_cb(button_data_t *btn) {
     (void)btn;
     if (sending()) return;
+    if (opera) {
+        opera_op = opera_op == 8 ? 1 : 2 * opera_op;
+        buttons_refresh(&btn_qfreq);
+        timer_cb(NULL);
+        return;
+    }
     if (qrss_band() < 0) {
         msg_update_text_fmt("%s: on 30 m or 80 m only", "QRSS");
         return;

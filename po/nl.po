@@ -2218,6 +2218,10 @@ msgstr "sleutel 19 s vast"
 msgid "%s stopped: %s"
 msgstr "%s gestopt: %s"
 
+#: src/cw_encoder.c src/cw_messages.c
+msgid "Opera"
+msgstr ""
+
 #: src/cw_encoder.c
 #, c-format
 msgid "Beacon over: %i send%s"
@@ -2317,6 +2321,14 @@ msgstr ""
 
 #: src/cw_messages.c
 msgid ""
+"Opera\n"
+"On"
+msgstr ""
+"Opera\n"
+"Aan"
+
+#: src/cw_messages.c
+msgid ""
 "QRSS3\n"
 "On"
 msgstr ""
@@ -2381,6 +2393,13 @@ msgstr ""
 "gestopt"
 
 #: src/cw_messages.c
+#, c-format
+msgid ""
+"Opera\n"
+"OP%i"
+msgstr ""
+
+#: src/cw_messages.c
 msgid ""
 "Freq\n"
 "30/80 m"
@@ -2391,6 +2410,11 @@ msgstr ""
 msgid ""
 "Freq\n"
 "%s"
+msgstr ""
+
+#: src/cw_messages.c
+#, c-format
+msgid "CW KEYER - #%06x Opera OP%i#"
 msgstr ""
 
 #: src/cw_messages.c
@@ -2474,8 +2498,20 @@ msgid "New: write the first message"
 msgstr "Nieuw: schrijf het eerste bericht"
 
 #: src/cw_messages.c
+msgid ""
+"Opera cannot send\n"
+"this callsign"
+msgstr ""
+"Opera kan deze\n"
+"roepnaam niet zenden"
+
+#: src/cw_messages.c
 msgid "On 30 m or 80 m only"
 msgstr "Alleen op 30 m of 80 m"
+
+#: src/cw_messages.c
+msgid "Your callsign only"
+msgstr "Alleen je roepnaam"
 
 #: src/cw_messages.c
 #, c-format
@@ -2530,6 +2566,11 @@ msgstr "%s%s%s, %i van %i"
 #: src/cw_messages.c
 msgid "Empty message"
 msgstr "Leeg bericht"
+
+#: src/cw_messages.c
+#, c-format
+msgid "Opera cannot send %s"
+msgstr "Opera kan %s niet zenden"
 
 #: src/cw_messages.c
 #, c-format

@@ -30,7 +30,7 @@ typedef enum {
 #define CW_ENCODER_STEP_WPM 5
 
 /* The text keyed once, or again after each pause as a beacon. Its send's number: one more at every send started
- * (QRSS's too), never 0; 0 when nothing started */
+ * (QRSS's and Opera's too), never 0; 0 when nothing started */
 unsigned cw_encoder_send(const char *text, bool beacon);
 /* The text keyed once at wpm (BOARD_KEY_SPEED_MIN to _MAX), not at the KEY Speed, which stays as it is: the CW
  * Trainer's calls at their own speed while the user's keyer keeps its own (#270). Otherwise as cw_encoder_send */
@@ -52,13 +52,19 @@ unsigned cw_encoder_done(void);
  * (the mic's PTT, CAT, TCI, the Panel), the key let go by that limit. False: not started. LVGL thread */
 bool cw_encoder_send_qrss(const char *text, int dot_s, bool beacon);
 
-/* A QRSS send or beacon is on, its pause too: its dot in seconds, 0 none. Any thread */
-int cw_encoder_qrss(void);
+/* call once in Opera at OPop (opera.h: op 1, 2, 4 or 8), or as a beacon, on the frequency the radio is on. As QRSS:
+ * the timing, the stops, the TX time limit of 10 s for every element (the longest is 4.1 s). In OP1 and OP2 the
+ * transmitter stays keyed through gaps of up to 0.5 s, and TX from elsewhere is not seen during the send, only in the
+ * pause. False: not started, also when Opera does not carry the callsign. LVGL thread */
+bool cw_encoder_send_opera(const char *call, int op, bool beacon);
 
-/* Seconds left of the QRSS send on the air, 0 none */
+/* A QRSS or Opera send or beacon is on, its pause too. Any thread */
+bool cw_encoder_slow(void);
+
+/* Seconds left of the QRSS or Opera send on the air, 0 none */
 int cw_encoder_send_left(void);
 
-/* The front PTT key, before it keys: a QRSS send or a beacon (either speed) stops. LVGL thread */
+/* The front PTT key, before it keys: a QRSS or Opera send or a beacon (any speed) stops. LVGL thread */
 void cw_encoder_ptt_pressed(void);
 
 /* The start and the end (cw_beacon.h) of the next beacon sent, that one only: a later one starts at once and runs
