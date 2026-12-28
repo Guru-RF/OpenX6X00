@@ -18,8 +18,9 @@
 #include <stdio.h>
 #include <string.h>
 
-static void (*to_text)(const char *, bool);
-static void (*to_wpm)(int);
+/* Set on the LVGL thread, read on the audio thread and DeepCW's */
+static void (*_Atomic to_text)(const char *, bool);
+static void (*_Atomic to_wpm)(int);
 
 void cw_decoder_set_sink(void (*text)(const char *, bool), void (*wpm)(int)) {
     to_text = text;
@@ -27,12 +28,14 @@ void cw_decoder_set_sink(void (*text)(const char *, bool), void (*wpm)(int)) {
 }
 
 void cw_decoder_text(const char *text, bool own) {
+    void (*to)(const char *, bool) = to_text;
+
     remote_server_cw_text(text);    /* the browser panel too, wherever the text goes here */
     if (!own) {
         voice_text_add(text);       /* read aloud, the main screen's and the CW apps' alike; not what we send */
     }
-    if (to_text) {
-        to_text(text, own);
+    if (to) {
+        to(text, own);
         return;
     }
     lcd_panel_cw_text(text);        /* Amber Trey shows it in its spectrum strip */
@@ -46,9 +49,10 @@ static void strip_wpm(void *arg) {
 
 void cw_decoder_wpm(int wpm) {
     char info[16];
+    void (*to)(int) = to_wpm;
 
-    if (to_wpm) {
-        to_wpm(wpm);
+    if (to) {
+        to(wpm);
         return;
     }
     snprintf(info, sizeof(info), "WPM: %d", wpm);

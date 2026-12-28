@@ -207,7 +207,7 @@ ParamInt         *cfg_cw_decoder          = nullptr;
 ParamInt         *cfg_cw_tune             = nullptr;
 ParamInt         *cfg_cw_tune_place       = nullptr;
 ParamInt         *cfg_cw_live             = nullptr;
-ParamInt         *cfg_cw_console_deep     = nullptr;
+ParamInt         *cfg_cw_deep             = nullptr;
 ParamFloat       *cfg_cw_decoder_snr      = nullptr;
 ParamInt         *cfg_agc_hang            = nullptr;
 ParamInt         *cfg_agc_knee            = nullptr;
@@ -503,7 +503,7 @@ void cfg_api_init(void (*on_db_error)(const char *)) {
     cfg_cw_tune          = &cfg_sm.p_cw_tune;
     cfg_cw_tune_place    = &cfg_sm.p_cw_tune_place;
     cfg_cw_live          = &cfg_sm.p_cw_live;
-    cfg_cw_console_deep  = &cfg_sm.p_cw_console_deep;
+    cfg_cw_deep          = &cfg_sm.p_cw_deep;
     cfg_cw_decoder_snr   = &cfg_sm.p_cw_decoder_snr;
     cfg_agc_hang         = &cfg_sm.p_agc_hang;
     cfg_agc_knee         = &cfg_sm.p_agc_knee;

@@ -1,6 +1,6 @@
 # DeepCW on the radio
 
-The CW Console's neural reader (docs/MANUAL.md, "CW Console") is e04's
+The neural reader of received CW, on the main screen and in the CW Console (docs/MANUAL.md, "CW decoder"), is e04's
 [DeepCW](https://github.com/e04/deepcw-engine) (MIT, Copyright (c) 2026 e04), its narrow model: 199,331 weights,
 three 12.5 Hz bins around the tone, a character's class every 30 ms.
 
@@ -13,8 +13,10 @@ three 12.5 Hz bins around the tone, a character's class every 30 ms.
 - `src/deepcw/deepcw_stream.c`: the receiver's 4 kHz audio into the model's frames, and the overlapping 8 s windows
   joined into one text, ported from deepcw-engine's `examples/python/decode_morse.py`. The model was trained at
   3200 Hz with a 256-point FFT; at 4000 Hz a 320-point FFT and a hop of 60 give the same 12.5 Hz bins and 15 ms
-  frames.
-- `src/cw_deep.c`: its thread in the GUI.
+  frames. Which three bins the model gets is ours (`follow`): those around the tone the classic decoder is locked on,
+  and where that is silent those of a station within 50 Hz of it.
+- `src/cw_deep.c`: its thread in the GUI, one for both screens; `src/cw.cpp` starts and stops it (tested in
+  `tools/cw_reader`).
 
 `make` runs the tests (see the Makefile). `make_fixture.py` made `fixture.bin` with ONNX Runtime from the same
 `model_narrow.onnx`; it and `export_weights.py` need the onnx, onnxruntime and numpy packages and e04's file, the

@@ -91,7 +91,7 @@ target_sources(${PROJECT_NAME} PUBLIC
     winlink_mail.c aprs.c
 )
 
-# DeepCW's model in C (the CW Console's reader): dot products, which the compiler only puts on NEON when it may
+# DeepCW's model in C (it reads received CW): dot products, which the compiler only puts on NEON when it may
 # reorder the sums
 set_source_files_properties(deepcw/deepcw_model.c PROPERTIES COMPILE_OPTIONS "-O3;-ffast-math")
 

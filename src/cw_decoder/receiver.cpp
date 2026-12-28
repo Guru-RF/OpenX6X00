@@ -91,8 +91,10 @@ void Receiver::flush_timing(bool estimate) {
         timer_.expect(static_cast<float>(PARIS_MS) / unit);
     size_t count = queued_;
     queued_ = intervals_n_ = 0;
-    for (size_t i = 0; i < count; ++i)
+    for (size_t i = 0; i < count; ++i) {
+        late_ = static_cast<int>(count - 1 - i);
         deliver(pending_[i]);
+    }
 }
 
 void Receiver::detector_step(float power) {

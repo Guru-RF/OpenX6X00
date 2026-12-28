@@ -46,6 +46,9 @@ class Receiver {
     float lock_hz() const { return playing_ ? playing_->hz : lock_.hz(); }          /* the tone being decoded */
     bool  locked() const { return playing_ ? playing_->locked : lock_.holding(); }
     float snr_db() const { return snr_db_; }              /* last step, on the locked tone */
+    /* How long ago the step being delivered was heard: 40 ms by the filters (measured), and the first marks after a
+     * pause wait up to 960 ms more */
+    int   late_ms() const { return 40 + late_ * STEP_MS; }
 
     void  set_floor_db(float db) { keyer_.set_floor_db(db); }
     void  set_band(float lo_hz, float hi_hz) { finder_.set_band(lo_hz, hi_hz); }
@@ -85,6 +88,7 @@ class Receiver {
     std::array<TimedFrame, 120> pending_{};
     std::array<float, 7> intervals_{};
     size_t queued_ = 0, intervals_n_ = 0;
+    int late_ = 0;
     bool collecting_ = false, trainer_open_ = false;
     float since_edge_ = 6000.0f, previous_back_ = 0.0f;
     const TimedFrame *playing_ = nullptr;

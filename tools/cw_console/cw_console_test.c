@@ -2,9 +2,9 @@
  *  SPDX-License-Identifier: LGPL-2.1-or-later
  *
  *  OpenX6X00 - host test of the CW Console (src/dialog_cw_console.c, src/cw_console_qso.c): the real dialog and its
- *  text model on the PC build's LVGL, opened as on the radio. The test plays the decoder (the sinks the dialog
- *  registers), the keyboard and the buttons, and stands in for the keyer: every text that reaches cw_encoder_send()
- *  is written down.
+ *  text model on the PC build's LVGL, opened as on the radio. The test plays what reads the band (cw.cpp: the sinks
+ *  the dialog registers), the keyboard and the buttons, and stands in for the keyer: every text that reaches
+ *  cw_encoder_send() is written down.
  *
  *  The text model (cw_console_qso.c):
  *  - a station's turn is read: the calls listed, the newest first, "sure" when sent after DE or twice; our own call
@@ -22,10 +22,11 @@
  *  - no callsign set: a message with {CALL} is not sent;
  *  - Esc and Stop while a line is keyed: the keyer stopped, the waiting lines dropped, and the text shows only what
  *    went out;
- *  - closing the console stops the keyer, DeepCW and the decoder's console mode, and gives the decoder's text back;
- *  - our own keying by hand, read off the sidetone, is shown as ours and never as the station's (no call taken);
- *  - DeepCW's text is the one shown with Decoder DeepCW, the CW decoder's with Classic, never both; no weight file:
- *    Classic;
+ *  - closing the console stops the keyer and the reading for it, and gives the text back;
+ *  - our own keying by hand, read off the sidetone, is shown as ours and never as the station's (no call taken); what
+ *    DeepCW read of the station just before, coming while we transmit, is the station's;
+ *  - the Decoder button switches the one setting of both screens (cfg_cw_deep), DeepCW until it was changed, and the
+ *    console starts no reader of its own: cw_deep_start() is not even there to link; no weight file: Classic;
  *  - Log QSO puts "CALL sent rcvd" in the log box and logs nothing itself; without a station it does nothing.
  *
  *  Copyright (c) 2026 Joeri Van Dooren ON6URE / Guru-RF
@@ -81,9 +82,9 @@ params_t params;
 
 static int32_t speed = 20, mode = radio_mode_cw, deep_setting = 1;
 
-ParamInt         *cfg_key_speed       = (ParamInt *)&speed;
-ParamInt         *cfg_cw_console_deep = (ParamInt *)&deep_setting;
-ComputedParamInt *cfg_cur_mode        = (ComputedParamInt *)&mode;
+ParamInt         *cfg_key_speed = (ParamInt *)&speed;
+ParamInt         *cfg_cw_deep   = (ParamInt *)&deep_setting;
+ComputedParamInt *cfg_cur_mode  = (ComputedParamInt *)&mode;
 
 int32_t param_i_get(const ParamInt *p) {
     return *(const int32_t *)p;
@@ -230,18 +231,28 @@ const char *cw_encoder_expand(const char *text) {
     return buf;
 }
 
-/* The decoder: the sinks the dialog registers, the console mode */
+/* What reads the band (cw.cpp): the sinks the dialog registers; DeepCW, when chosen and there, while it reads for the
+ * console */
 static void (*sink_text)(const char *, bool);
 static void (*sink_wpm)(int);
-static bool   console_on;
+static void (*deep_ahead)(const char *);
+static bool   deep_there = true;
 
 void cw_decoder_set_sink(void (*text)(const char *, bool), void (*wpm)(int)) {
     sink_text = text;
     sink_wpm  = wpm;
 }
 
-void cw_console_set(bool on) {
-    console_on = on;
+void cw_console_set(void (*ahead)(const char *)) {
+    deep_ahead = ahead;
+}
+
+bool cw_reads_deep(void) {
+    return deep_setting && deep_there;
+}
+
+bool cw_deep_running(void) {
+    return deep_ahead && cw_reads_deep();
 }
 
 float cw_get_snr(void) {
@@ -264,24 +275,6 @@ static int zaps;
 void controls_cw_zap(button_data_t *data) {
     (void)data;
     zaps++;
-}
-
-/* DeepCW: no thread here, the test gives its text */
-static void (*deep_text)(const char *);
-static void (*deep_ahead)(const char *);
-static bool   deep_runs, deep_there = true;
-
-bool cw_deep_start(void (*text)(const char *), void (*ahead)(const char *)) {
-    if (deep_there) {
-        deep_text  = text;
-        deep_ahead = ahead;
-        deep_runs  = true;
-    }
-    return deep_there;
-}
-
-void cw_deep_stop(void) {
-    deep_runs = false;
 }
 
 int cw_deep_step_ms(void) {
@@ -426,6 +419,13 @@ static const char *qso_row(void) {
     return lv_label_get_text(lv_obj_get_child(dialog_cw_console->obj, 5));
 }
 
+/* The Decoder button: page 3, place 3 */
+static const char *reader(void) {
+    const char *l = button(2, 3)->label_fn(), *name = strchr(l, '\n');
+
+    return name ? name + 1 : l;
+}
+
 static void model(void) {
     char out[128], call[CWQ_CALL];
 
@@ -483,7 +483,7 @@ static void model(void) {
 }
 
 static void hear(const char *text) {
-    deep_text(text);
+    sink_text(text, false);
 }
 
 static void dialog(void) {
@@ -492,19 +492,23 @@ static void dialog(void) {
     fonts_apply(FONT_SONY);
 
     open_console();
-    check(console_on && sink_text && deep_runs, "open: the decoder reads for the console, DeepCW runs");
+    check(deep_ahead && sink_text && deep_setting == 1 && !strcmp(reader(), "DeepCW"),
+          "open: read for the console, by DeepCW [%s]", reader());
 
     /* a long turn of the station, with everything in it that could look like a command */
     hear("CQ CQ DE DL1ABC DL1ABC K ");
     for (int i = 0; i < 40; i++) {
         hear("ON6URE DE DL1ABC UR 5NN 5NN {CALL} {DX} SEND CQ K ");
         deep_ahead("ON6");
-        sink_text("E", false);      /* the CW decoder beside it: not shown while DeepCW reads */
         pass(1000);
     }
     check(sends == 0, "a station heard for 40 s: nothing sent to the keyer (%d)", sends);
     check(strstr(qso_row(), "DL1ABC") && strstr(qso_row(), "599"), "its call is the DX, its report read: [%s]", qso_row());
-    check(strstr(shown(), "DL1ABC") && !strstr(cwq_text(), "E E"), "its text is shown, the CW decoder's not mixed in");
+    check(strstr(shown(), "DL1ABC") && !strcmp(shown() + strlen(shown()) - 3, "ON6"),
+          "its text is shown, and behind it what is read ahead");
+    deep_ahead("");
+    pass(100);
+    check(strcmp(shown() + strlen(shown()) - 3, "ON6"), "which goes once it is settled");
 
     type("dl1abc gm");
     pass(3000);
@@ -580,7 +584,8 @@ static void dialog(void) {
     check(closed == 1, "Esc with nothing on the key: the console closes");
     stops = 0;
     close_console();
-    check(stops >= 1 && !console_on && !sink_text && !deep_runs, "closed: keyer stopped, decoder and DeepCW given back");
+    check(stops >= 1 && !deep_ahead && !sink_text && deep_setting == 1,
+          "closed: keyer stopped, the reading and its text given back, the setting as it was");
 
     /* a new console: no station, no callsign */
     open_console();
@@ -599,27 +604,45 @@ static void dialog(void) {
     check(sends == 0 && strstr(note, "callsign"), "no callsign set: a message with {CALL} is not sent [%s]", note);
     snprintf(params.callsign.x, sizeof(params.callsign.x), "%s", "ON6URE");
 
-    /* our own keying by hand: the CW decoder reads the sidetone */
+    /* our own keying by hand: the classic decoder reads the sidetone */
     radio_state = RADIO_TX;
     sink_text("DL1ABC DE ON6URE ", true);
-    radio_state = RADIO_RX;
     pass(300);
     check(cwq_side(0) == CWQ_KEY && !cwq_call(0) && sends == 0, "keyed by hand: shown as ours, no call taken from it");
+    hear("QRZ DE G4AAA ");
+    radio_state = RADIO_RX;
+    pass(300);
+    check(cwq_side(strlen(cwq_text()) - 1) == CWQ_RX && cwq_call(0) && !strcmp(cwq_call(0), "G4AAA") && sends == 0,
+          "DeepCW's text of the station just before, given while we transmit: the station's [%s]", cwq_text());
+    press(0, 4);
     press(0, 4);
     check(!strstr(qso_row(), "F5XYZ"), "DX pressed again with no call heard: none");
 
-    /* Classic: the CW decoder's text, DeepCW stopped */
+    /* Classic: the main screen's setting, and that decoder's text, which is ours in TX */
+    note[0] = 0;
     press(2, 3);
-    check(!deep_runs && deep_setting == 0, "Decoder: Classic, DeepCW stopped, kept as the setting");
+    check(deep_setting == 0 && !strcmp(reader(), "Classic") && !note[0], "Decoder: Classic, kept as the setting");
+    hear("CQ DE DL1ABC DL1ABC K ");
+    pass(300);
+    check(strstr(cwq_text(), "CQ DE DL1ABC DL1ABC K") && sends == 0, "Classic: that decoder's text is shown");
+    radio_state = RADIO_TX;
+    hear("F5XYZ ");
+    radio_state = RADIO_RX;
+    pass(300);
+    check(cwq_side(strlen(cwq_text()) - 1) == CWQ_KEY && strcmp(cwq_call(0), "F5XYZ"), "Classic, in TX: our own keying");
+    close_console();
+    open_console();
+    check(deep_setting == 0 && !strcmp(reader(), "Classic"), "opened again: still Classic");
+    press(2, 3);
+    check(deep_setting == 1 && !strcmp(reader(), "DeepCW") && !note[0], "Decoder: DeepCW again");
     close_console();
 
-    deep_there   = false;
-    deep_setting = 1;
+    deep_there = false;
     open_console();
-    check(!deep_runs && strstr(note, "Classic"), "no weight file: Classic [%s]", note);
-    sink_text("CQ DE DL1ABC DL1ABC K ", false);
+    check(deep_setting == 1 && !strcmp(reader(), "Classic") && strstr(note, "Classic"), "no weight file: Classic [%s]", note);
+    hear("CQ DE DL1ABC DL1ABC K ");
     pass(300);
-    check(strstr(cwq_text(), "CQ DE DL1ABC DL1ABC K") && sends == 0, "Classic: the CW decoder's text is shown");
+    check(strstr(cwq_text(), "CQ DE DL1ABC DL1ABC K") && sends == 0, "and that decoder's text is shown");
     press(0, 1);
     check(osk_opened == 1 && sends == 0, "Send with an empty line: the on-screen keyboard, nothing sent");
     close_console();

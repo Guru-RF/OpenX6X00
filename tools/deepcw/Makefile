@@ -1,4 +1,4 @@
-# Host tests of the CW Console's DeepCW reader (src/deepcw): `make` builds them and runs them. No ONNX, no Python:
+# Host tests of the DeepCW reader (src/deepcw): `make` builds them and runs them. No ONNX, no Python:
 # the model in C as the radio runs it, with the weight file of the image.
 # - deepcw_model_test: the C model against ONNX Runtime's output for e04's model_narrow.onnx on three inputs
 #   (fixture.bin, made once by make_fixture.py), and weight files that must not load (cut, longer, another layout);
