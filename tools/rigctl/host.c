@@ -78,6 +78,11 @@ int main(void) {
         int ch = getchar();
         if (ch == EOF)
             return 0;
+        if (ch == 'z') {    /* IDLE_MS go by with nothing to read */
+            for (int i = 0; i < IDLE_MS / TICK_MS; i++)
+                gui.fn(&gui);
+            continue;
+        }
         if (ch == '+' || ch == '-')
             rigctl_server_set_enabled(ch == '+');
         else

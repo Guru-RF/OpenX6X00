@@ -94,6 +94,32 @@ def test(host):
                     assert other.recv(1) == b""
                 except ConnectionResetError:
                     pass
+        # All four places taken by clients that say nothing more. A new one is refused at first, and takes the place
+        # of the longest silent one after the limit. Without a new one nobody is dropped.
+        silent = [socket.create_connection(address, timeout=2) for _ in range(3)]
+        for n, quiet in enumerate(silent):
+            quiet.sendall(b"f\n")
+            assert quiet.recv(64) == b"7100501\n"
+        with socket.create_connection(address, timeout=2) as fifth:
+            try:
+                assert fifth.recv(1) == b""
+            except ConnectionResetError:
+                pass
+        control(host, "z")
+        expect(s, "f", "7100501")
+        for quiet in silent[1:]:
+            quiet.sendall(b"f\n")
+            assert quiet.recv(64) == b"7100501\n"
+        control(host, "z")
+        for quiet in (s, *silent[1:]):
+            write = quiet.write if quiet is s else quiet.sendall
+            write(b"f\n")
+            assert (quiet.readline() if quiet is s else quiet.recv(64)) == b"7100501\n"
+        with socket.create_connection(address, timeout=2) as new, new.makefile("rwb", buffering=0) as peer:
+            expect(peer, "f", "7100501")
+            assert silent[0].recv(1) == b""
+        for quiet in silent:
+            quiet.close()
         expect(s, "f\nm", "7100501", "USB", "2400")
         assert control(host, "-") == 0
         assert s.read(1) == b""
