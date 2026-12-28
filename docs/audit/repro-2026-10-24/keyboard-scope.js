@@ -191,7 +191,7 @@ for (const [sel, name] of [['[data-key="GEN"]', 'GEN'], ['#snd', 'Sound'], ['#fu
   focus(p, '#navbtn');
   mouseDown(p, '[data-key="GEN"]');
   const r = press(p, 'Enter');
-  check('Screen, the menu at the top open, a click on GEN, then Enter', {focus: active(p), sent: r.counts.sent}, {focus: 'BUTTON', sent: []});
+  check('Screen, the menu at the top open, a click on GEN, then Enter', {focus: active(p), sent: r.counts.sent}, {focus: 'gen-key', sent: []});
 }
 /* The picture list picked with the mouse gives the keyboard back to the radio; reached with Tab it keeps it */
 function picture() {
