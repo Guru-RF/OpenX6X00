@@ -23,3 +23,5 @@ Each one is its own commit on top of the pristine import.
 - `wsprsim_utils.c`: split compound calls in place and use per-message
   tokenizer state so TX preparation can overlap RX subtraction. Prefix
   code 32768 needs the Type 2 extension bit too.
+- `wsprsim_utils.c` pads four-character Type 3 locators with spaces
+  before rotation so the first letter survives packing.

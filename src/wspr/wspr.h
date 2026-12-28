@@ -56,7 +56,7 @@ bool wspr_call_valid(const char *call);
 /* Type 1 (plain call, grid4, power) or Type 2 (compound call, power). */
 bool wspr_encode(const char *call, const char *grid, int dbm, uint8_t symbols[WSPR_SYMBOLS]);
 
-/* Type 3 companion (hash of the full compound call, grid6, power). */
+/* Type 3 companion (hash of the full compound call, grid4 or grid6, power). */
 bool wspr_encode_locator(const char *call, const char *grid, int dbm, uint8_t symbols[WSPR_SYMBOLS]);
 
 /* 4-FSK audio, tone 0 at f0 - 1.5 spacings so the signal is centred on f0.

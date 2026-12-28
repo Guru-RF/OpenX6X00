@@ -54,7 +54,17 @@ int main(void) {
     assert(wspr_encode("PJ4/K1ABC", "FK52UD", 23, symbols));
     assert(wspr_encode("K1ABC/P", "FN42", 23, symbols));
     assert(!wspr_encode_locator("K1ABC", "FN42AB", 37, symbols));
-    assert(!wspr_encode_locator("XX0/XX0XXX", "FN42", 37, symbols));
+    /* A portable station returns home with just a square. wsprcode
+     * "<PD1EG/P> JO22   37" pads the two missing subsquare letters. */
+    uint8_t north[WSPR_SYMBOLS];
+    assert(wspr_encode_locator("PD1EG/P", "JO76br", 37, north));
+    assert(wspr_encode_locator("PD1EG/P", "JO22", 37, symbols));
+    assert(memcmp(north, symbols, WSPR_SYMBOLS) != 0);
+    check_symbols(symbols, "332200021022311200102321313202022010032300000030330213212201"
+                           "303002011030103032212210110021321032003020203001003312132231"
+                           "010203112202030120312000220332103122233222");
+    assert(!wspr_encode_locator("PD1EG/P", "JOP22", 37, symbols));
+    assert(!wspr_encode_locator("PD1EG/P", "JO", 37, symbols));
     assert(!wspr_encode("XX0/XX0XXX", "ZZ99", 37, symbols));
     assert(!wspr_encode("XX0/XX0XXX", "FN42YZ", 37, symbols));
 

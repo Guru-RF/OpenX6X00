@@ -124,7 +124,7 @@ bool station_qth_save(const char *qth) {
 }
 
 const char *station_qth(void) {
-    static char gps_qth[7];
+    static _Thread_local char gps_qth[7];
     char        grid[9];
     double      lat, lon;
     int         age;
