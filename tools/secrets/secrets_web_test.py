@@ -37,8 +37,10 @@ import io
 import json
 import os
 import re
+import secrets
 import shutil
 import sqlite3
+import subprocess
 import sys
 import tarfile
 import tempfile
@@ -72,6 +74,7 @@ except ImportError:
     sys.exit("bottle not found: give BOTTLE=<a folder with bottle.py>, to make or in the environment")
 from x6100_webserver import apps, config_pages, settings  # noqa: E402
 
+EQSL_PW = secrets.token_hex(16)
 WAVELOG_KEY = "wl4f1c2e9a7b3d5"
 QRZ_KEYS = ("QRZ1-AAAA-1111-AAAA", "QRZ2-BBBB-2222-BBBB", "QRZ3-CCCC-3333-CCCC")
 HOTA_KEY = "hota-5e1f-44aa-9c0d"
@@ -90,7 +93,7 @@ ZELLO_PEM = "-----BEGIN PRIVATE KEY-----\n" + "\n".join(ZELLO_KEY_LINES) + "\n--
 SVX_KEY_LINES = ("MIIEowIBAAKCAQEAsvxSVXconnectKEYline1aaaabbbbccccdddd", "SvXcOnNeCtPrIvAtEkEyLiNeTwOeeeeffff00001111")
 SVX_KEY = "-----BEGIN RSA PRIVATE KEY-----\n" + "\n".join(SVX_KEY_LINES) + "\n-----END RSA PRIVATE KEY-----\n"
 DMR_PW = "dmr-Hotspot-pw-42"
-SECRETS = (WAVELOG_KEY, *QRZ_KEYS, HOTA_KEY, WWFF_KEY, WINLINK_PW, PAT_PW, *WIFI_PSKS, BT_KEY, TYPED_KEY, CAT_TOKEN,
+SECRETS = (EQSL_PW, WAVELOG_KEY, *QRZ_KEYS, HOTA_KEY, WWFF_KEY, WINLINK_PW, PAT_PW, *WIFI_PSKS, BT_KEY, TYPED_KEY, CAT_TOKEN,
            ZELLO_USER, ZELLO_PW, ZELLO_ISSUER, *ZELLO_KEY_LINES, *SVX_KEY_LINES, DMR_PW)
 HOST = "192.168.1.10"     # an address: one of the radio's own names, by which every page and answer is given
 # Field Ops (fieldops.py, #506): a place of our own with its photo, and a map tile, synthetic
@@ -116,6 +119,7 @@ ROUTES = {
     "/files/": None, "/files/<filepath:path>": None, "/files/<filepath:path>/": None,
     "/field/logs/<name>": ["/field/logs/2026-11-13-ONFF-0001.adi"],
     "/textlog/<name>": ["/textlog/2026-11-13.txt"],
+    "/api/network/<kind:re:wifi>": ["/api/network/wifi"],
     "/api/macros/<mode>": ["/api/macros/psk", "/api/macros/olivia", "/api/macros/jtty", "/api/macros/rtty"],
     "/gallery/file/<kind>/<name>": ["/gallery/file/shots/shot.png"],
     "/gallery/thumb/<kind>/<name>": ["/gallery/thumb/shots/shot.png"],
@@ -246,6 +250,9 @@ class Secrets(unittest.TestCase):
         con.close()
 
         f = settings.FIELD_DIR
+        write(f + "/eqsl.conf", f"enabled=0\nusername=ON6URE\npassword={EQSL_PW}\n", 0o600)
+        write(f + "/eqsl.conf.tmp", f"password={EQSL_PW}\n", 0o600)
+        write(f + "/eqsl.state", json.dumps({"last": {"result": "error " + EQSL_PW}}))
         write(f + "/wavelog.conf", f"enabled=0\nurl=https://log.example.org\nkey={WAVELOG_KEY}\nstation_id=1\n"
                                    f"cat=1\ncat_token={CAT_TOKEN}\n", 0o600)
         write(f + "/wavelog.state", json.dumps({"last": {"result": "ok 2 QSOs sent", "time": 1762000000}}))
@@ -395,7 +402,8 @@ class Secrets(unittest.TestCase):
                     self.get(path)
                     seen += 1
         self.assertGreater(seen, 50)
-        for path in ("/wavelog", "/uploads", "/fieldops", "/winlink", "/backup", "/cluster", "/tailscale", "/ssh", "/zello",
+        for path in ("/eqsl", "/api/eqsl", "/wavelog", "/uploads", "/fieldops", "/winlink", "/backup",
+                     "/cluster", "/tailscale", "/ssh", "/zello",
                      "/api/wavelog", "/api/field", "/api/winlink", "/api/backup", "/api/cluster", "/api/tailscale",
                      "/api/zello", "/svxconnect", "/api/svxconnect"):
             self.get(path, 200)
@@ -503,7 +511,8 @@ class Secrets(unittest.TestCase):
                      "/files/field/logs/2026-11-13-ONFF-0001.adi", "/files/zello/channels.txt",
                      "/files/svxconnect/svxconnect.conf"):
             self.assertIn(path, files)       # the others are still downloaded
-        for path in ("/files/field/wavelog.conf", "/files/field/qrz.conf", "/files/field/hota.conf",
+        for path in ("/files/field/eqsl.conf", "/files/field/eqsl.conf.tmp",
+                     "/files/field/wavelog.conf", "/files/field/qrz.conf", "/files/field/hota.conf",
                      "/files/field/wwff.conf", "/files/field/copy-of-wavelog.conf", "/files/backups/backup.tgz",
                      "/files/backups/bluetooth.tgz", "/files/backup_work/stage/wifi/Home.nmconnection",
                      "/files/backup_before_restore/wifi/Club.nmconnection", "/files/zello/account.conf",
@@ -519,6 +528,50 @@ class Secrets(unittest.TestCase):
         st, data = self.get("/files/field/", 200)
         self.assertIn(b"wavelog.conf", data)     # listed, without a link
         self.assertNotIn(b'href="wavelog.conf"', data)
+
+    def test_eqsl(self):
+        path = "/api/eqsl"
+        for name in ("eqsl.conf", "eqsl.conf.tmp"):
+            file = apps.field_path(name)
+            with open(file) as f:
+                self.addCleanup(write, file, f.read(), 0o600)
+        self.assertIn(b"Test connection", self.get("/eqsl", 200)[1])
+        self.assertEqual(self.json_get(path)["last"], "error (hidden)")
+        form = {"username": "ON6URE", "password": "", "auto": True, "enabled": True,
+                "stations": "on6ure=Home\nON6URE/P=Field Day"}
+        with mock.patch.object(apps.eqsl, "run"):
+            st, data = self.req("POST", path, form)
+            self.assertEqual(st, 200)
+            self.assertNoSecret(path, data)
+            self.assertTrue(json.loads(data)["enabled"])
+            conf = apps.eqsl.read()
+            self.assertEqual(conf["password"], EQSL_PW)
+            self.assertEqual(conf["qth.ON6URE/P"], "Field Day")
+            self.assertGreater(int(conf["since"]), 0)
+            for change in ({"stations": "bad"}, {"username": "OTHER"}, {"password": "x\nenabled=0"},
+                           {"nickname": "<EOR>"}, {"stations": "A=B\na=C"}):
+                self.assertEqual(self.req("POST", path, dict(form, **change))[0], 400)
+            self.assertEqual(apps.eqsl.read(), conf)
+        typed = secrets.token_hex(16) + "=&"
+        with mock.patch.object(subprocess, "run") as helper:
+            helper.return_value.stdout = "error " + typed
+            st, data = self.req("POST", path + "/test", dict(form, password=typed))
+            self.assertEqual(st, 502)
+            self.assertNotIn(typed.encode(), data)
+            self.assertEqual(json.loads(helper.call_args.kwargs["input"])["password"], typed)
+            self.assertNotIn(typed, str(helper.call_args.args))
+            self.assertEqual(apps.eqsl.read(), conf)
+            helper.return_value.stdout = "ok connection successful"
+            self.assertEqual(self.req("POST", path + "/test", form)[0], 200)
+            self.assertEqual(json.loads(helper.call_args.kwargs["input"])["password"], EQSL_PW)
+            helper.return_value.stdout = "ok 1 eQSL: DL1ABC uploaded"
+            st, data = self.req("POST", path + "/sync")
+            self.assertEqual(json.loads(data)["result"], helper.return_value.stdout)
+            self.assertEqual(helper.call_args.args[0], [settings.EQSL_CMD, "sync"])
+        st, data = self.req("POST", path, {"remove": True})
+        self.assertFalse(json.loads(data)["enabled"])
+        self.assertFalse(json.loads(data)["password"])
+        self.assertNotIn("password", apps.eqsl.read())
 
     def test_save_with_the_fields_empty_and_clear(self):
         st, data = self.req("POST", "/api/wavelog", {"url": "https://log.example.org", "key": "", "station_id": "1",

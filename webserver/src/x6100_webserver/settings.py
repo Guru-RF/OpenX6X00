@@ -34,6 +34,7 @@ FLIGHTS_FILE = "/tmp/x6100-flights-web.json"   # its answer for the page: the GU
 METEO_CMD = "x6100-meteo"           # the weather where the radio is (rootfs/usr/sbin), the Weather page's
 METEO_FILE = "/tmp/x6100-meteo.json"        # its answer for the radio's position: the GUI's app shares it
 METEO_WEB_FILE = "/tmp/x6100-meteo-web.json"   # for a locator typed on the page
+EQSL_CMD = "x6100-eqsl"
 WAVELOG_CMD = "x6100-wavelog"       # the Wavelog upload (rootfs/usr/sbin), its settings in FIELD_DIR/wavelog.conf
 ZELLO_DIR = "/mnt/zello"            # the Zello app's account, developer key and channels (rootfs/usr/sbin/x6100-zello)
 ZELLO_CMD = "x6100-zello"

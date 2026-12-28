@@ -1,0 +1,131 @@
+#!/usr/bin/python3 -IB
+# SPDX-License-Identifier: LGPL-2.1-or-later
+"""Direct eQSL.cc upload. sync shares x6100-wavelog's log reader, queue and display protocol.
+test takes the page's unsaved credentials on stdin and never reads the queue.
+https://www.eqsl.cc/qslcard/ImportADIF.txt
+"""
+import http.client
+import importlib.machinery
+import importlib.util
+import json
+import os
+import re
+import secrets
+import signal
+import ssl
+import sys
+import time
+
+loader = importlib.machinery.SourceFileLoader("wavelog", os.path.join(os.path.dirname(__file__), "x6100-wavelog"))
+spec = importlib.util.spec_from_loader(loader.name, loader)
+logs = importlib.util.module_from_spec(spec)
+loader.exec_module(logs)
+CONF = os.path.join(logs.FIELD_DIR, "eqsl.conf")
+
+
+def answer(status, text, probe=False):
+    """One record per request. Never pass server text (it may echo a password) to the queue or GUI."""
+    if status != 200:
+        raise logs.Retry(f"server HTTP {status}")
+    text = " ".join(re.sub(r"<[^>]*>", " ", text).lower().split())
+    if "error:" in text:
+        if "multiple accounts" in text or "for date" in text or "nickname" in text:
+            raise logs.Fail("check QTH nickname and account dates")
+        if "no match on eqsl_user/eqsl_pswd" in text:
+            raise logs.Fail("username or password refused")
+        raise logs.Retry("server error")
+    if probe:
+        if "bad callsign" in text or re.search(r"result: 0 out of [01] records added\b", text):
+            return "ok connection successful"
+        raise logs.Fail("connection test inconclusive")
+    if "bad record: duplicate" in text:
+        return "dupe"
+    if re.search(r"result: 1 out of 1 records added\b", text):
+        return "ok"
+    for field in ("QSO date", "QSO time", "callsign", "mode", "band/freq", "sat_mode"):
+        if "bad " + field.lower() + ":" in text:
+            return "reject bad " + field
+    if "result: 0 out of 1 records added" in text:
+        return "reject record not accepted"
+    raise logs.Retry("not eQSL's answer")
+
+
+def post(conf, record, probe=False):
+    # Credentials are separate form fields. No redirects, URL parameters or temporary upload files.
+    boundary = secrets.token_hex(24)
+    adif = "OpenX6X00\r\n<ADIF_VER:5>3.1.8 <PROGRAMID:9>OpenX6X00 <EOH>\r\n" + record
+    body = (f'--{boundary}\r\nContent-Disposition: form-data; name="EQSL_USER"\r\n\r\n{conf["username"]}\r\n'
+            f'--{boundary}\r\nContent-Disposition: form-data; name="EQSL_PSWD"\r\n\r\n{conf["password"]}\r\n'
+            f'--{boundary}\r\nContent-Disposition: form-data; name="Filename"; filename="qso.adi"\r\n'
+            f'Content-Type: text/plain\r\n\r\n{adif}\r\n--{boundary}--\r\n').encode()
+    conn = http.client.HTTPSConnection("www.eqsl.cc", timeout=logs.TIMEOUT, context=ssl.create_default_context())
+    try:
+        conn.request("POST", "/qslcard/ImportADIF.cfm", body,
+                     {"Content-Type": "multipart/form-data; boundary=" + boundary, "User-Agent": logs.user_agent})
+        response = conn.getresponse()
+        return answer(response.status, response.read(65536).decode("utf-8", "replace"), probe)
+    except ssl.SSLCertVerificationError:
+        raise logs.Fail("certificate refused")
+    except (OSError, http.client.HTTPException):
+        raise logs.Retry("no connection")
+    finally:
+        conn.close()
+
+
+def read_conf():
+    try:
+        with open(CONF, encoding="utf-8") as f:
+            return dict(line.rstrip("\n").split("=", 1) for line in f if "=" in line)
+    except FileNotFoundError:
+        return {}
+
+
+def sync():
+    conf = read_conf()
+    if conf.get("enabled") != "1" or not (conf.get("username") and conf.get("password")):
+        return "off"
+
+    def deliver(rec):
+        # A long run or a Send now waiting on the lock can outlive a Clear or a change of account.
+        if read_conf() != conf:
+            raise logs.Fail("settings changed")
+        nickname = conf.get("nickname", "")
+        if conf.get("auto") == "1":
+            fields = logs.adif_fields(rec)
+            call = (fields.get("station_callsign") or fields.get("operator") or "").strip().upper()
+            nickname = conf.get("qth." + call)
+            if not nickname:
+                raise logs.Wait(f"no QTH nickname for {call}" if call else "no station callsign")
+        if nickname:
+            rec = f"<APP_EQSL_QTH_NICKNAME:{len(nickname.encode())}>{nickname}" + rec
+        return post(conf, rec)
+
+    return logs.sync_queue("eQSL", conf, deliver, once=True)
+
+
+def test(conf):
+    # ImportADIF requires EOR. Without CALL the record cannot create a card, even with a valid login.
+    stamp = time.strftime("<QSO_DATE:8>%Y%m%d<TIME_ON:4>%H%M", time.gmtime())
+    return post(conf, stamp + "<BAND:3>20m<MODE:2>CW<EOR>", probe=True)
+
+
+def main(argv):
+    signal.signal(signal.SIGALRM, lambda *_: (print("error eQSL: timed out"), sys.exit(1)))
+    signal.alarm(logs.RUN_LIMIT)
+    try:
+        if argv == ["sync"]:
+            result = sync()
+        elif argv == ["test"]:
+            result = test(json.load(sys.stdin))
+        else:
+            result = "error usage: x6100-eqsl sync|test"
+    except (logs.Fail, logs.Retry) as e:
+        result = f"error eQSL: {e}"
+    except Exception:   # neither exceptions nor server output should reach the display
+        result = "error eQSL: check settings and SD card"
+    print(result)
+    return 0 if result.split()[0] in ("ok", "off") else 1
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

@@ -93,9 +93,8 @@
 #define WWFF_KEY    FIELD_DIR "/wwff.conf"
 #define LOGS_DIR    FIELD_DIR "/logs"
 #define HELPER      "x6100-field"
-#define WAVELOG_CONF FIELD_DIR "/wavelog.conf"   /* written by the web page (Wavelog) */
-#define WAVELOG_SYNC "x6100-wavelog sync 2>/dev/null"
-#define WAVELOG_RETRY (5 * 60 * 1000)   /* ms: the next try while QSOs wait for the network */
+#define UPLOAD_RETRY (5 * 60 * 1000)   /* ms: the next try while QSOs wait for the network */
+
 #define QRZ_AUTO_CONF FIELD_DIR "/qrz_auto.conf"   /* written by the web page (Field Ops): enabled=, gen= */
 #define QRZ_OUTBOX   FIELD_DIR "/qrz.outbox"       /* the upload notes x6100-qrz reads (flog.h) */
 #define QRZ_SYNC     "x6100-qrz sync%s 2>/dev/null"
@@ -611,98 +610,113 @@ static bool job_start(job_done_t done, const char *fmt, ...) {
     return true;
 }
 
-/* Wavelog live upload: x6100-wavelog sends the new QSOs of the logs to the user's Wavelog (web page,
- * Operating > Wavelog), after each QSO, a minute after the start and every 5 minutes while some wait for
- * the network. A thread of its own, apart from the x6100-field jobs: a QSO logged during a list update
- * still goes. Switched off on the web page, nothing runs */
+/* Wavelog and eQSL read the day and activation logs. Each enabled service has its own worker
+ * and retry timer so a slow server never holds up the other upload or the GUI. */
+typedef struct {
+    const char *name, *conf, *cmd;
+    unsigned    delay;
+    atomic_bool busy, again, loud;
+    lv_timer_t *timer;
+} log_upload_t;
 
-static atomic_bool wl_busy, wl_again, wl_loud;
-static lv_timer_t *wl_timer;
+static log_upload_t wavelog = {.name = "Wavelog", .conf = FIELD_DIR "/wavelog.conf",
+                               .cmd = "x6100-wavelog sync 2>/dev/null"};
+static log_upload_t eqsl = {.name = "eQSL", .conf = FIELD_DIR "/eqsl.conf",
+                            .cmd = "x6100-eqsl sync 2>/dev/null", .delay = 3};
 
-static void wavelog_kick(bool loud);
+typedef struct {
+    log_upload_t *upload;
+    bool          loud;
+    char          line[160];
+} upload_result_t;
 
-static void wavelog_retry_cb(lv_timer_t *t) {
-    wl_timer = NULL;    /* one shot: LVGL deletes it after this call */
-    wavelog_kick(false);
+static void upload_kick(log_upload_t *upload, bool loud);
+
+static void upload_retry_cb(lv_timer_t *t) {
+    log_upload_t *upload = t->user_data;
+    upload->timer = NULL;    /* one shot: LVGL deletes it after this call */
+    upload_kick(upload, false);
 }
 
-/* x6100-wavelog's line: "ok", "ok <n> <message>", "retry <n> <message>", "error <message>" or "off". What
- * was sent is always shown; a retry or an error only on the QSO that met it, not at every try */
-static void wavelog_done_cb(void *arg) {
-    const char *line  = arg, *text = strchr(line, ' ');
-    bool        sent  = !strncmp(line, "ok ", 3), retry = !strncmp(line, "retry ", 6);
-    bool        loud  = atomic_exchange(&wl_loud, false);
+/* "ok", "ok <n> <message>", "retry <n> <message>", "error <message>" or "off". What
+ * was sent is always shown; a retry or an error only on the QSO that met it. */
+static void upload_done_cb(void *arg) {
+    upload_result_t *result = arg;
+    log_upload_t    *upload = result->upload;
+    const char      *line = result->line, *text = strchr(line, ' ');
+    bool             sent = !strncmp(line, "ok ", 3), retry = !strncmp(line, "retry ", 6);
 
     if (text && (sent || retry))
         text = strchr(text + 1, ' ');   /* past the count */
-    if (text && (sent || loud))
+    if (text && (sent || result->loud))
         msg_schedule_long_text_fmt("%s", text + 1);
-    if (retry && !wl_timer) {
-        wl_timer = lv_timer_create(wavelog_retry_cb, WAVELOG_RETRY, NULL);
-        lv_timer_set_repeat_count(wl_timer, 1);
+    if (retry && !upload->timer) {
+        upload->timer = lv_timer_create(upload_retry_cb, UPLOAD_RETRY, upload);
+        lv_timer_set_repeat_count(upload->timer, 1);
     }
 }
 
-static void *wavelog_thread(void *arg) {
-    char  line[160];
-    FILE *p;
+static void *upload_thread(void *arg) {
+    log_upload_t *upload = arg;
+    upload_result_t result = {.upload = upload};
 
     do {    /* a QSO logged while the helper runs: once more, it reads the logs again */
-        atomic_store(&wl_again, false);
-        snprintf(line, sizeof(line), "error Wavelog: no answer");
-        if ((p = popen(WAVELOG_SYNC, "r"))) {
-            if (!fgets(line, sizeof(line), p))
-                snprintf(line, sizeof(line), "error Wavelog: no answer");
+        if (upload->delay)
+            sleep(upload->delay);
+        atomic_store(&upload->again, false);
+        result.loud = atomic_exchange(&upload->loud, false);
+        FILE *p = popen(upload->cmd, "r");
+        if (!p || !fgets(result.line, sizeof(result.line), p))
+            snprintf(result.line, sizeof(result.line), "error %s: no answer", upload->name);
+        if (p)
             pclose(p);
-        }
-    } while (atomic_load(&wl_again));
-    line[strcspn(line, "\r\n")] = 0;
-    atomic_store(&wl_busy, false);
-    scheduler_put(wavelog_done_cb, line, sizeof(line));
-    if (atomic_load(&wl_again))     /* asked for between the last run and now */
-        wavelog_kick(false);
+        result.line[strcspn(result.line, "\r\n")] = 0;
+        scheduler_put(upload_done_cb, &result, sizeof(result));
+    } while (atomic_load(&upload->again));
+    atomic_store(&upload->busy, false);
+    if (atomic_load(&upload->again))     /* asked for between the last run and now */
+        upload_kick(upload, false);
     return NULL;
 }
 
-/* enabled=1 in wavelog.conf: switched on on the web page */
-static bool wavelog_on(void) {
-    char  line[256];
-    bool  on = false;
-    FILE *f  = fopen(WAVELOG_CONF, "r");
+/* Any thread: loud for a QSO just logged, quiet for the retries */
+static void upload_kick(log_upload_t *upload, bool loud) {
+    pthread_t t;
+    bool      idle = false;
+    char      line[256];
+    bool      on = false;
+    FILE     *f = fopen(upload->conf, "r");
 
     if (!f)
-        return false;
+        return;
     while (!on && fgets(line, sizeof(line), f))
         on = !strncmp(line, "enabled=1", 9);
     fclose(f);
-    return on;
-}
-
-/* Any thread: loud for a QSO just logged, quiet for the retries */
-static void wavelog_kick(bool loud) {
-    pthread_t t;
-    bool      idle = false;
-
-    if (!wavelog_on())   /* not set up or off: no Python after every QSO */
+    if (!on)   /* off: no Python after every QSO */
         return;
     if (loud)
-        atomic_store(&wl_loud, true);
-    atomic_store(&wl_again, true);
-    if (!atomic_compare_exchange_strong(&wl_busy, &idle, true))
+        atomic_store(&upload->loud, true);
+    atomic_store(&upload->again, true);
+    if (!atomic_compare_exchange_strong(&upload->busy, &idle, true))
         return;
-    if (pthread_create(&t, NULL, wavelog_thread, NULL) != 0) {
-        atomic_store(&wl_busy, false);
+    if (pthread_create(&t, NULL, upload_thread, upload) != 0) {
+        atomic_store(&upload->busy, false);
         return;
     }
     pthread_detach(t);
 }
 
-static void wavelog_start_cb(lv_timer_t *t) {
-    wavelog_kick(false);    /* what waited at the last switch off */
+static void upload_logs(bool loud) {
+    upload_kick(&wavelog, loud);
+    upload_kick(&eqsl, loud);
 }
 
-void dialog_field_wavelog_start(void) {
-    lv_timer_set_repeat_count(lv_timer_create(wavelog_start_cb, 60000, NULL), 1);
+static void uploads_start_cb(lv_timer_t *t) {
+    upload_logs(false);    /* what waited at the last switch off */
+}
+
+void dialog_field_uploads_start(void) {
+    lv_timer_set_repeat_count(lv_timer_create(uploads_start_cb, 60000, NULL), 1);
 }
 
 /* QRZ Logbook automatic upload (#64): x6100-qrz sends the QSOs logged here to the QRZ.com logbook of their station
@@ -3262,7 +3276,7 @@ static void udp_log(const field_qso_t *q, const field_station_t *sta) {
 /* The day's log, LOGS_DIR/YYYYMMDD.adi (UTC date of the QSO): every QSO outside Field Ops. udp: over WSJT-X UDP too */
 static bool day_log_add(const field_qso_t *q, const char *me, bool udp) {
     field_station_t sta = {0};
-    char            path[64];
+    char            path[sizeof(LOGS_DIR) + 32];
     struct tm       tm;
 
     snprintf(sta.call, sizeof(sta.call), "%s", me);
@@ -3273,7 +3287,7 @@ static bool day_log_add(const field_qso_t *q, const char *me, bool udp) {
         msg_schedule_text_ms(9000, "QSO not saved: %s", field_log_error(errno));   /* long: it scrolls */
         return false;
     }
-    wavelog_kick(true);
+    upload_logs(true);
     qrz_kick(true);
     if (udp)
         udp_log(q, &sta);
@@ -3380,7 +3394,7 @@ static bool activation_log_add(const field_qso_t *q, bool udp) {
         msg_schedule_text_ms(9000, "QSO not saved: %s", field_log_error(errno));   /* long: it scrolls */
         return false;
     }
-    wavelog_kick(true);
+    upload_logs(true);
     qrz_kick(true);
     if (udp)
         udp_log(q, &sta);

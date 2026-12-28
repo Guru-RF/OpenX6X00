@@ -1,0 +1,136 @@
+% rebase('base.html', title='eQSL')
+<h2><svg class="i"><use href="#i-upload"/></svg>eQSL</h2>
+<p class="sub">Send new QSOs directly to eQSL.cc a few seconds after logging. Offline, the radio keeps them on the SD card and retries when the network returns.</p>
+
+<form class="dp-card" id="conf">
+  <div class="dp-head"><span class="dp-ico"><svg class="i"><use href="#i-server"/></svg></span>
+    <div><h3>Upload<span class="eff">Takes effect at the next QSO</span></h3>
+      <p>Save with uploads switched on to start sending new contacts. Earlier logs stay on the radio.</p></div>
+  </div>
+  <div class="dp-row">
+    <div class="dp-lbl"><b>Upload to eQSL</b></div>
+    <div class="dp-ctl"><label class="sw"><input id="enabled" type="checkbox" role="switch" aria-label="Upload to eQSL"><i></i></label></div>
+  </div>
+  <div class="dp-row">
+    <div class="dp-lbl"><label for="username"><b>eQSL username</b></label></div>
+    <div class="dp-ctl"><input id="username" type="text" autocomplete="off" maxlength="128"></div>
+  </div>
+  <div class="dp-row">
+    <div class="dp-lbl"><label for="password"><b>Password</b></label><span id="stored"></span>
+      <span>Leave empty to keep the saved password. Clear removes it and switches uploads off. Backup excludes it.</span></div>
+    <div class="dp-ctl"><input id="password" type="password" autocomplete="new-password" maxlength="256" placeholder="New password">
+      <button type="button" id="clear" disabled>Clear</button></div>
+  </div>
+  <div class="dp-row">
+    <div class="dp-lbl"><label for="auto"><b>QTH nickname</b></label><span>Match the capitalization in your eQSL profile.</span></div>
+    <div class="dp-ctl"><select id="auto"><option value="one">One nickname</option><option value="auto">By the radio's callsign</option></select></div>
+  </div>
+  <div class="dp-row" id="single">
+    <div class="dp-lbl"><label for="nickname"><b>Nickname</b></label><span>Leave empty to let eQSL choose by QSO date.</span></div>
+    <div class="dp-ctl"><input id="nickname" type="text" maxlength="128" placeholder="Home"></div>
+  </div>
+  <div class="dp-row" id="multiple">
+    <div class="dp-lbl"><label for="stations"><b>Callsigns and nicknames</b></label>
+      <span>Enter one callsign=nickname per line. A QSO with an unlisted station callsign waits until you add it.</span></div>
+    <div class="dp-ctl"><textarea id="stations" rows="4" maxlength="4096" spellcheck="false" placeholder="ON6URE=Home&#10;ON6URE/P=Field Day"></textarea></div>
+  </div>
+  <div class="dp-body">
+    <div class="actions" style="margin-top:0">
+      <button type="submit" class="primary" disabled>Save</button>
+      <button type="button" id="test">Test connection</button>
+      <span class="status" id="status" role="status"></span>
+    </div>
+  </div>
+</form>
+
+<section class="dp-card">
+  <div class="dp-head"><span class="dp-ico"><svg class="i"><use href="#i-upload"/></svg></span>
+    <div><h3>Status</h3><p id="state"></p></div>
+  </div>
+  <div class="dp-body">
+    <div class="actions" style="margin-top:0">
+      <button type="button" class="primary" id="sync" disabled><svg class="i"><use href="#i-sync"/></svg>Send now</button>
+      <a href="/uploads#eqsl">View upload status by QSO</a>
+      <span class="status" id="sstatus" role="status"></span>
+    </div>
+  </div>
+</section>
+<script src="/static/js/edit_flow.js?v=3"></script>
+<script>
+(function() {
+  const form = EditFlow.form($("#conf"), $("#status"), $("#conf button[type=submit]"));
+  let busy = false, enabled = false, stored = false;
+  function fields() {
+    const auto = $("#auto").val() === "auto";
+    $("#single").toggle(!auto);
+    $("#multiple").toggle(auto);
+  }
+  function buttons() {
+    $("#test").prop("disabled", busy);
+    $("#clear").prop("disabled", busy || !stored);
+    $("#sync").prop("disabled", busy || !enabled);
+  }
+  function message(line) {
+    return line === "ok" ? "Nothing new" : line.replace(/^(ok|retry|error) (\d+ )?/, "");
+  }
+  function state(d) {
+    enabled = d.enabled;
+    $("#state").text(d.queue + (d.queue === 1 ? " QSO" : " QSOs") + " waiting. " + (d.last ? message(d.last) : ""));
+    buttons();
+  }
+  function render(d) {
+    stored = d.password;
+    $("#stored").text(stored ? "Set" : "Not set");
+    $("#username").val(d.username);
+    $("#password").val("");
+    $("#enabled").prop("checked", d.enabled);
+    $("#auto").val(d.auto ? "auto" : "one");
+    $("#nickname").val(d.nickname);
+    $("#stations").val(d.stations);
+    fields();
+    form.reset();
+    state(d);
+  }
+  function post(path, body) {
+    if (busy) return;
+    busy = true;
+    buttons();
+    const status = $(path === "/sync" ? "#sstatus" : "#status");
+    const ms = path === "/sync" ? 345000 : 55000;
+    status.removeClass("error").text(path ? "Contacting eQSL…" : "Saving…");
+    $("#conf :input").prop("disabled", true);
+    $.ajax({url: "/api/eqsl" + path, type: "POST", data: JSON.stringify(body),
+      contentType: "application/json", dataType: "json", timeout: ms,
+      success: function(d) {
+        if (path === "/test") status.text("Connection OK");
+        else if (path === "/sync") {
+          state(d);
+          status.toggleClass("error", /^(error|retry)/.test(d.result)).text(message(d.result));
+        } else {
+          render(d);
+          status.text(body.remove ? "Password cleared" : "Saved");
+        }
+      },
+      error: function(xhr, why) { status.addClass("error").text(x6100FailText(xhr, why, ms)); },
+      complete: function() {
+        busy = false;
+        $("#conf :input").prop("disabled", false);
+        $("#conf button[type=submit]").prop("disabled", !EditFlow.dirty($("#conf")));
+        buttons();
+      }
+    });
+  }
+  function typed() {
+    return {username: $("#username").val(), password: $("#password").val(), enabled: $("#enabled").prop("checked"),
+            auto: $("#auto").val() === "auto", nickname: $("#nickname").val(), stations: $("#stations").val()};
+  }
+  $("#auto").on("change", fields);
+  $("#conf").on("submit", function(e) { e.preventDefault(); post("", typed()); });
+  $("#clear").on("click", function() { if (confirm("Clear the eQSL password and stop uploads?")) post("", {remove:true}); });
+  $("#test").on("click", function() { post("/test", typed()); });
+  $("#sync").on("click", function() { post("/sync", {}); });
+  fields();
+  $.get("/api/eqsl", render).fail(function() { $("#status").addClass("error").text("Could not load eQSL settings"); });
+  setInterval(function() { if (!busy) $.get("/api/eqsl", state); }, 5000);
+})();
+</script>

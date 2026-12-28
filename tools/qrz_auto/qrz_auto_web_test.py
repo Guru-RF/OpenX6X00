@@ -192,13 +192,22 @@ class Web(unittest.TestCase):
         return html
 
     def test_uploads_empty_and_broken(self):
-        self.assertEqual(self.uploads().count("No automatic uploads recorded"), 2)
+        self.assertEqual(self.uploads().count("No automatic uploads recorded"), 3)
         self.assertEqual(self.req("POST", "/uploads")[0], 405)
         for name, value in (("qrz.state", {"done": [], "last": 3}), ("wavelog.state", [1]),
                             ("qrz.outbox", "{"), ("qrz.queue", [None, {"adif": 42}]),
                             ("wavelog.queue", "broken"), ("qrz.failed.adi", "<eoh><call:3>DL1")):
             self.write(name, value)
-        self.assertEqual(self.uploads().count("No automatic uploads recorded"), 2)
+        self.assertEqual(self.uploads().count("No automatic uploads recorded"), 3)
+
+    def test_eqsl_uploads(self):
+        key = "DL1ABC|20261206|121201|20M|FT4|ON6URE"
+        self.write("eqsl.state", {"sent": {key: 1}})
+        self.write("eqsl.queue", [{"key": key.replace("DL1ABC", "G4ABC")}])
+        self.write("eqsl.failed.adi", "<CALL:5>F4XYZ<EOR>")
+        html = self.uploads().split('id="eqsl"')[1].split("</section>")[0]
+        for label in ("1 waiting", "1 sent", "1 refused", "DL1ABC", "G4ABC", "F4XYZ"):
+            self.assertIn(label, html)
 
     def test_wavelog_uploads(self):
         # The short keys are rollback aliases. A refusal is in sent and revs too.
