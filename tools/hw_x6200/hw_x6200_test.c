@@ -44,7 +44,8 @@
  *  (#530): to gdyuldin's base from 1.1.0 on, also when its page is found with a keepalive's block only, or its version
  *  is not read at first, but not when A was set before that; iambic B, never a 2, and nothing of it in hw_caps, on
  *  Xiegu's base, on gdyuldin's 1.0.0, whether its page can be read (the last builds before 1.1.0) or not (the
- *  release), and on one whose version is never read.
+ *  release), and on one whose version is never read. And the RX filter in CW and CW-R (#606): as heard to Xiegu's base,
+ *  around the carrier to gdyuldin's, also when its page is found later.
  *
  *  Copyright (c) 2026 RF.Guru
  */
@@ -945,8 +946,9 @@ static void notice_cases(void) {
     } v[] = {
         {EXT_GDYULDIN, "1.2.4-rfg1", false, 1}, {EXT_GDYULDIN, "1.2.4-rfg0", false, 1},
         {EXT_GDYULDIN, "1.2.4", false, 1},      {EXT_GDYULDIN, "1.2.3", false, 1},
-        {EXT_GDYULDIN, "1.2.4-rfg3", false, 0}, {EXT_GDYULDIN, "1.2.4-rfg3", true, 0},
-        {EXT_GDYULDIN, "1.2.4-rfg4", false, 0}, {EXT_GDYULDIN, "1.2.4-rfg10", false, 0},
+        {EXT_GDYULDIN, "1.2.4-rfg3", false, 1}, {EXT_GDYULDIN, "1.2.4-rfg3", true, 0},
+        {EXT_GDYULDIN, "1.2.4-rfg4", false, 1}, {EXT_GDYULDIN, "1.2.4-rfg10", false, 0},
+        {EXT_GDYULDIN, "1.2.4-rfg9", false, 0},
         {EXT_GDYULDIN, "1.2.5", false, 0},      {EXT_GDYULDIN, "1.2.4-rfg1", true, 0},
         {EXT_ZEROS, "1.0.8", false, 1},         {EXT_ZEROS, "1.0.8", true, 1},
     };
@@ -1323,6 +1325,96 @@ static void iambic_cases(void) {
     ext_version   = BASE_OURS_VER;
 }
 
+/* The RX filter in CW (#606): what the base lets through, as heard. gdyuldin's takes the edges around the carrier and
+ * adds the key tone (CW-R: takes them from it), after keeping them within a key tone of the carrier (its sdr_cw.c,
+ * on_rx_cfg and cw_compute_audio_band); in the other modes, and Xiegu's in all, as sent */
+static bool base_passes(bool open_base, radio_mode_t mode, int tone, int low, int high) {
+    uint32_t w = reg_sent(x6200_rxfilter * 4);
+    int      l = (int16_t)(w >> 16), h = (int16_t)(w & 0xFFFF);
+
+    if (open_base && (mode == radio_mode_cw || mode == radio_mode_cwr)) {
+        int from, to;
+
+        if (l <= -tone) l = -tone + 1;
+        if (h >= tone) h = tone - 1;
+        from = mode == radio_mode_cwr ? tone - h : tone + l;
+        to   = mode == radio_mode_cwr ? tone - l : tone + h;
+        l    = from;
+        h    = to;
+        if (low < 1) low = 1;
+        if (high > 2 * tone - 1) high = 2 * tone - 1;
+    }
+    if (l != low || h != high) fprintf(out, "the base passes %d-%d Hz, not %d-%d: ", l, h, low, high);
+    return l == low && h == high;
+}
+
+static void rx_filter_set(int low, int high) {
+    hw_set_i(HW_FILTER1_LOW, low);
+    hw_set_i(HW_FILTER1_HIGH, high);
+}
+
+static void rx_filter_cases(void) {
+    static const struct {
+        const char *what;
+        int         at_start, later;
+    } v[] = {
+        {"Xiegu's base", EXT_ZEROS, EXT_ZEROS},
+        {"gdyuldin's", EXT_GDYULDIN, EXT_GDYULDIN},
+        {"gdyuldin's, the page found later", EXT_NAK, EXT_GDYULDIN},
+    };
+
+    for (size_t i = 0; i < sizeof(v) / sizeof(v[0]); i++) {
+        const char *what = v[i].what;
+        bool        ours = v[i].later == EXT_GDYULDIN;
+
+        ext_kind = v[i].at_start;
+        ext_base_start();
+        hw_start();
+        hw_set_i(HW_VFO_CUR, RADIO_VFO_A);
+        hw_vfo_set_mode(RADIO_VFO_B, radio_mode_usb);
+        hw_vfo_set_mode(RADIO_VFO_A, radio_mode_cw);
+        hw_set_i(HW_KEY_TONE, 600);
+        rx_filter_set(350, 850);
+        ext_kind = v[i].later;
+        hw_resend_all();
+        check(base_passes(ours, radio_mode_cw, 600, 350, 850), "the RX filter, %s: CW, 500 Hz", what);
+        check(hw_get_i(HW_FILTER1_LOW) == 350 && hw_get_i(HW_FILTER1_HIGH) == 850,
+              "the RX filter, %s: read back as %d-%d", what, (int)hw_get_i(HW_FILTER1_LOW), (int)hw_get_i(HW_FILTER1_HIGH));
+        int before = xfers;
+        check(!hw_set_i(HW_FILTER1_LOW, 350) && !hw_set_i(HW_FILTER1_HIGH, 850) && xfers == before,
+              "the RX filter, %s: the same edges again sent", what);
+
+        rx_filter_set(575, 625);
+        check(base_passes(ours, radio_mode_cw, 600, 575, 625), "the RX filter, %s: CW, 50 Hz", what);
+        /* The key tone moved, the edges with it, the low one past the high one for a moment */
+        rx_filter_set(975, 1025);
+        hw_set_i(HW_KEY_TONE, 1000);
+        check(base_passes(ours, radio_mode_cw, 1000, 975, 1025), "the RX filter, %s: CW, the key tone after it", what);
+        hw_set_i(HW_KEY_TONE, 700);
+        rx_filter_set(0, 2000);
+        check(base_passes(ours, radio_mode_cw, 700, 0, 2000), "the RX filter, %s: CW, 2000 Hz", what);
+
+        /* CW-R, off the key tone's middle: the mirror shows */
+        hw_vfo_set_mode(RADIO_VFO_A, radio_mode_cwr);
+        rx_filter_set(500, 1000);
+        check(base_passes(ours, radio_mode_cwr, 700, 500, 1000), "the RX filter, %s: CW-R", what);
+        /* The other modes as heard, by the mode or by the other VFO, and CW again */
+        hw_set_i(HW_VFO_CUR, RADIO_VFO_B);
+        check(base_passes(ours, radio_mode_usb, 700, 500, 1000), "the RX filter, %s: the VFO in USB", what);
+        rx_filter_set(300, 2700);
+        check(base_passes(ours, radio_mode_usb, 700, 300, 2700), "the RX filter, %s: USB", what);
+        hw_set_i(HW_VFO_CUR, RADIO_VFO_A);
+        hw_vfo_set_mode(RADIO_VFO_A, radio_mode_am);
+        rx_filter_set(-4000, 4000);
+        check(base_passes(ours, radio_mode_am, 700, -4000, 4000), "the RX filter, %s: AM", what);
+        hw_vfo_set_mode(RADIO_VFO_A, radio_mode_cw);
+        rx_filter_set(450, 950);
+        check(base_passes(ours, radio_mode_cw, 700, 450, 950), "the RX filter, %s: CW again", what);
+        hw_resend_all();
+        check(base_passes(ours, radio_mode_cw, 700, 450, 950), "the RX filter, %s: the keepalive's block", what);
+    }
+}
+
 int main(void) {
     /* The results on stdout; what the code under test prints (the library on stdout, ours on stderr) in the log */
     out = fdopen(dup(STDOUT_FILENO), "w");
@@ -1383,6 +1475,7 @@ int main(void) {
     notice_cases();
     poweroff_cases();
     iambic_cases();
+    rx_filter_cases();
 
     check(!unknown && !stand_ins, "%d transfers the base has nothing for, %d calls of the pins or the packet line",
           unknown, stand_ins);

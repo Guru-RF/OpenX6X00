@@ -420,6 +420,38 @@ static void ext_start(void) {
 /* KEY > Iambic as the GUI set it last, not what the base got for it (HW_IAMBIC_MODE) */
 static int32_t iambic_mode;
 
+/* The RX filter's edges as radio.c sets them: as heard, so in CW and CW-R around the key tone. And the VFO in use */
+static int32_t     rx_low, rx_high;
+static x6200_vfo_t rx_vfo = X6200_VFO_A;
+
+/* The RX filter to the base, when it has another. Xiegu's takes the edges as heard in every mode. gdyuldin's takes them
+ * around the carrier in CW and CW-R, and adds the key tone itself (its sdr_cw.c, cw_compute_audio_band; mirrored in
+ * CW-R): with the edges as heard its filter sat a key tone too high, and cut a station on the dial out (#606). So this
+ * goes again with the mode, the VFO, the key tone and a page found later. false: nothing sent */
+static bool rx_filter_send(void) {
+    uint32_t mode = x6200_control_get(rx_vfo == X6200_VFO_A ? x6200_vfoa_mode : x6200_vfob_mode);
+    int32_t  low = rx_low, high = rx_high;
+    uint32_t had = x6200_control_get(x6200_rxfilter);
+
+    if (ext.present && (mode == x6200_mode_cw || mode == x6200_mode_cwr)) {
+        int32_t tone = x6200_control_get(x6200_ks_km_kimb_cwtone_cwvol_cwtrain) >> 12 & 0x7FF;
+
+        if (high <= low) {
+            return false;   /* one edge moved past the other, which is still to come */
+        }
+        low  = mode == x6200_mode_cw ? rx_low - tone : tone - rx_high;
+        high = mode == x6200_mode_cw ? rx_high - tone : tone - rx_low;
+    }
+    /* The high edge first: the library's setter spoils the low one when it is under 0 */
+    if ((int16_t)(had & 0xFFFF) != high) {
+        x6200_control_rx_filter_set_high(high);
+    }
+    if ((int16_t)(x6200_control_get(x6200_rxfilter) >> 16) != low) {
+        x6200_control_rx_filter_set_low(low);
+    }
+    return x6200_control_get(x6200_rxfilter) != had;
+}
+
 /* With the keepalive's block: the info block once more while the start's reads were not answered, then what is due.
  * The page found here, on a base with Ultimatic: that to the base when it is set, which got B for it until now. hw_caps
  * offers it from here on. A write that fails goes with the next block, from the library's copy */
@@ -429,6 +461,9 @@ static void ext_keepalive(void) {
         atomic_store(&ext_base, ext_page_base(&ext, ext_detect_left));
         if (atomic_load(&ultimatic) && iambic_mode == radio_iambic_ultimatic) {
             x6200_control_iambic_mode_set((x6200_iambic_mode_t)iambic_mode);
+        }
+        if (ext.present) {
+            rx_filter_send();
         }
     }
     ext_send(EXT_SETTLE, 0);
@@ -830,16 +865,13 @@ static int reg_of(hw_param_t p) {
 }
 
 int32_t hw_get_i(hw_param_t p) {
-    int      reg = reg_of(p);
-    uint32_t f;
+    int reg = reg_of(p);
 
     switch (p) {
         case HW_FILTER1_LOW:
-            f = x6200_control_get(x6200_rxfilter);
-            return (int16_t)(f >> 16);
+            return rx_low;
         case HW_FILTER1_HIGH:
-            f = x6200_control_get(x6200_rxfilter);
-            return (int16_t)(f & 0xFFFF);
+            return rx_high;
         default:
             return reg < 0 ? 0 : (int32_t)x6200_control_get((x6200_cmd_enum_t)reg);
     }
@@ -868,7 +900,11 @@ bool hw_set_i(hw_param_t p, int32_t v) {
         return true;
     }
     switch (p) {
-        case HW_VFO_CUR:        x6200_control_vfo_set((x6200_vfo_t)v); break;
+        case HW_VFO_CUR:
+            x6200_control_vfo_set((x6200_vfo_t)v);
+            rx_vfo = (x6200_vfo_t)v;
+            rx_filter_send();
+            break;
         case HW_SPLIT:          x6200_control_split_set(v); break;
         case HW_RFG:            x6200_control_rfg_set(v); break;
         /* One squelch setting in the GUI, two on the base (voice and FM): both follow it */
@@ -900,13 +936,11 @@ bool hw_set_i(hw_param_t p, int32_t v) {
         /* One RX filter register: low and high halves. The second filter (the X6100's wider one
          * around the first) does not exist here */
         case HW_FILTER1_LOW:
-            if (hw_get_i(HW_FILTER1_LOW) == v) return false;
-            x6200_control_rx_filter_set_low(v);
-            break;
+            rx_low = v;
+            return rx_filter_send();
         case HW_FILTER1_HIGH:
-            if (hw_get_i(HW_FILTER1_HIGH) == v) return false;
-            x6200_control_rx_filter_set_high(v);
-            break;
+            rx_high = v;
+            return rx_filter_send();
         /* radio.c speaks the X6100's compressor: COMP_ON true is OFF there, and COMP_LEVEL is the ratio minus 2
          * (0-6). The X6200's bit is a plain on/off and its levels are off, 1:2, 1:4, 1:8 (x6200_comp_level_t;
          * gdyuldin's GUI sends the bit as it is): "Comp off" turned it on, and ratios over 1:5 went past the end */
@@ -918,7 +952,7 @@ bool hw_set_i(hw_param_t p, int32_t v) {
         case HW_VOX_GAIN:       x6200_control_vox_gain_set(v); break;
         case HW_VOX_AG:         x6200_control_vox_ag_set(v); break;
         case HW_VOX_DELAY:      x6200_control_vox_delay_set(v); break;
-        case HW_KEY_TONE:       x6200_control_key_tone_set(v); break;
+        case HW_KEY_TONE:       x6200_control_key_tone_set(v); rx_filter_send(); break;
         case HW_KEY_SPEED:      x6200_control_key_speed_set(v); break;
         case HW_KEY_MODE:       x6200_control_key_mode_set((x6200_key_mode_t)v); break;
         case HW_IAMBIC_MODE:    /* Ultimatic only to a base whose keyer has it (ultimatic_detect); others get B */
@@ -1023,6 +1057,7 @@ bool hw_vfo_set_mode(radio_vfo_t vfo, radio_mode_t mode) {
         return false;
     }
     x6200_control_vfo_mode_set((x6200_vfo_t)vfo, m);
+    rx_filter_send();
     return true;
 }
 
