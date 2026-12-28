@@ -95,6 +95,8 @@
     function contain(e) { if (!el.contains(e.target)) focusFirst(); }
     function keys(e) {
       if (e.key === "Escape") { e.preventDefault(); close(); return; }
+      /* Enter still held from the button that opened this: not an answer to it */
+      if (e.key === "Enter" && e.repeat) { e.preventDefault(); return; }
       if (e.key !== "Tab") return;
       const all = el.querySelectorAll(controls), first = all[0], last = all[all.length - 1];
       if (e.target === (e.shiftKey ? first : last) || !el.contains(e.target)) {

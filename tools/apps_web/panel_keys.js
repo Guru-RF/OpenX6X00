@@ -67,4 +67,15 @@ assert.deepEqual(take(), []);
 doc.getElementById('snd').focus();
 p.key('keydown', 'ArrowRight');
 assert.deepEqual(take(), ['tune 14074100']);
+
+/* Enter held on a button that opens a dialog: its repeats do not press the button focused there, a new press does */
+const pop = doc.createElement('div'), yes = doc.createElement('button');
+pop.appendChild(yes);
+doc.body.appendChild(pop);
+const modal = p.eval('RadioSession.dialog')(pop, () => {});
+modal.open();
+assert.equal(doc.activeElement, yes);
+assert.equal(yes.dispatchEvent(new Event('keydown', {key: 'Enter', repeat: true, bubbles: true})), false);
+assert.equal(yes.dispatchEvent(new Event('keydown', {key: 'Enter', bubbles: true})), true);
+modal.close();
 console.log('Panel front keys, switches and side tabs OK');
