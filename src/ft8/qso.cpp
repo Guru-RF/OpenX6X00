@@ -108,18 +108,29 @@ bool Candidate::is_saved() {
     return _saved;
 }
 
-/* Our report went out (transmit() said so), not only made: its station can still end the QSO */
+/* Our report went out (transmit() said so) or is on the air, not only made: its station can still end the QSO */
 bool Candidate::sent_report() {
-    return _report_out;
+    return _report_out || _report_airing;
+}
+
+/* A message of ours is keyed now */
+void Candidate::sending(std::string text) {
+    _report_airing = !_report_text.empty() && (text == _report_text);
 }
 
 /* A message of ours went out: our report, when it is the one made last for this QSO */
 void Candidate::sent(std::string text, ftx_tx_settings_t tx) {
+    _report_airing = false;
     if (!_report_text.empty() && (text == _report_text)) {
         _tx = tx;
         _report_out = true;
         _out_snr    = _sent_snr;
     }
+}
+
+/* It did not go out whole: what the report before it left stays */
+void Candidate::not_sent() {
+    _report_airing = false;
 }
 
 void Candidate::set_aside() {
@@ -448,6 +459,29 @@ void FTxQsoProcessor::set_is_pota(is_pota_cb_t cb) {
 void FTxQsoProcessor::set_hound(bool on) {
     reset();
     _hound = on;
+}
+
+/* A message of ours is keyed. Its report counts as out from here for the QSO's place (TX CQ or another station pressed
+ * meanwhile keeps it aside), for the log only once sent */
+void FTxQsoProcessor::sending(std::string text) {
+    if (_cur_candidate) _cur_candidate->sending(text);
+    if (_next_candidate) _next_candidate->sending(text);
+    for (auto candidate : _aside) candidate->sending(text);
+}
+
+/* Stopped, or never keyed. A QSO put aside for that report alone goes: its station never had it */
+void FTxQsoProcessor::not_sent() {
+    if (_cur_candidate) _cur_candidate->not_sent();
+    if (_next_candidate) _next_candidate->not_sent();
+    for (auto it = _aside.begin(); it != _aside.end();) {
+        (*it)->not_sent();
+        if (!(*it)->sent_report() && !(*it)->is_saved()) {
+            delete *it;
+            it = _aside.erase(it);
+        } else {
+            ++it;
+        }
+    }
 }
 
 /* A message of ours went out: the QSO whose report it is has it out */
@@ -803,6 +837,14 @@ void ftx_qso_processor_set_max_repeats(FTxQsoProcessor *p, int max_repeats) {
 
 void ftx_qso_processor_set_is_pota(FTxQsoProcessor *p, is_pota_cb_t is_pota) {
     p->set_is_pota(is_pota);
+}
+
+void ftx_qso_processor_sending(FTxQsoProcessor *p, const char *text) {
+    if (p) p->sending(text);
+}
+
+void ftx_qso_processor_not_sent(FTxQsoProcessor *p) {
+    if (p) p->not_sent();
 }
 
 void ftx_qso_processor_sent(FTxQsoProcessor *p, const char *text, ftx_tx_settings_t tx) {

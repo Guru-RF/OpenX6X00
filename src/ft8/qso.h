@@ -70,7 +70,9 @@ class Candidate {
     bool can_be_saved();
     bool is_saved();
     bool sent_report();
+    void sending(std::string text);
     void sent(std::string text, ftx_tx_settings_t tx);
+    void not_sent();
     bool quiet_slot(int max_repeats);
     void set_aside();
     bool aside_slot();
@@ -91,6 +93,7 @@ class Candidate {
     int            _quiet_slots=0;  /* slots since its last message (put aside: since then too) */
     std::string    _report_text;    /* our report (or R-report) as made last */
     bool           _report_out=false;   /* a report of ours went out */
+    bool           _report_airing=false; /* it is on the air now */
     ftx_tx_settings_t _tx{};
     int            _out_snr;        /* the report in it, the one logged: one made since may never go */
     float          _freq_hz=0.0f;   /* the audio frequency its station was last heard on, 0 not known */
@@ -123,7 +126,11 @@ class FTxQsoProcessor {
     void set_max_repeats(int);
     void set_is_pota(is_pota_cb_t);
     void set_hound(bool on);
+    /// @brief A message of ours is keyed: a QSO whose report it is stays, also when the operator moves on meanwhile.
+    /// One of sent() and not_sent() follows
+    void sending(std::string text);
     void sent(std::string text, ftx_tx_settings_t tx);
+    void not_sent();
     void start_new_slot();
     void reset();
     void clear();
@@ -187,7 +194,9 @@ extern void ftx_qso_processor_set_local_standard(FTxQsoProcessor *p, bool);
 extern void ftx_qso_processor_set_max_repeats(FTxQsoProcessor *p, int max_repeats);
 extern void ftx_qso_processor_set_is_pota(FTxQsoProcessor *p, is_pota_cb_t is_pota);
 /* A message of ours goes out (transmit()): a QSO is kept aside only once its report went out */
+extern void ftx_qso_processor_sending(FTxQsoProcessor *p, const char *text);
 extern void ftx_qso_processor_sent(FTxQsoProcessor *p, const char *text, ftx_tx_settings_t tx);
+extern void ftx_qso_processor_not_sent(FTxQsoProcessor *p);
 extern void ftx_qso_processor_start_new_slot(FTxQsoProcessor *p);
 /* No current QSO: put aside, its station's late message still logs it (TX CQ) */
 extern void ftx_qso_processor_reset(FTxQsoProcessor *p);

@@ -624,6 +624,33 @@ static void report_out(void) {
 
 /* ---- The QSOs put aside: how long, how many, once each ------------------------------------------------------ */
 
+/* TX CQ, or another station, pressed while our first report is on the air: transmit() reports it sent at its end only */
+static void report_on_air(void) {
+    auto on_air = [](bool whole, bool other) {
+        rx(ME " A1AAA IN80");
+        slot_end();
+        std::string text = tx.msg;
+        ftx_qso_processor_sending(qso, text.c_str());
+        if (other) press(rx("CQ B1BBB JN11"));
+        else tx_cq();
+        if (whole) ftx_qso_processor_sent(qso, text.c_str(), {});
+        else ftx_qso_processor_not_sent(qso);
+        slot_end();
+        rx(ME " A1AAA R-12");
+        slot_end();
+    };
+    begin("TX CQ during our first report: its R-report still logs it");
+    on_air(true, false);
+    check(logged_once("A1AAA", "IN80", -12, -10, false), "logged once");
+    check(next_is("A1AAA " ME " RR73"), "RR73 sent (%s)", tx.msg);
+    begin("another station pressed during our first report: the first one is still logged");
+    on_air(true, true);
+    check(logged_once("A1AAA", "IN80", -12, -10, true), "logged once");
+    begin("TX CQ during our first report, stopped before its end: never had it, not logged");
+    on_air(false, false);
+    check(logs_of("A1AAA") == 0, "not logged (%d)", logs_of("A1AAA"));
+}
+
 static void aside(void) {
     begin("Put aside 4 slots: A's RR73 then still logs it");
     answered_to_r_report();
@@ -1861,6 +1888,7 @@ int main(int argc, char **argv) {
     incomplete();
     moved_on();
     report_out();
+    report_on_air();
     aside();
     new_caller();
     force();
