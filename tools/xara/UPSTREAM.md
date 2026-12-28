@@ -216,12 +216,39 @@ and ALSA and had neither our backend nor the `registered` feature.
   and without preparation, including a frame buffered before the turn and a late start. On x86_64 the
   peak processing time through the turn, including preparation, fell from 3.63 to 0.08 ms at 500 Hz
   and from 2.41 to 0.06 ms at 2300 Hz (best of three runs). X6200 timing still needs a bench check.
+- `0009-backlog-said-again-with-where-the-time-went.patch` (MIT, as XARA, #464): what XARA's log says of a
+  capture backlog, in `crates/xara/src/audio/x6x00.rs` (0003's file). It changes no audio and no timing.
+
+  The report's threshold doubled each time and never came back down. XARA runs from the radio's start, so after
+  one backlog of 1.6 s the next threshold was 3.2 s, past the 2 s that are kept, and nothing more was said for as
+  long as XARA ran: in the v0.3.17 log on #464 (X6200, 28 December) the first session says 400, 800 and 1600 ms
+  and the three sessions after it could say nothing. Once the backlog has drained under 100 ms, one of 400 ms or
+  more is said again. Under 400 ms it stays once only: one block that took long, which the pump's "audio loop
+  slow" names.
+
+  From 400 ms on a second line follows: `audio: in the N ms that took, the audio loop had N ms of processor time
+  and waited N ms for capture; the other N ms it did not run`, counted from the last read that left under 100 ms
+  waiting, or from the last report. The processor time is the reading thread's own
+  (`CLOCK_THREAD_CPUTIME_ID`). In that log the backlog went from 800 to 1600 ms with no "audio loop slow" line in
+  the 14 s before it, so no block of 30 ms or more: either blocks under 30 ms each for seconds, or a loop that did
+  not run. On this PC the modem's whole work on a 10 ms block is 0.04 to 0.08 ms through such a session (two
+  stations over audio at 2300 Hz, levels 4 to 6), under 1 % of real time, with single blocks of 1 to 4 ms; the
+  X6200's lines for those same blocks are 30 to 150 ms. The line tells the two apart on the radio.
+
+  Capture that waited 2 s is dropped unread, 1.9 s at a time, and that was not said. It is now: `audio: N ms of
+  capture waited 2 s to be read and was dropped unread`.
+
+  Its tests, in that file: `a_backlog_that_drained_is_said_again_from_400_ms`,
+  `a_loop_that_did_not_run_is_told_from_one_that_worked` (a loop asleep for 500 ms and one at work for 500 ms,
+  each with 500 ms of receiver audio waiting) and `capture_kept_too_long_is_dropped_and_said`. Without the
+  change the first two fail. Not tried on a radio.
 
 `cargo test` with the seven patches (Rust 1.99.1, 2026-11-19): the workspace with pulse, alsa, registered and x6x00,
 453 passed (7 ignored); the `xara` crate with `registered` and `x6x00` alone, 173 (5 ignored). With the five
 (2026-11-09): 444 and 169. `make test` here (`build.sh --test`: the pinned source unpacked, `patches/` applied,
 offline from the cache) runs `xara-arq`, `xara-phy` and `xara-host` and the `xara` crate as the radios have it,
-without PulseAudio or ALSA. With 0008 on 2026-12-27, 388 passed and 7 were ignored.
+without PulseAudio or ALSA. With 0008 on 2026-12-27, 388 passed and 7 were ignored; with 0009 on 2026-12-28, 391
+and 7.
 
 The XARA part of `tools/winlink`'s modem test (`winlink_modems_test.py --only xara`, patched Pat v1.1.0,
 2026-12-27) delivered mail at 2300 Hz at free and full speed and 500 Hz at full speed. Neither end reported

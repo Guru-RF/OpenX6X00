@@ -1238,6 +1238,13 @@ class XaraOutcomes(Logs):
         self.assertEqual(self.poll(xara=behind, kind="xara")["modem"], "ready")
         self.assertEqual(self.poll(xara=behind.replace("120", "240"), kind="xara")["modem"], "ready")
         self.assertEqual(len(self.notes()), 0, "not the processor short")
+        # where the loop's time went, and capture dropped unread (tools/xara 0009): log lines, for the logs download
+        spent = ("xara: audio: in the 2100 ms that took, the audio loop had 180 ms of processor time and waited "
+                 "12 ms for capture; the other 1908 ms it did not run")
+        self.assertEqual(self.poll(xara=spent, kind="xara")["modem"], "ready")
+        dropped = "xara: audio: 1900 ms of capture waited 2 s to be read and was dropped unread"
+        self.assertEqual(self.poll(xara=dropped, kind="xara")["modem"], "ready")
+        self.assertEqual(len(self.notes()), 0)
         behind = behind.replace("120", "480")
         self.assertEqual(self.poll(xara=behind, kind="xara")["modem"], "behind")
         self.assertEqual(len(self.notes()), 1)
