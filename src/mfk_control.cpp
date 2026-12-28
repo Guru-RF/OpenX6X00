@@ -14,6 +14,10 @@
 #include "cluster_column.h"
 #include "radio_controls.h"
 #include "knob_info.h"
+#include "board.h"
+#include "tx_player.h"
+
+#include <algorithm>
 
 extern "C" {
 #include "msg_box.h"
@@ -43,6 +47,26 @@ void mfk_say_state() {
 void mfk_init() {
     mfk_ctrl = controls_encoder_start(ENCODER_BIND_MFK);
     show_ctrl();
+}
+
+/* Only the apps with btn_dig_pwr. RTTY runs on the spectrum, FT4 and FT2 in FT8. The MFK proper
+ * keeps its control and its edit/choose state throughout. */
+bool mfk_digital_power(int32_t steps) {
+    switch (main_screen_digital_app_action()) {
+        case ACTION_APP_FT8: case ACTION_APP_JS8: case ACTION_APP_RTTY:
+        case ACTION_APP_SSTV: case ACTION_APP_WEFAX:
+            break;
+        default:
+            return false;
+    }
+
+    /* Step from the displayed power. A setting above 7 W comes back on exit if the operator
+     * only turns up against the stop. The setting rounds and applies the supply and transverter limits. */
+    float watts = tx_player_power();
+    float next = std::clamp(watts + steps * BOARD_PWR_STEP, BOARD_PWR_MIN, TX_PLAYER_MAX_PWR_W);
+    if (next != watts) cfg_pwr_set(next);
+    knobs_show_digital_power(tx_player_power());
+    return true;
 }
 
 /* Turn by diff (0: no change) and say the value, on the message line when the knob

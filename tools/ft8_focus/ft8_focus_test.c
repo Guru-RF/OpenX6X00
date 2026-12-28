@@ -50,10 +50,8 @@ void fixture_screen(void);
 /* The omitted main-screen widgets, saved radio state and physical interfaces.
  * A request to key the radio fails the test. No DSP or socket service starts. */
 void __wrap_panel_update_visibility(bool clear) {}
-void __wrap_radio_set_digi_cap(bool on) {}
 void __wrap_mem_save(uint16_t id) {}
 void __wrap_mem_load(uint16_t id) {}
-void __wrap_knobs_display(bool on) {}
 void __wrap_main_screen_lock_mode(bool on) {}
 void __wrap_main_screen_lock_freq(bool on) {}
 void __wrap_ft8_udp_init(void) {}
@@ -934,6 +932,66 @@ static void editor_over_picker(void) {
     close_ft8();
 }
 
+static void power_ring(void) {
+    scenario = "digital power ring";
+    int inner_fd = fifo("inner");
+    rotary_t *inner = rotary_init("inner");
+    assert(inner);
+    mfk_rings_inner(inner->fd);
+    gui_wake_add_fd(inner->fd);
+    inner->mfk_step = true;
+    inner->left[0] = KEY_MFK_PREV;
+    inner->right[0] = KEY_MFK_NEXT;
+
+    cfg_pwr_set(8);
+    open_ft8();
+    input(inner_fd, EV_REL, REL_Z, -1);
+    expect(param_f_get(cfg_pwr) == 8 && tx_player_power() == 7, "up at the cap preserves a higher setting");
+    input(inner_fd, EV_REL, REL_Z, 1);
+    expect(lroundf(tx_player_power() * 10) == 69, "one click down starts at the app cap");
+    input(inner_fd, EV_REL, REL_Z, 24);
+    expect(tx_player_power() == 4.5f, "a fast turn counts every click on page one");
+    lv_obj_t *line = lv_obj_get_child(lv_layer_top(), -1);
+    assert(line && lv_obj_check_type(line, &lv_label_class));
+    lv_obj_update_layout(line);
+    expect(lv_obj_is_visible(line) && strstr(lv_label_get_text(line), "4.5 W") &&
+           lv_obj_get_x(line) < 20 && lv_obj_get_y(line) > 350, "power on the lower-left knob line");
+    expect_list_focus();
+    volume(1);
+    key(BTN_TRIGGER_HAPPY13);
+    key(BTN_TRIGGER_HAPPY13);
+    assert(buttons_get_cur_page() == &page_3);
+    expect(strstr(btn_dig_pwr.label_fn(), "4.5 W"), "Power button follows the setting");
+    key(BTN_TRIGGER_HAPPY20);
+#ifdef BOARD_X6200
+    expect(tx_player_power() == 4.5f, "Power is read-only");
+#else
+    expect(tx_player_power() == 5, "single-ring radio retains the Power steps");
+#endif
+    param_i_set(cfg_mfk_rings, 1);
+    turn(-80);
+    expect(tx_player_power() == BOARD_PWR_MIN, "Swapped outer ring stops at 0.1 W");
+    cfg_pwr_max_set(5);
+    turn(80);
+    expect(tx_player_power() == 5, "battery limit");
+    cfg_pwr_max_set(BOARD_PWR_MAX);
+    cfg_pwr_xvtr_set(1.5f, true);
+    turn(1);
+    expect(tx_player_power() == 1.5f, "transverter limit");
+    cfg_pwr_xvtr_set(0, false);
+    lv_tick_mono_now += 2100;
+    step();
+    expect(!lv_obj_is_visible(line), "readout clears after the turn");
+    turn(80);
+    expect(param_f_get(cfg_pwr) == 7 && lv_obj_is_visible(line), "show 7 W without wrapping");
+    param_i_set(cfg_mfk_rings, 0);
+    close_ft8();
+    expect(!lv_obj_is_visible(line), "power line gone on exit");
+    int before = spectrum_keys;
+    input(inner_fd, EV_REL, REL_Z, 1);
+    expect(spectrum_keys == before + 1 && param_f_get(cfg_pwr) == 7, "control ring back to the spectrum");
+}
+
 static void count_spectrum_key(lv_event_t *event) { spectrum_keys++; }
 static void flush(lv_disp_drv_t *drv, const lv_area_t *area, lv_color_t *pixels) { lv_disp_flush_ready(drv); }
 
@@ -1012,6 +1070,7 @@ int __wrap_main(void) {
     input(vol_fd, EV_REL, REL_Y, -1);
     turn(1);
     expect(spectrum_keys == 2, "both turns reach the restored spectrum");
+    power_ring();
     printf("FT8 focus regression: %d failed expectations\n", failures);
     return failures != 0;
 }

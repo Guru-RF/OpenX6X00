@@ -390,9 +390,10 @@ Apps and the cluster column can take a knob temporarily.
   is which. Stock, as the maker's firmware: the outer ring is the MFK, it
   changes the value while the value is lit and chooses the control while the
   name is lit, and it walks the items of apps, lists, menus and Settings; the
-  inner ring steps the MFK's control on the main screen and does nothing
-  elsewhere. Swapped: the inner ring is the MFK and the outer ring steps the
-  control. It changes at once, without a restart, and the MFK of the Remote
+  inner ring steps the MFK's control on the main screen and sets TX power
+  in FT8, JS8, RTTY, SSTV and WeFax. With Swapped the inner ring is the MFK
+  and the outer ring steps the control or sets TX power in those apps.
+  It changes at once, without a restart, and the MFK of the Remote
   and Panel pages stays the MFK in both. The X6100 has no such row
   (issue #354).
 - A keyboard (USB or Bluetooth) on the main screen: the left and right
@@ -3619,7 +3620,7 @@ second), under the transverter's from, to and shift: Off, the default, or
 - While the radio is tuned through that transverter (the dial in its range,
   or the frequency it transmits on: split's other VFO, a TX shift), nothing
   goes out above the limit. PWR stops there whichever way it is set (the
-  Power knob control, TX power on WLK 1, the digital apps' Power button, the
+  Power knob control, TX power on WLK 1, the digital apps' power control, the
   browser panel's PWR, TCI's `drive`, CAT), and the base is held to it
   whatever asks for more: the digital apps, WSPR's own power, TUNE for an
   external tuner, TCI's audio, Winlink, CW, the voice messages, the SWR scan.
@@ -4005,9 +4006,15 @@ TX power while a digital app is open:
   A TUNE in the app (its Ext tune button, the key) is not held to it: it
   goes at its own TUNE power, up to the radio's PWR top (see
   [TUNE for an external tuner](#tune-for-an-external-tuner)).
-- The Power button in the apps sets the power: 0.1, 0.2, 0.5, 1, 2, 3, 5,
-  7 W. WSPR's Power button is its own and leaves the radio's power alone (see
-  [WSPR](#wspr)).
+- On the X6200 in FT8 (including FT4 and FT2), JS8, RTTY, SSTV and WeFax,
+  turn the inner MFK ring (outer with MFK rings set to Swapped) on any page.
+  Each click changes TX power by 0.1 W, from 0.1 W up to 7 W or the lower
+  battery or transverter limit. The knob line at lower left shows the power
+  as you turn, or the message line with Knob info off. The Power button
+  only shows the value. A change stays when you leave the app.
+- On the X6100 the Power button in those apps still steps through 0.1, 0.2,
+  0.5, 1, 2, 3, 5 and 7 W, then back to 0.1 W.
+- [WSPR](#wspr) has its own Power button and leaves the radio's power alone.
 - Digital apps normally reopen on their last frequency and mode (see [Opening a mode](#opening-a-mode)).
 
 ### ALC in CW
