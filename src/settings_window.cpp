@@ -21,6 +21,8 @@
 #include "cfg/settings_manager_api.h"
 #include "custom_markers.h"
 #include "factory_reset.h"
+#include <array>
+#include <deque>
 #include <vector>
 #include <thread>
 #include <string>
@@ -134,8 +136,10 @@ static lv_obj_t     *page;      /* scrolling column of cards */
 static lv_coord_t   col_dsc[] = { LV_GRID_FR(1), SMALL_1, SMALL_1, SMALL_1, SMALL_1, SMALL_1, SMALL_1, LV_GRID_TEMPLATE_LAST };
 static lv_coord_t   col_station[] = { LV_GRID_FR(1), SMALL_3, LV_GRID_TEMPLATE_LAST };   /* a label and one control */
 static lv_coord_t   col_datetime[] = { LV_GRID_FR(1), 78, 78, 100, LV_GRID_TEMPLATE_LAST };
-static lv_coord_t   row_pool[9][64];    /* one per card of the page; nine on General on the X6200 */
-static lv_coord_t   *row_dsc = row_pool[0];
+/* One per card of the page, made as the cards are: a fixed number was too small once two changes had each added a card.
+ * A deque, as the grids keep pointers into it: it grows without moving the rows it has */
+static std::deque<std::array<lv_coord_t, 64>> row_pool(1);
+static lv_coord_t   *row_dsc = row_pool[0].data();
 static int          card_n;
 
 /* Controls that follow a setting changed elsewhere (band change) */
@@ -1709,7 +1713,8 @@ static uint8_t card_begin(const char *title, lv_coord_t *cols = col_dsc) {
     lv_obj_set_style_pad_row(grid, 5, 0);
 
     card_cols = cols;
-    row_dsc = row_pool[card_n++];
+    if (card_n == (int)row_pool.size()) row_pool.emplace_back();
+    row_dsc = row_pool[card_n++].data();
     std::fill_n(row_dsc, 64, ROW_H - 1);
     row_dsc[0] = CARD_HEAD_H;
 
