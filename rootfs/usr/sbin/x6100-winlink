@@ -166,6 +166,9 @@ ARDOP_SOCK = ROOT + "/run/ardop.sock"  # the GUI's audio and PTT bridge (src/win
 ARDOP_PORT = 8515                      # ardopcf's host port on 127.0.0.1 (data on 8516)
 MERCURY_PORT = 8300                    # Mercury's TNC port on 127.0.0.1, Pat's varahf (data on 8301); XARA's too
 MERCURY_BROADCAST_PORT = 8100          # its broadcast port, on 127.0.0.1 too: nothing here uses it
+PREDICTIONS = ROOT + "/tmp/pat-prediction-cache"   # Pat's files of the gateway list's predictions, in RAM
+PREDICTIONS_MAX = 96 << 20             # bytes; the longest list (VARA HF) takes about 61 MB an hour
+PREDICTIONS_EVERY = 30                 # s between looks at them
 HTTP_PORT = 8080                       # Pat's web mailbox
 HFCAST_PORT = 8310                     # hfcast-predict on 127.0.0.1, in Pat's port neighbourhood
 # The CCIR coefficient maps hfcast-predict predicts with (#153). The radio ships none of them: the CCIR
@@ -813,8 +816,9 @@ def start_pat(pat, want):
     write_config(want, password)
     for d in (DATA, STATE):
         os.makedirs(d, exist_ok=True)
-    # Pat takes PAT_* variables over its config file: none from outside
-    env = {k: v for k, v in os.environ.items() if not k.startswith(("PAT_", "ARDOP_", "XDG_"))}
+    trim_predictions(everything=True)              # the last run's
+    # Pat takes PAT_* variables over its config file: none from outside. Nor another TMPDIR: PREDICTIONS is in /tmp
+    env = {k: v for k, v in os.environ.items() if not k.startswith(("PAT_", "ARDOP_", "XDG_")) and k != "TMPDIR"}
     env.update(XDG_CONFIG_HOME=LIB, XDG_DATA_HOME=DATA, XDG_STATE_HOME=STATE, PAT_LOCATOR=want["locator"])
     env[SWITCH_ENV] = os.path.abspath(__file__)    # our Pat runs `<this> switch ardop|varahf` before it dials
     env[SESSION_ENV] = SESSION_LOCK                # and holds that lock while a connection is under way
@@ -836,6 +840,35 @@ def answers(port):
         return True
     except OSError:
         return False
+
+
+def trim_predictions(everything=False):
+    """Pat keeps each gateway's prediction in a file of about 48 KB, named after the hour among others, and deletes
+    none: a long gateway list left tens of MB in RAM for every hour it was opened in. Those of another hour are never
+    read again, so they go; past PREDICTIONS_MAX the oldest go too. One gone only costs its calculation again"""
+    hour, held = time.time() // 3600, []
+    try:
+        with os.scandir(PREDICTIONS) as files:
+            for f in files:
+                try:
+                    st = f.stat(follow_symlinks=False)
+                    if everything or st.st_mtime // 3600 != hour:
+                        os.unlink(f.path)
+                    else:
+                        held.append((st.st_mtime, st.st_size, f.path))
+                except OSError:
+                    pass
+    except OSError:                                # no prediction made yet
+        return
+    size = sum(s for _, s, _ in held)
+    for _, s, path in sorted(held):
+        if size <= PREDICTIONS_MAX:
+            break
+        try:
+            os.unlink(path)
+        except OSError:
+            pass
+        size -= s
 
 
 def trim_logs():
@@ -1651,6 +1684,7 @@ def run():
     starts = {"ardop": start_ardop, "mercury": start_mercury, "xara": start_xara}
     watch = Watch()
     kind = "ardop"
+    trim_next = 0                                  # when trim_predictions() is due
     quiet = None                                   # the session lock, while Mercury's version changes (#432)
     try:
         while not stopping():
@@ -1770,6 +1804,9 @@ def run():
                                       "mercury_running": mercury_state(modems["mercury"], kind),
                                       "mercury_pending": pending}, refused, note)
             trim_logs()
+            if time.monotonic() >= trim_next:
+                trim_predictions()
+                trim_next = time.monotonic() + PREDICTIONS_EVERY
             nap(POLL)
     finally:
         if quiet:
@@ -1778,6 +1815,7 @@ def run():
             say("off", f"Stopping Pat and {MODEM_NAMES[kind]}...", pat="stopped" if not pat.alive() else "running",
                 **modem_states(modems, kind))
         stop_pat(pat.proc)                         # first: it ends its connection to the modem
+        trim_predictions(everything=True)
         if hfcast.alive():                         # after Pat: Pat is the one that calls it
             hfcast.proc.terminate()
             try:
