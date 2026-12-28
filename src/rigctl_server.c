@@ -159,11 +159,14 @@ static int answer(char *line, char *out, size_t size, bool *quit) {
 /* Nonblocking throughout. One command per client per timer tick keeps the GUI responsive even if a
  * client streams requests or stops reading. All parameter access stays on the GUI thread. */
 #define CLIENTS 4
+#define TICK_MS 20
+#define IDLE_MS 30000   /* silent this long, a client may lose its place to a new one */
 typedef struct {
     int    fd;
     char   in[128], out[512];
     size_t used, pending;
     bool   quit;
+    unsigned idle;  /* ticks since it last sent something or took an answer */
 } client_t;
 
 static client_t clients[CLIENTS];
@@ -182,6 +185,7 @@ static bool service(client_t *c) {
             if (n <= 0)
                 return n < 0 && retry();
             c->used += n;
+            c->idle = 0;
             lf = memchr(c->in, '\n', c->used);
             if (!lf)
                 return c->used < sizeof(c->in);   /* oversized line: never execute its tail */
@@ -205,9 +209,25 @@ static bool service(client_t *c) {
         if (n <= 0)
             return n < 0 && retry();
         c->pending -= n;
+        c->idle = 0;
         memmove(c->out, c->out + n, c->pending);
     }
     return !c->quit || c->pending;
+}
+
+/* All places taken. A PC that went away without closing (asleep, out of the WiFi) says nothing more and would keep its
+ * place until the switch is turned off: the one silent longest gives way, once silent for IDLE_MS. With a place free
+ * nobody is dropped, a logger may be quiet for hours */
+static client_t *make_room(void) {
+    client_t *c = &clients[0];
+    for (int i = 1; i < CLIENTS; i++)
+        if (clients[i].idle > c->idle)
+            c = &clients[i];
+    if (c->idle < IDLE_MS / TICK_MS)
+        return NULL;
+    close(c->fd);
+    c->fd = -1;
+    return c;
 }
 
 static void tick(lv_timer_t *t) {
@@ -219,13 +239,21 @@ static void tick(lv_timer_t *t) {
             *c = (client_t){.fd = fd};
             fd = -1;
         }
-        if (c->fd >= 0 && !service(c)) {
+        if (c->fd < 0)
+            continue;
+        c->idle++;
+        if (!service(c)) {
             close(c->fd);
             c->fd = -1;
         }
     }
-    if (fd >= 0)
-        close(fd);
+    if (fd >= 0) {
+        client_t *c = make_room();
+        if (c)
+            *c = (client_t){.fd = fd};
+        else
+            close(fd);
+    }
 }
 
 bool rigctl_server_set_enabled(bool on) {
@@ -239,7 +267,7 @@ bool rigctl_server_set_enabled(bool on) {
         if (listener >= 0) {
             setsockopt(listener, SOL_SOCKET, SO_REUSEADDR, &one, sizeof(one));
             if (bind(listener, (struct sockaddr *)&addr, sizeof(addr)) == 0 && listen(listener, CLIENTS) == 0)
-                timer = lv_timer_create(tick, 20, NULL);
+                timer = lv_timer_create(tick, TICK_MS, NULL);
         }
         if (!timer) {
             LV_LOG_ERROR("rigctl: cannot listen on TCP %d", RIGCTL_PORT);
