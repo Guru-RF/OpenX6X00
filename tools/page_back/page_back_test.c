@@ -3,8 +3,8 @@
  *
  *  OpenX6X00 - host test of a page button held (src/button_page.c, #317): the page before a page button's, and what
  *  a hold of a button does, on bars shaped as the GUI's are:
- *  - a page button with its prev set (the main screen's groups, JS8, PSK): that page;
- *  - only next links, as FT8's five pages, the cluster's two, the CW messages' three, the CW keyboard's 2 to 4 (its
+ *  - a page button with its prev set (the main screen's groups, FT8, JS8, PSK): that page;
+ *  - only next links, as the cluster's two, the CW messages' three, the CW keyboard's 2 to 4 (its
  *    messages' pages as many as there are messages): from every page, the one before, round the ring;
  *  - a bar of one page leading to itself: that page; a button leading nowhere, a ring that is broken or never comes
  *    back to the page held: none (button_prev_page_cb then leaves the buttons as they are);
