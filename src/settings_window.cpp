@@ -868,7 +868,7 @@ static uint8_t make_mag(uint8_t row) {
 
     wl_row_label(row, "Popups Freq/Info/TX");
     for (int i = 0; i < 3; i++) {
-        bool_switch(row, 1 + 2 * i, 3, SMALL_2, p[i]);
+        bool_switch(row, 1 + 2 * i, 2, SMALL_2, p[i]);
     }
     return row + 1;
 }
