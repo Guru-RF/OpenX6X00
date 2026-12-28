@@ -87,7 +87,10 @@ def test(host):
             expect(s, "F 14200000", "RPRT -9")
         expect(s, "M CW 0", "RPRT -9")
         control(host, ".")
-        for bad in (b"F 7200000\x00T 1\n", b"x" * 128 + b"F 7200000\n"):
+        # The last two: what a web page can make a browser send
+        for bad in (b"F 7200000\x00T 1\n", b"x" * 128 + b"F 7200000\n",
+                    b"POST / HTTP/1.1\r\nHost: radio:4533\r\nContent-Type: text/plain\r\n\r\nF 7200000\nM CW 0\n",
+                    b"GET /F%207200000 HTTP/1.1\r\n\r\nF 7200000\n"):
             with socket.create_connection(address, timeout=2) as other:
                 other.sendall(bad)
                 try:
