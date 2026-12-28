@@ -158,7 +158,8 @@ static void draw_cb(lv_event_t *e) {
 
     lit.bg_color = lv_color_mix(lit_color, bar_dsc.bg_color, lit_level);
 
-    /* See-through themes draw the box at half: the bars at rest at half too. The lit one is solid as it lights, on the
+    /* See-through themes draw the box nearly solid (styles_apply), the bars at rest at half of theirs: they read on
+     * the box and stay behind the lit one. The lit one is solid as it lights, on the
      * waterfall too, and fades to the others' (#232: at most 70 %, half that on the waterfall, it hardly showed) */
     if (theme_shape.mono) {     /* 1bit: the bars hollow, the lit one solid until half faded; no mixes */
         rest.bg_opa = LV_OPA_TRANSP;

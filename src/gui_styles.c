@@ -225,7 +225,9 @@ static void top_bar_styles(void) {
 
     lv_style_set_radius(&cw_tune_style, 5);
     lv_style_set_x(&cw_tune_style, theme_shape.vision ? 30 : CENTRED(795) + 10 + wpm_w + 16);
-    lv_style_set_y(&cw_tune_style, FREQ_STRIP_Y + FREQ_STRIP_H + METER_ROW_H + 18);   /* VISION: under the S-meter */
+    /* At the spectrum's top edge, where the trace is seldom: 18 px down it stood in the noise of a busy band (#606).
+     * VISION: under the S-meter's row */
+    lv_style_set_y(&cw_tune_style, FREQ_STRIP_Y + FREQ_STRIP_H + METER_ROW_H + 4);
 }
 
 /* Deck (Black Metal, Total Black): rows and panel the full width, the clock drawn on the rows,
@@ -485,7 +487,9 @@ void styles_apply(void) {
     /* knob info and CW tuning: see-through, or framed in high contrast. The tuning box uses
      * bg_opa, not opa: an object opa is drawn in a layer at every frame of its fade */
     lv_style_t *overlays[] = {&knobs_style, &cw_tune_style};
-    lv_opa_t    see[]      = {LV_OPA_60, LV_OPA_50};
+    /* The bars' box solid enough to read them on the spectrum's fill, which has their colour: at half, the bars at
+     * rest were gone in it (#606) */
+    lv_opa_t    see[]      = {LV_OPA_60, LV_OPA_80};
 
     for (int i = 0; i < 2; i++) {
         lv_style_set_bg_color(overlays[i], TC(panel));
