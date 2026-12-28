@@ -121,6 +121,7 @@
 #include "dialog_hfdl.h"
 #include "dialog_zello.h"
 #include "dialog_meteo.h"
+#include "dialog_swl.h"
 #include "dialog_svx.h"
 #include "dialog_dmr.h"
 #include "voice_net.h"
@@ -701,6 +702,7 @@ static const char *app_name(press_action_t a) {
         case ACTION_APP_FLIGHTS:    return "Flights";
         case ACTION_APP_AERO:       return "HF Air Band";
         case ACTION_APP_CB:         return "CB";
+        case ACTION_APP_SWL:        return "SWL list";
         case ACTION_APP_METEO:      return "Weather";
         case ACTION_APP_MAIL:       return "Mail";
         default:                   return NULL;    /* Modes menu: a menu, not an app */
@@ -821,6 +823,7 @@ static void start_app(press_action_t app_action, int32_t rtty_freq, int32_t rtty
         {ACTION_APP_FLIGHTS, &dialog_flights},
         {ACTION_APP_AERO, &dialog_aero},
         {ACTION_APP_CB, &dialog_cb},
+        {ACTION_APP_SWL, &dialog_swl},
         {ACTION_APP_METEO, &dialog_meteo},
         {ACTION_APP_MAIL, &dialog_winlink_mail},
     };
@@ -907,7 +910,7 @@ void main_screen_action(press_action_t action) {
                 action == ACTION_APP_SCAN || action == ACTION_APP_IRADIO || action == ACTION_APP_ZELLO ||
                 action == ACTION_APP_FLIGHTS || action == ACTION_APP_AERO || action == ACTION_APP_CB ||
                 action == ACTION_APP_METEO || action == ACTION_APP_MAIL || action == ACTION_APP_HFDL ||
-                action == ACTION_APP_XOTA || action == ACTION_APP_CW_CONSOLE ||
+                action == ACTION_APP_XOTA || action == ACTION_APP_CW_CONSOLE || action == ACTION_APP_SWL ||
                 action == ACTION_APP_FREEDV || action == ACTION_APP_SVX || action == ACTION_APP_DMR) {
                 main_screen_start_app(action);
             }

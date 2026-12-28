@@ -21,7 +21,7 @@ Settings. Button and option names are written as the radio shows them.
 - [Transmitting](#transmitting): [amateur bands only](#amateur-bands-only), [no TX without data from the base](#no-tx-without-data-from-the-base), [TX shift](#tx-shift), [transverter TX power limit](#transverter-tx-power-limit), [SWR scan and the tuner](#swr-scan-and-the-tuner), [TUNE for an external tuner](#tune-for-an-external-tuner), [digital-mode TX level](#digital-mode-tx-level), [recording voice messages](#recording-voice-messages), [ALC in CW](#alc-in-cw), [PA bias](#pa-bias-x6200), [register 32](#register-32-x6200)
 - [Digital modes](#digital-modes): [opening a mode](#opening-a-mode), [FT8 and FT4](#ft8-and-ft4), [JS8](#js8) ([GhostNet](#ghostnet)), [WSPR](#wspr) ([band hopping](#band-hopping)), [SSTV, WeFax and NavTex](#sstv-wefax-and-navtex), [RADE (FreeDV)](#rade-freedv), [PSK31, PSK63 and Olivia](#psk31-psk63-and-olivia), [JTTY](#jtty), [frequencies of PSK, Olivia and JTTY](#frequencies-of-psk-olivia-and-jtty), [text log of the keyboard modes](#text-log-of-the-keyboard-modes), [RTTY](#rtty), [WeFax TX](#wefax-tx)
 - [CW](#cw): [CW decoder](#cw-decoder), [CW from the keyboard](#cw-from-the-keyboard), [CW Keyboard](#cw-keyboard), [CW Console](#cw-console), [USB paddle](#usb-paddle), [SmartCW](#smartcw), [CW messages](#cw-messages) ([beacon](#cw-beacon), [QRSS](#qrss), [Opera](#opera)), [CW Trainer](#cw-trainer)
-- [Apps](#apps): [DX Cluster](#dx-cluster), [xOTA Hunter](#xota-hunter), [Field Ops (SOTA / POTA)](#field-ops-sota--pota), [Bands](#bands), [Propagation](#propagation), [GPS / Clock](#gps--clock), [Channels](#channels), [Scanner](#scanner), [HF Air Band](#hf-air-band), [HFDL](#hfdl), [CB](#cb), [Flights](#flights), [Internet radio](#internet-radio), [Zello](#zello), [SVXConnect](#svxconnect), [DMR](#dmr), [Weather](#weather)
+- [Apps](#apps): [DX Cluster](#dx-cluster), [xOTA Hunter](#xota-hunter), [Field Ops (SOTA / POTA)](#field-ops-sota--pota), [Bands](#bands), [Propagation](#propagation), [GPS / Clock](#gps--clock), [Channels](#channels), [SWL list](#swl-list), [Scanner](#scanner), [HF Air Band](#hf-air-band), [HFDL](#hfdl), [CB](#cb), [Flights](#flights), [Internet radio](#internet-radio), [Zello](#zello), [SVXConnect](#svxconnect), [DMR](#dmr), [Weather](#weather)
 - [Bluetooth](#bluetooth): [headphones](#bluetooth-headphones), [CAT](#bluetooth-cat), [TCI over Bluetooth](#tci-over-bluetooth), [a PC on Bluetooth](#a-pc-on-bluetooth)
 - [Speech](#speech)
 - [Themes](#themes)
@@ -316,7 +316,7 @@ With all apps visible, the APP button opens seven pages of apps and tools.
 | APP 4:7 | Propagation, Scanner, Internet radio, Zello |
 | APP 5:7 | SVXConnect, Flights, HF Air Band, CB |
 | APP 6:7 | Weather, Mail, DMR, HFDL |
-| APP 7:7 | xOTA Hunter, CW Console |
+| APP 7:7 | xOTA Hunter, CW Console, SWL list |
 
 With Icon menus on (Settings > Display > INTERFACE, on by default) APP also
 opens the same apps as a grid of tiles over these pages, with Walkie and
@@ -541,7 +541,7 @@ press time counted as held: a tap of F1 did its long action (#233).
 |---|---|
 | Quick | none, screenshot, RX recorder on/off, screen rec on/off, mute, speech mode, Charger Off/On/Shadow (the [Charger](#general-tab) setting to its next state, shown on the screen, #276), frequency lock on/off, step up, step down, WF mode, WF 3D on/off, WF full screen on/off (the waterfall over the whole screen, and back: see [Waterfall](#waterfall)), CW decoder on/off, CW ZAP (in CW and CW-R, the dial onto the signal the CW Tuner hears, as the CW 1:2 ZAP button; up to v0.3.9 neither was a key action, #196), SWL panel (as the X6100 hand mic's GENE: the broadcast stations on the air within 2 kHz, again the next one), SWL: save channel (as its NW: the station shown saved as a channel; up to v0.3.11 neither was a key action, so an X6200 could not open the panel, #155), ATT on/off, PRE on/off, tuner on/off, tuner tune (transmits a carrier), TUNE ext. tuner on/off (a carrier for a tuner at the antenna, see [TUNE for an external tuner](#tune-for-an-external-tuner)) |
 | Digital modes | RTTY, FT8, WSPR, JS8, SSTV, WeFax, NavTex, RADE |
-| Tools | Cluster, xOTA Hunter, CW Trainer, CW Keyboard, CW Console, Mail, Field Ops, Bands, Propagation, Channels, Scanner, Internet radio, Zello, SVXConnect, DMR, HFDL, Flights, HF Air Band, CB, Weather, RX recorder, SWR Scan, GPS / Clock, QTH grid, Settings |
+| Tools | Cluster, xOTA Hunter, CW Trainer, CW Keyboard, CW Console, Mail, Field Ops, Bands, Propagation, Channels, SWL list, Scanner, Internet radio, Zello, SVXConnect, DMR, HFDL, Flights, HF Air Band, CB, Weather, RX recorder, SWR Scan, GPS / Clock, QTH grid, Settings |
 
 The hand mic F1 and F2 keys (and the H-22's F3 on the X6200), short and long
 press, are set in the same tab, from the quick actions (all but the
@@ -3154,8 +3154,8 @@ Which apps the APP key shows (issue #351). Every app of the APP grid and of
 the APP button pages has a switch, in the grid's order: Modes, Cluster, xOTA Hunter,
 Field Ops, Bands, Propagation, Channels, Scanner, SWR Scan, Recorder, CW Trainer,
 CW Console, CW Keyboard, Mail, GPS / Clock, Screen Rec, Walkie, Birdie Cal, Web radio
-(the Internet radio), Zello, SVXConnect, DMR, Flights, HF Air Band, HFDL, CB and
-Weather. All are on by default.
+(the Internet radio), Zello, SVXConnect, DMR, Flights, HF Air Band, HFDL, CB,
+Weather and SWL list. All are on by default.
 
 - A switch off takes its app out of the APP grid and off the APP button
   pages, at once. The others close up, in the order they had: no empty tile
@@ -7440,6 +7440,23 @@ starts off and has no effect on the name beside the main frequency.
   7795.0 kHz.
 - The first list has NAVTEX MF and HF, SHANNON VOLMET, the DWD RTTY stations
   and the DWD and GYA WeFax stations.
+
+### SWL list
+
+Open **APP > SWL list** on the X6100 or X6200 to see which stations EiBi
+schedules for the current UTC minute. The list shows frequencies the radio
+can receive, in frequency order, with station names and UTC times. The
+highlight starts near the dial. A scheduled station may be silent.
+
+Turn the MFK to scroll or use **Page up** and **Page down**. Press the MFK
+or **Tune** to tune the highlighted frequency. You can also tap a row.
+**Auto-tune** (F2) makes the dial follow the highlight as you scroll. It
+starts off each time you open the list. ESC leaves the radio on the last
+frequency you tuned.
+
+The list refreshes each minute. It uses the same timetable as the blue BC
+name and the nearby SWL panel. Update it in **Settings > Info > Broadcast
+list > Update**.
 
 ### Scanner
 

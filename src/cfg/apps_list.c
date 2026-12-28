@@ -42,6 +42,7 @@ static const struct {
     [APPID_HFDL]     = {"hfdl", "HFDL"},
     [APPID_CB]          = {"cb", "CB"},
     [APPID_METEO]       = {"weather", "Weather"},
+    [APPID_SWL]         = {"swl", "SWL list"},
     [APPID_SETTINGS]    = {"settings", "Settings"},
 };
 
