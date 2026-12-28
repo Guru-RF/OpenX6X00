@@ -5662,11 +5662,15 @@ to just under twice the key tone: 100-1399 Hz at 700.
   dial: turn the dial towards it. In CW-R it is the other way round. The lit
   bar is solid, on the waterfall too: it stays lit a second after the last
   tone and fades back to the others in half a second. The others stay
-  faint, so the waterfall still shows through them. Up to v0.3.9 the lit bar was see-through as well, and on the
+  faint. Up to v0.3.9 the lit bar was see-through as well, and on the
   waterfall it hardly showed (#232).
 - Where the bars are: with the spectrum off, at the top of the waterfall,
   under the band plan (under the frequency scale with the band plan off);
-  with the spectrum on, at the top of the spectrum. They start right of the
+  with the spectrum on, at the top of the spectrum. Up to v0.3.17 they
+  stood 14 px lower there, and their box was half see-through: on a busy
+  band the spectrum's fill, which has the colour of the bars at rest,
+  covered them (#606). Now the box is nearly solid, so the bars show on the
+  fill too. They start right of the
   decoder's WPM, clear of it. VISION has them on the decoder panel's top
   line while the decoder is on; with it off, at the top of the waterfall or
   the spectrum, at the left. Amber Trey shows them as CWT on its bar graph.
