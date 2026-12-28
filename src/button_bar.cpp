@@ -159,23 +159,24 @@ static const char *wf_3d_label() {
 }
 
 /* Label shows the span the button selects */
-static const char *span_label(int32_t zoom) {
+static const char *span_label(int diff) {
     static char buf[2][24];
     static int  n;
 
     n ^= 1;
-    snprintf(buf[n], sizeof buf[n], "Span %s\n%g kHz", zoom < cfg_sm.p_mode_zoom.get() ? "+" : "-", 100.0 / zoom);
+    int32_t z = cfg_sm.p_mode_zoom.get();
+    int32_t next = zoom_step(z, diff);
+    if (next == z) return diff < 0 ? "Span +\nmax" : "Span -\nmin";
+    snprintf(buf[n], sizeof buf[n], "Span %s\n%g kHz", diff < 0 ? "+" : "-", zoom_span_hz(next) / 1000.0);
     return buf[n];
 }
 
 static const char *span_wider_label() {
-    int32_t z = cfg_sm.p_mode_zoom.get();
-    return z > 1 ? span_label(z >> 1) : "Span +\nmax";
+    return span_label(-1);
 }
 
 static const char *span_narrower_label() {
-    int32_t z = cfg_sm.p_mode_zoom.get();
-    return z < 8 ? span_label(z << 1) : "Span -\nmin";
+    return span_label(1);
 }
 
 /* TX power in the digital apps, after the app and radio limits */

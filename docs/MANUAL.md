@@ -1619,6 +1619,12 @@ Where: Settings > General > CONTROLS > Per band S-meter cal.
 
 ### Waterfall
 
+On the X6200, press **Span +** at zoom 1 (100 kHz) for 192 kHz and
+again for 384 kHz. **Span -** goes back. The MFK's Spectrum Zoom and the
+browser Panel's ZOOM, pinch and Ctrl + wheel use the same steps. At 384 kHz
+the 512 points are 750 Hz apart. Use that view to find a busy part of the
+band, then zoom in to separate nearby signals. The X6100 stops at 100 kHz.
+
 Where: Settings > Display > WATERFALL.
 
 | Option | What it does |
@@ -1627,7 +1633,7 @@ Where: Settings > Display > WATERFALL.
 | Jump at, Jump to | shown with Fixed: when the view moves on, and where the VFO line goes then (below) |
 | Auto level, offset | the levels follow the noise floor; the offset makes it darker or brighter |
 | Min / max | the manual levels, used when auto level is off |
-| Line, zoom | a line on the VFO; zoom with the waterfall instead of the span |
+| Line, zoom | The line marks the VFO. With zoom off, the waterfall stays at 100 kHz for narrower spectrum views. It follows 192 and 384 kHz on the X6200. |
 | Smooth scroll | scrolls by pixels instead of lines |
 | Speed | 3 = 15 lines/s (default), 4 = 20, 5 = 30; 2 = 7.5 and 1 = 5 average the frames into a line: less noise and less CPU |
 | 3D | the last 6 seconds as traces one behind the other, the newest in front (below); on by default, off for the flat waterfall; off and greyed under Amber Trey, which draws no 3D |
@@ -1824,9 +1830,10 @@ Step per zoom. Where: Settings > Display > MAIN SCREEN, under Zoom and step
 per mode (also on the web configurator's Display page; off by default;
 issue #132).
 
-- On: each zoom (100, 50, 25 and 12.5 kHz) keeps the last tuning step you
-  chose at it with FST, and a zoom change brings that step back: for
-  example 1 kHz at 100 kHz and 10 Hz at 12.5 kHz, set once each.
+- On: each span (100, 50, 25 and 12.5 kHz, plus 192 and 384 kHz on the
+  X6200) keeps the last tuning step you chose at it with FST. A zoom change
+  brings that step back, for example 1 kHz at 100 kHz and 10 Hz at 12.5 kHz,
+  set once each.
 - A zoom where no step was chosen yet keeps the step in use, and takes it
   as its own. Turned on, the option takes the step in use for the zoom in
   use.
@@ -1839,7 +1846,7 @@ issue #132).
   the same step at another zoom: CW left on 1 kHz came back with 100 kHz
   from SSB on 1 kHz, and the main knob went from 14.069.000 to 13.900.000
   (issue #348).
-- A zoom between those four, which CAT or the browser panel can set, keeps
+- Intermediate zoom factors (3, 5, 6 or 7) set through the Panel API keep
   the step in use.
 
 Tuning steps from, to. Where: Settings > Display > MAIN SCREEN, under Step
@@ -10246,21 +10253,27 @@ S-meter (`m <dB>`, ten a second), the TX meters (`t <W> <SWR> <ALC>`), the
 bands and the band plan (`bands`, `plan`; again when either changes: another
 plan or region, a band edited on the web page), the spots (`spots [...]`) and the
 spectrum as binary frames (16 bytes header `{u16 0xFFFF, u16 bins, u32
-centre Hz, u32 width Hz, u32 sequence}`, then one int8 dB per bin). `psd?`
+centre Hz, u32 width Hz, u32 sequence}`, then one int8 dB per bin). The
+state reports the selected width in Hz as `span`. The values `zin`, `zout`
+and `widest` give the zoom IDs for one step in, one step out and the widest
+view on this radio.
+
+`psd?`
 (no role needed) asks for the spectrum before the screen's processing: one
 binary frame, to that client only (20 bytes header `{u16 0xFFFC, u16 bins, u32
 centre Hz, u32 span Hz, u32 sequence, u8 kind, u8 flags, u8 zoom, u8 0}`, then
 an int16 a bin in tenths of a dB, -32768 for no data). Kind 1, the X6200, is
-the base's own spectrum in dBm over all it sends (192 kHz at zoom 1); kind 2,
-the X6100, the waterfall's FFT in dB without the zoom's lift. Flag bit 0: just
+the base's own spectrum in dBm over all it sends (192 kHz at zooms 1 and 9,
+384 kHz at zoom 10). Kind 2 on the X6100 gives the waterfall's FFT in dB
+without the zoom's lift. Flag bit 0: just
 tuned, the data may still be of the frequency before. The answer is `err psd:
 no spectrum yet` before the first one, `err psd: busy` when the client's queue
 is full, and `err unknown command psd?` on firmware without it. `set NAME
 VALUE` changes the radio: `freq`, `mode` (0-7, the order of the mode list; 8 SAM and 9 WFM on the X6200),
 `agc` (0-3), `pre`, `att`, `nb`, `nr`, `atu`, `lock` (0/1: the user's lock; an app's hold stays), `sql`, `rfg`
 (0-100), `vol` (0-55 on the X6100, 0-100 on the X6200), `pwr` (tenths of a watt: 1-100,
-1-80 on the X6200, 1-50 there on battery), `step`, `zoom` (1-8), `band`
-(+1/-1), `vfo` (toggle), `filter LO HI` (in Hz, as the radio keeps them: in CW
+1-80 on the X6200, 1-50 there on battery), `step`, `zoom` (1-8, plus 9 for 192 kHz and
+10 for 384 kHz on the X6200), `band` (+1/-1), `vfo` (toggle), `filter LO HI` (in Hz, as the radio keeps them: in CW
 centred on the key tone, the low edge no lower than 0; in AM and FM LO is
 0). A `set` the radio refuses is
 answered `err ...` (`err freq: locked (LOCK, or an app holds the

@@ -999,13 +999,10 @@ static Frame *process_req(const Frame *req) {
                     case 0x15:  // Scope span settings: half span, follows the radio zoom
                         if (data_size <= 2) {
                             resp->set_payload_len(8);
-                            to_bcd(&resp->data[1] + 1, 50000 / cfg_sm.p_mode_zoom.get(), 10);
+                            to_bcd(&resp->data[1] + 1, zoom_span_hz(cfg_sm.p_mode_zoom.get()) / 2, 10);
                         } else if (data_size >= 7) {
                             int32_t span = from_bcd(&req->data[2], 10);
-                            int32_t zoom = 1;
-                            while (zoom < 8 && 50000 / (zoom * 2) >= span)
-                                zoom *= 2;
-                            cfg_sm.p_mode_zoom.set(zoom);
+                            cfg_sm.p_mode_zoom.set(zoom_for_half_span(span));
                             resp->set_code(CODE_OK);
                         } else {
                             resp->set_code(CODE_NG);

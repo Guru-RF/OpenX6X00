@@ -13,7 +13,7 @@
  *    u32 seq      counts the frames the DSP made, so a client sees what it missed
  *    u8  kind     RPSD_KIND_*: what a bin's number means
  *    u8  flags    RPSD_SETTLING: the radio was tuned and this data may still hold the old frequency
- *    u8  zoom     the radio's zoom (1..8) when the frame was made
+ *    u8  zoom     the radio's zoom (1..8, X6200 also 9 = 192 kHz, 10 = 384 kHz) when the frame was made
  *    u8  0        reserved
  *    i16 bin[n]   tenths of a dB; RPSD_NO_DATA where the value was not a number
  *

@@ -1196,6 +1196,21 @@ int main(void) {
     lo_offsets(0, 0);
     d3_cases(wf);
 
+    /* At 384 kHz the right-hand bins used to wrap in the 1/8-bin calculation.
+     * The same row near the bottom of the tuning range straddles zero. */
+    wf_row_t wide = {.center_freq = FREQ, .width = 384000};
+    uint8_t pixels[W];
+    wide.values[DATA_AT + 960] = wide.values[DATA_AT + 961] = 200;
+    row_pixels(&wide, FREQ, wide.width, 0, W, pixels);
+    check(pixels[750] == 200, "384 kHz: +168 kHz at x 750");
+    wide.kept = true;
+    wide.values[DATA_AT + 1216] = wide.values[DATA_AT + 1217] = 210;
+    row_pixels(&wide, FREQ + 96000, wide.width, 0, W, pixels);
+    check(pixels[750] == 210, "384 kHz Fixed: +264 kHz kept at x 750 after a 96 kHz move");
+    wide.center_freq = 100000;
+    row_pixels(&wide, 100000, wide.width, 0, W, pixels);
+    check(pixels[750] == 200, "384 kHz at 100 kHz: 268 kHz still at x 750");
+
     printf("%d of %d cases ok\n", good, cases);
     return good == cases ? 0 : 1;
 }

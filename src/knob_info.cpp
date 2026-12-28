@@ -84,7 +84,10 @@ static const std::map<int, Knob> knobs = {
     {CTRL_PWR, num("Power", cfg_sm.p_pwr)},
     {CTRL_MONI, num("Moni level", cfg_sm.p_moni)},
     {CTRL_BRIGHTNESS, {"Brightness", &cfg_sm.s_brightness, [] { return std::string(backlight_normal_text()); }}},
-    {CTRL_SPECTRUM_FACTOR, num("Zoom", cfg_sm.p_mode_zoom)},
+    {CTRL_SPECTRUM_FACTOR, {"Zoom", &cfg_sm.p_mode_zoom, [] {
+        int32_t z = cfg_sm.p_mode_zoom.get();
+        return zoom_wide(z) ? std::to_string(zoom_span_hz(z) / 1000) + " kHz" : std::to_string(z);
+    }}},
     {CTRL_COMP, {"Compressor", &cfg_sm.p_comp, [] { return std::string(params_comp_str_get(cfg_sm.p_comp.get())); }}},
     {CTRL_VOX_ON, on_off("VOX", cfg_sm.p_vox_en)},
     {CTRL_RIT, num("RIT", cfg_sm.p_rit)},

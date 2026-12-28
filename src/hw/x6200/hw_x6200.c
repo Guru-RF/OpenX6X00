@@ -14,6 +14,7 @@
 #include "../hw.h"
 #include "ext_page.h"
 #include "../../base_guard.h"
+#include "../../cfg/scope_zoom.h"
 #include "../../pa_bias.h"
 
 #include <aether_radio/x6200_control/control.h>
@@ -88,13 +89,12 @@ static x6200_mode_t lib_mode(radio_mode_t m) {
 
 #define PSD_BINS    512     /* dB bins in a packet, the lowest frequency first */
 #define PSD_OFFSET  126.0f  /* bin value 126 is 0 dBm: the stock X6200 GUI's constant */
-#define PSD_SPAN_HZ 384000  /* the bins at decimation 0; halved per step (the stock GUI's FFT_FULL_WIDTH) */
 #define PSD_MAX_DEC 3       /* the stock GUI goes no further (48 kHz); what the base does beyond is unknown */
 #define SMETER_CORR 4       /* dB the stock GUI adds to the base's S-meter reading */
 
 static x6200_flow_t *pack;
 static float         psd_db[PSD_BINS];
-static uint8_t       fft_dec;       /* the base's spectrum decimation as last set */
+static atomic_uchar  fft_dec;       /* the base's spectrum decimation as last set */
 static char          ver_str[32 + 1] = "?";  /* firmware field, 0x41 up to the date at 0x61 */
 static radio_base_ver_t ver;
 
@@ -938,12 +938,10 @@ bool hw_set_i(hw_param_t p, int32_t v) {
         case HW_CHARGER:        x6200_control_charger_set(v); break;
         case HW_BIAS_DRIVE:     x6200_control_bias_drive_set(v); break;
         case HW_BIAS_FINAL:     x6200_control_bias_final_set(v); break;
-        /* The GUI asks for 100 kHz over 2^v; the base's steps are 384 kHz over 2^dec: one step
-         * further than asked keeps the stream wider than the screen (192 kHz over 2^v), the GUI
-         * takes the middle of it (hw_pack_t.psd_span) */
         case HW_FFT_DEC:
-            fft_dec = v + 1 > PSD_MAX_DEC ? PSD_MAX_DEC : v + 1;
-            x6200_control_fft_dec_set(fft_dec);
+            if (v < 0 || v > PSD_MAX_DEC) return false;
+            x6200_control_fft_dec_set(v);
+            fft_dec = v;
             break;
         /* One RX filter register: low and high halves. The second filter (the X6100's wider one
          * around the first) does not exist here. gdyuldin's base wants other edges in CW (rx_filter_send); kept for
@@ -1181,7 +1179,7 @@ bool hw_flow_read(hw_pack_t *p) {
     p->n_samples  = 0;
     p->psd        = psd_db;
     p->n_psd      = PSD_BINS;
-    p->psd_span   = PSD_SPAN_HZ >> fft_dec;
+    p->psd_span   = X6200_PSD_FULL_HZ >> fft_dec;
     p->smeter_dbm = -(int16_t)pack->dbm + SMETER_CORR;
     p->lo_freq    = 0;
     p->fft_dec    = 0;

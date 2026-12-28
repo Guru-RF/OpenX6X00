@@ -108,6 +108,7 @@
 #include "button_bar.h"
 #include "recorder.h"
 #include "cfg/cfg_api.h"
+#include "cfg/scope_zoom.h"
 #include "walkie.h"
 #include "cfg/memory.h"
 #include "knob_info.h"
@@ -2617,13 +2618,9 @@ static void on_freq_change(Subject *subj, void *user_data) {
 /* The span of the waterfall changed: the scale, the spots and the band plan follow. The
  * scale is greyed while the frequency is locked */
 static void on_span_change(Subject *subj, void *user_data) {
-    int32_t  half   = 50000;
-    uint32_t color  = theme_hex(subject_i_get(freq_lock) ? TC_text_soft : TC_text);
-    int32_t  zoom   = param_i_get(cfg_mode_zoom);
-
-    if (params.waterfall_zoom.x) {
-        half /= zoom;
-    }
+    int32_t  zoom  = waterfall_zoom(param_i_get(cfg_mode_zoom), params.waterfall_zoom.x);
+    int32_t  half  = zoom_span_hz(zoom) / 2;
+    uint32_t color = theme_hex(subject_i_get(freq_lock) ? TC_text_soft : TC_text);
 
     /* The waterfall is centred on the VFO minus the IF shift */
     /* Fixed waterfall mode: the centre stays put while the VFO moves */
@@ -2642,7 +2639,7 @@ static void on_if_shift_zoom(Subject *subj, void *user_data) {
     uint32_t zoom  = param_i_get(cfg_mode_zoom);
     uint32_t fit   = zoom;
 
-    while (fit > 1 && shift * fit >= 40000) {
+    while (!zoom_wide(fit) && fit > 1 && shift * fit >= 40000) {
         fit >>= 1;
     }
     if (fit != zoom) {
