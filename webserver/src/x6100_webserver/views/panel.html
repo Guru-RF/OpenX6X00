@@ -127,6 +127,8 @@
 .pop .list .b { height:42px; }
 .pop input[type=range] { width:100%; margin:12px 0; accent-color:var(--pon); }
 .pop .big { font:700 28px/1 "SF Mono", Menlo, Consolas, monospace; text-align:center; margin:4px 0 12px; font-variant-numeric:tabular-nums; }
+#freq-entry { font:20px monospace; background:var(--pb); color:var(--pt); user-select:text; -webkit-user-select:text; -webkit-touch-callout:default; }
+#freq-preview { margin:8px 0; text-align:center; font:16px/1.3 monospace; color:var(--pd); }
 .pad { display:grid; grid-template-columns:repeat(3, 1fr); gap:6px; }
 .pad .b { height:46px; font-size:18px; }
 .pad .b.ok { background:var(--pon); border-color:var(--pon); color:#fff; }
@@ -728,21 +730,56 @@ body.app h2, body.app #intro, body.app #intro-away { display:none; }
     $box.append(big, inp, $("<div class='actions'>").append($("<button type='button' class='primary'>Done</button>").on("click", popClose)));
     pop.open();
   }
+  /* Bare numbers are always kHz. Move the decimal point in text to keep whole Hz exact. */
+  function parseFreq(text) {
+    const m = /^(\d*)(?:\.(\d+))?\s*([km]?hz)?$/i.exec(text.trim());
+    if (!m || (!m[1] && !m[2])) return null;
+    const unit = (m[3] || "kHz").toLowerCase(), places = unit === "mhz" ? 6 : unit === "khz" ? 3 : 0;
+    const fraction = m[2] || "";
+    if (/[1-9]/.test(fraction.slice(places))) return null;
+    const hz = Number(m[1] + fraction.slice(0, places).padEnd(places, "0"));
+    /* Model limits as in apps.py TUNE_RANGES. The radio checks which transverters or WR12 are on. */
+    if (hz < 100000 || hz > 1000000000) return null;
+    if (nModes === 8 && (hz > 500000000 || (hz > 55000000 && hz < 70000000))) return null;
+    return hz;
+  }
   function popFreq() {
-    let txt = "";
-    const big = $("<div class='big' role='status'>").text("kHz");
-    $box.empty().append($("<h4 id='pop-title'>").text("Frequency, kHz"), big);
+    const input = $("<input id='freq-entry' type='text' inputmode='decimal' autocomplete='off' aria-describedby='freq-preview' placeholder='14074 or 14.074 MHz'>");
+    const preview = $("<div id='freq-preview' role='status'>");
+    const tune = $("<button type='button' class='b ok' style='grid-column:1 / -1'>Tune</button>");
+    function update() {
+      const hz = parseFreq(input.val());
+      preview.text(hz !== null ? hz + " Hz" : input.val().trim() ? "Invalid frequency" : "Hz, kHz or MHz");
+      tune.prop("disabled", hz === null);
+      return hz;
+    }
+    function submit() {
+      const hz = update();
+      if (hz !== null) { popClose(); tuneTo(hz); }
+    }
+    input.on("input", update).on("keydown", function(e) {
+      if (e.key === "Enter" && !e.repeat) { e.preventDefault(); submit(); }
+    });
     const pad = $("<div class='pad'>");
     "789456123.0⌫".split("").forEach(function(k) {
       pad.append($("<button type='button' class='b'>").text(k).attr("aria-label", k === "⌫" ? "Backspace" : k === "." ? "Decimal point" : k).on("click", function() {
-        if (k === "⌫") txt = txt.slice(0, -1); else if (k === "." && txt.indexOf(".") >= 0) return; else txt += k;
-        big.text(txt ? txt + " kHz" : "kHz");
+        const el = input[0], end = el.selectionEnd;
+        const start = k === "⌫" && el.selectionStart === end ? Math.max(0, end - 1) : el.selectionStart;
+        el.setRangeText(k === "⌫" ? "" : k, start, end, "end");
+        update();
       }));
     });
-    pad.append($("<button type='button' class='b ok' style='grid-column:1 / -1'>Tune</button>").on("click", function() {
-      const k = parseFloat(txt); if (!isNaN(k) && k > 0) { tuneTo(k < 60000 ? k * 1000 : k); } popClose();
-    }));
-    $box.append(pad); pop.open();
+    ["Hz", "kHz", "MHz"].forEach(function(unit) {
+      pad.append($("<button type='button' class='b'>").text(unit).on("click", function() {
+        const number = input.val().trim().replace(/[km]?hz$/i, "").trim();
+        input.val(number + " " + unit);
+        input[0].selectionStart = input[0].selectionEnd = number.length;
+        update();
+      }));
+    });
+    pad.append(tune.on("click", submit));
+    $box.empty().append($("<h4 id='pop-title'><label for='freq-entry'>Frequency (default kHz)</label></h4>"), input, preview, pad);
+    update(); pop.open();
   }
   function popFilter() {
     const s = state; if (!s) return;

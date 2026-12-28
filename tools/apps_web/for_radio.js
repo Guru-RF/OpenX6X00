@@ -78,7 +78,7 @@ for (const view of ['panel.html', 'remote.html']) {
     p.ctx.popFreq();
     check(doc.body, false, false);
     check(ptt, false, false);
-    assert.equal(doc.activeElement, doc.querySelector('#pop button'));
+    assert.equal(doc.activeElement, doc.querySelector('#pop input'));
     p.key('keydown', 'Escape');
     assert.equal(doc.activeElement, freq);
   }
