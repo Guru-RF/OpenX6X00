@@ -41,6 +41,7 @@ extern "C" {
 }
 #include "voice.h"
 
+#define STATE_MARK_OK  LV_STATE_USER_3  /* alternative active colour on the button itself */
 #define STATE_ASSIGNED LV_STATE_USER_1  /* bound to a knob in the knob binds */
 #define STATE_ACTIVE   LV_STATE_USER_2  /* the knob is on this control now */
 
@@ -619,6 +620,7 @@ static void slot_refresh(disp_btn_t *s) {
             set_btn_text(s, "");
     }
     set_state(s->parent, LV_STATE_CHECKED, d->mark);
+    set_state(s->parent, STATE_MARK_OK, d->mark && d->mark_ok);
     set_state(s->parent, LV_STATE_DISABLED, d->disabled);
     marks_refresh(s);
 }
@@ -627,7 +629,7 @@ static void slot_clear(disp_btn_t *s) {
     button_data_t *d = s->data;
 
     set_btn_text(s, "");
-    lv_obj_clear_state(s->parent, LV_STATE_CHECKED | LV_STATE_DISABLED);
+    lv_obj_clear_state(s->parent, LV_STATE_CHECKED | LV_STATE_DISABLED | STATE_MARK_OK);
     for (lv_obj_t *m : {s->vol_mark, s->mfk_mark}) {
         lv_obj_clear_state(m, STATE_ASSIGNED);
         lv_obj_add_flag(m, LV_OBJ_FLAG_HIDDEN);
@@ -695,6 +697,7 @@ static void make_slot(disp_btn_t *s, lv_obj_t *parent, lv_coord_t x, uint8_t idx
     lv_obj_remove_style_all(f);
     lv_obj_add_style(f, &btn_style, 0);
     lv_obj_add_style(f, &btn_active_style, LV_STATE_CHECKED);
+    lv_obj_add_style(f, &btn_ok_style, STATE_MARK_OK);
     lv_obj_add_style(f, &btn_disabled_style, LV_STATE_DISABLED);
     /* Drawn buttons: 1 px apart on every side, more when the theme says (btn_gap) */
     lv_obj_set_pos(f, x + BTN_INSET, BOARD_DISP_H - BTN_HEIGHT + BTN_INSET);

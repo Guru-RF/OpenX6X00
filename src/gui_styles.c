@@ -19,7 +19,7 @@ const uint32_t *wf_palette;
 lv_color_t      bg_color;
 
 lv_style_t background_style, spectrum_style, freq_style, waterfall_style;
-lv_style_t btn_style, btn_active_style, btn_disabled_style;
+lv_style_t btn_style, btn_active_style, btn_ok_style, btn_disabled_style;
 lv_style_t btn_mark_style, btn_mark_assigned_style, btn_mark_active_style;
 lv_style_t msg_style, msg_tiny_style, clock_style, knobs_style;
 lv_style_t info_style, info_row_style, info_item_style, meter_style, tx_info_style;
@@ -246,7 +246,7 @@ static void deck_layout(void) {
 void styles_init(void) {
     lv_style_t *all[] = {
         &background_style, &spectrum_style, &freq_style, &waterfall_style,
-        &btn_style, &btn_active_style, &btn_disabled_style, &btn_mark_style, &btn_mark_assigned_style,
+        &btn_style, &btn_active_style, &btn_ok_style, &btn_disabled_style, &btn_mark_style, &btn_mark_assigned_style,
         &btn_mark_active_style, &msg_style, &msg_tiny_style, &panel_style, &panel_info_style,
         &dialog_style, &freq_strip_style, &dialog_item_style, &dialog_item_focus_style,
         &dialog_item_edited_style, &dialog_dropdown_list_style, &dialog_dropdown_sel_style,
@@ -331,6 +331,14 @@ static void button_colours(void) {
         lv_style_set_border_width(&btn_active_style, 1);
     }
     lv_style_set_text_color(&btn_active_style, TC(btn_active_text));
+
+    /* Keep the active border shape, including on themes with button images. */
+    lv_style_set_bg_img_src(&btn_ok_style, NULL);
+    lv_style_set_bg_opa(&btn_ok_style, LV_OPA_COVER);
+    lv_style_set_bg_color(&btn_ok_style, TC(ok_bg));
+    lv_style_set_bg_grad_dir(&btn_ok_style, LV_GRAD_DIR_NONE);
+    lv_style_set_border_color(&btn_ok_style, TC(ok));
+    lv_style_set_text_color(&btn_ok_style, TC(ok));
 
     /* disabled: the same solid button, text and border dimmed */
     lv_style_set_opa(&btn_disabled_style, LV_OPA_COVER);

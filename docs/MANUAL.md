@@ -4127,26 +4127,45 @@ fade out while it turns, to show the waterfall under them. The lane, the
 tiles, the slot lines and the CQs' look in the list are F4OLI's redesign
 (OlivLoze's fork).
 
-Buttons:
+Press the page key to go forward or hold it to go back. It is **F3** on
+page 1 and **F1** on the other pages. Hold **F3** on page 1 to go straight
+to **TX Call** on page 5.
 
-| Page | Buttons |
-|---|---|
-| 1 operate | TX CQ (hold for Auto Answer), TX Call (hold to type a callsign), Show: All / CQ (held: the For you strip on / off), View: Traffic / Tiles |
-| 2 the QSO | Auto (hold for Gatherer), Hold Freq, Retries, Force QSO save |
-| 3 the band | Mode: FT8 / FT4 / FT2, Freq: Preset / 14.091, Hound: Off / On, Power |
-| 4 tools | CQ Modifier, Time Sync, Live Map (held: the Log Map), Ext tune (see [TUNE for an external tuner](#tune-for-an-external-tuner)) |
-| 5 | Log Map, For you, CQ rows: Edge / Filled, CQ limit |
+| Page | F1 | F2 | F3 | F4 | F5 |
+|---|---|---|---|---|---|
+| 1 operate | AA CQ (hold to start) | TX CQ | Page | Show: All / CQ (hold for the For you strip) | View: Traffic / Tiles |
+| 2 the QSO | Page | Auto (hold for Gatherer) | Hold Freq | Retries | Force QSO save |
+| 3 the band | Page | Mode: FT8 / FT4 / FT2 | Freq: Preset / 14.091 | Hound: Off / On | Power |
+| 4 tools | Page | CQ Modifier | Time Sync | Live Map (hold for Log Map) | [Ext tune](#tune-for-an-external-tuner) |
+| 5 | Page | TX Call (hold to type a callsign) | For you | CQ rows: Edge / Filled | CQ limit |
 
 - Show: CQ shows the CQs and the messages to you; All shows all traffic. It
   filters the tiles and the lane as it does the list: a station seen in
   another QSO under All goes from them at once.
 - View: the traffic (the list) or the tiles, below. The radio keeps your
   choice until it restarts; it starts on the traffic.
-- TX CQ calls CQ. A band key, Freq or Mode ends the CQ: TX CQ goes to
-  Disabled (after a band key or Freq the radio also says "CQ off: press TX
-  CQ to call on this frequency"), and one press calls again there. A reply,
-  yours or Auto's, ends an ordinary CQ too. TX Call allows
-  or stops transmitting; stopping cuts a transmission in progress.
+- **AA CQ (Auto Answer)**. With **TX Call** enabled and no CQ, QSO,
+  Hound or Gatherer active, hold **F1** on page 1. The radio answers the
+  strongest remote CQ by SNR at the end of the receive slot. It skips your
+  own call and takes the first decode on a tie. The reply uses the opposite
+  slot, just like pressing the row. After sign-off or timeout it listens for
+  a fresh CQ. AA CQ never calls CQ itself. Press **F1** once to stop.
+- **TX CQ**. Press **F2** on page 1 to call CQ repeatedly. The radio
+  keeps calling until someone answers. With **Auto** on, the radio works
+  the caller. With Auto off, press the caller's rows to reply. After
+  sign-off or timeout the radio calls CQ again. It ignores other stations'
+  CQs. Press **F2** once to stop.
+- Both runs start off each time you open the app and work in FT8 and FT4
+  only. FT2 keeps its usual finite CQ retries. The active button shows
+  **Stop** and changes colour. On RF.Guru, AA CQ is amber and TX CQ is
+  green. Traffic shows a line before and after each exchange, for example
+  "Start QSO with G4ABC" and "End QSO with G4ABC". Tiles shows these as
+  popups. Hold Freq and Retries apply to each contact.
+- **TX Call** on page 5 enables or stops transmission. Turning it off
+  interrupts a transmission and ends either run. Changing band, dial
+  frequency or mode, entering Hound, leaving the app or a high-SWR stop
+  also ends the run. Typing a callsign or choosing another station's CQ
+  takes over. Your saved Auto setting stays as it was.
 - If high SWR stops an FT8 or FT4 transmission, TX Call and TX CQ both switch
   off and the interrupted message is cleared. Even with Auto on, the radio waits
   for you to press TX Call, press TX CQ or select a call before sending again.
@@ -4173,21 +4192,6 @@ Buttons:
   nothing moves on by itself: press the station's row for each next message
   (its report, its RR73). Until then the message queued goes out again, up
   to its Retries, and the other station may give up.
-- **Auto Answer** starts off each time you open the app. In FT8 or FT4,
-  enable **TX Call** and hold **TX CQ** on page 1 with no QSO, CQ, Hound
-  or Gatherer active. A short press starts an ordinary CQ. While armed,
-  the button shows **Auto Answer** over **Stop** in the theme's active colour.
-  The radio works one station at a time. When free, it answers the strongest
-  CQ by SNR from the receive slot just ended, skipping your own call. A tie
-  goes to the first one decoded. The reply uses the opposite slot, just like
-  pressing the row. If there is no CQ to answer, the radio calls CQ itself
-  and answers callers. After sign-off or timeout it keeps going, calling CQ
-  again or answering a fresh CQ. Hold Freq and Retries apply to each contact.
-  For example, Traffic shows "Start QSO with G4ABC" and "End QSO with G4ABC".
-  In Tiles these lines appear as popups. Your saved Auto setting stays as it was.
-  To stop, hold the button again, press **Stop** or turn off **TX Call**.
-  Selecting a station by hand takes over. Changing band, dial frequency or
-  mode, entering Hound, leaving the app or a high-SWR stop ends Auto Answer.
 - **Gatherer** (FT8 and FT4 only). Hold **Auto** on page 2 to select it,
   then press **TX CQ** on page 1 once to start. Gatherer keeps calling CQ
   until someone answers. It takes the first caller in decode order, carries
@@ -4334,7 +4338,7 @@ shown as `<...>`, see below) has no station to answer: the radio says "No
 call to answer in that message" and sends nothing.
 
 Calling by callsign. To call a station before you decode its CQ, set your
-TX offset with the main knob, hold **TX Call** on page 1, type the other
+TX offset with the main knob, hold **TX Call** on page 5, type the other
 station's callsign and press Enter or the tick. The radio turns TX Call on,
 replaces any queued CQ and sends the usual CQ answer at your offset in the
 first available slot. Auto and Retries work as for a reply from the list.
@@ -4376,7 +4380,7 @@ second entry.
   retries ran out, or the QSO you went on to has ended: logged, and your RR73
   or 73 gone out), a late R+report makes its QSO the one in progress
   again, and with Auto it gets your RR73, so that the other station can log
-  the QSO too; that ends the CQ, as any answer of Auto's does. In Hound mode
+  the QSO too. A running TX CQ resumes afterwards. In Hound mode
   no late message is answered, and the Fox's QSO is logged by Hound alone.
 - A call from that station, or a press on its row, takes the same QSO up
   again, and it goes on as any QSO does.
@@ -4457,9 +4461,9 @@ QSO with a CB call on either side goes to Wavelog. Transmitting on 11 m goes
 by the radio's rule, as anywhere outside the amateur bands: refused unless
 TX outside ham bands is on (see [CB](#cb)).
 
-Log Map. Page 5 > Log Map, or Live Map held (page 4), shows the logged stations on a world map centred on you:
-great-circle paths, a dot and the callsign for each station. Calls and dots
-are larger since v0.119. ESC or Log Map closes it.
+Log Map. Hold Live Map on page 4 to see logged stations on a world map
+centred on you, with great-circle paths, a dot and the callsign for each
+station. Calls and dots are larger since v0.119. ESC or Live Map closes it.
 
 Live Map. Page 4 > Live Map puts on the same map every station decoded in
 the last 15 minutes that sent a grid (a CQ or a reply with its 4-character
@@ -4506,14 +4510,14 @@ log program's WSJT-X input) gets the phone and CW QSOs too. `enabled=0` turns
 all of it off.
 
 Custom frequency. DXpeditions often work away from 14.074, e.g. H49A on
-14.091. Page 4 > Freq lists the mode's preset frequencies, one per band: pick
+14.091. Page 3 > Freq lists the mode's preset frequencies, one per band: pick
 one with the knob and press. Hold Freq for the keyboard: type the dial frequency in kHz
 (14091) or MHz (14.091) and press Enter. The radio goes there in USB-D, the
 rows say "RX FT8 Custom 14.091" and the button shows 14.091. It is kept for
 the next time. An empty entry, a band key or a Mode change goes back to the
 preset list. Range 1800 - 54000 kHz. The web remote's "base" reports it.
 
-Hound mode. For an FT8 DXpedition in Fox and Hound mode (FT8 only). Page 4 >
+Hound mode. For an FT8 DXpedition in Fox and Hound mode (FT8 only). Page 3 >
 Hound: On, then select the Fox's CQ and press. The rules are WSJT-X's (K1JT
 and the WSJT-X team, GPL v3):
 
