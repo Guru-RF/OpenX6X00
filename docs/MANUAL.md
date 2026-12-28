@@ -9815,10 +9815,17 @@ browser paired at home on any device.
 - CW: the radio's CW decoder's text as it comes (in CW mode, Settings > CW);
   LOG takes the last call sign in it to the Log tab.
 - Log: a QSO by hand (voice, CW, or a keyboard mode such as PSK31): call,
-  RST sent and received, a name, LOG. It goes to the day's ADIF log on the
-  radio on the radio's frequency (the web Logs page lists it), as a QSO from
-  the CW keyboard does, also during a Field Ops activation: a QSO for the
-  activation is logged with Field Ops' Log QSO. The mode is the one of the digital app open on the radio
+  RST sent and received, a name, LOG. During Field Ops the Panel shows
+  the programme, reference, station and count. LOG adds to that activation.
+  A change of activation before the radio writes the QSO cancels the entry.
+  Reopening the tab reads the activation and its last stored QSO from the radio.
+  Check the frequency, mode, UTC and reference there. Correct last QSO changes
+  the call, reports or name in place, keeping those details and the next draft.
+  Spot, automatic uploads for that contact and a manual QRZ upload of the log
+  have separate results. Check any copies already uploaded after a correction.
+  Outside an activation, and through Tailscale Funnel where the log editor
+  and Field Ops are unavailable, LOG writes the day's log.
+  The mode is the one of the digital app open on the radio
   (PSK31, PSK63, OLIVIA, CONTESTI, JTTY, RTTY, SSTV, FT8, FT4, FT2, JS8, WSPR), else
   the radio's (CW, SSB, AM, FM, and FT8 or FT4 on their frequencies). In CW
   or CW-R it is CW, also with RTTY or SSTV open (they leave the mode free).
@@ -10033,8 +10040,9 @@ connection"), or left without an answer by a reload, is asked about when the
 link is back, and the radio's answer settles it. When the radio has no
 record of it (it never saw it, restarted since, or no longer keeps the
 answer: it cannot tell which), the row says so and leaves it to the
-operator, who checks the Logs page and taps Send again or Forget. The page
-never retries by itself when a duplicate is possible.
+operator. Check again asks only for the receipt. The Panel holds another
+entry for that call until the radio answers or you choose Forget. Check
+the Logs page before doing so. Enter the QSO again only if it is missing.
 
 The number is one no other tab and no reload of the browser picks, and the
 radio's answer is bound to the QSO it was given for, so two Panel tabs open
@@ -10042,10 +10050,8 @@ side by side never take each other's "logged". The QSOs waiting for an
 answer are kept in the browser one by one, so neither tab's list overwrites
 the other's and a reloaded tab still has its own (without the browser's
 storage, as in some private windows, they live as long as the page). A
-number the radio already holds for another QSO (a tab still showing a page
-from before this update, which counted from 1) is answered "not logged: the
-radio holds another QSO under this number"; Send again sends it under a new
-number.
+number the radio already holds for another QSO shows as a receipt
+conflict. Check the Logs page as for a missing answer.
 
 ### Pairing and control
 

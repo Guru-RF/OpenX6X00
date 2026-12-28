@@ -186,6 +186,13 @@ body.app h2, body.app #intro, body.app #intro-away { display:none; }
 .pn-bar .health { margin-left: auto; }
 .pn-bar .status { margin-left: 0; }
 .msg .primary, .msg .ghost { margin: 0 4px; }
+#lg-field { font:13px/1.45 system-ui,sans-serif; overflow-wrap:anywhere; margin-bottom:8px; }
+#lg-field b { color:var(--pa); }
+#lg-field .b { padding:5px 10px; margin-top:4px; }
+#lg-field [hidden] { display:none; }
+#lg-last { font-variant-numeric:tabular-nums; border-top:1px solid var(--pl); margin-top:5px; padding-top:5px; }
+#lgrows li { grid-template-columns:1fr; white-space:normal; }
+#lgrows li .i { width:auto; height:auto; }
 #lgrows .i .b { height: 24px; padding: 0 8px; margin-left: 6px; font-size: 11px; }
 </style>
 
@@ -323,9 +330,17 @@ body.app h2, body.app #intro, body.app #intro-away { display:none; }
       <p class="sub" style="margin:8px 0 0;font-size:12px">The radio's CW decoder (Settings > CW): its text as it comes, in CW mode.</p>
     </div>
     <div class="tab" id="tab-log">
+      <div id="lg-field">
+        <b id="lg-title">Checking Field Ops…</b>
+        <div id="lg-station"></div>
+        <div id="lg-spot"></div>
+        <div id="lg-last"></div>
+        <div id="lg-uploads"></div>
+        <button type="button" class="b" id="lg-correct" hidden>Correct last QSO</button>
+      </div>
       <div class="logf"><input id="lg-call" aria-label="Call sign" placeholder="CALL" autocapitalize="characters" autocomplete="off"><input id="lg-rs" aria-label="RST sent" placeholder="RST s" value="59"><input id="lg-rr" aria-label="RST received" placeholder="RST r" value="59"></div>
       <div class="logf2"><input id="lg-name" aria-label="Name (optional)" placeholder="Name (optional)" autocomplete="off"><button class="b" id="lg-log" style="height:40px;padding:0 18px">LOG</button></div>
-      <p class="sub" style="margin:10px 0 0;font-size:12px">A QSO by hand (voice, CW, or PSK, Olivia, Contestia, JTTY, RTTY) on the radio's frequency, into the day's ADIF log on the radio (the web Logs page lists it). Its mode is the one of the app open on the radio, else the radio's; in USB-D or LSB-D with no app, away from FT8 and FT4, it has none: set it on the Logs page. FT8, FT4, FT2 and JS8 log their own QSOs. Each QSO is confirmed by the radio: one sent into a dropped connection is asked about when the link is back, and never logged twice.</p>
+      <p class="sub" style="margin:10px 0 0;font-size:12px">The radio records its frequency, UTC and the open app’s mode or the radio mode. If USB-D or LSB-D leaves the mode blank, set it on the Logs page. After a disconnect the Panel checks the receipt without sending the QSO again.</p>
       <ul class="ft" id="lgrows"></ul>
     </div>
     <div class="tab cur" id="tab-spots"><ul class="spots" id="spots"><li style="display:block;color:var(--pd)">No spots yet: the cluster is set on the radio (Cluster page).</li></ul></div>
@@ -1100,6 +1115,62 @@ body.app h2, body.app #intro, body.app #intro-away { display:none; }
   }
   $("#cw-clear").on("click", function() { cwEl.textContent = ""; });
   $("#cw-log").on("click", function() { const c = $("#cw-log span").text(); if (c && c !== "last call") { $("#lg-call").val(c); $("#lg-rs, #lg-rr").val(state && (state.mode === 4 || state.mode === 5) ? "599" : "59"); $('.tabs button[data-tab="log"]').trigger("click"); } });
+  /* ---- Field Ops ---- */
+  let activation = null, fieldRequest = 0;
+  function storedQso(q) {
+    const d = q.qso_date || "", t = q.time_on || "";
+    const utc = d && t ? d.slice(0, 4) + "-" + d.slice(4, 6) + "-" + d.slice(6) + " " +
+      t.slice(0, 2) + ":" + t.slice(2, 4) + (t.length > 4 ? ":" + t.slice(4) : "") + " UTC" : "No UTC";
+    return [q.call, q.rst_sent, q.rst_rcvd, q.freq ? q.freq + " MHz" : "No frequency", q.mode || "No mode", utc,
+            q.station_callsign, q.my_gridsquare, q.my_sota_ref || q.my_pota_ref || q.my_sig_info || "No reference"].filter(Boolean).join(" · ");
+  }
+  function showField(a) {
+    activation = a;
+    const q = a && a.last;
+    $("#lg-title").text(!a ? "Field Ops unavailable" : a.context ? a.programme + " " + a.ref + " · " + a.count + (a.count === 1 ? " QSO" : " QSOs") : "Day log");
+    $("#lg-station").text(a ? ["Station profile · " + (a.station || "unset"), a.grid, a.profile && "Wavelog " + a.profile,
+                              a.qrz_profile && "QRZ " + a.qrz_profile].filter(Boolean).join(" · ") : "");
+    $("#lg-spot").text(a && a.context ? "Spot · " + (a.spot || "No result") : "");
+    $("#lg-last").toggle(!!(a && a.context)).text(q ? "Last stored · " + storedQso(q) : "No stored QSOs");
+    $("#lg-uploads").text(a ? [q && "Uploads · Wavelog " + (a.wavelog || "—") + " · QRZ " + (a.qrz || "—"),
+                                a.upload && "Manual QRZ · " + a.upload].filter(Boolean).join(" · ") : "");
+    $("#lg-correct").prop("hidden", !q);
+  }
+  function refreshField() {
+    if (FUNNEL || !link || !link.up || !$("#tab-log").hasClass("cur")) return;
+    const request = ++fieldRequest;
+    $.ajax({url: "/api/field/activation", timeout: X6100_WAIT_MS,
+      success: function(a) { if (request === fieldRequest) showField(a); },
+      error: function() { if (request === fieldRequest) showField(null); }});
+  }
+  if (FUNNEL) $("#lg-field").text("Day log · Field Ops is available on the radio’s network");
+  setInterval(refreshField, 15000);
+  $("#lg-correct").on("click", function() {
+    const q = activation && activation.last;
+    if (!q) return;
+    /* Keep this record's identity even if a refresh brings in a newer QSO. Leave the next draft alone. */
+    const form = $("<div class='logf'>"), fields = {};
+    for (const [k, label] of [["call", "Call sign"], ["rst_sent", "RST sent"], ["rst_rcvd", "RST received"], ["name", "Name"]]) {
+      fields[k] = $("<input autocomplete='off'>").attr({"aria-label": label, placeholder: label}).val(q[k] || "");
+      if (k === "name") fields[k].css("grid-column", "1 / -1");
+      form.append(fields[k]);
+    }
+    const hint = $("<div class='fhint' role='status'>This changes the radio log. Check any copies already uploaded.</div>");
+    const save = $("<button type='button' class='primary'>Save correction</button>").on("click", function() {
+      const changes = {};
+      for (const k in fields) if (fields[k].val() !== (q[k] || "")) changes[k] = fields[k].val();
+      if (!Object.keys(changes).length) { popClose(); return; }
+      save.prop("disabled", true);
+      $.ajax({url: "/api/logs/" + encodeURIComponent(q.file) + "/" + q.n + "?id=" + q.id,
+        type: "PUT", contentType: "application/json", data: JSON.stringify(changes), timeout: X6100_WAIT_MS,
+        success: function(r) { if ($box.find(".primary")[0] === save[0]) popClose(); status(r.note || "QSO corrected", !!r.note); refreshField(); },
+        error: function(xhr, why) { save.prop("disabled", false); hint.text(x6100FailText(xhr, why)); refreshField(); }});
+    });
+    $box.empty().append($("<h4 id='pop-title'>Correct stored QSO</h4>"), $("<p>").text(storedQso(q)), form, hint,
+      $("<div class='actions'>").append($("<button type='button'>Cancel</button>").on("click", popClose), save));
+    pop.open();
+  });
+
   /* Every QSO goes with a number no other tab, reload or page of this browser picks ("logq ID ..."): 53 random
    * bits. The tabs of a browser share its session, and each counting from 1 gave two QSOs one number, the
    * second answered with the first's "ok" and never written (audit C03). The radio answers "logged ID ok|no"
@@ -1107,10 +1178,8 @@ body.app h2, body.app #intro, body.app #intro-away { display:none; }
    * "conflict" (a page from before C03 counting from 1), never that QSO's answer. One without an answer (the
    * link dropped, the page reloaded) is asked about ("logq? ID QSO") when the link is back: "ok" or "no"
    * settles it; "unknown" means the radio never saw it, restarted since, or no longer keeps the answer, and
-   * the radio cannot tell which. That is for the operator: the Logs page tells, the row offers Send again
-   * (the radio writes a number it already knows only once; after a conflict, under a new number) or Forget.
-   * A retry is never automatic when a duplicate is possible (R6, audit B07). The unanswered are kept each
-   * under its own key, so tabs do not overwrite each other's list; a page starts with all of them. */
+   * the radio cannot tell which. Never resend an uncertain QSO, even if the operator taps LOG again.
+   * Each unanswered QSO has its own key across tabs and reloads. */
   const LOGQ = "x6100logq:", pend = {};
   function logId() {
     const r = new Uint32Array(2);
@@ -1125,10 +1194,17 @@ body.app h2, body.app #intro, body.app #intro-away { display:none; }
     Object.keys(pref.logPending).forEach(function(id) { pend[id] = pref.logPending[id]; pendSave(id); });
     delete pref.logPending; delete pref.logSeq; savePref();
   }
-  /* another tab settled or forgot one this page took over at its start: not this page's to ask about */
+  /* Another tab submitted, settled or forgot a QSO. Guard the call here too. */
   window.addEventListener("storage", function(e) {
-    if (!e.key || e.key.indexOf(LOGQ) !== 0 || e.newValue !== null) return;
+    if (!e.key || e.key.indexOf(LOGQ) !== 0) return;
     const id = e.key.slice(LOGQ.length);
+    if (e.newValue !== null) {
+      if (!pend[id]) {
+        pend[id] = JSON.parse(e.newValue);
+        logRow(id, pend[id].label, "waiting for the radio");
+      }
+      return;
+    }
     if (pend[id]) { delete pend[id]; $("#lgrows li[data-id='" + id + "']").remove(); }
   });
   function logRow(id, label, st) {
@@ -1137,46 +1213,51 @@ body.app h2, body.app #intro, body.app #intro-away { display:none; }
     li.find(".i").text(st);
     return li;
   }
+  function logCall(p) { return p.text.replace(/^@[^|]*\|/, "").split("|")[0]; }
   function logSend(id, p) { logRow(id, p.label, send("logq " + id + " " + p.text) ? "sending..." : "waiting for the connection"); }
   function logAsk(id) { send("logq? " + id + " " + pend[id].text); }
   function logAnswer(id, r, silent) {
     const p = pend[id];
     if (!p) return;           /* another tab's QSO (the radio tells every page of the session), or one forgotten */
+    if (r === "pending") { p.asks = 0; logRow(id, p.label, "waiting for the radio"); return; }
     if (r === "ok") {
       logRow(id, p.label, "logged"); status("QSO logged");
-      if (p.draft && $("#lg-call").val().trim().toUpperCase() === p.text.split("|")[0]) { $("#lg-call, #lg-name").val(""); draftSave(); }   /* the form still shows it */
+      if (p.draft && $("#lg-call").val().trim().toUpperCase() === logCall(p)) { $("#lg-call, #lg-name").val(""); draftSave(); }   /* the form still shows it */
     }
     else if (r === "no") { logRow(id, p.label, "refused (see the radio)"); status("QSO not logged (see the radio)", true); }
     else {
-      const conflict = r === "conflict";
-      const li = logRow(id, p.label, conflict ? "not logged: the radio holds another QSO under this number, check the Logs page" : silent ? "no answer: check the Logs page before sending again" : "not confirmed: the radio has no record of it, check the Logs page");
-      li.find(".i").append($("<button type='button' class='b'>Send again</button>").on("click", function() {
-        let sid = id;
-        if (conflict) { sid = logId(); delete pend[id]; pendSave(id); pend[sid] = p; li.attr("data-id", sid); }
-        p.tries = 0; p.asks = 0; p.boot = link.boot; p.t = Date.now(); pendSave(sid); logSend(sid, p);
-      }), $("<button type='button' class='b'>Forget</button>").on("click", function() { delete pend[id]; pendSave(id); li.remove(); }));
+      p.asks = 4;
+      const li = logRow(id, p.label, (r === "conflict" ? "Receipt conflict" : silent ? "No answer" : "Unconfirmed") + " · Check the Logs page");
+      li.find(".i").append($("<button type='button' class='b'>Check again</button>").on("click", function() { p.asks = 0; logAsk(id); refreshField(); }),
+        $("<button type='button' class='b'>Forget</button>").on("click", function() { delete pend[id]; pendSave(id); li.remove(); }));
       return;
     }
     delete pend[id]; pendSave(id);
+    refreshField();
   }
-  function logReconcile() { Object.keys(pend).forEach(function(id) { pend[id].asked = Date.now(); logAsk(id); }); }
+  function logReconcile() { refreshField(); Object.keys(pend).forEach(function(id) { pend[id].asks = 0; pend[id].asked = Date.now(); logAsk(id); }); }
   function logTick() {
     if (!link.up) return;
     const now = Date.now();
     Object.keys(pend).forEach(function(id) {
       const p = pend[id];
-      if (now - Math.max(p.t, p.asked || 0) < 8000) return;
-      p.asks = (p.asks || 0) + 1; p.asked = now; pendSave(id);
-      if (p.asks > 3) logAnswer(id, "unknown", true); else logAsk(id);
+      if (p.asks >= 4 || now - Math.max(p.t, p.asked || 0) < 8000) return;
+      p.asks = (p.asks || 0) + 1; p.asked = now;
+      if (p.asks === 4) logAnswer(id, "unknown", true); else logAsk(id);
     });
   }
   Object.keys(pend).forEach(function(id) { logRow(id, pend[id].label, "unanswered (" + RadioLink.age(Date.now() - pend[id].t) + " ago)"); });
   $("#lg-log").on("click", function() {
     const call = $("#lg-call").val().trim().toUpperCase();
-    if (!call) { status("A call sign first", true); return; }
+    if (!/^[A-Z0-9/-]{1,15}$/.test(call)) { status("Enter a call sign (up to 15 characters)", true); return; }
+    if (!link.up || link.stalled || (!FUNNEL && !activation)) { status("Wait for the radio and the log destination", true); refreshField(); return; }
+    if (Object.values(pend).some(p => logCall(p) === call)) { status("Check the unanswered QSO first", true); return; }
+    const prefix = FUNNEL ? "" : "@" + activation.context + "|";
     const id = logId();
     const rs = $("#lg-rs").val().trim(), rr = $("#lg-rr").val().trim();
-    pend[id] = {text: [call, rs, rr, $("#lg-name").val().trim()].join("|").replace(/\n/g, " "), label: new Date().toISOString().slice(11, 16) + " " + call + " " + rs + " " + rr, t: Date.now(), boot: link.boot, tries: 0, asks: 0, draft: true};
+    pend[id] = {text: prefix + [call, rs, rr, $("#lg-name").val().trim()].join("|").replace(/\n/g, " "),
+                label: [new Date().toISOString().slice(11, 16), call, rs, rr, activation && activation.ref].filter(Boolean).join(" "),
+                t: Date.now(), asks: 0, draft: true};
     pendSave(id);
     logSend(id, pend[id]);
   });
@@ -1197,6 +1278,7 @@ body.app h2, body.app #intro, body.app #intro-away { display:none; }
     $(".tabs button").attr("aria-selected", "false"); $(this).attr("aria-selected", "true");
     $(".tab").removeClass("cur"); $("#tab-" + t).addClass("cur");
     $("#phone-log").text(t === "log" ? "Save" : "Log");
+    if (t === "log") refreshField();
     const want = t === "screen";
     if (want !== screenOn) { screenOn = want; send("screen " + (want ? 1 : 0)); }
     pref.tab = t; savePref();
@@ -1317,6 +1399,7 @@ body.app h2, body.app #intro, body.app #intro-away { display:none; }
   }
   function dropped(wasUp) {
     lastTx = null; showTrx();
+    if (!FUNNEL) { fieldRequest++; showField(null); }
     const hadKeys = letGo("The link dropped: the transmission is over. Press PTT again when it is back");
     radio.classList.add("stale");
     if (hadKeys) status("Connection lost: keys released, press again when it is back", true);

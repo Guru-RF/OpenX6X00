@@ -134,6 +134,7 @@ static struct {
     bool        active;
     time_t      start;
     char        log[160];
+    char        spot[40], upload[64];   /* last spot and manual QRZ upload, without helper output */
 } st = {.prog = 'S'};
 static bool st_loaded;
 
@@ -359,6 +360,7 @@ static void state_save(void) {
     fprintf(f, "screen=%d\nhome=%s\nprog=%c\nactive=%d\nstart=%lld\nlog=%s\n", st.screen, tile_name(st.home_sel),
             st.prog,
             st.active, (long long)st.start, st.log);
+    fprintf(f, "spot=%s\nupload=%s\n", st.spot, st.upload);
     if (st.have_ref) {
         char pos[48] = "\t";     /* a castle with no position in the list: both empty, as in refs.tsv */
         if (!isnan(st.ref.lat) && !isnan(st.ref.lon))
@@ -397,6 +399,10 @@ static void state_load(void) {
             st.start = (time_t)atoll(v);
         else if (!strcmp(line, "log"))
             snprintf(st.log, sizeof(st.log), "%s", v);
+        else if (!strcmp(line, "spot"))
+            snprintf(st.spot, sizeof(st.spot), "%s", !strcmp(v, "Sending") ? "Unconfirmed" : v);
+        else if (!strcmp(line, "upload"))
+            snprintf(st.upload, sizeof(st.upload), "%s", !strcmp(v, "Sending") ? "Unconfirmed" : v);
         else if (!strcmp(line, "ref"))
             st.have_ref = field_ref_parse(v, &st.ref);
     }
@@ -405,6 +411,16 @@ static void state_load(void) {
         st.screen = SCR_HOME;
     if (st.home_sel < 0 || st.home_sel >= HOME_TILES)
         st.home_sel = 0;
+}
+
+/* A Panel submission can arrive before Field Ops has been opened after a restart. */
+static void ensure_state(void) {
+    if (!st_loaded) {
+        state_load();
+        st_loaded = true;
+        if (st.active && st.log[0])
+            log_load();
+    }
 }
 
 /* Helpers */
@@ -550,26 +566,31 @@ static void freq_text(char *buf, size_t size, int32_t hz) {
 
 /* x6100-field jobs */
 
+static void update_done(const char *line);
 typedef void (*job_done_t)(const char *line);
 
 typedef struct {
     job_done_t done;
+    time_t     start;
     char       line[160];
 } job_result_t;
 
 typedef struct {
     job_done_t done;
+    time_t     start;
     char       cmd[400];
 } job_t;
 
 static void job_result_cb(void *arg) {
     job_result_t *r = arg;
-    r->done(r->line);
+    /* A spot or QRZ result from a previous activation must not follow us into the next. */
+    if (r->done == update_done || r->start == st.start)
+        r->done(r->line);
 }
 
 static void *job_thread(void *arg) {
     job_t       *j = arg;
-    job_result_t r = {.done = j->done, .line = "error no answer"};
+    job_result_t r = {.done = j->done, .start = j->start, .line = "error no answer"};
     FILE        *p = popen(j->cmd, "r");
 
     if (p) {
@@ -595,8 +616,9 @@ static bool job_start(job_done_t done, const char *fmt, ...) {
         msg_update_text_fmt("Field: wait, still busy");
         return false;
     }
-    j       = calloc(1, sizeof(*j));
-    j->done = done;
+    j        = calloc(1, sizeof(*j));
+    j->done  = done;
+    j->start = st.start;
     va_start(ap, fmt);
     vsnprintf(j->cmd, sizeof(j->cmd), fmt, ap);
     va_end(ap);
@@ -3072,6 +3094,7 @@ static bool activation_start(void) {
         return false;
     }
     st.active = true;
+    st.spot[0] = st.upload[0] = 0;
     st.start  = time(NULL);
     spotted   = false;
     wwbota_id[0] = 0;
@@ -3131,6 +3154,13 @@ static void activate_cb(button_data_t *b) {
     activation_end();
 }
 
+static void spot_result(const char *result) {
+    if (st.active) {
+        snprintf(st.spot, sizeof(st.spot), "%s", result);
+        state_save();
+    }
+}
+
 static void spot_done(const char *line) {
     if (!strncmp(line, "ok", 2) && (!line[2] || line[2] == ' ')) {
         spotted = st.active;
@@ -3140,6 +3170,7 @@ static void spot_done(const char *line) {
                      line + 3);   /* it goes on a command line */
         line = "ok";
     }
+    spot_result(!strcmp(line, "ok") ? "Posted" : "Unconfirmed");
     msg_update_text_fmt("%s spot: %s", prog_name_of(st.ref.type), line);
 }
 
@@ -3158,6 +3189,7 @@ static void spot_to(bool cluster) {
     }
     if (cb_callsign(my_call())) {
         /* 26AT101 (cb.h): the programmes' sites and the DX clusters are for amateur calls */
+        spot_result("No spot with a CB callsign");
         msg_update_text_fmt("No spot with a CB callsign: amateur programmes only");
         return;
     }
@@ -3175,7 +3207,9 @@ static void spot_to(bool cluster) {
         const char *p = prog_name_of(st.ref.type);
         snprintf(comment, sizeof(comment), "%s %s %s", prog_of(st.ref.type)->spot ? prog_of(st.ref.type)->spot : p,
                  st.ref.ref, shown_mode());
-        if (cluster_client_send_spot(cparam_i_get(cfg_fg_freq) / 1000.0, my_call(), comment))
+        bool queued = cluster_client_send_spot(cparam_i_get(cfg_fg_freq) / 1000.0, my_call(), comment);
+        spot_result(queued ? "DX cluster queued" : "DX cluster unavailable");
+        if (queued)
             msg_update_text_fmt("%s spot on the DX clusters: %s %.1f %s", p, st.ref.ref,
                                 cparam_i_get(cfg_fg_freq) / 1000.0, shown_mode());
         else
@@ -3192,12 +3226,16 @@ static void spot_to(bool cluster) {
         cluster_client_send_spot(cparam_i_get(cfg_fg_freq) / 1000.0, my_call(), comment);   /* the DX clusters too */
     if ((st.ref.type == 'H' && !hota_key()) || (st.ref.type == 'F' && !wwff_key())) {
         /* cqhota.app and the WWFF Spotline take spots with the activator's own key only */
+        spot_result("No programme key");
         msg_update_text_fmt(cluster ? "%s spot on the DX clusters only: no %s key (web page, Field Ops)"
                                     : "No %s spot: no %s key (web page, Field Ops)", p, p);
         return;
     }
-    if (spot_job(false))
+    if (spot_job(false)) {
+        spot_result("Sending");
         msg_update_text_fmt("%s spot: %s %.1f %s...", p, st.ref.ref, cparam_i_get(cfg_fg_freq) / 1000.0, shown_mode());
+    } else
+        spot_result("Not sent");
 }
 
 static void spot(void) {
@@ -3294,12 +3332,6 @@ static bool day_log_add(const field_qso_t *q, const char *me, bool udp) {
     return true;
 }
 
-/* The phone's logger outside Field Ops (QSOs in voice and so on): the day's log, on the radio's frequency, in the
- * mode of the digital app open or else the radio's (adif_mode) */
-bool dialog_field_qso_log(const char *text) {
-    return dialog_field_qso_log_ref(text, NULL);
-}
-
 /* 'A' for a GMA mountain, which only the list tells from a SOTA summit (DA/NI-001), a lighthouse (CEM-001) or a park
  * (UNM-SH001); 0 for any other: its shape tells it (field_qso_t.their_prog) */
 static char gma_ref(const char *ref) {
@@ -3357,7 +3389,6 @@ bool dialog_field_day_log(const qso_log_record_t *r) {
 /* more: name, QTH, grid and country of the other station (the phone's QRZ lookup), or NULL */
 static bool log_add(const char *call_in, const char *rst_s, const char *rst_r, const field_qso_t *more) {
     field_qso_t     q   = {.t = time(NULL), .freq_hz = log_frequency()};
-    field_station_t sta;
     const char     *rst = is_cw() ? "599" : "59";
     char            call[32];
 
@@ -3380,6 +3411,24 @@ static bool log_add(const char *call_in, const char *rst_s, const char *rst_r, c
         memcpy(q.comment, more->comment, sizeof(q.comment));
     }
     return activation_log_add(&q, true);
+}
+
+/* The Panel binds logq (and its receipt) to the activation it shows. Check on the GUI thread
+ * immediately before writing. Older clients without a prefix still target the day log. */
+bool dialog_field_qso_log(const char *text) {
+    if (*text != '@')
+        return dialog_field_qso_log_ref(text, NULL);
+    ensure_state();
+    if (!st.active)
+        return text[1] == '|' && dialog_field_qso_log_ref(text + 2, NULL);
+
+    char prefix[64], call[32] = "", rs[8] = "", rr[8] = "";
+    field_qso_t more = {0};
+    snprintf(prefix, sizeof(prefix), "@%lld:%c:%s|", (long long)st.start, st.ref.type, st.ref.ref);
+    if (!st.have_ref || !st.log[0] || strncmp(text, prefix, strlen(prefix)))
+        return false;
+    parse_log_text(text + strlen(prefix), call, sizeof(call), rs, rr, &more);
+    return log_add(call, rs, rr, &more);
 }
 
 /* Into the activation's log, with the reference of the activation; the screen follows. udp: over WSJT-X UDP too */
@@ -3589,6 +3638,7 @@ static bool set_ref(const char *in) {
 }
 
 void dialog_field_choose(const char *ref) {
+    ensure_state();
     char prog = st.prog;
 
     if (st.active) {
@@ -3992,17 +4042,22 @@ static void qrz_done(const char *line) {
     char reason[80] = "";
 
     if (sscanf(line, "ok %d %d %d %79[^\n]", &sent, &dup, &bad, reason) >= 2) {
+        snprintf(st.upload, sizeof(st.upload), "%d sent, %d already there, %d refused", sent, dup, bad);
         msg_update_text_fmt("QRZ: %d sent, %d already there%s", sent, dup, bad ? ", some refused" : "");
         if (bad)    /* QRZ took the others; the first reason it gave */
             msg_schedule_text_ms(6000, "QRZ refused %d: %s", bad, reason);
     }
     else if (!strcmp(line, "error no QRZ key")) {
         /* the message holds 127 characters: the notice goes in two steps */
+        strcpy(st.upload, "No QRZ profile");
         msg_update_text_fmt("No QRZ profile: add it on the web page, Field Ops");
         msg_schedule_text_ms(8000, "Uploading needs a QRZ.com Logbook API key, which QRZ.com only gives with a paid "
                                    "QRZ.com subscription (XML level or higher).");
-    } else
+    } else {
+        strcpy(st.upload, "Unconfirmed");
         msg_update_text_fmt("QRZ: %s", line);
+    }
+    state_save();
 }
 
 static void qrz_cb(button_data_t *b) {
@@ -4010,8 +4065,11 @@ static void qrz_cb(button_data_t *b) {
         msg_update_text_fmt("No log to upload");
         return;
     }
-    if (job_start(qrz_done, HELPER " qrz-upload '%s'", st.log))
+    if (job_start(qrz_done, HELPER " qrz-upload '%s'", st.log)) {
+        strcpy(st.upload, "Sending");
+        state_save();
         msg_update_text_fmt("Uploading the log to QRZ...");
+    }
 }
 
 /* The QRZ Logbook profiles (qrz.conf, written on the web page: call1/key1 .. call3/key3, active=N;
@@ -4349,12 +4407,7 @@ static void timer_cb(lv_timer_t *t) {
 static void construct_cb(lv_obj_t *parent) {
     lv_coord_t h = BOARD_DISP_H - BUTTONS_H;
 
-    if (!st_loaded) {
-        state_load();
-        st_loaded = true;
-        if (st.active && st.log[0])
-            log_load();
-    }
+    ensure_state();
     dialog.obj = dialog_init(parent);
     /* The whole screen above the buttons */
     lv_obj_set_pos(dialog.obj, 0, 0);

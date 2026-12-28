@@ -6,7 +6,9 @@ const assert = require('node:assert/strict');
 
 const p = page('panel.html'), doc = p.doc;
 const sent = [], timers = [];
+let fieldRefreshes = 0;
 Object.assign(p.ctx, {
+  refreshField() { ++fieldRefreshes; },
   act(line) { sent.push(line); return true; }, send(line) { sent.push(line); return true; },
   setTimeout(fn) { timers.push(fn); }, savePref() {}, pref: {}, navigator: {}, state: {freq: 14074000, step: 100},
   tuneTo(f) { sent.push('tune ' + f); }, cur() { return 14074000; },
@@ -52,6 +54,7 @@ assert.deepEqual(take(), ['ptt']);
 p.eval(between(p.script, '$("#phone-log").on', '/* The fields outlive'));
 doc.getElementById('phone-log').click();
 assert.equal(doc.activeElement.id, 'lg-call');
+assert.equal(fieldRefreshes, 1);
 assert.equal(doc.getElementById('phone-log').textContent, 'Save');
 p.$('#lg-log').on('click', () => sent.push('log'));
 p.$('#lg-call').val('W1AW');
