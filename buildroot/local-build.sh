@@ -135,6 +135,10 @@ grep -q "boost fftw-single" $GUI_MK || sed -i "s,^${GUI_VAR}_DEPENDENCIES = \(.*
 grep -q "^BR2_PACKAGE_BOOST=y" $DEFCONFIG || echo "BR2_PACKAGE_BOOST=y" >> $DEFCONFIG
 grep -q "^BR2_PACKAGE_LIBDRM=y" $DEFCONFIG || echo "BR2_PACKAGE_LIBDRM=y" >> $DEFCONFIG
 grep -q "^BR2_PACKAGE_CA_CERTIFICATES=y" $DEFCONFIG || echo "BR2_PACKAGE_CA_CERTIFICATES=y" >> $DEFCONFIG
+# NetworkManager's hotspot uses the supplicant for AP mode and dnsmasq for DHCP.
+for o in WPA_SUPPLICANT_AP_SUPPORT DNSMASQ DNSMASQ_DHCP; do
+    grep -q "^BR2_PACKAGE_${o}=y" $DEFCONFIG || echo "BR2_PACKAGE_${o}=y" >> $DEFCONFIG
+done
 # Python's ssl module and the openssl command: HTTPS from the helpers (spots, QRZ, GitHub) and the
 # web server's certificate; the upstream defconfig left both out, HTTPS failed silently
 grep -q "^BR2_PACKAGE_PYTHON3_SSL=y" $DEFCONFIG || echo "BR2_PACKAGE_PYTHON3_SSL=y" >> $DEFCONFIG
@@ -436,6 +440,10 @@ if ls $BR/build/build/linux-[0-9]*/.config > /dev/null 2>&1 && [ -f $BR/build/im
     make linux-rebuild
 fi
 uboot_source
+# Only NetworkManager starts dnsmasq, bound to the hotspot, and stops it on disconnect.
+# Install before the first image build so the standalone service never goes into an image.
+make dnsmasq
+rm -f target/etc/init.d/S80dnsmasq
 make lame mpg123
 make libsndfile-dirclean
 # A package patched after an earlier build here is built again: buildroot applies patches at extraction only

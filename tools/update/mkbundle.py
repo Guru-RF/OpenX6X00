@@ -35,6 +35,8 @@ WEB_DIRS = ["/usr/lib/python3.11/site-packages/x6100_webserver"]
 # symbols (only message.c's packing differs), so the GUI runs on either: v0.3.8's on this one when its bundle is
 # installed over a newer one (which leaves the library), this one's on 117022b when a rollback puts that back
 LIB_FILES = ["/usr/lib/libft8.so"]
+# NetworkManager runs this helper only while the hotspot is up. Older images lack it.
+NETWORK_FILES = ["/usr/sbin/dnsmasq"]
 SKIP_PREFIXES = ("/usr/include/",)       # the GUI package installs headers too
 # What only a card image carries, refused here. PulseAudio's modules are built against their own image's libpulsecore,
 # whose ABI is private and unversioned: one from a newer image is not known to load on an older one. So
@@ -63,6 +65,7 @@ def main():
                 paths.add(p)
     paths.update(WEB_FILES)
     paths.update(LIB_FILES)
+    paths.update(NETWORK_FILES)
     for d in WEB_DIRS:
         for root, _, files in os.walk(os.path.join(a.target, d.lstrip("/"))):
             for n in files:

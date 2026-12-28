@@ -71,6 +71,18 @@ void wifi_start_scan();
 
 bool wifi_scanning();
 
+/* LVGL thread. Credentials belong to this activation only. */
+typedef enum { HOTSPOT_OFF, HOTSPOT_STARTING, HOTSPOT_ON, HOTSPOT_STOPPING } hotspot_state_t;
+typedef struct {
+    hotspot_state_t state;
+    char ssid[24];
+    char password[13];
+} wifi_hotspot_t;
+
+const wifi_hotspot_t *wifi_hotspot(void);
+const char *wifi_hotspot_unavailable(void);
+const char *wifi_hotspot_set(bool on);
+
 /* NULL, or why the radio cannot join this network: said instead of asking for a password */
 const char *wifi_ap_refusal(const wifi_ap_info_t *ap);
 
