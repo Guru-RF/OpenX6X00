@@ -36,7 +36,18 @@ static enum {
     radio_mode_lsb, radio_mode_lsb_dig, radio_mode_usb, radio_mode_usb_dig, radio_mode_cw
 } cur_mode = radio_mode_lsb;
 #include "build/rtty_freq.inc"
-static struct { bool active; } st;
+#define STATE_PATH "build/state"
+#define HOME_TILES 1
+#define home_index(v) 0
+static struct { bool run; } dialog;
+static int qsos_total, act_freq;
+#define refresh() ((void)0)
+#define log_load() ((void)0)
+#define qso_file_add field_log_add
+#define upload_logs(on) ((void)0)
+#define qrz_kick(on) ((void)0)
+#define udp_log(q, sta) ((void)0)
+static bool activation_log_add(const field_qso_t *q, bool udp);
 
 static bool day_log_add(const field_qso_t *q, const char *me, bool udp) {
     field_station_t sta = {0};
@@ -45,23 +56,17 @@ static bool day_log_add(const field_qso_t *q, const char *me, bool udp) {
     return udp && field_log_add("build/day.adi", q, &sta);
 }
 
-static bool activation_log_add(const field_qso_t *q, bool udp) {
-    field_station_t sta = {.call = "DL1EJD"};
-    return udp && field_log_add("build/activation.adi", q, &sta);
-}
-
 static const char *active_app;
 #define adif_mode() active_app
 #define main_screen_digital_app() active_app
 #define is_cw() false
 #define my_call() params.callsign.x
-#define parse_log_text(text, call, ...) strcpy(call, text)
-#define ref_ok(call) true
 #define msg_schedule_text_ms(...) ((void)0)
 #define olivia_tx_get_center() 1450
 #define jtty_tx_get_freq() 900
 #define REFS_PATH "build/refs.tsv"
 #include "build/day.inc"
+#undef refresh
 #include "build/digi_qso.inc"
 
 typedef struct buttons_page_t buttons_page_t;
@@ -270,6 +275,7 @@ static bool psk_logging(void) {
     button_data_t *log = psk_page_6.items[4];
     CHECK(log && log->press && !strcmp(log->label, "Log QSO"));
     st.active = true;
+    strcpy(st.log, "build/activation.adi");
     digi_qso_clear();
     int before = rows();
     log->press(log);
@@ -293,6 +299,33 @@ static bool psk_logging(void) {
     CHECK(qso_log_search_worked("ON6URE", r[0].mode, BAND_20M) == SEARCH_WORKED_SAME_MODE);
     CHECK(qso_log_search_worked("W1AW", r[1].mode, BAND_20M) == SEARCH_WORKED_SAME_MODE);
     free(r);
+    return true;
+}
+
+static bool panel(void) {
+    /* The radio restarted and the Field Ops screen has not been opened yet. */
+    memset(&st, 0, sizeof(st));
+    FILE *f = fopen(STATE_PATH, "w");
+    CHECK(f);
+    fputs("prog=P\nactive=1\nstart=123\nlog=build/activation.adi\nref=P\tBE-1234\tPark\t51\t4\t0\t0\n", f);
+    fclose(f);
+    active_app = "PSK31";
+    CHECK(!dialog_field_qso_log("@122:P:BE-1234|ON4ABC|59|57|Jan"));
+    CHECK(!dialog_field_qso_log("@|ON4ABC|59|57|Jan"));
+    time_t before = time(NULL);
+    CHECK(dialog_field_qso_log("@123:P:BE-1234|ON4ABC|59|57|Jan"));
+    st.active = false;
+    CHECK(!dialog_field_qso_log("@123:P:BE-1234|ON4ABC|59|57|Jan"));
+    field_qso_t last;
+    CHECK(field_log_read(st.log, &last, 1) == 3 && !strcmp(last.call, "ON4ABC"));
+    CHECK(last.freq_hz == 14088781 && !strcmp(last.mode, "PSK31") && last.t >= before && last.t <= time(NULL));
+    char line[1024] = "";
+    f = fopen("build/activation.adi", "r");
+    CHECK(f);
+    while (fgets(line, sizeof(line), f) && !strstr(line, "ON4ABC")) {}
+    CHECK(strstr(line, "<MY_POTA_REF:7>BE-1234"));
+    fclose(f);
+    puts("#41 Panel activation PASS");
     return true;
 }
 
@@ -358,5 +391,5 @@ int main(void) {
     printf("#489 DX pickup %s\n#490 RST %s\n#491 RTTY Log QSO %s\n#491 PSK Log QSO %s\n#495 RTTY frequency %s\n",
            a ? "PASS" : "FAIL", b ? "PASS" : "FAIL", c ? "PASS" : "FAIL", d ? "PASS" : "FAIL",
            f ? "PASS" : "FAIL");
-    return !(a && b && c && d && e && f);
+    return !(a && b && c && d && e && f && panel());
 }

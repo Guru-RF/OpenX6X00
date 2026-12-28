@@ -41,7 +41,7 @@ app = bottle.Bottle()   # the configurator pages and their API
 # /mnt (the Winlink mail, the logs; not the files with the keys and passwords, config_pages.secret_file), the Backup
 # download can hold the WiFi passwords, and the Winlink logs your mail's subjects and gateways
 HOST_ONLY_READS = ("/api/markers", "/api/station", "/files/", "/api/backup/download", "/api/winlink/logs",
-                   "/api/field/wrl", "/api/network/wifi", "/api/eqsl", "/uploads")
+                   "/api/field/wrl", "/api/field/activation", "/api/network/wifi", "/api/eqsl", "/uploads")
 # Reads sent as a POST (a form with the selection), with no secret in them: by any name, as the GET reads are (the
 # QSOs and the pictures are on the pages by any name). The cross-site check still applies
 POST_READS = ("/logs/export", "/api/gallery/zip")
@@ -2362,11 +2362,18 @@ from . import eqsl   # noqa: E402  (direct eQSL upload settings)
 from . import uploads   # noqa: E402  (read-only status of the automatic uploads)
 
 
+def field_state():
+    try:
+        with open(field_path("state"), errors="replace") as f:
+            return dict(line.rstrip("\n").split("=", 1) for line in f if "=" in line)
+    except FileNotFoundError:
+        return {}
+
+
 def field_active_log():
     """The log of the activation running on the radio ("" when none), from the GUI's state file."""
     try:
-        with open(field_path("state"), errors="replace") as f:
-            kv = dict(line.rstrip("\n").split("=", 1) for line in f if "=" in line)
+        kv = field_state()
     except OSError:
         return ""
     return os.path.basename(kv.get("log", "")) if kv.get("active") == "1" else ""
@@ -2837,14 +2844,62 @@ def adif_fields(rec):
     return out
 
 
-def log_records(name):
+def log_records(name, strict=False):
     """The QSO records of a log, bytes (records without CALL do not count, as in edit_qso)."""
     try:
         with open(field_path("logs", name), "rb") as f:
             data = f.read()
-    except OSError:
+    except OSError as ex:
+        if strict and not isinstance(ex, FileNotFoundError):
+            raise
         return []
     return [p for p in adif_split(data)[1][:-1] if re.search(rb'<call:\d+', p, re.I)]
+
+
+def log_row(name, n, rec):
+    q = adif_fields(rec)
+    if q.get("submode"):   # MFSK with SUBMODE FT4, JS8, FT2, JTTY, PSK with PSK31: the submode names it
+        q["mode"] = q["submode"]
+    return dict(q, file=name, n=n, id=rec_id(rec))
+
+
+@app.get('/api/field/activation')
+def panel_activation():
+    """The Panel's log destination and the last complete QSO in it, independent of browser receipts."""
+    bottle.response.set_header("Cache-Control", "no-store")
+    state = field_state()
+    wl = wavelog_read()
+    sid = wl.get("station_id", "")
+    active, calls, keys = qrz_read()
+    result = dict(context="", station=read_callsign(), grid=read_param("qth"),
+                  profile="Automatic" if sid == "auto" else wl.get("station_name") or sid,
+                  qrz_profile=calls[active - 1] if keys[active - 1] else "")
+    if state.get("active") != "1":
+        return result
+
+    name = os.path.basename(state.get("log", ""))
+    prog, _, rest = state.get("ref", "").partition("\t")
+    ref = rest.partition("\t")[0]
+    start = state.get("start", "")
+    if not name.endswith(".adi") or not ref or not prog or not start.isdigit():
+        return api_error(409, "Incomplete activation on the radio")
+    programme = {"S": "SOTA", "L": "LH"}.get(prog, REF_SIG.get(prog, prog))
+    result.update(context=f"{start}:{prog}:{ref}", ref=ref, programme=programme,
+                  spot=state.get("spot", ""), upload=state.get("upload", ""), count=0, last=None)
+    # Wait for the radio's fsync or the Logs editor's rename. A new activation has no file yet.
+    lock = os.open(field_path("logs"), os.O_RDONLY)
+    try:
+        fcntl.flock(lock, fcntl.LOCK_SH)
+        records = log_records(name, strict=True)
+    finally:
+        os.close(lock)
+    if records:
+        last = log_row(name, len(records) - 1, records[-1])
+        key = uploads.qso(last)
+        # QRZ's key omits the mode. Never take another contact's most recent upload result.
+        qrz = next((v[0] for k, v in uploads.qrz_rows().items() if k[:4] + k[5:] == key[:4] + key[5:]), "")
+        result.update(count=len(records), last=last, qrz=qrz, wavelog=uploads.wavelog_rows().get(key, ("", ""))[0])
+    return result
 
 
 @app.route('/logs')
@@ -2859,10 +2914,7 @@ def get_logs():
     qsos, keys = [], []
     for log in field_logs():
         for n, rec in enumerate(log_records(log["name"])):
-            q = adif_fields(rec)
-            if q.get("submode"):   # MFSK with SUBMODE FT4, JS8, FT2, JTTY, PSK with PSK31: the submode names it
-                q["mode"] = q["submode"]
-            qsos.append(dict(q, file=log["name"], n=n, id=rec_id(rec)))
+            qsos.append(log_row(log["name"], n, rec))
             keys.append(qso_key(rec))
     extra, total = worked_extra(keys)
     return {"qsos": qsos, "active": field_active_log(), "worked": {"total": total, "extra": len(extra)}}

@@ -82,6 +82,8 @@
  *  so a QSO sent into a gap is found ("ok", "no", "pending" while the GUI still has it) or declared
  *  "unknown", never logged twice by a retry (R6). A receipt is bound to its QSO: the same number
  *  with another QSO is answered "conflict", never with the other QSO's answer (audit C03).
+ *  The Panel includes the log destination before CALL in both messages: @START:PROG:REF| for
+ *  an activation, @| for the day log (dialog_field_qso_log).
  *
  *  The Origin check of ws_handshake() keeps pages from other sites out, and on the radio Pat's
  *  web mailbox (port 8080) too; like the TCI server there is no login: the radio's own network is

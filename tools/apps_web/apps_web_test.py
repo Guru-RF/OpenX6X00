@@ -530,6 +530,13 @@ class PanelToggles(unittest.TestCase):
         self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
 
 
+class PanelLog(unittest.TestCase):
+    @unittest.skipUnless(shutil.which("node"), "no node")
+    def test_activation_and_receipts(self):
+        r = subprocess.run(["node", os.path.join(HERE, "panel_log.js")], capture_output=True, text=True)
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+
+
 class PanelFlags(unittest.TestCase):
     """The Panel page's FT8 rows (PR #335): the radio sends the number of the sender's flag in flags.h, which is its
     cell in flags.png; the page turns it into the sprite's offset itself"""
