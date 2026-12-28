@@ -2,7 +2,7 @@
 'use strict';
 const assert = require('node:assert/strict');
 const {page, between} = require('../../docs/audit/repro-2026-10-24/browser-dom.js');
-const sent = [], saved = new Map();
+const sent = [], saved = new Map(), outcomes = [];
 const activation = {context: '123:P:BE-1234', programme: 'POTA', ref: 'BE-1234', count: 1,
   station: 'ON6URE', grid: 'JO21', profile: 'Portable', spot: 'Posted', qrz: 'Unconfirmed', wavelog: 'Waiting',
   last: {file: '20261104-1800_BE-1234.adi', n: 0, id: '0123456789ab', call: 'DL1ABC', rst_sent: '59', rst_rcvd: '57',
@@ -11,6 +11,7 @@ const activation = {context: '123:P:BE-1234', programme: 'POTA', ref: 'BE-1234',
 function open() {
   const p = page('panel.html');
   Object.assign(p.ctx, {FUNNEL: false, pref: {}, savePref() {}, status() {}, link: {up: true}, RadioLink: {age: () => '1 s'},
+    radioOutcome(result) { outcomes.push(result); },
     send(line) { sent.push(line); return true; }, $box: p.$('#popbox'), pop: {open() {}}, popClose() {},
     localStorage: {get length() { return saved.size; }, key: i => [...saved.keys()][i], getItem: k => saved.get(k),
                    setItem: (k, v) => saved.set(k, v), removeItem: k => saved.delete(k)}});
@@ -32,6 +33,7 @@ p = open();
 assert.equal(sent[1], sent[0].replace('logq ', 'logq? '));
 p.$.requests.pop().ok(activation);
 p.eval('logAnswer("' + id + '", "pending"); logAnswer("' + id + '", "unknown")');
+assert.deepEqual(outcomes, ["unknown"]);
 p.$('#lg-call').val('DL1ABC');
 p.$('#lg-log').trigger('click');
 assert.equal(sent.filter(s => s.startsWith('logq ')).length, 1);
@@ -42,6 +44,7 @@ for (const value of ['POTA', 'BE-1234', 'Portable', 'DL1ABC', '14.200000', 'SSB'
 p.$('#lgrows button').first().trigger('click');
 assert.equal(sent[2], sent[1]);
 p.eval('logAnswer("' + id + '", "ok")');
+assert.deepEqual(outcomes, ["unknown", "logged"]);
 assert.equal(saved.size, 0);
 assert.equal(p.$('#lg-call').val(), '');
 p.$('#lg-call').val('W1AW');

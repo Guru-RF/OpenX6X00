@@ -80,6 +80,7 @@ ptt.press();
 advance(10);
 check(after(now - 11).includes('key PTT 1 2'), 'a press on purpose afterwards has a new number: key PTT 1 2');
 ptt.release();
+ptt.radioTx(false);                                  /* the radio confirms RX before the next press */
 advance(3000);
 
 /* The radio drops a frame, a pong too, when its queue for the page is full (a picture and a busy cluster during a
@@ -102,6 +103,7 @@ ptt.press();
 advance(10);
 check(after(now - 11).includes('key PTT 1 3'), 'a press afterwards keys: key PTT 1 3');
 ptt.release();
+ptt.radioTx(false);                                  /* the radio confirms RX before the next press */
 advance(3000);
 
 /* A radio from before the numbers answers "pong": the answer to the last ping */

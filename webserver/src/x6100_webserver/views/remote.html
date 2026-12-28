@@ -129,6 +129,7 @@
 </details>
 % end
 
+<details id="outcomes" class="sub" hidden></details>
 <div class="rm" id="rm">
   <div class="rm-top">
     <button class="k ptt" data-key="PTT" id="pttbtn">PTT (hold)</button>
@@ -169,7 +170,7 @@
 <p class="sub" style="margin-top:14px">Keyboard: F1–F5, ← → the main knob, Shift + ← → faster, [ ] volume, PageUp/PageDown the MFK. Hold Space on the PTT button to talk. Knobs: drag around the ring, or the mouse wheel over it; a click or a tap on VOL or the MFK is its push, held for a long press. Sound starts on a tap (browsers ask for one). <span id="httpsnote">Mic needs an https page: <a id="httpslink" href="#">https://this radio/remote</a> (the browser warns of the radio's own certificate: accept it, once for that address).</span></p>
 
 <script src="/static/js/radio_link.js?v=2"></script>
-<script src="/static/js/radio_session.js?v=10"></script>
+<script src="/static/js/radio_session.js?v=11"></script>
 <script>
 (function() {
   "use strict";
@@ -188,7 +189,11 @@
   /* The status line: news, or how things are ("Take control first", "On the air"), which comes with holds() and
    * goes once it is not so: statusCheck() at a change of access or control, and every second (#58) */
   let stHolds = null;
-  function status(text, error, holds) { stHolds = holds || null; $st.toggleClass("error", !!error).html('<span class="dot"></span>').append(document.createTextNode(text)); }
+  function status(text, error, holds) {
+    if (text === "Connected" && $st.hasClass("error") && (!stHolds || stHolds())) return;
+    stHolds = holds || null;
+    $st.toggleClass("error", !!error).html('<span class="dot"></span>').append(document.createTextNode(text));
+  }
   function statusCheck() { if (stHolds && !stHolds()) { stHolds = null; $st.removeClass("error").empty(); } }
   function wsUrl(kind) {   /* an https page's on its own address and port, as the Panel's (#58) */
     if (FUNNEL || secure) return "wss://" + location.host + "/ws/" + kind;
@@ -300,8 +305,8 @@
   function dropped(wasUp) {
     const hadKeys = letGo("The link dropped: the transmission is over. Press PTT again when it is back");
     screenEl.classList.add("stale"); panelEl.classList.add("stale");
-    if (hadKeys) status("Connection lost: keys released, press again when it is back", true);
-    else if (wasUp) status("Connection lost", true);
+    if ((hadKeys || wasUp) && !$st.hasClass("error"))
+      status(hadKeys ? "Connection lost: keys released, press again when it is back" : "Connection lost", true, function() { return !link.up; });
     view();
   }
   function stalled(on) {
@@ -518,7 +523,7 @@
     } else if (!txOn) tlink.send("audio_stop:0;");
   });
   function micToggle() {
-    if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) { status(secure ? "No microphone access in this browser" : "Microphone: open the https page (link below)", true); return; }
+    if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) { radioOutcome("micError"); status(secure ? "No microphone access in this browser" : "Microphone: open the https page (link below)", true); return; }
     micOn = !micOn; $("#mic").attr("aria-pressed", String(micOn));
     ptt.release();                                   /* the TX audio path changes: no transmission carries over */
     if (micStream) { micStream.getTracks().forEach(function(t) { t.stop(); }); micStream = null; }
@@ -527,15 +532,15 @@
       micState = "asking"; status("Asking the browser for the microphone...");
       navigator.mediaDevices.getUserMedia({audio: {echoCancellation: false, noiseSuppression: true, autoGainControl: true}, video: false}).then(function(s) {
         if (req !== micReq) { s.getTracks().forEach(function(t) { t.stop(); }); return; }   /* Off, or On again, came first */
-        micStream = s; micState = "ready"; status("Microphone ready: PTT transmits the browser's microphone", false, function() { return micStream === s; });
-        s.getTracks().forEach(function(t) { t.onended = function() { if (micStream === s) { micState = "off"; micOn = false; $("#mic").attr("aria-pressed", "false"); micStream = null; ptt.lost("The microphone went away: transmission ended"); ptt.render(); } }; });
+        micStream = s; micState = "ready"; radioOutcome("mic"); status("Microphone ready: PTT transmits the browser's microphone", false, function() { return micStream === s; });
+        s.getTracks().forEach(function(t) { t.onended = function() { if (micStream === s) { micState = "off"; micOn = false; $("#mic").attr("aria-pressed", "false"); micStream = null; radioOutcome("micError"); ptt.lost("The microphone went away: transmission ended"); ptt.render(); } }; });
         if (!actx) actx = new (window.AudioContext || window.webkitAudioContext)();
         ptt.render();
       }, function(e) {
         if (req !== micReq) return;
-        micOn = false; micState = "refused"; $("#mic").attr("aria-pressed", "false"); status("Microphone refused: " + e.message, true); ptt.render();
+        micOn = false; micState = "refused"; radioOutcome("micError"); $("#mic").attr("aria-pressed", "false"); status("Microphone refused: " + e.message, true); ptt.render();
       });
-    } else { micState = "off"; status("Microphone off: PTT transmits the microphone at the radio"); }
+    } else { micState = "off"; radioOutcome("micOff"); status("Microphone off: PTT transmits the microphone at the radio"); }
     ptt.reset();
   }
   $("#mic").on("click", micToggle);
