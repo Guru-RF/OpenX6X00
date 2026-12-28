@@ -41,7 +41,8 @@
 #define FRAME_PRE 0xFE
 #define FRAME_END 0xFD
 
-#define LOCAL_ADDRESS 0xA4
+#include "cat.h"
+#define LOCAL_ADDRESS CAT_ADDRESS
 
 #define FRAME_ADD_LEN 5 /* Header and end len */
 

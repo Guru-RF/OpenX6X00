@@ -72,6 +72,7 @@ extern "C" {
     #include "countries.h"
     #include "meteo.h"
     #include "tci_server.h"
+    #include "wfview.h"
     #include "rigctl_server.h"
     #include "remote_server.h"
     #include "cluster/client.h"
@@ -2968,7 +2969,24 @@ static uint8_t make_remote(uint8_t row) {
     return row + 1;
 }
 
+static lv_obj_t *wf_switch, *wf_user, *wf_password;
+
+static void wf_update() {
+    wf_conf_t c = wfview_read();
+    if (c.enabled) lv_obj_add_state(wf_switch, LV_STATE_CHECKED);
+    else lv_obj_clear_state(wf_switch, LV_STATE_CHECKED);
+    lv_label_set_text(wf_user, c.user[0] ? c.user : "Not set");
+    lv_label_set_text(wf_password, c.password[0] ? "Password set" : "Not set");
+}
+
+static void wf_power_cb(lv_event_t *e) {
+    const char *err = wfview_set_enabled(lv_obj_has_state(lv_event_get_target(e), LV_STATE_CHECKED));
+    if (err) msg_update_text_fmt("%s", err);
+    wf_update();
+}
+
 static void wv_update() {
+    wf_update();
     const char      *name = tci_server_client();
     char             port[24], addrs[320];
     const lv_font_t *font = SF(22);
@@ -3516,9 +3534,11 @@ static void grid_create() {
 #define ST_CALLSIGN 1
 #define ST_QTH      2
 #define ST_PLACE    3
+#define ST_WF_USER  4
+#define ST_WF_PASS  5
 
 static bool readiness_open;   /* focus the requested row as the page is built */
-static int st_kbd;  /* keyboard open for ST_CALLSIGN / ST_QTH / ST_PLACE */
+static int st_kbd;  /* field being edited on General */
 
 /* The place typed for the weather: degrees or a locator (meteo_place_parse()), or nothing. A place typed is the one
  * the weather is for (Weather from: Typed); none typed, where the radio is again */
@@ -3562,6 +3582,14 @@ static bool st_kbd_close() {
 
 static bool st_kbd_ok() {
     const char *val = textarea_window_get();
+    if (st_kbd == ST_WF_USER || st_kbd == ST_WF_PASS) {
+        const char *err = wfview_set_login(st_kbd == ST_WF_PASS, val);
+        if (err) {
+            msg_update_text_fmt("%s", err);
+            return false;
+        }
+        return st_kbd_close();
+    }
     bool        ok  = st_kbd == ST_CALLSIGN ? station_callsign_save(val)
                     : st_kbd == ST_PLACE    ? weather_place_save(val)
                                             : station_qth_save(val);
@@ -3573,7 +3601,17 @@ static void st_kbd_open_cb(lv_event_t *e) {
     st_kbd = (int)(intptr_t)lv_obj_get_user_data(lv_event_get_current_target(e));
     lv_group_remove_all_objs(keyboard_group);
     textarea_window_open(st_kbd_ok, st_kbd_close);
-    if (st_kbd == ST_CALLSIGN) {
+    if (st_kbd == ST_WF_USER || st_kbd == ST_WF_PASS) {
+        lv_obj_t *field = textarea_window_text();
+        lv_textarea_set_max_length(field, WF_MAX);
+        if (st_kbd == ST_WF_PASS) {
+            lv_textarea_set_password_mode(field, true);
+            lv_textarea_set_placeholder_text(field, "Password (8-16)");
+        } else {
+            lv_textarea_set_placeholder_text(field, "User name (1-16)");
+            textarea_window_set(wfview_read().user);
+        }
+    } else if (st_kbd == ST_CALLSIGN) {
         station_callsign_edit(textarea_window_text());
     } else if (st_kbd == ST_PLACE) {
         weather_place_edit(textarea_window_text());
@@ -4049,6 +4087,16 @@ static void make_general_page() {
 
     row = card_begin("TCI SERVER");
     row = make_tci(row);
+    card_end(row);
+
+    row = card_begin("WFVIEW SERVER");
+    wl_row_label(row, "Server");
+    wf_switch = bt_switch_cell(row, 1, wfview_read().enabled, wf_power_cb);
+    lv_label_set_text(wl_note(row), "UDP 50001-50003\nTrusted LAN only");
+    row = make_station_row(row + 1, "User name", "Edit", ST_WF_USER);
+    wf_user = wl_note_list(row - 1);
+    row = make_station_row(row, "Password", "Change", ST_WF_PASS);
+    wf_password = wl_note(row - 1);
     card_end(row);
 
     row = card_begin("HAMLIB NET RIGCTL");

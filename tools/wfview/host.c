@@ -1,0 +1,83 @@
+/* SPDX-License-Identifier: LGPL-2.1-or-later */
+#include "cfg/cfg_api.h"
+#include "network_tx.h"
+#include "radio.h"
+#include "scheduler.h"
+#include "wfview.h"
+#include <stdio.h>
+#include <string.h>
+
+static bool claimed;
+struct ParamInt {
+    int32_t v;
+};
+static struct ParamInt xit_offset;
+ParamInt              *cfg_xit = &xit_offset;
+static int32_t         split;
+extern bool            stub_tx_refused;
+
+bool scheduler_call(scheduler_fn_t fn, void *arg) {
+    fn(arg);
+    return true;
+}
+bool radio_get_ptt(void) {
+    return false;
+}
+int32_t radio_tx_freq(void) {
+    return split ? split : cparam_i_get(cfg_fg_freq);
+}
+bool winlink_busy(void) {
+    return false;
+}
+bool tx_player_claim(void) {
+    if (claimed)
+        return false;
+    claimed = true;
+    return true;
+}
+void tx_player_release(void) {
+    claimed = false;
+}
+
+int main(void) {
+    char         line[128];
+    network_tx_t other;
+    wfview_init();
+    while (fgets(line, sizeof(line), stdin)) {
+        line[strcspn(line, "\n")] = 0;
+        const char *err           = NULL;
+        if (!strcmp(line, "on"))
+            err = wfview_set_enabled(true);
+        else if (!strcmp(line, "off"))
+            err = wfview_set_enabled(false);
+        else if (!strncmp(line, "user ", 5))
+            err = wfview_set_login(false, line + 5);
+        else if (!strncmp(line, "pass ", 5))
+            err = wfview_set_login(true, line + 5);
+        else if (!strcmp(line, "other"))
+            err = network_tx_begin(&other) ? NULL : "busy";
+        else if (!strcmp(line, "end"))
+            network_tx_end(&other, false);
+        else if (!strcmp(line, "claim"))
+            err = tx_player_claim() ? NULL : "busy";
+        else if (!strcmp(line, "release"))
+            tx_player_release();
+        else if (!strcmp(line, "refuse"))
+            stub_tx_refused = true;
+        else if (!strcmp(line, "allow"))
+            stub_tx_refused = false;
+        else if (!strcmp(line, "split"))
+            split = 27000000;
+        else if (!strcmp(line, "simplex"))
+            split = 0;
+        else if (!strcmp(line, "xit"))
+            xit_offset.v = -1000;
+        else if (!strcmp(line, "zero"))
+            xit_offset.v = 0;
+        else
+            return 1;
+        puts(err ? err : "ok");
+        fflush(stdout);
+    }
+    return 0;
+}

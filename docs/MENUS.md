@@ -48,7 +48,7 @@ of text for NavTex.
 
 | Here | There (v0.129) |
 |---|---|
-| General (station and band plan, date and time, controls, transverters, WR12 on the X6200, TCI server) | Station, "Call, clock" |
+| General (station and band plan, date and time, controls, transverters, WR12 on the X6200, TCI and wfview servers, Hamlib NET rigctl) | Station, "Call, clock" |
 | Display (backlight, spectrum, waterfall, main screen, interface) | Display, "Screen, theme" |
 | Audio (RX and TX audio, microphone, VOX, AGC) | Audio, "Mic, VOX, AGC" |
 | Wireless (WiFi, network name, Tailscale and its Funnel, Ethernet) | Wireless |

@@ -65,6 +65,7 @@
 #include "tci_server.h"
 #include "tci_ask.h"
 #include "tci_audio.h"
+#include "network_tx.h"
 #include "tci_ws.h"
 #include "control_owner.h"
 #include "remote_sessions.h"
@@ -127,8 +128,6 @@
 #define FUNNEL_PING_MS  2000        /* over Funnel: silent this long, it is pinged (a page still open answers itself) */
 #define FUNNEL_STALE_MS 6000        /* over Funnel: silent this long, its page may be gone without a word */
 #define ASK_MS        (TCI_ASK_S * 1000)   /* a start asked on the screen: no answer this long is a No */
-#define TX_SILENCE_MS 500           /* keyed with TCI audio: unkeyed without frames this long */
-#define TX_LIMIT_MS   (180 * 1000)
 #define BT_PING_MS    2000          /* over Bluetooth: silent this long, it is pinged (its answer shows the link is up) */
 #define BT_TX_SILENT_MS 5000        /* over Bluetooth: silent this long while it transmits, its transmission ends. The
                                        link's own timeout (20 s by default) is too long for a knob carried out of range
@@ -290,8 +289,7 @@ static struct {
     uint64_t    chrono_n;   /* TX_CHRONO frames since */
     uint32_t    chrono_gen; /* the client's format they were asked in */
     uint32_t    rate;       /* of the client's last TX frame */
-    double      pos;
-    int16_t     prev;
+    network_tx_t audio;
 } txs;
 
 /* A client's CW (cw_macros): its text keyed by the radio's own keyer (cw_encoder.c), the CW keyboard's and the stored
@@ -797,17 +795,11 @@ static void tx_unkey(bool tci, bool drain) {
     if (tci) {
         if (!atomic_load(&txs.keyed))
             return;
-        if (drain) {
-            uint64_t t = now_ms();
-            audio_play_wait();
-            if (now_ms() - t > 200)
-                LV_LOG_USER("tci: the unkey waited %llu ms for the audio to play out",
-                            (unsigned long long)(now_ms() - t));
-        } else {
-            audio_play_flush();
-        }
-        radio_set_modem(false);
-        audio_play_lowlat_end();
+        uint64_t t = now_ms();
+        network_tx_end(&txs.audio, drain);
+        if (drain && now_ms() - t > 200)
+            LV_LOG_USER("tci: the unkey waited %llu ms for the audio to play out",
+                        (unsigned long long)(now_ms() - t));
         atomic_store(&txs.keyed, false);
     } else {
         radio_set_ptt(false);
@@ -876,22 +868,8 @@ static void apply_cmd(void *arg) {
             if (waited > 300)
                 LV_LOG_USER("tci: start %d waited %llu ms for the GUI thread", c->a, (unsigned long long)waited);
             if (c->tci && takes_tx_audio(cparam_i_get(cfg_cur_mode))) {
-                if (!audio_play_lowlat_begin()) {
-                    LV_LOG_USER("tci: start %d refused: the network voice stream did not open", c->a);
-                    atomic_store(&key_refused, (uint32_t)c->a);
-                    break;
-                }
-                /* The modem bit first, keyed after: the socket thread's tick ends a keyed session whose bit is off
-                 * (the SWR guard or an app took it), and radio_set_modem waits for the key lock and the radio lock
-                 * before it sets the bit. Keyed first, a tick in between ended the start without a word to its
-                 * client and the radio keyed for an instant (bench X6100, 15 Nov: 4 starts in 7). A start the radio
-                 * does not transmit for (No TX there, no data from the base: tx_refused) sets no bit: refused */
-                txs.pos  = 0;
-                txs.prev = 0;
-                radio_set_modem(true);
-                if (!radio_get_modem()) {
-                    audio_play_lowlat_end();
-                    LV_LOG_USER("tci: start %d refused: the radio does not transmit there now", c->a);
+                if (!network_tx_begin(&txs.audio)) {
+                    LV_LOG_USER("tci: start %d refused: audio unavailable or radio refused TX", c->a);
                     atomic_store(&key_refused, (uint32_t)c->a);
                     break;
                 }
@@ -1864,33 +1842,6 @@ static void handle_text(int ci, char *text) {
 
 /* ---- TX audio from the client ------------------------------------------------------- */
 
-/* Linear interpolation from in_rate to AUDIO_PLAY_RATE, carried over between frames. 48 kHz
- * (WSJT-X, a browser's microphone) goes in as it is: simulated, a halfband down to 24 kHz first
- * changed nothing in the passband, where the worst product is this interpolation's own (-48 dBc
- * for a 2.9 kHz tone, the same from the knob's 24 kHz), and left 15 dB more above it */
-static size_t resample(const int16_t *in, size_t n, uint32_t in_rate, int16_t *out, size_t out_max) {
-    double step = (double)in_rate / AUDIO_PLAY_RATE;
-    size_t k    = 0;
-
-    while (k < out_max) {
-        double  p  = txs.pos;
-        size_t  i  = (size_t)p;
-        if (i >= n)
-            break;
-        double  fr = p - i;
-        int16_t a  = i == 0 ? txs.prev : in[i - 1];
-        int16_t b  = in[i];
-        /* p lies between in[i-1] (a) and in[i] (b); prev is the last sample of the previous frame */
-        out[k++]   = (int16_t)(a + (b - a) * fr);
-        txs.pos += step;
-    }
-    txs.pos -= n;
-    if (txs.pos < 0)
-        txs.pos = 0;
-    txs.prev = in[n - 1];
-    return k;
-}
-
 /* A TX frame as TCI lays it out: length samples of all the channels, in the header's type.
  * Two shapes are taken:
  *  - the payload is length samples (TCI's, the knob's, the browser microphone's); the
@@ -1905,7 +1856,6 @@ static size_t resample(const int16_t *in, size_t n, uint32_t in_rate, int16_t *o
 static void handle_tx_audio(int ci, const uint8_t *frame, size_t len) {
     audio_hdr_t h;
     int16_t     pcm[2048];
-    int16_t     out[2048 * 6 + 2];
 
     if (len < sizeof(h) || txs.owner != ci || !atomic_load(&txs.keyed))
         return;
@@ -1931,9 +1881,7 @@ static void handle_tx_audio(int ci, const uint8_t *frame, size_t len) {
     if (h.sample_rate >= 8000 && h.sample_rate <= 48000)
         txs.rate = h.sample_rate;
     txs.last_audio_ms = now_ms();
-    size_t k = resample(pcm, frames, txs.rate, out, sizeof(out) / sizeof(out[0]));
-    if (k)
-        audio_play_if_room(out, k);    /* full: dropped, the delay stays short */
+    network_tx_play(&txs.audio, pcm, frames, txs.rate);
 }
 
 /* Keyed with TCI audio: the pacing frames, and the watchdog. The radio's own PTT keyed from

@@ -4,7 +4,7 @@
  *  OpenX6X00 - Who controls the radio (control_owner.c)
  *
  *  One holder at a time for the actions that touch the RF side (frequency, mode, keys, PTT,
- *  the apps): the operator at the radio, a browser session or a TCI client. A browser takes
+ *  the apps): the operator at the radio, a browser, TCI or wfview client. A browser takes
  *  control on purpose (R3); a TCI client takes it as it did before, unless someone is on the
  *  air; the radio's own keys and knobs always take it back (local priority). Nobody takes it
  *  while the radio transmits.
@@ -22,12 +22,12 @@
 extern "C" {
 #endif
 
-typedef enum { CTL_NONE = 0, CTL_LOCAL, CTL_BROWSER, CTL_TCI } ctl_kind_t;
+typedef enum { CTL_NONE = 0, CTL_LOCAL, CTL_BROWSER, CTL_TCI, CTL_WFVIEW } ctl_kind_t;
 
 typedef struct {
     ctl_kind_t kind;
     int        id;          /* the server's client index, or the session number */
-    char       name[32];    /* the browser session's name, "TCI", "" */
+    char       name[32];    /* the browser session's name, "TCI", "wfview", "" */
     uint64_t   since_ms;
 } ctl_info_t;
 

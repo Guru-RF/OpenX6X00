@@ -8,8 +8,8 @@ PTT      := -Istub_include -DHOST_BUILD=1 -DBOARD_X6200=1 -DBOARD_DATA='"$(CURDI
 
 all: test
 
-cat_link_test: cat_link_test.cpp $(SRC)/cat_link.h $(SRC)/common/queue.h
-	$(CXX) $(CXXFLAGS) -Wall -Wextra -o $@ cat_link_test.cpp -lutil
+cat_link_test: cat_link_test.cpp $(SRC)/cat_link.h $(SRC)/cat.h $(SRC)/common/queue.h
+	$(CXX) $(CXXFLAGS) -Wall -Wextra -o $@ cat_link_test.cpp -lutil -pthread
 
 # As in tools/rigctl, copy cat.cpp so the settings stub wins over the local quoted include.
 build/cat_ptt_test: cat_ptt_test.cpp $(SRC)/cat.cpp $(SRC)/cat.h $(SRC)/cat_link.h $(SRC)/common/queue.h \

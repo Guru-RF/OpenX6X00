@@ -2173,6 +2173,8 @@ static void ctl_tell(client_t *c) {
         snprintf(who, sizeof(who), "local");
     else if (o.kind == CTL_TCI)
         snprintf(who, sizeof(who), "tci");
+    else if (o.kind == CTL_WFVIEW)
+        snprintf(who, sizeof(who), "wfview");
     else if (o.kind == CTL_BROWSER)
         snprintf(who, sizeof(who), "browser %s", o.name);
     else
