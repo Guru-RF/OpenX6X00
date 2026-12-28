@@ -912,6 +912,9 @@ function startFt8Mobile(call, grid) {
   function toggle(id,cmd,key,label,rf) {
     control(id,function() {
       if (!ft8 || !ft8.open || (inTx() && key !== "tx")) return;
+      /* Auto is Gatherer's button while that is selected, as on the radio: it takes the selection or the run off */
+      if (key === "auto" && ft8.gatherer) { request("ft8 gatherer 0","Gatherer off",() => !ft8.gatherer); return; }
+      if (key === "cq" && ft8.gatherer) label = ft8.gathering ? "End run" : "Gatherer run";
       const before = !!ft8[key];
       request("ft8 "+cmd,label,() => !!ft8[key] !== before,rf && !before);
     });
@@ -1215,12 +1218,16 @@ function startFt8Mobile(call, grid) {
         task==="Stop" ? "End transmission and disarm FT8" : open ? "TX off" : "Stop unavailable";
     }
     ["tx","cq","auto"].forEach(function(k) {
-      const on = !!(open && ft8[k]), id = "b-"+k;
+      const on = !!(open && (ft8[k] || (k === "auto" && ft8.gatherer))), id = "b-"+k;
       pressed(id,on);
       el(id).disabled = frozen || (!on && !canTx && !ask);
     });
     write("b-tx",open && ft8.tx ? (phone.matches ? "Armed" : "TX armed") : "Arm TX");
-    write("b-cq",open && ft8.cq ? "CQ on" : "Call CQ");
+    const gatherer = !!(open && ft8.gatherer), gathering = gatherer && !!ft8.gathering;
+    write("b-cq",gathering ? "End run" : gatherer ? "Start run" : open && ft8.cq ? "CQ on" : "Call CQ");
+    el("b-cq").title = gathering ? "Stop Gatherer and disarm TX" : gatherer ? "Start a Gatherer run: CQ, contact, CQ again" : "";
+    write("b-auto",gatherer ? "Gatherer" : "Auto");
+    el("b-auto").title = gathering ? "Stop Gatherer and disarm TX" : gatherer ? "Deselect Gatherer" : "";
     const mode = ft8 ? PROTOS[ft8.proto] : "FT8";
     write("mode",mode); write("b-mode",mode); write("b-open",ft8 && ft8.open ? "Close" : "Open");
     write("v-txf",open ? ft8.txf : "—"); write("tone",open ? "TX " + ft8.txf + " Hz" : "");
