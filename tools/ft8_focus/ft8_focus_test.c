@@ -434,6 +434,79 @@ static int traffic_count(const char *text) {
     return count;
 }
 
+static void single_presses(int mode) {
+    scenario = mode == FTX_PROTOCOL_FT8 ? "FT8 single presses" : "FT4 single presses";
+    param_i_set(cfg_ft8_protocol, mode);
+    ftx_worker_init(12000, mode);
+    open_ft8();
+    set_retries(3);
+    slot_info_t rx = {.odd = true}, tx = {0};
+    simulated_time = 1767395160;
+    key(BTN_TRIGGER_HAPPY13);
+    expect(cq_run == CQ_IDLE && !tx_msg.msg[0], "a tap on AA CQ also requires TX Call");
+    key(BTN_TRIGGER_HAPPY14);
+    expect(tx_msg.repeats == 1 && button_bg(1).full == TC(btn).full, "tap TX CQ queues only one send");
+    simulated_time += 4;
+    expect(!transmit(&tx, 4, true) && tx_msg.repeats == 1, "a missed slot does not consume the single CQ");
+    on_slot_end(&tx, NULL);
+    simulated_time += (mode == FTX_PROTOCOL_FT8 ? 30 : 15) - 3;
+    send_even_slot("CQ ON6URE JO21");
+    on_slot_end(&rx, NULL);
+    expect(!subject_i_get(cq_enabled) && !tx_msg.msg[0] && !transmit(&tx, 1, true),
+           "no second CQ even with Retries set to three");
+
+    /* A caller can still answer the single CQ. The contact must not rearm it. */
+    auto_cb(NULL);
+    simulated_time--;
+    key(BTN_TRIGGER_HAPPY14);
+    simulated_time++;
+    send_even_slot("CQ ON6URE JO21");
+    add_rx_text(-8, "ON6URE G4ABC IO91", &rx, 1200, 0);
+    send_even_slot("G4ABC ON6URE -08");
+    add_rx_text(-7, "ON6URE G4ABC R-10", &rx, 1200, 0);
+    send_even_slot("G4ABC ON6URE RR73");
+    on_slot_end(&rx, NULL);
+    expect(!tx_msg.msg[0] && !subject_i_get(cq_enabled) && traffic_count("Start QSO with G4ABC") == 1 &&
+           traffic_count("End QSO with G4ABC") == 1, "caller gets one pair of lines and no further CQ");
+    auto_cb(NULL);
+
+    key(BTN_TRIGGER_HAPPY13);
+    on_slot_end(&tx, NULL);
+    expect(!tx_msg.msg[0] && button_bg(0).full == TC(btn).full, "AA CQ waits without the auto colour");
+    add_rx_text(-12, "CQ W1AW FN31", &rx, 1100, 0);
+    add_rx_text(14, "CQ ON6URE JO21", &rx, 1600, 0);
+    add_rx_text(-5, "CQ DL1ABC JO01", &rx, 1300, 0);
+    add_rx_text(-5, "CQ K1ABC FN31", &rx, 1500, 0);
+    send_even_slot("DL1ABC ON6URE JO21");
+    add_rx_text(-9, "ON6URE DL1ABC -12", &rx, 1300, 0);
+    send_even_slot("DL1ABC ON6URE R-09");
+    add_rx_text(-8, "ON6URE DL1ABC RR73", &rx, 1300, 0);
+    send_even_slot("DL1ABC ON6URE 73");
+    add_rx_text(16, "CQ W1AW FN31", &rx, 1100, 0);
+    on_slot_end(&rx, NULL);
+    expect(cq_run == CQ_IDLE && !tx_msg.msg[0] && !param_i_get(cfg_ft8_auto) &&
+           traffic_count("Start QSO with DL1ABC") == 1 && traffic_count("End QSO with DL1ABC") == 1,
+           "tap AA CQ works the strongest station once, then ignores fresh CQs");
+
+    /* A fresh CQ at timeout cannot replace the one station selected by a tap,
+     * even if the GUI hasn't yet processed the end of the contact. */
+    key(BTN_TRIGGER_HAPPY13);
+    add_rx_text(-8, "CQ F4ABC JN18", &rx, 1100, 0);
+    for (int i = 0; i < 3; i++) send_even_slot("F4ABC ON6URE JO21");
+    for (int i = 0; i < 3; i++) {
+        add_rx_text(16, "CQ W1AW FN31", &rx, 1100, 0);
+        on_slot_end(&rx, NULL);
+        on_slot_end(&tx, NULL);
+    }
+    step();
+    expect(cq_run == CQ_IDLE && !tx_msg.msg[0] && !strcmp(last_logged, "DL1ABC") &&
+           traffic_count("End QSO with F4ABC") == 1, "no second selection on timeout");
+    tx_call_off();
+    simulated_time = 0;
+    close_ft8();
+    ftx_worker_free();
+}
+
 static void repeat_contacts(int mode) {
     scenario = mode == FTX_PROTOCOL_FT8 ? "FT8 TX CQ repeat" : "FT4 TX CQ repeat";
     param_i_set(cfg_ft8_protocol, mode);
@@ -444,9 +517,9 @@ static void repeat_contacts(int mode) {
     slot_info_t rx = {.odd = true}, tx = {0};
     assert(page_1.items[0] == &button_aa_cq && page_1.items[1] == &button_tx_cq);
     strcpy(params.ft8_cq_modifier.x, "DX");
-    key(BTN_TRIGGER_HAPPY14);
+    hold_key(BTN_TRIGGER_HAPPY14);
     expect(cq_run == CQ_REPEAT && subject_i_get(cq_enabled) && !gather_select(true) &&
-           button_tx_cq.mark && strstr(tx_cq_label(), "Stop"), "F2 starts repeat alone");
+           button_tx_cq.mark && strstr(tx_cq_label(), "Stop"), "holding F2 starts repeat alone");
     hold_key(BTN_TRIGGER_HAPPY13);
     expect(cq_run == CQ_REPEAT && !button_aa_cq.mark, "cannot arm AA CQ over TX CQ");
     key(BTN_TRIGGER_HAPPY15);
@@ -498,10 +571,20 @@ static void repeat_contacts(int mode) {
     on_slot_end(&rx, NULL);
     expect(cq_run == CQ_IDLE && !tx_msg.msg[0] && !subject_i_get(cq_enabled) &&
            button_bg(1).full == TC(btn).full && !transmit(&tx, 1, true), "single press ends repeat");
-    key(BTN_TRIGGER_HAPPY14);
+    hold_key(BTN_TRIGGER_HAPPY14);
     press_tx_call();
     on_slot_end(&rx, NULL);
     expect(cq_run == CQ_IDLE && !button_tx_cq.mark && !tx_msg.msg[0], "TX Call off cancels repeat");
+    simulated_time--;
+    hold_key(BTN_TRIGGER_HAPPY14);
+    simulated_time++;
+    trip_swr = true;
+    assert(transmit(&tx, 1, true));
+    trip_swr = false;
+    step();
+    on_slot_end(&rx, NULL);
+    expect(cq_run == CQ_IDLE && !button_tx_cq.mark && !tx_msg.msg[0] &&
+           !subject_i_get(tx_enabled) && !subject_i_get(cq_enabled), "high SWR ends repeating TX CQ");
     params.ft8_cq_modifier.x[0] = '\0';
     simulated_time = 0;
     close_ft8();
@@ -525,8 +608,6 @@ static void auto_answer_contacts(int mode) {
     add_rx_text(8, "CQ W1AW FN31", &odd, 1100, 0);
     on_slot_end(&odd, NULL);
     expect(!tx_msg.msg[0] && cq_run == CQ_IDLE, "TX Call alone never selects a CQ");
-    key(BTN_TRIGGER_HAPPY13); /* a tap never starts AA CQ */
-    expect(cq_run == CQ_IDLE && !tx_msg.msg[0], "AA CQ requires a hold");
     hold_key(BTN_TRIGGER_HAPPY13);
     assert(cq_run == CQ_ANSWER && !subject_i_get(cq_enabled) && !gather_select(true));
     expect(button_aa_cq.mark && strstr(aa_cq_label(), "Stop") && button_bg(0).full == TC(btn_active).full &&
@@ -707,7 +788,9 @@ static void auto_answer_controls(void) {
     mode_cb(NULL); /* FT4 -> FT2 */
     tx_call_cb(NULL);
     hold_key(BTN_TRIGGER_HAPPY13);
-    expect(cq_run == CQ_IDLE, "FT2 excluded");
+    key(BTN_TRIGGER_HAPPY13);
+    hold_key(BTN_TRIGGER_HAPPY14);
+    expect(cq_run == CQ_IDLE && !tx_msg.msg[0], "FT2 excludes AA CQ and repeating TX CQ");
     key(BTN_TRIGGER_HAPPY14);
     expect(cq_run == CQ_IDLE && !button_tx_cq.mark && tx_msg.repeats == param_i_get(cfg_ft8_max_repeats),
            "FT2 keeps finite CQ retries");
@@ -968,7 +1051,7 @@ static void swr_stop(bool cq) {
     assert(ft8_window_remote(command, 0, &row));
     fixture_swr_trip(); /* An unrelated trip while waiting for our slot must leave the selection alone. */
     int before = simulated_tx, repeats = tx_msg.repeats;
-    assert((cq ? repeats == -1 : repeats > 1) && subject_i_get(tx_enabled) && subject_i_get(cq_enabled) == cq);
+    assert((cq ? repeats == 1 : repeats > 1) && subject_i_get(tx_enabled) && subject_i_get(cq_enabled) == cq);
     trip_swr = true;
     transmit(&slot, 1, true);
     trip_swr = false;
@@ -1222,6 +1305,8 @@ int __wrap_main(void) {
     gather_contacts(FTX_PROTOCOL_FT8);
     gather_contacts(FTX_PROTOCOL_FT4);
     gather_controls();
+    single_presses(FTX_PROTOCOL_FT8);
+    single_presses(FTX_PROTOCOL_FT4);
     repeat_contacts(FTX_PROTOCOL_FT8);
     repeat_contacts(FTX_PROTOCOL_FT4);
     auto_answer_contacts(FTX_PROTOCOL_FT8);

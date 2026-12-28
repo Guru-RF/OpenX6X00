@@ -4133,7 +4133,7 @@ to **TX Call** on page 5.
 
 | Page | F1 | F2 | F3 | F4 | F5 |
 |---|---|---|---|---|---|
-| 1 operate | AA CQ (hold to start) | TX CQ | Page | Show: All / CQ (hold for the For you strip) | View: Traffic / Tiles |
+| 1 operate | AA CQ (tap to answer the strongest CQ once, hold for auto, tap to stop) | TX CQ (tap to call once, hold for auto, tap to stop) | Page | Show: All / CQ (hold for the For you strip) | View: Traffic / Tiles |
 | 2 the QSO | Page | Auto (hold for Gatherer) | Hold Freq | Retries | Force QSO save |
 | 3 the band | Page | Mode: FT8 / FT4 / FT2 | Freq: Preset / 14.091 | Hound: Off / On | Power |
 | 4 tools | Page | CQ Modifier | Time Sync | Live Map (hold for Log Map) | [Ext tune](#tune-for-an-external-tuner) |
@@ -4144,23 +4144,24 @@ to **TX Call** on page 5.
   another QSO under All goes from them at once.
 - View: the traffic (the list) or the tiles, below. The radio keeps your
   choice until it restarts; it starts on the traffic.
-- **AA CQ (Auto Answer)**. With **TX Call** enabled and no CQ, QSO,
-  Hound or Gatherer active, hold **F1** on page 1. The radio answers the
-  strongest remote CQ by SNR at the end of the receive slot. It skips your
-  own call and takes the first decode on a tie. The reply uses the opposite
-  slot, just like pressing the row. After sign-off or timeout it listens for
-  a fresh CQ. AA CQ never calls CQ itself. Press **F1** once to stop.
-- **TX CQ**. Press **F2** on page 1 to call CQ repeatedly. The radio
-  keeps calling until someone answers. With **Auto** on, the radio works
-  the caller. With Auto off, press the caller's rows to reply. After
-  sign-off or timeout the radio calls CQ again. It ignores other stations'
-  CQs. Press **F2** once to stop.
-- Both runs start off each time you open the app and work in FT8 and FT4
-  only. FT2 keeps its usual finite CQ retries. The active button shows
-  **Stop** and changes colour. On RF.Guru, AA CQ is amber and TX CQ is
-  green. Traffic shows a line before and after each exchange, for example
-  "Start QSO with G4ABC" and "End QSO with G4ABC". Tiles shows these as
-  popups. Hold Freq and Retries apply to each contact.
+- **F1 — AA CQ (Auto Answer)**. With **TX Call** enabled and no CQ, QSO, Hound or
+  Gatherer active, **tap once** to answer one remote CQ. The radio waits for
+  the next receive slot with an eligible CQ, answers the strongest by SNR
+  and stops after that exchange signs off or times out. It skips your own
+  call and takes the first decode on a tie. The reply uses the opposite
+  slot, just like pressing the row. **Hold F1** to keep answering fresh CQs,
+  one contact at a time. Tap F1 once to stop. AA CQ never calls CQ itself.
+- **F2 — TX CQ**. **Tap once** to send one CQ, regardless of Retries.
+  **Hold F2** to keep calling CQ and resume after each contact or timeout.
+  Tap F2 once to stop. TX CQ ignores other stations' CQs. With **Auto**
+  on page 2 enabled, the radio works a caller automatically. With Auto off,
+  press the caller's rows to reply.
+- Both buttons start with auto off each time you open the app. Only
+  continuous operation highlights the button. On RF.Guru, **AA CQ is amber**
+  and **TX CQ is green**. Traffic shows a line before and after each exchange,
+  for example "Start QSO with G4ABC" and "End QSO with G4ABC". Tiles shows
+  these as popups. Hold Freq and Retries apply to each contact. These controls
+  are for FT8 and FT4. FT2 keeps its usual finite CQ retries.
 - **TX Call** on page 5 enables or stops transmission. Turning it off
   interrupts a transmission and ends either run. Changing band, dial
   frequency or mode, entering Hound, leaving the app or a high-SWR stop
@@ -4380,7 +4381,7 @@ second entry.
   retries ran out, or the QSO you went on to has ended: logged, and your RR73
   or 73 gone out), a late R+report makes its QSO the one in progress
   again, and with Auto it gets your RR73, so that the other station can log
-  the QSO too. A running TX CQ resumes afterwards. In Hound mode
+  the QSO too. TX CQ resumes afterwards if you started it with a hold. In Hound mode
   no late message is answered, and the Fox's QSO is logged by Hound alone.
 - A call from that station, or a press on its row, takes the same QSO up
   again, and it goes on as any QSO does.
