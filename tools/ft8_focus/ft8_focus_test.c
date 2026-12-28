@@ -20,9 +20,11 @@ static time_t simulated_time;
 static int mono_elapsed;
 static bool expire_in_player;
 static bool trip_swr;
+static bool refuse_tx;
 void fixture_swr_trip(void);
 bool __wrap_tx_player_stream(tx_fill_fn_t fill, void *data, int32_t hz, float gain, tx_abort_fn_t abort, void *ctx) {
     int16_t block[256];
+    if (refuse_tx) return false;
     assert(!abort(ctx) && fill(block, 256, data) == 256);
     if (expire_in_player) {
         mono_elapsed += 300;
@@ -379,8 +381,8 @@ static void replies(void) {
 }
 
 /* One receive slot, then our slot. Run the real encoder and player up to the
- * stub, including the slot boundaries at which Gatherer may resume CQ. */
-static void gather_send(const char *message) {
+ * stub, including the slot boundaries at which the next message is chosen. */
+static void send_even_slot(const char *message) {
     slot_info_t rx = {.odd = true}, tx = {0};
     int before = simulated_tx;
     on_slot_end(&rx, NULL);
@@ -390,6 +392,160 @@ static void gather_send(const char *message) {
     on_slot_end(&tx, NULL);
     simulated_time += cur_proto() == FTX_PROTOCOL_FT8 ? 30 : 15;
     step();
+}
+
+static void hold_tx_cq(void) {
+    input(keys_fd, EV_KEY, BTN_TRIGGER_HAPPY14, 1);
+    lv_tick_mono_now += 1500;
+    step();
+    input(keys_fd, EV_KEY, BTN_TRIGGER_HAPPY14, 0);
+}
+
+static void auto_answer_contacts(int mode) {
+    scenario = mode == FTX_PROTOCOL_FT8 ? "FT8 Auto Answer" : "FT4 Auto Answer";
+    strcpy(params.callsign.x, "ON6URE");
+    strcpy(params.qth.x, "jo21cv");
+    param_i_set(cfg_ft8_protocol, mode);
+    param_i_set(cfg_ft8_hold_freq, 0);
+    ftx_worker_init(12000, mode);
+    open_ft8();
+    set_retries(3);
+    slot_info_t odd = {.odd = true}, even = {0};
+    simulated_time = 1767395161; /* one second into an even slot */
+    hold_tx_cq();
+    expect(!auto_answer && !subject_i_get(tx_enabled), "cannot arm with TX Call off");
+    key(BTN_TRIGGER_HAPPY15); /* TX Call */
+    add_rx_text(8, "CQ W1AW FN31", &odd, 1100, 0);
+    on_slot_end(&odd, NULL);
+    expect(!tx_msg.msg[0] && !auto_answer, "TX Call alone never selects a CQ");
+    hold_tx_cq();
+    assert(auto_answer && !subject_i_get(cq_enabled) && !gather_select(true));
+    expect(strstr(tx_cq_label(), "Stop") != NULL, "stop visible on page one");
+
+    add_rx_text(-18, "CQ W1AW FN31", &odd, 1100, 0);
+    add_rx_text(14, "CQ ON6URE JO21", &odd, 1600, 0);
+    add_rx_text(13, "W1AW K1ABC -03", &odd, 1300, 0);
+    add_rx_text(12, "CQ DX <...> IO91", &odd, 1500, 0);
+    add_rx_text(11, "CQ", &odd, 1500, 0);
+    add_rx_text(10, "CQ TEST", &odd, 1500, 0);
+    add_rx_text(-6, "CQ DX G4ABC IO91", &odd, 1250, 0);
+    add_rx_text(-6, "CQ M0ABC IO91", &odd, 1650, 0);
+    expect(!tx_msg.msg[0] && !ftx_qso_processor_has_current(qso), "wait for the entire slot");
+    send_even_slot("G4ABC ON6URE JO21");
+    expect(params.ft8_tx_freq.x == 1250 && tx_msg.repeats == param_i_get(cfg_ft8_max_repeats) - 1,
+           "first strongest eligible CQ, manual offset and retries");
+
+    add_rx_text(20, "CQ W1AW FN31", &odd, 1100, 0);
+    add_rx_text(-7, "ON6URE G4ABC -12", &odd, 1250, 0);
+    send_even_slot("G4ABC ON6URE R-07");
+    add_rx_text(-9, "ON6URE G4ABC RR73", &odd, 1250, 0);
+    add_rx_text(20, "CQ W1AW FN31", &odd, 1100, 0);
+    expect(!strcmp(last_logged, "G4ABC"), "ordinary QSO logging");
+    send_even_slot("G4ABC ON6URE 73");
+    on_slot_end(&odd, NULL);
+    expect(!tx_msg.msg[0] && auto_answer, "finished without reusing an old CQ");
+
+    param_i_set(cfg_ft8_hold_freq, 1);
+    add_rx_text(-19, "CQ DL1ABC JO01", &even, 1900, 0);
+    on_slot_end(&even, NULL);
+    expect(tx_odd && !strcmp(tx_msg.msg, "DL1ABC ON6URE JO21") && params.ft8_tx_freq.x == 1250,
+           "next CQ on opposite parity, Hold Freq respected");
+    simulated_time += mode == FTX_PROTOCOL_FT8 ? 15 : 7; /* odd slot, +1 s FT8 or +0.5 s FT4 */
+    int before = simulated_tx;
+    trip_swr = true;
+    assert(transmit(&odd, 0.5f, true));
+    trip_swr = false;
+    step();
+    expect(simulated_tx == before + 1 && !auto_answer && !tx_msg.msg[0] && !subject_i_get(tx_enabled),
+           "high SWR disarms and clears the answer");
+    add_rx_text(5, "CQ K1ABC FN31", &even, 1400, 0);
+    on_slot_end(&even, NULL);
+    expect(!tx_msg.msg[0] && !transmit(&odd, 0.5f, true), "no automatic restart after SWR");
+    expect(!param_i_get(cfg_ft8_auto), "ordinary Auto preference unchanged");
+
+    /* A station goes quiet. Wait through the normal retry and late-reply slots. */
+    simulated_time = 1767395161;
+    tx_call_cb(NULL);
+    hold_tx_cq();
+    add_rx_text(-8, "CQ F4ABC JN18", &odd, 1100, 0);
+    for (int i = 0; i < 3; i++) send_even_slot("F4ABC ON6URE JO21");
+    on_slot_end(&odd, NULL);
+    on_slot_end(&even, NULL);
+    expect(!tx_msg.msg[0] && !strcmp(last_logged, "G4ABC"), "quiet station exhausted retries without logging");
+    add_rx_text(-9, "CQ K1ABC FN31", &odd, 1500, 0);
+    on_slot_end(&odd, NULL);
+    assert(!strcmp(tx_msg.msg, "K1ABC ON6URE JO21"));
+    params.callsign.x[0] = '\0';
+    expect(!transmit(&even, 1, true), "lost callsign blocks a queued answer");
+    strcpy(params.callsign.x, "ON6URE");
+    refuse_tx = true;
+    assert(transmit(&even, 1, true));
+    refuse_tx = false;
+    expect(!transmit(&even, 1, true), "player refusal blocks retries before the GUI tick");
+    run_check();
+    expect(!auto_answer && !subject_i_get(tx_enabled) && !tx_msg.msg[0], "player refusal ends Auto Answer");
+    simulated_time = 0;
+    param_i_set(cfg_ft8_hold_freq, 0);
+    close_ft8();
+    ftx_worker_free();
+}
+
+static void auto_answer_controls(void) {
+    scenario = "Auto Answer controls";
+    param_i_set(cfg_ft8_protocol, FTX_PROTOCOL_FT8);
+    open_ft8();
+    tx_call_cb(NULL);
+    params.callsign.x[0] = '\0';
+    hold_tx_cq();
+    expect(!auto_answer, "missing callsign");
+    strcpy(params.callsign.x, "ON6URE");
+    hound_cb(NULL);
+    hold_tx_cq();
+    expect(!auto_answer, "no automatic Hound");
+    hound_cb(NULL);
+    slot_info_t rx = {.odd = true};
+    hold_tx_cq();
+    add_rx_text(8, "CQ K1ABC FN31", &rx, 1200, 0);
+    cell_data_t row = {.cell_type = CELL_RX_CQ, .odd = true, .meta = {.call_de = "W1AW", .type = FTX_MSG_TYPE_CQ,
+                                                                    .local_snr = -7, .freq_hz = 1300}};
+    list_pressed(&row);
+    on_slot_end(&rx, NULL);
+    expect(!auto_answer && !strcmp(tx_msg.msg, "W1AW ON6URE JO21"), "manual answer wins and ends selection");
+    hold_tx_cq();
+    expect(!auto_answer, "cannot arm over a manual exchange");
+    decoder_restart();
+
+    /* Ordinary Auto can start a QSO after the CQ was heard in the same slot. */
+    auto_cb(NULL);
+    add_rx_text(10, "CQ K1ABC FN31", &rx, 1200, 0);
+    on_slot_end(&rx, NULL);
+    expect(!tx_msg.msg[0], "ordinary Auto alone ignores CQs");
+    hold_tx_cq();
+    add_rx_text(10, "CQ K1ABC FN31", &rx, 1200, 0);
+    add_rx_text(-15, "ON6URE W1AW FN31", &rx, 1300, 0);
+    on_slot_end(&rx, NULL);
+    expect(!strcmp(tx_msg.msg, "W1AW ON6URE -15"), "do not replace a QSO started later in the slot");
+    tx_stop();
+    auto_cb(NULL);
+    for (int i = 0; i < 4; i++) {
+        if (!subject_i_get(tx_enabled)) tx_call_cb(NULL);
+        hold_tx_cq();
+        assert(auto_answer);
+        add_rx_text(-1, "CQ K1ABC FN31", &rx, 1200, 0);
+        if (i == 0) key(BTN_TRIGGER_HAPPY14); /* short press Stop */
+        if (i == 1) key(BTN_TRIGGER_HAPPY15); /* TX Call off */
+        if (i == 2) ft8_window_remote(FT8_RC_STOP, 0, NULL);
+        if (i == 3) mode_cb(NULL);
+        on_slot_end(&rx, NULL);
+        expect(!auto_answer && !subject_i_get(tx_enabled) && !tx_msg.msg[0], "cancel before final decode");
+    }
+    mode_cb(NULL); /* FT4 -> FT2 */
+    tx_call_cb(NULL);
+    hold_tx_cq();
+    expect(!auto_answer, "FT2 excluded");
+    tx_call_off();
+    close_ft8();
+    param_i_set(cfg_ft8_protocol, FTX_PROTOCOL_FT8);
 }
 
 static void gather_contacts(int mode) {
@@ -412,9 +568,9 @@ static void gather_contacts(int mode) {
     simulated_time++;
     assert(!strncmp(tx_msg.msg, "CQ_DX ON6URE", 12));
     strcpy(cq, tx_msg.msg);
-    gather_send(cq);
+    send_even_slot(cq);
     add_rx_text(8, "CQ W1ABC FN31", &rx, 1300, 0);
-    gather_send(cq);
+    send_even_slot(cq);
     mono_elapsed = 120; /* later contacts must not extend the five-minute run */
     time_t now = time(NULL);
     strftime(line, sizeof(line), "DX de T0RX: 14074.0 W1ABC POTA US-1234 %H%MZ", gmtime(&now));
@@ -422,7 +578,7 @@ static void gather_contacts(int mode) {
     assert(pota_spotted("W1ABC"));
     add_rx_text(-14, "ON6URE G4ABC IO91", &rx, 1200, 0);
     add_rx_text(8, "ON6URE W1ABC FN31", &rx, 1300, 0);
-    gather_send("G4ABC ON6URE -14");
+    send_even_slot("G4ABC ON6URE -14");
     fixture_status(line, sizeof(line));
     expect(strstr(line, "\"gatherer\":1,\"gathering\":1") && strstr(line, "\"qso\":1"), "running during QSO");
     add_rx_text(-12, "ON6URE G4ABC R-10", &rx, 1200, 0);
@@ -434,21 +590,21 @@ static void gather_contacts(int mode) {
     expect(!transmit(&tx, 4, true), "late sign-off stays queued");
     on_slot_end(&tx, NULL);
     simulated_time += (mode == FTX_PROTOCOL_FT8 ? 30 : 15) - 3;
-    gather_send("G4ABC ON6URE RR73");
+    send_even_slot("G4ABC ON6URE RR73");
     add_rx_text(-12, "ON6URE G4ABC 73", &rx, 1200, 0);
-    gather_send(cq);
+    send_even_slot(cq);
 
     /* A direct report, then no further reply after our 73. */
     add_rx_text(-5, "ON6URE K1ABC -07", &rx, 1200, 0);
-    gather_send("K1ABC ON6URE R-05");
+    send_even_slot("K1ABC ON6URE R-05");
     add_rx_text(-6, "ON6URE K1ABC RR73", &rx, 1200, 0);
     expect(!strcmp(last_logged, "K1ABC"), "second caller logged");
-    gather_send("K1ABC ON6URE 73");
+    send_even_slot("K1ABC ON6URE 73");
     /* A caller before the next CQ takes that slot. */
     set_retries(3);
     add_rx_text(-11, "ON6URE M0ABC IO91", &rx, 1600, 0);
-    for (int i = 0; i < 3; i++) gather_send("M0ABC ON6URE -11");
-    gather_send(cq);
+    for (int i = 0; i < 3; i++) send_even_slot("M0ABC ON6URE -11");
+    send_even_slot(cq);
     expect(!strcmp(last_logged, "K1ABC"), "no log for unanswered reports");
     expect(!ft8_window_remote(FT8_RC_LIMIT, 0, NULL), "cannot remove a running limit");
     mono_elapsed = 300;
@@ -465,7 +621,7 @@ static void gather_contacts(int mode) {
     expire_in_player = true;
     assert(transmit(&tx, 1, true));
     expire_in_player = false;
-    gather_check();
+    run_check();
     expect(!gatherer && !tx_msg.msg[0] && !subject_i_get(tx_enabled), "deadline cuts TX in progress");
     mono_elapsed = 0;
     simulated_time = 0;
@@ -492,7 +648,7 @@ static void gather_controls(void) {
     for (int i = 0; i < 4; i++) key(BTN_TRIGGER_HAPPY13);
     key(BTN_TRIGGER_HAPPY14); /* TX CQ */
     mono_elapsed = 7200;
-    gather_check();
+    run_check();
     expect(gatherer == GATHER_RUNNING && !gather_deadline, "unlimited");
     assert(fixture_command("stop", NULL));
     step();
@@ -838,6 +994,9 @@ int __wrap_main(void) {
     gather_contacts(FTX_PROTOCOL_FT8);
     gather_contacts(FTX_PROTOCOL_FT4);
     gather_controls();
+    auto_answer_contacts(FTX_PROTOCOL_FT8);
+    auto_answer_contacts(FTX_PROTOCOL_FT4);
+    auto_answer_controls();
     scenario = "fresh Traffic";
     open_ft8();
     traffic();

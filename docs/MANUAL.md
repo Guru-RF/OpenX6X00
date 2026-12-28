@@ -4099,7 +4099,7 @@ Buttons:
 
 | Page | Buttons |
 |---|---|
-| 1 operate | TX CQ, TX Call (hold to type a callsign), Show: All / CQ (held: the For you strip on / off), View: Traffic / Tiles |
+| 1 operate | TX CQ (hold for Auto Answer), TX Call (hold to type a callsign), Show: All / CQ (held: the For you strip on / off), View: Traffic / Tiles |
 | 2 the QSO | Auto (hold for Gatherer), Hold Freq, Retries, Force QSO save |
 | 3 the band | Mode: FT8 / FT4 / FT2, Freq: Preset / 14.091, Hound: Off / On, Power |
 | 4 tools | CQ Modifier, Time Sync, Live Map (held: the Log Map), Ext tune (see [TUNE for an external tuner](#tune-for-an-external-tuner)) |
@@ -4115,8 +4115,8 @@ Buttons:
   CQ to call on this frequency"), and one press calls again there. A reply,
   yours or Auto's, ends an ordinary CQ too. TX Call allows
   or stops transmitting; stopping cuts a transmission in progress.
-- If high SWR stops an FT8 transmission, TX Call and TX CQ both switch
-  off and the interrupted message is cleared. Even with Auto on, FT8 waits
+- If high SWR stops an FT8 or FT4 transmission, TX Call and TX CQ both switch
+  off and the interrupted message is cleared. Even with Auto on, the radio waits
   for you to press TX Call, press TX CQ or select a call before sending again.
 - An FT8 or FT4 transmission starts 0.5 s into its slot, as WSJT-X sends.
   One that can only start later (a press up to 1.5 s into the slot, 1.0 s
@@ -4133,7 +4133,7 @@ Buttons:
 - Hold Freq: your TX offset does not move to the station you answer.
 - Auto: the next message of the QSO is sent by itself, and a station that
   calls you gets an answer, also while you call CQ (what other programs call
-  "Res"). It never calls a CQ on its own. If several stations call you in the
+  "Res"). Auto alone never answers a CQ. If several stations call you in the
   same slot and one is a POTA activator, that one is answered first. Once
   your RR73 or 73 has gone out, the next station that calls you is answered
   at once; if the other station sends again in that slot (it missed your
@@ -4141,6 +4141,16 @@ Buttons:
   nothing moves on by itself: press the station's row for each next message
   (its report, its RR73). Until then the message queued goes out again, up
   to its Retries, and the other station may give up.
+- **Auto Answer** starts off. In FT8 or FT4, with **TX Call** enabled and
+  no QSO, CQ, Hound or Gatherer active, hold **TX CQ** on page 1. At the end
+  of each receive slot the radio picks the strongest CQ it can answer by SNR,
+  skipping your own call. A tie goes to the first one decoded. The reply
+  uses the opposite slot, just like pressing the row. Hold Freq and Retries
+  apply as usual. The radio follows one exchange through, then listens for
+  a fresh CQ after sign-off or timeout. Your saved Auto setting stays as it was.
+  Press **Stop** in place of TX CQ or turn off **TX Call** to stop. Selecting
+  a station by hand takes over. Changing band, dial frequency or mode,
+  entering Hound, leaving the app or a high-SWR stop ends Auto Answer.
 - **Gatherer** (FT8 and FT4 only). Hold **Auto** on page 2 to select it,
   then press **TX CQ** on page 1 once to start. Gatherer keeps calling CQ
   until someone answers. It takes the first caller in decode order, carries

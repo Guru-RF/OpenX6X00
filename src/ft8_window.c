@@ -163,7 +163,10 @@ static ftx_tx_msg_t    tx_msg;      /* the next transmission, "" none */
 static enum { GATHER_OFF, GATHER_READY, GATHER_RUNNING } gatherer;
 static ftx_tx_msg_t gather_cq;      /* the validated CQ, including any modifier */
 static int64_t      gather_deadline; /* CLOCK_MONOTONIC ns, 0 unlimited */
-static bool         gather_failed;   /* player refused a transmission, under qso_mux */
+/* Hold TX CQ to answer other stations' CQs. The best decode lasts one slot, under qso_mux. */
+static bool           auto_answer;
+static ftx_msg_meta_t best_cq;
+static bool           run_failed;   /* player refused a transmission, under qso_mux */
 /* Bumped by each change of the next transmission from the GUI (a key, a row, the panel, a restart):
  * what a decoder step queued for the GUI before it is out of date (the step answered a station, the
  * operator called CQ since) */
@@ -236,7 +239,7 @@ static float   base_gain_offset;
 static button_data_t button_freq, button_hound, button_foryou, button_auto, button_tx_cq;
 
 static void add_info(const char *fmt, ...);
-static void gather_check(void);
+static void run_check(void);
 static void list_pressed(const cell_data_t *cd);
 static bool modifier_typed(void);
 static bool freq_typed(void);
@@ -662,7 +665,7 @@ static void build_board(void) {
  * decode to tell */
 static void heard_timer_cb(lv_timer_t *t) {
     (void)t;
-    gather_check();
+    run_check();
     board_update();
     lane_update();
 }
@@ -920,13 +923,17 @@ static bool pota_spotted(const char *call) {
     return false;
 }
 
+static bool run_active(void) {
+    return auto_answer || gatherer == GATHER_RUNNING;
+}
+
 /* GUI thread, under qso_mux. The run or the selection ends, the sequence as the settings have it again */
-static void gather_end_locked(void) {
-    if (gatherer == GATHER_RUNNING) {
-        ftx_qso_processor_set_is_pota(qso, pota_spotted);
-        ftx_qso_processor_set_auto(qso, param_i_get(cfg_ft8_auto));
-    }
+static void run_end_locked(void) {
+    if (gatherer == GATHER_RUNNING) ftx_qso_processor_set_is_pota(qso, pota_spotted);
+    if (run_active()) ftx_qso_processor_set_auto(qso, param_i_get(cfg_ft8_auto));
     gatherer = GATHER_OFF;
+    auto_answer = false;
+    best_cq.call_de[0] = '\0';
 }
 
 /* GUI thread, under qso_mux. A late decode cannot restart a stopped run. */
@@ -936,26 +943,26 @@ static void stop_tx_locked(void) {
     tx_gen++;
     subject_i_set(tx_enabled, false);
     subject_i_set(cq_enabled, false);
-    if (gatherer == GATHER_RUNNING) ftx_qso_processor_reset(qso);
-    gather_end_locked();
+    if (run_active()) ftx_qso_processor_reset(qso);
+    run_end_locked();
 }
 
-static void gather_off_locked(void) {
-    if (gatherer == GATHER_RUNNING) stop_tx_locked();
+static void run_off_locked(void) {
+    if (run_active()) stop_tx_locked();
     else gatherer = GATHER_OFF;   /* deselecting before TX CQ leaves ordinary Auto alone */
 }
 
-static void gather_refresh(void) {
+static void run_refresh(void) {
     buttons_refresh(&button_auto);
     buttons_refresh(&button_tx_cq);
 }
 
-static void gather_off(void) {
-    if (gatherer == GATHER_OFF) return;
+static void run_off(void) {
+    if (!auto_answer && gatherer == GATHER_OFF) return;
     qso_lock();
-    gather_off_locked();
+    run_off_locked();
     qso_unlock();
-    gather_refresh();
+    run_refresh();
 }
 
 static bool gather_expired(int64_t deadline) {
@@ -964,15 +971,17 @@ static bool gather_expired(int64_t deadline) {
 
 /* The GUI also stops a run when the audio worker is idle. The player and the
  * slot check the same deadline independently of the GUI timer. */
-static void gather_check(void) {
-    if (gatherer != GATHER_RUNNING) return;
+static void run_check(void) {
+    if (!run_active()) return;
     qso_lock();
-    bool failed = gather_failed;
+    bool failed = run_failed;
     qso_unlock();
-    bool timed_out = gather_expired(gather_deadline);
+    bool timed_out = gatherer == GATHER_RUNNING && gather_expired(gather_deadline);
     if (failed || timed_out) {
-        gather_off();
-        msg_schedule_text_fmt(timed_out ? "Gatherer time limit: TX off" : "Gatherer stopped: TX failed");
+        bool answering = auto_answer;
+        run_off();
+        msg_schedule_text_fmt(answering ? "Auto Answer stopped: TX failed" :
+                              timed_out ? "Gatherer time limit: TX off" : "Gatherer stopped: TX failed");
     }
 }
 
@@ -1033,7 +1042,7 @@ static void decoder_start(void) {
 }
 
 static void decoder_stop(void) {
-    gather_off();
+    run_off();
     /* Nothing goes out from here: a transmission under way stops, so the join does not wait for it */
     qso_lock();
     decoder_on    = false;
@@ -1336,6 +1345,7 @@ static const char *mode_label(void) {
 
 static const char *tx_cq_label(void) {
     static char buf[32];
+    if (auto_answer) return "Auto Answer:\nStop";
     if (gatherer == GATHER_RUNNING) return "Gatherer:\nStop";
     if (gatherer == GATHER_READY) return "Gatherer:\nTX CQ";
     return switch_label(buf, sizeof(buf), "TX CQ", subject_i_get(cq_enabled));
@@ -1353,6 +1363,7 @@ static const char *hold_label(void) {
 
 static const char *auto_label(void) {
     static char buf[32];
+    if (auto_answer) return "Auto Answer:\nStop";
     if (gatherer == GATHER_RUNNING) return "Gatherer:\nRunning";
     if (gatherer == GATHER_READY) return "Auto:\nGatherer";
     return switch_label(buf, sizeof(buf), "Auto", param_i_get(cfg_ft8_auto));
@@ -1471,9 +1482,40 @@ static bool first_tx_slot_odd(void) {
     return fmodf(sec, slot) < tx_start_limit() ? !next : next;
 }
 
+/* A deliberate hold, never an implicit TX Call press. The decoder only queues
+ * answers while TX is already enabled. A stop requires a fresh selection. */
+static void auto_answer_cb(button_data_t *btn) {
+    if (auto_answer) {
+        run_off();
+        return;
+    }
+    if (kb_open) return;
+    if (!ftx_call_valid(params.callsign.x)) {
+        msg_schedule_text_fmt("Valid call sign required");
+        return;
+    }
+    if (!subject_i_get(tx_enabled)) {
+        msg_schedule_text_fmt("Enable TX Call before Auto Answer");
+        return;
+    }
+    qso_lock();
+    if (!decoder_on || (dec_proto != FTX_PROTOCOL_FT8 && dec_proto != FTX_PROTOCOL_FT4) ||
+        hound_on || gatherer != GATHER_OFF || subject_i_get(cq_enabled) || sending ||
+        tx_msg.msg[0] || !ftx_qso_processor_ready_for_cq(qso)) {
+        qso_unlock();
+        msg_schedule_text_fmt("Auto Answer needs idle FT8 or FT4 with Hound and Gatherer off");
+        return;
+    }
+    auto_answer = true;
+    run_failed = false;
+    qso_unlock();
+    run_refresh();
+    msg_schedule_text_fmt("Auto Answer on: listening for the strongest CQ");
+}
+
 static void tx_cq_cb(button_data_t *btn) {
-    if (gatherer == GATHER_RUNNING) {
-        gather_off();
+    if (run_active()) {
+        run_off();
         return;
     }
     if (kb_open) return;
@@ -1511,7 +1553,7 @@ static void tx_cq_cb(button_data_t *btn) {
     if (gatherer == GATHER_READY) {
         int minutes = param_i_get(cfg_ft8_gather_min);
         gather_deadline = minutes ? clock_ns(CLOCK_MONOTONIC) + minutes * 60000000000LL : 0;
-        gather_failed = false;
+        run_failed = false;
         gatherer = GATHER_RUNNING;
         tx_msg.repeats = -1;
         gather_cq = tx_msg;
@@ -1529,21 +1571,21 @@ static void tx_cq_cb(button_data_t *btn) {
     ftx_qso_processor_reset(qso);
     tx_gen++;
     qso_unlock();
-    gather_refresh();
+    run_refresh();
     lv_finder_clear_cursor(finder);
 }
 
 /* TX Call off: no transmission starts, the one under way stops (not with qso_mux held) */
 static void tx_call_off(void) {
     qso_lock();
-    if (gatherer == GATHER_RUNNING) stop_tx_locked();
+    if (run_active()) stop_tx_locked();
     else {
         gatherer = GATHER_OFF;
         subject_i_set(tx_enabled, false);
         sending = false;
     }
     qso_unlock();
-    gather_refresh();
+    run_refresh();
 }
 
 /* The panel's STOP and an SWR trip also cancel the queued message, even with a keyboard open.
@@ -1553,11 +1595,11 @@ static void tx_stop(void) {
     qso_lock();
     stop_tx_locked();
     qso_unlock();
-    gather_refresh();
+    run_refresh();
 }
 
 void ft8_window_swr_trip(void) {
-    if (sending && dec_proto == FTX_PROTOCOL_FT8) tx_stop();
+    if (sending && (dec_proto == FTX_PROTOCOL_FT8 || dec_proto == FTX_PROTOCOL_FT4)) tx_stop();
 }
 
 static void tx_call_cb(button_data_t *btn) {
@@ -1603,8 +1645,8 @@ static void hold_cb(button_data_t *btn) {
 }
 
 static void auto_cb(button_data_t *btn) {
-    if (gatherer != GATHER_OFF) {
-        gather_off();
+    if (auto_answer || gatherer != GATHER_OFF) {
+        run_off();
         return;
     }
     if (kb_open) return;
@@ -1618,10 +1660,14 @@ static void auto_cb(button_data_t *btn) {
 /* Hold Auto to select Gatherer. Only TX CQ can start it, even with TX Call on. */
 static bool gather_select(bool on) {
     if (!on) {
-        gather_off();
+        if (gatherer != GATHER_OFF) run_off();
         return true;
     }
     if (gatherer != GATHER_OFF) return true;
+    if (auto_answer) {
+        msg_schedule_text_fmt("Stop Auto Answer before selecting Gatherer");
+        return false;
+    }
     if (kb_open || sending || hound_on || is_ft2() || subject_i_get(cq_enabled)) {
         msg_schedule_text_fmt("Select Gatherer in FT8 or FT4 with Hound and CQ off");
         return false;
@@ -1629,7 +1675,7 @@ static bool gather_select(bool on) {
     qso_lock();
     gatherer = GATHER_READY;
     qso_unlock();
-    gather_refresh();
+    run_refresh();
     int minutes = param_i_get(cfg_ft8_gather_min);
     if (minutes) msg_schedule_text_fmt("Gatherer: TX CQ starts a %d min run", minutes);
     else msg_schedule_text_fmt("Gatherer: TX CQ starts a run with no time limit");
@@ -1994,7 +2040,7 @@ static void hound_cb(button_data_t *btn) {
         msg_schedule_text_fmt("Hound mode is for FT8 only");
         return;
     }
-    gather_off();
+    run_off();
     subject_i_set(cq_enabled, false);
     qso_lock();
     sending  = false;
@@ -2061,7 +2107,7 @@ static buttons_page_t page_1, page_2, page_3, page_4, page_5;
  * ours that their four left to a hold (Log Map, For you) as buttons of their own, and CQ rows. Auto Sync: on the
  * GPS / Clock page */
 static button_data_t button_page_1  = {.type = BTN_TEXT, .label = "(FT8 1:5)", .press = button_next_page_cb, .next = &page_2};
-static button_data_t button_tx_cq   = {.type = BTN_TEXT_FN, .label_fn = tx_cq_label, .press = tx_cq_cb};
+static button_data_t button_tx_cq   = {.type = BTN_TEXT_FN, .label_fn = tx_cq_label, .press = tx_cq_cb, .hold = auto_answer_cb};
 static button_data_t button_tx_call = {.type = BTN_TEXT_FN, .label_fn = tx_call_label, .press = tx_call_cb, .hold = tx_call_hold_cb};
 static button_data_t button_show    = {.type = BTN_TEXT_FN, .label_fn = show_label, .press = show_cb, .hold = show_hold_cb};
 static button_data_t button_view    = {.type = BTN_TEXT_FN, .label_fn = view_label, .press = view_cb, .hold = newest_cb};
@@ -2175,15 +2221,15 @@ static bool call_typed(void) {
         msg_schedule_text_fmt("Invalid %s call. Enter the other station's callsign", mode_name());
         return false;
     }
-    bool was_gatherer = gatherer != GATHER_OFF;
-    gather_end_locked();    /* a station chosen by hand ends the run, as a row pressed does */
+    bool was_automatic = auto_answer || gatherer != GATHER_OFF;
+    run_end_locked();    /* a station chosen by hand ends the run, as a row pressed does */
     /* No received slot or audio frequency to follow. Use the CQ timing and our TX marker. */
     tx_odd = first_tx_slot_odd();
     first_reply = false;
     tx_gen++;
     strcpy(next, tx_msg.msg);
     qso_unlock();
-    if (was_gatherer) gather_refresh();
+    if (was_automatic) run_refresh();
 
     kb_close();
     lv_finder_clear_cursor(finder);
@@ -2194,6 +2240,15 @@ static bool call_typed(void) {
 }
 
 /* ---- the list ---- */
+
+/* Manual and automatic answers use the same decode, repeats and TX parity.
+ * Only the operator's path may turn TX Call on. Under qso_mux. */
+static void start_answer_locked(const ftx_msg_meta_t *meta, bool odd, bool browser) {
+    ftx_qso_processor_start_qso(qso, meta, &tx_msg);
+    if (tx_msg.msg[0]) tx_odd = !odd;
+    tx_gen++;
+    first_reply = browser;
+}
 
 /* A row of the list (or a station of the Live Map, or a remote reply): answer it */
 static void answer_row(const cell_data_t *cd, bool browser) {
@@ -2241,21 +2296,18 @@ static void answer_row(const cell_data_t *cd, bool browser) {
     /* The browser may still be showing the report as a newer RR73 arrives.
      * Check under the same lock as Auto, even before its new row reaches the GUI. */
     if (browser && cd->slot_start && cd->slot_start < auto_slot &&
-        (gatherer == GATHER_RUNNING || param_i_get(cfg_ft8_auto)) &&
+        (run_active() || param_i_get(cfg_ft8_auto)) &&
         !strcmp(cd->meta.call_de, auto_call)) {
         qso_unlock();
         return;
     }
-    bool was_gatherer = gatherer != GATHER_OFF;
-    gather_off_locked();    /* a station chosen by hand ends the run */
+    bool was_automatic = auto_answer || gatherer != GATHER_OFF;
+    run_off_locked();    /* a station chosen by hand ends the run */
     snprintf(was, sizeof(was), "%s", tx_msg.msg);
-    ftx_qso_processor_start_qso(qso, (ftx_msg_meta_t *)&cd->meta, &tx_msg);
+    start_answer_locked(&cd->meta, cd->odd, browser);
     snprintf(next, sizeof(next), "%s", tx_msg.msg);
-    if (next[0]) tx_odd = !cd->odd;
-    tx_gen++;
-    first_reply = browser;
     qso_unlock();
-    if (was_gatherer) gather_refresh();
+    if (was_automatic) run_refresh();
     if (!next[0]) {
         msg_schedule_text_fmt("Invalid message");
         tx_call_off();
@@ -2396,6 +2448,11 @@ static void add_rx_text(int16_t snr, const char *text, const slot_info_t *slot, 
     int done = done_n;
     ftx_qso_processor_add_rx_text(qso, text, snr, &meta, hound_on ? &ignored : &tx_msg);
 
+    /* Include the decoder's final pass. Keep the first of equal signals. */
+    if (auto_answer && meta.type == FTX_MSG_TYPE_CQ && meta.call_de[0] &&
+        (!best_cq.call_de[0] || snr > best_cq.local_snr) && ftx_qso_processor_can_call(qso, meta.call_de))
+        best_cq = meta;
+
     if (!hound_on && meta.to_me && strcmp(was, tx_msg.msg)) {
         first_reply = false;
         auto_slot = rx_slot_start;
@@ -2535,17 +2592,40 @@ static void on_psd(const float *psd, uint16_t nfft, float sec, const slot_info_t
 }
 
 static void on_slot_end(const slot_info_t *slot, void *ctx) {
+    ui_job_t j = {0};
+    char next[sizeof(tx_msg.msg)];
+
     qso_lock();
     if (qso) ftx_qso_processor_start_new_slot(qso);
+    ftx_msg_meta_t cq = best_cq;
+    best_cq.call_de[0] = '\0';
+    /* A caller or a repeated report later in the slot wins over any CQ.
+     * Leave a queued sign-off alone even if the contact was already logged. */
+    if (auto_answer && decoder_on && !rx_held && !run_failed && !sending && subject_i_get(tx_enabled) &&
+        params.callsign.x[0] && !tx_msg.msg[0] && ftx_qso_processor_ready_for_cq(qso)) {
+        /* Only the selected exchange needs Auto. Restore the operator's
+         * setting when listening again, without writing the preference. */
+        ftx_qso_processor_set_auto(qso, cq.call_de[0] || param_i_get(cfg_ft8_auto));
+        if (cq.call_de[0]) {
+            start_answer_locked(&cq, slot->odd, false);
+            strcpy(next, tx_msg.msg);
+            j = (ui_job_t){.cursor = true, .cursor_hz = cq.freq_hz, .tx_gen = tx_gen};
+            if (!param_i_get(cfg_ft8_hold_freq)) ui_job_tx_freq(&j, LV_MIN((int32_t)cq.freq_hz, filter_high));
+        }
+    }
     /* After our last try (including a one-shot RR73 or 73), give the whole
      * receive slot to a repeat or a new caller. Only fill an empty TX slot.
      * Logging can precede the sign-off, or belong to a different, late QSO. */
     if (gatherer == GATHER_RUNNING && slot->odd != tx_odd && !tx_msg.msg[0] &&
-        !gather_failed && !gather_expired(gather_deadline)) {
+        !run_failed && !gather_expired(gather_deadline)) {
         ftx_qso_processor_reset(qso);
         tx_msg = gather_cq;
     }
     qso_unlock();
+    if (j.cursor) {
+        ui_post(&j);
+        show_qso_start(cq.call_de, next);
+    }
 }
 
 static bool tx_stopped_cb(void *ctx) {
@@ -2569,7 +2649,8 @@ static bool transmit(const slot_info_t *slot, float sec, bool first) {
     bool overran = sec >= reply_limit();
     int64_t deadline = gatherer == GATHER_RUNNING ? gather_deadline : 0;
     if (!decoder_on || (overran && (!first || is_ft2())) || !tx_msg.msg[0] || tx_odd != slot->odd ||
-        !subject_i_get(tx_enabled) || gather_expired(deadline) || (gatherer == GATHER_RUNNING && gather_failed)) {
+        !subject_i_get(tx_enabled) || !params.callsign.x[0] || gather_expired(deadline) ||
+        (run_active() && run_failed) || (auto_answer && rx_held)) {
         qso_unlock();
         return false;
     }
@@ -2623,7 +2704,7 @@ static bool transmit(const slot_info_t *slot, float sec, bool first) {
     }
     j = (ui_job_t){.tx_gen = tx_gen};
     if (tx_gen == gen && rc != TX_WORKER_LATE) {
-        if (gatherer == GATHER_RUNNING && rc == TX_WORKER_STOPPED) gather_failed = true;
+        if (run_active() && rc == TX_WORKER_STOPPED) run_failed = true;
         if (tx_msg.repeats > 0) tx_msg.repeats--;
         if (tx_msg.repeats == 0) {      /* given up: a CQ ends with it */
             j.cq_off      = gatherer != GATHER_RUNNING && !strncmp(tx_msg.msg, "CQ", 2);
@@ -2872,7 +2953,7 @@ void ft8_window_status(ft8_status_t *s) {
     s->sending   = sending;
     s->gatherer  = gatherer != GATHER_OFF;
     s->gathering = gatherer == GATHER_RUNNING;
-    s->auto_on   = s->gathering || param_i_get(cfg_ft8_auto);
+    s->auto_on   = run_active() || param_i_get(cfg_ft8_auto);
     next      = tx_msg;
     odd_slots = tx_odd;
     float limit = reply_limit();
