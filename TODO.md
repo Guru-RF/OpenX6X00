@@ -105,6 +105,16 @@ flush and the dark screen's), so some 4 to 8 % of an A7 core by the usual factor
   from 2, on FT8 auto too. If the X6100 finds it heavy: a slower rain or fewer columns (the work follows the cells
   the columns move over a second, hardly the pictures a second).
 
+## X6200: the boot loader's PLL change, and its stop without a lock (#47, #450), on a radio
+
+`buildroot/x6200/uboot`: with `0001`, one X6200 that never started with the card in started 5 times of 5 (2 of them with
+a backlight marker added). `0002`, the stop when the PLL's lock bit does not come, has only run on a PC: tools/spl_pll1,
+and the SPL as built in an emulator.
+- **Next**, with one spare card for the release and one for this boot loader: an X6200 that starts today starts as often
+  and as fast with it, and one that stays dark with the release starts with it, on the supply and on the battery.
+- On a running X6200, `devmem 0x01c20000 32` shows whether the lock bit (bit 28) is up. A radio that never shows it may
+  start with `0001` alone, but stays dark with `0002`: the stop is wrong for it then.
+
 ## X6200: the short pulse at the start of each transmission, register 32 (#53)
 
 Seen 5 November on an external transient analyser: the X6200 sends a narrow RF pulse at the start of each

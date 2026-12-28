@@ -6,6 +6,8 @@ the tree's `br2_external/board/X6200/patches/uboot/`, where buildroot looks for 
 
 - `0001`: the SPL changes the processor's PLL gated, with M = 1, and waits for its lock and again after the switch,
   for the X6200s that stay dark with the card in (issue #47). Explained below.
+- `0002`: the SPL stops when that lock does not come, with the processor on the 24 MHz oscillator. `0001` alone goes on
+  without it. Not tested on a radio. Explained in "When the lock does not come".
 
 ## Why an X6200 stayed dark with the card in
 
@@ -108,16 +110,48 @@ Where the unchanged SPL stops, by a backlight marker (no serial console; 2 start
 | M2 | after `clock_set_pll1()` for 1008 MHz returned | on |
 | M3 | in `spl_boot_device()` | never on |
 
+## When the lock does not come
+
+`0001` looks at the lock bit 100000 times at most. When it has not come by then, `0001` alone goes on as if it had: the
+processor goes onto a PLL that has not said it is stable, and the start carries on without a word. With `0002` the
+start ends there:
+
+- The processor stays on the 24 MHz oscillator, which it is moved to before the PLL is touched, and the SPL stops
+  (`hang()`, as when it finds no memory). It does not go on at 24 MHz: the DRAM set-up and the rest of the boot were
+  never tried at that speed.
+- The radio stays dark, as in #47, and starts Xiegu's firmware with the card out. The SPL has not touched the card or
+  the internal memory by then. On a serial console, `PLL1: no lock` after `DRAM: 1024 MiB` is the second call. On the
+  first call there is no console yet: nothing comes at all, not even the `U-Boot SPL` line.
+- A start whose lock comes is as with `0001` alone: the same register writes, waits and factors, in the same order.
+- 100000 looks take 14 ms or more (7 instructions each, at best two a clock, at 24 MHz), over 50 times the lock time
+  below. A stop means that the bit did not come, not that it came late.
+
+What the lock bit is worth, by the A33's manual (release 1.1): it says that "the PLL has been stable", and it comes a
+fixed time after the PLL is switched on or changed, 255 microseconds by default (`PLL_STABLE_TIME_REG1`). That reads as
+a timer: the manual does not say that the PLL is measured. Nor does it say when the bit goes back to 0, so on the second
+call the first look may still see the bit of the 408 MHz setting. `sdelay(4000)` is then all the PLL is sure to get
+before the processor goes onto it: 167 microseconds if a turn of its loop takes one clock. `0002` changes nothing about
+either.
+
+`tools/spl_pll1` runs U-Boot's own function with these patches on a PC, with the lock early, late, with the last look
+and never. It fails without `0002`.
+
 ## Checking a build
 
 In the buildroot tree, `build/build/uboot-2023.01/.applied_patches_list` names
-`0001-sunxi-clock-sun6i-gated-PLL1-change-with-lock-wait.patch` when the boot loader was built with it.
-`local-build.sh` builds U-Boot again in a tree whose U-Boot was built before the patch came.
+`0001-sunxi-clock-sun6i-gated-PLL1-change-with-lock-wait.patch` and
+`0002-sunxi-clock-sun6i-stop-when-PLL1-does-not-lock.patch` when the boot loader was built with them.
+`local-build.sh` builds U-Boot again in a tree whose U-Boot was built before the last of them came. It goes by that
+patch's name: after one of them was edited or taken out, run `make uboot-dirclean` in the tree's `build/` first, or the
+boot loader keeps the old one.
 
 ## Limits
 
 - **One radio**, Hardware V1.0.1, one sitting, 2 to 5 starts per build. It never starts with U-Boot's sequence, so
   each run is a clear yes or no, but 5 of 5 is a small count.
+- **`0002` was NOT on any radio.** Whether the starts with F1, FM0 and P5 saw the lock bit is not known: without it they
+  would have gone on after 100000 looks. On a radio whose PLL never shows the bit, `0001` alone may start and `0002`
+  stays dark. On a running radio, `devmem 0x01c20000 32` shows it: `0x9...` with the bit, `0x8...` without.
 - **`0001` itself NOT tested on the battery.** Every start of F1 and FM0 was on the external supply. P5, which has
   its first clock change and leaves out the second, starts on the battery too.
 - **NOT tested on a Hardware V1.0.0 radio.** Most of the dark radios in #47 are V1.0.0 (four of five when they were

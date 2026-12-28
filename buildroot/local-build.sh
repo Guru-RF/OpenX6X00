@@ -218,9 +218,11 @@ if [ $MODEL = x6200 ]; then
     # (buildroot/x6200/rtw88, README.md there)
     cp $GUI/buildroot/x6200/rtw88/*.patch $EXT/package/rtw88/
     # U-Boot (2023.01, the X6200's alone: the X6100 builds 2026.07, below): the SPL changes the processor's PLL gated,
-    # with M = 1, and waits for its lock, for the X6200s that stay dark with the card in (issue #47)
-    # (buildroot/x6200/uboot, README.md there). buildroot applies what is in the defconfig's BR2_GLOBAL_PATCH_DIR
+    # with M = 1, and waits for its lock, for the X6200s that stay dark with the card in (issue #47), and stops when the
+    # lock does not come (buildroot/x6200/uboot, README.md there). buildroot applies what is in the defconfig's
+    # BR2_GLOBAL_PATCH_DIR. The folder is ours alone: emptied first, so that a patch taken out here is not applied again
     grep -qF 'BR2_GLOBAL_PATCH_DIR="$(BR2_EXTERNAL_X6200_PATH)/board/X6200/patches"' $DEFCONFIG
+    rm -rf $EXT/board/X6200/patches/uboot
     mkdir -p $EXT/board/X6200/patches/uboot
     cp $GUI/buildroot/x6200/uboot/*.patch $EXT/board/X6200/patches/uboot/
     sed -i "s/BR2_EXTERNAL_X6100_PATH/BR2_EXTERNAL_X6200_PATH/" $BOARD/device_table.txt 2>/dev/null || true
@@ -397,7 +399,7 @@ if [ $MODEL = x6200 ] && ls -d $BR/build/build/rtw88-*/ > /dev/null 2>&1 \
     make rtw88-dirclean
 fi
 if [ $MODEL = x6200 ] && ls -d $BR/build/build/uboot-[0-9]*/ > /dev/null 2>&1 \
-        && ! grep -qs "0001-sunxi-clock-sun6i-gated-PLL1" $BR/build/build/uboot-[0-9]*/.applied_patches_list; then
+        && ! grep -qs "0002-sunxi-clock-sun6i-stop-when-PLL1" $BR/build/build/uboot-[0-9]*/.applied_patches_list; then
     make uboot-dirclean
 fi
 if [ $MODEL = x6100 ] && ls -d $BR/build/build/rtl8723bu-wifi-*/ > /dev/null 2>&1 \
