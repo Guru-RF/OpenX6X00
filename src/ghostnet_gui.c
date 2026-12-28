@@ -8,7 +8,6 @@
  */
 #include "ghostnet.h"
 
-#include "app_window.h"
 #include "cfg/cfg_api.h"
 #include "countries.h"
 #include "msg_box.h"
@@ -86,9 +85,7 @@ static void rtty_go(void *arg) {
     /* 45.45 baud, 170 Hz, the mark on the higher frequency as amateur RTTY: for this opening only, RTTY's own
      * rate, shift and reverse come back when it closes */
     rtty_open_with(4545, 170, false);
-    /* RTTY opens where its memory says, after saving where the radio is: the radio goes back there on its close */
-    app_mem_set("RTTY", RTTY_KHZ * 1000, radio_mode_usb);
-    main_screen_action(ACTION_APP_RTTY);
+    main_screen_start_rtty_at(RTTY_KHZ * 1000, radio_mode_usb);
     /* The window is a carrier's frequency: with RTTY's dial on the mark (#495) the dial is the mark's tone off it */
     int32_t off = cfg_carrier_offset_for(radio_mode_usb);
     if (off) cparam_i_set(cfg_fg_freq, RTTY_KHZ * 1000 - off);

@@ -12770,6 +12770,10 @@ msgid "Main dial follows mode"
 msgstr ""
 
 #: src/settings_window.cpp
+msgid "RTTY, WeFax, NavTex on current dial"
+msgstr ""
+
+#: src/settings_window.cpp
 msgid "S-METER CALIBRATION"
 msgstr ""
 

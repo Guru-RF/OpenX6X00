@@ -3740,6 +3740,8 @@ static uint8_t make_station(uint8_t row) {
     param_switch(row++, 1, 1, SMALL_3, cfg_sm.p_band_key_mode);
     wl_row_label(row, "Main dial follows mode");
     param_switch(row++, 1, 1, SMALL_3, cfg_sm.p_dial_follow_mode);
+    wl_row_label(row, "RTTY, WeFax, NavTex on current dial");
+    param_switch(row++, 1, 1, SMALL_3, cfg_sm.p_decoder_open_here);
     lv_obj_add_event_cb(grid, st_delete_cb, LV_EVENT_DELETE, NULL);
     return row;
 }

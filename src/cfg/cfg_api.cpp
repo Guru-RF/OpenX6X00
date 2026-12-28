@@ -40,6 +40,7 @@ ParamText        *cfg_apps_hidden         = nullptr;
 ParamInt         *cfg_knob_press_next     = nullptr;
 ParamInt         *cfg_mfk_rings           = nullptr;
 ParamInt         *cfg_panel_stripes       = nullptr;
+ParamInt         *cfg_decoder_open_here   = nullptr;
 ParamInt         *cfg_mode_from_plan      = nullptr;
 ParamInt         *cfg_band_region         = nullptr;
 ParamInt         *cfg_birdie_marks        = nullptr;
@@ -327,6 +328,7 @@ void cfg_api_init(void (*on_db_error)(const char *)) {
     cfg_knob_press_next  = &cfg_sm.p_knob_press_next;
     cfg_mfk_rings        = &cfg_sm.p_mfk_rings;
     cfg_panel_stripes    = &cfg_sm.p_panel_stripes;
+    cfg_decoder_open_here = &cfg_sm.p_decoder_open_here;
     cfg_mode_from_plan   = &cfg_sm.p_mode_from_plan;
     cfg_band_region      = &cfg_sm.p_band_region;
     cfg_birdie_marks     = &cfg_sm.p_birdie_marks;
