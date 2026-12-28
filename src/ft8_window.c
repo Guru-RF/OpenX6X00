@@ -1542,15 +1542,13 @@ static void tx_call_off(void) {
 }
 
 /* The panel's STOP and an SWR trip also cancel the queued message, even with a keyboard open.
- * Changing tx_gen keeps transmit() from counting the interrupted attempt as a repeat. */
+ * Changing tx_gen keeps transmit() from counting the interrupted attempt as a repeat. A Gatherer run ends too: left
+ * running, it queued its CQ again, and the next press of TX Call sent it. */
 static void tx_stop(void) {
-    subject_i_set(cq_enabled, false);
     qso_lock();
-    subject_i_set(tx_enabled, false);
-    sending = false;
-    tx_msg.msg[0] = '\0';
-    tx_gen++;
+    stop_tx_locked();
     qso_unlock();
+    gather_refresh();
 }
 
 void ft8_window_swr_trip(void) {
@@ -2902,10 +2900,7 @@ bool ft8_window_remote(ft8_rc_t what, int32_t arg, const cell_data_t *cell) {
         case FT8_RC_CQ:     tx_cq_cb(NULL); break;
         case FT8_RC_STOP:
             /* Stop in one step even with a keyboard open on the radio. */
-            qso_lock();
-            stop_tx_locked();
-            qso_unlock();
-            gather_refresh();
+            tx_stop();
             msg_schedule_text_fmt("Stopped: nothing transmits until TX Call, CQ or a call is pressed");
             break;
         case FT8_RC_TXCALL: tx_call_cb(NULL); break;
