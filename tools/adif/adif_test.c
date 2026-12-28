@@ -214,11 +214,30 @@ static void older_file(void) {
     free(back);
 }
 
+/* The Logs page removes the file while the FT8 app still has the same log handle. */
+static void fresh_file(void) {
+    const char *path = "build/ft_log.adi";
+    adif_log    l;
+
+    remove(path);
+    l = adif_log_init(path);
+    adif_add_qso(l, qso("EA5KDD", T174, MODE_FT8, 2, -6, 7074000, "IN81"));
+    check(remove(path) == 0, "could not delete the FT8 log");
+    adif_add_qso(l, qso("ON4ABC", T174 + 120, MODE_FT8, -5, 1, 7074000, "JO21"));
+    adif_log_close(l);
+
+    qso_log_record_t *back = NULL;
+    int               n = adif_read(path, &back, NULL);
+    check(n == 1 && !strcmp(back[0].remote_call, "ON4ABC"), "fresh FT8 log should contain only the new QSO");
+    free(back);
+}
+
 int main(void) {
     setenv("X6100_FW", "0.3.8", 1);     /* gui_main.c's */
     issue_qso();
     both_logs();
-    headers();
+    fresh_file();
+    headers();   /* also check the header written when the FT8 file is recreated */
     older_file();
     printf("%d cases, %d wrong\n", cases, bad);
     return bad != 0;

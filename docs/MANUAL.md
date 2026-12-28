@@ -11979,10 +11979,18 @@ with `"close":1`. With the record off, nothing is measured and nothing is writte
 
 #### Where are my logs?
 
-FT8/FT4 in `/mnt/ft_log.adi`, JS8 in `/mnt/js8call_log.adi`, Field Ops in
+FT8/FT4/FT2 in `/mnt/ft_log.adi`, JS8 in `/mnt/js8call_log.adi`, Field Ops in
 `/mnt/field/logs/`, the QSOs logged outside an activation in the day's log. The web configurator's
 Logs page shows them all. What PSK, Olivia, Contestia, JTTY and RTTY received and sent is in
 `/mnt/digi_text/`, a file a UTC day, on the Logs page too ([Text log of the keyboard modes](#text-log-of-the-keyboard-modes)).
+
+To start a fresh FT8 file, open **Operating > Logs > FT8 log file** in the
+web configurator. Choose **Download ft_log.adi** and import it into your
+logbook. Check the import, then choose **Delete ft_log.adi** and confirm.
+This removes the whole file, including FT4 and FT2 contacts, regardless of
+the filter. Cancel leaves it untouched. Your logbook, the radio's daily
+and activation logs and the worked-before list all keep their contacts.
+The next FT8, FT4 or FT2 contact creates a new file at the same path.
 
 An FT8, FT4 or FT2 QSO is in two of them, `ft_log.adi` and the day's log
 (or the activation's), and a JS8 QSO in `js8call_log.adi` and that log. For

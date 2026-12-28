@@ -2907,6 +2907,12 @@ def logs_page():
     return bottle.template('logs')
 
 
+def ft_log_id():
+    """Identify the copy shown on the Logs page without reading the whole file."""
+    st = os.stat(settings.FT_LOG)
+    return f"{st.st_ino}-{st.st_size}-{st.st_mtime_ns}"
+
+
 @app.get('/api/logs')
 def get_logs():
     """The QSOs; "worked": how many QSOs the FT8, FT4 and JS8 apps count as worked (qso_log.db), and how many of them
@@ -2917,7 +2923,34 @@ def get_logs():
             qsos.append(log_row(log["name"], n, rec))
             keys.append(qso_key(rec))
     extra, total = worked_extra(keys)
-    return {"qsos": qsos, "active": field_active_log(), "worked": {"total": total, "extra": len(extra)}}
+    try:
+        ft_log = ft_log_id()
+    except OSError:
+        ft_log = None
+    return {"qsos": qsos, "active": field_active_log(), "worked": {"total": total, "extra": len(extra)},
+            "ft_log": ft_log}
+
+
+@app.delete('/api/logs/ft')
+def delete_ft_log():
+    """Remove only the FT app's ADIF file. Confirm the same copy under field_log_append's directory lock."""
+    confirmed = bottle.request.query.get("confirm")
+    if not confirmed:
+        return api_error(400, "Confirm deletion of ft_log.adi first.")
+    try:
+        lock = os.open(os.path.dirname(settings.FT_LOG) or ".", os.O_RDONLY)
+        try:
+            fcntl.flock(lock, fcntl.LOCK_EX)
+            if confirmed != ft_log_id():
+                return api_error(409, "ft_log.adi changed. Reload the page and check for new contacts before deleting.")
+            os.remove(settings.FT_LOG)
+        finally:
+            os.close(lock)
+    except FileNotFoundError:
+        return api_error(404, "There is no ft_log.adi to delete.")
+    except OSError as ex:
+        return api_error(500, f"Could not delete ft_log.adi. {ex.strerror}")
+    return {"status": "OK"}
 
 
 @app.post('/api/logs/delete')

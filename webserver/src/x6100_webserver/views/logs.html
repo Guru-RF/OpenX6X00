@@ -22,6 +22,17 @@
   </div>
 </section>
 
+<section class="dp-card" id="ft-log" style="display:none">
+  <div class="dp-head"><span class="dp-ico"><svg class="i"><use href="#i-file"/></svg></span><div><h3>FT8 log file</h3><p>FT8, FT4 and FT2 share <code>/mnt/ft_log.adi</code>. The filter above does not apply. After importing the file into your logbook, you can delete it here. The next FT8, FT4 or FT2 contact starts a fresh file.</p></div></div>
+  <div class="dp-body">
+    <div class="actions">
+      <a class="btn" href="/files/ft_log.adi" download><svg class="i"><use href="#i-download"/></svg>Download ft_log.adi</a>
+      <button type="button" class="remove" id="ft-delete">Delete ft_log.adi</button>
+      <span class="status" id="ft-status" role="status"></span>
+    </div>
+  </div>
+</section>
+
 <section class="dp-card" id="worked" style="display:none">
   <div class="dp-head"><span class="dp-ico"><svg class="i"><use href="#i-book"/></svg></span><div><h3>Worked before</h3><p>FT8, FT4 and JS8 mark a call as worked when the radio's QSO list (<code>qso_log.db</code>) has it</p></div></div>
   <div class="dp-body">
@@ -168,6 +179,27 @@ var deleteQsos = function(list, what) {
           }});
 }
 
+var showFtLog = function(id, msg) {
+  $("#ft-log").toggle(!!id || !!msg);
+  $("#ft-log a, #ft-delete").toggle(!!id);
+  $("#ft-delete").val(id || "").prop("disabled", !id);
+  $("#ft-status").removeClass("error").text(msg || "");
+}
+$("#ft-delete").on("click", function() {
+  const id = this.value;
+  if (!id || !confirm("Delete ft_log.adi? This will remove all FT8, FT4 and FT2 contacts in the file. " +
+      "It will not remove them from the logbook you imported them into. The radio's daily logs, activation logs and worked-before list will stay unchanged. " +
+      "Deleting the file cannot be undone.")) return;
+  this.disabled = true;
+  const status = $("#ft-status").removeClass("error").text("Deleting…");
+  $.ajax({url: "/api/logs/ft?confirm=" + encodeURIComponent(id), type: "DELETE", dataType: "json", timeout: X6100_WAIT_MS,
+          success: () => showFtLog(null, "Deleted ft_log.adi."),
+          error: (xhr, why) => {
+            this.disabled = false;
+            status.addClass("error").text(x6100FailText(xhr, why));
+          }});
+});
+
 // The QSOs of the worked-before list in none of these logs: imported, or deleted here by an older firmware
 var showWorked = function(w) {
   $("#worked").toggle(!!(w && w.extra));
@@ -199,6 +231,7 @@ var load = function(msg, error=false) {
     fillSelect("#f-band", "band", "All bands");
     fillSelect("#f-mode", "mode", "All modes");
     render();
+    showFtLog(r.ft_log);
     showWorked(r.worked);
     if (msg && !error) radioOutcome("logChanged");
     if (msg) showStatus(msg, error);

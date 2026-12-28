@@ -187,6 +187,31 @@ class Follow(unittest.TestCase):
         self.write(os.path.join(settings.FIELD_DIR, "state"), b"active=0\n")
         self.assertEqual(self.req("GET", url)[1]["context"], "")
 
+    def test_delete_ft_log(self):
+        """Only the confirmed FT file goes. The day, activation, JS8 and worked-before list stay."""
+        activation = os.path.join(settings.FIELD_DIR, "logs", "20261104-1800_BE-1234.adi")
+        self.write(activation, HEAD + FT4)
+        others = (self.day, activation, settings.JS8_LOG, settings.QSO_LOG_DB)
+        before = [self.read(path) for path in others]
+        url = "/api/logs/ft"
+        confirm = "confirm=" + self.logs()["ft_log"]
+        self.assertEqual(self.req("DELETE", url)[0], 400)
+        self.assertEqual(self.read(settings.FT_LOG), FT_HEAD + FT8 + FT4)
+        self.assertEqual(self.req("DELETE", url, query=confirm), (200, {"status": "OK"}))
+        self.assertFalse(os.path.exists(settings.FT_LOG))
+        self.assertIsNone(self.logs()["ft_log"])
+        self.assertEqual(self.req("DELETE", url, query=confirm)[0], 404)
+        self.assertEqual([self.read(path) for path in others], before)
+
+    def test_ft_log_changed(self):
+        """A contact saved after the page loaded must survive a stale confirmation."""
+        confirm = "confirm=" + self.logs()["ft_log"]
+        with open(settings.FT_LOG, "ab") as f:
+            f.write(FT8.replace(b"EA5KDD", b"ON4ABC"))
+        updated = self.read(settings.FT_LOG)
+        self.assertEqual(self.req("DELETE", "/api/logs/ft", query=confirm)[0], 409)
+        self.assertEqual(self.read(settings.FT_LOG), updated)
+
     def test_delete_one(self):
         """One QSO deleted: no longer worked, gone from ft_log.adi; the others as they were"""
         q = self.qso("EA5KDD")
