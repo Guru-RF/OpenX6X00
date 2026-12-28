@@ -427,8 +427,15 @@ Apps and the cluster column can take a knob temporarily.
   [Tuning steps from, to](#waterfall), 10 Hz and 100 kHz by default (the AGC
   and FST keys go round), and switches PRE, ATT and ATU. Up to v0.3.7 AGC,
   PRE and ATT could not go on a knob, and there was no ATU or Step button.
-- Filter reset, the fifth DFL button, puts the current mode's filter back as
-  it comes new, and its second line shows to what: 50-2950 Hz in SSB and the
+- On DFL in USB, LSB and their digital modes, Filter low and Filter high
+  each move one edge by default. Hold F5 (Reset) to toggle BW lock.
+  When F5 shows **BW lock ON**, either control slides the whole passband
+  at a constant width until one edge reaches 0 or 6000 Hz. The radio
+  remembers one setting for all four modes. Filter BW still widens or
+  narrows the passband around its centre. In CW and CW-R the filter stays
+  centred on the key tone.
+- A short press of F5 (Filter reset) on DFL restores the current mode's
+  filter to the edges shown on the button, 50-2950 Hz in SSB and the
   digital modes, 0-4000 Hz in AM and NFM, 0-8000 Hz in WFM, 500 Hz around the
   key tone in CW. "Filter reset: ..." says it is done. The other modes keep
   their own filters.

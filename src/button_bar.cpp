@@ -273,21 +273,37 @@ static button_data_t btn_flt_high = knob([] { return text("Filter high:\n%i Hz",
                                          CTRL_FILTER_HIGH, &cfg_sm.cp_cur_filter_high);
 static button_data_t btn_flt_bw = knob([] { return text("Filter BW:\n%i Hz", cfg_sm.cp_cur_filter_bw.get()); },
                                        CTRL_FILTER_BW, &cfg_sm.cp_cur_filter_bw);
-/* The current mode's filter back as it comes new; the label shows what a press sets */
-static button_data_t btn_flt_reset = fn_btn([] {
-                                                int32_t lo, hi;
+/* F5 still resets on a press. Holding the three filter values changes their knob binds. */
+static const char *filter_reset_label() {
+    int32_t lo, hi;
 
-                                                cfg_sm.filter_default(&lo, &hi);
-                                                return text("Filter reset\nto %i-%i Hz", lo, hi);
-                                            },
-                                            [](button_data_t *b) {
-                                                int32_t lo, hi;
+    cfg_sm.filter_default(&lo, &hi);
+    if (!cfg_sm.filter_bw_lock_available()) return text("Filter reset\nto %i-%i Hz", lo, hi);
+    if (cfg_sm.p_filter_bw_lock.get()) return text("Reset %i-%i\nBW lock ON", lo, hi);
+    return text("Reset %i-%i\nHold: BW lock", lo, hi);
+}
 
-                                                cfg_sm.filter_reset();
-                                                cfg_sm.filter_default(&lo, &hi);
-                                                msg_update_text_fmt("Filter reset: %i-%i Hz", lo, hi);
-                                                buttons_refresh(b);
-                                            }, &cfg_sm.cp_cur_mode);
+static void filter_reset_press(button_data_t *b) {
+    int32_t lo, hi;
+
+    cfg_sm.filter_reset();
+    cfg_sm.filter_default(&lo, &hi);
+    msg_update_text_fmt("Filter reset: %i-%i Hz", lo, hi);
+    buttons_refresh(b);
+}
+
+static void filter_reset_hold(button_data_t *b) {
+    if (!cfg_sm.filter_bw_lock_available()) return;
+
+    auto &lock = cfg_sm.p_filter_bw_lock;
+    lock.set(!lock.get());
+    msg_update_text_fmt("BW lock: %s", on_off(lock.get()));
+    buttons_refresh(b);
+}
+
+static button_data_t btn_flt_reset = {.type = BTN_TEXT_FN, .label_fn = filter_reset_label,
+                                      .press = filter_reset_press, .hold = filter_reset_hold,
+                                      .subj = &cfg_sm.cp_cur_mode};
 
 /* MFK */
 static button_data_t btn_rit = knob([] { return text("RIT:\n%+i", cfg_sm.p_rit.get()); }, CTRL_RIT, &cfg_sm.p_rit);

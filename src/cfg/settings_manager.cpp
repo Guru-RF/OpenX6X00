@@ -278,6 +278,33 @@ void SettingsManager::filter_reset() {
     }
 }
 
+bool SettingsManager::filter_bw_lock_available() const {
+    return filter_mode(cp_cur_mode.get()) == FilterMode::SSB;
+}
+
+// Only knob turns follow BW lock. Apps and remote clients still set absolute edges.
+void SettingsManager::filter_turn(ComputedParameter<int32_t> &control, int32_t diff, int32_t step) {
+    if (&control == &cp_cur_filter_bw || !p_filter_bw_lock.get() || !filter_bw_lock_available()) {
+        control.set(align(control.get() + diff * step, step));
+        return;
+    }
+
+    const int32_t low   = cp_cur_filter_low.get();
+    const int32_t high  = cp_cur_filter_high.get();
+    const int32_t shift = clip(diff * step, -low, filter_high_max() - high);
+
+    // Move the leading edge first so a turn wider than the passband passes both
+    // validators. Observers see the two new edges together and no change of width.
+    NotifySuppressGuard guard;
+    if (shift > 0) {
+        cp_cur_filter_high.set(high + shift);
+        cp_cur_filter_low.set(low + shift);
+    } else if (shift < 0) {
+        cp_cur_filter_low.set(low + shift);
+        cp_cur_filter_high.set(high + shift);
+    }
+}
+
 void SettingsManager::on_mode_filter_low_not_found() {
     p_mode_filter_low.set_quiet(mode_group_filter_low_default((ModeGroup)p_mode_filter_low.context_id()));
 }
@@ -1116,6 +1143,12 @@ void SettingsManager::load_band_all(int band_id) {
 }
 
 void SettingsManager::load_mode_all() {
+    // Low loads first. A shifted passband can start above the previous mode's
+    // high edge (or the startup default), so validate it against the mode limit.
+    if (filter_bw_lock_available()) {
+        p_mode_filter_high.set_quiet(filter_high_max());
+    }
+
     // Not the zoom and step of every mode: a mode change keeps them, and their row may lag a change still queued
     for (ParamBase *p : mode_params_) {
         if (p->context_id() != MODE_ALL) {
