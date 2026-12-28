@@ -101,6 +101,7 @@ typedef struct {
     time_t      cycle;
     uint32_t    dial_hz;
     float       secs;           /* decode time */
+    char        grid[7];        /* our locator for this batch's upload and distances */
     int         n;
     wspr_spot_t spots[MAX_SPOTS];
 } decoded_t;
@@ -181,23 +182,19 @@ static bool        shown_mi;       /* the units the table shows, its title and e
 
 static row_t       rows[MAX_ROWS];
 static int         rows_n;
-static double      my_lat, my_lon;
 static int         last_n = -1;    /* spots of the last decode, -1 none yet */
 static float       last_secs;
-static bool        my_pos;
 
 /* Shared with the threads */
 static wspr_bb_t           *bb;             /* kept for good: the audio thread may still feed it */
 static atomic_int           state = ST_STOP;
 static atomic_uint          gen;            /* bumped on close and band change */
 static atomic_bool          tx_next;
-static bool                 tx_by_next;    /* the prepared beacon is there for TX next, not the TX % pick */
-static float                tx_w;           /* its power, fixed with the dBm it reports */
 static atomic_int           uploaded;
 static atomic_int           upload_failed;
 static atomic_int           decoding;
 static uint32_t             dial_hz;        /* of the cycle being recorded */
-static char                 my_call[16], my_grid[8];
+static char                 my_call[16];
 static pthread_t            cycle_thread;
 static bool                 cycle_thread_run;
 /* Hop: whether the band the radio is on may carry a beacon (RX+TX, and a match stored when the ATU is on). The LVGL
@@ -328,12 +325,23 @@ static void hop_req_cb(void *arg) {
     atomic_store(&hop_pending, false);
 }
 
+/* station_qth() prefers a fresh GPS fix, otherwise it points into the
+ * settings. Copy under the same lock as params_str_set(), before doing
+ * any encoding or network I/O. A field alone isn't a WSPR locator. */
+static void current_grid(char grid[7]) {
+    pthread_mutex_lock(&params_mux);
+    const char *qth = station_qth();
+    snprintf(grid, 7, "%.6s", strlen(qth) >= 4 && qth_grid_check(qth) ? qth : "");
+    pthread_mutex_unlock(&params_mux);
+}
+
 /* Decode thread */
 
 typedef struct {
     unsigned gen;
     time_t   cycle;
     uint32_t dial_hz;
+    char     call[sizeof(my_call)];
     unsigned n;
     float    *i, *q;
 } decode_job_t;
@@ -351,10 +359,11 @@ static void *decode_thread(void *arg) {
     free(job->i);
     free(job->q);
     atomic_store(&decoding, 0);
+    current_grid(res.grid);
     scheduler_put(decoded_cb, &res, sizeof(res));
 
-    if (param_i_get(cfg_wspr_upload) && my_call[0] && my_grid[0]) {
-        int ok = wsprnet_post(my_call, my_grid, job->dial_hz, job->cycle, res.spots, res.n);
+    if (param_i_get(cfg_wspr_upload) && job->call[0] && res.grid[0]) {
+        int ok = wsprnet_post(job->call, res.grid, job->dial_hz, job->cycle, res.spots, res.n);
 
         if (ok < (res.n ? res.n : 1)) {
             atomic_fetch_add(&upload_failed, 1);
@@ -373,6 +382,7 @@ static void start_decode(time_t cycle) {
     job->gen     = atomic_load(&gen);
     job->cycle   = cycle;
     job->dial_hz = dial_hz;
+    memcpy(job->call, my_call, sizeof(job->call));
     job->i       = malloc(sizeof(float) * WSPR_SAMPLES);
     job->q       = malloc(sizeof(float) * WSPR_SAMPLES);
     job->n       = wspr_bb_take(bb, job->i, job->q);
@@ -419,30 +429,51 @@ static void tx_off_cb(void *arg) {
     tx_next_look_cb(NULL);
 }
 
-static bool choose_tx(void) {
-    int pct = param_i_get(cfg_wspr_tx_pct);
+typedef struct {
+    int16_t *samples;
+    uint32_t n;
+    char     grid[7];
+    bool     locator;
+    bool     by_next;   /* TX next, rather than a TX % pick */
+    int      dbm;       /* power stays with the beacon, even if the setting changes */
+} beacon_t;
 
-    tx_by_next = atomic_load(&tx_next);
-    /* Hop: a band that receives only gets no beacon, nor one whose band is not settled yet. TX next stays armed for
-     * the next band that may carry one */
-    return band_allows_tx() && (tx_by_next || (pct > 0 && rand() % 100 < pct));
-}
-
-/* The beacon's power goes with it (tx_w): a Power press before it goes out
- * cannot make it report one and send another */
-static int16_t *prepare_tx(uint32_t *n, bool locator) {
+/* A QTH save, GPS change or band change can fall between preparation
+ * at 1:56 and keying at 0:01. Rebuild only if the message changed. */
+static void prepare_tx(beacon_t *tx, bool locator) {
     uint8_t sym[WSPR_SYMBOLS];
-    int     dbm = param_i_get(cfg_wspr_dbm);
+    char    grid[7];
 
-    tx_w = wspr_w(dbm);
-    bool ok = locator ? wspr_encode_locator(my_call, my_grid, dbm, sym) : wspr_encode(my_call, my_grid, dbm, sym);
+    current_grid(grid);
+    if (tx->samples && tx->locator == locator && !strcmp(tx->grid, grid)) {
+        return;
+    }
+    free(tx->samples);
+    tx->samples = NULL;
+    tx->locator = locator;
+    strcpy(tx->grid, grid);
+    bool ok = locator ? wspr_encode_locator(my_call, grid, tx->dbm, sym) : wspr_encode(my_call, grid, tx->dbm, sym);
     if (!ok) {
-        msg_schedule_text_fmt("WSPR TX: can't encode %s %s at %d dBm", my_call, my_grid, dbm);
+        msg_schedule_text_fmt("WSPR TX: can't encode %s %s at %d dBm", my_call, grid, tx->dbm);
         atomic_store(&tx_next, false);
         scheduler_put_noargs(tx_off_cb);
-        return NULL;
+        return;
     }
-    return wspr_synth(sym, TX_PLAYER_AUDIO_HZ, AUDIO_PLAY_RATE, n);
+    tx->samples = wspr_synth(sym, TX_PLAYER_AUDIO_HZ, AUDIO_PLAY_RATE, &tx->n);
+}
+
+static void choose_tx(beacon_t *tx, bool locator) {
+    int pct = param_i_get(cfg_wspr_tx_pct);
+
+    free(tx->samples);
+    tx->samples = NULL;
+    tx->by_next = atomic_load(&tx_next);
+    /* Hop: a band that receives only gets no beacon, nor one whose band is not settled yet. TX next stays armed for
+     * the next band that may carry one */
+    if (band_allows_tx() && (tx->by_next || (pct > 0 && rand() % 100 < pct))) {
+        tx->dbm = param_i_get(cfg_wspr_dbm);
+        prepare_tx(tx, locator);
+    }
 }
 
 /* Index 0 covers frequencies outside the hop list. Each band's listeners
@@ -454,8 +485,7 @@ static int tx_band_index(int32_t hz) {
 static void *cycle_thread_cb(void *arg) {
     (void)arg;
     time_t   cycle = 0;
-    int16_t *tx = NULL;
-    uint32_t tx_n = 0;
+    beacon_t tx = {0};
     bool     prepared = false;
     bool     hop_asked = false;
     bool     paired = strchr(my_call, '/') != NULL;
@@ -471,29 +501,23 @@ static void *cycle_thread_cb(void *arg) {
             /* New cycle: a beacon if one was prepared, else record */
             cycle = c;
             dial_hz = cparam_i_get(cfg_fg_freq);
-            int band = tx_band_index(dial_hz);
+            tx_band = tx_band_index(dial_hz);
             if (!prepared) {
-                free(tx);
-                tx = choose_tx() ? prepare_tx(&tx_n, locator_due[band]) : NULL;
-            } else if (tx && (!band_allows_tx() ||
-                              (tx_by_next ? !atomic_load(&tx_next) : param_i_get(cfg_wspr_tx_pct) == 0))) {
+                choose_tx(&tx, locator_due[tx_band]);
+            } else if (tx.samples && (!band_allows_tx() ||
+                                      (tx.by_next ? !atomic_load(&tx_next) : param_i_get(cfg_wspr_tx_pct) == 0))) {
                 /* Prepared at 116 s, then what it was for turned off (TX next, TX % to 0, Stop TX), or with Hop on
                  * the band may no longer carry it (set to RX, a band key, the ATU on without a match): no beacon.
                  * One the TX % had chosen used to go out all the same */
-                free(tx);
-                tx = NULL;
-            } else if (tx && locator_due[tx_band] != locator_due[band]) {
-                /* The operator changed band after preparation. */
-                free(tx);
-                tx = prepare_tx(&tx_n, locator_due[band]);
+                free(tx.samples);
+                tx.samples = NULL;
             }
-            tx_band   = band;
             prepared  = false;
             hop_asked = false;
             wspr_bb_reset(bb);
 
             int old = atomic_load(&state);
-            int next = tx ? ST_TX : t < TX_START_S ? ST_RX : ST_WAIT;
+            int next = tx.samples ? ST_TX : t < TX_START_S ? ST_RX : ST_WAIT;
 
             /* Never over ST_STOP (the dialog is closing); a change from the
              * UI in between (band, TX next) just makes it try again */
@@ -507,21 +531,27 @@ static void *cycle_thread_cb(void *arg) {
 
         int st = atomic_load(&state);
 
-        if (st == ST_TX && t >= TX_START_S) {
-            if (t <= TX_LATE_S) {
+        if (st == ST_TX) {
+            prepare_tx(&tx, locator_due[tx_band]);
+            t = now_s() - cycle;
+            if (tx.samples && t < TX_START_S) {
+                usleep(100000);
+                continue;
+            }
+            if (tx.samples && t <= TX_LATE_S && atomic_load(&state) == ST_TX) {
                 atomic_store(&tx_next, false);
                 tx_info_set_length(CYCLE_S);    /* the strip counts the cycle */
                 /* WSPR's own power, on this thread: the radio's setting back after the beacon */
-                tx_player_set_pwr(tx_w);
-                bool sent = tx_player_play(tx, tx_n, param_i_get(cfg_wspr_tx_freq), tx_player_base_gain_offset(),
+                tx_player_set_pwr(wspr_w(tx.dbm));
+                bool sent = tx_player_play(tx.samples, tx.n, param_i_get(cfg_wspr_tx_freq), tx_player_base_gain_offset(),
                                            tx_abort_cb, NULL);
                 tx_player_set_pwr(0.0f);
                 if (sent && paired) {
                     locator_due[tx_band] = !locator_due[tx_band];
                 }
             }
-            free(tx);
-            tx = NULL;
+            free(tx.samples);
+            tx.samples = NULL;
             atomic_compare_exchange_strong(&state, &st, ST_WAIT);
             scheduler_put_noargs(tx_next_look_cb);      /* back to TX next */
             continue;
@@ -543,14 +573,13 @@ static void *cycle_thread_cb(void *arg) {
             }
         }
         if (!prepared && t >= PREPARE_S && atomic_load(&state) != ST_STOP) {
-            free(tx);
-            tx_band  = tx_band_index(cparam_i_get(cfg_fg_freq));
-            tx       = choose_tx() ? prepare_tx(&tx_n, locator_due[tx_band]) : NULL;
+            int band = tx_band_index(cparam_i_get(cfg_fg_freq));
+            choose_tx(&tx, locator_due[band]);
             prepared = true;
         }
         usleep(100000);
     }
-    free(tx);
+    free(tx.samples);
     return NULL;
 }
 
@@ -632,6 +661,10 @@ static void decoded_cb(void *arg) {
         rows_n = keep;
     }
     memmove(&rows[res->n], &rows[0], sizeof(row_t) * rows_n);
+    double my_lat, my_lon;
+    if (res->grid[0]) {
+        qth_str_to_pos(res->grid, &my_lat, &my_lon);
+    }
     for (int k = 0; k < res->n && k < MAX_ROWS; k++) {
         row_t *row = &rows[k];
         double lat, lon;
@@ -640,7 +673,7 @@ static void decoded_cb(void *arg) {
         row->dial_hz = res->dial_hz;
         row->spot  = res->spots[k];
         row->km    = -1;
-        if (my_pos && strlen(row->spot.loc) >= 4) {
+        if (res->grid[0] && strlen(row->spot.loc) >= 4) {
             qth_str_to_pos(row->spot.loc, &lat, &lon);
             row->km = (int)qth_pos_dist(my_lat, my_lon, lat, lon);
         }
@@ -675,6 +708,7 @@ void dialog_wspr_show_spots(const wspr_spot_t *spots, int n) {
     decoded_t res = {.gen = atomic_load(&gen), .cycle = (time_t)(now_s() / CYCLE_S) * CYCLE_S,
                      .dial_hz = cparam_i_get(cfg_fg_freq), .n = n};
 
+    current_grid(res.grid);
     memcpy(res.spots, spots, sizeof(wspr_spot_t) * (n < MAX_SPOTS ? n : MAX_SPOTS));
     decoded_cb(&res);
 }
@@ -903,7 +937,9 @@ static bool tx_possible(void) {
         msg_update_text_fmt("WSPR TX: can't encode callsign \"%s\"", my_call);
         return false;
     }
-    if (strlen(my_grid) < 4 || !qth_grid_check(my_grid)) {
+    char grid[7];
+    current_grid(grid);
+    if (!grid[0]) {
         msg_update_text_fmt("WSPR TX: set the QTH locator in Settings");
         return false;
     }
@@ -1268,15 +1304,9 @@ static void construct_cb(lv_obj_t *parent) {
     main_screen_lock_band(true);
     freq_strip_set_offset(param_i_get(cfg_wspr_tx_freq));
 
-    /* Keep all six locator characters for WSPRnet and Type 3 beacons. */
     snprintf(my_call, sizeof(my_call), "%s", call ? call : "");
     for (char *p = my_call; *p; p++) {
         *p = toupper((unsigned char)*p);
-    }
-    snprintf(my_grid, sizeof(my_grid), "%s", station_qth());
-    my_pos = strlen(my_grid) >= 4;
-    if (my_pos) {
-        qth_str_to_pos(my_grid, &my_lat, &my_lon);
     }
 
     if (!bb) {

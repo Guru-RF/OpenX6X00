@@ -4836,8 +4836,10 @@ or NTP).
   of the full call and the power (Type 3). The two alternate. TX next
   still sends one beacon per press.
 - If WSPR cannot encode the callsign or locator, TX next and TX % show
-  an error and stay off. Check Settings > General > STATION. A GPS fix
-  when WSPR opens also supplies the locator.
+  an error and stay off. Check Settings > General > STATION. WSPR checks
+  the locator before each beacon and for each batch of received spots.
+  A current GPS fix takes priority. Without one, WSPR uses the latest
+  saved QTH, even if you changed it while WSPR was open.
 - The main knob moves the TX audio offset (1410-1590 Hz).
 - Upload: the spots of each cycle go to WSPRnet (plain HTTP over WiFi). The
   status line counts what was sent and what failed. Each cycle's spots go
