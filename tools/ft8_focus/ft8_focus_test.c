@@ -523,6 +523,25 @@ static void gather_controls(void) {
     param_i_set(cfg_ft8_protocol, FTX_PROTOCOL_FT8);
 }
 
+static void swr_stops_gatherer(void) {
+    scenario = "SWR during a Gatherer run";
+    open_ft8();
+    simulated_time = 1767395146; /* one second into an odd slot */
+    assert(gather_select(true));
+    tx_cq_cb(NULL);
+    slot_info_t slot = {.odd = tx_odd}, rx = {.odd = !tx_odd};
+    assert(gatherer == GATHER_RUNNING);
+    trip_swr = true;
+    transmit(&slot, 1, true);
+    trip_swr = false;
+    step();
+    expect(gatherer == GATHER_OFF && !subject_i_get(tx_enabled) && !subject_i_get(cq_enabled), "the run ends");
+    on_slot_end(&rx, NULL);
+    expect(!tx_msg.msg[0], "its CQ is not queued again");
+    simulated_time = 0;
+    close_ft8();
+}
+
 static void hold_tx_call(void) {
     input(keys_fd, EV_KEY, BTN_TRIGGER_HAPPY15, 1);
     lv_tick_mono_now += 1500;
@@ -813,6 +832,7 @@ int __wrap_main(void) {
     typed_call_ends_run();
     swr_stop(true);
     swr_stop(false);
+    swr_stops_gatherer();
     ftx_worker_free();
     assert(param_i_get(cfg_ft8_gather_min) == 15);
     gather_contacts(FTX_PROTOCOL_FT8);
