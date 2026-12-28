@@ -25,9 +25,9 @@
 #include <string.h>
 
 /* The release a card image brings now, the one before it and one after it; Xiegu's latest */
-#define NOW     "1.2.4-rfg3"
-#define BEFORE  "1.2.4-rfg1"
-#define AFTER   "1.2.4-rfg4"
+#define NOW     "1.2.4-rfg9"
+#define BEFORE  "1.2.4-rfg3"
+#define AFTER   "1.2.4-rfg10"
 #define STOCK   "1.0.8"
 
 static int fails, checks;
@@ -215,7 +215,7 @@ static void versions(void) {
         {OURS, NOW, 0},                 /* the very one */
         {ZEROS, NOW, 0},                /* its page not told, but it says what it is */
         {OURS, AFTER, 0},               /* later: this one would be a step back */
-        {OURS, "1.2.4-rfg5", 0},
+        {OURS, "1.2.4-rfg5", 1},          /* older than 1.2.4-rfg9 */
         {OURS, "1.2.4-rfg10", 0},       /* by the number, not by the letters */
         {OURS, "1.2.5", 0},
         {OURS, "1.2.5-rfg0", 0},
@@ -283,8 +283,8 @@ static void flash_now(void) {
         if (!base_ours_now(name, ver)) continue;
         chosen++;
         CHECK(of_ours == 1, "Flash now: %s is not the first of ours in the list", ver);
-        CHECK(!strcmp(ver, NOW) && !strcmp(name, "x6200_bb_fw_1.2.4-rfg3.xgf") && size == 690208
-                  && !strcmp(sha, "454dba83697b75a7975490dcd5c7c3156327e768627c90476c788d945e97af20"),
+        CHECK(!strcmp(ver, NOW) && !strcmp(name, "x6200_bb_fw_1.2.4-rfg9.xgf") && size == 692064
+                  && !strcmp(sha, "e45095b1a880919359d3cbce748a6dc337f40265f5a6fcb955f25fad54506df6"),
               "Flash now: %s, %s, %ld bytes, %s", ver, name, size, sha);
     }
     if (f) fclose(f);
