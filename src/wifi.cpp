@@ -385,6 +385,14 @@ const char *wifi_ap_refusal(const wifi_ap_info_t *ap) {
     return NULL;
 }
 
+static bool wifi_station(NMConnection *con) {
+    NMSettingWireless *sw = nm_connection_get_setting_wireless(con);
+    const char        *mode = sw ? nm_setting_wireless_get_mode(sw) : NULL;
+
+    return sw && !g_strcmp0(nm_connection_get_connection_type(con), NM_SETTING_WIRELESS_SETTING_NAME) &&
+           (!mode || !strcmp(mode, NM_SETTING_WIRELESS_MODE_INFRA));
+}
+
 /* The saved profile of a network, by its SSID's bytes (the latest used of several), NULL when there is none */
 static NMRemoteConnection *saved_for_ssid(const uint8_t *ssid, size_t len) {
     const GPtrArray    *cons = nm_client_get_connections(client);
@@ -392,21 +400,18 @@ static NMRemoteConnection *saved_for_ssid(const uint8_t *ssid, size_t len) {
     guint64             latest = 0;
 
     for (guint i = 0; cons && i < cons->len; i++) {
-        NMRemoteConnection  *rc = NM_REMOTE_CONNECTION(g_ptr_array_index(cons, i));
-        NMSettingConnection *sc = nm_connection_get_setting_connection(NM_CONNECTION(rc));
-        NMSettingWireless   *sw = nm_connection_get_setting_wireless(NM_CONNECTION(rc));
+        NMRemoteConnection *rc = NM_REMOTE_CONNECTION(g_ptr_array_index(cons, i));
+        NMConnection       *con = NM_CONNECTION(rc);
 
-        if (!sc || !sw || g_strcmp0(nm_setting_connection_get_connection_type(sc), NM_SETTING_WIRELESS_SETTING_NAME)) {
+        if (!wifi_station(con)) {
             continue;
         }
-        const char *mode = nm_setting_wireless_get_mode(sw);
-        GBytes     *s = nm_setting_wireless_get_ssid(sw);
+        GBytes     *s = nm_setting_wireless_get_ssid(nm_connection_get_setting_wireless(con));
         gsize       n = 0;
         const void *d = s ? g_bytes_get_data(s, &n) : NULL;
-        guint64     ts = nm_setting_connection_get_timestamp(sc);
+        guint64     ts = nm_setting_connection_get_timestamp(nm_connection_get_setting_connection(con));
 
-        if ((!mode || strcmp(mode, NM_SETTING_WIRELESS_MODE_INFRA) == 0) && d && n == len && memcmp(d, ssid, len) == 0
-            && (!best || ts > latest)) {
+        if (d && n == len && memcmp(d, ssid, len) == 0 && (!best || ts > latest)) {
             best = rc;
             latest = ts;
         }
@@ -579,6 +584,14 @@ void wifi_add_connection(const wifi_ap_info_t *ap_info, const char *password) {
     g_object_unref(connection);
 }
 
+enum { SAVE_PASSWORD = 1, SAVE_IP };
+
+static bool wifi_active(const char *uuid) {
+    NMActiveConnection *ac = device ? nm_device_get_active_connection(device) : NULL;
+
+    return ac && !g_strcmp0(nm_active_connection_get_uuid(ac), uuid);
+}
+
 void wifi_update_connection(const char *uuid, const char *password) {
     NMRemoteConnection        *rem_con = NULL;
     NMConnection              *new_connection;
@@ -605,7 +618,8 @@ void wifi_update_connection(const char *uuid, const char *password) {
         }
         nm_connection_replace_settings_from_connection(NM_CONNECTION(rem_con), new_connection);
         /* user_data: join it again once saved ("Change password" saved and never reconnected) */
-        nm_remote_connection_commit_changes_async(rem_con, !temporary, NULL, connection_modify_cb, (gpointer)1);
+        nm_remote_connection_commit_changes_async(rem_con, !temporary, NULL, connection_modify_cb,
+                                                  GINT_TO_POINTER(SAVE_PASSWORD));
         g_object_unref(new_connection);
     } else {
         LV_LOG_ERROR("Connection %s not found", uuid);
@@ -643,23 +657,18 @@ void wifi_disconnect() {
 }
 
 bool wifi_get_ipaddr(char **ip_addr, char **gateway) {
-    NMIPConfig *ip_cfg;
-    if (device) {
-        ip_cfg = nm_device_get_ip4_config(device);
-        if (ip_cfg) {
-            const char * gw = nm_ip_config_get_gateway(ip_cfg);
-            if(gw) {
-                strcpy(*gateway, gw);
-                GPtrArray *addresses = nm_ip_config_get_addresses(ip_cfg);
-                if (addresses->len > 0) {
-                    NMIPAddress *address = (NMIPAddress *)g_ptr_array_index(addresses, 0);
-                    strcpy(*ip_addr, nm_ip_address_get_address(address));
-                }
-                return true;
-            }
-        }
+    NMIPConfig *ip = device ? nm_device_get_ip4_config(device) : NULL;
+    GPtrArray *addresses = ip ? nm_ip_config_get_addresses(ip) : NULL;
+
+    if (!addresses || !addresses->len) {
+        return false;
     }
-    return false;
+    NMIPAddress *address = (NMIPAddress *)g_ptr_array_index(addresses, 0);
+    const char *gw = nm_ip_config_get_gateway(ip);
+
+    strcpy(*ip_addr, nm_ip_address_get_address(address));
+    strcpy(*gateway, gw ? gw : "");
+    return true;
 }
 
 static void loop_iterations_cb(lv_timer_t *t) {
@@ -977,8 +986,13 @@ static void connection_modify_cb(GObject *connection, GAsyncResult *result, gpoi
     } else {
         LV_LOG_USER(("Connection '%s' (%s) successfully modified.\n"), nm_connection_get_id(NM_CONNECTION(connection)),
                     nm_connection_get_uuid(NM_CONNECTION(connection)));
-        if (user_data) {
-            wifi_connect(nm_connection_get_uuid(NM_CONNECTION(connection)));   /* the new password tried at once */
+        const char *uuid = nm_connection_get_uuid(NM_CONNECTION(connection));
+        int action = GPOINTER_TO_INT(user_data);
+
+        if (action == SAVE_IP) msg_update_text_fmt("WiFi settings saved");
+        /* Try a new password at once. An address change must never switch networks. */
+        if (action == SAVE_PASSWORD || (action == SAVE_IP && wifi_active(uuid))) {
+            wifi_connect(uuid);
         }
     }
     g_main_loop_quit(loop);
@@ -1166,11 +1180,32 @@ static void mask_from_prefix(guint prefix, char *out) {
     inet_ntop(AF_INET, &a, out, 16);
 }
 
+static eth_cfg_t read_ipv4(NMConnection *con) {
+    eth_cfg_t          cfg = {};
+    NMSettingIPConfig *s = con ? nm_connection_get_setting_ip4_config(con) : NULL;
+
+    cfg.dhcp = !s || g_strcmp0(nm_setting_ip_config_get_method(s), NM_SETTING_IP4_CONFIG_METHOD_MANUAL);
+    if (!cfg.dhcp) {
+        if (nm_setting_ip_config_get_num_addresses(s)) {
+            NMIPAddress *a = nm_setting_ip_config_get_address(s, 0);
+
+            snprintf(cfg.field[ETH_IP], 16, "%s", nm_ip_address_get_address(a));
+            mask_from_prefix(nm_ip_address_get_prefix(a), cfg.field[ETH_MASK]);
+        }
+        if (nm_setting_ip_config_get_gateway(s)) {
+            snprintf(cfg.field[ETH_GW], 16, "%s", nm_setting_ip_config_get_gateway(s));
+        }
+        if (nm_setting_ip_config_get_num_dns(s)) {
+            snprintf(cfg.field[ETH_DNS], 16, "%s", nm_setting_ip_config_get_dns(s, 0));
+        }
+    }
+    return cfg;
+}
+
 static void eth_refresh_cb(lv_timer_t *t) {
     eth_info_t in = {};
     NMDevice  *d = eth_device();
 
-    in.cfg.dhcp = true;
     in.state = "no adapter";
     if (d) {
         NMDeviceState st = nm_device_get_state(d);
@@ -1203,23 +1238,7 @@ static void eth_refresh_cb(lv_timer_t *t) {
     }
 
     NMRemoteConnection *rc = client ? nm_client_get_connection_by_id(client, ETH_CON_ID) : NULL;
-    NMSettingIPConfig  *s  = rc ? nm_connection_get_setting_ip4_config(NM_CONNECTION(rc)) : NULL;
-
-    if (s && strcmp(nm_setting_ip_config_get_method(s), NM_SETTING_IP4_CONFIG_METHOD_MANUAL) == 0) {
-        in.cfg.dhcp = false;
-        if (nm_setting_ip_config_get_num_addresses(s)) {
-            NMIPAddress *a = nm_setting_ip_config_get_address(s, 0);
-
-            snprintf(in.cfg.field[ETH_IP], 16, "%s", nm_ip_address_get_address(a));
-            mask_from_prefix(nm_ip_address_get_prefix(a), in.cfg.field[ETH_MASK]);
-        }
-        if (nm_setting_ip_config_get_gateway(s)) {
-            snprintf(in.cfg.field[ETH_GW], 16, "%s", nm_setting_ip_config_get_gateway(s));
-        }
-        if (nm_setting_ip_config_get_num_dns(s)) {
-            snprintf(in.cfg.field[ETH_DNS], 16, "%s", nm_setting_ip_config_get_dns(s, 0));
-        }
-    }
+    in.cfg = read_ipv4(rc ? NM_CONNECTION(rc) : NULL);
 
     /* A wired connection with a gateway takes over: WiFi's radio is held off while it lasts (a
      * radio the Bluetooth chip shares, and two routes to the same LAN confuse the TCI clients);
@@ -1347,16 +1366,9 @@ const char *eth_check(eth_cfg_t *cfg) {
     return NULL;
 }
 
-static NMConnection *eth_connection_new(const eth_cfg_t *cfg, const char *uuid) {
-    NMConnection        *con = nm_simple_connection_new();
-    NMSettingConnection *s_con = (NMSettingConnection *)nm_setting_connection_new();
-    NMSettingIPConfig   *s_ip4 = (NMSettingIPConfig *)nm_setting_ip4_config_new();
-    NMSettingIPConfig   *s_ip6 = (NMSettingIPConfig *)nm_setting_ip6_config_new();
-
-    g_object_set(G_OBJECT(s_con), NM_SETTING_CONNECTION_UUID, uuid, NM_SETTING_CONNECTION_ID, ETH_CON_ID,
-                 NM_SETTING_CONNECTION_TYPE, NM_SETTING_WIRED_SETTING_NAME, NM_SETTING_CONNECTION_AUTOCONNECT, TRUE, NULL);
-    nm_connection_add_setting(con, NM_SETTING(s_con));
-    nm_connection_add_setting(con, nm_setting_wired_new());
+/* Replace just IPv4. A switch back to DHCP drops the static address, gateway and DNS. */
+static void set_ipv4(NMConnection *con, const eth_cfg_t *cfg) {
+    NMSettingIPConfig *s_ip4 = (NMSettingIPConfig *)nm_setting_ip4_config_new();
 
     if (cfg->dhcp) {
         g_object_set(G_OBJECT(s_ip4), NM_SETTING_IP_CONFIG_METHOD, NM_SETTING_IP4_CONFIG_METHOD_AUTO, NULL);
@@ -1374,6 +1386,46 @@ static NMConnection *eth_connection_new(const eth_cfg_t *cfg, const char *uuid) 
         }
     }
     nm_connection_add_setting(con, NM_SETTING(s_ip4));
+}
+
+std::vector<wifi_profile_t> wifi_profiles() {
+    std::vector<wifi_profile_t> profiles;
+    const GPtrArray *cons = client ? nm_client_get_connections(client) : NULL;
+
+    for (guint i = 0; cons && i < cons->len; i++) {
+        NMConnection *con = NM_CONNECTION(g_ptr_array_index(cons, i));
+
+        if (wifi_station(con)) {
+            const char *uuid = nm_connection_get_uuid(con);
+
+            profiles.push_back({uuid, nm_connection_get_id(con), read_ipv4(con), wifi_active(uuid)});
+        }
+    }
+    return profiles;
+}
+
+const char *wifi_apply_ip(const char *uuid, const eth_cfg_t *cfg) {
+    NMRemoteConnection *rc = client ? nm_client_get_connection_by_uuid(client, uuid) : NULL;
+
+    if (!rc || !wifi_station(NM_CONNECTION(rc))) {
+        return "WiFi network no longer saved";
+    }
+    set_ipv4(NM_CONNECTION(rc), cfg);
+    nm_remote_connection_commit_changes_async(rc, TRUE, NULL, connection_modify_cb, GINT_TO_POINTER(SAVE_IP));
+    return NULL;
+}
+
+static NMConnection *eth_connection_new(const eth_cfg_t *cfg, const char *uuid) {
+    NMConnection        *con = nm_simple_connection_new();
+    NMSettingConnection *s_con = (NMSettingConnection *)nm_setting_connection_new();
+    NMSettingIPConfig   *s_ip6 = (NMSettingIPConfig *)nm_setting_ip6_config_new();
+
+    g_object_set(G_OBJECT(s_con), NM_SETTING_CONNECTION_UUID, uuid, NM_SETTING_CONNECTION_ID, ETH_CON_ID,
+                 NM_SETTING_CONNECTION_TYPE, NM_SETTING_WIRED_SETTING_NAME, NM_SETTING_CONNECTION_AUTOCONNECT, TRUE, NULL);
+    nm_connection_add_setting(con, NM_SETTING(s_con));
+    nm_connection_add_setting(con, nm_setting_wired_new());
+
+    set_ipv4(con, cfg);
 
     /* No IPv6, as WiFi */
     g_object_set(G_OBJECT(s_ip6), NM_SETTING_IP_CONFIG_METHOD, NM_SETTING_IP6_CONFIG_METHOD_DISABLED, NULL);

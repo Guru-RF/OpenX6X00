@@ -2578,6 +2578,7 @@ the X6200 a screen recording does not raise it (see
 | Card | Options |
 |---|---|
 | WIFI | power, status, IP, networks |
+| WIFI IP SETTINGS | DHCP or a static address for each saved WiFi network |
 | NETWORK NAME | the radio's name on the LAN, `x6100` by default (`x6200` on an X6200): reachable as `<name>.local` (see [Network name](#network-name)) |
 | TAILSCALE | on/off, status, the radio's name and address on your tailnet, Funnel on/off with Public (the Panel's address on the internet, or what Funnel waits for), the login or the link that allows Funnel as a code to scan, Log out (see [Tailscale](#tailscale) and [Tailscale Funnel](#tailscale-funnel)) |
 | ETHERNET | a USB Ethernet adapter: DHCP or a static address (see [Ethernet](#ethernet)) |
@@ -2588,6 +2589,13 @@ twice in a moment ends as it stands: off stays Off, on comes back by itself.
 If the chip drops off under the radio (its USB link reset), the status says
 Starting until it is back, then the radio joins again; up to v0.3.13 it kept
 saying Connected.
+
+To set a fixed address, press a saved network and choose IP settings, or
+select it under WIFI IP SETTINGS even when out of range. On the web, use
+System > Network > WiFi. Choose Static, enter the IP address and netmask
+(for example, `255.255.255.0` or `/24`) and press Apply. Gateway and DNS are
+optional. Applying a change to the current network reconnects the radio.
+To use the network's automatic settings again, choose DHCP and press Apply.
 
 Joining a network:
 
@@ -8443,7 +8451,7 @@ The menu has General and six groups:
 | | Backup | download settings, memories, cluster, TCI server, QSO log, voice messages, your own boot picture, the apps' lists (GhostNet's settings and nets file, the Internet radio's favourites and country, the Zello channels, the SVXConnect settings, the DMR settings; Flights, HF Air Band and CB keep theirs in the settings) (optionally CW trainer and WiFi) as one file, and restore the parts you choose (restored WiFi networks are taken a few seconds after, no restart needed; see below) |
 | System | Display | every display option of the radio, a few station options of the other tabs (independent VFOs, the band plan, the WR12, [TX ranges, the own list and TX outside ham bands](#amateur-bands-only) in the Transmitter card), and the [boot picture](#boot-picture) (see below) |
 | | Time | local and server time; Sync sets the radio clock from the browser's, in the radio's timezone; NTP sync; timezone |
-| | Network | the radio's [network name](#network-name), its [other names](#the-radios-own-names), and the USB Ethernet adapter: state, DHCP or static address (see [Ethernet](#ethernet)) |
+| | Network | the radio's [network name](#network-name), its [other names](#the-radios-own-names), and DHCP or a static address for each [saved WiFi network](#wireless-tab) and the [USB Ethernet adapter](#ethernet) |
 | | TCI | enable the [TCI server](#tci-server), set its port |
 | | SSH | the keys that may log in over SSH: list, add, remove (passwords are not taken, see [SSH](#ssh)) |
 | | Update | Check and Install the latest release, install a bundle file, go back to the previous version (see [Updating the firmware](#updating-the-firmware)) |

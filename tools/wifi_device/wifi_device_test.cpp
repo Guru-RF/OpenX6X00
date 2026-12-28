@@ -14,6 +14,7 @@
  *  interface goes, makes a new device and emits device-added when it comes.
  *
  *  Checked:
+ *  - IPv4 settings on saved networks: only the selected profile changes, only the active one reconnects
  *  - at the start the device is taken with a reference of our own
  *  - the device goes while WiFi is on (unmanaged, removed, freed by NetworkManager): the status is Starting, not
  *    Connected, and the scan, the access point list, the address, the scan timer and the "no network" check read no
@@ -176,12 +177,41 @@ NMDevice *nm_client_get_device_by_iface(NMClient *client, const char *iface) {
     return NULL;
 }
 
-const GPtrArray *nm_client_get_connections(NMClient *client) {
-    static GPtrArray *none;
+/* Real in-memory libnm profiles. Only the client, commit and activation are simulated. */
+static GPtrArray *profiles = g_ptr_array_new();
+static NMConnection *active, *saved, *activated;
 
-    (void)client;
-    if (!none) none = g_ptr_array_new();
-    return none;
+GType nm_remote_connection_get_type(void) { return G_TYPE_OBJECT; }
+
+const GPtrArray *nm_client_get_connections(NMClient *) {
+    return profiles;
+}
+
+NMRemoteConnection *nm_client_get_connection_by_uuid(NMClient *, const char *uuid) {
+    for (guint i = 0; i < profiles->len; i++) {
+        NMConnection *con = NM_CONNECTION(g_ptr_array_index(profiles, i));
+        if (!strcmp(uuid, nm_connection_get_uuid(con))) return (NMRemoteConnection *)con;
+    }
+    return NULL;
+}
+
+void nm_remote_connection_commit_changes_async(NMRemoteConnection *con, gboolean persist, GCancellable *,
+                                                GAsyncReadyCallback cb, gpointer data) {
+    saved = persist ? NM_CONNECTION(con) : NULL;
+    cb(G_OBJECT(con), NULL, data);
+}
+
+gboolean nm_remote_connection_commit_changes_finish(NMRemoteConnection *, GAsyncResult *, GError **) {
+    return TRUE;
+}
+
+void nm_client_activate_connection_async(NMClient *, NMConnection *con, NMDevice *, const char *, GCancellable *,
+                                         GAsyncReadyCallback, gpointer) {
+    activated = con;
+}
+
+const char *nm_active_connection_get_uuid(NMActiveConnection *ac) {
+    return nm_connection_get_uuid(NM_CONNECTION(ac));
 }
 
 NMRemoteConnection *nm_client_get_connection_by_id(NMClient *client, const char *id) {
@@ -209,12 +239,25 @@ NMDeviceState nm_device_get_state(NMDevice *d) {
 
 NMActiveConnection *nm_device_get_active_connection(NMDevice *d) {
     alive(d);
-    return NULL;
+    return (NMActiveConnection *)active;
 }
 
 NMIPConfig *nm_device_get_ip4_config(NMDevice *d) {
     alive(d);
-    return NULL;
+    return active ? (NMIPConfig *)nm_connection_get_setting_ip4_config(active) : NULL;
+}
+
+const char *nm_ip_config_get_gateway(NMIPConfig *ip) {
+    return nm_setting_ip_config_get_gateway((NMSettingIPConfig *)ip);
+}
+
+GPtrArray *nm_ip_config_get_addresses(NMIPConfig *ip) {
+    static GPtrArray *addresses = g_ptr_array_new();
+    g_ptr_array_set_size(addresses, 0);
+    auto *cfg = (NMSettingIPConfig *)ip;
+    for (guint i = 0; i < nm_setting_ip_config_get_num_addresses(cfg); i++)
+        g_ptr_array_add(addresses, nm_setting_ip_config_get_address(cfg, i));
+    return addresses;
 }
 
 const GPtrArray *nm_device_wifi_get_access_points(NMDeviceWifi *d) {
@@ -282,6 +325,64 @@ static void read_all(void) {
     run(61000);
 }
 
+static NMConnection *profile(const char *name, const char *type) {
+    NMConnection *con = nm_simple_connection_new();
+    NMSetting *settings = nm_setting_connection_new();
+    char *uuid = nm_utils_uuid_generate();
+
+    g_object_set(settings, NM_SETTING_CONNECTION_ID, name, NM_SETTING_CONNECTION_UUID, uuid,
+                 NM_SETTING_CONNECTION_TYPE, type, NULL);
+    g_free(uuid);
+    nm_connection_add_setting(con, settings);
+    if (!strcmp(type, NM_SETTING_WIRELESS_SETTING_NAME))
+        nm_connection_add_setting(con, nm_setting_wireless_new());
+    g_ptr_array_add(profiles, con);
+    return con;
+}
+
+static void test_ip() {
+    printf("Static IPv4 per saved WiFi network\n");
+    active = profile("Home", NM_SETTING_WIRELESS_SETTING_NAME);
+    NMConnection *away = profile("Field", NM_SETTING_WIRELESS_SETTING_NAME);
+    NMConnection *wired = profile("Adapter", NM_SETTING_WIRED_SETTING_NAME);
+    const char *uuid = nm_connection_get_uuid(away);
+    NMSetting *security = nm_setting_wireless_security_new();
+    nm_connection_add_setting(away, security);
+    auto list = wifi_profiles();
+    check(list.size() == 2 && list[0].active && !list[1].active && list[1].uuid == uuid && list[1].cfg.dhcp,
+          "saved networks include one out of range and exclude Ethernet");
+    eth_cfg_t cfg = {false, {"192.168.3.22", "/24", "192.168.3.1", "1.1.1.1"}};
+    check(!eth_check(&cfg) && !wifi_apply_ip(uuid, &cfg) && saved == away && !activated,
+          "save the inactive network without joining it");
+    list = wifi_profiles();
+    check(list[0].cfg.dhcp && !list[1].cfg.dhcp && !strcmp(list[1].cfg.field[ETH_IP], "192.168.3.22") &&
+          !strcmp(list[1].cfg.field[ETH_MASK], "255.255.255.0") && !strcmp(list[1].cfg.field[ETH_GW], "192.168.3.1") &&
+          !strcmp(list[1].cfg.field[ETH_DNS], "1.1.1.1"), "read back IP, normalized mask, gateway and DNS by profile");
+    check(NM_SETTING(nm_connection_get_setting_wireless_security(away)) == security,
+          "security settings kept");
+    cfg.dhcp = true;
+    check(!wifi_apply_ip(uuid, &cfg) && wifi_profiles()[1].cfg.dhcp, "return to DHCP");
+    NMSettingIPConfig *ip = nm_connection_get_setting_ip4_config(away);
+    check(!strcmp(nm_setting_ip_config_get_method(ip), NM_SETTING_IP4_CONFIG_METHOD_AUTO) &&
+          !nm_setting_ip_config_get_num_addresses(ip) && !nm_setting_ip_config_get_gateway(ip) &&
+          !nm_setting_ip_config_get_num_dns(ip), "DHCP leaves no manual address, gateway or DNS");
+    cfg.dhcp = false;
+    strcpy(cfg.field[ETH_GW], "192.168.4.1");
+    check(eth_check(&cfg), "gateway outside the subnet rejected");
+    cfg.field[ETH_GW][0] = cfg.field[ETH_DNS][0] = 0;
+    check(!eth_check(&cfg) && !wifi_apply_ip(nm_connection_get_uuid(active), &cfg) && activated == active,
+          "save without gateway or DNS and reconnect the active network");
+    char addr[16], gateway[16], *a = addr, *g = gateway;
+    check(wifi_get_ipaddr(&a, &g) && !strcmp(addr, cfg.field[ETH_IP]) && !*gateway,
+          "show the address on a network without a gateway");
+    saved = NULL;
+    check(wifi_apply_ip(nm_connection_get_uuid(wired), &cfg) && wifi_apply_ip("gone", &cfg) && !saved,
+          "wired and missing profiles rejected");
+    active = activated = NULL;
+    for (guint i = 0; i < profiles->len; i++) g_object_unref(g_ptr_array_index(profiles, i));
+    g_ptr_array_set_size(profiles, 0);
+}
+
 int main(void) {
     lv_init();
     dev_type = g_type_register_static_simple(G_TYPE_OBJECT, "TestDevice", sizeof(GObjectClass), NULL, sizeof(GObject), NULL,
@@ -305,6 +406,8 @@ int main(void) {
     check(wifi_get_status() == WIFI_CONNECTED && !pin_off, "%s, the pin on", name(wifi_get_status()));
     check(d->ref_count == 2 && handlers(d) == 1, "the device held with a reference of our own (%u), one handler (%u)",
           d->ref_count, handlers(d));
+
+    test_ip();
 
     printf("The device goes under the GUI (the chip's USB link reset), WiFi on\n");
     nm_device_goes(d);
