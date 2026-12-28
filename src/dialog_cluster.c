@@ -4,6 +4,8 @@
  *  DX cluster app: spots from a telnet DX cluster over WiFi, listed by
  *  frequency around the VFO. Tuning the VFO keeps the list centred on it;
  *  the MFK browses the list and a press tunes to the selected spot.
+ *  xOTA Hunter shares the list and its controls, with activation columns
+ *  and its own newest-first view across bands.
  */
 
 #include "dialog_cluster.h"
@@ -11,6 +13,8 @@
 
 #include "cluster/client.h"
 #include "cluster/spots.h"
+#include "cw_field.h"
+#include "field/hunter.h"
 
 #include "buttons.h"
 #include "cfg/cfg_api.h"
@@ -24,7 +28,9 @@
 #include "styles.h"
 #include "clock.h"
 #include "theme.h"
+#include "textarea_window.h"
 #include "wifi.h"
+#include "util.h"
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -76,6 +82,7 @@
 #define LINK_FILE        "/tmp/cluster_link"        /* state|host:port|text: the status line, for the web page */
 
 static void construct_cb(lv_obj_t *parent);
+static void construct_hunter_cb(lv_obj_t *parent);
 static void destruct_cb(void);
 static void key_cb(lv_event_t *e);
 static void close_cb(button_data_t *data);
@@ -115,6 +122,16 @@ static buttons_page_t btn_page_2 = {
     .items = {&btn_page2, &btn_server, &btn_order, &btn_link, &btn_close},
 };
 
+static void log_cb(button_data_t *data) {
+    (void)data;
+    cw_field_log_open();
+}
+
+static button_data_t btn_log = {.type = BTN_TEXT, .label = "Log\nQSO", .press = log_cb};
+static buttons_page_t hunter_page = {
+    .items = {&btn_log, &btn_band, &btn_tune, &btn_mode, &btn_close},
+};
+
 static dialog_t dialog = {
     .run          = false,
     .construct_cb = construct_cb,
@@ -123,7 +140,19 @@ static dialog_t dialog = {
     .btn_page     = &btn_page_1,
 };
 
+static dialog_t hunter_dialog = {
+    .construct_cb = construct_hunter_cb,
+    .destruct_cb  = destruct_cb,
+    .key_cb       = key_cb,
+    .btn_page     = &hunter_page,
+};
+
 dialog_t *dialog_cluster = &dialog;
+dialog_t *dialog_xota = &hunter_dialog;
+
+/* Only one app window is open at a time. */
+static bool hunter, hunter_all;
+static hunter_row_t activations[CLUSTER_MAX_SPOTS]; /* alongside view[] in Hunter */
 
 static lv_obj_t   *head_left, *head_mid, *head_right;
 static lv_obj_t   *table;
@@ -138,7 +167,7 @@ static cluster_spot_t all_spots[CLUSTER_MAX_SPOTS];
 static int            all_count;
 static uint32_t       spots_gen;
 
-static cluster_spot_t view[CLUSTER_MAX_SPOTS]; /* shown spots, by frequency */
+static cluster_spot_t view[CLUSTER_MAX_SPOTS]; /* shown spots, in display order */
 static int            view_count;
 static int16_t        rows[CLUSTER_MAX_SPOTS + 1]; /* index into view[], or ROW_VFO */
 static int            row_count;
@@ -359,11 +388,11 @@ static int vfo_band(void) {
 /* All bands when asked, or when the VFO is outside the amateur bands.
  * Band and order are shared with the column on the main screen. */
 static bool showing_all(void) {
-    return param_i_get(cfg_cluster_all_bands) || vfo_band() < 0;
+    return (hunter ? hunter_all : param_i_get(cfg_cluster_all_bands)) || vfo_band() < 0;
 }
 
 static bool by_time(void) {
-    return param_i_get(cfg_cluster_order);
+    return hunter || param_i_get(cfg_cluster_order);
 }
 
 static int cmp_freq(const void *a, const void *b) {
@@ -423,14 +452,18 @@ static void rebuild(void) {
     flt = cluster_filter();
     view_count  = 0;
     scope_count = 0;
-    for (int i = 0; i < all_count; i++) {
+    /* The snapshot is oldest first. Walk backwards in Hunter so the
+     * activation details stay paired with the spot, including ties. */
+    for (int k = 0; k < all_count; k++) {
+        int i = hunter ? all_count - 1 - k : k;
         if (!showing_all() && cluster_band_of(all_spots[i].freq_hz) != band) continue;
         scope_count++;
         if (!cluster_filter_pass(flt, &all_spots[i], now_min)) continue;
         if (view_mode && cluster_spot_mode_class(&all_spots[i]) != view_mode) continue;
+        if (hunter && !hunter_row(&all_spots[i], now_min, &activations[view_count])) continue;
         view[view_count++] = all_spots[i];
     }
-    qsort(view, (size_t)view_count, sizeof(view[0]), by_time() ? cmp_age : cmp_freq);
+    if (!hunter) qsort(view, (size_t)view_count, sizeof(view[0]), by_time() ? cmp_age : cmp_freq);
 
     int32_t vfo = cparam_i_get(cfg_fg_freq);
     row_count   = 0;
@@ -478,6 +511,11 @@ static const char *spot_time(uint16_t minute, char *out, size_t size) {
 }
 
 static void update_header(void) {
+    if (hunter) {
+        if (view_count) lv_label_set_text_fmt(status_left, "%d spots - MFK to browse, press to tune", view_count);
+        else lv_label_set_text(status_left, "No xOTA spots - check Cluster filters");
+        return;
+    }
     char when[16];
     spot_time(now_min, when, sizeof(when));
     int32_t vfo = cparam_i_get(cfg_fg_freq);
@@ -587,14 +625,14 @@ static void timer_cb(lv_timer_t *t) {
     int     band = vfo_band();
     if (vfo != last_vfo) {
         /* The user is tuning: the list follows the VFO again. */
-        follow_vfo = true;
+        if (!hunter) follow_vfo = true;
         last_vfo   = vfo;
         changed    = true;
     }
     if (band != last_band) {
         last_band = band;
         changed   = true;
-        if (buttons_get_cur_page() == &btn_page_1) buttons_refresh(&btn_band);
+        if (hunter || buttons_get_cur_page() == &btn_page_1) buttons_refresh(&btn_band);
     }
 
     uint16_t m = utc_now_min();
@@ -620,10 +658,9 @@ static void table_draw_cb(lv_event_t *e) {
     if (dsc->part != LV_PART_ITEMS) return;
 
     uint32_t r = dsc->id;
-    if (r >= (uint32_t)row_count) return;
-
     dsc->rect_dsc->bg_opa   = LV_OPA_COVER;
     dsc->rect_dsc->bg_color = TC(panel);
+    if (r >= (uint32_t)row_count) return;  /* empty table's placeholder row */
     if (rows[r] == ROW_VFO) {
         dsc->rect_dsc->bg_color = lv_color_hex(COLOR_VFO_BG);
         return;
@@ -674,6 +711,40 @@ static void draw_text(lv_obj_draw_part_dsc_t *dsc, const lv_font_t *font, lv_coo
     }
 }
 
+/* Shared by the fixed headings and the scrolling cells. */
+static const struct {
+    const char *title;
+    lv_coord_t  left, right;
+    lv_text_align_t align;
+} columns[] = {
+    {"Type",       8, 124, LV_TEXT_ALIGN_LEFT},
+    {"Callsign", 132, 306, LV_TEXT_ALIGN_LEFT},
+    {"Reference", 314, 488, LV_TEXT_ALIGN_LEFT},
+    {"MHz",      496, 610, LV_TEXT_ALIGN_RIGHT},
+    {"Mode",     628, 709, LV_TEXT_ALIGN_LEFT},
+    {"Min",      714, 756, LV_TEXT_ALIGN_RIGHT},
+};
+
+static void draw_activation(lv_obj_draw_part_dsc_t *dsc, int idx, bool can, bool near, bool alert) {
+    const cluster_spot_t *s = &view[idx];
+    const hunter_row_t   *a = &activations[idx];
+    char freq[20], age[8];
+    snprintf(freq, sizeof(freq), "%d.%04d", s->freq_hz / 1000000, (s->freq_hz % 1000000) / 100);
+    snprintf(age, sizeof(age), "%u", a->age_min);
+    const char *cells[] = {a->type, s->dx, a->ref[0] ? a->ref : "-", freq, a->mode, age};
+    lv_color_t text = near ? lv_color_hex(COLOR_NEAR) : TC(text);
+    lv_color_t colors[] = {TC(text_value), alert ? lv_color_hex(COLOR_ALERT_TEXT) : text, text,
+                           TC(text_value), text, a->age_min <= NEW_MIN ? lv_color_hex(COLOR_NEW) : text};
+    for (size_t i = 0; i < ARRAY_SIZE(columns); i++) {
+        const lv_font_t *font = FONT_SMALL;
+        int width = columns[i].right - columns[i].left;
+        for (int step = 1; step <= 5 && lv_txt_get_width(cells[i], strlen(cells[i]), font, 0, 0) > width; step++)
+            font = font_down(FONT_SMALL, step);
+        draw_text(dsc, font, columns[i].left, columns[i].right, can ? colors[i] : TC(text_mute),
+                  columns[i].align, cells[i]);
+    }
+}
+
 /* The fields are drawn at fixed x positions within the one table column. */
 static void table_draw_end_cb(lv_event_t *e) {
     lv_obj_draw_part_dsc_t *dsc = lv_event_get_draw_part_dsc(e);
@@ -702,6 +773,11 @@ static void table_draw_end_cb(lv_event_t *e) {
     uint16_t              age  = cluster_age_min(s->utc_min, now_min);
     bool                  alert = flt && cluster_alert_match(flt, s) >= 0;
     bool                  can   = cfg_is_valid_hw_freq(s->freq_hz);   /* greyed: no transverter for it */
+
+    if (hunter) {
+        draw_activation(dsc, rows[r], can, near, alert);
+        return;
+    }
 
     if (s->freq_hz >= 100000000)    /* 144.300 without the 100 Hz, in the room of 14.074.0 */
         snprintf(text, sizeof(text), "%d.%03d", s->freq_hz / 1000000, (s->freq_hz / 1000) % 1000);
@@ -815,7 +891,11 @@ bool dialog_cluster_tune_spot(const cluster_spot_t *s) {
  * selection back on the spot nearest the VFO, away from a tapped one */
 static void tune_to(int idx) {
     if (idx < 0 || idx >= view_count) return;
-    follow_vfo = dialog_cluster_tune_spot(&view[idx]);
+    bool tuned = dialog_cluster_tune_spot(&view[idx]);
+    /* Keep browsing from the contact, even as newer spots arrive. */
+    follow_vfo = tuned && !hunter;
+    if (tuned && hunter && !tuned_ref[0])
+        snprintf(tuned_ref, sizeof(tuned_ref), "%s", activations[idx].ref);
 }
 
 /* Spoken: "K 1 A B C, 14.025, up 2, spotted by W 1 A W, 3 of 40" */
@@ -826,8 +906,14 @@ static void say_spot(void) {
     const cluster_spot_t *s = &view[sel];
 
     voice_spell_calls(s->dx, dx, sizeof(dx));
-    voice_spell_calls(s->spotter, by, sizeof(by));
     voice_freq_text(s->freq_hz, f, sizeof(f));
+    if (hunter) {
+        const hunter_row_t *a = &activations[sel];
+        voice_delay_say_text_fmt("%s, %s, %s, %s, %s, %i minutes, %i of %i", a->type, dx, a->ref,
+                                 f, a->mode, a->age_min, sel + 1, view_count);
+        return;
+    }
+    voice_spell_calls(s->spotter, by, sizeof(by));
     voice_clean_text(s->comment, cm, sizeof(cm));
     voice_delay_say_text_fmt("%s, %s%s%s, spotted by %s, %i of %i", dx, f, cm[0] ? ", " : "", cm, by, sel + 1,
                              view_count);
@@ -892,6 +978,13 @@ static void dialog_click_cb(lv_event_t *e) {
 static void table_click_cb(lv_event_t *e) {
     (void)e;
     uint16_t r, c;
+    if (textarea_window_is_open()) return;
+    /* LVGL maps taps in the padding above the first row to row zero. */
+    lv_point_t point;
+    lv_indev_get_point(lv_indev_get_act(), &point);
+    lv_area_t content;
+    lv_obj_get_content_coords(table, &content);
+    if (point.y < content.y1 - lv_obj_get_scroll_y(table)) return;
     lv_table_get_selected_cell(table, &r, &c);
     if (r >= row_count || rows[r] == ROW_VFO) return;
     sel = rows[r];
@@ -908,27 +1001,16 @@ static lv_obj_t *make_label(lv_obj_t *parent, const lv_font_t *font, lv_color_t 
     return l;
 }
 
-static void construct_cb(lv_obj_t *parent) {
-    dialog.obj = dialog_init(parent);
-
-    now_min    = utc_now_min();
-    follow_vfo = true;
-    sel        = -1;
-    last_vfo   = cparam_i_get(cfg_fg_freq);
-    last_band  = vfo_band();
-    spots_gen  = 0;
-    all_count  = 0;
-    view_mode  = 0;
-
+static void cluster_header(lv_obj_t *obj) {
     lv_color_t head_color = TC(text_head);
-    head_left             = make_label(dialog.obj, VF(22), head_color);
+    head_left             = make_label(obj, VF(22), head_color);
     lv_obj_set_pos(head_left, 18, 12);
     lv_obj_set_width(head_left, 350);
-    head_mid = make_label(dialog.obj, VF(22), head_color);
+    head_mid = make_label(obj, VF(22), head_color);
     lv_obj_set_width(head_mid, 250);
     lv_obj_set_style_text_align(head_mid, LV_TEXT_ALIGN_CENTER, 0);
     lv_obj_set_pos(head_mid, BOARD_DISP_W / 2 - 125 + 40, 12);
-    head_right = make_label(dialog.obj, VF(22), head_color);
+    head_right = make_label(obj, VF(22), head_color);
     lv_obj_set_width(head_right, 260);
     lv_obj_set_style_text_align(head_right, LV_TEXT_ALIGN_RIGHT, 0);
     lv_obj_set_pos(head_right, DIALOG_W - 18 - 260, 12);
@@ -939,8 +1021,40 @@ static void construct_cb(lv_obj_t *parent) {
         lv_obj_set_width(head_right, 360);
         lv_obj_set_x(head_right, DIALOG_W - 18 - 360);
     }
+}
 
-    table = lv_table_create(dialog.obj);
+static void hunter_header(lv_obj_t *obj) {
+    for (size_t i = 0; i < ARRAY_SIZE(columns); i++) {
+        lv_obj_t *label = make_label(obj, VF(20), TC(text_head));
+        lv_obj_set_pos(label, 14 + columns[i].left, 12);
+        lv_obj_set_width(label, columns[i].right - columns[i].left + 1);
+        lv_obj_set_style_text_align(label, columns[i].align, 0);
+        lv_label_set_text(label, columns[i].title);
+    }
+}
+
+static void construct_spots(lv_obj_t *parent, dialog_t *app) {
+    lv_obj_t *obj = dialog_init(parent);
+    app->obj = obj;
+    hunter = app == &hunter_dialog;
+    hunter_all = true;
+
+    now_min    = utc_now_min();
+    follow_vfo = true;
+    sel        = -1;
+    last_vfo   = cparam_i_get(cfg_fg_freq);
+    last_band  = vfo_band();
+    spots_gen  = 0;
+    all_count  = 0;
+    view_mode  = 0;
+
+    /* The button bar loads before construct_cb, with the previous view's values. */
+    buttons_refresh(&btn_band);
+    buttons_refresh(&btn_mode);
+    if (hunter) hunter_header(obj);
+    else cluster_header(obj);
+
+    table = lv_table_create(obj);
     lv_obj_remove_style(table, NULL, LV_STATE_ANY | LV_PART_MAIN);
     lv_obj_set_size(table, WIDTH, TABLE_H);
     lv_obj_set_pos(table, 13, TABLE_Y);
@@ -961,30 +1075,40 @@ static void construct_cb(lv_obj_t *parent) {
     lv_obj_set_style_pad_right(table, 0, LV_PART_ITEMS);
     lv_obj_add_event_cb(table, table_draw_cb, LV_EVENT_DRAW_PART_BEGIN, NULL);
     lv_obj_add_event_cb(table, table_draw_end_cb, LV_EVENT_DRAW_PART_END, NULL);
-    lv_obj_add_event_cb(table, table_click_cb, LV_EVENT_CLICKED, NULL);
+    /* LVGL clears the pointer's selected cell after VALUE_CHANGED, before CLICKED. */
+    lv_obj_add_event_cb(table, table_click_cb, LV_EVENT_VALUE_CHANGED, NULL);
 
-    status_left = make_label(dialog.obj, VF(22), lv_color_hex(COLOR_DIM));
+    status_left = make_label(obj, VF(22), lv_color_hex(COLOR_DIM));
     lv_obj_set_pos(status_left, 18, DIALOG_H - STATUS_H - 4);
     lv_obj_set_width(status_left, 440);
     lv_label_set_text(status_left, "MFK: browse - press: tune - VFO: follow");
-    status_right = make_label(dialog.obj, VF(22), lv_color_hex(COLOR_DIM));
+    status_right = make_label(obj, VF(22), lv_color_hex(COLOR_DIM));
     lv_obj_set_width(status_right, 320);
     lv_obj_set_style_text_align(status_right, LV_TEXT_ALIGN_RIGHT, 0);
     lv_obj_set_pos(status_right, DIALOG_W - 18 - 320, DIALOG_H - STATUS_H - 4);
 
     /* The MFK drives the list: the dialog itself takes the keys. */
-    lv_group_add_obj(keyboard_group, dialog.obj);
-    lv_obj_add_event_cb(dialog.obj, key_cb, LV_EVENT_KEY, NULL);
-    lv_obj_add_event_cb(dialog.obj, dialog_click_cb, LV_EVENT_CLICKED, NULL);
-    voice_focus_quiet(dialog.obj);  /* say_spot() speaks the spots */
-    lv_group_focus_obj(dialog.obj);
+    lv_group_add_obj(keyboard_group, obj);
+    lv_obj_add_event_cb(obj, key_cb, LV_EVENT_KEY, NULL);
+    lv_obj_add_event_cb(obj, dialog_click_cb, LV_EVENT_CLICKED, NULL);
+    voice_focus_quiet(obj);  /* say_spot() speaks the spots */
+    lv_group_focus_obj(obj);
     lv_group_set_editing(keyboard_group, true);
-    voice_say_text_fmt("DX cluster. Small knob: the spots, press: tune. F3 tune");
+    if (hunter) voice_say_text_fmt("xOTA Hunter. Small knob: the spots, press: tune. F1 log. F3 tune");
+    else voice_say_text_fmt("DX cluster. Small knob: the spots, press: tune. F3 tune");
 
-    load_server();
+    if (!hunter) load_server();
 
     timer_cb(NULL);
     timer = lv_timer_create(timer_cb, TIMER_MS, NULL);
+}
+
+static void construct_cb(lv_obj_t *parent) {
+    construct_spots(parent, &dialog);
+}
+
+static void construct_hunter_cb(lv_obj_t *parent) {
+    construct_spots(parent, &hunter_dialog);
 }
 
 static void destruct_cb(void) {
@@ -1003,13 +1127,14 @@ static void close_cb(button_data_t *data) {
 }
 
 static void band_all_cb(button_data_t *data) {
-    bool all = !param_i_get(cfg_cluster_all_bands);
-    param_i_set(cfg_cluster_all_bands, all);
+    bool all = !(hunter ? hunter_all : param_i_get(cfg_cluster_all_bands));
+    if (hunter) hunter_all = all;
+    else param_i_set(cfg_cluster_all_bands, all);
     buttons_refresh(data);
     follow_vfo = true;
     rebuild();
     update_header();
-    msg_update_text_fmt("Cluster: %s", all ? "all bands" : "current band");
+    msg_update_text_fmt("%s: %s", hunter ? "xOTA" : "Cluster", all ? "all bands" : "current band");
 }
 
 /* The view shown: all bands, or the VFO's band by name */

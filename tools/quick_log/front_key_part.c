@@ -80,6 +80,7 @@ static void buttons_press(int n, bool hold) {
 #define toggle_atu()              0
 #define radio_start_atu()         other()
 #define main_screen_agc_next()    other()
+#define main_screen_toggle_split() other()
 #define spectrum_clear()          ((void)0)
 #define tiny_vfo()                other()
 #define step_freq_step(up)        ((void)(up), other())

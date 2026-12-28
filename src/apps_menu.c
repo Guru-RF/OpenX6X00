@@ -1,7 +1,7 @@
 /*
  *  SPDX-License-Identifier: LGPL-2.1-or-later
  *
- *  OpenX6X00 - the APP menu as a grid of icons: the apps of the three APP button pages as
+ *  OpenX6X00 - the APP menu as a grid of icons: the apps of the APP button pages as
  *  tiles, four to a row, four rows in sight: more scroll up into them, the row chosen always in
  *  sight. The MFK moves along the tiles, a press opens the one chosen, ESC or the APP key closes
  *  the grid. The button bar keeps the page it had, so the text buttons work as before
@@ -52,6 +52,7 @@ static const struct {
 } apps[] = {
     {"Modes", "FT8, JS8, PSK, SSTV", "modes", OPEN_APP, ACTION_APP_MODES, APPID_MODES},
     {"Cluster", "DX spots", "cluster", OPEN_APP, ACTION_APP_CLUSTER, APPID_CLUSTER},
+    {"xOTA Hunter", "Activation spots", "xota", OPEN_APP, ACTION_APP_XOTA, APPID_XOTA},
     {"Field Ops", "SOTA, POTA, WWFF", "field", OPEN_APP, ACTION_APP_FIELD, APPID_FIELD},
     {"Bands", "Band activity", "bands", OPEN_APP, ACTION_APP_BANDS, APPID_BANDS},
     {"Propagation", "Conditions, beacons", "prop", OPEN_APP, ACTION_APP_PROPAGATION, APPID_PROPAGATION},

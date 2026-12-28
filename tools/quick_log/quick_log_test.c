@@ -77,6 +77,12 @@ lv_group_t *keyboard_group;
 
 static lv_obj_t *spectrum;      /* what has the knob on the main screen */
 
+static lv_obj_t *hunter;
+
+lv_obj_t *dialog_obj(void) {
+    return hunter;
+}
+
 /* As screen_main.c's: the spectrum out of the group, or back in it with the knob */
 void main_screen_keys_enable(bool on) {
     if (on) {
@@ -396,6 +402,24 @@ int main(void) {
     check(one_box(), "opened twice: one box and one keyboard");
     typed = knob_type("K") && knob_type(LV_SYMBOL_OK);
     check(typed && logged == 2 && main_screen_back(), "its tick logs and nothing stays on the screen");
+
+    /* In xOTA Hunter both the tick and cancel must return the knob to the list. */
+    main_screen_keys_enable(false);
+    hunter = lv_obj_create(lv_scr_act());
+    lv_group_add_obj(keyboard_group, hunter);
+    cw_field_log_open();
+    check(lv_group_get_obj_count(keyboard_group) == 1 && lv_group_get_focused(keyboard_group) != hunter,
+          "Hunter: only the keyboard has the knob");
+    typed = knob_type("F") && knob_type("A") && knob_type(LV_SYMBOL_OK);
+    check(typed && !textarea_window_is_open() && lv_group_get_focused(keyboard_group) == hunter &&
+          lv_group_get_editing(keyboard_group), "Hunter: save returns to the list");
+    cw_field_log_open();
+    check(cw_field_log_front_key(KEYPAD_F1) && lv_group_get_focused(keyboard_group) == hunter &&
+          lv_group_get_editing(keyboard_group), "Hunter: cancel returns to the list");
+    lv_obj_del(hunter);
+    hunter = NULL;
+
+    main_screen_keys_enable(true);
 
     /* another text window after a box that was saved: GEN is not the log's */
     textarea_window_open(NULL, other_cancel);

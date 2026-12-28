@@ -672,6 +672,7 @@ static const char *app_name(press_action_t a) {
         case ACTION_APP_JS8:        return "JS8";
         case ACTION_APP_SSTV:       return "SSTV";
         case ACTION_APP_CLUSTER:    return "Cluster";
+        case ACTION_APP_XOTA:       return "xOTA Hunter";
         case ACTION_APP_CWTRAINER:  return "CW Trainer";
         case ACTION_APP_WSPR:       return "WSPR";
         case ACTION_APP_CW_KBD:     return "CW Keyboard";
@@ -786,6 +787,7 @@ static void start_app(press_action_t app_action, int32_t rtty_freq, int32_t rtty
         {ACTION_APP_WIFI, &dialog_wifi},
         {ACTION_APP_SSTV, &dialog_sstv},
         {ACTION_APP_CLUSTER, &dialog_cluster},
+        {ACTION_APP_XOTA, &dialog_xota},
         {ACTION_APP_CWTRAINER, &dialog_cw_trainer},
         {ACTION_APP_WSPR, &dialog_wspr},
         {ACTION_APP_CW_KBD, &dialog_cw_kbd},
@@ -897,7 +899,8 @@ void main_screen_action(press_action_t action) {
             if ((action >= ACTION_APP_RTTY && action <= ACTION_APP_CHANNELS) || action == ACTION_APP_PROPAGATION ||
                 action == ACTION_APP_SCAN || action == ACTION_APP_IRADIO || action == ACTION_APP_ZELLO ||
                 action == ACTION_APP_FLIGHTS || action == ACTION_APP_AERO || action == ACTION_APP_CB ||
-                action == ACTION_APP_METEO || action == ACTION_APP_MAIL || action == ACTION_APP_HFDL) {
+                action == ACTION_APP_METEO || action == ACTION_APP_MAIL || action == ACTION_APP_HFDL ||
+                action == ACTION_APP_XOTA) {
                 main_screen_start_app(action);
             }
             break;

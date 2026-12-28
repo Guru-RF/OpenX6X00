@@ -87,6 +87,11 @@ def i_cluster(p):    # a globe
     p.d.ellipse([p.p(32, 14), p.p(68, 86)], outline=WHITE, width=p.w)
     p.line([(50, 14), (50, 86)])
 
+def i_xota(p):       # a magnifying glass over a summit
+    p.ring(42, 42, 35)
+    p.line([(19, 52), (40, 29), (62, 52)], w=p.w * 3 // 4)
+    p.line([(65, 65), (89, 89)], w=p.w * 3 // 2)
+
 def i_field(p):      # mountains and a sun
     p.line([(8, 82), (34, 40), (50, 64), (62, 48), (92, 82), (8, 82)])
     p.ring(74, 26, 9)
