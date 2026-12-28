@@ -45,6 +45,7 @@
 #include "keyboard.h"
 #include "msg.h"
 #include "digi_freqs.h"
+#include "digi_history.h"
 #include "scheduler.h"
 #include "textarea_window.h"
 #include "theme.h"
@@ -93,9 +94,7 @@
 
 /* Received text: a ring of logical lines. LVGL wraps each one to the
  * width of the box; lines longer than this are broken by hand. */
-#define TXT_LINES       24
 #define TXT_LINE_LEN    96
-#define TXT_SHOW        10      /* labels; more than the box can hold */
 
 
 /*
@@ -134,7 +133,7 @@ static void band_cb(lv_event_t *e);
 static lv_obj_t   *waterfall = NULL;
 static lv_obj_t   *finder = NULL;
 static lv_obj_t   *text_box = NULL;
-static lv_obj_t   *line_lbl[TXT_SHOW];
+static lv_obj_t   *line_lbl[DIGI_HISTORY_LABELS];
 
 /* Received text font: as the RTTY/CW panel, Settings > Display > Decoder text */
 static const lv_font_t *txt_font = &sony_24;
@@ -161,9 +160,7 @@ static bool        spec_ok = false;
 static float       sp_edge_lo = 200.0f;
 static float       sp_edge_hi = 2800.0f;
 
-/* What the multifunction knob does: fine tuning normally, the VFO while
- * the Dial button has it. */
-typedef enum { KNOB_FINE, KNOB_DIAL } knob_mode_t;
+typedef enum { KNOB_FINE, KNOB_DIAL, KNOB_SCROLL } knob_mode_t;
 static knob_mode_t knob = KNOB_FINE;
 static int32_t     dial_offset_hz = 0; /* from the band's Olivia dial */
 
@@ -347,40 +344,34 @@ typedef struct {
     bool    tx;
 } txt_line_t;
 
-static txt_line_t txt[TXT_LINES];
-static int        txt_head = 0;     /* line being written */
-static int        txt_cnt = 1;      /* lines in use, including head */
-static bool       txt_dirty = false;
+static txt_line_t txt[DIGI_HISTORY_LINES];
+static digi_history_t history;
+static bool txt_dirty;
 
 static void txt_clear(void)
 {
     memset(txt, 0, sizeof(txt));
-    txt_head = 0;
-    txt_cnt = 1;
+    history = (digi_history_t){.count = 1};
     txt_dirty = true;
 }
 
 static void txt_new_line(bool tx)
 {
-    txt_head = (txt_head + 1) % TXT_LINES;
-    txt[txt_head].len = 0;
-    txt[txt_head].s[0] = '\0';
-    txt[txt_head].tx = tx;
-    if (txt_cnt < TXT_LINES)
-        txt_cnt++;
+    int slot = digi_history_add(&history);
+    txt[slot] = (txt_line_t){.tx = tx};
     txt_dirty = true;
 }
 
 static void txt_put(char c, bool tx)
 {
-    txt_line_t *l = &txt[txt_head];
+    txt_line_t *l = &txt[history.head];
 
     /* Received text never continues a transmitted line, and the other
      * way round, so the colours never mix within one line. */
     if (l->tx != tx) {
         if (l->len > 0) {
             txt_new_line(tx);
-            l = &txt[txt_head];
+            l = &txt[history.head];
         } else {
             l->tx = tx;
         }
@@ -393,7 +384,7 @@ static void txt_put(char c, bool tx)
 
     if (l->len + 1 >= TXT_LINE_LEN) {
         txt_new_line(tx);
-        l = &txt[txt_head];
+        l = &txt[history.head];
     }
 
     l->s[l->len++] = c;
@@ -401,57 +392,29 @@ static void txt_put(char c, bool tx)
     txt_dirty = true;
 }
 
-/*
- * One label per logical line rather than one label with colour markup:
- * LVGL 8 resets the recolour state at every wrapped row, so a sent line
- * long enough to wrap would lose its colour half way. The labels are
- * stacked upwards from the bottom of the box, which clips whatever no
- * longer fits at the top.
- */
+static int txt_height(int slot)
+{
+    lv_point_t size;
+    lv_txt_get_size(&size, txt[slot].s, txt_font, 0, 0, WIDTH - 2 * TEXT_PAD - 2, LV_TEXT_FLAG_NONE);
+    return size.y;
+}
+
+/* Separate labels keep the TX colour across wrapped rows without
+ * interpreting any '#' received off the air as colour markup. */
 static void txt_render(void)
 {
-    int first = (txt_head - txt_cnt + 1 + TXT_LINES) % TXT_LINES;
-    int n = txt_cnt;
-    int k;
+    digi_view_t view = digi_history_view(&history, txt[history.head].len == 0,
+                                         TEXT_H - 2 * TEXT_PAD - 2, txt_height);
 
-    /* An empty line being written is the next line, not a blank one:
-     * leave it out, or the text would sit one row too high. */
-    if (n > 0 && txt[txt_head].len == 0)
-        n--;
-
-    /* Only the newest few can be on screen. */
-    if (n > TXT_SHOW) {
-        first = (first + (n - TXT_SHOW)) % TXT_LINES;
-        n = TXT_SHOW;
-    }
-
-    for (k = n; k < TXT_SHOW; k++)
+    for (int k = view.count; k < DIGI_HISTORY_LABELS; k++)
         lv_obj_add_flag(line_lbl[k], LV_OBJ_FLAG_HIDDEN);
-
-    /* Newest at the bottom, working upwards. */
-    lv_coord_t y = TEXT_H - 2 * TEXT_PAD - 2;   /* 1 px border */
-
-    for (k = n - 1; k >= 0; k--) {
-        const txt_line_t *l = &txt[(first + k) % TXT_LINES];
+    for (int k = 0; k < view.count; k++) {
+        const txt_line_t *l = &txt[view.slot[k]];
         lv_obj_t *lbl = line_lbl[k];
-        lv_point_t size;
-
-        lv_txt_get_size(&size, l->s, txt_font, 0, 0, WIDTH - 2 * TEXT_PAD - 2,
-                        LV_TEXT_FLAG_NONE);
-        y -= size.y;
-
-        /* A line that no longer fits whole is dropped rather than shown
-         * cut in half, and so is everything older. */
-        if (y < 0) {
-            for (int j = 0; j <= k; j++)
-                lv_obj_add_flag(line_lbl[j], LV_OBJ_FLAG_HIDDEN);
-            break;
-        }
 
         lv_label_set_text(lbl, l->s);
-        lv_obj_set_style_text_color(lbl, l->tx ? TC(tx)
-                                               : TC(text), 0);
-        lv_obj_set_pos(lbl, 0, y);
+        lv_obj_set_style_text_color(lbl, l->tx ? TC(tx) : TC(text), 0);
+        lv_obj_set_pos(lbl, 0, view.y[k]);
         lv_obj_clear_flag(lbl, LV_OBJ_FLAG_HIDDEN);
     }
 }
@@ -542,7 +505,7 @@ static void tx_echo_cb(const char *text)
     while (n > 0 && (p[n - 1] == '\n' || p[n - 1] == '\r'))
         n--;
 
-    if (txt[txt_head].len > 0)
+    if (txt[history.head].len > 0)
         txt_new_line(true);
 
     for (size_t i = 0; i < n; i++) {
@@ -696,16 +659,30 @@ static void apply_range(void)
 
 /* ---- Knob ------------------------------------------------------------- */
 
+static void scroll_mark(bool on)
+{
+    lv_obj_set_style_border_color(text_box, on ? TC(btn_mark) : TC(dialog_border), 0);
+    lv_obj_set_style_border_opa(text_box, on ? LV_OPA_COVER : 96, 0);
+    if (!on) {
+        history.back = 0;
+        txt_dirty = true;
+    }
+}
+
 static void knob_release(bool say)
 {
     if (knob_timer) {
         lv_timer_del(knob_timer);
         knob_timer = NULL;
     }
-    if (knob != KNOB_FINE) {
+    if (knob == KNOB_SCROLL)
+        scroll_mark(false);
+    if (knob == KNOB_DIAL) {
         if (btn_dial.disp_btn)
             buttons_mark(&btn_dial, false);
         btn_dial.mark = false;
+    }
+    if (knob != KNOB_FINE) {
         knob = KNOB_FINE;
         if (say)
             msg_update_text_fmt("Knob: fine tuning");
@@ -728,6 +705,25 @@ static void knob_timer_restart(void)
         knob_timer = lv_timer_create(knob_timer_cb, KNOB_HOLD_MS, NULL);
         lv_timer_set_repeat_count(knob_timer, 1);
     }
+}
+
+/* A tap borrows the MFK like Dial. An encoder press is a separate action. */
+static void scroll_click_cb(lv_event_t *e)
+{
+    lv_indev_t *indev = lv_indev_get_act();
+
+    (void)e;
+    if (!indev || lv_indev_get_type(indev) != LV_INDEV_TYPE_POINTER || input_active)
+        return;
+    lv_group_set_editing(keyboard_group, true);
+    bool release = knob == KNOB_SCROLL;
+    knob_release(release);
+    if (release)
+        return;
+    knob = KNOB_SCROLL;
+    scroll_mark(true);
+    knob_timer_restart();
+    msg_update_text_fmt("Knob: scroll text");
 }
 
 /* ---- Band selection --------------------------------------------------- */
@@ -868,6 +864,8 @@ static void dial_press_cb(button_data_t *b)
         knob_release(true);
         return;
     }
+    if (knob == KNOB_SCROLL)
+        scroll_mark(false);
     knob = KNOB_DIAL;
     if (btn_dial.disp_btn)
         buttons_mark(&btn_dial, true);
@@ -1351,13 +1349,15 @@ static void key_cb(lv_event_t *e)
             radio_change_vol(1);
             break;
 
-        /* Multifunction knob: the VFO while the Dial button has it,
-         * otherwise fine tuning of the band. */
         case LV_KEY_LEFT:
         case LV_KEY_RIGHT: {
             int d = (key == LV_KEY_RIGHT) ? 1 : -1;
 
-            if (knob == KNOB_DIAL) {
+            if (knob == KNOB_SCROLL) {
+                digi_history_scroll(&history, txt[history.head].len == 0, d);
+                txt_dirty = true;
+                knob_timer_restart();
+            } else if (knob == KNOB_DIAL) {
                 dial_change(d);
             } else if (!olivia_tx_is_on()) {
                 set_center((int)olivia_tx_get_center() + d * FINE_HZ);
@@ -1434,7 +1434,7 @@ static void construct_cb(lv_obj_t *parent)
     lv_obj_clear_flag(text_box, LV_OBJ_FLAG_SCROLLABLE);
 
     txt_font = param_i_get(cfg_digi_text_compact) ? &sony_18 : &sony_24;
-    for (int i = 0; i < TXT_SHOW; i++) {
+    for (int i = 0; i < DIGI_HISTORY_LABELS; i++) {
         lv_obj_t *lbl = lv_label_create(text_box);
 
         lv_label_set_long_mode(lbl, LV_LABEL_LONG_WRAP);
@@ -1447,6 +1447,7 @@ static void construct_cb(lv_obj_t *parent)
     }
 
     lv_obj_add_event_cb(text_box, key_cb, LV_EVENT_KEY, NULL);
+    lv_obj_add_event_cb(text_box, scroll_click_cb, LV_EVENT_CLICKED, NULL);
 
     lv_group_add_obj(keyboard_group, text_box);
     lv_group_focus_obj(text_box);
@@ -1506,6 +1507,7 @@ static void destruct_cb(void)
     del_timer(&focus_timer);
     del_timer(&editor_timer);
     del_timer(&knob_timer);
+    history.back = 0;
 
     knob = KNOB_FINE;
     btn_dial.mark = false;

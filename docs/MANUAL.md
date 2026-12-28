@@ -5346,6 +5346,11 @@ Frequency and mode come back when the app closes.
   or 5 Hz (Olivia) steps.
 - Received text in the panel under the waterfall, sent text in the TX
   colour; the size follows Settings > Display > Decoder text, as RTTY and CW.
+- Tap the text panel to scroll with the MFK. Turn left for older lines and
+  right for newer ones. The panel keeps up to 24 lines, including the one
+  being written. New text keeps coming in while you read. Tap again or
+  leave the MFK idle for eight seconds to see the newest text and return
+  to fine tuning. Reopening the window starts at the newest line.
 - Mode (page 1): PSK31 (31.25 Bd) or PSK63 (62.5 Bd), same Varicode; Olivia
   8/250 (default), 16/500 or 32/1000, then Contestia (CT on the button) 4/250,
   8/250, 4/500, 8/500, 16/500, 8/1000, 16/1000 or 32/1000. Contestia is Olivia
@@ -5376,6 +5381,8 @@ Frequency and mode come back when the app closes.
   with a short carrier tail (PSK) or after the current block (Olivia, Contestia). Nothing is sent on
   opening. TX goes through the same path as FT8: power capped at 7 W, ALC
   levelling, SWR protection, the TX strip.
+- In PSK macros, `<QTH>` inserts the QTH locator saved in Settings >
+  General > STATION. A macro that uses it needs a saved locator.
 - Files: `/mnt/psk_macros.txt`, `/mnt/olivia_macros.txt`, `/mnt/psk.conf`
   (squelch).
 - The macros can also be edited on the web configurator's Macros page.
@@ -5397,7 +5404,10 @@ frequency of the band in USB-D (14.090 on 20 m; WSJT-X's list, or yours, see
 [Frequencies of PSK, Olivia and JTTY](#frequencies-of-psk-olivia-and-jtty)).
 The layout is the same as
 RTTY and PSK: received text in the panel under the waterfall, sent text in
-the TX colour. Each received line starts with its report, the signal-to-noise
+the TX colour. As in PSK, tap the text panel and turn the MFK left to read
+older lines or right for newer ones. Tap again or wait eight seconds
+without turning the MFK to return to the newest line and fine tuning.
+Each received line starts with its report, the signal-to-noise
 in 2500 Hz in dB, averaged over the message's frames as the text log has it
 (`-12 dB  CQ PA3XYZ JO21`); a line from outside the RX window has its audio
 frequency in front of that. F1-F8 (pages 2 and 3) are macros: press sends, hold edits
@@ -5578,9 +5588,10 @@ had six, logging on page 6.
 - Macros (pages 3 and 4; CapsLock+1 to CapsLock+6 on a keyboard): press
   sends, hold edits the name and then the text (an empty text deletes, the
   ones after move up). `<MYCALL>` is your callsign (Settings > General >
-  STATION), `<CALL>` the DX call, `<RST>` the report you send and `<RSTR>`
-  the report you receive. A macro with `<CALL>` needs a DX call. PSK and
-  Olivia share the same call and reports. RTTY reads `/mnt/rtty_macros.txt`
+  STATION), `<QTH>` your saved locator, `<CALL>` the DX call,
+  `<RST>` the report you send and `<RSTR>` the report you receive.
+  A macro with `<CALL>` needs a DX call. PSK and Olivia share the same call
+  and reports. RTTY reads `/mnt/rtty_macros.txt`
   each time it opens. You can also edit it on the web configurator's
   Macros page.
 - DX call on pages 2 and 7 opens a box for typing the call. A decoded
@@ -8899,9 +8910,10 @@ SSTV and WeFax received and to send) with count and size.
 
 Macros page (Operating > Macros): the macro buttons of the PSK31 and Olivia
 windows (up to 12 each, name up to 23 characters, text up to 199, tokens
-`<MYCALL>`, `<CALL>`, `<RST>`, `<RSTR>`), the JTTY F1-F8 keys (text up to 80,
-tokens `%M`, `%H`, `%E`) and the JS8 answers to INFO? and STATUS? (up to 64
-characters each). Plain ASCII only. It writes `/mnt/psk_macros.txt`,
+`<MYCALL>`, `<CALL>`, `<RST>`, `<RSTR>`, plus `<QTH>` in PSK), the JTTY F1-F8
+keys (text up to 80, tokens `%M`, `%H`, `%E`) and the JS8 answers to
+INFO? and STATUS? (up to 64 characters each). Plain ASCII only. It writes
+`/mnt/psk_macros.txt`,
 `/mnt/olivia_macros.txt`, `/mnt/jtty_macros.txt` and the INFO and STATUS lines
 of `/mnt/js8_texts.txt`. JS8 picks up changes while it is open. Close and
 reopen the other windows to see their changes.
