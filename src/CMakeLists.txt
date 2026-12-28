@@ -87,7 +87,7 @@ target_sources(${PROJECT_NAME} PUBLIC
     winlink.c
     i18n.cpp
     voice.cpp voice_focus.c voice_text.c speech_engine.c
-    winlink_mail.c
+    winlink_mail.c aprs.c
 )
 
 # Spoken feedback (voice.cpp): RHVoice is not linked. speech_engine.c opens its library when speech is first asked for

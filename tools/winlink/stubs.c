@@ -1197,12 +1197,59 @@ static int monitor_steps(const char *path) {
     }
 }
 
+int stub_kiss_port(void) {
+    return atoi(getenv("WL_APRS_PORT"));
+}
+
+/* Start as the APRS page would once Mercury is ready. A file stands for the manual send. */
+static int aprs_steps(void) {
+    aprs_rx_t rx = {0};
+    uint8_t bytes[512], pos[APRS_BEACON_SIZE];
+    const char *trigger = getenv("WL_APRS_TX");
+    char why[96];
+
+    for (int i = 0; ; i++) {
+        const char *no = winlink_aprs_start();
+        if (!no)
+            break;
+        if (i == 200) {
+            fprintf(stderr, "APRS: %s\n", no);
+            return 1;
+        }
+        usleep(50000);
+    }
+    if (!aprs_beacon(pos, "N0AAA-7", 51.25, -1.5))
+        return 1;
+    xit.v = 50;
+    if (winlink_aprs_send(pos, why, sizeof(why)) || !strstr(why, "XIT"))
+        return 1;
+    xit.v = 0;
+    fprintf(stderr, "[stub] APRS ready, XIT refused\n");
+    for (;;) {
+        int n = winlink_aprs_read(bytes, sizeof(bytes));
+        if (n < 0)
+            break;
+        if (aprs_receive(&rx, bytes, n, time(NULL)))
+            fprintf(stderr, "[stub] APRS heard %s %.5f %.5f\n", rx.heard[0].call, rx.heard[0].lat, rx.heard[0].lon);
+        if (trigger && unlink(trigger) == 0) {
+            if (!winlink_aprs_send(pos, why, sizeof(why)))
+                fprintf(stderr, "APRS refused: %s\n", why);
+        }
+        usleep(50000);
+    }
+    winlink_aprs_stop();
+    fprintf(stderr, "[stub] APRS stopped\n");
+    return 0;
+}
+
 int main(void) {
     setvbuf(stderr, NULL, _IOLBF, 0);
     /* the dial's mode as it starts, radio_mode_t; USB-D otherwise. On every band */
     modes_all(getenv("WL_MODE") ? atoi(getenv("WL_MODE")) : radio_mode_usb_dig);
     air_init();
     winlink_init();
+    if (getenv("WL_APRS_PORT"))
+        return aprs_steps();
     if (getenv("WL_PRESET"))
         return preset_steps();
     if (getenv("WL_LISTEN"))

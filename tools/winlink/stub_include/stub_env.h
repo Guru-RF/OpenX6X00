@@ -8,9 +8,11 @@
 #pragma once
 const char *stub_sock(void);
 int         stub_rig_port(void);
+int         stub_kiss_port(void);
 const char *stub_lock(void);
 #define WINLINK_ARDOP_SOCK stub_sock()
 #define WINLINK_RIG_PORT   stub_rig_port()
 #define WINLINK_RADIO_FILE "build/radio"
 #define WINLINK_LISTEN_FILE "build/listen"
 #define WINLINK_SESSION_LOCK stub_lock()
+#define MERCURY_KISS_PORT stub_kiss_port()

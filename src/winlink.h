@@ -15,6 +15,7 @@
 #pragma once
 
 #include "board.h"
+#include "aprs.h"
 
 #include <stdbool.h>
 #include <stddef.h>
@@ -115,6 +116,13 @@ void winlink_listen_stop(void);
 
 /* The frequency listened on, 0 when off */
 int32_t winlink_listen_hz(void);
+
+/* APP > Mail > APRS, LVGL thread. Start returns NULL on success. A nonblocking read
+ * returns bytes, zero for idle, -1 for a lost modem or a change of frequency/mode. */
+const char *winlink_aprs_start(void);
+int winlink_aprs_read(uint8_t *buf, size_t size);
+bool winlink_aprs_send(const uint8_t beacon[APRS_BEACON_SIZE], char *why, size_t size);
+void winlink_aprs_stop(void);
 
 /* Mail Listen, LVGL thread. Apply the saved Monitor switch when Pat is listening on Mercury
  * and idle. The two most recent identified stations for the Listen page, empty when off. */
