@@ -21,7 +21,8 @@ CFLAGS   := -std=gnu11 -Wall -Wextra -O1 -g -I $(DEPS)/include
 CXXFLAGS := -std=c++17 -Wall -Wextra -Wno-switch -Wno-unused-parameter -Wno-implicit-fallthrough -O1 -g -I $(SRC)/ft8 \
             -I $(DEPS)/include
 LIBS     := -L $(DEPS)/lib -lft8 -lm -Wl,-rpath,$(abspath $(DEPS)/lib)
-SOURCES  := $(SRC)/ft8/qso.cpp $(SRC)/ft8/qso.h $(SRC)/ft8/utils.c $(SRC)/ft8/utils.h $(SRC)/qth/qth.c $(SRC)/qth/qth.h \
+SOURCES  := $(SRC)/ft8/auto_answer.cpp $(SRC)/ft8/auto_answer.h \
+            $(SRC)/ft8/qso.cpp $(SRC)/ft8/qso.h $(SRC)/ft8/utils.c $(SRC)/ft8/utils.h $(SRC)/qth/qth.c $(SRC)/qth/qth.h \
             $(SRC)/ft8/msg_encode.c $(SRC)/ft8/msg_encode.h $(SRC)/cb.c $(SRC)/cb.h
 
 all: test
@@ -32,7 +33,7 @@ qso_test: qso_test.cpp $(SOURCES)
 	$(CC) $(CFLAGS) -c -o build/qth.o $(SRC)/qth/qth.c
 	$(CC) $(CFLAGS) -c -o build/msg_encode.o $(SRC)/ft8/msg_encode.c
 	$(CC) $(CFLAGS) -c -o build/cb.o $(SRC)/cb.c
-	$(CXX) $(CXXFLAGS) -o $@ qso_test.cpp $(SRC)/ft8/qso.cpp build/utils.o build/qth.o build/msg_encode.o build/cb.o $(LIBS)
+	$(CXX) $(CXXFLAGS) -o $@ qso_test.cpp $(SRC)/ft8/qso.cpp $(SRC)/ft8/auto_answer.cpp build/utils.o build/qth.o build/msg_encode.o build/cb.o $(LIBS)
 
 test: qso_test
 	./qso_test

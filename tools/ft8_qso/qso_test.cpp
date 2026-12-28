@@ -17,6 +17,7 @@
 #include <string>
 #include <vector>
 
+#include "auto_answer.h"
 #include "qso.h"
 
 #define ME     "Q1QQQ"
@@ -56,6 +57,7 @@ static const char              *fox;        /* the Fox Hound calls */
 static char                     said[200];  /* -v: what was logged, said after the step that logged it */
 
 static void on_saved(const char *call, const char *grid, const int rcvd, const int sent_snr, bool aside, ftx_tx_settings_t) {
+    ft8_aa_completed(call);
     logged.push_back({call, grid, rcvd, sent_snr, aside});
     snprintf(said, sizeof(said), "      logged %s %s rcvd %d sent %d%s\n", call, grid, rcvd, sent_snr,
              aside ? " (aside)" : "");
@@ -1837,6 +1839,69 @@ static void story_400(void) {
     check(next_is("A1AAA " ME " R-10"), "our R-report stays queued (%s)", tx.msg);
 }
 
+static std::vector<std::string> skipped;
+
+static void note_skip(const char *call) {
+    skipped.push_back(call);
+}
+
+static void auto_answer(void) {
+    begin("AA CQ: retry the report, move on, then receive a late RR73", true, 3);
+    ft8_aa_clear();
+    auto a = rx("CQ A1AAA IN80", 10);
+    auto b = rx("CQ B1BBB JN11", -5);
+    ft8_aa_heard(&a);
+    slot_end();
+    auto selected = ft8_aa_end_slot(qso, true, 0, note_skip);
+    press(selected);
+    our_slot();
+    rx(ME " A1AAA -05");
+    for (int i = 0; i < retries; i++) {
+        slot_end();
+        our_slot();
+    }
+    check(times_sent("A1AAA " ME " R-10") == retries && !tx.msg[0] && !ftx_qso_processor_ready_for_cq(qso),
+          "all configured retries sent, the last answer slot still open");
+    slot_end();
+    our_slot();
+    ft8_aa_heard(&a);
+    ft8_aa_heard(&b);
+    selected = ft8_aa_end_slot(qso, ftx_qso_processor_ready_for_cq(qso), 100, note_skip);
+    check(skipped == std::vector<std::string>{"A1AAA"} && !strcmp(selected.call_de, "B1BBB"),
+          "skip notice names the failed station, B selected");
+    press(selected);
+    our_slot();
+    rx(ME " A1AAA RR73");
+    check(logged_once("A1AAA", "IN80", -5, -10, true), "late completion logged while answering B");
+    for (int i = 0; i < retries; i++) {
+        slot_end();
+        our_slot();
+    }
+    ft8_aa_heard(&b);
+    ft8_aa_heard(&a);
+    slot_end();
+    selected = ft8_aa_end_slot(qso, ftx_qso_processor_ready_for_cq(qso), 200, note_skip);
+    check(times_sent("B1BBB " ME " JO21") == retries && skipped == std::vector<std::string>{"A1AAA", "B1BBB"} &&
+          !strcmp(selected.call_de, "A1AAA"), "late completion clears A only, unanswered B skipped");
+    /* A can call CQ again while the processor still remembers its QSO.
+     * Completing it twice produces just one log entry. */
+    for (int i = 0; i < 2; i++) {
+        press(selected);
+        our_slot();
+        rx(ME " A1AAA -05");
+        slot_end();
+        our_slot();
+        rx(ME " A1AAA RR73");
+        slot_end();
+        our_slot();
+        ft8_aa_heard(&a);
+        slot_end();
+        selected = ft8_aa_end_slot(qso, ftx_qso_processor_ready_for_cq(qso), 300 + i, note_skip);
+        check(!strcmp(selected.call_de, "A1AAA"), "completed A eligible again after sign-off %d", i + 1);
+    }
+    ft8_aa_clear();
+}
+
 static void typed_call(void) {
     begin("#467: call without a decode, Auto on", true, 4, ME, true, "jo21cv");
     const char *invalid[] = {"", ME, "CQ", "QRZ", "RR73", "JO21", "<...>", "HELLO", "1234", "A1", "A1AAA?",
@@ -1884,6 +1949,7 @@ static void typed_call(void) {
 int main(int argc, char **argv) {
     verbose = argc > 1 && !strcmp(argv[1], "-v");
     good_paths();
+    auto_answer();
     typed_call();
     incomplete();
     moved_on();
