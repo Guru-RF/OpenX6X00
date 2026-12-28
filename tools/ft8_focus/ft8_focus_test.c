@@ -110,6 +110,34 @@ static void key(int code) {
     input(keys_fd, EV_KEY, code, 0);
 }
 
+enum {
+    FT_PAGE = BTN_TRIGGER_HAPPY13,    /* F1 on every page */
+    FT_AA_CQ = BTN_TRIGGER_HAPPY14,   /* F2 on page 1 */
+    FT_TX_CQ = BTN_TRIGGER_HAPPY15,   /* F3 on page 1 */
+    FT_TX_CALL = BTN_TRIGGER_HAPPY20, /* F5 on page 1 */
+    FT_VIEW = BTN_TRIGGER_HAPPY14,    /* F2 on page 5 */
+};
+
+static void hold_key(int code) {
+    input(keys_fd, EV_KEY, code, 1);
+    lv_tick_mono_now += 1500;
+    step();
+    input(keys_fd, EV_KEY, code, 0);
+}
+
+static void view_page(void) {
+    assert(buttons_get_cur_page() == &page_1);
+    hold_key(FT_PAGE);
+    assert(buttons_get_cur_page() == &page_5);
+}
+
+static void press_view(void) {
+    view_page();
+    key(FT_VIEW);
+    key(FT_PAGE);
+    assert(buttons_get_cur_page() == &page_1);
+}
+
 static void volume(int change) {
     int before = param_i_get(cfg_volume);
     input(vol_fd, EV_REL, REL_Y, -change);
@@ -148,6 +176,10 @@ static bool selected(const char *call) {
 static void open_ft8(void) {
     main_screen_start_app(ACTION_APP_FT8);
     assert(dialog_type_is_run(dialog_ft8) && buttons_get_cur_page() == &page_1);
+    assert(page_1.items[0] == &button_page_1 && page_1.items[1] == &button_aa_cq &&
+           page_1.items[2] == &button_tx_cq && page_1.items[3] == &button_show && page_1.items[4] == &button_tx_call);
+    assert(page_5.items[0] == &button_page_5 && page_5.items[1] == &button_view &&
+           page_5.items[2] == &button_foryou && page_5.items[3] == &button_cq_rows && page_5.items[4] == &button_limit);
     assert(cq_run == CQ_IDLE && !button_aa_cq.mark && !button_tx_cq.mark);
     tx_call_off();
     assert(!param_i_get(cfg_ft8_auto) && !subject_i_get(cq_enabled));
@@ -286,10 +318,8 @@ static void check_display(void) {
     int before = traffic_row();
     station("T0BBB", 2);
     expect(traffic_row() == before, "scrolled-back list stays put");
-    input(keys_fd, EV_KEY, BTN_TRIGGER_HAPPY20, 1);
-    lv_tick_mono_now += 1500;
-    step();
-    input(keys_fd, EV_KEY, BTN_TRIGGER_HAPPY20, 0);
+    view_page();
+    hold_key(FT_VIEW);
     expect(lv_obj_get_scroll_bottom(list) <= 1, "newest row visible");
     expect(!board_on && traffic_row() + 1 == lv_table_get_row_cnt(list), "hold View jumps to newest");
     station("T0CCC", 3);
@@ -397,24 +427,6 @@ static void send_even_slot(const char *message) {
     step();
 }
 
-static void hold_key(int code) {
-    input(keys_fd, EV_KEY, code, 1);
-    lv_tick_mono_now += 1500;
-    step();
-    input(keys_fd, EV_KEY, code, 0);
-}
-
-static void tx_call_page(void) {
-    if (buttons_get_cur_page() == &page_1) hold_key(BTN_TRIGGER_HAPPY15); /* back from page 1 */
-    assert(buttons_get_cur_page() == &page_5 && page_5.items[1] == &button_tx_call);
-}
-
-static void press_tx_call(void) {
-    tx_call_page();
-    key(BTN_TRIGGER_HAPPY14);
-    key(BTN_TRIGGER_HAPPY13); /* page 1 */
-}
-
 /* Check what LVGL actually draws on the RF.Guru theme, including when a
  * different page has just used the same physical key. */
 static lv_color_t button_bg(int index) {
@@ -446,10 +458,10 @@ static void single_presses(int mode) {
     set_retries(3);
     slot_info_t rx = {.odd = true}, tx = {0};
     simulated_time = 1767395160;
-    key(BTN_TRIGGER_HAPPY13);
+    key(FT_AA_CQ);
     expect(cq_run == CQ_IDLE && !tx_msg.msg[0], "a tap on AA CQ also requires TX Call");
-    key(BTN_TRIGGER_HAPPY14);
-    expect(tx_msg.repeats == 1 && button_bg(1).full == TC(btn).full, "tap TX CQ queues only one send");
+    key(FT_TX_CQ);
+    expect(tx_msg.repeats == 1 && button_bg(2).full == TC(btn).full, "tap TX CQ queues only one send");
     simulated_time += 4;
     expect(!transmit(&tx, 4, true) && tx_msg.repeats == 1, "a missed slot does not consume the single CQ");
     on_slot_end(&tx, NULL);
@@ -462,7 +474,7 @@ static void single_presses(int mode) {
     /* A caller can still answer the single CQ. The contact must not rearm it. */
     auto_cb(NULL);
     simulated_time--;
-    key(BTN_TRIGGER_HAPPY14);
+    key(FT_TX_CQ);
     simulated_time++;
     send_even_slot("CQ ON6URE JO21");
     add_rx_text(-8, "ON6URE G4ABC IO91", &rx, 1200, 0);
@@ -474,9 +486,9 @@ static void single_presses(int mode) {
            traffic_count("End QSO with G4ABC") == 1, "caller gets one pair of lines and no further CQ");
     auto_cb(NULL);
 
-    key(BTN_TRIGGER_HAPPY13);
+    key(FT_AA_CQ);
     on_slot_end(&tx, NULL);
-    expect(!tx_msg.msg[0] && button_bg(0).full == TC(btn).full, "AA CQ waits without the auto colour");
+    expect(!tx_msg.msg[0] && button_bg(1).full == TC(btn).full, "AA CQ waits without the auto colour");
     add_rx_text(-12, "CQ W1AW FN31", &rx, 1100, 0);
     add_rx_text(14, "CQ ON6URE JO21", &rx, 1600, 0);
     add_rx_text(-5, "CQ DL1ABC JO01", &rx, 1300, 0);
@@ -494,7 +506,7 @@ static void single_presses(int mode) {
 
     /* A fresh CQ at timeout cannot replace the one station selected by a tap,
      * even if the GUI hasn't yet processed the end of the contact. */
-    key(BTN_TRIGGER_HAPPY13);
+    key(FT_AA_CQ);
     add_rx_text(-8, "CQ F4ABC JN18", &rx, 1100, 0);
     for (int i = 0; i < 3; i++) send_even_slot("F4ABC ON6URE JO21");
     for (int i = 0; i < 3; i++) {
@@ -519,18 +531,17 @@ static void repeat_contacts(int mode) {
     set_retries(3);
     simulated_time = 1767395160;
     slot_info_t rx = {.odd = true}, tx = {0};
-    assert(page_1.items[0] == &button_aa_cq && page_1.items[1] == &button_tx_cq);
     strcpy(params.ft8_cq_modifier.x, "DX");
-    hold_key(BTN_TRIGGER_HAPPY14);
+    hold_key(FT_TX_CQ);
     expect(cq_run == CQ_REPEAT && subject_i_get(cq_enabled) && !gather_select(true) &&
-           button_tx_cq.mark && strstr(tx_cq_label(), "Stop"), "holding F2 starts repeat alone");
-    hold_key(BTN_TRIGGER_HAPPY13);
+           button_tx_cq.mark && strstr(tx_cq_label(), "Stop"), "holding F3 starts repeat alone");
+    hold_key(FT_AA_CQ);
     expect(cq_run == CQ_REPEAT && !button_aa_cq.mark, "cannot arm AA CQ over TX CQ");
-    key(BTN_TRIGGER_HAPPY15);
-    expect(button_bg(1).full == TC(btn).full, "no highlight on the next page");
-    hold_key(BTN_TRIGGER_HAPPY13);
-    expect(buttons_get_cur_page() == &page_1 && button_bg(1).full == TC(ok_bg).full &&
-           button_bg(0).full == TC(btn).full && TC(ok_bg).full != TC(btn_active).full, "TX CQ has its own colour");
+    key(FT_PAGE);
+    expect(buttons_get_cur_page() == &page_2 && button_bg(2).full == TC(btn).full, "no highlight on the next page");
+    hold_key(FT_PAGE);
+    expect(buttons_get_cur_page() == &page_1 && button_bg(2).full == TC(ok_bg).full &&
+           button_bg(1).full == TC(btn).full && TC(ok_bg).full != TC(btn_active).full, "TX CQ has its own colour");
     simulated_time++;
     for (int i = 0; i < 4; i++) {
         add_rx_text(10, "CQ W1AW FN31", &rx, 1100, 0);
@@ -571,16 +582,16 @@ static void repeat_contacts(int mode) {
     send_even_slot("CQ_DX ON6URE JO21");
     expect(traffic_count("End QSO with DL1ABC") == 1 && !strcmp(last_logged, "M0ABC"), "resume after timeout");
     auto_cb(NULL);
-    key(BTN_TRIGGER_HAPPY14);
+    key(FT_TX_CQ);
     on_slot_end(&rx, NULL);
     expect(cq_run == CQ_IDLE && !tx_msg.msg[0] && !subject_i_get(cq_enabled) &&
-           button_bg(1).full == TC(btn).full && !transmit(&tx, 1, true), "single press ends repeat");
-    hold_key(BTN_TRIGGER_HAPPY14);
-    press_tx_call();
+           button_bg(2).full == TC(btn).full && !transmit(&tx, 1, true), "single press ends repeat");
+    hold_key(FT_TX_CQ);
+    key(FT_TX_CALL);
     on_slot_end(&rx, NULL);
     expect(cq_run == CQ_IDLE && !button_tx_cq.mark && !tx_msg.msg[0], "TX Call off cancels repeat");
     simulated_time--;
-    hold_key(BTN_TRIGGER_HAPPY14);
+    hold_key(FT_TX_CQ);
     simulated_time++;
     trip_swr = true;
     assert(transmit(&tx, 1, true));
@@ -606,17 +617,17 @@ static void auto_answer_contacts(int mode) {
     set_retries(3);
     slot_info_t odd = {.odd = true}, even = {0};
     simulated_time = 1767395161; /* one second into an even slot */
-    hold_key(BTN_TRIGGER_HAPPY13);
+    hold_key(FT_AA_CQ);
     expect(cq_run == CQ_IDLE && !subject_i_get(tx_enabled), "cannot arm with TX Call off");
-    press_tx_call();
+    key(FT_TX_CALL);
     add_rx_text(8, "CQ W1AW FN31", &odd, 1100, 0);
     on_slot_end(&odd, NULL);
     expect(!tx_msg.msg[0] && cq_run == CQ_IDLE, "TX Call alone never selects a CQ");
-    hold_key(BTN_TRIGGER_HAPPY13);
+    hold_key(FT_AA_CQ);
     assert(cq_run == CQ_ANSWER && !subject_i_get(cq_enabled) && !gather_select(true));
-    expect(button_aa_cq.mark && strstr(aa_cq_label(), "Stop") && button_bg(0).full == TC(btn_active).full &&
-           button_bg(1).full == TC(btn).full, "AA CQ highlighted on F1 only");
-    key(BTN_TRIGGER_HAPPY14);
+    expect(button_aa_cq.mark && strstr(aa_cq_label(), "Stop") && button_bg(1).full == TC(btn_active).full &&
+           button_bg(2).full == TC(btn).full, "AA CQ highlighted on F2 only");
+    key(FT_TX_CQ);
     expect(cq_run == CQ_ANSWER && !tx_msg.msg[0], "TX CQ cannot start over AA CQ");
 
     add_rx_text(-18, "CQ W1AW FN31", &odd, 1100, 0);
@@ -690,7 +701,7 @@ static void auto_answer_contacts(int mode) {
     /* A station goes quiet. Wait through the normal retry and late-reply slots. */
     simulated_time = 1767395161;
     tx_call_cb(NULL);
-    hold_key(BTN_TRIGGER_HAPPY13);
+    hold_key(FT_AA_CQ);
     add_rx_text(-8, "CQ F4ABC JN18", &odd, 1100, 0);
     for (int i = 0; i < 3; i++) send_even_slot("F4ABC ON6URE JO21");
     on_slot_end(&odd, NULL);
@@ -725,23 +736,23 @@ static void auto_answer_controls(void) {
     open_ft8();
     tx_call_cb(NULL);
     params.callsign.x[0] = '\0';
-    hold_key(BTN_TRIGGER_HAPPY13);
-    key(BTN_TRIGGER_HAPPY14);
+    hold_key(FT_AA_CQ);
+    key(FT_TX_CQ);
     expect(cq_run == CQ_IDLE && !tx_msg.msg[0], "missing callsign blocks both controls");
     strcpy(params.callsign.x, "ON6URE");
     hound_cb(NULL);
-    hold_key(BTN_TRIGGER_HAPPY13);
+    hold_key(FT_AA_CQ);
     expect(cq_run == CQ_IDLE, "no automatic Hound");
     hound_cb(NULL);
     slot_info_t rx = {.odd = true};
-    hold_key(BTN_TRIGGER_HAPPY13);
+    hold_key(FT_AA_CQ);
     add_rx_text(8, "CQ K1ABC FN31", &rx, 1200, 0);
     cell_data_t row = {.cell_type = CELL_RX_CQ, .odd = true, .meta = {.call_de = "W1AW", .type = FTX_MSG_TYPE_CQ,
                                                                     .local_snr = -7, .freq_hz = 1300}};
     list_pressed(&row);
     on_slot_end(&rx, NULL);
     expect(cq_run == CQ_IDLE && !strcmp(tx_msg.msg, "W1AW ON6URE JO21"), "manual answer wins and ends selection");
-    hold_key(BTN_TRIGGER_HAPPY13);
+    hold_key(FT_AA_CQ);
     expect(cq_run == CQ_IDLE, "cannot arm over a manual exchange");
     decoder_restart();
 
@@ -750,7 +761,7 @@ static void auto_answer_controls(void) {
     add_rx_text(10, "CQ K1ABC FN31", &rx, 1200, 0);
     on_slot_end(&rx, NULL);
     expect(!tx_msg.msg[0], "ordinary Auto alone ignores CQs");
-    hold_key(BTN_TRIGGER_HAPPY13);
+    hold_key(FT_AA_CQ);
     add_rx_text(10, "CQ K1ABC FN31", &rx, 1200, 0);
     add_rx_text(-15, "ON6URE W1AW FN31", &rx, 1300, 0);
     on_slot_end(&rx, NULL);
@@ -759,13 +770,13 @@ static void auto_answer_controls(void) {
     auto_cb(NULL);
     for (int i = 0; i < 8; i++) {
         if (!subject_i_get(tx_enabled)) tx_call_cb(NULL);
-        hold_key(BTN_TRIGGER_HAPPY13);
+        hold_key(FT_AA_CQ);
         assert(cq_run == CQ_ANSWER);
         on_slot_end(&rx, NULL);
         expect(!tx_msg.msg[0], "AA CQ stays silent before the first contact");
         add_rx_text(-1, "CQ K1ABC FN31", &rx, 1200, 0);
-        if (i == 0) key(BTN_TRIGGER_HAPPY13); /* short press AA CQ */
-        if (i == 1) press_tx_call();
+        if (i == 0) key(FT_AA_CQ); /* short press AA CQ */
+        if (i == 1) key(FT_TX_CALL);
         if (i == 2) ft8_window_remote(FT8_RC_STOP, 0, NULL);
         if (i == 3) auto_cb(NULL);
         if (i == 4) lv_event_send(dialog.obj, EVENT_BAND_UP, NULL);
@@ -782,7 +793,7 @@ static void auto_answer_controls(void) {
         if (hound_on) hound_cb(NULL);
     }
     tx_call_cb(NULL);
-    hold_key(BTN_TRIGGER_HAPPY13);
+    hold_key(FT_AA_CQ);
     assert(cq_run == CQ_ANSWER);
     key(BTN_TRIGGER_HAPPY1); /* GEN */
     for (int i = 0; i < 7; i++) step();
@@ -791,14 +802,14 @@ static void auto_answer_controls(void) {
     expect(cq_run == CQ_IDLE && !button_aa_cq.mark, "reopens unarmed");
     mode_cb(NULL); /* FT4 -> FT2 */
     tx_call_cb(NULL);
-    hold_key(BTN_TRIGGER_HAPPY13);
-    key(BTN_TRIGGER_HAPPY13);
-    hold_key(BTN_TRIGGER_HAPPY14);
+    hold_key(FT_AA_CQ);
+    key(FT_AA_CQ);
+    hold_key(FT_TX_CQ);
     expect(cq_run == CQ_IDLE && !tx_msg.msg[0], "FT2 excludes AA CQ and repeating TX CQ");
-    key(BTN_TRIGGER_HAPPY14);
+    key(FT_TX_CQ);
     expect(cq_run == CQ_IDLE && !button_tx_cq.mark && tx_msg.repeats == param_i_get(cfg_ft8_max_repeats),
            "FT2 keeps finite CQ retries");
-    key(BTN_TRIGGER_HAPPY14);
+    key(FT_TX_CQ);
     tx_call_off();
     close_ft8();
     param_i_set(cfg_ft8_protocol, FTX_PROTOCOL_FT8);
@@ -895,14 +906,14 @@ static void gather_controls(void) {
     step();
     button_limit.press(NULL);
     expect(!param_i_get(cfg_ft8_gather_min), "limit cycles to Off");
-    key(BTN_TRIGGER_HAPPY15); /* page 2 */
+    key(FT_PAGE); /* page 2 */
     input(keys_fd, EV_KEY, BTN_TRIGGER_HAPPY14, 1); /* hold Auto */
     lv_tick_mono_now += 1500;
     step();
     input(keys_fd, EV_KEY, BTN_TRIGGER_HAPPY14, 0);
     expect(gatherer == GATHER_READY && !tx_msg.msg[0], "hold Auto selects without starting");
-    for (int i = 0; i < 4; i++) key(BTN_TRIGGER_HAPPY13);
-    key(BTN_TRIGGER_HAPPY14); /* TX CQ */
+    for (int i = 0; i < 4; i++) key(FT_PAGE);
+    key(FT_TX_CQ); /* TX CQ */
     mono_elapsed = 7200;
     run_check();
     expect(gatherer == GATHER_RUNNING && !gather_deadline, "unlimited");
@@ -954,11 +965,6 @@ static void swr_stops_gatherer(void) {
     close_ft8();
 }
 
-static void hold_tx_call(void) {
-    tx_call_page();
-    hold_key(BTN_TRIGGER_HAPPY14);
-}
-
 static void typed_call(void) {
     scenario = "hold TX Call without a decode";
     strcpy(params.callsign.x, "ON6URE");
@@ -967,17 +973,17 @@ static void typed_call(void) {
     open_ft8();
     set_tx_freq(1375);
     hound_cb(NULL);
-    hold_tx_call();
+    hold_key(FT_TX_CALL);
     expect(!kb_open && !subject_i_get(tx_enabled), "Hound still requires a Fox");
     hound_cb(NULL);
-    hold_tx_call();
+    hold_key(FT_TX_CALL);
     assert(kb_open && textarea_window_on_screen_keys());
     textarea_window_set("W1AW");
     textarea_window_cancel();
     expect_list_focus();
     expect(!kb_open && !subject_i_get(tx_enabled) && !tx_msg.msg[0], "cancel leaves TX off");
 
-    hold_tx_call();
+    hold_key(FT_TX_CALL);
     const char *bad[] = {"", "W1AW -12", "W1!AW", "PA/DL1ABC/123", "on6ure"};
     for (size_t i = 0; i < ARRAY_SIZE(bad); i++) {
         textarea_window_set(bad[i]);
@@ -1003,12 +1009,12 @@ static void typed_call(void) {
     simulated_time += 11;
     int before = simulated_tx;
     expect(transmit(&slot, 1, true) && simulated_tx == before + 1, "directed call reaches the waveform player");
-    press_tx_call();
+    key(FT_TX_CALL);
     expect(!subject_i_get(tx_enabled) && !kb_open, "short press still stops TX");
 
-    key(BTN_TRIGGER_HAPPY14); /* TX CQ */
+    key(FT_TX_CQ); /* TX CQ */
     assert(subject_i_get(cq_enabled));
-    hold_tx_call();
+    hold_key(FT_TX_CALL);
     textarea_window_set("W1AW");
     lv_event_send(textarea_window_text(), LV_EVENT_READY, NULL);
     expect(!subject_i_get(cq_enabled) && !strcmp(tx_msg.msg, "W1AW ON6URE JO21"), "typed call replaces CQ");
@@ -1024,7 +1030,7 @@ static void typed_call_ends_run(void) {
     assert(gather_select(true));
     tx_cq_cb(NULL);
     assert(gatherer == GATHER_RUNNING);
-    hold_tx_call();
+    hold_key(FT_TX_CALL);
     textarea_window_set("HELLO");
     lv_event_send(textarea_window_text(), LV_EVENT_READY, NULL);
     expect(gatherer == GATHER_RUNNING, "a refused call leaves the run alone");
@@ -1114,7 +1120,7 @@ static void reopen_tiles(void) {
     key(BTN_TRIGGER_HAPPY27);
     expect(selected("T0AAA"), "first press after expiry selects the remaining station");
     expect(!subject_i_get(tx_enabled) && !tx_msg.msg[0], "no reply queued for the vanished station");
-    key(BTN_TRIGGER_HAPPY20); /* View */
+    press_view();
     assert(!board_on);
     expect_list_focus();
     close_ft8();
@@ -1124,7 +1130,7 @@ static void editor(void) {
     scenario = "before Tiles editor";
     open_ft8(); /* new visit in Traffic, independent of the Tiles reopen */
     traffic();
-    key(BTN_TRIGGER_HAPPY20);
+    press_view();
     assert(board_on);
     expect_list_focus();
     turn(2); /* CCC then BBB */
@@ -1133,8 +1139,7 @@ static void editor(void) {
     station("T0AAA", 10);
     expect(selected("T0BBB"), "selection follows the station after reordering");
 
-    key(BTN_TRIGGER_HAPPY15);
-    for (int i = 0; i < 2; i++) key(BTN_TRIGGER_HAPPY13);
+    for (int i = 0; i < 3; i++) key(FT_PAGE);
     assert(buttons_get_cur_page() == &page_4 && page_4.items[1] == &button_cq_mod);
     key(BTN_TRIGGER_HAPPY14); /* CQ Modifier text editor */
     lv_obj_t *kbd = lv_group_get_focused(keyboard_group);
@@ -1145,7 +1150,7 @@ static void editor(void) {
     volume(1);
     lv_event_send(kbd, LV_EVENT_CANCEL, NULL);
     assert(!kb_open);
-    for (int i = 0; i < 2; i++) key(BTN_TRIGGER_HAPPY13);
+    for (int i = 0; i < 2; i++) key(FT_PAGE);
     assert(buttons_get_cur_page() == &page_1 && board_on);
 
     scenario = "cancelled Tiles editor";
@@ -1154,7 +1159,7 @@ static void editor(void) {
     volume(2);
     turn(-1);
     expect(selected("T0CCC"), "MFK resumes from the preserved selection");
-    key(BTN_TRIGGER_HAPPY20);
+    press_view();
     assert(!board_on);
     expect_list_focus();
     close_ft8();
@@ -1164,13 +1169,13 @@ static void editor(void) {
 static void editor_over_picker(void) {
     scenario = "cancel over frequency picker";
     open_ft8();
-    key(BTN_TRIGGER_HAPPY20);
-    key(BTN_TRIGGER_HAPPY15);
-    key(BTN_TRIGGER_HAPPY13);
+    press_view();
+    key(FT_PAGE);
+    key(FT_PAGE);
     assert(board_on && buttons_get_cur_page() == &page_3);
     key(BTN_TRIGGER_HAPPY15); /* Freq */
     assert(freq_list && lv_obj_get_parent(lv_group_get_focused(keyboard_group)) == freq_list);
-    key(BTN_TRIGGER_HAPPY13);
+    key(FT_PAGE);
     assert(buttons_get_cur_page() == &page_4);
     key(BTN_TRIGGER_HAPPY14);
     lv_obj_t *kbd = lv_group_get_focused(keyboard_group);
@@ -1215,8 +1220,8 @@ static void power_ring(void) {
            lv_obj_get_x(line) < 20 && lv_obj_get_y(line) > 350, "power on the lower-left knob line");
     expect_list_focus();
     volume(1);
-    key(BTN_TRIGGER_HAPPY15);
-    key(BTN_TRIGGER_HAPPY13);
+    key(FT_PAGE);
+    key(FT_PAGE);
     assert(buttons_get_cur_page() == &page_3);
     expect(strstr(btn_dig_pwr.label_fn(), "4.5 W"), "Power button follows the setting");
     key(BTN_TRIGGER_HAPPY20);
@@ -1395,7 +1400,7 @@ int __wrap_main(void) {
     scenario = "fresh Traffic";
     open_ft8();
     traffic();
-    key(BTN_TRIGGER_HAPPY20);
+    press_view();
     assert(board_on);
     close_ft8();
     reopen_tiles();

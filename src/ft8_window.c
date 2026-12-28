@@ -1543,7 +1543,7 @@ static void aa_cq_start(bool repeat) {
         return;
     }
     if (!subject_i_get(tx_enabled)) {
-        msg_schedule_text_fmt("Enable TX Call on page 5 before AA CQ");
+        msg_schedule_text_fmt("Enable TX Call on page 1 before AA CQ");
         return;
     }
     qso_lock();
@@ -2181,13 +2181,11 @@ static void cq_rows_cb(button_data_t *btn) {
 
 static buttons_page_t page_1, page_2, page_3, page_4, page_5;
 
-/* AA CQ and TX CQ are F1 and F2. The page key is F3 on page 1, so
- * give the ring explicit back links instead of walking F1. */
 static button_data_t button_page_1  = {.type = BTN_TEXT, .label = "(FT8 1:5)", .press = button_next_page_cb, .next = &page_2, .prev = &page_5};
 static button_data_t button_aa_cq   = {.type = BTN_TEXT_FN, .label_fn = aa_cq_label, .press = aa_cq_cb, .hold = aa_cq_hold_cb};
 static button_data_t button_tx_cq   = {.type = BTN_TEXT_FN, .label_fn = tx_cq_label, .press = tx_cq_cb, .hold = tx_cq_hold_cb, .mark_ok = true};
 static button_data_t button_show    = {.type = BTN_TEXT_FN, .label_fn = show_label, .press = show_cb, .hold = show_hold_cb};
-static button_data_t button_view    = {.type = BTN_TEXT_FN, .label_fn = view_label, .press = view_cb, .hold = newest_cb};
+static button_data_t button_tx_call = {.type = BTN_TEXT_FN, .label_fn = tx_call_label, .press = tx_call_cb, .hold = tx_call_hold_cb};
 
 static button_data_t button_page_2  = {.type = BTN_TEXT, .label = "(FT8 2:5)", .press = button_next_page_cb, .next = &page_3, .prev = &page_1};
 static button_data_t button_auto    = {.type = BTN_TEXT_FN, .label_fn = auto_label, .press = auto_cb, .hold = gather_cb};
@@ -2207,16 +2205,16 @@ static button_data_t button_sync    = {.type = BTN_TEXT, .label = "Time\nSync", 
 static button_data_t button_live_map = {.type = BTN_TEXT, .label = "Live\nMap", .press = heard_map_cb, .hold = map_cb};
 
 static button_data_t button_page_5  = {.type = BTN_TEXT, .label = "(FT8 5:5)", .press = button_next_page_cb, .next = &page_1, .prev = &page_4};
-static button_data_t button_tx_call = {.type = BTN_TEXT_FN, .label_fn = tx_call_label, .press = tx_call_cb, .hold = tx_call_hold_cb};
+static button_data_t button_view    = {.type = BTN_TEXT_FN, .label_fn = view_label, .press = view_cb, .hold = newest_cb};
 static button_data_t button_foryou  = {.type = BTN_TEXT_FN, .label_fn = foryou_label, .press = foryou_cb};
 static button_data_t button_cq_rows = {.type = BTN_TEXT_FN, .label_fn = cq_rows_label, .press = cq_rows_cb};
 static button_data_t button_limit   = {.type = BTN_TEXT_FN, .label_fn = limit_label, .press = limit_cb};
 
-static buttons_page_t page_1 = {{&button_aa_cq, &button_tx_cq, &button_page_1, &button_show, &button_view}};
+static buttons_page_t page_1 = {{&button_page_1, &button_aa_cq, &button_tx_cq, &button_show, &button_tx_call}};
 static buttons_page_t page_2 = {{&button_page_2, &button_auto, &button_hold, &button_retries, &button_force}};
 static buttons_page_t page_3 = {{&button_page_3, &button_mode, &button_freq, &button_hound, &btn_dig_pwr}};
 static buttons_page_t page_4 = {{&button_page_4, &button_cq_mod, &button_sync, &button_live_map, &btn_ext_tune}};
-static buttons_page_t page_5 = {{&button_page_5, &button_tx_call, &button_foryou, &button_cq_rows, &button_limit}};
+static buttons_page_t page_5 = {{&button_page_5, &button_view, &button_foryou, &button_cq_rows, &button_limit}};
 
 /* ---- keyboard window ---- */
 

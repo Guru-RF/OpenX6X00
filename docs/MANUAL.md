@@ -4165,33 +4165,32 @@ fade out while it turns, to show the waterfall under them. The lane, the
 tiles, the slot lines and the CQs' look in the list are F4OLI's redesign
 (OlivLoze's fork).
 
-Press the page key to go forward or hold it to go back. It is **F3** on
-page 1 and **F1** on the other pages. Hold **F3** on page 1 to go straight
-to **TX Call** on page 5.
+**F1** is Page on all five pages. Tap it to go forward or hold it to go
+back. Hold **F1** on page 1 to go straight to page 5.
 
 | Page | F1 | F2 | F3 | F4 | F5 |
 |---|---|---|---|---|---|
-| 1 operate | AA CQ (tap to answer the strongest CQ once, hold for auto, tap to stop) | TX CQ (tap to call once, hold for auto, tap to stop) | Page | Show: All / CQ (hold for the For you strip) | View: Traffic / Tiles |
+| 1 operate | Page | AA CQ (tap to answer the strongest CQ once, hold for auto, tap to stop) | TX CQ (tap to call once, hold for auto, tap to stop) | Show: All / CQ (hold for the For you strip) | TX Call (hold to type a callsign) |
 | 2 the QSO | Page | Auto (hold for Gatherer) | Hold Freq | Retries | Force QSO save |
 | 3 the band | Page | Mode: FT8 / FT4 / FT2 | Freq: Preset / 14.091 | Hound: Off / On | Power |
 | 4 tools | Page | CQ Modifier | Time Sync | Live Map (hold for Log Map) | [Ext tune](#tune-for-an-external-tuner) |
-| 5 | Page | TX Call (hold to type a callsign) | For you | CQ rows: Edge / Filled | CQ limit |
+| 5 | Page | View: Traffic / Tiles | For you | CQ rows: Edge / Filled | CQ limit |
 
 - Show: CQ shows the CQs and the messages to you; All shows all traffic. It
   filters the tiles and the lane as it does the list: a station seen in
   another QSO under All goes from them at once.
 - View: the traffic (the list) or the tiles, below. The radio keeps your
   choice until it restarts; it starts on the traffic.
-- **F1 — AA CQ (Auto Answer)**. With **TX Call** enabled and no CQ, QSO, Hound or
+- **F2 — AA CQ (Auto Answer)**. With **TX Call** enabled and no CQ, QSO, Hound or
   Gatherer active, **tap once** to answer one remote CQ. The radio waits for
   the next receive slot with an eligible CQ, answers the strongest by SNR
   and stops after that exchange signs off or times out. It skips your own
   call and takes the first decode on a tie. The reply uses the opposite
-  slot, just like pressing the row. **Hold F1** to keep answering fresh CQs,
-  one contact at a time. Tap F1 once to stop. AA CQ never calls CQ itself.
-- **F2 — TX CQ**. **Tap once** to send one CQ, regardless of Retries.
-  **Hold F2** to keep calling CQ and resume after each contact or timeout.
-  Tap F2 once to stop. TX CQ ignores other stations' CQs. With **Auto**
+  slot, just like pressing the row. **Hold F2** to keep answering fresh CQs,
+  one contact at a time. Tap F2 once to stop. AA CQ never calls CQ itself.
+- **F3 — TX CQ**. **Tap once** to send one CQ, regardless of Retries.
+  **Hold F3** to keep calling CQ and resume after each contact or timeout.
+  Tap F3 once to stop. TX CQ ignores other stations' CQs. With **Auto**
   on page 2 enabled, the radio works a caller automatically. With Auto off,
   press the caller's rows to reply.
 - Both buttons start with auto off each time you open the app. Only
@@ -4200,7 +4199,7 @@ to **TX Call** on page 5.
   for example "Start QSO with G4ABC" and "End QSO with G4ABC". Tiles shows
   these as popups. Hold Freq and Retries apply to each contact. These controls
   are for FT8 and FT4. FT2 keeps its usual finite CQ retries.
-- **TX Call** on page 5 enables or stops transmission. Turning it off
+- **F5 — TX Call** on page 1 enables or stops transmission. Turning it off
   interrupts a transmission and ends either run. Changing band, dial
   frequency or mode, entering Hound, leaving the app or a high-SWR stop
   also ends the run. Typing a callsign or choosing another station's CQ
@@ -4377,7 +4376,7 @@ shown as `<...>`, see below) has no station to answer: the radio says "No
 call to answer in that message" and sends nothing.
 
 Calling by callsign. To call a station before you decode its CQ, set your
-TX offset with the main knob, hold **TX Call** on page 5, type the other
+TX offset with the main knob, hold **TX Call** on page 1, type the other
 station's callsign and press Enter or the tick. The radio turns TX Call on,
 replaces any queued CQ and sends the usual CQ answer at your offset in the
 first available slot. Auto and Retries work as for a reply from the list.
