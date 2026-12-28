@@ -24,6 +24,9 @@ class AudioResampler {
     std::array<float, CHUNK> out_;
 
   public:
+    // The same audio at Receiver::RATE for a second reader (the CW Console's DeepCW, cw_deep.h), or nullptr
+    void (*tap)(const float *x, size_t n) = nullptr;
+
     explicit AudioResampler(float in_rate) : q_(msresamp_rrrf_create(Receiver::RATE / in_rate, 60.0f)) {}
     ~AudioResampler() { msresamp_rrrf_destroy(q_); }
 
@@ -37,6 +40,7 @@ class AudioResampler {
             unsigned int ny = 0;
             msresamp_rrrf_execute(q_, samples, nx, out_.data(), &ny);
             rx.feed(out_.data(), ny);
+            if (tap) tap(out_.data(), ny);
             samples += nx;
             n -= nx;
         }

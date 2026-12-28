@@ -222,6 +222,10 @@ bool cw_field_log_front_key(keypad_key_t key) {
 }
 
 void cw_field_log_open(void) {
+    cw_field_log_open_with(NULL);
+}
+
+void cw_field_log_open_with(const char *given) {
     log_close();    /* never two: no key closed the first one any more (#381) */
     /* In xOTA Hunter the list has the knob. Leave only the keyboard
      * in the group until the operator saves or cancels. */
@@ -233,6 +237,10 @@ void cw_field_log_open(void) {
 
     char spot[16], ref[16], line[24];
 
+    if (given) {    /* the CW Console's: the station it works, the reports sent and heard */
+        textarea_window_set(given);
+        return;
+    }
     /* The spot the dial is on, tuned there with the MFK or the main knob (#245). Else the last call the decoder
      * wrote, ready to log, while its text is on the screen: a hidden panel keeps its text, and in SSB after CW the
      * box had the CW decoder's last call in it */

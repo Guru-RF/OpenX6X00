@@ -138,6 +138,16 @@ OpenX6X00 is maintained by RF.Guru (Joeri Van Dooren ON6URE).
 
 ## Licences
 
+The [CW Console](docs/MANUAL.md#cw-console)'s neural reader is [DeepCW](https://github.com/e04/deepcw-engine) by e04
+(MIT, Copyright (c) 2026 e04): its narrow model's weights (`model_narrow.onnx` of deepcw-engine a0ec8524, the same file
+[web-deep-cw-decoder](https://github.com/e04/web-deep-cw-decoder) ships), taken out unchanged as plain numbers by
+`tools/deepcw/export_weights.py` into `/usr/share/x6100/deepcw/narrow.bin` with e04's licence beside it, and the way the
+overlapping windows are joined, ported to C from its `examples/python/decode_morse.py` (`src/deepcw/deepcw_stream.c`).
+The model is run by our own C code (`src/deepcw/deepcw_model.c`), no ONNX runtime. The console itself was prompted by
+[YO2CR CW](https://yo2cr.ro), Liviu Robert Corseanschi YO2CR's Windows CW program, as its manual describes it: one
+screen with a neural decoder, the call and report read from the text, QSO messages. None of its code or of its own
+decoder is used.
+
 [HFDL](docs/MANUAL.md#hfdl) runs [dumphfdl](https://github.com/szpajder/dumphfdl)
 1.7.0 (GPL-3.0-or-later) on both radios. The [build](third-party/hfdl/CMakeLists.txt)
 pins its source, libacars 2.2.3 (MIT) and libconfig 1.7.3 (LGPL-2.1-or-later).

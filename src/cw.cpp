@@ -26,6 +26,7 @@
 extern "C" {
     #include "audio.h"
     #include "cw_decoder.h"
+    #include "cw_deep.h"
     #include "cw_tune_ui.h"
     #include "radio.h"
 }
@@ -39,6 +40,8 @@ static std::atomic<bool> started{false};
 static std::atomic<bool> decode_on{false};
 static std::atomic<bool> tune_on{false};
 static std::atomic<bool> trainer{false};
+static std::atomic<bool> console{false};       /* the CW Console is open: decode whatever the Decoder setting */
+static std::atomic<float> char_snr{0.0f};      /* the last character's SNR (dB), for the console */
 static std::atomic<int>  trainer_own{-1};      /* cw_trainer_own's count for the audio thread, -1 none */
 static std::atomic<int>  trainer_wpm{0};       /* cw_trainer_speed's for the audio thread, 0 none */
 static std::atomic<bool> mode_cw{false};       /* CW, not CW-R */
@@ -102,6 +105,7 @@ static void on_freq_change(Subject *subj, void *user_data);
 static void on_mode_change(Subject *subj, void *user_data);
 
 static void on_text(const char *text, bool own);
+static void deep_tap(const float *x, size_t n);
 static void on_keyed(bool on);
 static void on_frame();
 
@@ -123,6 +127,7 @@ void cw_init(void) {
 
     receiver  = new cw::Receiver(on_text, on_keyed, on_frame);
     resampler = new cw::AudioResampler((float)AUDIO_CAPTURE_RATE / AUDIO_DECIM);
+    resampler->tap = deep_tap;
     started   = true;
 }
 
@@ -136,6 +141,9 @@ static void on_freq_change(Subject *subj, void *user_data) {
     int     dir  = radio_cw_tone_dir((radio_mode_t)cfg_sm.cp_cur_mode.get());
 
     last_freq = freq;
+    if (d != 0) {
+        cw_deep_reset();    /* the console's DeepCW reads the audio again each step: what it has is of the old dial */
+    }
     if (dir && d != 0 && d >= -1500 && d <= 1500) {
         float s = rx_shift.load();
         while (!rx_shift.compare_exchange_weak(s, s + dir * d)) {}
@@ -173,13 +181,13 @@ static void apply_rx_params() {
 }
 
 bool cw_audio_wanted(void) {
-    return started && (decode_on || tune_on || trainer);
+    return started && (decode_on || tune_on || trainer || console);
 }
 
 void cw_put_audio_samples(unsigned int n, float *samples) {
     static bool trainer_range = false;   /* the receiver has the trainer's speed range */
     bool        tr     = trainer;
-    bool        wanted = decode_on || tune_on || tr;
+    bool        wanted = decode_on || tune_on || tr || console;
 
     if (!started || !wanted)
         return;
@@ -212,6 +220,9 @@ static bool squelch(const char *text) {
     bool good  = sq_keyed > 0 && sq_snr / sq_keyed >= rx_threshold.load() + SQ_MARGIN_DB;
 
     if (!space) {
+        if (sq_keyed > 0) {
+            char_snr = sq_snr / sq_keyed;
+        }
         sq_keyed = 0;
         sq_snr   = 0.0f;
     }
@@ -266,7 +277,7 @@ static bool squelch(const char *text) {
 }
 
 static void on_text(const char *text, bool own) {
-    if (!decode_on && !trainer)
+    if (!decode_on && !trainer && !console)
         return;
     if (!trainer && !squelch(text))
         return;
@@ -321,6 +332,7 @@ static void on_frame() {
 
     if (++frame_counter >= TUNE_UPDATE_FRAMES) {
         frame_counter = 0;
+        cw_deep_tone(tone_freq);
         if (tuned) {
             /* Asked each time: an X6200's base may be known only some seconds after the start */
             bool turned = mode_cw && radio_cw_tone_dir(radio_mode_cw) > 0;
@@ -328,6 +340,19 @@ static void on_frame() {
             cw_tune_set_freq(turned ? tone_freq - key_tone : key_tone - tone_freq);
         }
     }
+}
+
+/* The receiver's 4 kHz audio for the console's DeepCW too, while it runs; not our own sidetone */
+static void deep_tap(const float *x, size_t n) {
+    cw_deep_audio(x, n, own_tx);
+}
+
+void cw_console_set(bool on) {
+    console = on;
+}
+
+float cw_get_snr(void) {
+    return char_snr;
 }
 
 void cw_trainer_set(bool on) {

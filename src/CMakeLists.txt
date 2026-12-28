@@ -43,6 +43,7 @@ target_sources(${PROJECT_NAME} PUBLIC
     first_start.c first_start_rule.c first_start_kbd.c
     dialog_cw_trainer.c cw_trainer_score.c
     dialog_cw_kbd.c recolor_rows.c
+    dialog_cw_console.c cw_console_qso.c cw_deep.c deepcw/deepcw_model.c deepcw/deepcw_stream.c
     theme.c
     freq_strip.c main_call.c boot_cw.c
     lcd_panel.c
@@ -89,6 +90,10 @@ target_sources(${PROJECT_NAME} PUBLIC
     voice.cpp voice_focus.c voice_text.c speech_engine.c
     winlink_mail.c aprs.c
 )
+
+# DeepCW's model in C (the CW Console's reader): dot products, which the compiler only puts on NEON when it may
+# reorder the sums
+set_source_files_properties(deepcw/deepcw_model.c PROPERTIES COMPILE_OPTIONS "-O3;-ffast-math")
 
 # Spoken feedback (voice.cpp): RHVoice is not linked. speech_engine.c opens its library when speech is first asked for
 # (dlopen), with the C interface of third-party/rhvoice/RHVoice.h, so the same GUI runs on a card image without it

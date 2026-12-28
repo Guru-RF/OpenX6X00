@@ -36,6 +36,8 @@ void cw_field_log_qso(const char *text);
 
 /* The "Log QSO" button: a line to type the QSO in (keyboard or on-screen keys) */
 void cw_field_log_open(void);
+/* The same with the line there already ("CALL sent rcvd", the CW Console's), to check, change and save or cancel */
+void cw_field_log_open_with(const char *line);
 
 /* A front key pressed: with the Log QSO box up, a key of the buttons under it (F1-F5, GEN, APP, KEY, MSG, DFN, DFL,
  * VM) closes it as Esc does, nothing logged. True: the box took the press, the key does nothing more (#381) */

@@ -426,6 +426,7 @@ static button_data_t btn_mem[] = {mem_btn("Set 1", 1), mem_btn("Set 2", 2), mem_
 static button_data_t btn_modes = app_btn("Modes", ACTION_APP_MODES);
 static button_data_t btn_cluster = app_btn("Cluster", ACTION_APP_CLUSTER);
 static button_data_t btn_xota = app_btn("xOTA\nHunter", ACTION_APP_XOTA);
+static button_data_t btn_cwconsole = app_btn("CW\nConsole", ACTION_APP_CW_CONSOLE);
 static button_data_t btn_swr = app_btn("SWR\nScan", ACTION_APP_SWRSCAN);
 static button_data_t btn_rec = app_btn("RX\nRecorder", ACTION_APP_RECORDER);
 static button_data_t btn_settings = app_btn("Settings", ACTION_APP_SETTINGS);
@@ -493,7 +494,7 @@ static buttons_page_t page_app_4 = {{&btn_app_p4, &btn_prop, &btn_scan, &btn_ira
 /* SVXConnect next to Zello, the voice links one after the other */
 static buttons_page_t page_app_5 = {{&btn_app_p5, &btn_svx, &btn_flights, &btn_aero, &btn_cb}};
 static buttons_page_t page_app_6 = {{&btn_app_p6, &btn_meteo, &btn_mail, &btn_dmr, &btn_hfdl}};
-static buttons_page_t page_app_7 = {{&btn_app_p7, &btn_xota}};
+static buttons_page_t page_app_7 = {{&btn_app_p7, &btn_xota, &btn_cwconsole}};
 
 static buttons_page_t page_key_1 = {{&btn_key_p1, &btn_key_speed, &btn_key_vol, &btn_key_train, &btn_key_tone}};
 static buttons_page_t page_key_2 = {{&btn_key_p2, &btn_key_mode, &btn_iambic, &btn_qsk, &btn_ratio}};
@@ -532,7 +533,7 @@ static const struct {
     {&btn_zello, APPID_ZELLO},       {&btn_svx, APPID_SVX},               {&btn_flights, APPID_FLIGHTS},
     {&btn_aero, APPID_AERO},         {&btn_cb, APPID_CB},                 {&btn_meteo, APPID_METEO},
     {&btn_mail, APPID_MAIL},         {&btn_dmr, APPID_DMR},               {&btn_hfdl, APPID_HFDL},
-    {&btn_xota, APPID_XOTA},
+    {&btn_xota, APPID_XOTA},         {&btn_cwconsole, APPID_CW_CONSOLE},
 };
 
 #define APP_BTNS  ARRAY_SIZE(app_btns)

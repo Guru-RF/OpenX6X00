@@ -923,6 +923,7 @@ static const key_action_t front_actions[] = {
     {" APP xOTA Hunter ", ACTION_APP_XOTA},
     {" APP CW Trainer ", ACTION_APP_CWTRAINER},
     {" APP CW Keyboard ", ACTION_APP_CW_KBD},
+    {" APP CW Console ", ACTION_APP_CW_CONSOLE},
     {" APP Mail ", ACTION_APP_MAIL},
     {" APP Field Ops ", ACTION_APP_FIELD},
     {" APP Bands ", ACTION_APP_BANDS},
