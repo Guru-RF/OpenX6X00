@@ -4849,6 +4849,8 @@ static bool station_dt(const char *call, float *dt) {
 /* Desktop's macros with our station's values and the selected station's. prune drops those that don't
  * apply (a saved message on its way out); otherwise they're left as typed. */
 static void macros_fill(const char *text, bool prune, char *out, size_t out_len) {
+    /* A web save can precede Send by less than one timer tick. */
+    if (strstr(text, "<MYINFO>") || strstr(text, "<MYSTATUS>")) refresh_texts();
     js8_macro_values_t mv = {0};
     mv.my_call            = params.callsign.x;
     mv.my_grid            = station_qth();
@@ -5166,6 +5168,7 @@ static void handle_incoming(const js8_rx_msg_t *msg) {
     unsigned    n_recent = recent_stations(recent, 32);
 
     /* INFO and STATUS go out with their macros filled in, as desktop answers INFO? and STATUS? */
+    if (strstr(msg->text, "INFO?") || strstr(msg->text, "STATUS?")) refresh_texts();
     char info[TX_TEXT_MAX + 1], stat[TX_TEXT_MAX + 1];
     macros_fill(info_text, true, info, sizeof(info));
     macros_fill(status_text, true, stat, sizeof(stat));
@@ -5340,11 +5343,9 @@ static void x6100_group_default(void) {
     js8_groups_normalise(with, groups_text, sizeof(groups_text));
 }
 
-/* The web editor replaces the file. Check the inode as well as the timestamp
- * (FAT timestamps alone can miss two saves close together). Only refresh the
- * shared fields while running, leaving the radio's spot form alone. */
 static struct stat texts_stat;
 
+/* Only refresh the shared fields while running, leaving the radio's spot form alone. */
 static void read_texts(bool opening) {
     char data[2048];
     texts_writable = read_settings_file(JS8_TEXTS_PATH, data, sizeof(data));
@@ -5386,7 +5387,9 @@ static void load_texts(void) {
 static void refresh_texts(void) {
     struct stat st;
     if (stat(JS8_TEXTS_PATH, &st) != 0) return;
-    if (st.st_ino == texts_stat.st_ino && st.st_mtime == texts_stat.st_mtime &&
+    /* Equal-length edits can share a FAT timestamp and a reused inode.
+     * Only skip a known bad file to avoid repeating its warning every second. */
+    if (!texts_writable && st.st_ino == texts_stat.st_ino && st.st_mtime == texts_stat.st_mtime &&
         st.st_mtim.tv_nsec == texts_stat.st_mtim.tv_nsec && st.st_size == texts_stat.st_size) return;
     texts_stat = st;
     read_texts(false);

@@ -557,6 +557,11 @@ class AutoOpen(unittest.TestCase):
         r = subprocess.run(["node", os.path.join(HERE, "js8_band.js")], capture_output=True, text=True)
         self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
 
+    @unittest.skipUnless(shutil.which("node"), "no node")
+    def test_js8_settings_refresh(self):
+        r = subprocess.run(["node", os.path.join(HERE, "js8_settings.js")], capture_output=True, text=True)
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+
     def test_ft8_waits_for_open(self):
         """FT8 has one explicit Open action and leaves other running apps alone."""
         with open(os.path.join(TOP, "webserver", "src", "x6100_webserver", "views", "ft8.html")) as f:

@@ -347,9 +347,12 @@ open on the radio, the page opens JS8 there by itself.</p>
       }
     });
   }
-  $("#js8-settings").on("toggle", function() {
-    if (this.open && !Object.keys(changedSettings()).length && !$("#js8-reload").prop("disabled")) updateSettings();
-  });
+  function refreshSettings() {
+    if (!$("#js8-settings").prop("open") || $("#js8-reload").prop("disabled")) return;
+    if (!Object.keys(changedSettings()).length) updateSettings();
+  }
+  $("#js8-settings").on("toggle", refreshSettings);
+  window.addEventListener("focus", refreshSettings); // Back from editing INFO on the Macros page.
   $("#js8-reload").on("click", function() { updateSettings(); });
   $form.on("input", function() {
     const dirty = Object.keys(changedSettings()).length > 0;

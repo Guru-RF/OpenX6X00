@@ -96,6 +96,17 @@ static void messages() {
     assert(first && second && first != second);
     auto query = plan_message("VE7NHW", "CN89", "n0xyz query call w1abc");
     assert(query.ok() && query.text == "N0XYZ QUERY CALL W1ABC?");
+    // Check the decoded frames, not just the input echoed in TxPlan::text.
+    for (auto speed : {JS8_SPEED_NORMAL, JS8_SPEED_FAST}) {
+        auto cq = plan_message("W1ABC", "FN42", "W1ABC CQ CQ CQ DX FN42", speed);
+        assert(cq.ok() && cq.preview == "W1ABC: CQ CQ CQ DX FN42");
+        cq = plan_message("W1ABC", "FN42", "CQ CQ CQ FN42AB POTA", speed);
+        assert(cq.ok() && cq.preview == "W1ABC: CQ CQ CQ FN42AB POTA");
+        cq = plan_message("W1ABC", "FN42", "W1ABC: CQ DX DE W1ABC", speed);
+        assert(cq.ok() && cq.preview == "W1ABC: CQ DX DE W1ABC");
+        cq = plan_message("W1ABC", "FN42", "CQ CQ CQ FN42", speed);
+        assert(cq.ok() && cq.frames.size() == 1 && cq.preview == "W1ABC: @ALLCALL CQ CQ CQ FN42");
+    }
     StationList stations;
     stations.add({"W1ABC", "K2XYZ", "K2XYZ GRID DN17", true}, "K2XYZ");
     StationEvent later{"W1ABC", "N0XYZ", "N0XYZ 73"};
