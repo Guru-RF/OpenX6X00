@@ -114,6 +114,41 @@ static void check_tx_offset(void) {
     expect(lv_obj_is_visible(board), "an offset change without the knob leaves the board visible");
 }
 
+static void check_info(void) {
+    assert(js8_file_write(JS8_TEXTS_PATH, "INFO=OLD\n"));
+    load_texts();
+    assert(!strcmp(info_text, "OLD"));
+
+    /* A web save followed by Send before the next one-second tick. */
+    assert(js8_file_write(JS8_TEXTS_PATH, "INFO=NEW\n"));
+    assert(js8_window_remote(REMOTE_JS8_SEND, 0, "K1ABC INFO <MYINFO>"));
+    expect(!strcmp(last_tx_text, "K1ABC INFO NEW"), "web Send uses the edited INFO");
+    js8_tx_stop(tx);
+    wait_for_idle();
+
+    /* A same-size edit with indistinguishable file metadata. */
+    hb_tick();
+    struct stat st;
+    assert(stat(JS8_TEXTS_PATH, &st) == 0);
+    FILE *f = fopen(JS8_TEXTS_PATH, "w");
+    assert(f && fputs("INFO=NOW\n", f) >= 0 && !fclose(f));
+    assert(!utimensat(AT_FDCWD, JS8_TEXTS_PATH, (struct timespec[]){st.st_atim, st.st_mtim}, 0));
+    hb_tick();
+    expect(!strcmp(info_text, "NOW"), "same-size INFO edit while JS8 stays open");
+
+    assert(js8_file_write(JS8_TEXTS_PATH, "INFO=RIG <MYCALL>\n"));
+    js8_rx_msg_t question = {.from = "K1ABC", .to = "N0CALL", .to_me = true, .text = "K1ABC: N0CALL INFO?"};
+    handle_incoming(&question);
+    expect(!strcmp(offer.text, "K1ABC INFO RIG N0CALL"), "INFO? uses the latest edit with macros filled");
+}
+
+static void check_custom_cq(void) {
+    assert(js8_window_remote(REMOTE_JS8_SEND, 0, "<MYCALL> CQ CQ CQ DX FN42"));
+    expect(!strcmp(tx_preview, "N0CALL: CQ CQ CQ DX FN42"), "web Send preserves the custom CQ after macro expansion");
+    js8_tx_stop(tx);
+    wait_for_idle();
+}
+
 int __wrap_main(void) {
     gui_wake_init();
     scheduler_init();
@@ -204,6 +239,8 @@ int __wrap_main(void) {
     expect(page_4.items[3] == NULL && page_3.items[3] == &btn_ext_tune, "restore pages 3 and 4");
     buttons_load_page(&page_2);
     expect(f4_is("F4 Send..."), "Send returns after normal completion");
+    check_info();
+    check_custom_cq();
     tx_stop_all();
     printf("JS8 stop: %d failures\n", failures);
     return failures != 0;

@@ -120,9 +120,10 @@ constexpr std::uint16_t nmaxgrid = static_cast<std::uint16_t>((1 << 15) - 1);
 
 // Simplified regexes to keep compilation working; behavior parity can be tuned later.
 const std::regex kGridPattern(R"(^[A-R]{2}[0-9]{2}([A-X]{2})?$)", std::regex::icase);
-// Capture groups: 1=type, 2=grid
+// Capture groups: 1=type, 2=grid. A compact frame can only carry these two
+// fields. Leave a custom CQ with any further text to the data encoder.
 const std::regex kHeartbeatRe(
-    R"(^\s*(?:[@](?:ALLCALL|HB)\s+)?(CQ CQ CQ|CQ DX|CQ QRP|CQ CONTEST|CQ FIELD|CQ FD|CQ CQ|CQ|HB ALT|HB|HEARTBEAT(?!\s+SNR))(?:\s+([A-R]{2}[0-9]{2}))?.*$)",
+    R"(^\s*(?:[@](?:ALLCALL|HB)\s+)?(CQ CQ CQ|CQ DX|CQ QRP|CQ CONTEST|CQ FIELD|CQ FD|CQ CQ|CQ|HB ALT|HB|HEARTBEAT(?!\s+SNR))(?: ([A-R]{2}[0-9]{2}))?\s*$)",
     std::regex::icase);
 // Capture groups: 1=callsign, 2=grid, 3=cmd, 4=num
 const std::regex kCompoundRe(
@@ -1418,7 +1419,11 @@ std::vector<std::pair<std::string, int>> build_message_frames(std::string const&
       LOGD("build_message_frames: line='%s' mycall='%s' dirTo='%s' dirCmd='%s' nlen=%d", 
            line.c_str(), mycall.c_str(), dirTo.c_str(), dirCmd.c_str(), nlen);
 
-      if (forceIdentify && lineFrames.empty() && selectedCall.empty() && dirTo.empty() && l == 0 && o == 0 && line.find(mycall) == std::string::npos) {
+      // A CQ that falls back to data needs the sender normally carried by the compact frame,
+      // even if the operator repeats the call later in the message.
+      bool identifyCq = !forceData && line.rfind("CQ ", 0) == 0;
+      if (lineFrames.empty() && selectedCall.empty() && dirTo.empty() && l == 0 && o == 0 &&
+          (identifyCq || (forceIdentify && line.find(mycall) == std::string::npos))) {
         line = mycall + ": " + line;
         LOGD("build_message_frames: prepended mycall, line now='%s'", line.c_str());
       }
