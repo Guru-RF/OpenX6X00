@@ -34,6 +34,10 @@ static dialog_t *step_window;        /* dialog_on_close(): opened as another win
 static lv_async_cb_t step_back;      /* and what brings that one back */
 
 bool app_mem_load(const char *name, int32_t *freq, int32_t *mode) {
+    if (param_i_get(cfg_decoder_open_here) &&
+        (!strcmp(name, "RTTY") || !strcmp(name, "WeFax") || !strcmp(name, "NavTex"))) {
+        return false;
+    }
     FILE *f = fopen(APP_FREQS, "r");
     char  app[16];
     int   hz, md;

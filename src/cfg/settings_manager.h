@@ -209,6 +209,8 @@ class SettingsManager {
     // The empty group selects every row and "-" selects only ungrouped rows.
     Parameter<std::string> p_band_key_group{"band_key_group", "", band_key_group_validate,
         StorageType::GLOBAL, pending_writes_, {}, &global_params_};
+    Parameter<int32_t> p_decoder_open_here{"decoder_open_here", false, 0, 1,
+        StorageType::GLOBAL, pending_writes_, &global_params_};
     // The band plan (band_plan.h bp_plan_t): 0 Auto (the IARU region from where the radio is), 1-3 IARU Region 1,
     // 2 or 3, 4-7 the US sub-bands of the Extra, Advanced, General or Technician licence
     Parameter<int32_t> p_band_region{"band_region", 0, 0, 7,
@@ -426,6 +428,12 @@ class SettingsManager {
     // "encoder_bind", matching the legacy src/cfg key for DB compatibility.
     Parameter<std::string> p_encoder_bind{"encoder_bind", make_default_encoder_bind(), encoder_bind_validate,
         StorageType::GLOBAL, pending_writes_, {}, &global_params_};
+
+    // Ordinary knob selections. Missing rows and out-of-range values use the boot defaults.
+    Parameter<int32_t> p_vol_last_ctrl{"vol_last_ctrl", -1, -1, CTRL_FAST_ACCESS_LAST,
+        StorageType::GLOBAL, pending_writes_, &global_params_};
+    Parameter<int32_t> p_mfk_last_ctrl{"mfk_last_ctrl", -1, -1, CTRL_FAST_ACCESS_LAST,
+        StorageType::GLOBAL, pending_writes_, &global_params_};
 
     // VOX
     Parameter<int32_t> p_vox_en{"vox_en", false, 0, 1,

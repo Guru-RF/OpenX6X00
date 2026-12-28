@@ -729,7 +729,7 @@ void main_screen_open_dialog(dialog_t *d) {
     dialog_construct(d, obj);
 }
 
-void main_screen_start_app(press_action_t app_action) {
+static void start_app(press_action_t app_action, int32_t rtty_freq, int32_t rtty_mode) {
     main_screen_buttons_wake();     /* the app's buttons seen, also when it is opened from afar */
 
     /* Modes again closes its menu. */
@@ -746,7 +746,7 @@ void main_screen_start_app(press_action_t app_action) {
     close_apps();
     last_app = app_action;      /* before the cap goes on: main_screen_digital_app reads the two together */
 
-    /* The digital apps open where they were last used */
+    /* Remember each digital app across visits. app_mem_load follows the current-dial setting. */
     switch (app_action) {
         case ACTION_APP_FT8: case ACTION_APP_JS8: case ACTION_APP_WSPR: case ACTION_APP_SSTV:
         case ACTION_APP_WEFAX: case ACTION_APP_NAVTEX: case ACTION_APP_FREEDV:
@@ -817,12 +817,10 @@ void main_screen_start_app(press_action_t app_action) {
     };
 
     if (app_action == ACTION_APP_RTTY) {
-        int32_t freq, mode;
-
         mem_save(MEM_BACKUP_ID);
-        if (app_mem_load("RTTY", &freq, &mode)) {
-            main_screen_set_freq(freq);
-            cparam_i_set(cfg_cur_mode, mode);
+        if (rtty_freq || app_mem_load("RTTY", &rtty_freq, &rtty_mode)) {
+            main_screen_set_freq(rtty_freq);
+            cparam_i_set(cfg_cur_mode, rtty_mode);
         }
         rtty_send_open();       /* its macros, as the web configurator left them */
         buttons_load_page(&buttons_page_rtty);
@@ -842,6 +840,15 @@ void main_screen_start_app(press_action_t app_action) {
         }
     }
     freq_strip_set_app(app_name(app_action));
+}
+
+void main_screen_start_app(press_action_t app_action) {
+    start_app(app_action, 0, 0);
+}
+
+void main_screen_start_rtty_at(int32_t freq, int32_t mode) {
+    app_mem_set("RTTY", freq, mode);
+    start_app(ACTION_APP_RTTY, freq, mode);
 }
 
 static void wf_full_toggle(bool say);

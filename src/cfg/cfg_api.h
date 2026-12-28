@@ -70,6 +70,7 @@ extern ParamText        *cfg_apps_hidden;        // p_apps_hidden
 extern ParamInt         *cfg_knob_press_next;    // p_knob_press_next
 extern ParamInt         *cfg_mfk_rings;          // p_mfk_rings
 extern ParamInt         *cfg_panel_stripes;      // p_panel_stripes
+extern ParamInt         *cfg_decoder_open_here;  // RTTY, WeFax and NavTex at the current dial
 extern ParamInt         *cfg_mode_from_plan;     // p_mode_from_plan
 extern ParamInt         *cfg_band_region;        // p_band_region
 extern ParamInt         *cfg_birdie_marks;       // p_birdie_marks

@@ -361,6 +361,11 @@ control and its value (Settings > Display > INTERFACE > Knob info; with it
 off, or while Hide buttons has hidden them, the value shows on the message
 line, unless Keep knob lines is on). A filled highlight behind the control name means a turn
 chooses another control. Behind the value, it means a turn adjusts that value.
+
+At the next start each knob returns to the control you last chose for it
+on the main screen if it is still available and bound to that knob.
+Otherwise VOL starts its list at Volume and the MFK at Spectrum Zoom.
+Apps and the cluster column can take a knob temporarily.
 - A press of the knob switches it between changing the value and choosing
   the control: while it chooses, a turn goes to the next control on its list
   (the name lit), and the next press changes that one again.
@@ -2129,7 +2134,7 @@ shift row after a band change, the labels in another language.
 
 | Card | Options |
 |---|---|
-| STATION | First-start guide (Start runs the [first-start guide](#first-start-guide) again), callsign (an empty field clears it), QTH locator, Country (the country you operate from, "-" for none, the default; the names in the screen's language, from the Unicode CLDR; the MFK goes down the list to the last one, its lines a little closer together than in a short list, where up to v0.3.13 it stopped scrolling at Suriname, issue #310; the band plan's Auto takes its region when the GPS and the locator do not tell, see [Band plan](#band-plan); the [CB](#cb) app takes its plan until one is chosen there), Band plan (Auto, Region 1, 2 or 3, US Extra, Advanced, General or Technician: see [Band plan](#band-plan)), Weather from (where APP > Weather, its notices and the web Weather page ask the weather for: Auto, the default, where the radio is; Locator, the QTH locator whatever the GPS says; Typed, the Weather place below), Weather place (degrees, "50.85, 4.35" or "34.9S 56.16W", or a locator, typed with the keyboard; typing one sets Weather from to Typed, an empty field clears it and Weather from goes back to Auto; see [Weather](#weather)), Units (Per app, the default, Metric or US: the whole radio's distances, speeds and heights, see [Units](#units)), Weather units (Metric, the default, or US: °F, mph, inHg, inches and miles in APP > Weather, its notices and the web Weather page, which sets it too, while Units is Per app; see [Weather](#weather)), Mode from band plan (the knob turned into another band plan segment sets its mode: CW in a CW segment, the band's sideband in a phone segment; SSB and CW only), Independent VFOs (VFO A and VFO B each keep their own band, frequency and mode: a band key moves the VFO you are on only, the VFO key brings the other one's band back, A=B copies everything to the other VFO; off, a band key brings both VFOs of that band, and a VFO tuned into another band leaves the other as it was, see [Band keys](#band-keys)) |
+| STATION | First-start guide (Start runs the [first-start guide](#first-start-guide) again), callsign (an empty field clears it), QTH locator, Country (the country you operate from, "-" for none, the default; the names in the screen's language, from the Unicode CLDR; the MFK goes down the list to the last one, its lines a little closer together than in a short list, where up to v0.3.13 it stopped scrolling at Suriname, issue #310; the band plan's Auto takes its region when the GPS and the locator do not tell, see [Band plan](#band-plan); the [CB](#cb) app takes its plan until one is chosen there), Band plan (Auto, Region 1, 2 or 3, US Extra, Advanced, General or Technician: see [Band plan](#band-plan)), Weather from (where APP > Weather, its notices and the web Weather page ask the weather for: Auto, the default, where the radio is; Locator, the QTH locator whatever the GPS says; Typed, the Weather place below), Weather place (degrees, "50.85, 4.35" or "34.9S 56.16W", or a locator, typed with the keyboard; typing one sets Weather from to Typed, an empty field clears it and Weather from goes back to Auto; see [Weather](#weather)), Units (Per app, the default, Metric or US: the whole radio's distances, speeds and heights, see [Units](#units)), Weather units (Metric, the default, or US: °F, mph, inHg, inches and miles in APP > Weather, its notices and the web Weather page, which sets it too, while Units is Per app; see [Weather](#weather)), Mode from band plan (the knob turned into another band plan segment sets its mode: CW in a CW segment, the band's sideband in a phone segment; SSB and CW only), Independent VFOs (VFO A and VFO B each keep their own band, frequency and mode: a band key moves the VFO you are on only, the VFO key brings the other one's band back, A=B copies everything to the other VFO; off, a band key brings both VFOs of that band, and a VFO tuned into another band leaves the other as it was, see [Band keys](#band-keys)), RTTY, WeFax, NavTex on current dial (see [Opening a mode](#opening-a-mode)) |
 | DATE / TIME | date, time, time zone, 12-hour clock (the clock at the top right as `1:05:30 PM`, off as `13:05:30`, the default; VISION shows `1:05 PM`, Ops Room's digits the hours 1 to 12 without AM or PM; Field Ops' clock and its QSO times and Walkie Talkie's clock follow it, `1:05 PM`; the logs, FT8 and the other digital modes stay on UTC; #54) |
 | NETWORK GPS | GPS from network and NMEA TCP port (50000 by default). Takes the phone's position for this session. See [GPS / Clock](#gps--clock). |
 | CONTROLS | Freq acceleration, Accel. onset, Charger (Off, On, Shadow), Per band S-meter cal, TX shift of the band the radio is on (see [TX shift](#tx-shift)), Walkie Talkie (see [Walkie Talkie mode](#walkie-talkie-mode)) |
@@ -3962,7 +3967,7 @@ TX power while a digital app is open:
 - The Power button in the apps sets the power: 0.1, 0.2, 0.5, 1, 2, 3, 5,
   7 W. WSPR's Power button is its own and leaves the radio's power alone (see
   [WSPR](#wspr)).
-- Digital apps reopen on their last frequency and mode.
+- Digital apps normally reopen on their last frequency and mode (see [Opening a mode](#opening-a-mode)).
 
 ### ALC in CW
 
@@ -4054,7 +4059,12 @@ APP (page 1) > Modes opens a menu: RTTY, PSK31, PSK63, FT8, FT4, FT2, WSPR, Oliv
 Pressing Modes again closes the menu.
 
 - Callsign and QTH: Settings > General > STATION.
-- The apps reopen on their last frequency and mode.
+- The apps normally reopen on their last frequency and mode. To open RTTY,
+  WeFax and NavTex where you are listening, enable **RTTY, WeFax, NavTex on
+  current dial** under Settings > General > STATION. This keeps the dial and
+  mode when you open one of the three. A channel recall and the GhostNet
+  RTTY shortcut still tune their chosen frequency. WeFax Auto Plan can
+  subsequently tune a scheduled station.
 - Power is capped at 7 W while an app is open (see
   [Digital-mode TX level](#digital-mode-tx-level)).
 
@@ -5353,9 +5363,10 @@ APP > Modes > RTTY. RTTY has no window of its own: it decodes on the main
 screen, into the panel over the waterfall, with a tuning scope at the
 panel's right (mark across, space up: two thin ellipses at right angles
 when tuned, the tones' offset under them) and the mark and space as two
-lines on the spectrum. It opens on its last frequency and mode; the ones
-you were on come back when it closes (GEN). Held DFL puts the text over the
-whole screen, and again brings the normal screen back (see Full-screen text
+lines on the spectrum. It opens on its last frequency and mode by default
+(see [Opening a mode](#opening-a-mode) for the current-dial option). GEN
+closes it and restores the dial and mode you were on. Held DFL puts the text
+over the whole screen, and again brings the normal screen back (see Full-screen text
 under [Waterfall](#waterfall)).
 
 | Page | Buttons |

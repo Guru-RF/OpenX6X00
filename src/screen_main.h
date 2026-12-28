@@ -59,6 +59,8 @@ void main_screen_text_full_end(void);
 
 /* Apps and the actions a long press or a hand mic F key can be given */
 void main_screen_start_app(press_action_t app);
+/* A shortcut with an explicit target, independent of the decoder launch preference. */
+void main_screen_start_rtty_at(int32_t freq, int32_t mode);
 void main_screen_close_app(void);
 void main_screen_action(press_action_t action);
 

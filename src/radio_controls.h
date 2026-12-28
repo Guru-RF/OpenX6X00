@@ -23,6 +23,11 @@ extern "C" {
  * bound (dir 0) among those bound to the encoder (ENCODER_BIND_VOL or _MFK) */
 cfg_ctrl_t controls_encoder_get_next(encoder_binds_t encoder, cfg_ctrl_t current, int16_t dir);
 
+/* Restore a still-bound choice or use the knob's original starting control. */
+cfg_ctrl_t controls_encoder_start(encoder_binds_t encoder);
+/* A user selection from the main screen. App controls and temporary owners are skipped. */
+void controls_encoder_remember(encoder_binds_t encoder, cfg_ctrl_t ctrl);
+
 /* The band of m metres (40, 20...) as the hand mic's number keys choose it: the active band of that
  * name with the lowest start, with its own memory. Nothing when the current band is already it. */
 void controls_set_band_m(int32_t m);

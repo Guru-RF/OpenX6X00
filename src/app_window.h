@@ -49,7 +49,8 @@ void dialog_restore_radio_on_close(void);
 /* The window open now does so: a mode set meanwhile does not stay (the digital apps too, main_screen_digital_app) */
 bool dialog_restores_radio(void);
 
-/* Each digital app opens where it was last used (frequency and mode, /mnt/app_freqs):
+/* Digital apps remember their frequency and mode in /mnt/app_freqs. With decoder_open_here,
+ * app_mem_load leaves the dial and mode in place for RTTY, WeFax and NavTex. Otherwise
  * the next dialog_construct() tunes to name's after saving the radio, its close keeps
  * the app's last ones for the next time. The two calls for an app without a dialog (RTTY) */
 void dialog_app_memory(const char *name);

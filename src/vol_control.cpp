@@ -24,7 +24,7 @@ extern "C" {
 static cfg_ctrl_t vol_ctrl = CTRL_VOL;
 
 void vol_init() {
-    vol_ctrl = controls_encoder_get_next(ENCODER_BIND_VOL, vol_ctrl, 0);   /* the first one bound */
+    vol_ctrl = controls_encoder_start(ENCODER_BIND_VOL);
     knobs_set_vol_param(vol_ctrl);
 }
 
@@ -51,6 +51,7 @@ void vol_change_ctrl(int16_t dir) {
         return;
     }
     vol_ctrl = controls_encoder_get_next(ENCODER_BIND_VOL, vol_ctrl, dir);
+    controls_encoder_remember(ENCODER_BIND_VOL, vol_ctrl);
     knobs_set_vol_param(vol_ctrl);
     vol_update(0);
 }
