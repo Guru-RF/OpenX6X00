@@ -26,6 +26,7 @@ Settings. Button and option names are written as the radio shows them.
 - [Speech](#speech)
 - [Themes](#themes)
 - [Web configurator](#web-configurator)
+- [eQSL](#eqsl)
 - [Wavelog](#wavelog): [live link](#live-link)
 - [Winlink](#winlink): [Mail on the radio](#mail-on-the-radio), [Listening for P2P calls](#listening-for-p2p-calls), [Mercury](#mercury-experimental), [XARA](#xara-experimental)
 - [Browser panel](#browser-panel)
@@ -8434,6 +8435,7 @@ The menu has General and six groups:
 | | Memories | MEM 1-9 slots and the named channel list ([Channels](#channels)), on the frequencies the radio tunes; Opens: the app a channel opens when recalled (RTTY, WeFax, NAVTEX, SSTV) |
 | Operating | Cluster | DX cluster servers, filters and alerts (writes `/mnt/cluster.conf`) |
 | | Field Ops | QRZ Logbook profiles (three callsigns with their API keys, the active one), Upload every QSO ([QRZ Logbook](#qrz-logbook)), [World Radio League](#world-radio-league) automatic upload and history, HOTA key, WWFF key, update the reference lists, download the activation logs |
+| | [eQSL](#eqsl) | Direct upload to eQSL.cc, credentials, QTH nickname by station callsign, Test connection and Send now |
 | | Wavelog | every logged QSO to your Wavelog: URL, API key, station profile (one, or Automatic by the radio's callsign), connection test, Send now; the live link: Show the radio in Wavelog, Radio name, Tune from Wavelog, the radio's address for Wavelog, Wavelog in the browser (writes `/mnt/field/wavelog.conf`, see [Wavelog](#wavelog) and [live link](#live-link)) |
 | | Winlink | Winlink email over HF with Pat and ARDOP, or Mercury or XARA (both experimental): Enabled, callsign, locator, the Winlink password (write only, and where Pat's is set), the modem, ARDOP's, Mercury's or XARA's bandwidth, Mercury's version (Legacy 1.9.25 or Current 1.9.27), the VARA HF licence tick box (XARA's full speed; the radio does not check it), the status and Open the mailbox (Pat's page on port 8080), the radio before a connection, the last connection with what to do next, and the logs as a download (writes `/mnt/winlink.conf`, see [Winlink](#winlink)) |
 | | GhostNet | GhostNet's nets of the next 7 days in UTC and the radio's own time, the reminder and the nets it is for, the own net, the regional group, the two translation switches, the messages JS8 heard and sent there with their translations, the stations heard, a short guide (writes `/mnt/ghostnet.conf`, see [GhostNet](#ghostnet)) |
@@ -8501,14 +8503,14 @@ line offers Undo, which puts the entry back where it was. QSO logs and
 activation logs cannot be undone and say so, with the advice to export first.
 
 Stored secrets (the QRZ Logbook and WRL keys, the HOTA and WWFF keys, the Wavelog
-key, the Winlink password) are never sent back to the browser: not shown on
+key, the eQSL and Winlink passwords) are never sent back to the browser: not shown on
 their page, not in any answer of the radio, not on the Files page. Each row
 says only Set or Not set. A key or password typed in replaces the stored one,
 the row's Clear button takes it away, and a field left empty keeps it. What a
 server or a helper program answers (Wavelog's Test, a reference list update,
 Winlink's messages) is shown with any stored secret in it replaced by
 "(hidden)". The Files page lists the files that hold them (`field/wavelog.conf`,
-`qrz.conf`, `hota.conf`, `wwff.conf`, and `backups/`, with the copy of the WiFi
+`eqsl.conf`, `qrz.conf`, `hota.conf`, `wwff.conf`, and `backups/`, with the copy of the WiFi
 passwords, the SSH host keys and the Bluetooth pairings made at power-off), but
 does not download them; take the SD card out to copy them. The Backup download
 holds the WiFi passwords when its WiFi part is ticked, as it did: that file is
@@ -8633,6 +8635,17 @@ card. No SSH needed.
   if it is of another size or damaged, the card says so, and why. One
   copied over the system's own `/usr/share/x6100/bootlogo.png`, as was done
   before this card, is replaced by every update: upload it on the card.
+
+## eQSL
+
+In **Operating > eQSL**, enter your eQSL username and password. **Test connection** tries the login as typed, before you save. It sends a record without a callsign so it cannot create a card. Switch on **Upload to eQSL** and **Save**. The radio sends new contacts directly to [eQSL.cc](https://www.eqsl.cc/qslcard/ImportADIF.txt) over HTTPS. Wavelog and QRZ have their own switches.
+
+- For one QTH, enter the nickname exactly as it appears in your eQSL profile. Capitalization matters. Leave it empty to let eQSL choose by QSO date.
+- For several QTHs, choose **By the radio's callsign**. Enter one pair per line, for example `ON6URE=Home` and `ON6URE/P=Field Day`. The radio uses the station callsign logged with each QSO. Contacts without a matching nickname wait while the others go through.
+- Daily and activation logs share the same upload rules. Only contacts from the time you enable uploads go out. CB contacts stay on the radio. A contact without a mode waits until you set one on the Logs page.
+- A few seconds after logging, the display says “eQSL: DL1ABC uploaded” or “eQSL: DL1ABC was already there”. The radio remembers both results and skips that QSO on later reads, even if you edit its report.
+- Offline contacts wait in `/mnt/field/eqsl.queue`. The radio retries at the next QSO, about a minute after startup and every five minutes after a connection failure. **Send now** uses the saved settings. **Operating > QSO uploads** lists waiting, sent and refused contacts. Correct a refused record on the Logs page before trying it again.
+- The password stays in `/mnt/field/eqsl.conf` on the SD card. Files and Backup exclude it. The page shows only whether a password is set. Leave the field blank to keep it. **Clear** removes it and switches uploads off.
 
 ## Wavelog
 

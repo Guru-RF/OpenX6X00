@@ -79,8 +79,8 @@ def old_key(parts):
     return call, date, time[:4], band, mode
 
 
-def wavelog_rows():
-    state = apps.wavelog_json("wavelog.state", {})
+def wavelog_rows(service="wavelog"):
+    state = apps.wavelog_json(service + ".state", {})
     sent = mapping(state.get("sent"))
     revs = mapping(state.get("revs"))
     taken = state.get("taken")
@@ -94,10 +94,12 @@ def wavelog_rows():
         if len(parts) == 6 and parts[0]:
             rows[parts] = ("Sent", "")
             aliases.add(old_key(parts))
-    for fields, _ in records("wavelog.failed.adi"):
+    for fields, _ in records(service + ".failed.adi"):
         parts = qso(fields)
         aliases.add(old_key(parts))
         # mark_sent records refusals too. An edited QSO can have gone through since.
+        if service == "eqsl" and parts in rows:   # only accepted QSOs enter eqsl.state sent
+            continue
         history = revs.get("|".join(parts))
         if parts in rows and isinstance(history, list) and len(history) > 1:
             rev = hashlib.sha1(json.dumps(sorted(fields.items())).encode()).hexdigest()[:12]
@@ -107,7 +109,7 @@ def wavelog_rows():
         elif parts not in rows and "|".join(parts) in taken:
             continue
         rows[parts] = ("Refused", "")
-    for item in apps.wavelog_json("wavelog.queue", []):
+    for item in apps.wavelog_json(service + ".queue", []):
         parts = queued(mapping(item))
         if parts:
             aliases.add(old_key(parts))
@@ -199,5 +201,5 @@ def page(name, rows):
 
 @apps.app.get("/uploads")
 def uploads():
-    return bottle.template("uploads", services=[page("wavelog", wavelog_rows()), page("qrz", qrz_rows())],
-                           hide=apps.secret_hider())
+    services = [page("wavelog", wavelog_rows()), page("eqsl", wavelog_rows("eqsl")), page("qrz", qrz_rows())]
+    return bottle.template("uploads", services=services, hide=apps.secret_hider())

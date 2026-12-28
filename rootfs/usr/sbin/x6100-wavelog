@@ -51,10 +51,6 @@ import urllib.request
 FIELD_DIR = os.environ.get("X6100_FIELD_DIR", "/mnt/field")
 LOGS_DIR = os.path.join(FIELD_DIR, "logs")
 CONF = os.path.join(FIELD_DIR, "wavelog.conf")
-STATE = os.path.join(FIELD_DIR, "wavelog.state")
-QUEUE = os.path.join(FIELD_DIR, "wavelog.queue")
-FAILED = os.path.join(FIELD_DIR, "wavelog.failed.adi")
-LOCK = os.path.join(FIELD_DIR, ".wavelog.lock")
 TIMEOUT = 20
 RUN_LIMIT = 300      # the GUI waits for one run at a time
 KEEP_REFUSED = 100   # the newest in the web page's list; wavelog.failed.adi keeps them all
@@ -314,10 +310,16 @@ def old_of(key):
     return "|".join(p[:2] + [p[2][:4]] + p[3:5])
 
 
-def mark_sent(state, q):
+def mark_sent(state, q, once=False, accepted=True):
     """q sent (or refused): not sent again as it stands, nor as any log holds it now (two copies of the QSO that
     differ, in two logs, went as one)"""
-    state["sent"][q["key"]] = state["sent"][old_of(q["key"])] = q["t"]
+    if once:
+        if accepted:   # eQSL: remember the whole QSO, keep revisions only for refusals
+            state["sent"][q["key"]] = q["t"]
+            state["revs"].pop(q["key"], None)
+            return
+    else:
+        state["sent"][q["key"]] = state["sent"][old_of(q["key"])] = q["t"]
     revs = state["revs"].setdefault(q["key"], [])
     revs.extend(r for r in dict.fromkeys([q["rev"], *q.get("logs", {}).values()]) if r not in revs)
 
@@ -337,11 +339,12 @@ def mark_refused(state, q, why):
         del refused[key]
 
 
-def collect(state, queue, since):
+def collect(state, queue, since, once=False):
     """The QSOs logged since `since` into the queue: a new one, or one changed since it was sent ("fix"). One that
     waits goes as it stands at the run, and not at all when no log holds it any more (deleted, or its call or time
     corrected meanwhile) or each log holds it as it was sent (an edit undone). The logs that did not change since
-    the last run are not read again"""
+    the last run are not read again. In once mode (eQSL), an accepted key stays sent even after an
+    edit. Only refused records need revision history, and there are no old Wavelog keys."""
     files = state.setdefault("files", {})
     sent = state.setdefault("sent", {})
     revs = state.setdefault("revs", {})
@@ -351,6 +354,8 @@ def collect(state, queue, since):
         if "rev" not in q:
             f = adif_fields(q["adif"])
             q["key"], q["rev"] = qso_key(f), qso_rev(f)
+    if once:   # recovered after recording an acceptance but before removing the queue entry
+        queue[:] = [q for q in queue if q["key"] not in sent]
     waiting = {q["key"]: q for q in queue}
     now = time.time()
     try:
@@ -373,7 +378,7 @@ def collect(state, queue, since):
             f = adif_fields(rec)
             t, key, rev = qso_time(f), qso_key(f), qso_rev(f)
             held.add(key)
-            if t < since:
+            if t < since or (once and key in sent):
                 continue
             # Logged without a mode (USB-D with no app open, away from FT8 and FT4: #92): it waits on the radio. Sent
             # so, it would be a QSO with no mode in Wavelog, and once the Logs page gives it one, a second QSO there
@@ -389,7 +394,7 @@ def collect(state, queue, since):
                     q.update(adif=adif, rev=rev)
                 continue
             old = old_key(f)
-            if key not in revs and (key in sent or old in sent and old not in ours):
+            if not once and key not in revs and (key in sent or old in sent and old not in ours):
                 revs[key], sent[key], sent[old_of(key)] = [rev], t, t   # sent by the helper before the update
                 ours.add(old_of(key))                                  # (or after a roll back), as it stands
             done = revs.get(key)
@@ -416,6 +421,10 @@ def collect(state, queue, since):
     for name in list(files):   # deleted logs
         if name not in names:
             del files[name]
+    for q in queue:
+        for name in list(q.get("logs", ())):
+            if name not in names:
+                del q["logs"][name]
     for key, r in list(refused.items()):
         r["logs"] = [n for n in r["logs"] if n in names]
         if not r["logs"]:
@@ -451,80 +460,104 @@ def qsos(n):
     return f"{n} QSO{'' if n == 1 else 's'}"
 
 
+class Wait(Exception):
+    """Missing station settings for this QSO. Other stations can still go."""
+
+
 def cmd_sync(conf):
     if conf.get("enabled") != "1" or not (conf.get("url") and conf.get("key") and conf.get("station_id")):
         return "off"
+    profiles = None
+
+    def deliver(rec):
+        nonlocal profiles
+        station_id = conf["station_id"]
+        if station_id == "auto":
+            f = adif_fields(rec)
+            call = (f.get("station_callsign") or f.get("operator") or "").strip().upper()
+            if profiles is None and call:
+                profiles = stations(conf["url"], conf["key"], conf.get("verify_tls", "1") != "0")
+            station_id = profile_for(call, profiles) if call else None
+            if not station_id:
+                raise Wait(f"no station profile for {call}" if call else "no station callsign")
+        return send(conf, rec, station_id)
+
+    return sync_queue("Wavelog", conf, deliver)
+
+
+def sync_queue(service, conf, deliver, once=False):
+    """Shared by x6100-wavelog and x6100-eqsl. Only the transport and station selection differ.
+    deliver returns ok, dupe or reject, or raises Wait (one station), Retry or Fail (whole run)."""
+    name = service.lower()
+    state_file = os.path.join(FIELD_DIR, name + ".state")
+    queue_file = os.path.join(FIELD_DIR, name + ".queue")
+    failed = os.path.join(FIELD_DIR, name + ".failed.adi")
     os.makedirs(FIELD_DIR, exist_ok=True)
-    with open(LOCK, "w") as lock:
+    with open(os.path.join(FIELD_DIR, "." + name + ".lock"), "w") as lock:
         fcntl.flock(lock, fcntl.LOCK_EX)   # the GUI and the web page's Send now: one run at a time
-        state = load_json(STATE, {})
-        queue = load_json(QUEUE, [])
+        state = load_json(state_file, {})
+        queue = load_json(queue_file, [])
         since = int(conf.get("since") or 0) or int(time.time())
-        collect(state, queue, since)
-        save_json(QUEUE, queue)
-        save_json(STATE, state)
+        collect(state, queue, since, once)
+        save_json(queue_file, queue)
+        save_json(state_file, state)
         ok, dupe, bad, last, nobody, kept = 0, 0, [], "", [], []
-        auto = conf["station_id"] == "auto"
-        profiles = None   # auto: read from Wavelog once a run, when a QSO waits
         try:
-            if conf["key"].lower().startswith("wl2_"):   # the QSOs wait for a key
+            if conf.get("key", "").lower().startswith("wl2_"):
                 raise Fail(V2_TOKEN)
             i = 0
             while i < len(queue):
                 q = queue[i]
-                station_id = conf["station_id"]
-                if auto:
-                    f = adif_fields(q["adif"])
-                    call = (f.get("station_callsign") or f.get("operator") or "").strip().upper()
-                    if profiles is None and call:
-                        profiles = stations(conf["url"], conf["key"], conf.get("verify_tls", "1") != "0")
-                    station_id = profile_for(call, profiles) if call else None
-                    if not station_id:   # it waits for a profile made in Wavelog; the others still go
-                        nobody.append(call or f"{q['call']} (no station callsign)")
-                        q["why"] = f"no station profile for {call}" if call else "no station callsign"
-                        i += 1
-                        continue
                 q.pop("why", None)
-                res = send(conf, q["adif"], station_id)
+                try:
+                    res = deliver(q["adif"])
+                except Wait as e:
+                    q["why"] = str(e)
+                    nobody.append(str(e))
+                    i += 1
+                    continue
                 if res.startswith("reject"):
                     bad.append(f"{q['call']}: {one_line(res[7:], 60)}")
                     mark_refused(state, q, res[7:])
-                    with open(FAILED, "a") as fh:
+                    with open(failed, "a") as fh:
                         fh.write(q["adif"] + "\n")
                 else:
-                    if state["refused"].pop(q["key"], None):   # "sent" says so for a week only
+                    if state["refused"].pop(q["key"], None) and not once:   # "sent" says so for a week only
                         state["taken"] = (state.get("taken", []) + [q["key"]])[-KEEP_TAKEN:]
                     ok, dupe, last = ok + (res == "ok"), dupe + (res == "dupe"), q["call"]
-                    if res == "dupe" and q.get("fix"):   # api/qso adds QSOs, it changes none Wavelog has
+                    if not once and res == "dupe" and q.get("fix"):   # api/qso adds QSOs, it changes none Wavelog has
                         kept.append(q["call"])
-                mark_sent(state, q)
+                mark_sent(state, q, once=once, accepted=res in ("ok", "dupe"))
+                if once:
+                    save_json(state_file, state)   # persist acceptance before removing the waiting copy
                 queue.pop(i)
-                save_json(QUEUE, queue)
+                save_json(queue_file, queue)
             n = ok + dupe
             said = ", ".join(([f"{qsos(ok)} uploaded"] if ok else []) + ([f"{qsos(dupe)} already there"] if dupe else []))
-            result = ("ok " + (f"{n} Wavelog: {last} uploaded" if n == 1 and ok
-                               else f"{n} Wavelog: {last} was already there" if n == 1
-                               else f"{n} Wavelog: {said}") if n else "ok")
+            result = ("ok " + (f"{n} {service}: {last} uploaded" if n == 1 and ok
+                               else f"{n} {service}: {last} was already there" if n == 1
+                               else f"{n} {service}: {said}") if n else "ok")
             if kept:
-                result += ", edit it in Wavelog too" if n == 1 else \
-                    f", edit {kept[0]} in Wavelog too" + (f" (+{len(kept) - 1} more)" if len(kept) > 1 else "")
+                result += f", edit it in {service} too" if n == 1 else \
+                    f", edit {kept[0]} in {service} too" + (f" (+{len(kept) - 1} more)" if len(kept) > 1 else "")
             if bad:
-                result = f"error Wavelog refused {bad[0]}" + (f" (+{len(bad) - 1} more)" if len(bad) > 1 else "")
+                result = f"error {service} refused {bad[0]}" + (f" (+{len(bad) - 1} more)" if len(bad) > 1 else "")
             elif nobody:
                 done = f"{last} uploaded, " if n == 1 and ok else f"{said}, " if n else ""
-                result = f"error Wavelog: {done}no station profile for {nobody[0]}, {qsos(len(queue))} waiting"
+                result = f"error {service}: {done}{nobody[0]}, {qsos(len(queue))} waiting"
         except Retry as e:   # the display says why in short; the web page has the last result
-            why = str(e) if str(e).startswith(("server", "not Wavelog")) else "no connection"
-            result = f"retry {len(queue)} Wavelog: {why}, {qsos(len(queue))} waiting"
+            why = str(e) if str(e).startswith(("server", f"not {service}")) else "no connection"
+            result = f"retry {len(queue)} {service}: {why}, {qsos(len(queue))} waiting"
         except Fail as e:
-            result = f"error Wavelog: {e}, {qsos(len(queue))} waiting"
+            result = f"error {service}: {e}, {qsos(len(queue))} waiting"
         now = time.time()
-        state["sent"] = {k: t for k, t in state["sent"].items() if t > now - KEEP_SENT}
-        state["revs"] = {k: r for k, r in state["revs"].items() if k in state["sent"]}
+        if not once:
+            state["sent"] = {k: t for k, t in state["sent"].items() if t > now - KEEP_SENT}
+            state["revs"] = {k: r for k, r in state["revs"].items() if k in state["sent"]}
         result = hidden(result, conf)
         state["last"] = {"time": int(now), "result": result, "queue": len(queue)}
-        save_json(QUEUE, queue)
-        save_json(STATE, state)
+        save_json(queue_file, queue)
+        save_json(state_file, state)
         return result
 
 

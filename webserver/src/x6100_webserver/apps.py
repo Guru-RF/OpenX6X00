@@ -41,7 +41,7 @@ app = bottle.Bottle()   # the configurator pages and their API
 # /mnt (the Winlink mail, the logs; not the files with the keys and passwords, config_pages.secret_file), the Backup
 # download can hold the WiFi passwords, and the Winlink logs your mail's subjects and gateways
 HOST_ONLY_READS = ("/api/markers", "/api/station", "/files/", "/api/backup/download", "/api/winlink/logs",
-                   "/api/field/wrl", "/api/network/wifi", "/uploads")
+                   "/api/field/wrl", "/api/network/wifi", "/api/eqsl", "/uploads")
 # Reads sent as a POST (a form with the selection), with no secret in them: by any name, as the GET reads are (the
 # QSOs and the pictures are on the pages by any name). The cross-site check still applies
 POST_READS = ("/logs/export", "/api/gallery/zip")
@@ -1827,6 +1827,7 @@ def stored_secrets():
     hotspot password"""
     wl = wavelog_read()
     found = {wl.get("key", ""), wl.get("cat_token", ""), field_key("hota.conf"), field_key("wwff.conf")}
+    found.add(eqsl.read().get("password", ""))
     found.add(wrl_stored_key())
     found.update(qrz_read()[2])
     found.update(winlink_secrets())
@@ -2357,6 +2358,7 @@ def wavelog_sync():
 
 # The live link, both ways (#245): its routes and the thread that posts the radio's frequency
 from . import wavelog_live   # noqa: E402  (it takes app, the Wavelog settings and the GUI socket from here)
+from . import eqsl   # noqa: E402  (direct eQSL upload settings)
 from . import uploads   # noqa: E402  (read-only status of the automatic uploads)
 
 

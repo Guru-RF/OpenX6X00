@@ -34,8 +34,8 @@ bool dialog_field_day_log(const qso_log_record_t *r);
  * not have it, the screen saying why */
 void dialog_field_choose(const char *ref);
 
-/* Wavelog live upload (x6100-wavelog): a first try a minute after the start, then after each QSO */
-void dialog_field_wavelog_start(void);
+/* Wavelog and eQSL log uploads: a first try a minute after the start, then after each QSO */
+void dialog_field_uploads_start(void);
 
 /* The QRZ Logbook automatic upload (#64): a run a little after the start, for the QSOs that waited at the last
  * switch off. Nothing when the web page has not switched it on */
