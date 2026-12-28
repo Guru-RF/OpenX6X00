@@ -62,6 +62,7 @@
 #include "btaudio.h"   /* sh_run */
 #include "clock_sync.h"
 #include "ft8/audio_worker.h"
+#include "ft8/auto_answer.h"
 #include "ft8/cq_scheduler.h"
 #include "ft8/ft2.h"
 #include "ft8/hound.h"
@@ -166,8 +167,7 @@ static bool watch_caller;  /* show the exchange following a single TX CQ, under 
 static enum { GATHER_OFF, GATHER_READY, GATHER_RUNNING } gatherer;
 static ftx_tx_msg_t   run_cq;          /* the validated CQ, including any modifier */
 static int64_t        gather_deadline; /* CLOCK_MONOTONIC ns, 0 unlimited */
-static ftx_msg_meta_t best_cq;
-static char           shown_peer[sizeof(best_cq.call_de)];  /* station shown in Traffic */
+static char           shown_peer[sizeof(((ftx_msg_meta_t *)0)->call_de)];  /* station shown in Traffic */
 static bool           run_failed;   /* player refused a transmission, under qso_mux */
 /* Bumped by each change of the next transmission from the GUI (a key, a row, the panel, a restart):
  * what a decoder step queued for the GUI before it is out of date (the step answered a station, the
@@ -196,6 +196,7 @@ static bool            decoder_on;
 static bool            rx_held;
 static int64_t         rx_dial;
 static int             rx_proto;
+static int             rx_band;
 
 /* save_qso() runs on the decoder thread and on the GUI (Force QSO save): one at a time, so that two
  * records don't mix in the ADIF file; the last QSO saved goes with them (the panel's status reads
@@ -892,6 +893,7 @@ static ftx_tx_settings_t tx_settings(void) {
  * that called it may be gone once the lock is free */
 static void qso_completed(const char *call, const char *grid, const int rcvd, const int sent, bool aside,
                           ftx_tx_settings_t tx) {
+    if (dec_proto != FTX_PROTOCOL_FT2) ft8_aa_completed(call);
     if (done_n == (int)ARRAY_SIZE(done_qsos)) {
         LV_LOG_ERROR("FT8: a QSO with %s completed, no room to save it", call);
         return;
@@ -981,7 +983,7 @@ static void run_end_locked(void) {
     watch_caller = false;
     answer_taken = false;
     cq_run = CQ_IDLE;
-    best_cq.call_de[0] = '\0';
+    ft8_aa_stop();
 }
 
 /* GUI thread, under qso_mux. A late decode cannot restart a stopped run. */
@@ -1244,6 +1246,7 @@ static void rx_hold(bool on) {
     rx_held  = on;
     rx_dial  = dial;
     rx_proto = cur_proto();
+    rx_band  = param_i_get(cfg_band_id);
     qso_unlock();
 }
 
@@ -1260,12 +1263,21 @@ static bool decoder_restart(void) {
     return cq;
 }
 
+/* A same-band retune restarts the decoder but keeps AA's failed stations. */
+static void aa_check_band(void) {
+    if (rx_band == param_i_get(cfg_band_id)) return;
+    qso_lock();
+    ft8_aa_clear();
+    qso_unlock();
+}
+
 /* After any change of dial frequency. A CQ that ended says so after the band's label: the
  * band keys work from any button page, TX CQ may not be in view */
 static void retuned(void) {
     qso_lock();
     hound_stop(&hound);
     qso_unlock();
+    aa_check_band();
     js8_map_heard_clear();
     if (decoder_restart()) msg_schedule_text_fmt("CQ off: press TX CQ to call on this frequency");
 }
@@ -1519,6 +1531,7 @@ static void mode_cb(button_data_t *btn) {
         qso_unlock();
     }
     load_band(0);
+    aa_check_band();
 }
 
 /* The slot to send in: the next one, or this one when it began a moment ago */
@@ -2524,10 +2537,8 @@ static void add_rx_text(int16_t snr, const char *text, const slot_info_t *slot, 
     int done = done_n;
     ftx_qso_processor_add_rx_text(qso, text, snr, &meta, hound_on ? &ignored : &tx_msg);
 
-    /* Include the decoder's final pass. Keep the first of equal signals. */
-    if (aa_active() && !answer_taken && meta.type == FTX_MSG_TYPE_CQ && meta.call_de[0] &&
-        (!best_cq.call_de[0] || snr > best_cq.local_snr) && ftx_qso_processor_can_call(qso, meta.call_de))
-        best_cq = meta;
+    if (aa_active() && !answer_taken && meta.type == FTX_MSG_TYPE_CQ && meta.call_de[0])
+        ft8_aa_heard(&meta);
 
     if (!hound_on && meta.to_me && strcmp(was, tx_msg.msg)) {
         first_reply = false;
@@ -2667,20 +2678,24 @@ static void on_psd(const float *psd, uint16_t nfft, float sec, const slot_info_t
     audio_worker_diag_wf(taken);    /* the slot's record, when on */
 }
 
+static void aa_skipped(const char *call) {
+    msg_schedule_text_fmt("AA skipped %s", call);
+}
+
 static void on_slot_end(const slot_info_t *slot, void *ctx) {
     ui_job_t j = {0};
     char next[sizeof(tx_msg.msg)];
 
     qso_lock();
     if (qso) ftx_qso_processor_start_new_slot(qso);
-    ftx_msg_meta_t cq = best_cq;
-    best_cq.call_de[0] = '\0';
     bool active = (cq_run != CQ_IDLE || watch_caller) && decoder_on && !rx_held && !run_failed && !sending &&
                   subject_i_get(tx_enabled) && params.callsign.x[0];
     /* Logging may precede the sign-off. Keep it queued even if a slot was missed. */
     bool ready = active && !tx_msg.msg[0] && ftx_qso_processor_ready_for_cq(qso);
     if (ready) show_peer("");
     if (ready && watch_caller && slot->odd != tx_odd) watch_caller = false;
+    ftx_msg_meta_t cq = {0};
+    if (aa_active()) cq = ft8_aa_end_slot(qso, ready, clock_ns(CLOCK_MONOTONIC), aa_skipped);
     if (ready && aa_active()) {
         /* Only the selected exchange needs Auto. Restore the operator's
          * setting when listening again, without writing the preference. */
@@ -2979,6 +2994,7 @@ static void destruct_cb(void) {
     fading = false;
     kb_close();
     decoder_stop();
+    ft8_aa_clear();
     /* After the decoder thread, which sends too */
     if (udp_check_timer) {
         lv_timer_del(udp_check_timer);

@@ -4183,11 +4183,16 @@ back. Hold **F1** on page 1 to go straight to page 5.
   choice until it restarts; it starts on the traffic.
 - **F2 — AA CQ (Auto Answer)**. With **TX Call** enabled and no CQ, QSO, Hound or
   Gatherer active, **tap once** to answer one remote CQ. The radio waits for
-  the next receive slot with an eligible CQ, answers the strongest by SNR
-  and stops after that exchange signs off or times out. It skips your own
-  call and takes the first decode on a tie. The reply uses the opposite
-  slot, just like pressing the row. **Hold F2** to keep answering fresh CQs,
-  one contact at a time. Tap F2 once to stop. AA CQ never calls CQ itself.
+  the next receive slot with an eligible CQ and answers the strongest by
+  SNR in the opposite slot, just like pressing the row. It skips your own
+  call and takes the first decode on a tie. A tap uses **Retries** on page 2
+  and stops when the contact ends. **Hold F2** to keep answering one station
+  at a time with the same retries. Tap F2 to stop. AA CQ never calls CQ itself.
+  If a station doesn't reply through the retries or the exchange times out,
+  AA CQ skips that call for 30 minutes from the failed attempt. The screen
+  briefly shows “AA skipped G4ABC”, for example. You can still press the
+  station's row to answer it. Completed contacts stay eligible. Changing
+  band or leaving the app clears the list.
 - **F3 — TX CQ**. **Tap once** to send one CQ, regardless of Retries.
   **Hold F3** to keep calling CQ and resume after each contact or timeout.
   Tap F3 once to stop. TX CQ ignores other stations' CQs. With **Auto**

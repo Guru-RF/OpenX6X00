@@ -517,7 +517,27 @@ static void single_presses(int mode) {
     step();
     expect(cq_run == CQ_IDLE && !tx_msg.msg[0] && !strcmp(last_logged, "DL1ABC") &&
            traffic_count("End QSO with F4ABC") == 1, "no second selection on timeout");
-    tx_call_off();
+    key(BTN_TRIGGER_HAPPY13);
+    add_rx_text(12, "CQ F4ABC JN18", &rx, 1100, 0);
+    on_slot_end(&rx, NULL);
+    expect(cq_run == CQ_ANSWER_ONCE && !tx_msg.msg[0], "a skipped CQ does not use up a tap");
+    add_rx_text(-7, "CQ DL1ABC JO01", &rx, 1300, 0);
+    on_slot_end(&rx, NULL);
+    expect(!strcmp(tx_msg.msg, "DL1ABC ON6URE JO21"), "completed station remains eligible");
+    cell_data_t row = {.cell_type = CELL_RX_CQ, .odd = true, .meta = {.call_de = "F4ABC", .type = FTX_MSG_TYPE_CQ,
+                                                                    .local_snr = 12, .freq_hz = 1100}};
+    list_pressed(&row);
+    expect(cq_run == CQ_IDLE && !strcmp(tx_msg.msg, "F4ABC ON6URE JO21") && tx_msg.repeats == 3,
+           "manual row press can still answer the skipped station");
+    tx_stop();
+    close_ft8();
+    open_ft8();
+    tx_call_cb(NULL);
+    key(BTN_TRIGGER_HAPPY13);
+    add_rx_text(12, "CQ F4ABC JN18", &rx, 1100, 0);
+    on_slot_end(&rx, NULL);
+    expect(!strcmp(tx_msg.msg, "F4ABC ON6URE JO21"), "leaving the app clears skipped calls");
+    tx_stop();
     simulated_time = 0;
     close_ft8();
     ftx_worker_free();
@@ -707,14 +727,14 @@ static void auto_answer_contacts(int mode) {
     on_slot_end(&odd, NULL);
     on_slot_end(&even, NULL);
     expect(!tx_msg.msg[0] && cq_run == CQ_ANSWER, "leave the late-reply slot free");
-    on_slot_end(&odd, NULL);
-    step();
-    expect(!tx_msg.msg[0] && !strcmp(last_logged, "M0ABC") && traffic_count("End QSO with F4ABC") == 1,
-           "quiet station exhausted retries without logging");
+    add_rx_text(15, "CQ F4ABC JN18", &odd, 1100, 0);
     add_rx_text(-12, "CQ W1AW FN31", &odd, 1100, 0);
     add_rx_text(-9, "CQ K1ABC FN31", &odd, 1500, 0);
     on_slot_end(&odd, NULL);
-    expect(!strcmp(tx_msg.msg, "K1ABC ON6URE JO21"), "fresh strongest CQ takes the next TX slot");
+    step();
+    expect(!strcmp(last_logged, "M0ABC") && traffic_count("End QSO with F4ABC") == 1,
+           "quiet station exhausted retries without logging");
+    expect(!strcmp(tx_msg.msg, "K1ABC ON6URE JO21"), "skip the failed CQ and take the strongest remaining in that slot");
     params.callsign.x[0] = '\0';
     expect(!transmit(&even, 1, true), "lost callsign blocks a queued answer");
     strcpy(params.callsign.x, "ON6URE");
@@ -724,8 +744,51 @@ static void auto_answer_contacts(int mode) {
     expect(!transmit(&even, 1, true), "player refusal blocks retries before the GUI tick");
     run_check();
     expect(cq_run == CQ_IDLE && !subject_i_get(tx_enabled) && !tx_msg.msg[0], "player refusal ends Auto Answer");
+    lv_event_send(dialog.obj, EVENT_BAND_UP, NULL);
+    lv_event_send(dialog.obj, EVENT_BAND_DOWN, NULL);
+    tx_call_cb(NULL);
+    hold_key(BTN_TRIGGER_HAPPY13);
+    add_rx_text(15, "CQ F4ABC JN18", &odd, 1100, 0);
+    on_slot_end(&odd, NULL);
+    expect(!strcmp(tx_msg.msg, "F4ABC ON6URE JO21"), "changing band clears skipped calls even after returning");
+    tx_stop();
     simulated_time = 0;
     param_i_set(cfg_ft8_hold_freq, 0);
+    close_ft8();
+    ftx_worker_free();
+}
+
+static void auto_answer_timeout(int mode) {
+    scenario = mode == FTX_PROTOCOL_FT8 ? "FT8 AA timeout" : "FT4 AA timeout";
+    param_i_set(cfg_ft8_protocol, mode);
+    ftx_worker_init(12000, mode);
+    open_ft8();
+    set_retries(4);
+    simulated_time = 1767395161;
+    slot_info_t rx = {.odd = true}, tx = {0};
+    tx_call_cb(NULL);
+    hold_key(BTN_TRIGGER_HAPPY13);
+    add_rx_text(-8, "CQ F4ABC JN18", &rx, 1100, 0);
+    for (int i = 0; i < 4; i++) send_even_slot("F4ABC ON6URE JO21");
+    /* A reply on the last try starts the report's own retry sequence. */
+    add_rx_text(-7, "ON6URE F4ABC -12", &rx, 1100, 0);
+    for (int i = 0; i < 4; i++) send_even_slot("F4ABC ON6URE R-07");
+    mono_elapsed += 60;
+    on_slot_end(&rx, NULL);
+    on_slot_end(&tx, NULL);
+    on_slot_end(&rx, NULL);
+    expect(!tx_msg.msg[0] && cq_run == CQ_ANSWER, "timeout awaiting RR73 leaves AA listening");
+    mono_elapsed += 1799;
+    add_rx_text(12, "CQ F4ABC JN18", &rx, 1100, 0);
+    on_slot_end(&rx, NULL);
+    expect(!tx_msg.msg[0], "still skipped 29m59s after timeout");
+    mono_elapsed++;
+    add_rx_text(12, "CQ F4ABC JN18", &rx, 1100, 0);
+    on_slot_end(&rx, NULL);
+    expect(!strcmp(tx_msg.msg, "F4ABC ON6URE JO21") && tx_msg.repeats == 4,
+           "eligible after 30 minutes without restarting AA or extending the wait on a skip");
+    tx_stop();
+    simulated_time = 0;
     close_ft8();
     ftx_worker_free();
 }
@@ -1395,6 +1458,8 @@ int __wrap_main(void) {
     repeat_contacts(FTX_PROTOCOL_FT4);
     auto_answer_contacts(FTX_PROTOCOL_FT8);
     auto_answer_contacts(FTX_PROTOCOL_FT4);
+    auto_answer_timeout(FTX_PROTOCOL_FT8);
+    auto_answer_timeout(FTX_PROTOCOL_FT4);
     auto_answer_controls();
     assigned_keys();
     scenario = "fresh Traffic";
