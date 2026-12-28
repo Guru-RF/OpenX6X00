@@ -222,7 +222,7 @@ typedef struct {
     uint8_t             long_msg;
     uint8_t             long_dfn;
     uint8_t             long_dfl;
-    uint8_t             long_fst;   /* the FST key held; a press steps up */
+    uint8_t             long_fst;   /* the FST key held */
 
     /* HMic F1, F2 actions, and F3 (the X6200's H-22) */
 

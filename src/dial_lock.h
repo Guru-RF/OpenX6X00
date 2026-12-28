@@ -9,7 +9,7 @@
 /* The dial is locked while either holds it: the user (FST held, the LOCK key, the Panel's LOCK, a key given
  * Frequency lock in Settings > Keys), shown by LOCK in the frequency strip, or an open app (FT8, WSPR, SSTV on the
  * air ...), whose hold ends with the app and leaves the user's lock as it was. The user's lock is a setting
- * (dial_lock, settings_manager.h): a radio switched off locked starts locked. An app's hold never is: it is not
+ * (cp_dial_lock, settings_manager.h): a radio switched off locked starts locked. An app's hold never is: it is not
  * written, and a start has none. Only the header, so the host test (tools/dial_lock) takes it alone. */
 
 #pragma once

@@ -758,7 +758,7 @@ static void leave(void) {
     vol_set_ctrl(vol_saved);
     buttons_horizontal(main_scr);
     voice_say_prefix("Walkie off");
-    buttons_load_page(&buttons_page_vol_1);         /* as at start */
+    buttons_load_home();                            /* as at start */
     main_display_portrait(false);
     lv_scr_load(main_scr);
 }

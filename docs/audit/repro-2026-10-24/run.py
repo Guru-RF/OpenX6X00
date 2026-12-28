@@ -608,8 +608,8 @@ def freq_lock():
             "int32_t subject_i_get(SubjectInt *s);\nvoid subject_i_set(SubjectInt *s, int32_t v);\n"
             "void freq_strip_set_lock(bool user_lock);\nvoid info_lock_mode(bool lock);\n"
             '#include "dial_lock.h"\n'
-            "static SubjectInt *freq_lock;\nstatic dial_lock_t dial;\nstatic int cfg_dial_lock;\n"
-            "#define param_i_get(p) (p)\n#define param_i_set(p, v) ((p) = (v))\n"
+            "typedef void Subject;\nstatic SubjectInt *freq_lock;\nstatic dial_lock_t dial;\nstatic int cfg_dial_lock;\n"
+            "#define cparam_i_get(p) (p)\n#define cparam_i_set(p, v) ((p) = (v), on_dial_lock(0, 0))\n"
             "static bool band_lock, mode_lock, ab_lock;\n" +
             screen[end_of("static bool cw_mode("):end_of("toggle_freq_lock(void) {")] + "\n" +
             screen[screen.index("void main_screen_lock_freq("):end_of("bool main_screen_freq_locked(")] + "\n"

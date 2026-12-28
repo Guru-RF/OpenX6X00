@@ -274,11 +274,14 @@ static bool tune(int16_t row, bool close, bool open_app) {
 
     channel_t ch = *c;      /* a copy: an app that opens may read the file again (WeFax lists the WEFAX channels) */
 
+    bool locked = main_screen_freq_user_locked();
     recalled = row;
     recall_to = ch.mode;
     /* The app first, then the channel: an app opens where it was last used, and tuned first the radio ended there.
      * The app's own close brings the radio back to where it was before the recall, as for an app opened by hand */
     if (!channel_recall(&ch, open_app, &recall_ops) && close) dialog_destruct();
+    /* Keep LOCK through a deliberate recall even onto another band or mode. */
+    if (locked) main_screen_user_lock_freq(true);
     return true;        /* tuned */
 }
 

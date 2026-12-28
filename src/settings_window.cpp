@@ -44,6 +44,7 @@ extern "C" {
     #include "theme.h"
     #include "fonts/font_select.h"
     #include "params/params.h"
+    #include "key_bindings.h"
     #include "params/db.h"
     #include "screen_idle.h"
     #include "screen_light.h"
@@ -879,161 +880,60 @@ static uint8_t make_mag(uint8_t row) {
     return row + 1;
 }
 
-/* What the front keys do when held, what the hand mic keys do */
+/* The live controls, cleared with their page. A change from the web or a reset
+ * updates them in place, keeping the knob and scroll position. */
+static std::vector<lv_obj_t *> key_choices;
+static lv_obj_t *mic_updown_choice;
 
-typedef struct {
-    const char     *label;
-    press_action_t  action;
-} key_action_t;
+static unsigned key_selection(const key_binding_t *b) {
+    size_t n;
+    const key_action_t *list = key_actions(b->section, &n);
 
-static const key_action_t front_actions[] = {
-    {" None ", ACTION_NONE},
-    {" Screenshot ", ACTION_SCREENSHOT},
-    {" RX recorder on/off ", ACTION_RECORDER},
-    {" Screen rec on/off ", ACTION_SCREEN_REC},
-    {" Mute ", ACTION_MUTE},
-    {" Charger Off/On/Shadow ", ACTION_CHARGER},    /* General > CONTROLS > Charger to its next state (#276) */
-    {" Frequency lock on/off ", ACTION_FREQ_LOCK},
-    {" Speech mode ", ACTION_VOICE_MODE},
-    {" Step up ", ACTION_STEP_UP},
-    {" Step down ", ACTION_STEP_DOWN},     /* FST's long press until it is changed */
-    {" WF mode ", ACTION_WF_MODE},
-    {" WF 3D on/off ", ACTION_WF_3D},
-    {" WF full screen on/off ", ACTION_WF_FULL},
-    {" CW decoder on/off ", ACTION_CW_DECODER},
-    {" CW ZAP ", ACTION_CW_ZAP},
-    {" SWL panel ", ACTION_SWL_PANEL},
-    {" SWL: save channel ", ACTION_SWL_SAVE},
-    {" ATT on/off ", ACTION_ATT_TOGGLE},
-    {" PRE on/off ", ACTION_PRE_TOGGLE},
-    {" Tuner on/off ", ACTION_ATU_TOGGLE},
-    {" Tuner: tune ", ACTION_ATU_TUNE},
-    {" TUNE ext. tuner on/off ", ACTION_EXT_TUNE},
-    /* Digital modes, in the order of the Modes menu */
-    {" APP RTTY ", ACTION_APP_RTTY},
-    {" APP FT8 ", ACTION_APP_FT8},
-    {" APP WSPR ", ACTION_APP_WSPR},
-    {" APP JS8 ", ACTION_APP_JS8},
-    {" APP SSTV ", ACTION_APP_SSTV},
-    {" APP WeFax ", ACTION_APP_WEFAX},
-    {" APP NavTex ", ACTION_APP_NAVTEX},
-    {" APP RADE ", ACTION_APP_FREEDV},
-    /* Tools */
-    {" APP Cluster ", ACTION_APP_CLUSTER},
-    {" APP xOTA Hunter ", ACTION_APP_XOTA},
-    {" APP CW Trainer ", ACTION_APP_CWTRAINER},
-    {" APP CW Keyboard ", ACTION_APP_CW_KBD},
-    {" APP CW Console ", ACTION_APP_CW_CONSOLE},
-    {" APP Mail ", ACTION_APP_MAIL},
-    {" APP Field Ops ", ACTION_APP_FIELD},
-    {" APP Bands ", ACTION_APP_BANDS},
-    {" APP Propagation ", ACTION_APP_PROPAGATION},
-    {" APP Channels ", ACTION_APP_CHANNELS},
-    {" APP Scanner ", ACTION_APP_SCAN},
-    {" APP Internet radio ", ACTION_APP_IRADIO},
-    {" APP Zello ", ACTION_APP_ZELLO},
-    {" APP SVXConnect ", ACTION_APP_SVX},
-    {" APP DMR ", ACTION_APP_DMR},
-    {" APP HFDL ", ACTION_APP_HFDL},
-    {" APP Flights ", ACTION_APP_FLIGHTS},
-    {" APP HF Air Band ", ACTION_APP_AERO},
-    {" APP CB ", ACTION_APP_CB},
-    {" APP Weather ", ACTION_APP_METEO},
-    {" APP RX recorder ", ACTION_APP_RECORDER},
-    {" APP SWR Scan ", ACTION_APP_SWRSCAN},
-    {" APP GPS ", ACTION_APP_GPS},
-    {" APP QTH grid ", ACTION_APP_QTH},
-    {" APP Settings ", ACTION_APP_SETTINGS},
-};
+    for (size_t i = 0; i < n; i++)
+        if (list[i].action == *b->value) return i + (b->initial == KEY_DEFAULT);
+    return 0;
+}
 
-static const key_action_t mic_actions[] = {
-    {" None ", ACTION_NONE},
-    {" RX recorder on/off ", ACTION_RECORDER},
-    {" Screen rec on/off ", ACTION_SCREEN_REC},
-    {" Mute ", ACTION_MUTE},
-    {" Charger Off/On/Shadow ", ACTION_CHARGER},
-    {" Step up ", ACTION_STEP_UP},
-    {" Step down ", ACTION_STEP_DOWN},
-    {" Frequency lock on/off ", ACTION_FREQ_LOCK},
-    {" Speech mode ", ACTION_VOICE_MODE},
-    {" NR toggle ", ACTION_NR_TOGGLE},
-    {" NB toggle ", ACTION_NB_TOGGLE},
-    {" WF mode ", ACTION_WF_MODE},
-    {" WF 3D on/off ", ACTION_WF_3D},
-    {" WF full screen on/off ", ACTION_WF_FULL},
-    {" CW decoder on/off ", ACTION_CW_DECODER},
-    {" CW ZAP ", ACTION_CW_ZAP},
-    {" SWL panel ", ACTION_SWL_PANEL},
-    {" SWL: save channel ", ACTION_SWL_SAVE},
-    {" ATT on/off ", ACTION_ATT_TOGGLE},
-    {" PRE on/off ", ACTION_PRE_TOGGLE},
-    {" Tuner on/off ", ACTION_ATU_TOGGLE},
-    {" Tuner: tune ", ACTION_ATU_TUNE},
-    {" TUNE ext. tuner on/off ", ACTION_EXT_TUNE},
-};
+void settings_keys_refresh() {
+    buttons_home_update();
+    for (size_t i = 0; i < key_choices.size(); i++)
+        lv_dropdown_set_selected(key_choices[i], key_selection(&key_bindings[i]));
+    if (mic_updown_choice) lv_dropdown_set_selected(mic_updown_choice, cfg_sm.p_mic_updown.get());
+}
 
-#define KEY_ROWS_FRONT  7   /* then the hand mic's */
-
-typedef struct {
-    const char *label;
-    uint8_t    *val;
-    bool       *dirty;
-} key_row_t;
-
-static const key_row_t key_rows[] = {
-    {"GEN", &params.long_gen, &params.dirty.long_gen},
-    {"APP", &params.long_app, &params.dirty.long_app},
-    {"KEY", &params.long_key, &params.dirty.long_key},
-    {"MSG", &params.long_msg, &params.dirty.long_msg},
-    {"DFN", &params.long_dfn, &params.dirty.long_dfn},
-    {"DFL", &params.long_dfl, &params.dirty.long_dfl},
-    {"FST", &params.long_fst, &params.dirty.long_fst},     /* the tuning step key: a press steps up */
-    {"F1", &params.press_f1, &params.dirty.press_f1},
-    {"F2", &params.press_f2, &params.dirty.press_f2},
-#ifdef BOARD_X6200
-    {"F3", &params.press_f3, &params.dirty.press_f3},       /* the H-22 has an F3, the X6100's mic not */
-#endif
-    {"F1 long", &params.long_f1, &params.dirty.long_f1},
-    {"F2 long", &params.long_f2, &params.dirty.long_f2},
-#ifdef BOARD_X6200
-    {"F3 long", &params.long_f3, &params.dirty.long_f3},
-#endif
-};
-
-static const key_action_t * key_actions(const key_row_t *k, size_t *n) {
-    if (k < key_rows + KEY_ROWS_FRONT) {
-        *n = sizeof(front_actions) / sizeof(front_actions[0]);
-        return front_actions;
-    }
-    *n = sizeof(mic_actions) / sizeof(mic_actions[0]);
-    return mic_actions;
+void settings_keys_reset() {
+    key_defaults(true);
+    cfg_sm.p_mic_updown.set(0);
+    settings_keys_refresh();
 }
 
 static void key_action_cb(lv_event_t *e) {
-    const key_row_t *k = (const key_row_t *)lv_event_get_user_data(e);
-    size_t           n;
-    press_action_t   action = key_actions(k, &n)[lv_dropdown_get_selected(lv_event_get_target(e))].action;
+    const auto *b = (const key_binding_t *)lv_event_get_user_data(e);
+    size_t n;
+    const key_action_t *list = key_actions(b->section, &n);
+    int index = lv_dropdown_get_selected(lv_event_get_target(e)) - (b->initial == KEY_DEFAULT);
 
-    params_lock();
-    *k->val = action;
-    params_unlock(k->dirty);
+    if (index >= (int)n) return;
+    if (key_assign(b, index < 0 ? (int)KEY_DEFAULT : (int)list[index].action) && b->section == KEYS_MAIN)
+        buttons_home_update();
 }
 
-/* key_rows from `first` to `last` (exclusive) */
-static uint8_t make_key_rows(uint8_t row, int first, int last) {
-    for (int i = first; i < last; i++) {
-        const key_row_t    *k = &key_rows[i];
-        size_t              n;
-        const key_action_t *list = key_actions(k, &n);
-        std::string         options;
-        uint16_t            sel = 0;
+static uint8_t make_key_rows(uint8_t row, key_section_t section) {
+    size_t n;
+    const key_action_t *list = key_actions(section, &n);
+    std::string options;
 
-        for (size_t a = 0; a < n; a++) {
-            options += std::string(a ? "\n" : "") + list[a].label;
-            if (list[a].action == *k->val) sel = a;
-        }
-        wl_row_label(row, k->label);
-        row_choice(row++, 1, 6, SMALL_6, options.c_str(), sel, key_action_cb, (void *)k);
+    if (section == KEYS_SHORT || section == KEYS_MAIN) options = " Default ";
+    for (size_t i = 0; i < n; i++) {
+        if (!options.empty()) options += "\n";
+        options += std::string(" ") + list[i].label + " ";
+    }
+    key_choices.resize(key_binding_count);
+    for (size_t i = 0; i < key_binding_count; i++) {
+        const auto *b = &key_bindings[i];
+        if (b->section != section) continue;
+        wl_row_label(row, b->label);
+        key_choices[i] = row_choice(row++, 1, 6, SMALL_6, options.c_str(), key_selection(b), key_action_cb, (void *)b);
     }
     return row;
 }
@@ -3577,6 +3477,8 @@ static void grid_delete() {
         lv_group_focus_cb_t cb = lv_group_get_focus_cb(keyboard_group);
 
         observers.clear();     /* their controls go with the page */
+        key_choices.clear();
+        mic_updown_choice = NULL;
         lv_group_set_editing(keyboard_group, false);
         /* Not while the rows go: the focus steps back over them and focus_cb() would colour
          * a row label already deleted (Settings opened again on the theme, then a tab) */
@@ -4470,20 +4372,26 @@ static uint8_t make_kbd_devices(uint8_t row) {
     return row;
 }
 
-/* What the front keys (long press) and the hand mic keys do, the USB paddle */
 static void make_keys_page() {
-    uint8_t row;
-
     grid_create();
-    row = card_begin("FRONT KEYS, LONG PRESS");
-    row = make_key_rows(row, 0, KEY_ROWS_FRONT);
-    card_end(row);
+    uint8_t row = card_begin("TOP/SIDE KEYS, SHORT PRESS");
+    card_end(make_key_rows(row, KEYS_SHORT));
 
-    /* UP/DOWN: the channels, or the VFO a step as the main knob (#300, mic_updown.h); screen_main.c reads it at each
-     * press */
+    row = card_begin("MAIN SCREEN SOFTKEYS");
+    card_end(make_key_rows(row, KEYS_MAIN));
+
+    row = card_begin("FRONT KEYS, LONG PRESS");
+    card_end(make_key_rows(row, KEYS_LONG));
+
     row = card_begin("HAND MIC KEYS");
-    row = make_param_choice(row, "Hand mic UP/DOWN", " Channels \n Tune ", cfg_sm.p_mic_updown);
-    row = make_key_rows(row, KEY_ROWS_FRONT, sizeof(key_rows) / sizeof(key_rows[0]));
+    wl_row_label(row, "Hand mic UP/DOWN");
+    mic_updown_choice = row_choice(row++, 1, 3, SMALL_3, " Channels \n Tune ", cfg_sm.p_mic_updown.get(),
+                                  int_choice_cb, &cfg_sm.p_mic_updown);
+    card_end(make_key_rows(row, KEYS_MIC));
+
+    row = card_begin("KEY ASSIGNMENTS");
+    wl_row_label(row, "All keys and hand mic");
+    wl_button(row++, "Reset defaults", [](lv_event_t *) { settings_keys_reset(); });
     card_end(row);
 
     row = card_begin("PADDLE");

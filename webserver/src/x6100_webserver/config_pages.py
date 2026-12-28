@@ -366,3 +366,35 @@ def zone_set():
     except OSError as e:
         return api_error(500, f"Failed to set timezone: {e}")
     return {"status": "success", "msg": "Timezone updated successfully"}
+
+
+@app.get('/keys')
+def keys_page():
+    return bottle.template('keys')
+
+
+@app.get('/api/keys')
+@app.post('/api/keys')
+def key_assignments():
+    bottle.response.set_header('Cache-Control', 'no-store')
+    read = bottle.request.method == 'GET'
+    cmd = {"cmd": "keys_get"}
+    if not read:
+        try:
+            data = bottle.request.json
+        except ValueError:
+            data = None
+        if isinstance(data, dict) and set(data) == {"reset"} and data["reset"] is True:
+            cmd = {"cmd": "keys_reset"}
+        elif (isinstance(data, dict) and set(data) == {"name", "val"} and
+              isinstance(data["name"], str) and re.fullmatch(r"[a-z0-9_]{1,24}", data["name"]) and
+              type(data["val"]) is int and 0 <= data["val"] <= 255):
+            cmd = dict(data, cmd="keys_set")
+        else:
+            return api_error(400, "Invalid key assignment")
+    reply = display_call(cmd)
+    if not isinstance(reply, dict) or not reply:
+        return api_error(503, "Radio GUI not reachable")
+    if reply.pop("t", None) != ("keys" if read else "ok"):
+        return api_error(409, reply.get("err", "Rejected by the radio"))
+    return reply if read else {"status": "OK"}

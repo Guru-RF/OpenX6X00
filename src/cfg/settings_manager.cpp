@@ -55,6 +55,12 @@ SettingsManager::SettingsManager()
       // switch_mode() whenever the current mode changes.
       cp_cur_mode([this]() { return cur_mode_get(); }, [this](int32_t mode) { cur_mode_set(mode); }),
 
+      cp_dial_lock([this]() { return (p_band_dial_locks.get() >> cp_cur_mode.get()) & 1; },
+                   [this](int32_t on) {
+                       int32_t mask = p_band_dial_locks.get(), bit = 1 << cp_cur_mode.get();
+                       p_band_dial_locks.set(on ? mask | bit : mask & ~bit);
+                   }),
+
       // Computed current VFO's att/pre/agc. The compute fns read the active
       // VFO's value; the reverse fns write back into it.
       cp_cur_att([this]() { return cur_att_get(); }, [this](int32_t att) { cur_att_set(att); }),
@@ -160,6 +166,14 @@ void SettingsManager::init_load(void (*on_db_error)(const char *msg)) {
     cp_cur_mode.bind(p_band_vfob_mode);
     cp_cur_mode.bind(p_band_current_vfo);
     cp_cur_mode.recompute();
+
+    cp_dial_lock.bind(p_band_dial_locks);
+    cp_dial_lock.bind(cp_cur_mode);
+    cp_dial_lock.recompute();
+    if (p_dial_lock.get()) {
+        cp_dial_lock.set(1);
+        p_dial_lock.set(0);
+    }
 
     // The starting mode is the active VFO's mode of the restored band.
     mode_group_id_ = mode_group((radio_mode_t)cp_cur_mode.get());

@@ -47,6 +47,8 @@
  */
 
 #include "cfg_socket.h"
+#include "settings_window.h"
+#include "key_bindings.h"
 #include "custom_markers.h"
 
 #include "cfg/settings_manager.h"
@@ -800,6 +802,71 @@ static const char *readiness_get(char *out, size_t size, int *l) {
     return NULL;
 }
 
+/* Only the radio knows which mic keys exist and which actions each list offers.
+ * Read and write on the GUI thread so a reply includes any edit just made. */
+struct keys_job {
+    const char *cmd;
+    cJSON *req;
+    const char *error;
+    std::string &reply;
+};
+
+static void keys_request(void *arg) {
+    auto &j = *static_cast<keys_job *>(arg);
+    if (!strcmp(j.cmd, "keys_reset")) {
+        settings_keys_reset();
+        return;
+    }
+    if (!strcmp(j.cmd, "keys_set")) {
+        cJSON *name = cJSON_GetObjectItemCaseSensitive(j.req, "name");
+        cJSON *val = cJSON_GetObjectItemCaseSensitive(j.req, "val");
+        j.error = "Invalid key or action";
+        if (!cJSON_IsString(name) || !cJSON_IsNumber(val) || val->valuedouble != val->valueint) return;
+        if (!strcmp(name->valuestring, "mic_updown")) {
+            if (val->valueint != 0 && val->valueint != 1) return;
+            cfg_sm.p_mic_updown.set(val->valueint);
+        } else if (!key_assign(key_by_name(name->valuestring), val->valueint)) {
+            return;
+        }
+        settings_keys_refresh();
+        j.error = nullptr;
+        return;
+    }
+
+    static const char *sections[] = {"short", "main", "long", "mic"};
+    cJSON *root = cJSON_CreateObject();
+    cJSON *rows = cJSON_AddArrayToObject(root, "rows");
+    bool ok = rows && cJSON_AddStringToObject(root, "t", "keys") &&
+              cJSON_AddNumberToObject(root, "default", KEY_DEFAULT) &&
+              cJSON_AddNumberToObject(root, "mic_updown", cfg_sm.p_mic_updown.get());
+    for (size_t i = 0; ok && i < key_binding_count; i++) {
+        const auto &b = key_bindings[i];
+        cJSON *row = cJSON_CreateObject();
+        ok = row && cJSON_AddItemToArray(rows, row) &&
+             cJSON_AddStringToObject(row, "name", b.name) && cJSON_AddStringToObject(row, "label", b.label) &&
+             cJSON_AddStringToObject(row, "section", sections[b.section]) && cJSON_AddNumberToObject(row, "val", *b.value);
+    }
+    for (auto section : {KEYS_SHORT, KEYS_MIC}) {
+        size_t n;
+        const auto *list = key_actions(section, &n);
+        cJSON *actions = cJSON_AddArrayToObject(root, section == KEYS_MIC ? "mic" : "front");
+        for (size_t i = 0; ok && i < n; i++) {
+            cJSON *a = cJSON_CreateObject();
+            ok = a && cJSON_AddItemToArray(actions, a) && cJSON_AddNumberToObject(a, "val", list[i].action) &&
+                 cJSON_AddStringToObject(a, "label", list[i].label);
+        }
+    }
+    char *text = ok ? cJSON_PrintUnformatted(root) : nullptr;
+    cJSON_Delete(root);
+    if (!text) {
+        j.error = "No memory";
+        return;
+    }
+    j.reply = text;
+    free(text);
+    j.reply += '\n';
+}
+
 /* The answer to one request line */
 static std::string handle_line(const char *line) {
     char out[OUT_SIZE];
@@ -821,6 +888,10 @@ static std::string handle_line(const char *line) {
             err = "Busy, try again";
         else if (!(err = job.error))
             l = strlen(out);
+    } else if (!strcmp(name->valuestring, "keys_get") || !strcmp(name->valuestring, "keys_set") ||
+               !strcmp(name->valuestring, "keys_reset")) {
+        keys_job job{name->valuestring, req, nullptr, reply};
+        err = scheduler_call(keys_request, &job) ? job.error : "Busy, try again";
     } else if (!strcmp(name->valuestring, "disp_get")) {
         l = disp_get(out, size);
     } else if (!strcmp(name->valuestring, "disp_set")) {

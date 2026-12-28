@@ -57,7 +57,7 @@ void main_screen_wf_full_end(void);
 /* The decoder's text over the whole screen (#352) ends: its panel goes (text_panel.cpp) */
 void main_screen_text_full_end(void);
 
-/* Apps and the actions a long press or a hand mic F key can be given */
+/* Apps and the actions offered in Settings > Keys */
 void main_screen_start_app(press_action_t app);
 /* A shortcut with an explicit target, independent of the decoder launch preference. */
 void main_screen_start_rtty_at(int32_t freq, int32_t mode);

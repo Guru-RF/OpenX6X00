@@ -441,7 +441,9 @@ Apps and the cluster column can take a knob temporarily.
   their own filters.
 - At first VOL has Volume, RF gain, the filter edges and TX power, and the MFK
   Spectrum Zoom and DNF. Volume never leaves VOL.
-- GEN shows the VOL pages, then the MFK pages: VOL 1:2 (Volume, Squelch, RF
+- If you assigned any [main screen softkeys](#keys-tab), GEN shows your
+  buttons first. GEN then steps through VOL and MFK, as it does by default.
+  The standard pages are VOL 1:2 (Volume, Squelch, RF
   gain, TX power), VOL 2:2 (Brightness, PRE, ATT, ATU), MFK 1:4 to 4:4.
 - Brightness (VOL 2:2, F2) is the screen's, the one of Settings > Display >
   BACKLIGHT: a press puts it on VOL, and a turn sets it from 0 to 9 and
@@ -488,10 +490,30 @@ without a key, and the waterfall shows down to the bottom of the screen.
   the APP grid keep their buttons, and the walkie screen always shows them.
   After an app closes they hide again once the time has gone by.
 
-Long press. Each button group (GEN, APP, KEY, MSG, DFN, DFL) has a
-long-press action, and so has FST, the tuning step key: a press steps up,
-held it steps down until you give it another action (Frequency lock on/off,
-as on the stock firmware, say). The steps are 10 Hz, 100 Hz, 500 Hz, 1 kHz,
+**Short presses.** On either radio, open [Settings > Keys](#keys-tab) or
+**System > Keys** in the browser. Choose an action for FST, ATU, A/B,
+BAND UP, BAND DOWN, AM, CW or SSB. POWER and PTT stay fixed. A change to a
+short press leaves the hold alone. A BAND key on Default steps immediately
+and repeats while held. An assigned BAND key runs once per press. An app
+that uses BAND for its own list keeps it.
+
+**Main screen softkeys.** Give F1 through F5 any of the front key actions
+below. For example, put Frequency lock on/off on F1 and APP FT8 on F2.
+The buttons show Dial lock and FT8. The labels apply to the physical keys
+and their touch buttons. Your row appears at startup and when you leave an
+app with GEN. Press GEN again for the normal VOL and MFK pages, even if you
+assigned F1. Apps, Settings and Walkie Talkie keep their own buttons.
+
+Choose **Default** for the usual function of a single short press or
+softkey. **None** makes that press do nothing. To restore all assignments
+in one step, use **Reset defaults** under KEY ASSIGNMENTS or **Reset all
+key assignments** in the browser. This includes long presses and hand mic
+keys, including UP/DOWN. It leaves the paddle, keyboard and saved dial
+locks alone.
+
+**Long presses.** Each button group (GEN, APP, KEY, MSG, DFN, DFL) has a
+long-press action, and so has FST, the tuning step key. By default, tapping
+FST steps up and holding it steps down. The steps are 10 Hz, 100 Hz, 500 Hz, 1 kHz,
 5 kHz, 10 kHz, 25 kHz and 100 kHz; up to v0.3.9 they stopped at 5 kHz (#234).
 [Tuning steps from, to](#waterfall) (Settings > Display) narrows them to a
 range of them.
@@ -506,7 +528,7 @@ Out of the box:
 | APP | the RX recorder (the app) |
 | KEY | none |
 | MSG | RX recorder on/off |
-| DFN | none |
+| DFN | speech mode |
 | DFL | WF full screen on/off: the waterfall over the whole screen, and back; with the CW decoder's or RTTY's text on the screen, that text over the whole screen too (see [Waterfall](#waterfall)). Up to v0.3.13 DFL had none; a radio whose DFL long press was set in Settings > Keys, to None too, keeps what it was set to. The X6100 hand mic's FIL held does DFL's long press |
 | FST | step down |
 
@@ -516,9 +538,9 @@ press time counted as held: a tap of F1 did its long action (#233).
 
 | Kind | Actions |
 |---|---|
-| Quick | none, screenshot, RX recorder on/off, screen rec on/off, mute, Charger Off/On/Shadow (the [Charger](#general-tab) setting to its next state, shown on the screen, #276), frequency lock on/off, step up, step down, WF mode, WF 3D on/off, WF full screen on/off (the waterfall over the whole screen, and back: see [Waterfall](#waterfall)), CW decoder on/off, CW ZAP (in CW and CW-R, the dial onto the signal the CW Tuner hears, as the CW 1:2 ZAP button; up to v0.3.9 neither was a key action, #196), SWL panel (as the X6100 hand mic's GENE: the broadcast stations on the air within 2 kHz, again the next one), SWL: save channel (as its NW: the station shown saved as a channel; up to v0.3.11 neither was a key action, so an X6200 could not open the panel, #155), ATT on/off, PRE on/off, tuner on/off, tuner tune (transmits a carrier), TUNE ext. tuner on/off (a carrier for a tuner at the antenna, see [TUNE for an external tuner](#tune-for-an-external-tuner)) |
+| Quick | none, screenshot, RX recorder on/off, screen rec on/off, mute, speech mode, Charger Off/On/Shadow (the [Charger](#general-tab) setting to its next state, shown on the screen, #276), frequency lock on/off, step up, step down, WF mode, WF 3D on/off, WF full screen on/off (the waterfall over the whole screen, and back: see [Waterfall](#waterfall)), CW decoder on/off, CW ZAP (in CW and CW-R, the dial onto the signal the CW Tuner hears, as the CW 1:2 ZAP button; up to v0.3.9 neither was a key action, #196), SWL panel (as the X6100 hand mic's GENE: the broadcast stations on the air within 2 kHz, again the next one), SWL: save channel (as its NW: the station shown saved as a channel; up to v0.3.11 neither was a key action, so an X6200 could not open the panel, #155), ATT on/off, PRE on/off, tuner on/off, tuner tune (transmits a carrier), TUNE ext. tuner on/off (a carrier for a tuner at the antenna, see [TUNE for an external tuner](#tune-for-an-external-tuner)) |
 | Digital modes | RTTY, FT8, WSPR, JS8, SSTV, WeFax, NavTex, RADE |
-| Tools | Cluster, CW Trainer, CW Keyboard, CW Console, Field Ops, Bands, Propagation, Channels, Scanner, Internet radio, RX recorder, SWR Scan, GPS / Clock, QTH grid, Settings |
+| Tools | Cluster, xOTA Hunter, CW Trainer, CW Keyboard, CW Console, Mail, Field Ops, Bands, Propagation, Channels, Scanner, Internet radio, Zello, SVXConnect, DMR, HFDL, Flights, HF Air Band, CB, Weather, RX recorder, SWR Scan, GPS / Clock, QTH grid, Settings |
 
 The hand mic F1 and F2 keys (and the H-22's F3 on the X6200), short and long
 press, are set in the same tab, from the quick actions (all but the
@@ -535,14 +557,18 @@ and a key held while another one was pressed lost its long press.
 
 Frequency lock. The LOCK key (X6100), the X6100 mic's SPCH key, a
 keyboard's Scroll Lock or CapsLock+K, the browser panel's LOCK and any key
-given "Frequency lock on/off" in Settings > Keys (a long press of GEN, APP,
-KEY, MSG, DFN, DFL or FST, a hand mic F key) turn it on and off. The X6200
-has no LOCK key: give it to FST's long press, as on the stock firmware, or
-to another of those. Each turn says "Dial locked" or "Dial unlocked" on the
-screen. The lock is kept with the settings: a radio switched off locked
-starts locked, with LOCK in the frequency strip (up to v0.3.13 every start
-was unlocked, issue #342). Only your own lock is kept, not the hold an app
-has on the dial while it is open.
+given "Frequency lock on/off" in Settings > Keys turn it on and off.
+The X6200 has no LOCK key. You can give the action to FST's long press,
+as on the stock firmware. Each change says "Dial locked" or "Dial unlocked"
+on the screen.
+
+The radio remembers LOCK for each band and mode, including across restarts.
+For example, lock the dial on 20 m USB, then select CW on 20 m. CW stays
+unlocked until you lock it. Select USB again and LOCK comes back. USB and
+USB-D have separate locks, as do CW and CW-R. Both VFOs share the same lock
+on the same band and mode. On upgrading, an existing lock goes with the
+band and mode the radio starts on. An app's hold is never saved.
+
 Held, the X6100's LOCK key restarts the radio's base board instead, a way
 out when the base stops answering: after the long press the screen counts
 down "Keep holding LOCK to restart: 4 s", and the restart comes 5 s after
@@ -555,8 +581,9 @@ Ops' band tune are refused. The band keys, memories, channels (the
 CHANNELS window and the hand mic's UP/DOWN on Channels), cluster spots and CAT
 still tune: they are chosen, and LOCK is there against a knob turned by
 accident. The hand mic's UP/DOWN on Tune are the knob: LOCK stops them.
-LOCK stays on after them. Up to v0.3.11 LOCK refused channels too
-(issue #111).
+A channel recalled with LOCK on keeps the dial locked, even if the
+channel takes you to another band or mode. Other band or mode changes
+bring back the lock saved there.
 - LOCK is left of the frequency; in VISION in front of the locator; in Black
   Metal and Total Black on the right, between the other VFO and the A/B
   badge, and left of the frequency while an app window is open. On the
@@ -1863,8 +1890,7 @@ band plan strip, the scale's lines, the cluster spots and the cluster column;
 the top bars, the frequency strip, the S-meter, the spectrum and the buttons
 are out of sight. Off by default, and not kept over a restart.
 
-- On and off: give a key "WF full screen on/off" in Settings > Keys (the long
-  press of GEN, APP, KEY, MSG, DFN, DFL or FST, or a hand mic F key). The same
+- Give a key "WF full screen on/off" in [Settings > Keys](#keys-tab). The same
   key goes back. Out of the box it is DFL's long press (and so the X6100
   hand mic's FIL held), see [Buttons and knobs](#buttons-and-knobs).
 - A tag in the bottom left corner keeps the frequency and the mode in sight.
@@ -2212,8 +2238,7 @@ Whether the base charges: External on the [Info tab](#info-tab), for example
 "12.1 V  charging".
 
 From a key, without opening Settings: give a key "Charger Off/On/Shadow" in
-Settings > Keys (the long press of GEN, APP, KEY, MSG, DFN, DFL or FST, or a
-hand mic F key). Each use takes the setting to its next state, Off, On,
+[Settings > Keys](#keys-tab). Each use takes the setting to its next state, Off, On,
 Shadow and round to Off, tells the base at once as the row in Settings does,
 and says the new state on the screen, "Charger: Shadow" (issue #276).
 
@@ -2766,10 +2791,17 @@ by itself. The 20 MHz and channel 12 and 13 settings in `x6100-wifi.conf` are
 
 ### Keys tab
 
+**Settings > Keys** on the X6100 and X6200 and **System > Keys** in the
+browser share the same assignments. Changes take effect immediately.
+See [Buttons and knobs](#buttons-and-knobs) for the action list and defaults.
+
 | Card | Options |
 |---|---|
+| TOP/SIDE KEYS, SHORT PRESS | FST, ATU, A/B, BAND UP, BAND DOWN, AM, CW and SSB. POWER and PTT stay fixed |
+| MAIN SCREEN SOFTKEYS | F1 through F5 on the first GEN page. Each label follows its action |
 | FRONT KEYS, LONG PRESS | the long-press action of GEN, APP, KEY, MSG, DFN, DFL and FST (see [Buttons and knobs](#buttons-and-knobs)) |
 | HAND MIC KEYS | Hand mic UP/DOWN (Channels, the default: UP and DOWN recall the channels; Tune: they move the frequency a step, as the main knob), F1, F2, F1 long, F2 long; on the X6200 F3 and F3 long too, for the H-22's F3 (see [Hand mic](#hand-mic)) |
+| KEY ASSIGNMENTS | Reset defaults restores the four groups above in one step |
 | PADDLE | USB paddles: Connected, the dit/dah of each kind, Learn dit and dah, Swap dit and dah, Serial port (see [USB paddle](#usb-paddle)) |
 | KEYBOARD | Layout of a USB or Bluetooth keyboard: US by default, UK, German, French and others (see [Keyboard](#keyboard)) |
 
@@ -3120,9 +3152,8 @@ Weather. All are on by default.
   pages, at once. The others close up, in the order they had: no empty tile
   and no empty button in between, and a page fewer when a page's worth is
   hidden (25 apps on seven pages, 24 on six, 20 on five, `APP 1:5` to `APP 5:5`).
-- Only the menus change. A key you gave to the app in Settings > Keys (the
-  long press of a front key, a hand mic key) still opens it, and so does
-  anything else that opens it directly. An app that is running goes on, and
+- Only the menus change. A key you gave to the app in Settings > Keys
+  still opens it, and so does anything else that opens it directly. An app that is running goes on, and
   so does what it has under way: a recording, a screen recording, Winlink
   switched on. Screen rec also stays on MFK 3:4, and Walkie Talkie in
   Settings > General and Settings > Walkie.
@@ -8734,6 +8765,7 @@ The menu has General and six groups:
 | | Gallery | screen recordings, voice recordings, screenshots, SSTV and WeFax pictures (see below) |
 | | Backup | download settings, memories, cluster, TCI server, QSO log, voice messages, your own boot picture, the apps' lists (GhostNet's settings and nets file, the Internet radio's favourites and country, the Zello channels, the SVXConnect settings, the DMR settings; Flights, HF Air Band and CB keep theirs in the settings) (optionally CW trainer and WiFi) as one file, and restore the parts you choose (restored WiFi networks are taken a few seconds after, no restart needed; see below) |
 | System | Display | every display option of the radio, a few station options of the other tabs (independent VFOs, the band plan, the WR12, [TX ranges, the own list and TX outside ham bands](#amateur-bands-only) in the Transmitter card), and the [boot picture](#boot-picture) (see below) |
+| | Keys | assign short presses, main screen F1 through F5, long presses and hand mic keys, or restore their defaults (see [Keys tab](#keys-tab)) |
 | | Time | local and server time; Sync sets the radio clock from the browser's, in the radio's timezone; NTP sync; timezone |
 | | Network | the radio's [network name](#network-name), its [other names](#the-radios-own-names), and DHCP or a static address for each [saved WiFi network](#wireless-tab) and the [USB Ethernet adapter](#ethernet) |
 | | TCI | enable the [TCI server](#tci-server), set its port |

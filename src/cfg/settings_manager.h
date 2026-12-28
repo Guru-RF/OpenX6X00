@@ -237,9 +237,7 @@ class SettingsManager {
         StorageType::GLOBAL, pending_writes_, &global_params_};
     Parameter<int32_t> p_freq_step_hi{"freq_step_hi", FREQ_STEPS_N - 1, 0, FREQ_STEPS_N - 1,
         StorageType::GLOBAL, pending_writes_, &global_params_};
-    // The user's frequency lock (FST held, LOCK, the Panel's LOCK, a key given Frequency lock), kept across a
-    // restart (#342): screen_main.c writes it with each change of the user's lock and starts with it. No row in
-    // Settings. An app's hold of the dial is never in it (dial_lock.h)
+    // Import the old global lock once on the starting band and mode (#111).
     Parameter<int32_t> p_dial_lock{"dial_lock", false, 0, 1,
         StorageType::GLOBAL, pending_writes_, &global_params_};
     // DFL: keep the width when turning either filter edge in SSB and DIG.
@@ -931,6 +929,10 @@ class SettingsManager {
         StorageType::GLOBAL, pending_writes_, &global_params_};
 
     // --- BAND params (`band_params` table) ---
+    // One bit per exact radio_mode_t, shared by both VFOs. An unvisited band starts unlocked.
+    static_assert(radio_mode_last < 31);
+    Parameter<int32_t> p_band_dial_locks{"dial_locks", 0, {},
+        StorageType::BAND, pending_writes_, [this] { p_band_dial_locks.set_quiet(0); }, &band_params_};
     Parameter<int32_t> p_band_current_vfo{"vfo", (int32_t)RADIO_VFO_A, 0, 1,
         StorageType::BAND, pending_writes_, &band_params_};
     Parameter<int32_t> p_band_if_shift{"if_shift", 0, -40'000, 40'000,
@@ -1088,6 +1090,7 @@ class SettingsManager {
     // Analogous to cp_fg_freq: p_band_current_vfo selects between the VFO A/B
     // mode params. Constructed with compute/reverse closures in the ctor.
     ComputedParameter<int32_t> cp_cur_mode;
+    ComputedParameter<int32_t> cp_dial_lock;    // the user's lock only, never an app's hold
 
     // Computed parameters for the current VFO's att/pre/agc and the background
     // VFO frequency. Att/pre/agc track the ACTIVE VFO's value; bg_freq returns
