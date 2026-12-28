@@ -54,6 +54,12 @@
 .dial .krow { display:flex; gap:6px; align-items:center; }
 .dial .krow .k { width:40px; height:34px; font-size:16px; }
 .rm-bar { display:flex; gap:10px; align-items:center; flex-wrap:wrap; margin:12px 0; }
+#readiness { padding:10px 14px; font-size:14px; }
+#readiness summary { cursor:pointer; font-weight:600; }
+#readiness[open] summary { margin-bottom:10px; }
+#readiness .health { border-top:1px solid var(--line); padding-top:10px; gap:8px 16px; }
+#readiness button { font-size:inherit; padding:5px 8px; }
+#check-status:empty { display:none; }
 .rm-bar .status { margin-left:auto; }
 .rm-bar button[aria-pressed="true"] { background:#2a7fff; color:#fff; }
 @media (max-width: 760px) {
@@ -99,12 +105,36 @@
   <span class="status" id="st" role="status"></span>
 </div>
 
+% if not get('funnel', False):
+<details class="card" id="readiness">
+  <summary>Station readiness</summary>
+  <p><a href="#snd">Listen</a> · Reception works without internet or a callsign.</p>
+  <p id="check-status" role="status">Checking the radio…</p>
+  <div id="checks" hidden>
+    <p><a href="/ft8#settings">FT8</a> · <span id="check-ft8"></span></p>
+    <p><a href="/winlink">Winlink</a> · <span id="check-winlink"></span></p>
+    <p><a href="#cw-key">CW</a> · <span id="check-cw"></span> · <a href="#key-menu">KEY</a></p>
+    <div class="health">
+      <button type="button" id="station-settings" data-row="station">Station · <span id="check-station"></span></button>
+      <a href="/time">Clock · <span id="check-clock"></span></a>
+      <button type="button" id="storage-settings" data-row="storage">Storage · <span id="check-storage"></span></button>
+      <a href="/files/">Files</a>
+      <button type="button" id="audio-settings" data-row="mic">Radio mic · <span id="check-mic"></span></button>
+      <a href="#mic" id="ptt-source"></a>
+      <a href="#app-menu">Digital app · <span id="check-app"></span></a>
+      <a href="/winlink#modem">Modem</a>
+      <a href="#gen-key" id="close-app">GEN to close the app</a>
+    </div>
+  </div>
+</details>
+% end
+
 <div class="rm" id="rm">
   <div class="rm-top">
     <button class="k ptt" data-key="PTT" id="pttbtn">PTT (hold)</button>
     <div class="tk">
       <button class="k band" data-key="BAND_DOWN">BAND ▼</button><button class="k band" data-key="BAND_UP">BAND ▲</button>
-      <button class="k" data-key="AM">AM</button><button class="k" data-key="CW">CW</button><button class="k" data-key="SSB">SSB</button>
+      <button class="k" data-key="AM">AM</button><button class="k" data-key="CW" id="cw-key">CW</button><button class="k" data-key="SSB">SSB</button>
     </div>
     <div class="tk r">
       <button class="k" data-key="AB">A/B</button><button class="k" data-key="PRE">PRE</button><button class="k" data-key="ATU">ATU</button>
@@ -115,7 +145,7 @@
     <div class="dial sm" id="vol"><span class="lbl">VOL</span><div class="ring" data-push="VOL" role="button" aria-label="VOL knob" title="Drag around it or use the mouse wheel to turn; a click is its push, held for a long press"><i></i></div><div class="krow"><button class="k" data-knob="vol" data-step="-1">−</button><button class="k" data-knob="vol" data-step="1">+</button></div></div>
     <button class="k small pwr" data-key="POWER" title="Tap: screen on/off">POWER</button>
     <div class="fn">
-      <button class="k" data-key="GEN">GEN</button><button class="k" data-key="APP">APP</button><button class="k" data-key="KEY">KEY</button>
+      <button class="k" data-key="GEN" id="gen-key">GEN</button><button class="k" data-key="APP" id="app-menu">APP</button><button class="k" data-key="KEY" id="key-menu">KEY</button>
       <button class="k" data-key="MSG">MSG</button><button class="k" data-key="DFN">DFN</button><button class="k" data-key="DFL">DFL</button>
     </div>
     <div class="dial sm" id="mfk"><span class="lbl">MFK</span><div class="ring" data-push="MFK" role="button" aria-label="MFK knob" title="Drag around it or use the mouse wheel to turn; a click is its push, held for a long press"><i></i></div><div class="krow"><button class="k" data-knob="mfk" data-step="-1">−</button><button class="k" data-knob="mfk" data-step="1">+</button></div></div>
@@ -323,6 +353,7 @@
     ch.push(micState === "ready" ? {n: "Mic", s: "ok", t: txOn ? "TX" : "ready"} : micState === "asking" ? {n: "Mic", s: "stale", t: "asking"} : micState === "refused" ? {n: "Mic", s: "off", t: "refused"} : {n: "Mic", s: "idle", t: "off"});
     if (link.up) ses.chips().forEach(function(c) { ch.push(c); });
     RadioLink.health(document.getElementById("hl"), ch);
+    $("#ptt-source").text(micOn ? "PTT · browser mic" : "PTT · radio mic");
   }
   setInterval(function() { showHealth(); view(); statusCheck(); }, 1000);
 
@@ -533,6 +564,33 @@
     if (micNode) { micNode.disconnect(); micNode.onaudioprocess = null; micNode = null; }
     if (micSrc) { micSrc.disconnect(); micSrc = null; }
     tlink.send("trx:0,false;");
+  }
+
+  /* Station checks run only while expanded. Sound never waits for them. */
+  const readiness = document.getElementById("readiness");
+  if (readiness) {
+    function refreshStation() {
+      if (!readiness.open || document.hidden) return;
+      $.ajax({url: "/api/station/readiness", timeout: 4000,
+        success: function(s) {
+          ["station", "clock", "storage", "mic", "app", "ft8", "winlink", "cw"].forEach(function(k) {
+            $("#check-" + k).text(s[k]);
+          });
+          $("#close-app").toggle(s.app !== "none");
+          $("#checks").prop("hidden", false);
+          $("#check-status").text("");
+        },
+        error: function() {
+          $("#checks").prop("hidden", true);
+          $("#check-status").text("Station checks unavailable. Retrying…");
+        }});
+    }
+    readiness.addEventListener("toggle", refreshStation);
+    if (location.hash === "#readiness") readiness.open = true;
+    setInterval(refreshStation, 5000);
+    $("#checks button").on("click", function() {
+      if (!act("settings " + this.dataset.row)) status("No link to the radio", true);
+    });
   }
 
   /* ---- Fullscreen ---- */

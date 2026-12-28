@@ -20,6 +20,10 @@ extern "C" {
 
 extern dialog_t *dialog_settings;
 
+/* Shortcuts from Remote's station checks. GUI thread only. */
+typedef enum { SETTINGS_STATION, SETTINGS_MIC, SETTINGS_STORAGE } settings_target_t;
+void settings_window_readiness(settings_target_t target);
+
 /* Open the VOL popup to name, edit or delete a marker over the dial. GUI thread only. */
 void settings_window_marker(lv_obj_t *parent);
 

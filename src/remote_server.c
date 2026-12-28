@@ -27,7 +27,7 @@
  *  pairing paused ..."; a code asked on the radio itself starts the waits over); "pair CODE NAME" with
  *  the right code makes a session (the first one ever is admin, the others operate, with TX),
  *  answered "paired TOKEN ROLE TX"; the page keeps the token and sends "auth TOKEN" at every
- *  connection, answered "role ROLE TX NAME" (view, operate, admin). Keys, knobs, "set", "ft8"
+ *  connection, answered "role ROLE TX NAME" (view, operate, admin). Keys, knobs, "set", "ft8", "settings"
  *  need operate and control: one holder at a time for what touches the RF side, taken with
  *  "control take" (refused while the radio is on the air), given back with "control release";
  *  "ctl WHO MINE" tells every client who has it (none, local, tci, browser NAME). The log needs
@@ -134,6 +134,7 @@
 #include "scheduler.h"
 #include "screen_light.h"
 #include "screen_main.h"
+#include "settings_window.h"
 #include "smeter.h"
 #include "tci_server.h"
 #include "tci_ws.h"
@@ -1666,7 +1667,7 @@ static void ft8_status_line(char *buf, size_t n, const ft8_status_t *s) {
 
 /* What the panel asks of the apps, on the LVGL thread */
 typedef enum { A_FT8_OPEN, A_FT8_CLOSE, A_FT8, A_WEFAX_OPEN, A_WEFAX_CLOSE, A_WEFAX, A_JS8_OPEN, A_JS8_CLOSE, A_JS8,
-               A_LOG } acmd_id_t;
+               A_SETTINGS, A_LOG } acmd_id_t;
 
 typedef struct {
     acmd_id_t   id;
@@ -1826,6 +1827,15 @@ static void app_apply(void *arg) {
             break;
         case A_JS8:
             js8_window_remote((remote_js8_rc_t)a->what, a->arg, a->text);
+            break;
+        case A_SETTINGS:
+            /* A shortcut must never close an app (or a draft) to reach Settings. */
+            if (ctl_transmitting() || !main_screen_has_keys() || main_screen_digital_app()) {
+                msg_update_text_fmt("Return to the main screen in RX first");
+                break;
+            }
+            backlight_tick();
+            settings_window_readiness((settings_target_t)a->what);
             break;
         case A_LOG:
             log_answer(a->who, a->log_id, a->sum, dialog_field_qso_log(a->text));
@@ -2682,6 +2692,18 @@ static void handle_text(client_t *c, char *text) {
             return;
         if (!app_js8_cmd(a[1], n >= 3 ? a[2] : NULL))
             client_textf(c, "err js8 %s", a[1]);
+    } else if (!strcmp(a[0], "settings") && n == 2) {
+        acmd_t cmd = {.id = A_SETTINGS};
+        if (!strcmp(a[1], "station")) cmd.what = SETTINGS_STATION;
+        else if (!strcmp(a[1], "mic")) cmd.what = SETTINGS_MIC;
+        else if (!strcmp(a[1], "storage")) cmd.what = SETTINGS_STORAGE;
+        else {
+            client_text(c, "err settings station|mic|storage");
+            return;
+        }
+        if (!allowed(c, ROLE_OPERATE, true)) return;
+        if (!scheduler_put(app_apply, &cmd, sizeof(cmd)))
+            client_text(c, "err busy, try again");
     } else if (!strcmp(a[0], "clk?") && n >= 2) {
         /* the phone's clock, step 1: its time sent back with ours, so the page knows the round trip */
         struct timespec ts;
