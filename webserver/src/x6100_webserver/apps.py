@@ -40,7 +40,7 @@ app = bottle.Bottle()   # the configurator pages and their API
 # Reads that hand out what is the owner's own, taken only by its own names as the changes are: the Files page serves
 # /mnt (the Winlink mail, the logs; not the files with the keys and passwords, config_pages.secret_file), the Backup
 # download can hold the WiFi passwords, and the Winlink logs your mail's subjects and gateways
-HOST_ONLY_READS = ("/api/markers", "/api/station", "/files/", "/api/backup/download", "/api/winlink/logs",
+HOST_ONLY_READS = ("/api/wfview", "/api/markers", "/api/station", "/files/", "/api/backup/download", "/api/winlink/logs",
                    "/api/field/wrl", "/api/field/activation", "/api/network/wifi", "/api/eqsl", "/uploads")
 # Reads sent as a POST (a form with the selection), with no secret in them: by any name, as the GET reads are (the
 # QSOs and the pictures are on the pages by any name). The cross-site check still applies
@@ -382,6 +382,66 @@ def cluster_update(change):
         if isinstance(r, tuple):
             host, port = r
         return cluster_save(host, port, servers, opts)
+
+
+# wfview LAN server. The password stays out of responses, Files and backups.
+@app.route('/wfview')
+def wfview():
+    return bottle.template('wfview')
+
+
+def wfview_config():
+    try:
+        with open(settings.WFVIEW_CONF, encoding="ascii") as f:
+            values = dict(line.rstrip("\n").split("=", 1) for line in f)
+    except (OSError, ValueError):
+        return False, "", ""
+    user = values.get("user", "")
+    password = values.get("password", "")
+    if not re.fullmatch(r"[!-~]{1,16}", user):
+        user = ""
+    if not re.fullmatch(r"[!-~]{8,16}", password):
+        password = ""
+    return bool(values.get("enabled") == "1" and user and password), user, password
+
+
+@app.get('/api/wfview')
+def get_wfview():
+    enabled, user, password = wfview_config()
+    return {"enabled": enabled, "user": user, "password_set": bool(password)}
+
+
+@app.post('/api/wfview')
+def set_wfview():
+    data = bottle.request.json
+    if not isinstance(data, dict) or not isinstance(data.get("enabled"), bool):
+        bottle.response.status = 400
+        return {"status": "error", "msg": "Choose whether to enable the server"}
+    enabled = data["enabled"]
+    user, password = data.get("user", ""), data.get("password", "")
+    if (not isinstance(user, str) or not re.fullmatch(r"[!-~]{0,16}", user)
+            or not isinstance(password, str) or (password and not re.fullmatch(r"[!-~]{8,16}", password))):
+        bottle.response.status = 400
+        return {"status": "error", "msg": "Use 1–16 characters for the user and 8–16 for the password, ASCII without spaces"}
+    path = settings.WFVIEW_CONF
+    try:
+        with open(path + ".lock", "a") as lock:
+            fcntl.flock(lock, fcntl.LOCK_EX)
+            _, old_user, old_password = wfview_config()
+            if "user" not in data:
+                user = old_user
+            password = password or old_password
+            if enabled and not (user and password):
+                bottle.response.status = 400
+                return {"status": "error", "msg": "Set a user name and password before enabling wfview"}
+            fd = os.open(path + ".tmp", os.O_WRONLY | os.O_CREAT | os.O_TRUNC | os.O_NOFOLLOW, 0o600)
+            with os.fdopen(fd, "w", encoding="ascii") as f:
+                f.write(f"enabled={int(enabled)}\nuser={user}\npassword={password}\n")
+            os.replace(path + ".tmp", path)
+    except OSError:
+        bottle.response.status = 500
+        return {"status": "error", "msg": "Could not save wfview settings"}
+    return get_wfview()
 
 
 # TCI server routes

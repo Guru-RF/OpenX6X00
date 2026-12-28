@@ -8,7 +8,7 @@
  *                                   (over Tailscale Funnel the radio takes nothing before it)
  *     ses.onText(head, body)        -> true when the message was its own (role, ctl, paired, tx, sessions)
  *     ses.role                      "view" | "operate" | "admin";  ses.tx (may transmit);  ses.name
- *     ses.ctl                       {who: "none"|"local"|"tci"|"browser", name, mine}
+ *     ses.ctl                       {who: "none"|"local"|"tci"|"wfview"|"browser", name, mine}
  *     ses.radioTx                   the radio's TX state as last told ("tx 0|1")
  *     ses.can()                     -> "" when this browser may operate now, else the reason
  *     ses.explain()                 the dialog that changes what can() refused (pair, take control)
@@ -187,8 +187,8 @@
       return true;
     }
     if (head === "ctl") {
-      /* "ctl none|local|tci 0" or "ctl browser NAME 0|1" */
-      const mine = w[w.length - 1] === "1", who = w[0], name = who === "browser" ? w.slice(1, -1).join(" ") : "";
+      /* "ctl none|local|tci|wfview 0" or "ctl browser NAME 0|1" */
+      const mine = w[w.length - 1] === "1", who = w[0], name = who === "wfview" ? "wfview" : who === "browser" ? w.slice(1, -1).join(" ") : "";
       const was = this.ctl, self = this, took = this.taking;
       this.ctl = {who: who, name: name, mine: mine}; this.taking = false;
       /* This page's own Mic on keys through its TCI link, which holds control for the over and gives it back after
@@ -196,7 +196,7 @@
       const own = who === "tci" && this.ptt && this.ptt.micOver();
       /* what the status line says of it goes when control moves again (#58: "Take control first" stayed up) */
       const still = function() { return self.ctl.who === who && self.ctl.name === name && self.ctl.mine === mine; };
-      if (was.mine && !mine && !own && this.o.status) this.o.status(who === "local" ? "Control taken at the radio: Take control to operate from here again" : who === "tci" ? "A TCI client took control: Take control to operate from here again" : who === "browser" ? "Control taken by " + name : "Control released", who !== "none", still);
+      if (was.mine && !mine && !own && this.o.status) this.o.status(who === "local" ? "Control taken at the radio: Take control to operate from here again" : who === "tci" ? "A TCI client took control: Take control to operate from here again" : (who === "browser" || who === "wfview") ? "Control taken by " + name : "Control released", who !== "none", still);
       else if (took && mine && !was.mine && this.o.status) this.o.status("In control: this browser operates the radio", false, still);
       this.render(); if (this.o.onChange) this.o.onChange();
       return true;
@@ -269,6 +269,7 @@
     if (c.mine) { t = "In control · Release"; title = "This browser controls the radio. Release lets another take it without a takeover"; }
     else if (c.who === "none") { t = "Control: free"; title = "Nobody controls the radio: the first to tune or key takes it"; }
     else if (c.who === "local") { t = "At the radio · Take control"; title = "Someone used the radio's own keys or knobs. Take control to operate from here"; }
+    else if (c.who === "wfview") { t = "wfview transmitting"; title = "Take control after wfview finishes transmitting"; }
     else if (c.who === "tci") { t = "TCI client · Take control"; title = "A TCI client (a VFO knob, a program) operates the radio. Take control to operate from here"; }
     else { t = c.name + " · Take control"; title = "Another browser operates the radio. Take control moves it here (not while the radio transmits)"; }
     this.$ctl.text(t).attr("title", title).toggleClass("ok", c.mine).toggleClass("warn", !c.mine && c.who !== "none").prop("disabled", this.role === "view" && c.who === "none");
@@ -311,6 +312,7 @@
   Session.prototype.takeOpen = function() {
     const self = this, c = this.ctl;
     const who = c.who === "local" ? "Someone used the radio's own keys or knobs, so the radio is operated at the radio."
+              : c.who === "wfview" ? "A wfview client is transmitting."
               : c.who === "tci" ? "A TCI client (a VFO knob, a logging program) operates the radio."
               : c.who === "browser" ? "\"" + c.name + "\" operates the radio from another browser." : "Another place operates the radio.";
     popup("Take control", $("<div>").append(

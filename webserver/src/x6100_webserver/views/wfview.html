@@ -1,0 +1,48 @@
+% rebase('base.html', title='wfview')
+<h2><svg class="i"><use href="#i-network"/></svg>wfview server</h2>
+<p class="sub">Use wfview on a PC to tune, listen and transmit. Connect to the radio’s IP address on UDP port 50001. Start with PCM16 mono at 16 kHz for both directions and turn off the waterfall.</p>
+<p class="sub">Use a trusted local network and a unique password. wfview scrambles the login without encrypting it. Anyone with access to this configurator can change it. A signed-in client can transmit on amateur bands without a prompt.</p>
+
+<form class="dp-card" id="conf">
+  <div class="dp-head"><span class="dp-ico"><svg class="i"><use href="#i-server"/></svg></span><div><h3>Server</h3><p>UDP 50001–50003 · One connection at a time</p></div></div>
+  <div class="dp-row">
+    <div class="dp-lbl"><b>Enabled</b><span>Changing the login disconnects the current client</span></div>
+    <div class="dp-ctl"><label class="sw"><input id="enabled" type="checkbox" role="switch" aria-label="Enabled"><i></i></label></div>
+  </div>
+  <div class="dp-row">
+    <div class="dp-lbl"><label for="user"><b>User name</b></label><span>1–16 ASCII characters without spaces</span></div>
+    <div class="dp-ctl"><input id="user" type="text" autocomplete="username" maxlength="16"></div>
+  </div>
+  <div class="dp-row">
+    <div class="dp-lbl"><label for="password"><b>Password</b></label><span>8–16 ASCII characters without spaces</span></div>
+    <div class="dp-ctl"><input id="password" type="password" autocomplete="new-password" minlength="8" maxlength="16"></div>
+  </div>
+  <div class="dp-body">
+    <div class="actions"><button type="submit" class="primary">Save</button><span class="status" id="status" role="status"></span></div>
+  </div>
+</form>
+<script src="/static/js/edit_flow.js?v=3"></script>
+<script>
+const form = EditFlow.form($("#conf"), $("#status"), $("#conf button[type=submit]"));
+function render(data) {
+  $("#enabled").prop("checked", data.enabled);
+  $("#user").val(data.user);
+  $("#password").val("").attr("placeholder", data.password_set ? "Blank keeps password" : "Set a password");
+  form.reset();
+}
+function failed(xhr, why) {
+  $("#status").addClass("error").text(x6100FailText(xhr, why));
+}
+$.get("/api/wfview", {}, render).fail(failed);
+$("#conf").on("submit", function(e) {
+  e.preventDefault();
+  $("#status").removeClass("error").text("Saving…");
+  $.ajax({
+    url: "/api/wfview", type: "POST", contentType: "application/json", dataType: "json",
+    data: JSON.stringify({enabled: $("#enabled").prop("checked"), user: $("#user").val(), password: $("#password").val()}),
+    timeout: X6100_WAIT_MS,
+    success: function(data) { render(data); $("#status").text("Saved"); },
+    error: failed
+  });
+});
+</script>

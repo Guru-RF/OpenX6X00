@@ -138,6 +138,12 @@ OpenX6X00 is maintained by RF.Guru (Joeri Van Dooren ON6URE).
 
 ## Licences
 
+The wfview LAN server (`src/wfview*`, `src/wf_proto.*`, GPL-3.0-or-later)
+adapts OpenX6X00's archived wfbridge by Joeri Van Dooren ON6URE. Its packet
+layouts and login coding table follow [wfview](https://github.com/wf-group/wfview)
+by Elliott H. Liggett W6EL, Phil E. Taylor M0VSE and the wfview contributors.
+Thanks to YO4CIL for reporting the missing TX audio and testing details.
+
 The neural [CW decoder](docs/MANUAL.md#cw-decoder), the main screen's and the [CW Console](docs/MANUAL.md#cw-console)'s,
 is [DeepCW](https://github.com/e04/deepcw-engine) by e04
 (MIT, Copyright (c) 2026 e04): its narrow model's weights (`model_narrow.onnx` of deepcw-engine a0ec8524, the same file

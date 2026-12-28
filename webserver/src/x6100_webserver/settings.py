@@ -3,6 +3,7 @@ FILEBROWSER_PATH = "/mnt"           # root of the Files page (--filebrowser-path
 DB_PATH = ""
 CLUSTER_CONF = "/mnt/cluster.conf"
 TCI_CONF = "/mnt/tci.conf"
+WFVIEW_CONF = "/mnt/wfview.conf"
 CHANNELS_FILE = "/mnt/channels.json"
 QSO_LOG_DB = "/mnt/qso_log.db"
 FT_LOG = "/mnt/ft_log.adi"          # the FT8 app's own ADIF log (src/ft8_window.c)

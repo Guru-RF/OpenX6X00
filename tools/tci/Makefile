@@ -18,7 +18,7 @@ ASK     ?= $(CONF).ask
 ANSWER  ?= $(CONF).answer
 ALLOWED ?= $(CONF).allowed
 CFLAGS := -std=gnu11 -Wall -Wextra -O1 -g -pthread -I stub_include -DTCI_CONF='"$(CONF)"' -DTCI_ALLOWED='"$(ALLOWED)"'
-COPIED := tci_server.c tci_server.h tci_audio.c tci_audio.h tci_ws.c tci_ws.h board.h radio_types.h control_owner.c control_owner.h \
+COPIED := tci_server.c tci_server.h tci_audio.c tci_audio.h network_tx.c network_tx.h tci_ws.c tci_ws.h board.h radio_types.h control_owner.c control_owner.h \
           remote_sessions.h tci_ask.h cw_encoder.h cw_beacon.h
 MORSE  := cw_decoder/morse_code.c cw_decoder/morse_code.h
 # KEYED: what the stub's keyer was given, each text on a line, for the client test to read
@@ -41,18 +41,18 @@ audio_test: tci_audio_test
 # Who owns a transmission (audit C01): the server included whole, its socket thread's steps and
 # the LVGL thread's work run in the order each case sets (stub_defer), socket pairs for clients
 tci_own_test: tci_own_test.c stubs.c build/.copied
-	$(CC) $(CFLAGS) -I build -DTCI_STUBS_NO_MAIN -o $@ tci_own_test.c stubs.c build/tci_audio.c build/tci_ws.c build/control_owner.c \
+	$(CC) $(CFLAGS) -I build -DTCI_STUBS_NO_MAIN -o $@ tci_own_test.c stubs.c build/tci_audio.c build/network_tx.c build/tci_ws.c build/control_owner.c \
 	    build/cw_decoder/morse_code.c -lm
 
 own_test: tci_own_test
 	./tci_own_test; r=$$?; rm -f $(ALLOWED) $(ALLOWED).tmp; exit $$r
 
 tci_host: stubs.c build/.copied
-	$(CC) $(CFLAGS) -I build -o $@ stubs.c build/tci_server.c build/tci_audio.c build/tci_ws.c build/control_owner.c \
+	$(CC) $(CFLAGS) -I build -o $@ stubs.c build/tci_server.c build/tci_audio.c build/network_tx.c build/tci_ws.c build/control_owner.c \
 	    build/cw_decoder/morse_code.c -lm
 
 syntax: build/.copied
-	$(CC) $(CFLAGS) -I build -fsyntax-only build/tci_server.c build/tci_audio.c build/tci_ws.c build/control_owner.c \
+	$(CC) $(CFLAGS) -I build -fsyntax-only build/tci_server.c build/tci_audio.c build/network_tx.c build/tci_ws.c build/control_owner.c \
 	    build/cw_decoder/morse_code.c
 
 test: audio_test own_test tci_host

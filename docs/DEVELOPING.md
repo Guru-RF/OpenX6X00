@@ -99,6 +99,7 @@ docs/                    MANUAL.md, THEMES.md, MENUS.md, UPSTREAM_README.md, aud
 
 ## Host tests
 
+- [The wfview server's host test](../tools/wfview/README.md)
 - [The TCI server's host test](../tools/tci/README.md), [the Winlink modems'](../tools/winlink/README.md), the
   [ITU region's](../tools/itu_region/itu_region_test.c), the [DX cluster bands'](../tools/cluster/cluster_bands_test.c),
   the [DATA partition's](../tools/data_partition/Makefile), the [channel list's and the web Memories page's](../tools/channels/Makefile), the
@@ -112,7 +113,6 @@ Removed, so that nothing on the radio talks to a server of its own:
 - the X6100 Link phone app and its remote API: the `/link/v2` routes, the
   Link's Remote page, the GUI's remote socket with its spectrum, audio and
   event streams, and the phone voice PTT on UDP 50010;
-- the wfview LAN server;
 - the x6100-link.it update channel: its update without the microSD, signed
   packages, update alert, remote updates and Settings Update tab;
 - the diagnostics upload, the site ping and every other telemetry;
@@ -122,6 +122,10 @@ Added:
 
 - the **X6200**, the same GUI behind a backend of its own
   (`src/hw/x6200/hw_x6200.c`);
+- the **wfview LAN server** restored with TX audio. The UDP protocol
+  comes from OpenX6X00's archived wfbridge (d6b43590). The GUI serves it
+  directly, with CI-V in `src/cat.cpp` and the TCI audio path shared in
+  `src/network_tx.c`. See [the manual](MANUAL.md#wfview-server).
 - a **TCI v2.0 server** (Expert Electronics' protocol, as AetherSDR serves
   it) over a WebSocket on port 50001, on by default on whatever network the
   radio is on, WiFi or Ethernet: Settings > General > TCI SERVER on the radio,

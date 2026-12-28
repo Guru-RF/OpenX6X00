@@ -18,6 +18,13 @@ extern "C" {
 
 void cat_init();
 
+#define CAT_ADDRESS 0xA4
+
+/* One CI-V request from a network client. Its PTT writes always go to the
+ * supplied audio session, never to the serial port's microphone PTT. */
+typedef bool (*cat_ptt_fn)(bool on);
+size_t cat_network_request(const uint8_t *frame, size_t len, uint8_t *out, size_t capacity, cat_ptt_fn ptt);
+
 #ifdef __cplusplus
 }
 #endif

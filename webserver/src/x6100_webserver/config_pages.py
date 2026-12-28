@@ -222,6 +222,7 @@ def secret_places():
     uploaded backup while it waits for Restore (its WiFi passwords) and the WiFi networks a restore replaced"""
     private = ("wavelog.conf", "eqsl.conf", "eqsl.state", "qrz.conf", "hota.conf", "wwff.conf")
     files = [os.path.join(settings.FIELD_DIR, n + tmp) for n in private for tmp in ("", ".tmp")]
+    files += [settings.WFVIEW_CONF + tmp for tmp in ("", ".tmp")]
     files += [os.path.join(settings.ZELLO_DIR, n + tmp) for n in ("account.conf", "private_key.pem")
               for tmp in ("", ".tmp")]
     files += [os.path.join(settings.DMR_DIR, "password" + tmp) for tmp in ("", ".tmp")]

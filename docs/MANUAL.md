@@ -33,6 +33,7 @@ Settings. Button and option names are written as the radio shows them.
 - [Browser remote](#browser-remote)
 - [Browser apps](#browser-apps): [FT8](#ft8-in-the-browser), [JS8](#js8-in-the-browser), [WeFax](#wefax-in-the-browser)
 - [Hamlib NET rigctl](#hamlib-net-rigctl)
+- [wfview server](#wfview-server)
 - [TCI server](#tci-server)
 - [Network name](#network-name): [the radio's own names](#the-radios-own-names)
 - [SSH](#ssh): [a key on Windows](#a-key-on-windows), [on a Mac or on Linux](#a-key-on-a-mac-or-on-linux), [in PuTTY](#a-key-in-putty), [on a security key](#a-key-on-a-security-key), [adding the key on the radio](#adding-the-key-on-the-radio), [the first login](#the-first-login), [after a new card image](#after-a-new-card-image), [when SSH does not let you in](#when-ssh-does-not-let-you-in)
@@ -2184,6 +2185,7 @@ shift row after a band change, the labels in another language.
 | TRANSVERTERS | two transverters: from, to, shift in MHz; a shift of 0 is off, the default on both radios (see [Amateur bands only](#amateur-bands-only) and [WR12 receiver](#wr12-receiver-x6200)); TX power limit, W: Off, or 0.1 W up to the radio's top (see [Transverter TX power limit](#transverter-tx-power-limit)) |
 | WR12 RECEIVER | the X6200 only: WR12 on HOST (see [WR12 receiver](#wr12-receiver-x6200)) |
 | TCI SERVER | on/off, Port / Status (the port, "connected" while a client is), Connected from (the address of each client connected), Clients (Operate or Listen only), Ask before TX (on by default) and Allowed with Forget all (see [TCI server](#tci-server)) |
+| WFVIEW SERVER | [wfview](#wfview-server) switch, user name and password. Off by default |
 | HAMLIB NET RIGCTL | Dial and mode enables [Hamlib NET rigctl](#hamlib-net-rigctl) on TCP port 4533. Off by default |
 | TEXT LOG | Keyboard modes (on by default), Size limit (1-100 MB, 10 MB by default): what PSK, Olivia, Contestia, JTTY and RTTY receive and send, on the card (see [Text log of the keyboard modes](#text-log-of-the-keyboard-modes)) |
 
@@ -8829,6 +8831,7 @@ The menu has General and six groups:
 | | Time | local and server time; Sync sets the radio clock from the browser's, in the radio's timezone; NTP sync; timezone |
 | | Network | the radio's [network name](#network-name), its [other names](#the-radios-own-names), and DHCP or a static address for each [saved WiFi network](#wireless-tab) and the [USB Ethernet adapter](#ethernet) |
 | | TCI | enable the [TCI server](#tci-server), set its port |
+| | wfview | set the [wfview server](#wfview-server) login and turn the server on or off |
 | | SSH | the keys that may log in over SSH: list, add, remove (passwords are not taken, see [SSH](#ssh)) |
 | | Update | Check and Install the latest release, install a bundle file, go back to the previous version (see [Updating the firmware](#updating-the-firmware)) |
 
@@ -10995,6 +10998,35 @@ LSB-D is `PKTLSB`, CW-R is `CWR` and NFM is `FM`. The radio keeps its own
 filter setting for each mode. Changes are refused during transmission,
 while Winlink is busy, while another remote holds control or when a lock
 prevents the change. This port offers no PTT, split, meters or audio.
+
+## wfview server
+
+The X6100 and X6200 can serve one wfview client on the local network.
+The server is **off by default**. TCI and Hamlib have their own switches.
+
+1. Open **Settings > General > WFVIEW SERVER** on the radio or **System >
+   wfview** in the web configurator. Set a user name (1–16 characters) and
+   a unique password (8–16). Use printable ASCII without spaces. Turn the
+   server on. In the browser, press **Save**. A blank password field there
+   keeps the saved password.
+2. In wfview on the PC, choose a network connection to the radio's IPv4
+   address on UDP port **50001**. Enter the same login. The radio also uses
+   UDP 50002 for CAT and 50003 for audio. TCI uses TCP and can stay on.
+3. Start with **PCM16, one channel, 16 kHz** for both RX and TX. Choose the
+   PC audio input that carries your program's output. Turn the waterfall
+   off. Both radios use the existing CI-V address A4, so wfview may show
+   an IC-705.
+
+Use a trusted LAN. The login is scrambled on the wire without encryption
+and stored in `/mnt/wfview.conf` on the card. Anyone with access to the
+configurator can change it. Changing the login or switching the server off
+ends the session. A logged-in client can key the radio without a prompt.
+TCI's **Ask before TX** applies only to TCI.
+
+PTT uses audio from the PC. It requires a TX audio stream, a free transmitter,
+an amateur-band TX frequency and a mode other than CW or CW-R. The radio's
+own TX restrictions still apply. The transmission ends on PTT release,
+disconnect, loss of audio for half a second or after three minutes.
 
 ## TCI server
 

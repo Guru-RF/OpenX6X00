@@ -42,6 +42,7 @@ static const char *const factory_reset_files[] = {
     "ft8_udp.conf",         /* FT8 UDP to a logger */
     "psk.conf",             /* PSK squelch */
     "tci.conf",             /* TCI server */
+    "wfview.conf", "wfview.conf.tmp", /* wfview switch and credentials */
     "tci_allowed.conf",     /* the TCI clients allowed to transmit: each asks again (#257) */
     "remote.conf",          /* the browser remote: on, at its port 50002 (#257) */
     "tz.conf",              /* time zone */
