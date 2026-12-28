@@ -21,6 +21,7 @@ extern "C" {
 }
 
 #include "cfg/cfg_api.h"
+#include "cfg/scope_zoom.h"
 #include "cfg/db.h"
 #include "cfg/subject.h"
 #include "params/params.h"
@@ -31,7 +32,6 @@ extern "C" {
 #define STRIP_H  24
 #define SHOW_MS  2000
 #define FADE_MS  250
-#define SPAN_HZ  100000     /* the waterfall at zoom 1 */
 
 static lv_obj_t              *strip;
 static std::vector<BandInfo>  bands;
@@ -44,13 +44,13 @@ static lv_timer_t            *hide_timer;
 static Subscription           zoom_sub, freq_sub, shift_sub;
 
 /* x of f on the strip, w px wide, centred on the VFO as the waterfall is */
-static int32_t band_x(int64_t f, lv_coord_t w, int32_t scale) {
-    return (f - (int64_t)vfo + if_shift + waterfall_view_shift()) * w / SPAN_HZ * scale + w / 2;
+static int32_t band_x(int64_t f, lv_coord_t w, int32_t span) {
+    return (f - (int64_t)vfo + if_shift + waterfall_view_shift()) * w / span + w / 2;
 }
 
-static void draw_band(lv_draw_ctx_t *ctx, const lv_area_t *box, const BandInfo &band, int32_t scale) {
+static void draw_band(lv_draw_ctx_t *ctx, const lv_area_t *box, const BandInfo &band, int32_t span) {
     lv_coord_t         w = lv_area_get_width(box), h = lv_area_get_height(box) - 1;
-    int32_t            from = band_x(band.start_freq, w, scale), to = band_x(band.stop_freq, w, scale);
+    int32_t            from = band_x(band.start_freq, w, span), to = band_x(band.stop_freq, w, span);
     lv_border_side_t   edges = LV_BORDER_SIDE_NONE;
     lv_draw_rect_dsc_t rect;
     lv_area_t          a;
@@ -102,8 +102,9 @@ static void draw_cb(lv_event_t *e) {
     lv_obj_t      *o   = lv_event_get_target(e);
     lv_draw_ctx_t *ctx = lv_event_get_draw_ctx(e);
 
+    int32_t span = zoom_span_hz(waterfall_zoom(zoom, params.waterfall_zoom.x));
     for (const BandInfo &band : bands) {
-        draw_band(ctx, &o->coords, band, params.waterfall_zoom.x ? zoom : 1);
+        draw_band(ctx, &o->coords, band, span);
     }
 }
 

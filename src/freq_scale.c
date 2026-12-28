@@ -36,6 +36,11 @@ static lv_obj_t *make_label(lv_obj_t *parent, lv_coord_t x, lv_coord_t y) {
 static void set_freq(lv_obj_t *l, int32_t f, uint32_t color) {
     uint16_t mhz, khz, hz;
 
+    /* The 384 kHz view can cross zero near the bottom of the tuning range. */
+    if (f < 0) {
+        lv_label_set_text(l, "");
+        return;
+    }
     split_freq(f, &mhz, &khz, &hz);
     lv_label_set_text_fmt(l, "%i.%03i", mhz, khz);
     lv_obj_set_style_text_color(l, lv_color_hex(color), 0);
@@ -142,7 +147,8 @@ void freq_scale_update(int32_t center, int32_t half_width, uint32_t color) {
     }
 
     /* Deck: the edges only, in the spectrum's top corners */
-    for (int32_t f = (left / step + 1) * step; f < left + span && n < MAX_REFS && !theme_shape.deck; f += step) {
+    int32_t first = left < 0 ? 0 : (left / step + 1) * step;
+    for (int32_t f = first; f < left + span && n < MAX_REFS && !theme_shape.deck; f += step) {
         lv_coord_t x = (int64_t)(f - left) * WIDTH / span;
 
         if (x < EDGE_GAP || x > WIDTH - EDGE_GAP) {

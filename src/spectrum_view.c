@@ -13,6 +13,7 @@
 #include "spectrum_view.h"
 
 #include "cfg/cfg_api.h"
+#include "cfg/scope_zoom.h"
 #include "filter_shade.h"
 #include "navtex_window.h"
 #include "wefax_window.h"
@@ -39,7 +40,6 @@
 #include <string.h>
 
 #define POINTS      BOARD_DISP_W         /* points of the trace, one a pixel across the screen */
-#define SPAN_HZ     100000      /* shown at zoom 1 */
 #define TX_MIN      S4          /* the scale in TX, and the automatic one before the DSP sets it */
 #define TX_MAX      S9_20
 #define KEPT_SETTLE 8           /* traces after a retune not kept (kept_settle()) */
@@ -97,9 +97,10 @@ static int32_t          drawn_markers[17];
 /* Pixels from the centre of a view w wide for hz, rounded either way from 0 (half up, a VFO
  * tuned below the centre of the Fixed view had its trace a pixel to the right) */
 static lv_coord_t hz_px(int32_t hz, lv_coord_t w) {
-    int32_t v = hz * zoom * w;
+    int32_t span = zoom_span_hz(zoom);
+    int32_t v = hz * w;
 
-    return (v + (v < 0 ? -SPAN_HZ / 2 : SPAN_HZ / 2)) / SPAN_HZ;
+    return (v + (v < 0 ? -span / 2 : span / 2)) / span;
 }
 
 /* Where the VFO is: the markers follow it (and the fixed waterfall view). In CW and CW-R from the oscillator the
@@ -149,7 +150,7 @@ static void levels(float *min, float *max) {
  * Centered mode: none kept. Before each refresh */
 static void keep_trace(void) {
     int32_t view = param_i_get(cfg_wf_mode) ? vfo_hz - if_shift - waterfall_view_shift() : 0;
-    int32_t span = SPAN_HZ / zoom;
+    int32_t span = zoom_span_hz(zoom);
 
     if (view != kept_view && view && kept_view && zoom == kept_zoom && abs(view - kept_view) < span) {
         int32_t n = LV_CLAMP(-POINTS, lround((view - kept_at) * POINTS / span), POINTS);
@@ -433,7 +434,7 @@ void spectrum_draw_cb(lv_event_t *e) {
     lv_coord_t         shift = trace_px(w);
     lv_coord_t         vfo_x = o->coords.x1 + markers_px(w) + w / 2;
     lv_coord_t         dial_x = o->coords.x1 + dial_px(w) + w / 2;
-    int32_t            span = SPAN_HZ / zoom;
+    int32_t            span = zoom_span_hz(zoom);
     lv_draw_line_dsc_t line;
     lv_draw_rect_dsc_t band;
 
@@ -872,7 +873,7 @@ lv_obj_t *spectrum_init(lv_obj_t *parent) {
 /* The peaks follow the base when it moves: whole points, the rest added to the next move */
 static void shift_peaks(int32_t df) {
     uint64_t now = get_time();
-    uint16_t bin_hz = SPAN_HZ / POINTS / zoom;
+    uint16_t bin_hz = zoom_span_hz(zoom) / POINTS;
     int32_t  n;
 
     df += peak_rest_hz;
@@ -929,7 +930,7 @@ void spectrum_data(float *db, uint16_t size, bool tx, uint32_t base_freq, uint8_
 
 int32_t spectrum_span(float *vfo_at) {
     *vfo_at = 0.5f + (float)lo_px(false, POINTS) / POINTS;
-    return SPAN_HZ / zoom;
+    return zoom_span_hz(zoom);
 }
 
 void spectrum_min_max_reset() {

@@ -28,6 +28,7 @@
 
 
 #include "cfg/cfg_api.h"
+#include "cfg/scope_zoom.h"
 #include "cfg/db.h"
 #include "util.h"
 #include "dsp.h"
@@ -2490,12 +2491,7 @@ static void on_change_comp_ratio(Subject *subj, void *user_data) {
 }
 
 static void on_fw_zoom_change(Subject *subj, void *user_data) {
-    uint8_t zoom = subject_i_get((SubjectInt*)subj);
-    uint8_t val = 0;
-    while (zoom > 1) {
-        val++;
-        zoom >>= 1;
-    }
+    uint8_t val = zoom_fft_dec(subject_i_get((SubjectInt*)subj));
     WITH_RADIO_LOCK(hw_set_i(HW_FFT_DEC, val));
 }
 

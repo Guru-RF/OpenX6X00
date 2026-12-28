@@ -36,7 +36,7 @@ bool waterfall_mini_draw(lv_color_t *buf, lv_coord_t w, lv_coord_t h, uint32_t c
 /* Fixed mode (cfg_wf_mode): the displayed span stays put and the VFO moves across it.
  * Returns how far (Hz) the centre of the received data is from the display centre;
  * always 0 in Centered mode. Moves the view on when the VFO line leaves its room on the
- * spectrum's span (100 kHz / zoom), as Settings > Display > WATERFALL Jump at and Jump to
+ * spectrum's span, as Settings > Display > WATERFALL Jump at and Jump to
  * say (cfg_wf_fixed_jump, cfg_wf_fixed_after, #10): by default back onto the received data
  * once they or the VFO are 40% of the span from the centre. */
 int32_t waterfall_view_shift(void);

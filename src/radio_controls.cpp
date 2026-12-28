@@ -211,13 +211,16 @@ bool controls_encoder_update(cfg_ctrl_t ctrl, int32_t diff, std::string &msg) {
             snprintf(buf, size, "Volume: %i", radio_change_vol(diff));
             break;
 
-        case CTRL_SPECTRUM_FACTOR:      /* zoom x1 x2 x4 x8: a step doubles or halves it */
+        case CTRL_SPECTRUM_FACTOR:
             i = cfg_sm.p_mode_zoom.get();
             if (diff) {
-                cfg_sm.p_mode_zoom.set(diff > 0 ? i << diff : i >> -diff);
+                cfg_sm.p_mode_zoom.set(zoom_step(i, diff));
                 i = cfg_sm.p_mode_zoom.get();
             }
-            snprintf(buf, size, "Zoom: x%i", i);
+            if (zoom_wide(i))
+                snprintf(buf, size, "Zoom: %i kHz", zoom_span_hz(i) / 1000);
+            else
+                snprintf(buf, size, "Zoom: x%i", i);
             break;
 
         case CTRL_COMP:
@@ -467,13 +470,13 @@ void controls_toggle_wf_3d(button_data_t *data) {
     flip(cfg_sm.p_wf_3d);
 }
 
-/* Span +/- buttons: wider span = lower zoom (1/2/4/8) */
+/* Span +/- buttons follow the MFK. */
 void controls_span_wider(button_data_t *data) {
-    cfg_sm.p_mode_zoom.set(cfg_sm.p_mode_zoom.get() >> 1);
+    cfg_sm.p_mode_zoom.set(zoom_step(cfg_sm.p_mode_zoom.get(), -1));
 }
 
 void controls_span_narrower(button_data_t *data) {
-    cfg_sm.p_mode_zoom.set(cfg_sm.p_mode_zoom.get() << 1);
+    cfg_sm.p_mode_zoom.set(zoom_step(cfg_sm.p_mode_zoom.get(), 1));
 }
 
 /* CW ZAP: tune so that the signal the decoder hears sits on the key tone, to 10 Hz. A tone above the key tone

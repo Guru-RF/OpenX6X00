@@ -32,7 +32,7 @@
 #define NF(n) (theme_shape.vision ? font_down(&sony_##n, VISION_FONT_STEPS) : &sony_##n)
 
 #define WIDTH   BOARD_DISP_W
-#define POOL    16      /* segments in view: a span is 100 kHz at most */
+#define POOL    16      /* segments in view, including the US plan across 20 m */
 #define MAX_SEG 128     /* a plan (62 segments at most: US General, west of 130 W) and the bands of the band list */
 #define BANDS   48
 #define OPA     LV_OPA_80     /* the waterfall shows through a little, the labels stay readable */

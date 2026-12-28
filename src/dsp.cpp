@@ -339,7 +339,7 @@ static uint8_t settle_frames() {
 
 /* Span of the waterfall FFT in Hz */
 static int32_t wf_span() {
-    return base_decim ? SPAN_HZ / zoom : SPAN_HZ;
+    return base_decim ? zoom_span_hz(zoom) : SPAN_HZ;
 }
 
 /* Amber Trey shows its spectrum strip whatever Settings say */
@@ -372,7 +372,7 @@ static void feed(cfloat *x, uint16_t n, firdecim_crcf decim, Panorama *sp, Panor
 
 /* The smoothed trace on the same frequencies, its centre moved up by hz */
 static void spectrum_move(int64_t hz) {
-    int32_t shift = hz * zoom * SPECTRUM_NFFT / SPAN_HZ;
+    int32_t shift = hz * SPECTRUM_NFFT / zoom_span_hz(zoom);
     int32_t n     = SPECTRUM_NFFT;
 
     if (shift >= n || shift <= -n) {
@@ -587,16 +587,29 @@ void dsp_samples(cfloat *buf_samples, uint16_t size, bool tx, uint32_t base_freq
 }
 
 /* The base's own spectrum (HW_CAP_PSD, the X6200): n bins in dB over span_hz around the tuned
- * frequency, the lowest first, one packet of the base. The base's steps are wider than the
- * screen's span: its middle part is shown. The base's S-meter reading replaces the one summed
+ * frequency, the lowest first, one packet of the base. Show the whole packet at 192 and
+ * 384 kHz and the middle part at narrower spans. The base's S-meter reading replaces the one summed
  * from the bins. Nothing says where the base is tuned: the GUI's frequency, as with an OEM
  * X6100 base */
 void dsp_psd(const float *db, uint16_t n, uint32_t span_hz, bool tx, int16_t smeter_dbm) {
     if (!ready)
         return;
 
+    /* Change the PSD averages on the packet thread. Never stretch an old, narrower
+     * packet across a new span, or mix two decimations in one line. */
+    uint8_t z = cfg_sm.p_mode_zoom.get();
+    if (span_hz != (X6200_PSD_FULL_HZ >> zoom_fft_dec(z)))
+        return;
+    if (z != zoom) {
+        bool changed = zoom_fft_dec(z) != zoom_fft_dec(zoom);
+        set_zoom(z);
+        /* 192 uses the same bins as zoom 1. At 384 they are twice as wide. */
+        zoom_db = zoom_wide(z) ? 3.0f * (zoom_fft_dec(z) - 1) : 3.0f * log2f(z);
+        snap_spectrum = true;
+        if (changed) return;    /* the first packet may still be from before the command */
+    }
     uint64_t now  = get_time();
-    float    frac = span_hz ? (float)wf_span() / span_hz : 1.0f;
+    float    frac = (float)wf_span() / span_hz;
     bool     jumped = tune_break.exchange(false, std::memory_order_relaxed);
 
     if (settle)
@@ -683,7 +696,9 @@ static void set_zoom(uint8_t z) {
     sp_rx->reset();
     wf_rx->reset();
     psd_sp_rx->reset();
+    psd_sp_tx->reset();
     psd_wf_rx->reset();
+    psd_wf_tx->reset();
     floor_reset = true;
     pthread_mutex_unlock(&mux);
 }
@@ -691,16 +706,15 @@ static void set_zoom(uint8_t z) {
 static void on_zoom_change(Subject *subj, void *user_data) {
     int32_t z = cfg_sm.p_mode_zoom.get();
 
+    if (caps & HW_CAP_PSD) return;   /* dsp_psd changes zoom with the matching packet */
     if (!(caps & HW_CAP_ZOOM)) {    /* an OEM X6100 base, the stub: the IQ is decimated here */
         set_zoom(z);
         return;
     }
-    /* Narrower bins hold less noise: lifted back (the base that sends its spectrum halves its
-     * bins with the zoom too) */
+    /* Narrower bins hold less noise: lifted back */
     zoom_db = 3.0f * log2f(z);
     floor_reset = true;
-    /* The OEM X6100 base from 1.1.9 decimates but does not report the zoom back; a base that
-     * sends its spectrum says nothing either */
+    /* The OEM X6100 base from 1.1.9 decimates but does not report the zoom back */
     if (base_ver.rev < 8)
         set_zoom(z);
 }

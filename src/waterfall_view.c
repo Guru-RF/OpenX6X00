@@ -20,6 +20,7 @@
 #include "board.h"
 #include "band_names.h"
 #include "cfg/cfg_api.h"
+#include "cfg/scope_zoom.h"
 #include "dsp.h"
 #include "filter_shade.h"
 #include "smeter.h"
@@ -301,7 +302,7 @@ void waterfall_data(float *db, uint16_t size, bool tx, uint32_t base_freq, uint3
     static float    acc[WATERFALL_NFFT];
     static int      acc_n, acc_frames;     /* the frames in the line, and since the line before */
     static bool     acc_fresh;
-    static uint32_t acc_freq;
+    static uint32_t acc_freq, acc_width;
     static bool     acc_full_tx;
     int             frames = speed_frames[LV_CLAMP(1, param_i_get(cfg_waterfall_speed), 5) - 1];
 
@@ -320,11 +321,12 @@ void waterfall_data(float *db, uint16_t size, bool tx, uint32_t base_freq, uint3
     uint32_t at = base_freq ? base_freq : radio_center_freq + lo;
 
     if (frames > 1 && size <= WATERFALL_NFFT) {
-        if (acc_n == 0 || at != acc_freq || full_tx != acc_full_tx) {
+        if (acc_n == 0 || at != acc_freq || width_hz != acc_width || full_tx != acc_full_tx) {
             /* RX and full-span TX can share a centre even when their bins cover different frequencies. */
             memcpy(acc, db, size * sizeof(float));
             acc_n = 1;
             acc_freq = at;
+            acc_width = width_hz;
             acc_full_tx = full_tx;
             acc_fresh = fresh;
         } else {
@@ -403,22 +405,27 @@ static void row_pixels(const wf_row_t *row, uint32_t center, uint32_t span, size
     }
     uint32_t first = row->kept ? 0 : DATA_AT;
     uint32_t end = row->kept ? ROW_BINS : DATA_AT + WATERFALL_NFFT;
-    uint32_t reach = row->kept ? row->width : row->width / 2;
-    int32_t  grid_lo = row->center_freq - row->width;  /* values[0] */
-    uint32_t row_lo = row->center_freq - reach;
-    uint32_t row_hi = row->center_freq + reach;
-    uint32_t lo = center - span / 2;
-    uint32_t hi = lo + span;
-    uint32_t half = span / 2;
-    bool     apart = row_lo > hi || row_hi < lo;
+    /* Offsets from the row centre stay signed even at 100 kHz on a 384 kHz view. */
+    int32_t offset = (int32_t)center - (int32_t)row->center_freq;
+    int32_t half = span / 2;
+    /* In Fixed mode d can reach twice the span. Cancel a factor of 8 on wide
+     * rows so d * 8192 cannot overflow and the per-pixel divide stays 32-bit. */
+    uint32_t scale = WATERFALL_NFFT << 3, divisor = row->width;
+    if (divisor > SPAN_HZ) {
+        scale >>= 3;
+        divisor >>= 3;
+    }
 
     for (size_t i = i0; i < i1; i++) {
-        int32_t  hz = center + (span * i + half) / WIDTH - half;
-        int32_t  d = hz - grid_lo;
-        uint32_t pos = d < 0 ? 0 : (uint32_t) d * (WATERFALL_NFFT << 3) / row->width;
+        int32_t d = offset + (int32_t)((span * i + half) / WIDTH) - half + (int32_t)row->width;
+        if (d < 0 || (uint32_t)d >= 2 * row->width) {
+            out[i] = noise_at(row, i);
+            continue;
+        }
+        uint32_t pos = (uint32_t)d * scale / divisor;
         uint32_t k = pos >> 3;
 
-        if (apart || d < 0 || k < first || k + 2 >= end) {
+        if (k < first || k + 2 >= end) {
             out[i] = noise_at(row, i);
         } else {
             int16_t a = row->values[k], b = row->values[k + 1];
@@ -428,14 +435,14 @@ static void row_pixels(const wf_row_t *row, uint32_t center, uint32_t span, size
     }
 }
 
-/* The zoom the picture is drawn at: the spectrum's, or 1 with the zoom switch of Settings "Line, zoom" off */
+/* The zoom the waterfall and its frequency scale share. */
 static uint8_t shown_zoom(void) {
-    return params.waterfall_zoom.x ? zoom : 1;
+    return waterfall_zoom(zoom, params.waterfall_zoom.x);
 }
 
 /* The span the picture shows now */
 static uint32_t shown_span(void) {
-    return SPAN_HZ / shown_zoom();
+    return zoom_span_hz(shown_zoom());
 }
 
 /* ---- Direct mode ---- */
@@ -2055,7 +2062,7 @@ int32_t waterfall_view_shift(void) {
     int32_t shift = param_i_get(cfg_band_if_shift);
     int32_t vfo = cparam_i_get(cfg_fg_freq);
     int32_t rc = vfo - shift;
-    int32_t half = SPAN_HZ / 2 / param_i_get(cfg_mode_zoom);
+    int32_t half = zoom_span_hz(param_i_get(cfg_mode_zoom)) / 2;
     int32_t x = vfo - view_center;      /* the line, Hz from the centre of the view */
     int32_t lo, hi;
     bool    moved = vfo != last_vfo;
@@ -2096,11 +2103,12 @@ static void do_scroll_timer(lv_timer_t *t) {
         static double pos, vel;
         const double  k = 0.2, c = 0.694;
 
-        if (llround(pos) != wf_center_freq || LV_ABS(target - wf_center_freq) > SPAN_HZ) {
+        int32_t jump = LV_MAX(SPAN_HZ, zoom_span_hz(zoom));
+        if (llround(pos) != wf_center_freq || LV_ABS(target - wf_center_freq) > jump) {
             pos = wf_center_freq;   /* moved elsewhere, or a band change: from here */
             vel = 0;
         }
-        if (LV_ABS(target - wf_center_freq) > SPAN_HZ) {
+        if (LV_ABS(target - wf_center_freq) > jump) {
             pos = target;           /* a band change: no slide across it */
         }
         vel += k * (target - pos) - c * vel;
@@ -2162,11 +2170,10 @@ static void filter_out_move(int32_t x1, int32_t x2) {
 }
 
 static void update_middle_line(void) {
-    /* At the picture's scale: with the zoom of "Line, zoom" off the waterfall shows 100 kHz at any spectrum zoom,
-     * and the band came out that many times too wide, the line that far off the middle */
     line_zoom = shown_zoom();
-    lv_coord_t width = theme_shape.mono ? 3 : line_zoom / 2 + 3;     /* 1bit: the paper halo of vfo_core_cb() */
-    lv_coord_t vfo_x = (if_shift + waterfall_view_shift()) * line_zoom * WIDTH / SPAN_HZ;
+    int32_t span = zoom_span_hz(line_zoom);
+    lv_coord_t width = theme_shape.mono || zoom_wide(line_zoom) ? 3 : line_zoom / 2 + 3;     /* 1bit: the paper halo of vfo_core_cb() */
+    lv_coord_t vfo_x = (if_shift + waterfall_view_shift()) * WIDTH / span;
 
     lv_obj_set_pos(vfo_line, vfo_x + width / 2, d3_strip);
     /* 3D: towards the VFO line, straight through the stack; in Fixed mode the line moves across a still view, and
@@ -2178,8 +2185,8 @@ static void update_middle_line(void) {
     int32_t from, to;
 
     line_passband(&from, &to);
-    lv_coord_t x1 = WIDTH / 2 + vfo_x + from * line_zoom * WIDTH / SPAN_HZ;
-    lv_coord_t x2 = WIDTH / 2 + vfo_x + to * line_zoom * WIDTH / SPAN_HZ;
+    lv_coord_t x1 = WIDTH / 2 + vfo_x + from * WIDTH / span;
+    lv_coord_t x2 = WIDTH / 2 + vfo_x + to * WIDTH / span;
 
     lv_obj_set_pos(filter_band, x1, d3_strip);
     lv_obj_set_width(filter_band, LV_MAX(x2 - x1, 1));

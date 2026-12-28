@@ -170,6 +170,15 @@ int main(int argc, char **argv) {
         check(sm.p_mode_freq_step.get() == 100, "the next start in CW: 100 Hz", sm.p_mode_freq_step.get());
     }
 
+#ifndef BOARD_X6200
+    /* Neither the keys, CAT nor X6200 values from a backup or the Panel can widen X6100 IQ. */
+    check(zoom_step(1, -1) == 1 && zoom_for_half_span(192000) == 1, "X6100 stops at 100 kHz", 0);
+    for (int z : {ZOOM_192_KHZ, ZOOM_384_KHZ}) {
+        cfg_sm.p_mode_zoom.set(z);
+        check(cfg_sm.p_mode_zoom.get() == 1, "X6100 uses 100 kHz for a wide X6200 setting", z);
+    }
+#endif
+
     printf("step_mode (%s): %d checks, %d failed\n",
 #ifdef BOARD_X6200
            "X6200",

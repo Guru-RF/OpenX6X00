@@ -341,8 +341,12 @@ void SettingsManager::on_mode_zoom_not_found() {
 }
 
 void SettingsManager::zoom_step_scope(bool at_init) {
-    Parameter<int32_t> *const zs[] = {&p_mode_zoom,    &p_mode_freq_step, &p_mode_step_z1,
-                                      &p_mode_step_z2, &p_mode_step_z4,   &p_mode_step_z8};
+    Parameter<int32_t> *const zs[] = {
+        &p_mode_zoom, &p_mode_freq_step, &p_mode_step_z1, &p_mode_step_z2, &p_mode_step_z4, &p_mode_step_z8,
+#ifdef BOARD_X6200
+        &p_mode_step_192, &p_mode_step_384,
+#endif
+    };
 
     if (p_zoom_step_per_mode.get()) {
         if (p_mode_zoom.context_id() != MODE_ALL) {
@@ -382,6 +386,10 @@ void SettingsManager::zoom_step_scope_cb(Subject * /*subj*/, void *user_data) {
 
 Parameter<int32_t> *SettingsManager::step_zoom_slot(int32_t zoom) {
     switch (zoom) {
+#ifdef BOARD_X6200
+        case ZOOM_192_KHZ: return &p_mode_step_192;
+        case ZOOM_384_KHZ: return &p_mode_step_384;
+#endif
         case 1: return &p_mode_step_z1;
         case 2: return &p_mode_step_z2;
         case 4: return &p_mode_step_z4;

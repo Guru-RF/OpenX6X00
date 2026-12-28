@@ -35,6 +35,7 @@
 #include "computed_parameter.h"
 #include "encoder_bind_types.h"
 #include "freq_steps.h"
+#include "scope_zoom.h"
 #include "parameter.h"
 #include "pending_writes.h"
 #include "settings_manager_api.h"
@@ -1053,10 +1054,16 @@ class SettingsManager {
     // p_zoom_step_per_mode is off: their readers and writers never see the difference
     Parameter<int32_t> p_mode_freq_step{"freq_step", 500, [](int32_t v) { return clip(v, 1, 100000); },
         StorageType::MODE, pending_writes_, [this]() { on_mode_freq_step_not_found(); }, &mode_params_};
-    Parameter<int32_t> p_mode_zoom{"spectrum_factor", 1, [](int32_t v) { return clip(v, 1, 8); },
+    Parameter<int32_t> p_mode_zoom{"spectrum_factor", 1, zoom_clamp,
         StorageType::MODE, pending_writes_, [this]() { on_mode_zoom_not_found(); }, &mode_params_};
-    // The step last chosen at the zoom 1, 2, 4 and 8 (100, 50, 25 and 12.5 kHz), 0 none yet (p_step_per_zoom,
+    // The step last chosen at each span button position, 0 none yet (p_step_per_zoom,
     // #132). Bound as the zoom and the step are (zoom_step_scope); a row not there is none, not the last mode's
+#ifdef BOARD_X6200
+    Parameter<int32_t> p_mode_step_192{"step_192", 0, [](int32_t v) { return clip(v, 0, 100000); },
+        StorageType::MODE, pending_writes_, [this]() { p_mode_step_192.set_quiet(0); }, &mode_params_};
+    Parameter<int32_t> p_mode_step_384{"step_384", 0, [](int32_t v) { return clip(v, 0, 100000); },
+        StorageType::MODE, pending_writes_, [this]() { p_mode_step_384.set_quiet(0); }, &mode_params_};
+#endif
     Parameter<int32_t> p_mode_step_z1{"step_z1", 0, [](int32_t v) { return clip(v, 0, 100000); },
         StorageType::MODE, pending_writes_, [this]() { p_mode_step_z1.set_quiet(0); }, &mode_params_};
     Parameter<int32_t> p_mode_step_z2{"step_z2", 0, [](int32_t v) { return clip(v, 0, 100000); },
@@ -1412,7 +1419,7 @@ class SettingsManager {
     static void zoom_step_scope_cb(Subject *subj, void *user_data);
 
     // Step per zoom (#132): a new zoom brings back the step last chosen at it; a step chosen, or the option turned
-    // on, is kept for the zoom in use. step_zoom_slot: the zoom's p_mode_step_z*, nullptr for a zoom not 1, 2, 4, 8
+    // on, is kept for the zoom in use. step_zoom_slot: the zoom's p_mode_step_z*, nullptr for intermediate factors
     Parameter<int32_t> *step_zoom_slot(int32_t zoom);
     void step_zoom(Subject *subj);
     // After a mode's zoom, step and zoom's steps are loaded: the step of the zoom in use is the mode's step (#348)
