@@ -79,12 +79,13 @@ bool Candidate::heard_near(float freq_hz) {
     return freq_hz > 0.0f && _freq_hz > 0.0f && std::fabs(freq_hz - _freq_hz) <= FREE_TEXT_HZ;
 }
 
-std::string Candidate::callsign() {
+const std::string &Candidate::callsign() const {
     return _remote_callsign;
 }
 
-bool Candidate::is_finished() {
-    return (_last_rx_type == FTX_MSG_TYPE_73) || (_last_rx_type == FTX_MSG_TYPE_RR73);
+bool Candidate::signing_off() {
+    return _last_rx_type == FTX_MSG_TYPE_R_REPORT || _last_rx_type == FTX_MSG_TYPE_73 ||
+           _last_rx_type == FTX_MSG_TYPE_RR73;
 }
 
 /* Ended (logged, nothing begun since), and a slot of ours since its station's last message: our
@@ -96,7 +97,7 @@ bool Candidate::is_over() {
 
 /* One more slot without its message: true once our last try (RR73 and 73 go once) had its answer slot, and a slot spare */
 bool Candidate::quiet_slot(int max_repeats) {
-    int tries = (_last_rx_type == FTX_MSG_TYPE_R_REPORT || is_finished()) ? 1 : max_repeats;
+    int tries = signing_off() ? 1 : max_repeats;
     return tries > 0 && ++_quiet_slots > 2 * tries + 1;
 }
 
@@ -764,6 +765,10 @@ bool FTxQsoProcessor::has_current() {
     return _cur_candidate != NULL;
 }
 
+const char *FTxQsoProcessor::exchange_call() {
+    return _cur_candidate && !_cur_candidate->signing_off() ? _cur_candidate->callsign().c_str() : nullptr;
+}
+
 bool FTxQsoProcessor::ready_for_cq() {
     return !_cur_candidate || _cur_candidate->is_over();
 }
@@ -903,4 +908,8 @@ bool ftx_qso_processor_has_current(FTxQsoProcessor *p) {
 
 bool ftx_qso_processor_ready_for_cq(FTxQsoProcessor *p) {
     return p->ready_for_cq();
+}
+
+const char *ftx_qso_processor_exchange_call(FTxQsoProcessor *p) {
+    return p->exchange_call();
 }

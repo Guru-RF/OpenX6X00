@@ -165,7 +165,9 @@ static ftx_tx_msg_t gather_cq;      /* the validated CQ, including any modifier 
 static int64_t      gather_deadline; /* CLOCK_MONOTONIC ns, 0 unlimited */
 /* Hold TX CQ to answer other stations' CQs. The best decode lasts one slot, under qso_mux. */
 static bool           auto_answer;
+static ftx_tx_msg_t   auto_cq;      /* one CQ per idle receive slot */
 static ftx_msg_meta_t best_cq;
+static char           auto_peer[sizeof(best_cq.call_de)];  /* station shown in Traffic */
 static bool           run_failed;   /* player refused a transmission, under qso_mux */
 /* Bumped by each change of the next transmission from the GUI (a key, a row, the panel, a restart):
  * what a decoder step queued for the GUI before it is out of date (the step answered a station, the
@@ -275,6 +277,8 @@ static void row_apply(void *arg) {
         lane_update();
         board_update();
     }
+    if (board_on && auto_answer && j->cd.cell_type == CELL_START_QSO)
+        msg_schedule_text_fmt("%s", j->cd.text);    /* Tiles covers Traffic */
     table_view_add_msg_cb(&j->cd);
 }
 
@@ -923,6 +927,23 @@ static bool pota_spotted(const char *call) {
     return false;
 }
 
+/* A persistent line in Traffic. An RX info row is replaced by the next decode. */
+static void qso_note(const char *fmt, const char *call) {
+    cell_data_t row = {.cell_type = CELL_START_QSO};
+
+    snprintf(row.text, sizeof(row.text), fmt, call);
+    row_post(&row);
+}
+
+/* Follow the processor's choice after all decodes in the slot, including callers
+ * answering our CQ. A repeated sign-off alone doesn't start another exchange. */
+static void auto_show_peer(const char *call) {
+    if (!strcmp(auto_peer, call)) return;
+    if (auto_peer[0]) qso_note("End QSO with %s", auto_peer);
+    snprintf(auto_peer, sizeof(auto_peer), "%s", call);
+    if (auto_peer[0]) qso_note("Start QSO with %s", auto_peer);
+}
+
 static bool run_active(void) {
     return auto_answer || gatherer == GATHER_RUNNING;
 }
@@ -932,6 +953,7 @@ static void run_end_locked(void) {
     if (gatherer == GATHER_RUNNING) ftx_qso_processor_set_is_pota(qso, pota_spotted);
     if (run_active()) ftx_qso_processor_set_auto(qso, param_i_get(cfg_ft8_auto));
     gatherer = GATHER_OFF;
+    if (auto_answer) auto_show_peer("");
     auto_answer = false;
     best_cq.call_de[0] = '\0';
 }
@@ -954,7 +976,7 @@ static void run_off_locked(void) {
 
 static void run_refresh(void) {
     buttons_refresh(&button_auto);
-    buttons_refresh(&button_tx_cq);
+    buttons_mark(&button_tx_cq, auto_answer);
 }
 
 static void run_off(void) {
@@ -1482,8 +1504,14 @@ static bool first_tx_slot_odd(void) {
     return fmodf(sec, slot) < tx_start_limit() ? !next : next;
 }
 
+static bool make_cq(char *cq) {
+    if (cq_make_message(params.callsign.x, station_qth(), params.ft8_cq_modifier.x, cq)) return true;
+    msg_schedule_text_fmt("No CQ: callsign %s does not fit %s", params.callsign.x, mode_name());
+    return false;
+}
+
 /* A deliberate hold, never an implicit TX Call press. The decoder only queues
- * answers while TX is already enabled. A stop requires a fresh selection. */
+ * transmissions while TX is already enabled. A stop requires a fresh selection. */
 static void auto_answer_cb(button_data_t *btn) {
     if (auto_answer) {
         run_off();
@@ -1498,6 +1526,8 @@ static void auto_answer_cb(button_data_t *btn) {
         msg_schedule_text_fmt("Enable TX Call before Auto Answer");
         return;
     }
+    ftx_tx_msg_t cq = {.repeats = 1};
+    if (!make_cq(cq.msg)) return;
     qso_lock();
     if (!decoder_on || (dec_proto != FTX_PROTOCOL_FT8 && dec_proto != FTX_PROTOCOL_FT4) ||
         hound_on || gatherer != GATHER_OFF || subject_i_get(cq_enabled) || sending ||
@@ -1507,10 +1537,13 @@ static void auto_answer_cb(button_data_t *btn) {
         return;
     }
     auto_answer = true;
+    auto_cq = cq;
+    tx_odd = first_tx_slot_odd();
+    ftx_qso_processor_set_auto(qso, true);
     run_failed = false;
     qso_unlock();
     run_refresh();
-    msg_schedule_text_fmt("Auto Answer on: listening for the strongest CQ");
+    msg_schedule_text_fmt("Auto Answer on: calling CQ and answering CQs");
 }
 
 static void tx_cq_cb(button_data_t *btn) {
@@ -1540,10 +1573,7 @@ static void tx_cq_cb(button_data_t *btn) {
     char cq[sizeof(tx_msg.msg)];
 
     /* Made before CQ goes on: one that does not encode was only logged, and nothing went out each slot */
-    if (!cq_make_message(params.callsign.x, station_qth(), params.ft8_cq_modifier.x, cq)) {
-        msg_schedule_text_fmt("No CQ: callsign %s does not fit %s", params.callsign.x, mode_name());
-        return;
-    }
+    if (!make_cq(cq)) return;
     /* "CQ PA/ON6URE": a call that is not a base call leaves no room for the QTH and the modifier set */
     bool short_cq = (params.ft8_cq_modifier.x[0] || station_qth()[0]) && !ftx_call_is_standard(params.callsign.x);
 
@@ -2191,10 +2221,7 @@ static bool modifier_typed(void) {
 }
 
 static void show_qso_start(const char *call, const char *next) {
-    cell_data_t row = {.cell_type = CELL_START_QSO};
-
-    snprintf(row.text, sizeof(row.text), "Start QSO with %s", call);
-    row_post(&row);
+    qso_note("Start QSO with %s", call);
     msg_schedule_text_fmt("Next TX: %s", next);
 }
 
@@ -2599,18 +2626,24 @@ static void on_slot_end(const slot_info_t *slot, void *ctx) {
     if (qso) ftx_qso_processor_start_new_slot(qso);
     ftx_msg_meta_t cq = best_cq;
     best_cq.call_de[0] = '\0';
-    /* A caller or a repeated report later in the slot wins over any CQ.
-     * Leave a queued sign-off alone even if the contact was already logged. */
     if (auto_answer && decoder_on && !rx_held && !run_failed && !sending && subject_i_get(tx_enabled) &&
-        params.callsign.x[0] && !tx_msg.msg[0] && ftx_qso_processor_ready_for_cq(qso)) {
-        /* Only the selected exchange needs Auto. Restore the operator's
-         * setting when listening again, without writing the preference. */
-        ftx_qso_processor_set_auto(qso, cq.call_de[0] || param_i_get(cfg_ft8_auto));
-        if (cq.call_de[0]) {
-            start_answer_locked(&cq, slot->odd, false);
-            strcpy(next, tx_msg.msg);
-            j = (ui_job_t){.cursor = true, .cursor_hz = cq.freq_hz, .tx_gen = tx_gen};
-            if (!param_i_get(cfg_ft8_hold_freq)) ui_job_tx_freq(&j, LV_MIN((int32_t)cq.freq_hz, filter_high));
+        params.callsign.x[0]) {
+        /* Only our own CQ can give way. A sign-off can still be queued
+         * after logging, e.g. if the last TX slot started too late. */
+        if ((!tx_msg.msg[0] || !strcmp(tx_msg.msg, auto_cq.msg)) && ftx_qso_processor_ready_for_cq(qso)) {
+            auto_show_peer("");
+            if (cq.call_de[0]) {
+                start_answer_locked(&cq, slot->odd, false);
+                auto_show_peer(cq.call_de);
+                strcpy(next, tx_msg.msg);
+                j = (ui_job_t){.cursor = true, .cursor_hz = cq.freq_hz, .tx_gen = tx_gen};
+                if (!param_i_get(cfg_ft8_hold_freq)) ui_job_tx_freq(&j, LV_MIN((int32_t)cq.freq_hz, filter_high));
+            } else if (slot->odd != tx_odd) {
+                tx_msg = auto_cq;
+            }
+        } else {
+            const char *call = ftx_qso_processor_exchange_call(qso);
+            if (call) auto_show_peer(call);
         }
     }
     /* After our last try (including a one-shot RR73 or 73), give the whole
@@ -2624,7 +2657,7 @@ static void on_slot_end(const slot_info_t *slot, void *ctx) {
     qso_unlock();
     if (j.cursor) {
         ui_post(&j);
-        show_qso_start(cq.call_de, next);
+        msg_schedule_text_fmt("Next TX: %s", next);
     }
 }
 
@@ -2707,7 +2740,7 @@ static bool transmit(const slot_info_t *slot, float sec, bool first) {
         if (run_active() && rc == TX_WORKER_STOPPED) run_failed = true;
         if (tx_msg.repeats > 0) tx_msg.repeats--;
         if (tx_msg.repeats == 0) {      /* given up: a CQ ends with it */
-            j.cq_off      = gatherer != GATHER_RUNNING && !strncmp(tx_msg.msg, "CQ", 2);
+            j.cq_off      = !run_active() && !strncmp(tx_msg.msg, "CQ", 2);
             tx_msg.msg[0] = '\0';
         }
     }

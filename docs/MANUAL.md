@@ -4173,16 +4173,21 @@ Buttons:
   nothing moves on by itself: press the station's row for each next message
   (its report, its RR73). Until then the message queued goes out again, up
   to its Retries, and the other station may give up.
-- **Auto Answer** starts off. In FT8 or FT4, with **TX Call** enabled and
-  no QSO, CQ, Hound or Gatherer active, hold **TX CQ** on page 1. At the end
-  of each receive slot the radio picks the strongest CQ it can answer by SNR,
-  skipping your own call. A tie goes to the first one decoded. The reply
-  uses the opposite slot, just like pressing the row. Hold Freq and Retries
-  apply as usual. The radio follows one exchange through, then listens for
-  a fresh CQ after sign-off or timeout. Your saved Auto setting stays as it was.
-  Press **Stop** in place of TX CQ or turn off **TX Call** to stop. Selecting
-  a station by hand takes over. Changing band, dial frequency or mode,
-  entering Hound, leaving the app or a high-SWR stop ends Auto Answer.
+- **Auto Answer** starts off each time you open the app. In FT8 or FT4,
+  enable **TX Call** and hold **TX CQ** on page 1 with no QSO, CQ, Hound
+  or Gatherer active. A short press starts an ordinary CQ. While armed,
+  the button shows **Auto Answer** over **Stop** in the theme's active colour.
+  The radio works one station at a time. When free, it answers the strongest
+  CQ by SNR from the receive slot just ended, skipping your own call. A tie
+  goes to the first one decoded. The reply uses the opposite slot, just like
+  pressing the row. If there is no CQ to answer, the radio calls CQ itself
+  and answers callers. After sign-off or timeout it keeps going, calling CQ
+  again or answering a fresh CQ. Hold Freq and Retries apply to each contact.
+  For example, Traffic shows "Start QSO with G4ABC" and "End QSO with G4ABC".
+  In Tiles these lines appear as popups. Your saved Auto setting stays as it was.
+  To stop, hold the button again, press **Stop** or turn off **TX Call**.
+  Selecting a station by hand takes over. Changing band, dial frequency or
+  mode, entering Hound, leaving the app or a high-SWR stop ends Auto Answer.
 - **Gatherer** (FT8 and FT4 only). Hold **Auto** on page 2 to select it,
   then press **TX CQ** on page 1 once to start. Gatherer keeps calling CQ
   until someone answers. It takes the first caller in decode order, carries

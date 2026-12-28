@@ -399,6 +399,14 @@ static void hold_tx_cq(void) {
     input(keys_fd, EV_KEY, BTN_TRIGGER_HAPPY14, 0);
 }
 
+static int traffic_count(const char *text) {
+    lv_obj_t *list = table_view_obj();
+    int count = 0;
+    for (int i = 0; i < lv_table_get_row_cnt(list); i++)
+        if (!strcmp(lv_table_get_cell_value(list, i, 0), text)) count++;
+    return count;
+}
+
 static void auto_answer_contacts(int mode) {
     scenario = mode == FTX_PROTOCOL_FT8 ? "FT8 Auto Answer" : "FT4 Auto Answer";
     strcpy(params.callsign.x, "ON6URE");
@@ -416,9 +424,10 @@ static void auto_answer_contacts(int mode) {
     add_rx_text(8, "CQ W1AW FN31", &odd, 1100, 0);
     on_slot_end(&odd, NULL);
     expect(!tx_msg.msg[0] && !auto_answer, "TX Call alone never selects a CQ");
+    strcpy(params.ft8_cq_modifier.x, "DX");
     hold_tx_cq();
     assert(auto_answer && !subject_i_get(cq_enabled) && !gather_select(true));
-    expect(strstr(tx_cq_label(), "Stop") != NULL, "stop visible on page one");
+    expect(button_tx_cq.mark && strstr(tx_cq_label(), "Stop"), "highlighted Stop on page one");
 
     add_rx_text(-18, "CQ W1AW FN31", &odd, 1100, 0);
     add_rx_text(14, "CQ ON6URE JO21", &odd, 1600, 0);
@@ -439,10 +448,42 @@ static void auto_answer_contacts(int mode) {
     add_rx_text(-9, "ON6URE G4ABC RR73", &odd, 1250, 0);
     add_rx_text(20, "CQ W1AW FN31", &odd, 1100, 0);
     expect(!strcmp(last_logged, "G4ABC"), "ordinary QSO logging");
-    send_even_slot("G4ABC ON6URE 73");
+    step();
+    expect(traffic_count("Start QSO with G4ABC") == 1 && !traffic_count("End QSO with G4ABC"),
+           "one start, logging is too early to announce the end");
     on_slot_end(&odd, NULL);
-    expect(!tx_msg.msg[0] && auto_answer, "finished without reusing an old CQ");
+    simulated_time += 3;
+    expect(!transmit(&even, 4, true), "late sign-off stays queued");
+    on_slot_end(&even, NULL);
+    simulated_time += (mode == FTX_PROTOCOL_FT8 ? 30 : 15) - 3;
+    step();
+    expect(!traffic_count("End QSO with G4ABC"), "no end row for a missed TX slot");
+    add_rx_text(20, "CQ W1AW FN31", &odd, 1100, 0);
+    send_even_slot("G4ABC ON6URE 73");
+    expect(auto_answer && button_tx_cq.mark && traffic_count("End QSO with G4ABC") == 1,
+           "sign-off ends the contact and leaves Auto Answer highlighted");
 
+    /* A quiet receive slot after sign-off. Keep calling beyond ordinary CQ retries. */
+    for (int i = 0; i < 4; i++) send_even_slot("CQ_DX ON6URE JO21");
+    expect(auto_answer && button_tx_cq.mark && traffic_count("End QSO with G4ABC") == 1,
+           "calling CQ stays armed without repeating the end row");
+
+    /* Someone answers us with ordinary Auto disabled. A remote CQ cannot take over. */
+    add_rx_text(10, "CQ W1AW FN31", &odd, 1100, 0);
+    add_rx_text(-8, "ON6URE M0ABC IO91", &odd, 1250, 0);
+    send_even_slot("M0ABC ON6URE -08");
+    add_rx_text(-9, "ON6URE M0ABC R-10", &odd, 1250, 0);
+    send_even_slot("M0ABC ON6URE RR73");
+    add_rx_text(-9, "ON6URE M0ABC R-10", &odd, 1250, 0);
+    send_even_slot("M0ABC ON6URE RR73"); /* repeat the sign-off, not the rows */
+    expect(traffic_count("Start QSO with M0ABC") == 1 && traffic_count("End QSO with M0ABC") == 1 &&
+           !strcmp(last_logged, "M0ABC"), "one pair of rows for the caller too");
+    add_rx_text(-9, "ON6URE M0ABC 73", &odd, 1250, 0);
+    on_slot_end(&odd, NULL);
+    simulated_time += 3;
+    expect(!strcmp(tx_msg.msg, "CQ_DX ON6URE JO21") && !transmit(&even, 4, true),
+           "our CQ can give way after a missed TX slot");
+    simulated_time -= 3;
     param_i_set(cfg_ft8_hold_freq, 1);
     add_rx_text(-19, "CQ DL1ABC JO01", &even, 1900, 0);
     on_slot_end(&even, NULL);
@@ -454,14 +495,15 @@ static void auto_answer_contacts(int mode) {
     assert(transmit(&odd, 0.5f, true));
     trip_swr = false;
     step();
-    expect(simulated_tx == before + 1 && !auto_answer && !tx_msg.msg[0] && !subject_i_get(tx_enabled),
-           "high SWR disarms and clears the answer");
+    expect(simulated_tx == before + 1 && !auto_answer && !button_tx_cq.mark &&
+           !tx_msg.msg[0] && !subject_i_get(tx_enabled), "high SWR disarms and clears the answer");
     add_rx_text(5, "CQ K1ABC FN31", &even, 1400, 0);
     on_slot_end(&even, NULL);
     expect(!tx_msg.msg[0] && !transmit(&odd, 0.5f, true), "no automatic restart after SWR");
     expect(!param_i_get(cfg_ft8_auto), "ordinary Auto preference unchanged");
 
     /* A station goes quiet. Wait through the normal retry and late-reply slots. */
+    params.ft8_cq_modifier.x[0] = '\0';
     simulated_time = 1767395161;
     tx_call_cb(NULL);
     hold_tx_cq();
@@ -469,10 +511,14 @@ static void auto_answer_contacts(int mode) {
     for (int i = 0; i < 3; i++) send_even_slot("F4ABC ON6URE JO21");
     on_slot_end(&odd, NULL);
     on_slot_end(&even, NULL);
-    expect(!tx_msg.msg[0] && !strcmp(last_logged, "G4ABC"), "quiet station exhausted retries without logging");
+    expect(!tx_msg.msg[0] && auto_answer, "leave the late-reply slot free");
+    send_even_slot("CQ ON6URE JO21");
+    expect(!strcmp(last_logged, "M0ABC") && traffic_count("End QSO with F4ABC") == 1,
+           "quiet station exhausted retries without logging");
+    add_rx_text(-12, "CQ W1AW FN31", &odd, 1100, 0);
     add_rx_text(-9, "CQ K1ABC FN31", &odd, 1500, 0);
     on_slot_end(&odd, NULL);
-    assert(!strcmp(tx_msg.msg, "K1ABC ON6URE JO21"));
+    expect(!strcmp(tx_msg.msg, "K1ABC ON6URE JO21"), "fresh strongest CQ takes the next TX slot");
     params.callsign.x[0] = '\0';
     expect(!transmit(&even, 1, true), "lost callsign blocks a queued answer");
     strcpy(params.callsign.x, "ON6URE");
@@ -525,18 +571,43 @@ static void auto_answer_controls(void) {
     expect(!strcmp(tx_msg.msg, "W1AW ON6URE -15"), "do not replace a QSO started later in the slot");
     tx_stop();
     auto_cb(NULL);
-    for (int i = 0; i < 4; i++) {
+    key(BTN_TRIGGER_HAPPY14);
+    expect(!auto_answer && !button_tx_cq.mark && subject_i_get(cq_enabled) && !strncmp(tx_msg.msg, "CQ ", 3),
+           "short press still starts ordinary CQ");
+    key(BTN_TRIGGER_HAPPY14);
+    for (int i = 0; i < 8; i++) {
         if (!subject_i_get(tx_enabled)) tx_call_cb(NULL);
         hold_tx_cq();
         assert(auto_answer);
+        slot_info_t quiet = {.odd = !tx_odd};
+        on_slot_end(&quiet, NULL);
+        expect(!strcmp(tx_msg.msg, "CQ ON6URE JO21"), "an idle run starts calling CQ");
         add_rx_text(-1, "CQ K1ABC FN31", &rx, 1200, 0);
         if (i == 0) key(BTN_TRIGGER_HAPPY14); /* short press Stop */
         if (i == 1) key(BTN_TRIGGER_HAPPY15); /* TX Call off */
         if (i == 2) ft8_window_remote(FT8_RC_STOP, 0, NULL);
-        if (i == 3) mode_cb(NULL);
+        if (i == 3) hold_tx_cq();
+        if (i == 4) lv_event_send(dialog.obj, EVENT_BAND_UP, NULL);
+        if (i == 5) {
+            freq_hold_cb(NULL);
+            textarea_window_set("14091");
+            assert(freq_typed());
+        }
+        if (i == 6) hound_cb(NULL);
+        if (i == 7) mode_cb(NULL);
         on_slot_end(&rx, NULL);
-        expect(!auto_answer && !subject_i_get(tx_enabled) && !tx_msg.msg[0], "cancel before final decode");
+        expect(!auto_answer && !button_tx_cq.mark && !subject_i_get(tx_enabled) && !tx_msg.msg[0],
+               "cancel before final decode");
+        if (hound_on) hound_cb(NULL);
     }
+    tx_call_cb(NULL);
+    hold_tx_cq();
+    assert(auto_answer);
+    key(BTN_TRIGGER_HAPPY1); /* GEN */
+    for (int i = 0; i < 7; i++) step();
+    expect(!auto_answer && !button_tx_cq.mark && !subject_i_get(tx_enabled), "leaving disarms");
+    open_ft8();
+    expect(!auto_answer && !button_tx_cq.mark, "reopens unarmed");
     mode_cb(NULL); /* FT4 -> FT2 */
     tx_call_cb(NULL);
     hold_tx_cq();

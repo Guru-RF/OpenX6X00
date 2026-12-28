@@ -64,8 +64,8 @@ class Candidate {
     void set_rcvd_snr(int snr);
     bool match_callsign(std::string callsign);
     bool heard_near(float freq_hz);
-    std::string callsign();
-    bool is_finished();
+    const std::string &callsign() const;
+    bool signing_off();
     bool is_over();
     bool can_be_saved();
     bool is_saved();
@@ -142,6 +142,7 @@ class FTxQsoProcessor {
     bool force_save_qso();
     bool has_current();
     bool ready_for_cq();
+    const char *exchange_call();
 
   private:
     bool          _auto    = true;
@@ -215,6 +216,10 @@ extern bool ftx_qso_processor_force_save_qso(FTxQsoProcessor *p);
 extern bool ftx_qso_processor_has_current(FTxQsoProcessor *p);
 /* No exchange in progress, or a logged one past its sign-off slot. */
 extern bool ftx_qso_processor_ready_for_cq(FTxQsoProcessor *p);
+
+/* The station selected for an exchange, NULL for no station or a sign-off (including a repeat).
+ * Borrowed until the next processor step. */
+extern const char *ftx_qso_processor_exchange_call(FTxQsoProcessor *p);
 
 #ifdef __cplusplus
 }
