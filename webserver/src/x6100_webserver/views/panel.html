@@ -214,6 +214,9 @@ body.app h2, body.app #intro, body.app #intro-away { display:none; }
   <button type="button" id="compact">Compact</button>
   <span class="sesbar" id="ses" title="This browser's access to the radio, and who controls it"></span>
   <span class="health" id="hl" title="The page's links to the radio: link, spectrum, sound, microphone; this browser's access; who controls the radio"></span>
+% if not get('funnel', False):
+  <a href="/remote#readiness">Station readiness</a>
+% end
   <span class="status" id="st" role="status"></span>
 </div>
 

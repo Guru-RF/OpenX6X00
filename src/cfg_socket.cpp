@@ -32,6 +32,7 @@
  *                                                        language, APP > Weather > Notices and Weather units
  *                                                        (METEO_UNITS_*). For the web Flights page (which leaves
  *                                                        "Country" aside) and the web Weather page
+ *    {"cmd":"readiness_get"}                          -> live station, clock, audio, mode and TX checks for Remote
  *    {"cmd":"station_get"}                            -> {"t":"station","callsign":"IU1ABC","qth":"JN45ma",
  *                                                        "qth_used":..,"src":"GPS"|"Phone"|"Locator"|"","tx":0|1}:
  *                                                        saved identity and the locator of station_position()
@@ -59,6 +60,8 @@
 extern "C" {
     #include "band_plan.h"
     #include "cJSON.h"
+    #include "channel_list.h"
+    #include "clock_sync.h"
     #include "control_owner.h"
     #include "countries.h"
     #include "digi_freqs.h"
@@ -718,6 +721,53 @@ static const char *station(cJSON *req, bool set, char *out, size_t size, int *l)
     return NULL;
 }
 
+/* One read of the operator's settings on the GUI thread. Query ntpd only on the socket thread. */
+static void readiness_cb(void *arg) {
+    cJSON      *o = (cJSON *)arg;
+    const char *app = main_screen_digital_app();
+    int         mic = radio_get_mic();
+    int32_t     hz;
+    char        why[128];
+
+    cJSON_AddStringToObject(o, "callsign", params.callsign.x);
+    cJSON_AddStringToObject(o, "grid", station_qth());
+    cJSON_AddStringToObject(o, "mic", mic == radio_mic_handle ? "Hand" : mic == radio_mic_builtin ? "Built-in" : "Auto");
+    cJSON_AddStringToObject(o, "app", app ? app : "");
+    cJSON_AddStringToObject(o, "mode", channels_mode_name((radio_mode_t)cfg_sm.cp_cur_mode.get()));
+    cJSON_AddBoolToObject(o, "train", cfg_sm.p_key_train.get());
+    const char *no = NULL;
+    if (radio_no_data()) no = "no data from the base";
+    else if (ctl_transmitting()) no = "radio transmitting";
+    else if (radio_key_refused(&hz)) no = cfg_tx_refusal_text(hz, why, sizeof(why));
+    cJSON_AddStringToObject(o, "refusal", no ? no : "");
+}
+
+static const char *readiness_get(char *out, size_t size, int *l) {
+    cJSON *o = cJSON_CreateObject();
+    if (!o) return "No memory";
+    if (!scheduler_call(readiness_cb, o)) {
+        cJSON_Delete(o);
+        return "Busy, try again";
+    }
+    clock_by_t keeper = clock_sync_keeper(NULL), by;
+    char       name[64];
+    time_t     when;
+    double     step;
+
+    cJSON_AddStringToObject(o, "t", "readiness");
+    cJSON_AddStringToObject(o, "clock", keeper == CLOCK_BY_NONE ? "" : clock_sync_by_name(keeper));
+    if (clock_sync_last(&by, name, sizeof(name), &when, &step)) {
+        cJSON_AddStringToObject(o, "last_by", clock_sync_by_name(by));
+        cJSON_AddNumberToObject(o, "last_sync", when);
+    }
+    char *text = cJSON_PrintUnformatted(o);
+    cJSON_Delete(o);
+    if (!text) return "No memory";
+    *l = snprintf(out, size, "%s\n", text);
+    free(text);
+    return NULL;
+}
+
 /* The answer to one request line */
 static std::string handle_line(const char *line) {
     char out[OUT_SIZE];
@@ -765,6 +815,8 @@ static std::string handle_line(const char *line) {
         err = tune(req);
     } else if (!strcmp(name->valuestring, "pos_get")) {
         err = pos_get(out, size, &l);
+    } else if (!strcmp(name->valuestring, "readiness_get")) {
+        err = readiness_get(out, size, &l);
     } else if (!strcmp(name->valuestring, "station_get")) {
         err = station(req, false, out, size, &l);
     } else if (!strcmp(name->valuestring, "station_pos")) {

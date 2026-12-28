@@ -31,6 +31,7 @@ import subprocess
 import sys
 import types
 import unittest
+from unittest.mock import patch
 from wsgiref.util import setup_testing_defaults
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -265,6 +266,89 @@ class ClusterActivity(unittest.TestCase):
             with open(settings.CLUSTER_CONF) as f:
                 saved = [line.strip() for line in f if line.startswith("filter_activity=")]
             self.assertEqual(saved, ["filter_activity=" + ",".join(selected)] if selected else [])
+
+
+@unittest.skipIf(apps is None, "no bottle: give BOTTLE=<a folder with bottle.py>")
+class Readiness(unittest.TestCase):
+    def setUp(self):
+        d = fresh_dir()
+        for module, name, value in [(settings, "FILEBROWSER_PATH", d), (apps, "WINLINK_CONF", d + "/conf"),
+                                    (apps, "WINLINK_STATUS", d + "/status"), (apps, "WINLINK_RADIO", d + "/radio"),
+                                    (apps, "display_call", lambda cmd: self.radio.copy() if cmd == {"cmd": "readiness_get"} else None)]:
+            self.addCleanup(setattr, module, name, getattr(module, name))
+            setattr(module, name, value)
+        self.radio = dict(t="readiness", callsign="", grid="", clock="", mic="Hand", app="JS8", mode="USB-D",
+                          train=True, refusal="")
+
+    def read(self):
+        code, body, _ = wsgi_request("/api/station/readiness")
+        self.assertEqual(code, 200)
+        return json.loads(body)
+
+    def test_winlink_needs_live_modem_audio(self):
+        self.assertIn("off", self.read()["winlink"])
+        with open(apps.WINLINK_CONF, "w") as f:
+            f.write("enabled=1\nmycall=ON6URE\nmodem=xara\n")
+        with open(apps.WINLINK_STATUS, "w") as f:
+            f.write("state=running\npat=running\nxara=running\nmodem=ready\nservice=running\n")
+        self.assertIn("waiting for radio audio", self.read()["winlink"])
+        with open(apps.WINLINK_RADIO, "w") as f:
+            f.write("modem=connected\nsimplex=turn off split\n")
+        wl = self.read()["winlink"]
+        self.assertIn("XARA", wl)
+        self.assertIn("ON6URE", wl)
+        self.assertIn("JS8", wl)
+        self.assertIn("audio connected", wl)
+        self.assertIn("split", wl)
+        self.assertNotIn("callsign", wl)  # Winlink has its own
+        os.utime(apps.WINLINK_RADIO, (1, 1))
+        self.assertIn("waiting for radio audio", self.read()["winlink"])
+        with open(apps.WINLINK_CONF, "w") as f:
+            f.write("enabled=1\nmodem=ardop\n")
+        wl = self.read()["winlink"]
+        self.assertIn("XARA", wl)
+        self.assertIn("ARDOP", wl)
+
+    def test_last_sync_and_card(self):
+        self.radio.update(last_sync=1767225600, last_by="FT8", mode="CWR", train=False, app="")
+        fs = types.SimpleNamespace(f_flag=os.ST_RDONLY, f_bavail=256, f_frsize=4096)
+        with patch("os.statvfs", return_value=fs):
+            s = self.read()
+            self.assertIn("FT8", s["clock"])
+            self.assertIn("2026-01-01 00:00 UTC", s["clock"])
+            self.assertIn("read-only", s["storage"])
+            self.assertIn("1.0 MB free", s["storage"])
+            self.assertIn("logging", s["ft8"])
+            self.assertIn("storage", s["winlink"])
+            self.assertEqual(s["cw"], "CWR · Train off")
+            fs.f_flag = fs.f_bavail = 0
+            self.assertIn("full", self.read()["storage"])
+
+    def test_unavailable(self):
+        self.radio = {}
+        self.assertEqual(wsgi_request("/api/station/readiness")[0], 503)
+        self.assertNotIn('id="readiness"', bottle.template("remote", funnel=True, funnel_host=""))
+
+    def test_station(self):
+        s = self.read()
+        self.assertIn("callsign", s["ft8"])
+        self.assertIn("unknown accuracy", s["clock"])
+        self.assertIn("sync", s["ft8"])
+        self.assertIn("JS8", s["ft8"])
+        self.assertIn("Train", s["cw"])
+        self.assertIn("USB-D", s["cw"])
+        self.assertEqual(s["mic"], "Hand")
+        self.assertIn("writable", s["storage"])
+        self.assertIn("free", s["storage"])
+
+        self.radio.update(callsign="ON6URE", grid="JO20", clock="GPS", app="FT8", train=False)
+        s = self.read()
+        self.assertEqual(s["station"], "ON6URE · JO20")
+        self.assertEqual(s["clock"], "GPS")
+        self.assertNotIn("sync", s["ft8"])
+        self.assertIn("FT8", s["cw"])
+        self.radio.update(refusal="receive only")
+        self.assertIn("receive only", self.read()["ft8"])
 
 
 @unittest.skipIf(apps is None, "no bottle: give BOTTLE=<a folder with bottle.py>")
@@ -504,6 +588,13 @@ class Countries(unittest.TestCase):
         self.assertEqual((len(radio), len(page)), (len(calls), len(calls)))
         diff = [(a, b) for a, b in zip(radio, page) if a != b]
         self.assertEqual(diff[:10], [], "%d of %d differ" % (len(diff), len(radio)))
+
+
+class RemoteReadiness(unittest.TestCase):
+    @unittest.skipUnless(shutil.which("node"), "no node")
+    def test_listen_offline(self):
+        r = subprocess.run(["node", os.path.join(HERE, "readiness.js")], capture_output=True, text=True)
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
 
 
 class PanelKeyboard(unittest.TestCase):

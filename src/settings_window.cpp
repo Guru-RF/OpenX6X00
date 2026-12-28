@@ -3565,6 +3565,7 @@ static void grid_create() {
 #define ST_QTH      2
 #define ST_PLACE    3
 
+static bool readiness_open;   /* focus the requested row as the page is built */
 static int st_kbd;  /* keyboard open for ST_CALLSIGN / ST_QTH / ST_PLACE */
 
 /* The place typed for the weather: degrees or a locator (meteo_place_parse()), or nothing. A place typed is the one
@@ -3657,6 +3658,7 @@ static uint8_t make_station_row(uint8_t row, const char *label, const char *val,
     lv_obj_set_size(obj, 150, ROW_H - 4);
     lv_obj_set_grid_cell(obj, LV_GRID_ALIGN_START, 1, 1, LV_GRID_ALIGN_CENTER, row, 1);
     lv_obj_set_user_data(obj, (void *)(intptr_t)which);
+    if (readiness_open && which == ST_CALLSIGN) lv_group_focus_obj(obj);
     return row + 1;
 }
 
@@ -3975,7 +3977,8 @@ static uint8_t make_wf_3d(uint8_t row) {
  * Same order as radio_mic_builtin, radio_mic_handle, radio_mic_auto. */
 static uint8_t make_mic(uint8_t row, const char *label, ParamInt &param) {
     wl_row_label(row, label);
-    row_choice(row, 4, 3, SMALL_3, " Built-in \n Hand \n Auto ", param.get(), int_choice_cb, &param);
+    lv_obj_t *input = row_choice(row, 4, 3, SMALL_3, " Built-in \n Hand \n Auto ", param.get(), int_choice_cb, &param);
+    if (readiness_open) lv_group_focus_obj(input);
     return row + 1;
 }
 
@@ -7072,8 +7075,9 @@ static void make_info_page() {
     }
     /* A start with less room on DATA says so once. Four columns: "Under 100 MB" ran over the arrow at three */
     wl_row_label(row, "Low space warning");
-    row_choice(row++, 1, 4, SMALL_4, CARD_WARN_CHOICES, cfg_sm.p_card_space_warn.get(), int_choice_cb,
-               &cfg_sm.p_card_space_warn);
+    lv_obj_t *warning = row_choice(row++, 1, 4, SMALL_4, CARD_WARN_CHOICES, cfg_sm.p_card_space_warn.get(),
+                                   int_choice_cb, &cfg_sm.p_card_space_warn);
+    if (readiness_open) lv_group_focus_obj(warning);
     card_end(row);
 
     /* The memory as the kernel counts it, and the Load meter (load_meter.h, #233): bars of the processor's, the GUI
@@ -7105,6 +7109,14 @@ static void make_info_page() {
 /* Where Settings was closed: its tab, the row the knob was on (settings_place.h, #362). Until the radio is off */
 static button_data_t   *last_tab = &btn_general;
 static settings_place_t last_place;
+
+void settings_window_readiness(settings_target_t target) {
+    last_tab = target == SETTINGS_STORAGE ? &btn_info : target == SETTINGS_MIC ? &btn_audio : &btn_general;
+    last_place = {};
+    readiness_open = true;
+    main_screen_start_app(ACTION_APP_SETTINGS);
+    readiness_open = false;
+}
 
 /* The tab opens on the row kept, scrolled as it was and the knob on it as if turned there; a row not found (gone,
  * hidden, disabled now) leaves the tab at its top */

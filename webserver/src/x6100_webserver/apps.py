@@ -3362,6 +3362,92 @@ def display_set():
     return {"status": "OK"}
 
 
+def winlink_readiness(call, app, storage_ok):
+    st = winlink_state()
+    m, radio = st["modem_choice"], st["radio"]
+    names = {"ardop": "ARDOP", "mercury": "Mercury", "xara": "XARA"}
+    account = st["mycall"] or max(call.upper().split("/"), key=len)
+    checks = [account or "set a callsign"]
+    for other in WINLINK_MODEMS:
+        if other != m and st[other] == "running":
+            checks.append(names[m] + " selected but " + names[other] + " still running")
+    if not storage_ok:
+        checks.append("check mail storage")
+    if app:
+        checks.append("close " + app)
+    if not st["enabled"]:
+        checks.append("Winlink off")
+    elif st["state"] == "error":
+        checks.append(st["text"])
+    elif st["pat"] != "running":
+        checks.append("Pat " + st["pat"])
+    elif st[m] != "running":
+        checks.append("modem " + st[m])
+    elif st.get("service") != "running":
+        checks.append("check Winlink service")
+    elif st.get("modem") not in ("ready", "behind") or radio.get("modem") != "connected":
+        checks.append("waiting for radio audio")
+    else:
+        checks.append("audio connected" if st["modem"] == "ready" else "audio fell behind")
+        if radio.get("simplex"):
+            checks.append(radio["simplex"])
+        if radio.get("locked"):
+            checks.append("unlock tuning")
+        if radio.get("swr_hold") and radio.get("swr_hold_here", 1):
+            checks.append("SWR hold")
+    return names[m] + " · " + ", ".join(checks)
+
+
+@app.get('/api/station/readiness')
+def station_readiness():
+    """Advisory only. Never start an app, set the clock or key the radio to test it."""
+    bottle.response.set_header("Cache-Control", "no-store")
+    r = display_call({"cmd": "readiness_get"})
+    if not r or r.get("t") != "readiness":
+        return api_error(503, "Station checks unavailable")
+
+    clock = r["clock"] or "unknown accuracy"
+    if r.get("last_sync"):
+        clock += " · last set by " + r["last_by"] + time.strftime(" %Y-%m-%d %H:%M UTC", time.gmtime(r["last_sync"]))
+    try:
+        path = settings.FILEBROWSER_PATH
+        fs = os.statvfs(path)
+        free = fs.f_bavail * fs.f_frsize
+        writable = not (fs.f_flag & os.ST_RDONLY) and os.access(path, os.W_OK | os.X_OK)
+        space = f"{free / 1073741824:.1f} GB" if free >= 1073741824 else fmt_size(free)
+        access = "read-only" if not writable else "writable" if free else "full"
+        storage = access + " · " + space + " free"
+        storage_ok = writable and free > 0
+    except OSError:
+        storage, storage_ok = "unknown", False
+
+    app = r["app"]
+    ft8, cw = [], []
+    if not r["callsign"]:
+        ft8.append("set a callsign to transmit")
+    if not r["clock"]:
+        ft8.append("check clock sync")
+    if app != "FT8":
+        ft8.append("switch from " + app + " to FT8" if app else "open FT8")
+    if not storage_ok:
+        ft8.append("check card for logging")
+    if app:
+        cw.append("close " + app)
+    if r["mode"] not in ("CW", "CWR"):
+        cw.append("select CW or CWR (now " + r["mode"] + ")")
+    if r["train"]:
+        cw.append("turn off KEY > Train")
+    if r["refusal"]:
+        cw.append(r["refusal"])
+        if app == "FT8":
+            ft8.append(r["refusal"])
+
+    return dict(station=(r["callsign"] or "No callsign") + " · " + (r["grid"] or "no locator"),
+                clock=clock, storage=storage, mic=r["mic"], app=app or "none",
+                winlink=winlink_readiness(r["callsign"], app, storage_ok),
+                ft8=", ".join(ft8) or "FT8 open", cw=", ".join(cw) or r["mode"] + " · Train off")
+
+
 # Phone station API (martinoIU2IJW). The saved callsign and QTH are read-only here.
 def station_reply(reply):
     if not reply:
