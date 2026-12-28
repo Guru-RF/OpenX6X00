@@ -2582,6 +2582,7 @@ static bool transmit(const slot_info_t *slot, float sec, bool first) {
     gen     = tx_gen;
     sending = true;     /* a stop from now on clears it */
     bool is_hound = hound_on;
+    if (!is_hound) ftx_qso_processor_sending(qso, out.msg);
     qso_unlock();
     if (overran)
         fprintf(stderr, "ft8: the slot's first look at %.2f s, the decoder's pass before it ran past the slot's start\n",
@@ -2611,6 +2612,8 @@ static bool transmit(const slot_info_t *slot, float sec, bool first) {
     if (rc == TX_WORKER_SENT) {
         if (is_hound) hound_tx = tx;
         else ftx_qso_processor_sent(qso, out.msg, tx);
+    } else if (!is_hound) {
+        ftx_qso_processor_not_sent(qso);
     }
     j = (ui_job_t){.tx_gen = tx_gen};
     if (tx_gen == gen && rc != TX_WORKER_LATE) {
