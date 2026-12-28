@@ -239,6 +239,9 @@ class SettingsManager {
     // Settings. An app's hold of the dial is never in it (dial_lock.h)
     Parameter<int32_t> p_dial_lock{"dial_lock", false, 0, 1,
         StorageType::GLOBAL, pending_writes_, &global_params_};
+    // DFL: keep the width when turning either filter edge in SSB and DIG.
+    Parameter<int32_t> p_filter_bw_lock{"filter_bw_lock", false, 0, 1,
+        StorageType::GLOBAL, pending_writes_, &global_params_};
     // Birdies (birdie.c): 0 nothing, 1 marked on the waterfall, 2 marked and notched in the passband
     Parameter<int32_t> p_birdie_marks{"birdie_marks", 1, 0, 2,
         StorageType::GLOBAL, pending_writes_, &global_params_};
@@ -1304,6 +1307,8 @@ class SettingsManager {
     // Only the current mode's; the other modes keep theirs
     void filter_default(int32_t *low, int32_t *high);
     void filter_reset();
+    bool filter_bw_lock_available() const;
+    void filter_turn(ComputedParameter<int32_t> &control, int32_t diff, int32_t step);
 
 #ifdef BOARD_X6200
     // The X6200's attenuator figure for the power the radio is on, battery or a supply: the one the meter adds back

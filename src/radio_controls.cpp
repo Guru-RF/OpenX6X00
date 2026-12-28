@@ -158,7 +158,7 @@ static bool from_table(cfg_ctrl_t ctrl, int32_t diff, char *buf, size_t size) {
             if (diff) {
                 int32_t step = s.step ? s.step : s.ctrl == CTRL_FILTER_BW ? filter_bw_step() : filter_high_step();
 
-                s.p->set(align(v + diff * step, step));
+                cfg_sm.filter_turn(*s.p, diff, step);
                 v = s.p->get();
             }
             snprintf(buf, size, s.fmt, v);
