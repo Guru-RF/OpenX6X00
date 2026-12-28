@@ -28,7 +28,7 @@ Settings. Button and option names are written as the radio shows them.
 - [Web configurator](#web-configurator)
 - [eQSL](#eqsl)
 - [Wavelog](#wavelog): [live link](#live-link)
-- [Winlink](#winlink): [Mail on the radio](#mail-on-the-radio), [Listening for P2P calls](#listening-for-p2p-calls), [Mercury](#mercury-experimental), [XARA](#xara-experimental)
+- [Winlink](#winlink): [Mail on the radio](#mail-on-the-radio), [Listening for P2P calls](#listening-for-p2p-calls), [HF APRS](#hf-aprs), [Mercury](#mercury-experimental), [XARA](#xara-experimental)
 - [Browser panel](#browser-panel)
 - [Browser remote](#browser-remote)
 - [Browser apps](#browser-apps): [FT8](#ft8-in-the-browser), [JS8](#js8-in-the-browser), [WeFax](#wefax-in-the-browser)
@@ -9378,7 +9378,7 @@ web mailbox.
   modem start with the radio from then on), Modem, the Winlink password
   (kept on the radio and never shown, as the Winlink page keeps it; Pat
   starts again with it) and Refresh. Close is on pages 1, 3 and 4; page 3
-  has Listen (below), page 4 the modem row. The callsign is the
+  has Listen and HF APRS (below), page 4 the modem row. The callsign is the
   radio's (Settings > General) unless the Winlink page sets another; the
   bandwidths and the VARA HF licence tick are set on the Winlink page.
 - Modem (from v0.3.14; issues #322, #323) goes through the modems on the
@@ -9427,7 +9427,7 @@ APP > Mail is open with Listen on. When a station calls, the radio
 transmits by itself to answer it, so **stay with the radio while Listen is
 on**, as you would during a connection you made.
 
-- APP > Mail, page 3 (MAIL 3:3), Listen, or L on a keyboard: the Listen page
+- APP > Mail, page 3 (MAIL 3:4), Listen, or L on a keyboard: the Listen page
   says what it would do ("Pat answers a station that calls N0BBB peer to peer
   (P2P) on 7101.5 kHz, ARDOP, and the radio transmits for it"). Tune there and
   set the power first, and run the antenna tuner then if it needs one.
@@ -9481,6 +9481,38 @@ on**, as you would during a connection you made.
 - The GUI writes `/run/winlink/listen` each second while it listens, and the
   radio's Pat listens only while that file is fresh (3 s): a GUI that hangs
   or stops cannot leave the radio answering calls.
+
+### HF APRS
+
+APP > Mail, page 3, **HF APRS** sends and receives positions on the radio
+using Mercury Legacy 1.9.25. Agree on a clear HF dial frequency with another
+Mercury DATAC3 station. Both radios use USB-D. A 300-baud packet receiver
+cannot decode these transmissions.
+
+1. Tune the dial and select USB-D. In APP > Mail turn Winlink on (page 2)
+   and select Mercury (page 4). If you changed Mercury versions, select
+   Legacy on the Winlink web page. Wait for the modem to be ready and leave
+   P2P Listen off.
+2. Open **HF APRS**. The radio listens without transmitting. The list
+   holds the last 24 stations by callsign and SSID, newest first, with the
+   time heard in UTC. Turn the MFK or use Previous and Next to see a
+   station's latitude and longitude and highlight it on the map.
+3. **Beacon** previews your station callsign (Settings > General), the
+   position source and coordinates. The radio uses a recent GPS fix, then
+   a recent phone fix, then the centre of your saved locator. Check the
+   position and listen for a clear frequency. **Beacon again within five
+   seconds transmits that position once.** Anyone listening can receive it.
+   There is no automatic beacon or acknowledgement.
+4. Back ends APRS and releases the modem for mail. Closing Mail, changing
+   frequency or leaving USB-D also ends APRS. The heard list lasts only
+   for this visit. A Winlink connection and APRS cannot run together.
+
+The radio uses the [broadcast method documented by NeoAPRS](https://neo.oh2gba.eu/aprs-over-hf-mercury.html).
+Mercury takes AX.25 UI frames on its local KISS port (command 0) and
+supplies the DATAC3 framing and CRC. A beacon is a 36-byte AX.25 frame
+with destination APRS, no digipeaters and an uncompressed position.
+Reception covers ordinary full-precision and compressed station positions
+with or without a timestamp. This page does not relay packets to APRS-IS.
 
 ### Mercury (experimental)
 

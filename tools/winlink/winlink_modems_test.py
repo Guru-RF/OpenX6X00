@@ -115,7 +115,7 @@ class Procs:
             self.stop(p, 5.0)
 
 
-def host(procs, tmp, name, rig_port, air_in=None, air_out=None, monitor=None):
+def host(procs, tmp, name, rig_port, air_in=None, air_out=None, monitor=None, aprs_port=None):
     """A winlink_host: its socket, its log, what it played."""
     h = {"sock": os.path.join(tmp, name + ".sock"), "log": os.path.join(tmp, name + "-gui.log"),
          "played": os.path.join(tmp, name + ".played"), "rig": rig_port}
@@ -124,6 +124,8 @@ def host(procs, tmp, name, rig_port, air_in=None, air_out=None, monitor=None):
         env["WL_AIR_IN"] = air_in
     if air_out:
         env["WL_AIR_OUT"] = air_out
+    if aprs_port:
+        env.update(WL_APRS_PORT=str(aprs_port), WL_LOCK=h["sock"] + ".lock", WL_APRS_TX=h["sock"] + ".tx")
     if monitor:
         env["WL_MONITOR"] = monitor
     procs.start([os.path.join(HERE, "winlink_host")], h["log"], env)
@@ -258,8 +260,8 @@ def _port_open(port):
         return False
 
 
-def mercury_station(procs, tmp, name, call, port, mercury, air_in, air_out, monitor=None):
-    h = host(procs, tmp, name, 14550 + port % 100, air_in, air_out, monitor)
+def mercury_station(procs, tmp, name, call, port, mercury, air_in, air_out, monitor=None, aprs=False):
+    h = host(procs, tmp, name, 14550 + port % 100, air_in, air_out, monitor, port - 200 if aprs else None)
     home = os.path.join(tmp, name + "-home")
     os.makedirs(home)
     ini = os.path.join(tmp, name + "-mercury.ini")

@@ -8,6 +8,18 @@ writes what it played to `WL_PLAYED` (the variables are at the top of `stubs.c`)
 band table the SWR hold goes by is the real one (`src/cluster/spots.c`, copied beside it).
 liquid-dsp comes from `build-host/deps` (`host/build.sh`), or `make DEPS=...`.
 
+`make aprs` (also in `make test`) checks the KISS and AX.25 bytes, position
+formats, stream boundaries, malformed packets and bounded heard list.
+For the audio path, build the host GUI and run
+
+    cmake --build build-host --target x6x00-mercury
+    make -C tools/winlink aprs-modem
+
+This runs two Mercury Legacy processes with the real GUI bridge on stub
+radios. A manual beacon from A crosses the simulated audio channel to B's
+heard list. The test checks the session lock, refusal with XIT, no replies
+and shutdown on modem loss. Only loopback is available. Pat is unnecessary.
+
 `make` (`make test`) runs `winlink_proto_test.py`: it speaks to the socket as a modem
 does, in protocol 1 (ardopcf: 12000 Hz, keys of 30 s) and protocol 2 (the rate and the
 longest key in the hello). For each: the R messages (their size, 50 a second, the tone

@@ -70,6 +70,7 @@
 
 #include <arpa/inet.h>
 #include <errno.h>
+#include <fcntl.h>
 #include <math.h>
 #include <netinet/in.h>
 #include <netinet/tcp.h>
@@ -82,6 +83,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/file.h>
 #include <sys/socket.h>
 #include <sys/stat.h>
 #include <sys/sysmacros.h>
@@ -192,7 +194,10 @@ static atomic_int    ref_hz;
 static atomic_ullong ref_ms;
 static atomic_ullong pat_tune_ms;   /* Pat's last \set_freq, made or kept for later; 0 none (winlink_preset) */
 static atomic_ullong pat_held_ms;   /* when a connection of Pat's was last seen under way (pat_connected); 0 never */
-/* APP > Mail's P2P listening (#357): set on the LVGL thread, read by the worker */
+/* APP > Mail: set on the socket and LVGL threads, read by the worker */
+static atomic_bool   modem_audio;   /* both bridge workers running */
+static atomic_int    aprs_hz;       /* the dial reserved for APRS, zero outside that page */
+static atomic_ullong aprs_until;    /* one key for the manual beacon, zero in receive */
 static atomic_int    listen_hz;     /* the radio listens for P2P calls there; 0 not */
 static atomic_ullong listen_start_ms;   /* when the last listening began */
 static atomic_ullong listen_end_ms; /* when it ended, or a key was refused since (listen_refused); 0 never */
@@ -779,7 +784,7 @@ static bool pat_connected(void) {
  * gateway chosen in the web mailbox, before Connect, or another program that uses the modem. The LVGL thread */
 static bool mode_needed(void) {
     if (on_air() || atomic_load(&keying) || atomic_load(&pending_hz) || atomic_load(&listen_hz) ||
-        winlink_preset_at(cparam_i_get(cfg_fg_freq)))
+        atomic_load(&aprs_hz) || winlink_preset_at(cparam_i_get(cfg_fg_freq)))
         return true;
     return ref_recent() && atomic_load(&ref_ms) > atomic_load(&pat_held_ms) + PAT_LATE_MS;
 }
@@ -867,9 +872,19 @@ static const char *tx_off_freq(void) {
         atomic_compare_exchange_strong(&missed_hz, &missed, 0);    /* there after all */
     }
     now = now_ms();
+    int32_t aprs = atomic_load(&aprs_hz);
+    if (aprs) {
+        if (now >= atomic_exchange(&aprs_until, 0))
+            return "no APRS beacon requested";
+        if (rx != aprs || aprs != atomic_load(&aprs_hz) || cparam_i_get(cfg_cur_mode) != radio_mode_usb_dig)
+            return "the radio left the APRS frequency or USB-D";
+    } else if (now < atomic_load(&aprs_until)) {
+        return "APRS was just stopped";
+    }
     if ((no = listen_refused(rx, now)))
         return no;      /* before the connection's frequency: a key refused here begins no connection */
-    ref = atomic_load(&ref_hz);
+    /* A beacon is independent of the last connection. It has its own confirmed frequency. */
+    ref = aprs ? aprs : atomic_load(&ref_hz);
     if (!ref || now - atomic_load(&ref_ms) >= REF_MS)
         ref = rx;
     atomic_store(&ref_hz, ref);
@@ -1042,6 +1057,7 @@ static bool session_hello(const hdr_t *h, const int16_t *samples) {
     ses.tx_up = pthread_create(&ses.tx_th, NULL, tx_thread, NULL) == 0;
     if (!ses.rx_up || !ses.tx_up)
         LV_LOG_ERROR("winlink: no thread for the modem");
+    atomic_store(&modem_audio, ses.rx_up && ses.tx_up);
     return true;
 }
 
@@ -1049,6 +1065,7 @@ static bool session_hello(const hdr_t *h, const int16_t *samples) {
 static void session_end(void) {
     if (ses.fd < 0)
         return;
+    atomic_store(&modem_audio, false);
     atomic_store(&ses.quit, true);
     pthread_mutex_lock(&ses.lock);
     pthread_cond_broadcast(&ses.cond);
@@ -1296,6 +1313,8 @@ static int rig_tune(double hz) {
     int32_t f;
     int     ret = 0;
 
+    if (atomic_load(&aprs_hz))
+        return -5;
     if (!(hz >= 1.0 && hz < 2147483647.0))
         return -1;      /* RIG_EINVAL */
     f = (int32_t)llround(hz);
@@ -1862,6 +1881,87 @@ static bool listen_issue(int32_t rx, char *why, size_t n) {
         return true;
     }
     return false;
+}
+
+/* ---- APP > Mail > APRS. One KISS client, never a Pat listener. ----------------------- */
+
+#ifndef MERCURY_KISS_PORT
+#define MERCURY_KISS_PORT 8100
+#endif
+static int aprs_fd = -1, aprs_lock = -1;
+
+void winlink_aprs_stop(void) {
+    if (aprs_fd >= 0)
+        close(aprs_fd);
+    aprs_fd = -1;
+    /* Keep an outstanding deadline: until it passes the worker refuses a late key
+     * for the cancelled beacon, and a new page cannot inherit the request. */
+    atomic_store(&aprs_hz, 0);
+    if (aprs_lock >= 0)
+        close(aprs_lock);
+    aprs_lock = -1;
+}
+
+const char *winlink_aprs_start(void) {
+    struct sockaddr_in addr = {.sin_family = AF_INET, .sin_port = htons(MERCURY_KISS_PORT),
+                               .sin_addr.s_addr = htonl(INADDR_LOOPBACK)};
+    int32_t hz = cparam_i_get(cfg_fg_freq);
+
+    if (aprs_fd >= 0 || !atomic_load(&modem_audio) || atomic_load(&listen_hz) || on_air() ||
+        atomic_load(&keying) || atomic_load(&pending_hz) || main_screen_digital_app() ||
+        now_ms() < atomic_load(&aprs_until))
+        return "Radio busy or modem audio unavailable";
+    if (cparam_i_get(cfg_cur_mode) != radio_mode_usb_dig)
+        return "Select USB-D on the APRS frequency first";
+
+    /* Pat takes this shared before a call, the supervisor exclusively for a modem change. */
+    aprs_lock = open(WINLINK_SESSION_LOCK, O_CREAT | O_RDWR | O_CLOEXEC, 0600);
+    if (aprs_lock < 0 || flock(aprs_lock, LOCK_EX | LOCK_NB) < 0) {
+        winlink_aprs_stop();
+        return "Winlink session lock unavailable";
+    }
+    aprs_fd = socket(AF_INET, SOCK_STREAM | SOCK_NONBLOCK | SOCK_CLOEXEC, 0);
+    if (aprs_fd < 0 || (connect(aprs_fd, (struct sockaddr *)&addr, sizeof(addr)) < 0 && errno != EINPROGRESS)) {
+        winlink_aprs_stop();
+        return "Cannot connect to Mercury";
+    }
+    atomic_store(&aprs_hz, hz);
+    return NULL;
+}
+
+static bool aprs_ready(void) {
+    return aprs_fd >= 0 && atomic_load(&modem_audio) && cparam_i_get(cfg_fg_freq) == atomic_load(&aprs_hz) &&
+           cparam_i_get(cfg_cur_mode) == radio_mode_usb_dig;
+}
+
+int winlink_aprs_read(uint8_t *buf, size_t size) {
+    if (!aprs_ready())
+        return -1;
+    ssize_t n = recv(aprs_fd, buf, size, MSG_DONTWAIT);
+    if (n < 0 && (errno == EAGAIN || errno == EINTR))
+        return 0;
+    return n > 0 ? (int)n : -1;
+}
+
+bool winlink_aprs_send(const uint8_t beacon[APRS_BEACON_SIZE], char *why, size_t size) {
+    if (!aprs_ready()) {
+        snprintf(why, size, "Check Mercury, frequency and USB-D");
+        return false;
+    }
+    if (on_air() || atomic_load(&keying) || atomic_load(&aprs_until) > now_ms()) {
+        snprintf(why, size, "Radio busy");
+        return false;
+    }
+    if (listen_issue(atomic_load(&aprs_hz), why, size))
+        return false;
+    /* The worker also checks the actual key, including frequency, SWR and TX permission. */
+    atomic_store(&aprs_until, now_ms() + 5000);
+    if (send(aprs_fd, beacon, APRS_BEACON_SIZE, MSG_NOSIGNAL) != APRS_BEACON_SIZE) {
+        winlink_aprs_stop();    /* never append to a partial frame */
+        snprintf(why, size, "Mercury write failed");
+        return false;
+    }
+    return true;
 }
 
 bool winlink_listen_start(const char *transport, const char *call, char *why, size_t n) {

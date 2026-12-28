@@ -14,7 +14,7 @@ BUILD  ?= ../../build-host
 PAT    ?= pat
 XARA   ?= $(shell bash ../xara/build.sh --host)
 CFLAGS := -std=gnu11 -Wall -Wextra -O1 -g -pthread -I stub_include -I $(DEPS)/include
-COPIED := winlink.c winlink.h
+COPIED := winlink.c winlink.h aprs.c aprs.h
 CLUSTER := cluster/spots.c cluster/spots.h
 
 all: test
@@ -23,7 +23,7 @@ build/.copied: $(addprefix $(SRC)/,$(COPIED) $(CLUSTER))
 	mkdir -p build/cluster && cp $(addprefix $(SRC)/,$(COPIED)) build/ && cp $(addprefix $(SRC)/,$(CLUSTER)) build/cluster/ && touch $@
 
 winlink_host: stubs.c build/.copied $(wildcard stub_include/*.h stub_include/*/*.h)
-	$(CC) $(CFLAGS) -I build -include stub_include/stub_env.h -o $@ stubs.c build/winlink.c build/cluster/spots.c -L $(DEPS)/lib -Wl,-rpath,$(abspath $(DEPS))/lib -lliquid -lm
+	$(CC) $(CFLAGS) -I build -include stub_include/stub_env.h -o $@ stubs.c build/winlink.c build/aprs.c build/cluster/spots.c -L $(DEPS)/lib -Wl,-rpath,$(abspath $(DEPS))/lib -lliquid -lm
 
 # ardopcf's clock 10 minutes on at each SIGUSR1 (LD_PRELOAD), for its 10 minute ID in winlink_modems_test.py
 clockskip.so: clockskip.c
@@ -32,7 +32,7 @@ clockskip.so: clockskip.c
 # Also the supervisor's tests (winlink_test.py) in a network namespace of their own with loopback only, where the
 # switch of Pat's runs the supervisor with stand-ins on Pat's and the modems' ports, and the Winlink page's
 # (winlink_web_test.py) when BOTTLE names a folder with bottle.py 0.13 (test_tree.sh gives one)
-test: winlink_host
+test: winlink_host aprs
 	python3 -I winlink_proto_test.py
 	unshare -rn sh -c 'ip link set lo up && WINLINK_NETNS=1 python3 -B winlink_test.py'
 	$(if $(BOTTLE),PYTHONPATH=$(abspath $(BOTTLE)) python3 -B winlink_web_test.py)
@@ -44,6 +44,13 @@ modems: winlink_host clockskip.so
 	unshare -rn sh -c 'ip link set lo up && python3 -I winlink_modems_test.py --ardopcf $(BUILD)/third-party/ardopcf/ardopcf --mercury $(BUILD)/third-party/mercury/x6x00-mercury --xara "$(XARA)" --pat $(PAT)'
 	$(if $(MERCURY_CURRENT),unshare -rn sh -c 'ip link set lo up && python3 -I winlink_modems_test.py --only mercury --ardopcf $(BUILD)/third-party/ardopcf/ardopcf --mercury $(MERCURY_CURRENT) --mercury-version $(or $(MERCURY_CURRENT_VERSION),1.9.27) --pat $(PAT)')
 
+aprs: build/.copied aprs_test.c
+	$(CC) $(CFLAGS) -I build -o build/aprs_test aprs_test.c build/aprs.c -lm
+	./build/aprs_test
+
+aprs-modem: winlink_host
+	unshare -rn sh -c 'ip link set lo up && python3 -B aprs_modem_test.py $(BUILD)/third-party/mercury/x6x00-mercury'
+
 # APP > Mail's helper (rootfs/usr/sbin/x6100-winlink-mail) against a real Pat, with a CMS of the test's own on
 # loopback: no network needed
 mail:
@@ -52,4 +59,4 @@ mail:
 clean:
 	rm -rf winlink_host clockskip.so build
 
-.PHONY: all test modems mail clean
+.PHONY: all test modems aprs aprs-modem mail clean
