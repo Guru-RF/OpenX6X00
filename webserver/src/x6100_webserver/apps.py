@@ -41,7 +41,7 @@ app = bottle.Bottle()   # the configurator pages and their API
 # /mnt (the Winlink mail, the logs; not the files with the keys and passwords, config_pages.secret_file), the Backup
 # download can hold the WiFi passwords, and the Winlink logs your mail's subjects and gateways
 HOST_ONLY_READS = ("/api/markers", "/api/station", "/files/", "/api/backup/download", "/api/winlink/logs",
-                   "/api/field/wrl", "/uploads")
+                   "/api/field/wrl", "/api/network/wifi", "/uploads")
 # Reads sent as a POST (a form with the selection), with no secret in them: by any name, as the GET reads are (the
 # QSOs and the pictures are on the pages by any name). The cross-site check still applies
 POST_READS = ("/logs/export", "/api/gallery/zip")
@@ -3510,8 +3510,7 @@ def delete_boot_picture():
     return dict(boot_picture_state(), status="OK")
 
 
-# Ethernet: the USB adapter's address, as Settings > Wireless > Ethernet. Read and applied through the
-# GUI socket (eth_get / eth_set, src/cfg_socket.cpp); the GUI checks the values as its own page does
+# Ethernet and saved WiFi networks, as Settings > Wireless. The GUI checks the values as its own page does.
 
 ETH_FIELDS = ("ip", "mask", "gw", "dns")
 
@@ -3613,23 +3612,30 @@ def own_names_set():
 
 
 @app.get('/api/network')
-def network_get():
-    reply = display_call({"cmd": "eth_get"})
-    if not reply or reply.get("t") != "eth":
+@app.get('/api/network/<kind:re:wifi>')
+def network_get(kind="eth"):
+    reply = display_call({"cmd": kind + "_get"})
+    if not reply or reply.get("t") != kind:
         return api_error(503, "Radio GUI not reachable")
     reply.pop("t", None)
     return reply
 
 
 @app.post('/api/network')
-def network_set():
+@app.post('/api/network/<kind:re:wifi>')
+def network_set(kind="eth"):
     try:
         data = bottle.request.json
     except ValueError:
         data = None
     if not isinstance(data, dict) or not isinstance(data.get("dhcp"), bool):
         return api_error(400, "Invalid mode")
-    cmd = {"cmd": "eth_set", "dhcp": data["dhcp"]}
+    cmd = {"cmd": kind + "_set", "dhcp": data["dhcp"]}
+    if kind == "wifi":
+        uuid = data.get("uuid")
+        if not isinstance(uuid, str) or not re.fullmatch(r"[0-9a-fA-F-]{36}", uuid):
+            return api_error(400, "Select a saved WiFi network")
+        cmd["uuid"] = uuid
     for k in ETH_FIELDS:
         v = data.get(k, "")
         if not isinstance(v, str) or len(v) > 15:

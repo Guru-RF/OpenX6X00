@@ -1,6 +1,6 @@
 % rebase('base.html', title='Network')
 <h2><svg class="i"><use href="#i-ethernet"/></svg>Network</h2>
-<p class="sub">The radio's name on the LAN, the other names it answers to, and a USB Ethernet adapter: DHCP, or a fixed address for networks that need one. The same settings as Settings &rarr; Wireless on the radio. WiFi's settings are not changed; a cable with a gateway holds WiFi off while it is connected, one without leaves the internet on WiFi.</p>
+<p class="sub">Set the radio's name and choose DHCP or a fixed address for each saved WiFi network and the USB Ethernet adapter. These settings are also under Settings &rarr; Wireless on the radio. An Ethernet cable with a gateway holds WiFi off while connected.</p>
 
 <form class="dp-card" id="nameform">
   <div class="dp-head"><span class="dp-ico"><svg class="i"><use href="#i-network"/></svg></span><div><h3>Network name<span class="eff">Takes effect: now, reachable under the new name in a few seconds</span></h3><p>Any browser on the LAN reaches the radio as <b id="local">x6100.local</b> (mDNS, announced by Avahi), on WiFi and Ethernet alike. The name is kept on the DATA partition.</p></div></div>
@@ -26,6 +26,17 @@
   </div>
 </form>
 
+% for prefix in ("wifi-", ""):
+% if prefix:
+<h3 class="sub" style="margin-top:1.5em">WiFi</h3>
+<p id="wifi-none" hidden>No saved WiFi networks.</p>
+<form class="dp-card" id="wifi-conf" hidden>
+  <div class="dp-head"><span class="dp-ico"><svg class="i"><use href="#i-network"/></svg></span><div><h3>Saved network</h3><p>Changing the current network reconnects the radio. You may need to reopen this page at its new address.</p></div></div>
+  <div class="dp-row">
+    <div class="dp-lbl"><label for="profile"><b>Network</b></label></div>
+    <div class="dp-ctl"><select id="profile"></select></div>
+  </div>
+% else:
 <h3 class="sub" style="margin-top:1.5em">Ethernet</h3>
 <p id="none" hidden>No Ethernet adapter connected.</p>
 
@@ -35,39 +46,38 @@
     <div class="dp-lbl"><b>Status</b><span id="inuse">-</span></div>
     <div class="dp-ctl"><span class="status" id="state"></span></div>
   </div>
+% end
   <div class="dp-row">
     <div class="dp-lbl"><b>Mode</b><span>DHCP takes the address from the network</span></div>
-    <div class="dp-ctl"><div class="seg" id="mode"><button type="button" data-dhcp="1">DHCP</button><button type="button" data-dhcp="0">Static</button></div><input type="hidden" id="dhcpv"></div>
+    <div class="dp-ctl"><div class="seg" id="{{prefix}}mode"><button type="button" data-dhcp="1">DHCP</button><button type="button" data-dhcp="0">Static</button></div><input type="hidden" id="{{prefix}}dhcpv"></div>
   </div>
   <div class="dp-row">
-    <div class="dp-lbl"><label for="ip"><b>IP address</b></label><span>For example 192.168.1.20</span></div>
-    <div class="dp-ctl"><input id="ip" class="st" autocomplete="off" maxlength="15" inputmode="decimal"></div>
+    <div class="dp-lbl"><label for="{{prefix}}ip"><b>IP address</b></label><span>For example 192.168.1.20</span></div>
+    <div class="dp-ctl"><input id="{{prefix}}ip" class="st" autocomplete="off" maxlength="15" inputmode="decimal"></div>
   </div>
   <div class="dp-row">
-    <div class="dp-lbl"><label for="mask"><b>Netmask</b></label><span>255.255.255.0 or /24</span></div>
-    <div class="dp-ctl"><input id="mask" class="st" autocomplete="off" maxlength="15"></div>
+    <div class="dp-lbl"><label for="{{prefix}}mask"><b>Netmask</b></label><span>255.255.255.0 or /24</span></div>
+    <div class="dp-ctl"><input id="{{prefix}}mask" class="st" autocomplete="off" maxlength="15"></div>
   </div>
   <div class="dp-row">
-    <div class="dp-lbl"><label for="gw"><b>Gateway</b></label><span>Optional. Leave it empty and internet stays on WiFi</span></div>
-    <div class="dp-ctl"><input id="gw" class="st" autocomplete="off" maxlength="15" inputmode="decimal"></div>
+    <div class="dp-lbl"><label for="{{prefix}}gw"><b>Gateway</b></label><span>Optional{{"" if prefix else ". Leave it empty and internet stays on WiFi"}}</span></div>
+    <div class="dp-ctl"><input id="{{prefix}}gw" class="st" autocomplete="off" maxlength="15" inputmode="decimal"></div>
   </div>
   <div class="dp-row">
-    <div class="dp-lbl"><label for="dns"><b>DNS</b></label><span>Optional</span></div>
-    <div class="dp-ctl"><input id="dns" class="st" autocomplete="off" maxlength="15" inputmode="decimal"></div>
+    <div class="dp-lbl"><label for="{{prefix}}dns"><b>DNS</b></label><span>Optional</span></div>
+    <div class="dp-ctl"><input id="{{prefix}}dns" class="st" autocomplete="off" maxlength="15" inputmode="decimal"></div>
   </div>
   <div class="dp-row">
     <button type="submit" class="primary">Apply</button>
-    <span class="status" id="status"></span>
+    <span class="status" id="{{prefix}}status"></span>
   </div>
 </form>
+% end
 
 <script src="/static/js/edit_flow.js?v=3"></script>
 <script>
 const FIELDS = ["ip", "mask", "gw", "dns"];
-let dhcp = true;
-/* Both forms: Unsaved until Apply */
 const nameForm = EditFlow.form($("#nameform"), $("#namestatus"), $("#nameform button[type=submit]"));
-const confForm = EditFlow.form($("#conf"), $("#status"), $("#conf button[type=submit]"));
 
 /* The network name */
 var renderName = function(d) {
@@ -115,14 +125,69 @@ var showStatus = function(el, text, error=false) {
   el.html('<span class="dot"></span>').append(document.createTextNode(text));
 }
 
-var setMode = function(on) {
-  dhcp = on;
-  $("#dhcpv").val(on ? "1" : "0");
-  $("#mode button").each(function() { $(this).attr("aria-pressed", String((this.dataset.dhcp === "1") === on)); });
-  $(".st").prop("disabled", on);
-  confForm.check();
+function ipForm(prefix, url) {
+  const field = k => $("#" + prefix + k);
+  const form = field("conf"), status = field("status");
+  const edits = EditFlow.form(form, status, form.find("button[type=submit]"));
+  function setMode(on) {
+    field("dhcpv").val(on ? "1" : "0");
+    field("mode").find("button").each(function() { $(this).attr("aria-pressed", String((this.dataset.dhcp === "1") === on)); });
+    form.find(".st").prop("disabled", on);
+    edits.check();
+  }
+  function render(d) {
+    status.empty();
+    FIELDS.forEach(k => field(k).val(d[k]));
+    setMode(!!d.dhcp);
+    edits.reset();
+  }
+  field("mode").find("button").on("click", function() { setMode(this.dataset.dhcp === "1"); });
+  form.on("submit", function(e) {
+    e.preventDefault();
+    const data = {dhcp: field("dhcpv").val() === "1"};
+    if (prefix) data.uuid = $("#profile").val();
+    FIELDS.forEach(k => data[k] = field(k).val().trim());
+    showStatus(status, "Applying...");
+    $.ajax({
+      url: url, type: "POST", data: JSON.stringify(data), contentType: "application/json", dataType: "json",
+      success: function() {
+        if (prefix) {
+          const saved = profiles.find(p => p.uuid === data.uuid);
+          Object.assign(saved, data);
+          if (data.dhcp) FIELDS.forEach(k => saved[k] = "");
+          if ($("#profile").val() !== data.uuid) return;
+          render(saved);
+          showStatus(status, saved.active ? "Applied. WiFi is reconnecting" : "Saved for the next connection");
+        } else {
+          edits.reset();
+          showStatus(status, "Applied. The adapter reconnects in a few seconds");
+          setTimeout(function() { $.get(url, {}, renderEthernet); }, 4000);
+        }
+      },
+      error: function(xhr) {
+        if (!prefix || $("#profile").val() === data.uuid)
+          showStatus(status, xhr.responseJSON ? xhr.responseJSON.msg : "Apply failed", true);
+      }
+    });
+  });
+  return render;
 }
 
+let profiles = [];
+const renderWifi = ipForm("wifi-", "/api/network/wifi");
+$("#profile").on("change", function() { renderWifi(profiles[this.selectedIndex]); });
+$.get("/api/network/wifi", {}, function(d) {
+  profiles = d.profiles;
+  $("#wifi-none").prop("hidden", !!profiles.length);
+  if (!profiles.length) return;
+  profiles.forEach(p => $("<option>").val(p.uuid).text(p.name + (p.active ? " (connected)" : "")).prop("selected", p.active).appendTo("#profile"));
+  $("#wifi-conf").prop("hidden", false);
+  $("#profile").trigger("change");
+}).fail(function() {
+  $("#wifi-none").text("Could not load saved WiFi networks.").prop("hidden", false);
+});
+
+const renderAdapter = ipForm("", "/api/network");
 var renderState = function(d) {
   $("#none").prop("hidden", !!d.present);
   $("#conf").prop("hidden", !d.present);
@@ -131,42 +196,18 @@ var renderState = function(d) {
   $("#inuse").text(d.addr ? "In use: " + d.addr + (d.gateway ? ", gateway " + d.gateway : "") : "No address in use");
 }
 
-var render = function(d) {
+function renderEthernet(d) {
   renderState(d);
-  setMode(!!d.dhcp);
-  FIELDS.forEach(function(k) { $("#" + k).val(d[k]); });
-  confForm.reset();
+  renderAdapter(d);
 }
 
 /* An adapter plugged in: the form with its saved values; otherwise only the state */
 var poll = function() {
-  $.get('/api/network', {}, function(d) { (d.present && $("#conf").prop("hidden") ? render : renderState)(d); });
+  $.get('/api/network', {}, function(d) { (d.present && $("#conf").prop("hidden") ? renderEthernet : renderState)(d); });
 }
 
-$.get('/api/network', {}, render).fail(function(xhr) {
+$.get('/api/network', {}, renderEthernet).fail(function(xhr) {
   showStatus($("#status"), xhr.responseJSON ? xhr.responseJSON.msg : "Radio not reachable", true);
 });
 setInterval(poll, 3000);
-
-$("#mode button").on("click", function() { setMode(this.dataset.dhcp === "1"); });
-
-$("#conf").on("submit", function(e) {
-  e.preventDefault();
-  const data = {dhcp: dhcp};
-  FIELDS.forEach(function(k) { data[k] = $("#" + k).val().trim(); });
-  showStatus($("#status"), "Applying...");
-  $.ajax({
-    url: "/api/network",
-    type: "POST",
-    data: JSON.stringify(data),
-    contentType: "application/json; charset=utf-8",
-    dataType: "json",
-    success: function() {
-      confForm.reset();
-      showStatus($("#status"), "Applied. The adapter reconnects in a few seconds");
-      setTimeout(function() { $.get('/api/network', {}, render); }, 4000);
-    },
-    error: function(xhr) { showStatus($("#status"), xhr.responseJSON ? xhr.responseJSON.msg : "Apply failed", true); }
-  });
-});
 </script>

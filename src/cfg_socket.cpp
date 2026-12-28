@@ -11,6 +11,8 @@
  *    {"cmd":"disp_set","text":"apps_show_all","val":1}   all of them back
  *    {"cmd":"eth_get"}                                -> {"t":"eth", ...}
  *    {"cmd":"eth_set","dhcp":0|1,"ip":..,"mask":..,"gw":..,"dns":..}
+ *    {"cmd":"wifi_get"}                               -> {"t":"wifi","profiles":[{"uuid":...,"name":...,...}]}
+ *    {"cmd":"wifi_set","uuid":...,"dhcp":0|1,"ip":..,"mask":..,"gw":..,"dns":..}
  *    {"cmd":"band_use","lo":hz,"hi":hz}               -> {"t":"band_use","use":0|1|2} (none, receive, transmit)
  *    {"cmd":"digi_lists"}                             -> {"t":"digi_lists","plan":p,"region":r,"lists":{"6":[[hz,own]...],..}}
  *    {"cmd":"calling_marks_get"}                      -> {"t":"calling_marks","plan":name,"region":r,"rows":[{"hz":hz,"label":text},...],...}
@@ -428,7 +430,7 @@ static int eth_get(char *buf, size_t size) {
     return l;
 }
 
-static const char *eth_set(cJSON *req, eth_cfg_t *cfg) {
+static const char *ip_settings(cJSON *req, eth_cfg_t *cfg) {
     cJSON *dhcp = cJSON_GetObjectItemCaseSensitive(req, "dhcp");
 
     memset(cfg, 0, sizeof(*cfg));
@@ -450,6 +452,52 @@ static const char *eth_set(cJSON *req, eth_cfg_t *cfg) {
 
 static void eth_apply_cb(void *arg) {
     eth_apply((eth_cfg_t *)arg);
+}
+
+/* Read NetworkManager on the GUI thread. The list can exceed OUT_SIZE and names need JSON escaping. */
+static const char *wifi_get(std::string &reply) {
+    std::vector<wifi_profile_t> profiles;
+    if (!scheduler_call([](void *arg) { *static_cast<std::vector<wifi_profile_t> *>(arg) = wifi_profiles(); }, &profiles))
+        return "Busy, try again";
+
+    cJSON *root = cJSON_CreateObject();
+    cJSON *rows = cJSON_AddArrayToObject(root, "profiles");
+    bool ok = rows && cJSON_AddStringToObject(root, "t", "wifi");
+    for (const auto &profile : profiles) {
+        if (!ok) break;
+        cJSON *row = cJSON_CreateObject();
+        ok = row && cJSON_AddItemToArray(rows, row) &&
+             cJSON_AddStringToObject(row, "uuid", profile.uuid.c_str()) &&
+             cJSON_AddStringToObject(row, "name", profile.name.c_str()) &&
+             cJSON_AddBoolToObject(row, "active", profile.active) &&
+             cJSON_AddBoolToObject(row, "dhcp", profile.cfg.dhcp);
+        for (int i = 0; ok && i < ETH_FIELDS; i++)
+            ok = cJSON_AddStringToObject(row, eth_keys[i], profile.cfg.field[i]);
+    }
+    char *text = ok ? cJSON_PrintUnformatted(root) : NULL;
+    cJSON_Delete(root);
+    if (!text) return "No memory";
+    reply = text;
+    free(text);
+    reply += '\n';
+    return NULL;
+}
+
+static const char *wifi_set(cJSON *req) {
+    struct Job {
+        const char *uuid;
+        eth_cfg_t cfg;
+        const char *err;
+    } job = {};
+    job.uuid = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(req, "uuid"));
+    if (!job.uuid || !*job.uuid) return "Select a saved WiFi network";
+    if (const char *err = ip_settings(req, &job.cfg)) return err;
+    if (!scheduler_call([](void *arg) {
+            auto &j = *static_cast<Job *>(arg);
+            j.err = wifi_apply_ip(j.uuid, &j.cfg);
+        }, &job))
+        return "Busy, try again";
+    return job.err;
 }
 
 /* What the radio can do somewhere in [lo, hi] Hz (band_use: HF, the transverters that are on, the X6200's receive
@@ -671,7 +719,10 @@ static const char *station(cJSON *req, bool set, char *out, size_t size, int *l)
 }
 
 /* The answer to one request line */
-static int handle_line(const char *line, char *out, size_t size) {
+static std::string handle_line(const char *line) {
+    char out[OUT_SIZE];
+    const size_t size = sizeof(out);
+    std::string reply;
     cJSON      *req  = cJSON_ParseWithOpts(line, NULL, true);
     cJSON      *name = cJSON_GetObjectItemCaseSensitive(req, "cmd");
     const char *err  = NULL;
@@ -698,8 +749,12 @@ static int handle_line(const char *line, char *out, size_t size) {
         l = eth_get(out, size);
     } else if (!strcmp(name->valuestring, "eth_set")) {
         eth_cfg_t cfg;
-        if (!(err = eth_set(req, &cfg)) && !scheduler_put(eth_apply_cb, &cfg, sizeof(cfg)))
+        if (!(err = ip_settings(req, &cfg)) && !scheduler_put(eth_apply_cb, &cfg, sizeof(cfg)))
             err = "Busy, try again";
+    } else if (!strcmp(name->valuestring, "wifi_get")) {
+        err = wifi_get(reply);
+    } else if (!strcmp(name->valuestring, "wifi_set")) {
+        err = wifi_set(req);
     } else if (!strcmp(name->valuestring, "band_use")) {
         err = band_use_get(req, out, size, &l);
     } else if (!strcmp(name->valuestring, "digi_lists")) {
@@ -727,13 +782,15 @@ static int handle_line(const char *line, char *out, size_t size) {
     }
     cJSON_Delete(req);
     if (err)
-        return snprintf(out, size, "{\"t\":\"err\",\"err\":\"%s\"}\n", err);
-    return l ? l : snprintf(out, size, "{\"t\":\"ok\"}\n");
+        l = snprintf(out, size, "{\"t\":\"err\",\"err\":\"%s\"}\n", err);
+    if (l) return l > 0 && l < (int)size ? std::string(out, l) : "";
+    if (!reply.empty()) return reply;
+    return "{\"t\":\"ok\"}\n";
 }
 
 /* One request per connection: a line in, a line out, the socket closes */
 static void serve(int fd) {
-    char   in[IN_SIZE], out[OUT_SIZE];   /* disp_get: every option, the themes' names, the band plan, the own list */
+    char   in[IN_SIZE];
     size_t n = 0;
     struct timeval tv = {3, 0};
 
@@ -751,9 +808,12 @@ static void serve(int fd) {
     char *nl = strchr(in, '\n');
     if (nl) {
         *nl  = 0;
-        int l = handle_line(in, out, sizeof(out));
-        if (l > 0 && l < (int)sizeof(out))
-            send(fd, out, l, MSG_NOSIGNAL);
+        std::string reply = handle_line(in);
+        for (size_t sent = 0; sent < reply.size();) {
+            ssize_t n = send(fd, reply.data() + sent, reply.size() - sent, MSG_NOSIGNAL);
+            if (n <= 0) break;
+            sent += n;
+        }
     }
     close(fd);
 }

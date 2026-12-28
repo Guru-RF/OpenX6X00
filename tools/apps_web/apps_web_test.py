@@ -109,6 +109,39 @@ def wsgi_request(path, headers=None, data=None, method="POST"):
 
 
 @unittest.skipIf(apps is None, "no bottle: give BOTTLE=<a folder with bottle.py>")
+class NetworkPage(unittest.TestCase):
+    def test_wifi_profile(self):
+        uuid = "11111111-2222-3333-4444-555555555555"
+        profile = dict(uuid=uuid, name="Home", dhcp=True, active=True)
+        calls = []
+
+        def gui(cmd):
+            calls.append(cmd)
+            if cmd["cmd"] == "wifi_get":
+                return dict(t="wifi", profiles=[profile])
+            return dict(t="ok")
+
+        self.addCleanup(setattr, apps, "display_call", apps.display_call)
+        apps.display_call = gui
+        page = wsgi_request("/network")[1]
+        self.assertIn(b'id="wifi-mode"', page)
+        self.assertIn(b'id="mode"', page)
+        url = "/api/network/wifi"
+        self.assertEqual(wsgi_request(url, {"HTTP_HOST": "other.invalid"})[0], 403)
+        self.assertEqual(json.loads(wsgi_request(url)[1]), dict(profiles=[profile]))
+        static = dict(uuid=uuid, dhcp=False, ip="192.168.3.22", mask="/24", gw="192.168.3.1", dns="1.1.1.1")
+        self.assertEqual(wsgi_request(url, data=static)[0], 200)
+        self.assertEqual(calls[-1], dict(static, cmd="wifi_set"))
+        self.assertEqual(wsgi_request(url, data=dict(uuid=uuid, dhcp=True))[0], 200)
+        self.assertEqual(calls[-1], dict(cmd="wifi_set", uuid=uuid, dhcp=True, ip="", mask="", gw="", dns=""))
+        self.assertEqual(wsgi_request(url, data=dict(dhcp=True))[0], 400)
+        self.assertEqual(wsgi_request(url, data=dict(static, mask="x" * 16))[0], 400)
+        self.assertEqual(len(calls), 3)
+        self.assertEqual(wsgi_request("/api/network", data=dict(dhcp=True))[0], 200)
+        self.assertEqual(calls[-1]["cmd"], "eth_set")
+
+
+@unittest.skipIf(apps is None, "no bottle: give BOTTLE=<a folder with bottle.py>")
 class MarkerPage(unittest.TestCase):
     def setUp(self):
         self.addCleanup(setattr, config_pages, "display_call", config_pages.display_call)

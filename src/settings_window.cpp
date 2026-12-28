@@ -114,6 +114,7 @@ static void make_audio_page();
 static void make_wireless_page();
 static void make_bluetooth_page();
 static void eth_draft_load();
+static void wifi_drafts_load(const char *uuid = NULL);
 static void make_info_page();
 static void make_keys_page();
 static void make_cluster_page();
@@ -229,6 +230,7 @@ dialog_t *dialog_settings = &dialog;
 static void wifi_scan();
 
 static void make_wireless_tab() {
+    wifi_drafts_load();
     eth_draft_load();
     make_wireless_page();
     wifi_scan();
@@ -1934,7 +1936,7 @@ static void wl_row_label(uint8_t row, const char *text) {
     lv_obj_set_grid_cell(obj, LV_GRID_ALIGN_START, 0, 1, LV_GRID_ALIGN_CENTER, row, 1);
 }
 
-static lv_obj_t * wl_button(uint8_t row, const char *text, lv_event_cb_t cb) {
+static lv_obj_t * wl_button(uint8_t row, const char *text, lv_event_cb_t cb, void *user = NULL) {
     lv_obj_t *obj = lv_btn_create(grid);
 
     lv_obj_remove_style_all(obj);
@@ -1944,7 +1946,7 @@ static lv_obj_t * wl_button(uint8_t row, const char *text, lv_event_cb_t cb) {
     lv_obj_set_style_border_color(obj, TC(control_border), 0);
     lv_obj_set_size(obj, SMALL_3, ROW_H - 4);
     lv_obj_set_grid_cell(obj, LV_GRID_ALIGN_START, 1, 3, LV_GRID_ALIGN_CENTER, row, 1);
-    lv_obj_add_event_cb(obj, cb, LV_EVENT_CLICKED, NULL);
+    lv_obj_add_event_cb(obj, cb, LV_EVENT_CLICKED, user);
 
     lv_obj_t *label = lv_label_create(obj);
     lv_obj_set_style_text_font(label, SF(22), 0);
@@ -2281,7 +2283,7 @@ static void wifi_update() {
     char *ip_p = ip, *gw_p = gw;
 
     if (status == WIFI_CONNECTED && wifi_get_ipaddr(&ip_p, &gw_p)) {
-        lv_label_set_text_fmt(wf.ip, "%s  /  %s", ip, gw);
+        lv_label_set_text_fmt(wf.ip, "%s  /  %s", ip, gw[0] ? gw : "-");
     } else {
         lv_label_set_text(wf.ip, "-");
     }
@@ -2360,6 +2362,8 @@ static void wl_kbd_open(const wifi_ap_info_t &ap) {
     lv_textarea_set_placeholder_text(textarea_window_text(), " Password");
 }
 
+static void wifi_ip_open(const char *uuid);
+
 static void wifi_row_cb(lv_event_t *e) {
     wifi_ap_info_t         ap = wf.aps[(intptr_t)lv_event_get_user_data(e)];
     std::vector<wl_item_t> items;
@@ -2383,6 +2387,7 @@ static void wifi_row_cb(lv_event_t *e) {
         items.push_back({"Change password", "", [ap] { wl_kbd_open(ap); }});
     }
     if (ap.known) {
+        items.push_back({"IP settings", "", [ap] { wifi_ip_open(ap.uuid); }});
         items.push_back({"Delete", "", [ap] {
             wifi_delete_connection(ap.uuid);
             msg_update_text_fmt("Connection deleted");
@@ -3149,20 +3154,47 @@ static void rigctl_power_cb(lv_event_t *e) {
     }
 }
 
-/* Ethernet (wifi.cpp): the fields are a draft, typed one at a time with the keyboard;
- * Apply checks them all and saves. The draft lives across the page rebuilds the keyboard
- * makes, it is read again from the saved profile when the tab opens. */
+/* One IPv4 draft per saved network. The keyboard rebuilds the page after every field. */
+struct ip_editor_t {
+    eth_cfg_t *draft;
+    lv_obj_t  *mode;
+    lv_obj_t  *fields[ETH_FIELDS];
+};
 
+static ip_editor_t eth_ip, wifi_ip;
+static ip_editor_t *ip_kbd;
+static int ip_kbd_field;
+static std::vector<wifi_profile_t> wifi_drafts;
+static size_t wifi_selected;
 static eth_cfg_t eth_draft;
-static int       eth_kbd_field;
 static struct {
     lv_obj_t *pill;
     lv_obj_t *iface;
     lv_obj_t *addr;
     lv_obj_t *gw;
-    lv_obj_t *fields[ETH_FIELDS];
 } eth;
 static bool eth_shown;      /* the card is only there with an adapter plugged in */
+
+static void wifi_drafts_load(const char *uuid) {
+    wifi_drafts = wifi_profiles();
+    wifi_selected = 0;
+    for (size_t i = 0; i < wifi_drafts.size(); i++) {
+        if (uuid ? wifi_drafts[i].uuid == uuid : wifi_drafts[i].active) {
+            wifi_selected = i;
+            break;
+        }
+    }
+}
+
+static void wifi_ip_open(const char *uuid) {
+    wifi_drafts_load(uuid);    /* also a network just joined on this page */
+    make_wireless_page();
+    if (!wifi_drafts.empty() && wifi_drafts[wifi_selected].uuid == uuid) {
+        lv_group_focus_obj(wifi_ip.mode);
+    } else {
+        msg_update_text_fmt("WiFi network no longer saved");
+    }
+}
 
 static void eth_draft_load() {
     eth_info_t in;
@@ -3188,59 +3220,118 @@ static void eth_update() {
     lv_label_set_text(eth.gw, in.gw[0] ? in.gw : "-");
 }
 
-static bool eth_kbd_ok() {
+static bool ip_kbd_ok() {
     char        val[32];
     const char *err;
 
     snprintf(val, sizeof(val), "%s", textarea_window_get());
-    if (strlen(val) >= sizeof(eth_draft.field[0])) {
+    if (strlen(val) >= sizeof(ip_kbd->draft->field[0])) {
         err = "Too long";
     } else {
-        err = eth_check_field(eth_kbd_field, val);
+        err = eth_check_field(ip_kbd_field, val);
     }
     if (err) {
         msg_update_text_fmt("%s", err);
         return false;
     }
-    strcpy(eth_draft.field[eth_kbd_field], val);
+    strcpy(ip_kbd->draft->field[ip_kbd_field], val);
     return wl_kbd_close();
 }
 
-static void eth_field_cb(lv_event_t *e) {
+static void ip_field_cb(lv_event_t *e) {
     static const char *names[ETH_FIELDS] = {"IP address", "Netmask, 255.255.255.0 or /24", "Gateway (optional)", "DNS (optional)"};
 
-    eth_kbd_field = (int)(intptr_t)lv_obj_get_user_data(lv_event_get_current_target(e));
+    ip_kbd = (ip_editor_t *)lv_event_get_user_data(e);
+    ip_kbd_field = (int)(intptr_t)lv_obj_get_user_data(lv_event_get_current_target(e));
     wl_kbd = true;
     lv_group_remove_all_objs(keyboard_group);
-    textarea_window_open(eth_kbd_ok, wl_kbd_close);
+    textarea_window_open(ip_kbd_ok, wl_kbd_close);
     lv_textarea_set_max_length(textarea_window_text(), 15);
     lv_textarea_set_accepted_chars(textarea_window_text(), "0123456789./");     /* digits: the 1# key */
-    lv_textarea_set_placeholder_text(textarea_window_text(), names[eth_kbd_field]);
-    textarea_window_set(eth_draft.field[eth_kbd_field]);
+    lv_textarea_set_placeholder_text(textarea_window_text(), names[ip_kbd_field]);
+    textarea_window_set(ip_kbd->draft->field[ip_kbd_field]);
 }
 
-static void eth_mode_cb(lv_event_t *e) {
-    eth_draft.dhcp = lv_dropdown_get_selected(lv_event_get_target(e)) == 0;
+static void ip_mode_cb(lv_event_t *e) {
+    auto *editor = (ip_editor_t *)lv_event_get_user_data(e);
+
+    editor->draft->dhcp = lv_dropdown_get_selected(lv_event_get_target(e)) == 0;
 }
 
-static void eth_apply_cb(lv_event_t *e) {
-    eth_cfg_t   cfg = eth_draft;
+static void ip_show(ip_editor_t &editor) {
+    lv_dropdown_set_selected(editor.mode, editor.draft->dhcp ? 0 : 1);
+    for (int i = 0; i < ETH_FIELDS; i++) {
+        const char *val = editor.draft->field[i];
+
+        lv_label_set_text(lv_obj_get_child(editor.fields[i], 0), *val ? val : "-");
+    }
+}
+
+static void ip_apply_cb(lv_event_t *e) {
+    auto *editor = (ip_editor_t *)lv_event_get_user_data(e);
+    eth_cfg_t cfg = *editor->draft;
     const char *err = eth_check(&cfg);
 
+    if (!err && editor == &wifi_ip) {
+        if (cfg.dhcp) cfg = {true, {}};
+        err = wifi_apply_ip(wifi_drafts[wifi_selected].uuid.c_str(), &cfg);
+    }
     if (err) {
         msg_update_text_fmt("%s", err);
         return;
     }
-    eth_draft = cfg;
-    for (int i = 0; i < ETH_FIELDS; i++) {
-        lv_label_set_text(lv_obj_get_child(eth.fields[i], 0), cfg.field[i][0] ? cfg.field[i] : "-");
+    *editor->draft = cfg;
+    ip_show(*editor);
+    if (editor == &eth_ip) {
+        eth_apply(&cfg);
+        msg_update_text_fmt("Ethernet settings saved");
     }
-    eth_apply(&cfg);
-    msg_update_text_fmt("Ethernet settings saved");
+}
+
+static uint8_t make_ip(uint8_t row, ip_editor_t &editor, eth_cfg_t &draft) {
+    static const char *labels[ETH_FIELDS] = {"IP address", "Netmask", "Gateway", "DNS"};
+    lv_obj_t *obj;
+
+    editor.draft = &draft;
+    wl_row_label(row, "Mode");
+    editor.mode = row_choice(row++, 1, 3, SMALL_3, " DHCP \n Static ", draft.dhcp ? 0 : 1, ip_mode_cb, &editor);
+    for (int i = 0; i < ETH_FIELDS; i++) {
+        wl_row_label(row, labels[i]);
+        obj = wl_button(row, draft.field[i][0] ? draft.field[i] : "-", ip_field_cb, &editor);
+        lv_obj_set_size(obj, SMALL_4, ROW_H - 4);
+        lv_obj_set_grid_cell(obj, LV_GRID_ALIGN_START, 1, 4, LV_GRID_ALIGN_CENTER, row, 1);
+        lv_obj_set_user_data(obj, (void *)(intptr_t)i);
+        editor.fields[i] = obj;
+        row++;
+    }
+
+    obj = wl_label(grid, SF(22), theme_hex(TC_text), 0);   /* own colour: no leader dots */
+    lv_obj_set_grid_cell(obj, LV_GRID_ALIGN_START, 0, 1, LV_GRID_ALIGN_CENTER, row, 1);
+    wl_button(row, "Apply", ip_apply_cb, &editor);
+    return row + 1;
+}
+
+static void wifi_profile_cb(lv_event_t *e) {
+    wifi_selected = lv_dropdown_get_selected(lv_event_get_target(e));
+    wifi_ip.draft = &wifi_drafts[wifi_selected].cfg;
+    ip_show(wifi_ip);
+}
+
+static uint8_t make_wifi_ip(uint8_t row) {
+    std::string options;
+
+    for (const auto &profile : wifi_drafts) {
+        if (!options.empty()) options += '\n';
+        for (char c : profile.name) options += c == '\n' ? ' ' : c;
+    }
+    wl_row_label(row, "Saved network");
+    lv_obj_t *dd = row_choice(row++, 1, 6, SMALL_6, "-", 0, wifi_profile_cb, NULL);
+    (lv_dropdown_set_options)(dd, options.c_str());    /* saved names bypass translation */
+    lv_dropdown_set_selected(dd, wifi_selected);
+    return make_ip(row, wifi_ip, wifi_drafts[wifi_selected].cfg);
 }
 
 static uint8_t make_ethernet(uint8_t row) {
-    static const char *labels[ETH_FIELDS] = {"IP address", "Netmask", "Gateway", "DNS"};
     lv_obj_t *obj;
 
     wl_row_label(row, "Status");
@@ -3265,32 +3356,7 @@ static uint8_t make_ethernet(uint8_t row) {
         row++;
     }
 
-    wl_row_label(row, "Mode");
-    obj = lv_dropdown_create(grid);
-    dialog_item(&dialog, obj);
-    styles_dropdown_list(lv_dropdown_get_list(obj));
-    lv_dropdown_set_options(obj, " DHCP \n Static ");
-    lv_dropdown_set_symbol(obj, NULL);
-    lv_dropdown_set_selected(obj, eth_draft.dhcp ? 0 : 1);
-    lv_obj_add_event_cb(obj, eth_mode_cb, LV_EVENT_VALUE_CHANGED, NULL);
-    lv_obj_set_size(obj, SMALL_3, ROW_H);
-    lv_obj_set_grid_cell(obj, LV_GRID_ALIGN_START, 1, 3, LV_GRID_ALIGN_CENTER, row, 1);
-    row++;
-
-    for (int i = 0; i < ETH_FIELDS; i++) {
-        wl_row_label(row, labels[i]);
-        obj = wl_button(row, eth_draft.field[i][0] ? eth_draft.field[i] : "-", eth_field_cb);
-        lv_obj_set_size(obj, SMALL_4, ROW_H - 4);
-        lv_obj_set_grid_cell(obj, LV_GRID_ALIGN_START, 1, 4, LV_GRID_ALIGN_CENTER, row, 1);
-        lv_obj_set_user_data(obj, (void *)(intptr_t)i);
-        eth.fields[i] = obj;
-        row++;
-    }
-
-    obj = wl_label(grid, SF(22), theme_hex(TC_text), 0);   /* own colour: no leader dots */
-    lv_obj_set_grid_cell(obj, LV_GRID_ALIGN_START, 0, 1, LV_GRID_ALIGN_CENTER, row, 1);
-    wl_button(row, "Apply", eth_apply_cb);
-    return row + 1;
+    return make_ip(row, eth_ip, eth_draft);
 }
 
 /* An adapter plugged in or pulled out: the page again, with or without the card */
@@ -6150,6 +6216,12 @@ static void make_wireless_page() {
     row = card_begin("WIFI");
     row = make_wifi(row);
     card_end(row);
+
+    if (!wifi_drafts.empty()) {
+        row = card_begin("WIFI IP SETTINGS");
+        row = make_wifi_ip(row);
+        card_end(row);
+    }
 
     row = card_begin("NETWORK NAME", col_station);
     row = make_network_name(row);
