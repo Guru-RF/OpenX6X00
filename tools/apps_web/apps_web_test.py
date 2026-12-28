@@ -111,6 +111,30 @@ def wsgi_request(path, headers=None, data=None, method="POST"):
 
 @unittest.skipIf(apps is None, "no bottle: give BOTTLE=<a folder with bottle.py>")
 class NetworkPage(unittest.TestCase):
+    def test_hotspot(self):
+        calls = []
+
+        def gui(cmd):
+            calls.append(cmd)
+            if cmd["cmd"] == "hotspot_get":
+                return dict(t="hotspot", state="off", reason="")
+            return dict(t="ok")
+
+        self.addCleanup(setattr, apps, "display_call", apps.display_call)
+        apps.display_call = gui
+        self.assertIn(b'id="hotspot"', wsgi_request("/network")[1])
+        url = "/api/network/hotspot"
+        self.assertEqual(json.loads(wsgi_request(url)[1]), dict(state="off", reason=""))
+        self.assertEqual(wsgi_request(url, {"HTTP_HOST": "other.invalid"}, {"on": True})[0], 403)
+        for invalid in [None, 1, "false"]:
+            self.assertEqual(wsgi_request(url, data={"on": invalid})[0], 400)
+        self.assertEqual(calls, [{"cmd": "hotspot_get"}])
+        for on in (True, False):
+            self.assertEqual(wsgi_request(url, data={"on": on})[0], 200)
+            self.assertEqual(calls[-1], {"cmd": "hotspot_set", "on": on})
+        apps.display_call = lambda cmd: dict(t="err", err="AP unsupported")
+        self.assertEqual(wsgi_request(url, data={"on": True})[0], 409)
+
     def test_wifi_profile(self):
         uuid = "11111111-2222-3333-4444-555555555555"
         profile = dict(uuid=uuid, name="Home", dhcp=True, active=True)

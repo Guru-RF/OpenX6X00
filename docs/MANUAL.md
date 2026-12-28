@@ -2578,7 +2578,7 @@ the X6200 a screen recording does not raise it (see
 
 | Card | Options |
 |---|---|
-| WIFI | power, status, IP, networks |
+| WIFI | power, [hotspot](#wifi-hotspot), status, IP, networks |
 | WIFI IP SETTINGS | DHCP or a static address for each saved WiFi network |
 | NETWORK NAME | the radio's name on the LAN, `x6100` by default (`x6200` on an X6200): reachable as `<name>.local` (see [Network name](#network-name)) |
 | TAILSCALE | on/off, status, the radio's name and address on your tailnet, Funnel on/off with Public (the Panel's address on the internet, or what Funnel waits for), the login or the link that allows Funnel as a code to scan, Log out (see [Tailscale](#tailscale) and [Tailscale Funnel](#tailscale-funnel)) |
@@ -2591,14 +2591,38 @@ If the chip drops off under the radio (its USB link reset), the status says
 Starting until it is back, then the radio joins again; up to v0.3.13 it kept
 saying Connected.
 
+#### WiFi hotspot
+
+On the X6100 and X6200 you can connect a phone or computer directly to the
+radio, even without cell service or a router.
+
+1. In **Settings > Wireless > WIFI**, turn on **WiFi/BT power**, then
+   **Hotspot**. The radio leaves its current WiFi network. An Ethernet
+   connection with a gateway holds WiFi off until you unplug it.
+2. Wait for **hotspot** and the network name to appear. On your phone or
+   computer, join the displayed `OpenX6X00-xxxx` network using the password
+   on the radio. Keep the connection if the device warns about no internet.
+3. Open **http://10.42.0.1** for the radio's web pages. The radio assigns
+   your device an address automatically. Use this network for local access
+   to the radio, including the Panel and Winlink mailbox.
+4. Switch **Hotspot** off to resume scanning and joining saved networks.
+   The radio keeps their passwords and IP settings.
+
+Hotspot starts off. Each activation gets a fresh name and WPA2 password.
+Turning WiFi power off or restarting the radio ends the session.
+
+You can also start or stop the hotspot from **System > Network > WiFi**
+in the web configurator. Changing modes can disconnect the browser. Read
+the new network name and password on the radio under **Settings > Wireless**.
+
+#### Joining an existing network
+
 To set a fixed address, press a saved network and choose IP settings, or
 select it under WIFI IP SETTINGS even when out of range. On the web, use
 System > Network > WiFi. Choose Static, enter the IP address and netmask
 (for example, `255.255.255.0` or `/24`) and press Apply. Gateway and DNS are
 optional. Applying a change to the current network reconnects the radio.
 To use the network's automatic settings again, choose DHCP and press Apply.
-
-Joining a network:
 
 - Press a network, then Connect. A network with a lock asks for its password
   (8 to 63 characters); an open one joins at once. The digits, the dot and CE

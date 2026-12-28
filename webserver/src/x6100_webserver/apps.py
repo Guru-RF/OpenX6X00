@@ -3752,13 +3752,26 @@ def own_names_set():
 
 
 @app.get('/api/network')
-@app.get('/api/network/<kind:re:wifi>')
+@app.get('/api/network/<kind:re:wifi|hotspot>')
 def network_get(kind="eth"):
     reply = display_call({"cmd": kind + "_get"})
     if not reply or reply.get("t") != kind:
         return api_error(503, "Radio GUI not reachable")
     reply.pop("t", None)
     return reply
+
+
+@app.post('/api/network/hotspot')
+def hotspot_set():
+    data = bottle.request.json
+    if not isinstance(data, dict) or not isinstance(data.get("on"), bool):
+        return api_error(400, "Invalid hotspot switch")
+    reply = display_call({"cmd": "hotspot_set", "on": data["on"]})
+    if reply is None:
+        return api_error(503, "Radio GUI not reachable")
+    if reply.get("t") != "ok":
+        return api_error(409, reply.get("err", "Rejected by the radio"))
+    return {"status": "OK"}
 
 
 @app.post('/api/network')

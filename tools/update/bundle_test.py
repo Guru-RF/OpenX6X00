@@ -42,11 +42,12 @@ TARGET = [
     ("/usr/bin/x6100_webserver", b"#!/bin/sh\n", 0o755),
     ("/usr/lib/python3.11/site-packages/x6100_webserver/__init__.py", b"", 0o644),
     ("/usr/lib/libft8.so", b"ft8 new\n", 0o755),
+    ("/usr/sbin/dnsmasq", b"DHCP helper\n", 0o755),
     (MODULE, b"module of the new image\n", 0o755),
 ]
 GUI_MANIFEST = ["//usr/sbin/x6100_gui", "/usr/share/x6100/image-required", "/usr/include/x6100/x.h"]
 EXPECTED = {"/usr/sbin/x6100_gui", "/usr/share/x6100/image-required", "/usr/bin/x6100_webserver",
-            "/usr/lib/python3.11/site-packages/x6100_webserver/__init__.py", "/usr/lib/libft8.so"}
+            "/usr/lib/python3.11/site-packages/x6100_webserver/__init__.py", "/usr/lib/libft8.so", "/usr/sbin/dnsmasq"}
 
 
 def sha(data):

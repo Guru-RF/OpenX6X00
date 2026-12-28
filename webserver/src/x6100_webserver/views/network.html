@@ -29,6 +29,13 @@
 % for prefix in ("wifi-", ""):
 % if prefix:
 <h3 class="sub" style="margin-top:1.5em">WiFi</h3>
+<div class="dp-card">
+  <div class="dp-head"><span class="dp-ico"><svg class="i"><use href="#i-network"/></svg></span><div><h3>WiFi hotspot</h3><p>Host a local network instead of joining one. Find the name and password on the radio under Settings &rarr; Wireless. Once connected, open <b>http://10.42.0.1</b>.</p></div></div>
+  <div class="dp-row">
+    <button type="button" class="primary" id="hotspot" disabled>Start hotspot</button>
+    <span class="status" id="hotspot-state" role="status"></span>
+  </div>
+</div>
 <p id="wifi-none" hidden>No saved WiFi networks.</p>
 <form class="dp-card" id="wifi-conf" hidden>
   <div class="dp-head"><span class="dp-ico"><svg class="i"><use href="#i-network"/></svg></span><div><h3>Saved network</h3><p>Changing the current network reconnects the radio. You may need to reopen this page at its new address.</p></div></div>
@@ -173,6 +180,40 @@ function ipForm(prefix, url) {
   return render;
 }
 
+const hotspotUrl = "/api/network/hotspot";
+const hotspot = $("#hotspot"), hotspotState = $("#hotspot-state");
+let switching = false;
+function readHotspot() {
+  if (switching) return;
+  $.get(hotspotUrl, {}, function(d) {
+    if (switching) return;
+    const on = d.state === "on";
+    hotspot.text(on ? "Stop hotspot" : "Start hotspot").attr("aria-pressed", String(on))
+      .prop("disabled", !!d.reason || (!on && d.state !== "off"));
+    hotspotState.text(d.reason || d.state);
+  }).fail(function() {
+    if (!switching) {
+      hotspot.prop("disabled", true);
+      hotspotState.text("Check Settings → Wireless on the radio");
+    }
+  });
+}
+hotspot.on("click", function() {
+  const on = hotspot.attr("aria-pressed") !== "true";
+  if (!confirm(on ? "Leave the current WiFi network and start a hotspot? This page may disconnect." :
+                    "Stop the hotspot? All devices on it will disconnect.")) return;
+  switching = true;
+  hotspot.prop("disabled", true);
+  hotspotState.text("Switching WiFi. Check Settings → Wireless on the radio.");
+  $.ajax({url: hotspotUrl, type: "POST", timeout: X6100_WAIT_MS, contentType: "application/json", data: JSON.stringify({on: on}),
+    success: function() { switching = false; readHotspot(); },
+    error: function(xhr) {
+      switching = false;
+      if (xhr.responseJSON) hotspotState.text(xhr.responseJSON.msg);
+    }});
+});
+readHotspot();
+
 let profiles = [];
 const renderWifi = ipForm("wifi-", "/api/network/wifi");
 $("#profile").on("change", function() { renderWifi(profiles[this.selectedIndex]); });
@@ -203,6 +244,7 @@ function renderEthernet(d) {
 
 /* An adapter plugged in: the form with its saved values; otherwise only the state */
 var poll = function() {
+  readHotspot();
   $.get('/api/network', {}, function(d) { (d.present && $("#conf").prop("hidden") ? renderEthernet : renderState)(d); });
 }
 

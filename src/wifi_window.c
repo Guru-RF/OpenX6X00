@@ -172,6 +172,9 @@ static void say_pick(const wifi_ap_info_t *ap) {
     uint16_t    row, col;
 
     lv_table_get_selected_cell(nets, &row, &col);
+    if (wifi_hotspot()->state != HOTSPOT_OFF) {
+        return;
+    }
     if (!ap) {
         snprintf(key, sizeof(key), "%s", params.wifi_enabled.x ? "No networks found yet" : "WiFi is off");
         snprintf(text, sizeof(text), "%s", key);
@@ -295,7 +298,7 @@ static void ask_password(const wifi_ap_info_t *ap) {
 static bool radio_up(void) {
     wifi_status_t s = wifi_get_status();
 
-    return s != WIFI_OFF && s != WIFI_STARTING;
+    return s != WIFI_OFF && s != WIFI_STARTING && wifi_hotspot()->state == HOTSPOT_OFF;
 }
 
 static void power_press(button_data_t *b) {
@@ -331,6 +334,10 @@ static void connect_press(button_data_t *b) {
     wifi_ap_info_t *ap;
 
     if (typing) {
+        return;
+    }
+    if (wifi_hotspot()->state != HOTSPOT_OFF) {
+        wifi_hotspot_set(false);
         return;
     }
     switch (wifi_get_status()) {
@@ -398,6 +405,7 @@ static const char *scan_label(void) {
 }
 
 static const char *connect_label(void) {
+    if (wifi_hotspot()->state != HOTSPOT_OFF) return "Stop hotspot";
     switch (wifi_get_status()) {
         case WIFI_DISCONNECTED: return picked != PICK_NONE ? "Connect" : "";
         case WIFI_CONNECTED:    return "Disconnect";
@@ -456,6 +464,8 @@ static void state_cb(void *s, lv_msg_t *m) {
         case WIFI_OFF:        text = wifi_eth_active() ? "Off: Ethernet connected" : "Off"; break;
         default:              text = "Disconnected"; break;
     }
+    if (wifi_hotspot()->state != HOTSPOT_OFF)
+        text = wifi_hotspot()->state == HOTSPOT_ON ? "Hotspot" : "Hotspot...";
     lv_label_set_text(state_val, text);
     {
         static wifi_status_t said = (wifi_status_t)-1;

@@ -127,7 +127,7 @@ static uint8_t info_row(uint8_t row, const char *label, const char *val);
 static void make_walkie_page();
 static void make_voice_page();
 static void make_apps_page();
-static void wl_row_label(uint8_t row, const char *text);
+static lv_obj_t *wl_row_label(uint8_t row, const char *text);
 static void nn_load(char *out, size_t size);     /* the network name (Wireless) */
 static void ts_update();                         /* Tailscale (Wireless) */
 static void ts_forget();
@@ -1614,6 +1614,10 @@ static const char            *wl_tab = "Wireless";  /* its button closes the men
 static struct {
     lv_obj_t      *status_pill;
     lv_obj_t      *status_ssid;
+    lv_obj_t      *hotspot;
+    lv_obj_t      *hotspot_note;
+    lv_obj_t      *networks;
+    lv_obj_t      *password;
     lv_obj_t      *ip;
     lv_obj_t      *scan_btn;
     lv_obj_t      *scan_note;
@@ -1929,11 +1933,12 @@ static void card_end(uint8_t row) {
     lv_obj_add_event_cb(grid, leader_draw_cb, LV_EVENT_DRAW_MAIN_END, NULL);
 }
 
-static void wl_row_label(uint8_t row, const char *text) {
+static lv_obj_t *wl_row_label(uint8_t row, const char *text) {
     lv_obj_t *obj = lv_label_create(grid);
 
     lv_label_set_text(obj, text);
     lv_obj_set_grid_cell(obj, LV_GRID_ALIGN_START, 0, 1, LV_GRID_ALIGN_CENTER, row, 1);
+    return obj;
 }
 
 static lv_obj_t * wl_button(uint8_t row, const char *text, lv_event_cb_t cb, void *user = NULL) {
@@ -2212,15 +2217,45 @@ static int wifi_compare_aps(const void *a, const void *b) {
 static void wifi_update() {
     static const char *status_names[] = { "off", "starting", "disconnected", "connecting", "connected" };
     wifi_status_t status = wifi_get_status();
-    bool          on = status != WIFI_OFF && status != WIFI_STARTING;
+    const wifi_hotspot_t *ap_mode = wifi_hotspot();
+    bool          hosting = ap_mode->state != HOTSPOT_OFF;
+    bool          on = !hosting && status != WIFI_OFF && status != WIFI_STARTING;
     const char   *ssid = "";
     int           n = 0;
 
-    if (status == WIFI_CONNECTED) {
-        wl_pill(wf.status_pill, PILL_OK);
+    const char *unavailable = hosting ? NULL : wifi_hotspot_unavailable();
+    if (hosting) lv_obj_add_state(wf.hotspot, LV_STATE_CHECKED);
+    else lv_obj_clear_state(wf.hotspot, LV_STATE_CHECKED);
+    if (unavailable || ap_mode->state == HOTSPOT_STOPPING)
+        lv_obj_add_state(wf.hotspot, LV_STATE_DISABLED);
+    else
+        lv_obj_clear_state(wf.hotspot, LV_STATE_DISABLED);
+    lv_label_set_text(wf.hotspot_note, unavailable ? unavailable :
+                      status == WIFI_CONNECTED && !hosting ? "Leaves current WiFi" : "Local WiFi only");
+
+    if (hosting) {
+        if (ap_mode->state == HOTSPOT_ON) {
+            wl_pill(wf.status_pill, "hotspot", theme_hex(TC_ok_bg), theme_hex(TC_ok));
+            ssid = ap_mode->ssid;
+        } else {
+            wl_pill(wf.status_pill, ap_mode->state == HOTSPOT_STARTING ? "starting hotspot" : "stopping hotspot",
+                    theme_hex(TC_chip), theme_hex(TC_text_value));
+        }
+        if (lv_group_get_focused(keyboard_group) == wf.scan_btn) lv_group_focus_obj(wf.hotspot);
+        lv_obj_add_flag(wf.scan_btn, LV_OBJ_FLAG_HIDDEN);
+        lv_obj_add_flag(wf.scan_note, LV_OBJ_FLAG_HIDDEN);
+        lv_obj_clear_flag(wf.password, LV_OBJ_FLAG_HIDDEN);
     } else {
-        wl_pill(wf.status_pill, status_names[status], theme_hex(TC_chip), theme_hex(TC_text_value));
+        if (status == WIFI_CONNECTED)
+            wl_pill(wf.status_pill, PILL_OK);
+        else
+            wl_pill(wf.status_pill, status_names[status], theme_hex(TC_chip), theme_hex(TC_text_value));
+        lv_obj_clear_flag(wf.scan_btn, LV_OBJ_FLAG_HIDDEN);
+        lv_obj_clear_flag(wf.scan_note, LV_OBJ_FLAG_HIDDEN);
+        lv_obj_add_flag(wf.password, LV_OBJ_FLAG_HIDDEN);
     }
+    lv_label_set_text(wf.networks, hosting ? "Password" : "Networks");
+    lv_label_set_text(wf.password, ap_mode->state == HOTSPOT_ON ? ap_mode->password : "");
 
     if (on) {
         wifi_ap_arr_t aps = wifi_get_available_access_points();
@@ -2238,7 +2273,7 @@ static void wifi_update() {
         wl_row_t       *r = &wf.rows[i];
         wifi_ap_info_t *ap = &wf.aps[i];
 
-        wl_row_show(r, i < n, wf.scan_btn);
+        wl_row_show(r, i < n, hosting ? wf.hotspot : wf.scan_btn);
         if (i >= n) {
             continue;
         }
@@ -2282,7 +2317,7 @@ static void wifi_update() {
     char  ip[16] = "", gw[16] = "";
     char *ip_p = ip, *gw_p = gw;
 
-    if (status == WIFI_CONNECTED && wifi_get_ipaddr(&ip_p, &gw_p)) {
+    if ((!hosting || ap_mode->state == HOTSPOT_ON) && status == WIFI_CONNECTED && wifi_get_ipaddr(&ip_p, &gw_p)) {
         lv_label_set_text_fmt(wf.ip, "%s  /  %s", ip, gw[0] ? gw : "-");
     } else {
         lv_label_set_text(wf.ip, "-");
@@ -2301,6 +2336,12 @@ static void wifi_update() {
     } else {
         lv_label_set_text(wf.scan_note, "");
     }
+}
+
+static void hotspot_cb(lv_event_t *e) {
+    if (const char *why = wifi_hotspot_set(lv_obj_has_state(lv_event_get_target(e), LV_STATE_CHECKED)))
+        msg_update_text_fmt("%s", why);
+    wifi_update();
 }
 
 static void wifi_power_cb(lv_event_t *e) {
@@ -2403,6 +2444,11 @@ static uint8_t make_wifi(uint8_t row) {
     bt_switch_cell(row, 1, params.wifi_enabled.x, wifi_power_cb);
     row++;
 
+    wl_row_label(row, "Hotspot");
+    wf.hotspot = bt_switch_cell(row, 1, false, hotspot_cb);
+    wf.hotspot_note = wl_note(row);
+    row++;
+
     wl_row_label(row, "Status");
     obj = lv_obj_create(grid);
     lv_obj_remove_style_all(obj);
@@ -2422,7 +2468,9 @@ static uint8_t make_wifi(uint8_t row) {
     lv_obj_set_grid_cell(wf.ip, LV_GRID_ALIGN_START, 1, 6, LV_GRID_ALIGN_CENTER, row, 1);
     row++;
 
-    wl_row_label(row, "Networks");
+    wf.networks = wl_row_label(row, "Networks");
+    wf.password = wl_label(grid, SF(22), theme_hex(TC_text), 0);
+    lv_obj_set_grid_cell(wf.password, LV_GRID_ALIGN_START, 1, 6, LV_GRID_ALIGN_CENTER, row, 1);
     wf.scan_btn = wl_button(row, "Scan", wifi_scan_cb);
     wf.scan_note = wl_note(row);
     row++;

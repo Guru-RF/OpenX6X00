@@ -12,6 +12,8 @@
  *    {"cmd":"eth_get"}                                -> {"t":"eth", ...}
  *    {"cmd":"eth_set","dhcp":0|1,"ip":..,"mask":..,"gw":..,"dns":..}
  *    {"cmd":"wifi_get"}                               -> {"t":"wifi","profiles":[{"uuid":...,"name":...,...}]}
+ *    {"cmd":"hotspot_get"}                            -> {"t":"hotspot","state":"off","reason":""}
+ *    {"cmd":"hotspot_set","on":true|false}
  *    {"cmd":"wifi_set","uuid":...,"dhcp":0|1,"ip":..,"mask":..,"gw":..,"dns":..}
  *    {"cmd":"band_use","lo":hz,"hi":hz}               -> {"t":"band_use","use":0|1|2} (none, receive, transmit)
  *    {"cmd":"digi_lists"}                             -> {"t":"digi_lists","plan":p,"region":r,"lists":{"6":[[hz,own]...],..}}
@@ -457,6 +459,36 @@ static void eth_apply_cb(void *arg) {
     eth_apply((eth_cfg_t *)arg);
 }
 
+/* Changing mode can disconnect the browser. The password stays on the radio. */
+static const char *hotspot_request(cJSON *req, char *out, size_t size, int *len) {
+    struct Job {
+        bool set, on;
+        hotspot_state_t state;
+        const char *reason;
+    } job = {};
+    if (req) {
+        cJSON *on = cJSON_GetObjectItemCaseSensitive(req, "on");
+        if (!cJSON_IsBool(on)) return "Invalid hotspot switch";
+        job.set = true;
+        job.on = cJSON_IsTrue(on);
+    }
+    if (!scheduler_call([](void *arg) {
+            auto &j = *static_cast<Job *>(arg);
+            if (j.set) {
+                j.reason = wifi_hotspot_set(j.on);
+            } else {
+                j.state = wifi_hotspot()->state;
+                if (j.state == HOTSPOT_OFF) j.reason = wifi_hotspot_unavailable();
+            }
+        }, &job))
+        return "Busy, try again";
+    if (job.set) return job.reason;
+    static const char *states[] = {"off", "starting", "on", "stopping"};
+    *len = snprintf(out, size, "{\"t\":\"hotspot\",\"state\":\"%s\",\"reason\":\"%s\"}\n",
+                    states[job.state], job.reason ? job.reason : "");
+    return NULL;
+}
+
 /* Read NetworkManager on the GUI thread. The list can exceed OUT_SIZE and names need JSON escaping. */
 static const char *wifi_get(std::string &reply) {
     std::vector<wifi_profile_t> profiles;
@@ -801,6 +833,10 @@ static std::string handle_line(const char *line) {
         eth_cfg_t cfg;
         if (!(err = ip_settings(req, &cfg)) && !scheduler_put(eth_apply_cb, &cfg, sizeof(cfg)))
             err = "Busy, try again";
+    } else if (!strcmp(name->valuestring, "hotspot_get")) {
+        err = hotspot_request(NULL, out, size, &l);
+    } else if (!strcmp(name->valuestring, "hotspot_set")) {
+        err = hotspot_request(req, out, size, &l);
     } else if (!strcmp(name->valuestring, "wifi_get")) {
         err = wifi_get(reply);
     } else if (!strcmp(name->valuestring, "wifi_set")) {

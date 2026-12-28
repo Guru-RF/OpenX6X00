@@ -92,7 +92,7 @@ static void active_con_state_changed_sig_cb(NMActiveConnection *active_connectio
                                             gpointer user_data);
 
 static void device_disconnection_cb(GObject *client, GAsyncResult *result, gpointer user_data);
-static void scan_request_finishing_cb(GObject *device, GAsyncResult *result, gpointer user_data);
+static void scan_request_finishing_cb(GObject *source, GAsyncResult *result, gpointer user_data);
 static void connection_adding_cb(GObject *client, GAsyncResult *result, gpointer user_data);
 static void connection_adding_and_activating_cb(GObject *client, GAsyncResult *result, gpointer user_data);
 static void connection_modify_cb(GObject *connection, GAsyncResult *result, gpointer user_data);
@@ -100,6 +100,173 @@ static void connection_delete_cb(GObject *connection, GAsyncResult *result, gpoi
 static void connection_activating_cb(GObject *client, GAsyncResult *result, gpointer user_data);
 static void eth_refresh_cb(lv_timer_t *t);
 static void wifi_radio_enable(bool on);
+
+static void scan_clear() {
+    if (scan_timer) {
+        lv_timer_del(scan_timer);
+        scan_timer = NULL;
+    }
+    scanning = false;
+}
+
+/* One interface, either a station or an AP. Track the AP by its own activation:
+ * switching from a station also takes the device through Disconnected. */
+static wifi_hotspot_t hotspot;
+static NMActiveConnection *hotspot_ac;
+static guint hotspot_generation;
+
+const wifi_hotspot_t *wifi_hotspot(void) {
+    return &hotspot;
+}
+
+const char *wifi_hotspot_unavailable(void) {
+    if (eth_holds_wifi) return "Ethernet in use";
+    if (!params.wifi_enabled.x) return "WiFi is off";
+    if (!device || status == WIFI_STARTING) return "Starting WiFi";
+    if (!(nm_device_wifi_get_capabilities(NM_DEVICE_WIFI(device)) & NM_WIFI_DEVICE_CAP_AP))
+        return "AP unsupported";
+    return NULL;
+}
+
+static void hotspot_state_cb(NMActiveConnection *ac, guint state, guint reason, gpointer data);
+
+static void hotspot_clear() {
+    ++hotspot_generation;
+    if (hotspot_ac) {
+        g_signal_handlers_disconnect_by_func(hotspot_ac, (gpointer)hotspot_state_cb, NULL);
+        g_clear_object(&hotspot_ac);
+    }
+    hotspot = {};
+}
+
+static void hotspot_state_cb(NMActiveConnection *ac, guint state, guint reason, gpointer data) {
+    if (state == NM_ACTIVE_CONNECTION_STATE_DEACTIVATED) {
+        if (hotspot.state != HOTSPOT_STOPPING)
+            msg_update_text_fmt("Hotspot %s (reason %u)", hotspot.state == HOTSPOT_ON ? "lost" : "failed", reason);
+        hotspot_clear();
+    } else if (state == NM_ACTIVE_CONNECTION_STATE_ACTIVATED && hotspot.state == HOTSPOT_STARTING) {
+        hotspot.state = HOTSPOT_ON;
+    }
+    lv_msg_send(MSG_WIFI_STATE_CHANGED, NULL);
+}
+
+static void hotspot_stop_cb(GObject *source, GAsyncResult *result, gpointer data) {
+    GError *error = NULL;
+
+    if (!nm_client_deactivate_connection_finish(NM_CLIENT(source), result, &error)) {
+        if (GPOINTER_TO_UINT(data) == hotspot_generation && hotspot_ac) {
+            msg_update_text_fmt("Could not stop hotspot");
+            hotspot.state = HOTSPOT_STARTING;
+            hotspot_state_cb(hotspot_ac, nm_active_connection_get_state(hotspot_ac), 0, NULL);
+        }
+        g_error_free(error);
+    }
+}
+
+static void hotspot_stop() {
+    /* Deactivate only our profile. Disconnecting the device would block
+     * NetworkManager's normal autoconnect to saved station networks. */
+    hotspot.state = HOTSPOT_STOPPING;
+    if (hotspot_ac)
+        nm_client_deactivate_connection_async(client, hotspot_ac, NULL, hotspot_stop_cb,
+                                              GUINT_TO_POINTER(hotspot_generation));
+}
+
+static void hotspot_started_cb(GObject *source, GAsyncResult *result, gpointer data) {
+    GError *error = NULL;
+    NMActiveConnection *ac = nm_client_add_and_activate_connection2_finish(NM_CLIENT(source), result, NULL, &error);
+
+    if (GPOINTER_TO_UINT(data) != hotspot_generation) {
+        /* Power off or USB reset before the reply. Never stop a newer connection. */
+        if (ac) {
+            nm_client_deactivate_connection_async(client, ac, NULL, NULL, NULL);
+            g_object_unref(ac);
+        }
+    } else if (!ac) {
+        if (hotspot.state != HOTSPOT_STOPPING) msg_update_text_fmt("Could not start hotspot");
+        hotspot_clear();
+    } else {
+        hotspot_ac = ac;
+        g_signal_connect(ac, "state-changed", G_CALLBACK(hotspot_state_cb), NULL);
+        hotspot_state_cb(ac, nm_active_connection_get_state(ac), 0, NULL);
+        if (hotspot.state == HOTSPOT_STOPPING) hotspot_stop();
+    }
+    g_clear_error(&error);
+}
+
+static NMConnection *hotspot_profile() {
+    NMConnection *con = nm_simple_connection_new();
+    NMSetting *settings = nm_setting_connection_new();
+    char *uuid = nm_utils_uuid_generate();
+
+    g_object_set(settings, NM_SETTING_CONNECTION_ID, hotspot.ssid, NM_SETTING_CONNECTION_UUID, uuid,
+                 NM_SETTING_CONNECTION_TYPE, NM_SETTING_WIRELESS_SETTING_NAME,
+                 NM_SETTING_CONNECTION_AUTOCONNECT, FALSE, NULL);
+    g_free(uuid);
+    nm_connection_add_setting(con, settings);
+
+    GBytes *ssid = g_bytes_new(hotspot.ssid, strlen(hotspot.ssid));
+    settings = nm_setting_wireless_new();
+    g_object_set(settings, NM_SETTING_WIRELESS_SSID, ssid, NM_SETTING_WIRELESS_MODE, NM_SETTING_WIRELESS_MODE_AP,
+                 NM_SETTING_WIRELESS_BAND, "bg", NM_SETTING_WIRELESS_CHANNEL, 6u, NULL);
+    g_bytes_unref(ssid);
+    nm_connection_add_setting(con, settings);
+
+    settings = nm_setting_wireless_security_new();
+    g_object_set(settings, NM_SETTING_WIRELESS_SECURITY_KEY_MGMT, "wpa-psk",
+                 NM_SETTING_WIRELESS_SECURITY_PSK, hotspot.password, NULL);
+    nm_setting_wireless_security_add_proto(NM_SETTING_WIRELESS_SECURITY(settings), "rsn");
+    nm_setting_wireless_security_add_pairwise(NM_SETTING_WIRELESS_SECURITY(settings), "ccmp");
+    nm_setting_wireless_security_add_group(NM_SETTING_WIRELESS_SECURITY(settings), "ccmp");
+    nm_connection_add_setting(con, settings);
+
+    /* NetworkManager owns dnsmasq for the lifetime of the shared address. */
+    settings = nm_setting_ip4_config_new();
+    g_object_set(settings, NM_SETTING_IP_CONFIG_METHOD, NM_SETTING_IP4_CONFIG_METHOD_SHARED,
+                 NM_SETTING_IP_CONFIG_MAY_FAIL, FALSE, NM_SETTING_IP_CONFIG_NEVER_DEFAULT, TRUE, NULL);
+    NMIPAddress *addr = nm_ip_address_new(AF_INET, "10.42.0.1", 24, NULL);
+    nm_setting_ip_config_add_address(NM_SETTING_IP_CONFIG(settings), addr);
+    nm_ip_address_unref(addr);
+    nm_connection_add_setting(con, settings);
+    settings = nm_setting_ip6_config_new();
+    g_object_set(settings, NM_SETTING_IP_CONFIG_METHOD, NM_SETTING_IP6_CONFIG_METHOD_DISABLED, NULL);
+    nm_connection_add_setting(con, settings);
+    return con;
+}
+
+const char *wifi_hotspot_set(bool on) {
+    if (!on) {
+        if (hotspot.state == HOTSPOT_ON || hotspot.state == HOTSPOT_STARTING) hotspot_stop();
+        return NULL;
+    }
+    if (hotspot.state == HOTSPOT_STOPPING) return "Hotspot is stopping";
+    if (hotspot.state != HOTSPOT_OFF) return NULL;
+    if (const char *why = wifi_hotspot_unavailable()) return why;
+
+    /* Fresh SSID too, so phones don't try a previous session's password. */
+    static const char alphabet[] = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
+    uint8_t bytes[14];
+    FILE *rng = fopen("/dev/urandom", "rb");
+    bool ok = rng && fread(bytes, 1, sizeof(bytes), rng) == sizeof(bytes);
+    if (rng) fclose(rng);
+    if (!ok) return "Could not generate hotspot password";
+    snprintf(hotspot.ssid, sizeof(hotspot.ssid), "OpenX6X00-%02X%02X", bytes[0], bytes[1]);
+    for (size_t i = 0; i < sizeof(hotspot.password) - 1; ++i)
+        hotspot.password[i] = alphabet[bytes[i + 2] & 31];
+
+    retry_uuid[0] = 0;
+    scan_clear();
+    hotspot.state = HOTSPOT_STARTING;
+    NMConnection *con = hotspot_profile();
+    GVariantBuilder opts;
+    g_variant_builder_init(&opts, G_VARIANT_TYPE_VARDICT);
+    g_variant_builder_add(&opts, "{sv}", "persist", g_variant_new_string("volatile"));
+    g_variant_builder_add(&opts, "{sv}", "bind-activation", g_variant_new_string("dbus-client"));
+    nm_client_add_and_activate_connection2(client, con, device, NULL, g_variant_builder_end(&opts), NULL,
+                                           hotspot_started_cb, GUINT_TO_POINTER(hotspot_generation));
+    g_object_unref(con);
+    return NULL;
+}
 
 static void power_on_cb(lv_timer_t *t) {
     wifi_power_on();
@@ -124,7 +291,7 @@ static void no_network_cb(lv_timer_t *t) {
 
     /* Disconnected, or the device there but not available (Starting with a device: the chip stopped under it):
      * that showed as Disconnected before the device's going states were followed, and was restarted here */
-    if ((status != WIFI_DISCONNECTED && status != WIFI_STARTING) || !device || eth_up) {
+    if ((status != WIFI_DISCONNECTED && status != WIFI_STARTING) || !device || eth_up || hotspot.state != HOTSPOT_OFF) {
         empty = 0;
         return;
     }
@@ -173,6 +340,10 @@ static void device_take(NMDevice *d) {
 /* Its handlers off and our reference dropped: what it says while it goes (the chip losing its power) is no longer
  * ours, and the same device taken again gets no second set of handlers */
 static void device_drop(void) {
+    if (hotspot.state != HOTSPOT_OFF) {
+        wifi_hotspot_set(false);
+        hotspot_clear();
+    }
     NMActiveConnection *active_con = nm_device_get_active_connection(device);
 
     if (active_con) {
@@ -235,11 +406,7 @@ void wifi_power_off() {
     }
     params_bool_set(&params.wifi_enabled, false);
     radio_wifi_power(true);
-    if (scan_timer) {
-        lv_timer_del(scan_timer);
-        scan_timer = NULL;
-    }
-    scanning = false;
+    scan_clear();
 }
 
 wifi_status_t wifi_get_status() {
@@ -264,7 +431,7 @@ static void wifi_radio_enable(bool on) {
 }
 
 void wifi_start_scan() {
-    if (device != NULL) {
+    if (device && hotspot.state == HOTSPOT_OFF) {
         last_scan = nm_device_wifi_get_last_scan(NM_DEVICE_WIFI(device));
         nm_device_wifi_request_scan_async(NM_DEVICE_WIFI(device), NULL, scan_request_finishing_cb, loop);
     }
@@ -286,7 +453,7 @@ wifi_ap_arr_t wifi_get_available_access_points() {
     aps_info.ap_arr = NULL;
     aps_info.is_connected = false;
 
-    if (device != NULL) {
+    if (device && hotspot.state == HOTSPOT_OFF) {
         /* Get active AP */
         if (nm_device_get_state(device) == NM_DEVICE_STATE_ACTIVATED) {
             if ((active_ap = nm_device_wifi_get_active_access_point(NM_DEVICE_WIFI(device)))) {
@@ -433,7 +600,7 @@ static void saved_join_cb(GObject *connection, GAsyncResult *result, gpointer us
         msg_update_text_fmt("WiFi: %s", error->message);
         retry_uuid[0] = '\0';
         g_error_free(error);
-    } else if (device != NULL) {
+    } else if (device && hotspot.state == HOTSPOT_OFF) {
         NMAccessPoint *ap = find_ap(join_ssid, join_ssid_len);
 
         LV_LOG_USER("Connection '%s' (%s) saved again, joining it", nm_connection_get_id(NM_CONNECTION(rc)),
@@ -494,6 +661,7 @@ static void join_saved(NMRemoteConnection *rc, NMAccessPoint *ap, const wifi_ap_
 }
 
 void wifi_add_connection(const wifi_ap_info_t *ap_info, const char *password) {
+    if (hotspot.state != HOTSPOT_OFF) return;
     NMAccessPoint *ap = find_ap(ap_info->ssid_raw, ap_info->ssid_len);
 
     if (!ap) {
@@ -593,6 +761,7 @@ static bool wifi_active(const char *uuid) {
 }
 
 void wifi_update_connection(const char *uuid, const char *password) {
+    if (hotspot.state != HOTSPOT_OFF) return;
     NMRemoteConnection        *rem_con = NULL;
     NMConnection              *new_connection;
     NMSettingWirelessSecurity *s_wsec;
@@ -635,6 +804,7 @@ void wifi_delete_connection(const char *uuid) {
 }
 
 void wifi_connect(const char *uuid) {
+    if (hotspot.state != HOTSPOT_OFF) return;
     NMRemoteConnection *rem_con;
 
     if (device != NULL) {
@@ -651,6 +821,10 @@ void wifi_connect(const char *uuid) {
 }
 
 void wifi_disconnect() {
+    if (hotspot.state != HOTSPOT_OFF) {
+        wifi_hotspot_set(false);
+        return;
+    }
     if (device != NULL) {
         nm_device_disconnect_async(device, NULL, device_disconnection_cb, NULL);
     }
@@ -707,7 +881,7 @@ static void fix_wifi_profiles() {
         NMRemoteConnection  *rem_con = (NMRemoteConnection *)g_ptr_array_index(cons, i);
         NMSettingConnection *s_con = nm_connection_get_setting_connection(NM_CONNECTION(rem_con));
 
-        if (!s_con || strcmp(nm_setting_connection_get_connection_type(s_con), NM_SETTING_WIRELESS_SETTING_NAME) != 0)
+        if (!s_con || !wifi_station(NM_CONNECTION(rem_con)))
             continue;
         bool retries = nm_setting_connection_get_autoconnect_retries(s_con) == 1;
         bool iface   = nm_setting_connection_get_interface_name(s_con) != NULL;
@@ -778,11 +952,7 @@ static void device_removed_sig_cb(NMClient *client, GObject *dev, gpointer user_
     }
     LV_LOG_WARN("WiFi device %s gone", nm_device_get_iface(device));
     device_drop();
-    if (scan_timer) {
-        lv_timer_del(scan_timer);
-        scan_timer = NULL;
-    }
-    scanning = false;
+    scan_clear();
     set_status(params.wifi_enabled.x ? WIFI_STARTING : WIFI_OFF);
     lv_msg_send(MSG_WIFI_STATE_CHANGED, NULL);
 }
@@ -895,6 +1065,10 @@ static void say_ip_cb(lv_timer_t *t) {
 
     (void)t;
     voice_ip_text(spoken, sizeof(spoken));
+    if (hotspot.state == HOTSPOT_ON) {
+        voice_say_text_fmt("WiFi hotspot %s, address %s", hotspot.ssid, spoken);
+        return;
+    }
     if (!spoken[0]) {
         voice_say_text_fmt("WiFi connected");
         return;
@@ -910,16 +1084,16 @@ static void set_status(wifi_status_t val) {
     }
 }
 
-static void scan_request_finishing_cb(GObject *device, GAsyncResult *result, gpointer user_data) {
+static void scan_request_finishing_cb(GObject *source, GAsyncResult *result, gpointer user_data) {
     GError *error = NULL;
     bool    res;
 
-    res = nm_device_wifi_request_scan_finish(NM_DEVICE_WIFI(device), result, &error);
+    res = nm_device_wifi_request_scan_finish(NM_DEVICE_WIFI(source), result, &error);
 
     if (!res) {
         LV_LOG_ERROR("Error during starting scan: %s", error->message);
         g_error_free(error);
-    } else {
+    } else if (source == G_OBJECT(device) && hotspot.state == HOTSPOT_OFF && !eth_holds_wifi && !scan_timer) {
         LV_LOG_USER("Scan is started");
         scanning = true;
         scan_timer = lv_timer_create(update_scan_status_cb, 500, NULL);
@@ -1265,12 +1439,11 @@ static void eth_refresh_cb(lv_timer_t *t) {
     eth_up = in.connected;
     if (hold != eth_holds_wifi) {
         eth_holds_wifi = hold;
-        wifi_radio_enable(!hold);
-        if (hold && scan_timer) {
-            lv_timer_del(scan_timer);
-            scan_timer = NULL;
-            scanning   = false;
+        if (hold) {
+            wifi_hotspot_set(false);
+            scan_clear();
         }
+        wifi_radio_enable(!hold);
     }
     if (changed) {
         lv_msg_send(MSG_WIFI_STATE_CHANGED, NULL);   /* the info bar's symbol */
