@@ -4,7 +4,7 @@
  *  Xiegu X6100 LVGL GUI
  *
  *  Copyright (c) 2022-2023 Belousov Oleg aka R1CBU
- *  QRSS3 (#71): Copyright (c) 2026 Joeri Van Dooren ON6URE / Guru-RF
+ *  QRSS (#71): Copyright (c) 2026 Joeri Van Dooren ON6URE / Guru-RF
  */
 #include "cw_encoder.h"
 
@@ -30,14 +30,19 @@
 #include <sched.h>
 #include <time.h>
 
-/* QRSS3: the radio thread lets go of a key down longer than a dash and a second (its TX time limit,
- * radio_set_morse_key_limit), and TX this long past the break-in delay after our key went up is someone else's */
-#define QRSS_KEY_LIMIT_MS   (QRSS3_DASH_MS + 1000)
+/* QRSS: the radio thread lets go of a key down over 10 s, QRSS3's dash and a second (its TX time limit,
+ * radio_set_morse_key_limit). QRSS6's dash is the only element longer than that: it goes down with a limit of its own,
+ * the dash and a second (radio_set_morse_key_for), and the 10 s are back as it ends. TX QRSS_OTHER_MS past the
+ * break-in delay after our key went up is someone else's */
+#define QRSS_KEY_LIMIT_MS   (QRSS_DASH_MS(3) + 1000)
+#define QRSS6_DASH_LIMIT_MS (QRSS_DASH_MS(6) + 1000)
 #define QRSS_OTHER_MS       1500
-#define QRSS_STEP_NS        50000000L   /* how often a QRSS3 element looks whether to stop */
+#define QRSS_STEP_NS        50000000L   /* how often a QRSS element looks whether to stop */
 
-/* Why QRSS3 is to stop: the first reason counts */
-typedef enum { WHY_NONE = 0, WHY_ASKED, WHY_FREQ, WHY_MODE, WHY_VFO, WHY_PTT, WHY_OTHER_TX, WHY_LIMIT } why_t;
+/* Why QRSS is to stop: the first reason counts */
+typedef enum {
+    WHY_NONE = 0, WHY_ASKED, WHY_FREQ, WHY_MODE, WHY_VFO, WHY_PTT, WHY_OTHER_TX, WHY_LIMIT, WHY_DASH6_LIMIT
+} why_t;
 
 static cw_encoder_state_t   state = CW_ENCODER_IDLE;
 static pthread_t            thread;
@@ -51,13 +56,14 @@ static unsigned             thread_n;
 static char                 *current_msg = NULL;
 static char                 *current_char = NULL;
 
-static bool                 qrss;       /* the text goes in QRSS3: set before the thread starts, read by it */
+static int                  qrss;       /* the text goes in QRSS with a dot of so many seconds, 0 at the keyer's speed:
+                                         * set before the thread starts, read by it */
 static int                  send_wpm;   /* the send's own speed (cw_encoder_send_wpm), 0: the KEY Speed */
 static cw_el_t              *plan;      /* its elements */
 static int                  plan_n;
-static atomic_bool          qrss_on;    /* a QRSS3 send or beacon, from its start until its thread let go */
+static atomic_int           qrss_on;    /* a QRSS send or beacon, its dot: from its start until its thread let go */
 static atomic_int           why;
-static volatile int         send_left;  /* seconds of the QRSS3 send on the air */
+static volatile int         send_left;  /* seconds of the QRSS send on the air */
 
 /* A beacon's schedule: the next one's (cw_encoder_schedule), the running one's */
 static bcn_sched_t          next_sched = {BCN_NOW, BCN_UNTIL_STOP, 1, BCN_NOW};
@@ -82,10 +88,12 @@ void cw_encoder_require_train(bool on) {
     need_train = on;
 }
 
-/* Closes the key; with the train requirement and no train, or where the radio may not transmit (the radio said why,
- * #121), stops instead: a beacon went on for hours with each key refused */
-static bool key_down(void) {
-    if ((need_train && !param_i_get(cfg_key_train)) || !radio_set_morse_key(true)) {
+/* Closes the key, with a TX time limit of its own when own_ms gives one (QRSS6's dash); with the train requirement and
+ * no train, or where the radio may not transmit (the radio said why, #121), stops instead: a beacon went on for hours
+ * with each key refused */
+static bool key_down(uint32_t own_ms) {
+    if ((need_train && !param_i_get(cfg_key_train)) ||
+        !(own_ms ? radio_set_morse_key_for(own_ms) : radio_set_morse_key(true))) {
         stop_req = true;
         return false;
     }
@@ -113,14 +121,14 @@ static void send_morse(char *str, long dit_nsec, long dah_nsec, bool last) {
     while (*str && !stop_req) {
         switch (*str) {
             case '.':
-                if (!key_down()) return;
+                if (!key_down(0)) return;
                 if (last && !str[1]) hold_tx(0, false);
                 wait_nsec(dit_nsec);
                 radio_set_morse_key(false);
                 break;
 
             case '-':
-                if (!key_down()) return;
+                if (!key_down(0)) return;
                 if (last && !str[1]) hold_tx(0, false);
                 wait_nsec(dah_nsec);
                 radio_set_morse_key(false);
@@ -143,7 +151,7 @@ static void hold_tx(long world_space_nsec, bool on) {
     radio_set_qsk_time(on ? (ms > 1000 ? 1000 : (uint16_t)ms) : (uint16_t)param_i_get(cfg_qsk_time));
 }
 
-/* ---- QRSS3 ---------------------------------------------------------------------------------------------------- */
+/* ---- QRSS ----------------------------------------------------------------------------------------------------- */
 
 static void stop_for(int w) {
     int none = WHY_NONE;
@@ -157,7 +165,7 @@ static void stop_for(int w) {
 /* The radio moved (the knob, a band key, CAT, TCI, the Panel, XIT): the carrier would go out beside the QRSS
  * frequency, where no grabber looks, or outside the band. radio.c's observer came first, so the base has the new
  * frequency or mode already: the key goes up here and now, not at the keyer's next look, up to 50 ms on. Nothing but
- * QRSS3 keys while it is on. GUI thread (settings are set there) */
+ * QRSS keys while it is on. GUI thread (settings are set there) */
 static void changed_cb(Subject *subj, void *user_data) {
     (void)subj;
     if (atomic_load(&qrss_on)) {
@@ -166,7 +174,7 @@ static void changed_cb(Subject *subj, void *user_data) {
     }
 }
 
-/* Once, at the first QRSS3: before it, the move onto its frequency is not taken for one (qrss_on is still off) */
+/* Once, at the first QRSS: before it, the move onto its frequency is not taken for one (qrss_on is still off) */
 static void watch_init(void) {
     static bool done;
 
@@ -199,8 +207,9 @@ static long long ts_left_ns(const struct timespec *t, const struct timespec *now
 
 static struct timespec send_end;
 static unsigned        cuts;        /* radio_morse_key_cuts() as the send started */
+static int             cut_why;     /* the TX time limit of the element keyed last: WHY_LIMIT, WHY_DASH6_LIMIT */
 
-/* Until the deadline t, in steps of QRSS_STEP_NS: false when QRSS3 is to stop. The key held past the TX time limit (the
+/* Until the deadline t, in steps of QRSS_STEP_NS: false when QRSS is to stop. The key held past the TX time limit (the
  * radio thread let go of it), or between elements (up_ms: when our key went up, 0 while it is down) the radio in TX
  * longer than the break-in delay holds it: the mic's PTT, CAT, TCI, the Panel. The front PTT key stops it before it
  * keys (cw_encoder_ptt_pressed) */
@@ -211,7 +220,7 @@ static bool qrss_wait(const struct timespec *t, uint64_t up_ms) {
         clock_gettime(CLOCK_MONOTONIC, &now);
         send_left = (int)((ts_left_ns(&send_end, &now) + 999999999LL) / 1000000000LL);
         if (radio_morse_key_cuts() != cuts) {
-            stop_for(WHY_LIMIT);
+            stop_for(cut_why);
         } else if (up_ms && radio_get_state() != RADIO_RX &&
                    get_time() - up_ms > (uint64_t)param_i_get(cfg_qsk_time) + QRSS_OTHER_MS) {
             stop_for(WHY_OTHER_TX);
@@ -232,7 +241,7 @@ static bool qrss_wait(const struct timespec *t, uint64_t up_ms) {
     }
 }
 
-/* The text once in QRSS3, every element on a deadline from the first one. The break-in delay stays as set, so the
+/* The text once in QRSS, every element on a deadline from the first one. The break-in delay stays as set, so the
  * radio receives in every gap (3 s at least) */
 static void qrss_send(void) {
     struct timespec t;
@@ -242,7 +251,10 @@ static void qrss_send(void) {
     ts_add(&send_end, cw_plan_ms(plan, plan_n));
     cuts = radio_morse_key_cuts();
     for (int i = 0; i < plan_n && !stop_req; i++) {
-        if (!key_down()) {
+        bool dash6 = qrss == 6 && plan[i].on_ms == QRSS_DASH_MS(6);     /* and nothing else past the 10 s */
+
+        cut_why = dash6 ? WHY_DASH6_LIMIT : WHY_LIMIT;
+        if (!key_down(dash6 ? QRSS6_DASH_LIMIT_MS : 0)) {
             break;
         }
         ts_add(&t, plan[i].on_ms);
@@ -269,12 +281,12 @@ static void qrss_send(void) {
 static void qrss_said(void) {
     static const char *const whys[] = {
         [WHY_FREQ] = "tuned away", [WHY_MODE] = "mode changed", [WHY_VFO] = "VFO changed", [WHY_PTT] = "PTT",
-        [WHY_OTHER_TX] = "other TX", [WHY_LIMIT] = "key held 10 s",
+        [WHY_OTHER_TX] = "other TX", [WHY_LIMIT] = "key held 10 s", [WHY_DASH6_LIMIT] = "key held 19 s",
     };
     int w = atomic_load(&why);
 
-    if (w > WHY_ASKED && w <= WHY_LIMIT) {
-        msg_schedule_text_fmt("QRSS3 stopped: %s", whys[w]);
+    if (w > WHY_ASKED && w <= WHY_DASH6_LIMIT) {
+        msg_schedule_text_fmt("%s stopped: %s", qrss_name(qrss), whys[w]);
     }
 }
 
@@ -407,7 +419,7 @@ static void * endecode_thread(void *arg) {
     if (qrss) {
         radio_set_morse_key_limit(0);
         qrss_said();
-        atomic_store(&qrss_on, false);
+        atomic_store(&qrss_on, 0);
     }
     if (over) {
         over_said();
@@ -467,8 +479,8 @@ const char *cw_encoder_expand(const char *text) {
     return buf;
 }
 
-/* The send's number (cw_encoder_sending), 0 not started */
-static unsigned start(const char *text, bool beacon, bool slow, int wpm) {
+/* The send's number (cw_encoder_sending), 0 not started. dot_s: in QRSS, 0 at the keyer's speed or at wpm */
+static unsigned start(const char *text, bool beacon, int dot_s, int wpm) {
     cw_encoder_stop();
     sched      = next_sched;    /* for this one only, started or not */
     next_sched = (bcn_sched_t){BCN_NOW, BCN_UNTIL_STOP, 1, BCN_NOW};
@@ -482,25 +494,25 @@ static unsigned start(const char *text, bool beacon, bool slow, int wpm) {
     free(plan);
     plan     = NULL;
     plan_n   = 0;
-    qrss     = false;
+    qrss     = 0;
     send_wpm = wpm > BOARD_KEY_SPEED_MAX ? BOARD_KEY_SPEED_MAX : wpm;
     if (send_wpm > 0 && send_wpm < BOARD_KEY_SPEED_MIN) {
         send_wpm = BOARD_KEY_SPEED_MIN;
     }
     stop_req = false;   /* before qrss_on: a stop asked from now on is kept */
-    if (slow) {
-        int n = qrss3_plan(text, NULL, 0);
+    if (dot_s) {
+        int n = qrss_plan(text, dot_s, NULL, 0);
 
         if (n == 0 || !(plan = malloc(n * sizeof(*plan)))) {
             current_msg = current_char = NULL;
             return 0;
         }
-        plan_n = qrss3_plan(text, plan, n);
-        qrss   = true;
+        plan_n = qrss_plan(text, dot_s, plan, n);
+        qrss   = dot_s;
         watch_init();
         atomic_store(&why, WHY_NONE);
         radio_set_morse_key_limit(QRSS_KEY_LIMIT_MS);
-        atomic_store(&qrss_on, true);
+        atomic_store(&qrss_on, dot_s);
     }
 
     current_msg = strdup(text);
@@ -526,24 +538,24 @@ static unsigned start(const char *text, bool beacon, bool slow, int wpm) {
     if (!thread_started) {
         state = CW_ENCODER_IDLE;
         atomic_store(&sending_n, 0);
-        if (slow) {
+        if (dot_s) {
             radio_set_morse_key_limit(0);
-            atomic_store(&qrss_on, false);
+            atomic_store(&qrss_on, 0);
         }
     }
     return thread_started ? thread_n : 0;
 }
 
 unsigned cw_encoder_send(const char *text, bool beacon) {
-    return start(text, beacon, false, 0);
+    return start(text, beacon, 0, 0);
 }
 
 unsigned cw_encoder_send_wpm(const char *text, int wpm) {
-    return start(text, false, false, wpm);
+    return start(text, false, 0, wpm);
 }
 
-bool cw_encoder_send_qrss3(const char *text, bool beacon) {
-    return start(text, beacon, true, 0) != 0;
+bool cw_encoder_send_qrss(const char *text, int dot_s, bool beacon) {
+    return qrss_name(dot_s) && start(text, beacon, dot_s, 0) != 0;
 }
 
 unsigned cw_encoder_sending(void) {
@@ -554,7 +566,7 @@ unsigned cw_encoder_done(void) {
     return atomic_load(&done_n);
 }
 
-bool cw_encoder_qrss3(void) {
+int cw_encoder_qrss(void) {
     return atomic_load(&qrss_on);
 }
 

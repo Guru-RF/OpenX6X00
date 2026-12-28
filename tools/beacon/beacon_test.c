@@ -195,6 +195,7 @@ void msg_schedule_text_fmt(const char *fmt, ...) {
 static struct {
     uint32_t t;     /* ms from the test's start */
     bool     on;
+    uint32_t own;   /* a key-down's TX time limit of its own (radio_set_morse_key_for), 0: none */
 } keylog[KEYLOG_MAX];
 static int      n_key;
 static bool     key_on;
@@ -209,14 +210,15 @@ static int      qsk_set[64];    /* radio_set_qsk_time, in order */
 static int      n_qsk;
 static bool     refuse;         /* a key down refused, as radio.c refuses one where the radio may not transmit (#121) */
 
-bool radio_set_morse_key(bool on) {
+static bool key(bool on, uint32_t own_ms) {
     if (on && refuse) {
         return false;
     }
     pthread_mutex_lock(&mux);
     if (on != key_on && n_key < KEYLOG_MAX) {
-        keylog[n_key].t  = (uint32_t)(now_ms() - t0);
-        keylog[n_key].on = on;
+        keylog[n_key].t   = (uint32_t)(now_ms() - t0);
+        keylog[n_key].on  = on;
+        keylog[n_key].own = own_ms;
         n_key++;
     }
     if (key_on && !on) {
@@ -225,6 +227,14 @@ bool radio_set_morse_key(bool on) {
     key_on = on;
     pthread_mutex_unlock(&mux);
     return true;
+}
+
+bool radio_set_morse_key(bool on) {
+    return key(on, 0);
+}
+
+bool radio_set_morse_key_for(uint32_t ms) {
+    return key(true, ms);
 }
 
 radio_state_t radio_get_state(void) {
@@ -369,70 +379,86 @@ static bool same_plan(const cw_el_t *a, int na, const cw_el_t *b, int nb) {
 }
 
 static bool key_left_up(void) {
-    return !key_on && limit_ms == 0 && !cw_encoder_qrss3();
+    return !key_on && limit_ms == 0 && !cw_encoder_qrss();
 }
 
 /* ---- The rules alone ------------------------------------------------------------------------------------------- */
 
+/* want in QRSS3's ms; QRSS6 takes twice as long everywhere */
 static bool plan_is(const char *text, const uint32_t *want, int n) {
     cw_el_t el[64], w[32];
-    int     got = qrss3_plan(text, el, 64);
+    bool    ok = true;
 
-    for (int i = 0; i < n; i++) {
-        w[i].on_ms  = want[2 * i];
-        w[i].off_ms = want[2 * i + 1];
+    for (int dot_s = 3; dot_s <= 6; dot_s += 3) {
+        int got = qrss_plan(text, dot_s, el, 64);
+
+        for (int i = 0; i < n; i++) {
+            w[i].on_ms  = want[2 * i] * dot_s / 3;
+            w[i].off_ms = want[2 * i + 1] * dot_s / 3;
+        }
+        ok &= same_plan(el, got, w, n);
     }
-    return same_plan(el, got, w, n);
+    return ok;
 }
 
 static void test_plan(void) {
-    puts("QRSS3 elements (cw_beacon.c)");
+    puts("QRSS elements (cw_beacon.c): in QRSS3, and twice as long in QRSS6");
 
     static const uint32_t e[] = {3000, 0}, t[] = {9000, 0}, a[] = {3000, 3000, 9000, 0},
                           et[] = {3000, 9000, 9000, 0}, e_t[] = {3000, 21000, 9000, 0},
                           ar[] = {3000, 3000, 9000, 3000, 3000, 3000, 9000, 3000, 3000, 0};
 
-    check(plan_is("E", e, 1), "E: a dot of 3 s");
-    check(plan_is("T", t, 1), "T: a dash of 9 s");
-    check(plan_is("A", a, 2), "A: 3 s between the elements of a character");
-    check(plan_is("ET", et, 2), "ET: 9 s between characters");
-    check(plan_is("E T", e_t, 2), "E T: 21 s between words");
+    check(plan_is("E", e, 1), "E: a dot of 3 s, 6 s in QRSS6");
+    check(plan_is("T", t, 1), "T: a dash of 9 s, 18 s in QRSS6");
+    check(plan_is("A", a, 2), "A: 3 s between the elements of a character, 6 s in QRSS6");
+    check(plan_is("ET", et, 2), "ET: 9 s between characters, 18 s in QRSS6");
+    check(plan_is("E T", e_t, 2), "E T: 21 s between words, 42 s in QRSS6");
     check(plan_is("  E   T  ", e_t, 2), "spaces at the start and the end not sent, a run of them one word space");
     check(plan_is("E#T", e_t, 2), "a character the table does not have: a word space");
     check(plan_is("e", e, 1), "lower case as upper");
     check(plan_is("<AR>", ar, 5), "the prosign <AR> as one character");
-    check(qrss3_plan("", NULL, 0) == 0 && qrss3_plan("   ", NULL, 0) == 0 && qrss3_plan(NULL, NULL, 0) == 0,
+    check(qrss_plan("", 3, NULL, 0) == 0 && qrss_plan("   ", 3, NULL, 0) == 0 && qrss_plan(NULL, 3, NULL, 0) == 0,
           "nothing to send: no elements");
 
     cw_el_t two[2];
-    check(qrss3_plan("TEST", two, 2) == 6 && two[0].on_ms == 9000 && two[0].off_ms == 9000 &&
+    check(qrss_plan("TEST", 3, two, 2) == 6 && two[0].on_ms == 9000 && two[0].off_ms == 9000 &&
           two[1].on_ms == 3000 && two[1].off_ms == 9000, "out too small: all counted, the first ones filled");
 
     cw_el_t el[512];
-    int     n = qrss3_plan("PARIS", el, 512);
-    check(cw_plan_ms(el, n) == 43 * QRSS3_DOT_MS, "PARIS takes 43 dots (the 50 of PARIS timing less its word space)");
-    n = qrss3_plan("E E", el, 512);
+    int     n = qrss_plan("PARIS", 3, el, 512);
+    check(cw_plan_ms(el, n) == 43 * QRSS_DOT_MS(3), "PARIS takes 43 dots (the 50 of PARIS timing less its word space)");
+    n = qrss_plan("E E", 3, el, 512);
     check(cw_plan_ms(el, n) == 27000, "E E: 3 s + 21 s + 3 s");
 
     /* Every character of the table, and the beacon text the issue thinks of */
     const char *text = "CQ CQ DE ON6URE ON6URE QRSS3 TEST 0123456789 .,?/=+-@!:;'\"$_ <AR> <SK> <BK> <KN> <SOS> K";
-    bool        ok   = true;
-    uint32_t    down = 0;
+    for (uint32_t dot = 3; dot <= 6; dot += 3) {
+        bool     ok   = true;
+        uint32_t down = 0;
 
-    n = qrss3_plan(text, el, 512);
-    for (int i = 0; i < n; i++) {
-        uint32_t off = el[i].off_ms;
+        n = qrss_plan(text, dot, el, 512);
+        for (int i = 0; i < n; i++) {
+            uint32_t on = el[i].on_ms, off = el[i].off_ms, d = dot * 1000;
 
-        ok &= el[i].on_ms == QRSS3_DOT_MS || el[i].on_ms == QRSS3_DASH_MS;
-        ok &= i + 1 < n ? off == QRSS3_DOT_MS || off == QRSS3_DASH_MS || off == QRSS3_WORD_MS : off == 0;
-        if (el[i].on_ms > down) down = el[i].on_ms;
+            ok &= on == d || on == 3 * d;
+            ok &= i + 1 < n ? off == d || off == 3 * d || off == 7 * d : off == 0;
+            if (on > down) down = on;
+        }
+        check(ok && down == 3000 * dot && n > 100,
+              "%s, %d elements: the key never down more than %u s, every gap %u, %u or %u s", qrss_name(dot), n,
+              3 * dot, dot, 3 * dot, 7 * dot);
     }
-    check(ok && down == QRSS3_DASH_MS && n > 100, "%d elements: the key never down more than 9 s, every gap 3, 9 or 21 s",
-          n);
+
+    /* A callsign of 57 dots (counted by hand): the 6 minutes of #71 */
+    n = qrss_plan("ON6URE", 6, el, 512);
+    check(cw_plan_ms(el, n) == 57 * 6000, "ON6URE in QRSS6: 5 min 42 s");
+    n = qrss_plan("ON6URE", 3, el, 512);
+    check(cw_plan_ms(el, n) == 57 * 3000, "and in QRSS3: 2 min 51 s");
+    check(!qrss_name(0) && !qrss_name(1) && !qrss_name(10), "no other dot has a name");
 }
 
 static void test_bands(void) {
-    puts("QRSS3 bands and frequencies");
+    puts("QRSS bands and frequencies");
     check(qrss_band_of(10140050) == 0 && qrss_band_of(3569900) == 1, "10.140050 is 30 m, 3.569900 is 80 m");
     check(qrss_band_of(10100000) == 0 && qrss_band_of(10150000) == 0 && qrss_band_of(10150001) == -1 &&
           qrss_band_of(3499999) == -1 && qrss_band_of(7040000) == -1, "the band edges; 40 m none");
@@ -452,7 +478,7 @@ static void test_bands(void) {
  * thread read its clock. A key down after that read, or in its millisecond, was cut at once: one in a few dozen QRSS3
  * elements, with the screen saying the key had been held 10 s */
 static void test_key_limit(void) {
-    puts("QRSS3's TX time limit (radio.c)");
+    puts("QRSS's TX time limit (radio.c)");
     check(!key_limit_over(5000, 5000 | 1, 10000), "the key down in the millisecond the radio thread read: not held");
     check(!key_limit_over(5000, 5003, 10000), "the key down after the radio thread read its clock: not held");
     check(!key_limit_over(15001, 5001, 10000) && key_limit_over(15002, 5001, 10000),
@@ -464,6 +490,21 @@ static void test_key_limit(void) {
 
 /* ---- The keyer, on its thread ---------------------------------------------------------------------------------- */
 
+/* The key-downs with a TX time limit of their own; *right (may be NULL): each of them a dash of 18 s and its limit
+ * 19 s, and no dash of 18 s without one */
+static int own_limits(bool *right) {
+    int n = 0;
+
+    if (right) *right = true;
+    for (int i = 0; i + 1 < n_key; i += 2) {
+        bool dash6 = keylog[i + 1].t - keylog[i].t == 18000;
+
+        n += keylog[i].own != 0;
+        if (right) *right &= keylog[i].own == (dash6 ? 19000u : 0u);
+    }
+    return n;
+}
+
 static void test_qrss_send(void) {
     puts("QRSS3 sent by cw_encoder.c");
 
@@ -471,13 +512,13 @@ static void test_qrss_send(void) {
     int     nw, ng;
 
     reset();
-    nw = qrss3_plan("ET E", want, 64);
-    check(cw_encoder_send_qrss3("ET E", false) && cw_encoder_qrss3(), "started");
+    nw = qrss_plan("ET E", 3, want, 64);
+    check(cw_encoder_send_qrss("ET E", 3, false) && cw_encoder_qrss(), "started");
     check(wait_idle(), "done by itself");
     ng = log_elements(got, 64);
     check(same_plan(got, ng, want, nw), "the key as planned: dot 3 s, 9 s, dash 9 s, 21 s, dot 3 s");
     check(said_is("") && key_left_up(), "nothing said, the key up, the TX time limit off");
-    check(limit_max == QRSS3_DASH_MS + 1000, "the TX time limit while it sent: 10 s");
+    check(limit_max == 10000 && !own_limits(NULL), "the TX time limit while it sent: 10 s, for every element");
 
     bool qsk_kept = true;
     for (int i = 0; i < n_qsk; i++) qsk_kept &= qsk_set[i] == qsk;
@@ -487,8 +528,8 @@ static void test_qrss_send(void) {
     reset();
     qsk     = 1000;
     tail_ms = 2400;
-    nw = qrss3_plan("TEST", want, 64);
-    cw_encoder_send_qrss3("TEST", false);
+    nw = qrss_plan("TEST", 3, want, 64);
+    cw_encoder_send_qrss("TEST", 3, false);
     check(wait_idle(), "TEST with a 1 s break-in delay, the base in TX 2.4 s after each element");
     ng = log_elements(got, 64);
     check(same_plan(got, ng, want, nw) && said_is(""), "the base's own TX after the key is not taken for another's");
@@ -496,7 +537,7 @@ static void test_qrss_send(void) {
     /* A beacon: the pause after each send, then again */
     reset();
     at(27000, EV_FREQ);
-    cw_encoder_send_qrss3("E", true);
+    cw_encoder_send_qrss("E", 3, true);
     check(wait_idle(), "a beacon, stopped by a change of frequency");
     check(n_key == 6 && keylog[0].t == 0 && keylog[1].t == 3000 && keylog[2].t == 13000 && keylog[3].t == 16000 &&
           keylog[4].t == 26000 && keylog[5].t <= 27050, "sends at 0, 13 and 26 s: the 10 s pause after each");
@@ -509,46 +550,104 @@ static void *stop_thread(void *arg) {
     return NULL;
 }
 
+/* QRSS6: its dash alone lasts longer than the TX time limit, and alone has a limit of its own (guard_test.c: what the
+ * radio does with it) */
+static void test_qrss6(void) {
+    puts("QRSS6 sent by cw_encoder.c");
+
+    cw_el_t want[256], got[256];
+    int     nw, ng;
+    bool    right;
+
+    reset();
+    nw = qrss_plan("ET E", 6, want, 256);
+    check(cw_encoder_send_qrss("ET E", 6, false) && cw_encoder_qrss() == 6, "started");
+    check(wait_idle(), "done by itself");
+    ng = log_elements(got, 256);
+    check(same_plan(got, ng, want, nw), "the key as planned: dot 6 s, 18 s, dash 18 s, 42 s, dot 6 s");
+    check(limit_max == 10000 && own_limits(&right) == 1 && right && keylog[2].own == 19000,
+          "the TX time limit stays 10 s, the dash alone goes down with 19 s of its own");
+    check(said_is("") && key_left_up(), "nothing said, the key up, the TX time limit off");
+
+    bool qsk_kept = true;
+    for (int i = 0; i < n_qsk; i++) qsk_kept &= qsk_set[i] == qsk;
+    check(qsk_kept, "the break-in delay left as set: the radio receives in every gap");
+
+    reset();
+    nw = qrss_plan("CQ DE ON6URE 73 <AR>", 6, want, 256);
+    cw_encoder_send_qrss("CQ DE ON6URE 73 <AR>", 6, false);
+    check(wait_idle(), "CQ DE ON6URE 73 <AR>");
+    ng = log_elements(got, 256);
+    check(same_plan(got, ng, want, nw) && own_limits(&right) == 19 && right && limit_max == 10000,
+          "%d elements as planned: its 19 dashes with a limit of their own, no dot with one", ng);
+
+    /* A beacon: 18 s, a pause of 10 s, and tuned away 15 s into the second dash, past the 10 s */
+    reset();
+    at(43000, EV_FREQ);
+    cw_encoder_send_qrss("T", 6, true);
+    check(wait_idle() && n_key == 4 && keylog[1].t == 18000 && keylog[2].t == 28000 && keylog[3].t >= 43000 &&
+          keylog[3].t <= 43050, "a beacon, tuned away 15 s into its second dash: the key up within 50 ms");
+    check(said_is("QRSS6 stopped: tuned away") && key_left_up(), "said so, nothing keyed after");
+
+    /* ESC 15 s into a dash */
+    pthread_t th;
+
+    reset();
+    at(15000, EV_HOLD);
+    cw_encoder_send_qrss("T", 6, true);
+    while (!atomic_load(&held)) usleep(1000);
+    pthread_create(&th, NULL, stop_thread, NULL);
+    usleep(20000);
+    atomic_store(&hold_release, true);
+    pthread_join(th, NULL);
+    check(n_key == 2 && keylog[1].t == 15000 && said_is("") && key_left_up(),
+          "cw_encoder_stop() 15 s into a dash: the key up then, nothing said");
+
+    reset();
+    check(!cw_encoder_send_qrss("E", 10, false) && !cw_encoder_send_qrss("E", 0, false) && n_key == 0 && key_left_up(),
+          "no other dot is sent");
+}
+
 static void test_qrss_stops(void) {
     puts("QRSS3 stops");
 
     reset();
     at(4000, EV_MODE);
-    cw_encoder_send_qrss3("T", true);
+    cw_encoder_send_qrss("T", 3, true);
     check(wait_idle() && n_key == 2 && keylog[1].t >= 4000 && keylog[1].t <= 4050,
           "mode changed during a dash: the key up within 50 ms");
     check(said_is("QRSS3 stopped: mode changed") && key_left_up(), "said so, nothing keyed after");
 
     reset();
     at(5000, EV_SPLIT);
-    cw_encoder_send_qrss3("EE", false);
+    cw_encoder_send_qrss("EE", 3, false);
     check(wait_idle() && n_key == 2 && said_is("QRSS3 stopped: VFO changed") && key_left_up(),
           "split turned on in a gap: stopped before the next element");
 
     /* XIT turned during a dash: the base adds it to the carrier, which leaves the QRSS frequency */
     reset();
     at(6000, EV_XIT);
-    cw_encoder_send_qrss3("T", true);
+    cw_encoder_send_qrss("T", 3, true);
     check(wait_idle() && n_key == 2 && keylog[1].t >= 6000 && keylog[1].t <= 6050 &&
           said_is("QRSS3 stopped: tuned away") && key_left_up(), "XIT changed during a dash: the key up within 50 ms");
 
     /* The mic's PTT in the 9 s gap of EE (3-12 s): another TX, seen once the base's own tail is over */
     reset();
     at(5000, EV_OTHER_TX);
-    cw_encoder_send_qrss3("EE", false);
+    cw_encoder_send_qrss("EE", 3, false);
     check(wait_idle() && n_key == 2 && said_is("QRSS3 stopped: other TX") && key_left_up(),
           "the radio in TX between elements, from elsewhere: stopped, no element after");
 
     /* The radio thread's TX time limit let go of the key during the dash */
     reset();
     at(4000, EV_CUT);
-    cw_encoder_send_qrss3("TT", true);
+    cw_encoder_send_qrss("TT", 3, true);
     check(wait_idle() && n_key == 2 && keylog[1].t == 4000, "the key let go by the radio at 4 s, never down again");
     check(said_is("QRSS3 stopped: key held 10 s") && key_left_up(), "said so");
 
     /* The front PTT key on a beacon: it stops before PTT keys */
     reset();
-    cw_encoder_send_qrss3("E", true);
+    cw_encoder_send_qrss("E", 3, true);
     usleep(2000);
     cw_encoder_ptt_pressed();
     check(cw_encoder_state() == CW_ENCODER_IDLE && said_is("QRSS3 stopped: PTT") && key_left_up(),
@@ -559,7 +658,7 @@ static void test_qrss_stops(void) {
 
     reset();
     at(4500, EV_HOLD);
-    cw_encoder_send_qrss3("T", true);
+    cw_encoder_send_qrss("T", 3, true);
     while (!atomic_load(&held)) usleep(1000);
     check(key_on, "held at 4.5 s with the key down");
     pthread_create(&th, NULL, stop_thread, NULL);
@@ -575,7 +674,7 @@ static void test_qrss_stops(void) {
 
     reset();
     at(4500, EV_HOLD);
-    cw_encoder_send_qrss3("T", true);
+    cw_encoder_send_qrss("T", 3, true);
     while (!atomic_load(&held)) usleep(1000);
     changed(cfg_band_vfoa_freq);
     pthread_mutex_lock(&mux);
@@ -691,7 +790,7 @@ static void test_sched_keyer(void) {
     at(40000, EV_FREQ);
     s = (bcn_sched_t){HM(20, 0), BCN_UNTIL_STOP, 10, BCN_NOW};
     cw_encoder_schedule(&s);
-    cw_encoder_send_qrss3("E", true);
+    cw_encoder_send_qrss("E", 3, true);
     while (!atomic_load(&held)) usleep(1000);
     check(cw_encoder_state() == CW_ENCODER_BEACON_WAIT && cw_encoder_wait_left() == 20 && n_key == 0 && !key_on,
           "10 s in: waiting, 20 s to go, the key never down");
@@ -703,7 +802,7 @@ static void test_sched_keyer(void) {
     reset();
     s = (bcn_sched_t){BCN_NOW, BCN_UNTIL_SENDS, 3, BCN_NOW};
     cw_encoder_schedule(&s);
-    cw_encoder_send_qrss3("E", true);
+    cw_encoder_send_qrss("E", 3, true);
     check(wait_idle() && n_key == 6 && keylog[2].t == 13000 && keylog[4].t == 26000 && keylog[5].t == 29000,
           "3 sends at 0, 13 and 26 s, nothing after");
     check(said_is("Beacon over: 3 sends") && key_left_up() && cw_encoder_sends_done() == 3, "said so, the key up");
@@ -711,7 +810,7 @@ static void test_sched_keyer(void) {
     /* The schedule was that beacon's only: the next one runs until stopped */
     reset();
     at(30000, EV_FREQ);
-    cw_encoder_send_qrss3("E", true);
+    cw_encoder_send_qrss("E", 3, true);
     check(wait_idle() && n_key == 6 && said_is("QRSS3 stopped: tuned away"),
           "the next beacon without a schedule: on until stopped (here by tuning away at 30 s)");
 
@@ -721,7 +820,7 @@ static void test_sched_keyer(void) {
     s = (bcn_sched_t){BCN_NOW, BCN_UNTIL_TIME, 10, HM(20, 1)};
     params.cw_encoder_period = 30;
     cw_encoder_schedule(&s);
-    cw_encoder_send_qrss3("E", true);
+    cw_encoder_send_qrss("E", 3, true);
     check(wait_idle() && n_key == 4 && keylog[2].t == 33000 && said_is("Beacon over: 20:01") && key_left_up(),
           "until 20:01: sends at 20:00:00 and 20:00:33, none at 20:01:06");
 
@@ -730,7 +829,7 @@ static void test_sched_keyer(void) {
     wall_at(utc(2026, 10, 31, 20, 0, 40));
     params.cw_encoder_period = 10;
     cw_encoder_schedule(&s);
-    cw_encoder_send_qrss3("TT", true);
+    cw_encoder_send_qrss("TT", 3, true);
     check(wait_idle() && n_key == 4 && keylog[3].t == 27000 && said_is("Beacon over: 20:01"),
           "the send on the air at 20:01 goes on to its end, at 20:01:07, and is the last");
 
@@ -753,7 +852,7 @@ static void test_sched_keyer(void) {
     at(10000, EV_CLOCK);
     s = (bcn_sched_t){HM(20, 0), BCN_UNTIL_TIME, 10, HM(20, 30)};
     cw_encoder_schedule(&s);
-    cw_encoder_send_qrss3("E", true);
+    cw_encoder_send_qrss("E", 3, true);
     check(wait_idle() && n_key == 0 && said_is("Beacon over: 20:30") && key_left_up(),
           "20:00 to 20:30, the clock set from 19:59:40 to 20:45: over, nothing sent");
 
@@ -763,7 +862,7 @@ static void test_sched_keyer(void) {
     at(10000, EV_CLOCK);
     at(20000, EV_FREQ);
     cw_encoder_schedule(&s);
-    cw_encoder_send_qrss3("E", true);
+    cw_encoder_send_qrss("E", 3, true);
     check(wait_idle() && n_key >= 2 && keylog[0].t >= 10000 && keylog[0].t <= 10100,
           "20:00 to 20:30, the clock set from 19:59:40 to 20:10: it starts at once");
 
@@ -893,6 +992,7 @@ int main(void) {
     test_bands();
     test_key_limit();
     test_qrss_send();
+    test_qrss6();
     test_qrss_stops();
     test_cw();
     test_cw_wpm();

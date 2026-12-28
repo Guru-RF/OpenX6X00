@@ -6,8 +6,8 @@
  *  Copyright (c) 2026 Giovanni Ricciardi IU1WXY
  *
  *  CW keyer: memory texts sent with the morse key, once or as a beacon.
- *  Page 1: TX, New, Edit; page 2: Beacon, Delete, QRSS3; page 3: the
- *  beacon's start and end, the QRSS3 frequency. Same layout as the voice
+ *  Page 1: TX, New, Edit; page 2: Beacon, Delete, QRSS; page 3: the
+ *  beacon's start and end, the QRSS frequency. Same layout as the voice
  *  keyer.
  */
 
@@ -58,7 +58,8 @@ static char    *texts[MAX_MSGS];
 static int      count;
 static int      sel;
 static bool     beacon_on;
-static bool     qrss_on;        /* TX and Beacon in QRSS3: not kept, after a restart they send at the keyer's speed */
+static int      qrss;           /* TX and Beacon in QRSS, its dot in seconds (3 or 6), 0 off: not kept, after a restart
+                                 * they send at the keyer's speed */
 static edit_t   editing;
 static adj_t    adjusting;
 static uint32_t delete_armed;
@@ -145,16 +146,16 @@ static const char *sel_text(void) {
     return count > 0 ? texts[sel] : NULL;
 }
 
-/* Seconds to key a text as sent ({CALL} filled in): PARIS timing, 50 dits a word; in QRSS3 its elements */
+/* Seconds to key a text as sent ({CALL} filled in): PARIS timing, 50 dits a word; in QRSS its elements */
 static float text_secs(const char *text) {
     text = cw_encoder_expand(text);
-    if (qrss_on) {
-        int      n  = qrss3_plan(text, NULL, 0);
+    if (qrss) {
+        int      n  = qrss_plan(text, qrss, NULL, 0);
         cw_el_t *el = n ? malloc(n * sizeof(*el)) : NULL;
         float    s  = 0.0f;
 
         if (el) {
-            s = cw_plan_ms(el, qrss3_plan(text, el, n)) / 1000.0f;
+            s = cw_plan_ms(el, qrss_plan(text, qrss, el, n)) / 1000.0f;
             free(el);
         }
         return s;
@@ -163,7 +164,7 @@ static float text_secs(const char *text) {
     return words * 60.0f / param_i_get(cfg_key_speed);
 }
 
-/* QRSS3: the band of qrss_bands the radio is on (-1 none), the frequency chosen there */
+/* QRSS: the band of qrss_bands the radio is on (-1 none), the frequency chosen there */
 static int qrss_band(void) {
     return qrss_band_of(cparam_i_get(cfg_fg_freq));
 }
@@ -252,7 +253,7 @@ static const char *beacon_label(void) {
 }
 
 static const char *qrss_label(void) {
-    return qrss_on ? "QRSS3\nOn" : "QRSS3\nOff";
+    return qrss == 3 ? "QRSS3\nOn" : qrss == 6 ? "QRSS6\nOn" : "QRSS\nOff";
 }
 
 static const char *start_label(void) {
@@ -344,19 +345,20 @@ static void update_status(void) {
     int         band = qrss_band();
     char        f[16], lo[16], hi[16];
 
-    if (!qrss_on)
+    if (!qrss)
         lv_label_set_text_fmt(head, "CW KEYER - #%06x %i WPM#", theme_hex(TC_text), wpm);
     else if (band >= 0)
-        lv_label_set_text_fmt(head, "CW KEYER - #%06x QRSS3 %s MHz#", theme_hex(TC_text), mhz(f, qrss_hz(band)));
+        lv_label_set_text_fmt(head, "CW KEYER - #%06x %s %s MHz#", theme_hex(TC_text), qrss_name(qrss),
+                              mhz(f, qrss_hz(band)));
     else
-        lv_label_set_text_fmt(head, "CW KEYER - #%06x QRSS3: 30 m or 80 m#", theme_hex(TC_text));
+        lv_label_set_text_fmt(head, "CW KEYER - #%06x %s: 30 m or 80 m#", theme_hex(TC_text), qrss_name(qrss));
     lv_label_set_text(text_lbl, text ? text : "-");
 
     switch (cw_encoder_state()) {
         case CW_ENCODER_SEND:
         case CW_ENCODER_BEACON:
             set_state("ON AIR", theme_hex(TC_tx_bg), theme_hex(TC_text));
-            if (cw_encoder_qrss3()) {
+            if (cw_encoder_qrss()) {
                 int left = cw_encoder_send_left();
                 lv_label_set_text_fmt(hint, "TX or PTT: stop - %i:%02i to go", left / 60, left % 60);
             } else {
@@ -406,7 +408,7 @@ static void update_status(void) {
             break;
     }
 
-    if (text && qrss_on) {
+    if (text && qrss) {
         float secs = text_secs(text);
         char  win[48] = "On 30 m or 80 m only";
 
@@ -415,9 +417,10 @@ static void update_status(void) {
         else if (band >= 0)
             snprintf(win, sizeof(win), "Window %s-%s", mhz(lo, qrss_bands[band].win_lo_hz),
                      mhz(hi, qrss_bands[band].win_hi_hz));
-        lv_label_set_text_fmt(info_lbl, secs < 120.0f ? "About %.0f s in QRSS3\nBeacon: %s\n%s"
-                                                      : "About %.0f min in QRSS3\nBeacon: %s\n%s",
-                              secs < 120.0f ? secs : secs / 60.0f, beacon_on ? "on" : "off (page 2)", win);
+        lv_label_set_text_fmt(info_lbl, secs < 120.0f ? "About %.0f s in %s\nBeacon: %s\n%s"
+                                                      : "About %.0f min in %s\nBeacon: %s\n%s",
+                              secs < 120.0f ? secs : secs / 60.0f, qrss_name(qrss), beacon_on ? "on" : "off (page 2)",
+                              win);
     } else if (text) {
         lv_label_set_text_fmt(info_lbl, "About %.0f s at %i WPM\nBeacon: %s%s%s", text_secs(text), wpm,
                               beacon_on ? "on" : "off (page 2)", beacon_on ? "\n" : "", beacon_on ? sched_words() : "");
@@ -602,27 +605,28 @@ static void open_editor(edit_t what) {
 
 /* Button actions */
 
-/* QRSS3 where the radio is: CW or CW-R on 30 m or 80 m, moved onto the band's QRSS frequency, which it must transmit
+/* QRSS where the radio is: CW or CW-R on 30 m or 80 m, moved onto the band's QRSS frequency, which it must transmit
  * on (no split, no TX shift, no XIT) */
 static void qrss_start(const char *text) {
+    const char  *name = qrss_name(qrss);
     radio_mode_t mode = cparam_i_get(cfg_cur_mode);
     int          band = qrss_band();
     int32_t      hz;
 
     if (mode != radio_mode_cw && mode != radio_mode_cwr) {
-        msg_update_text_fmt("QRSS3: in CW or CW-R only");
+        msg_update_text_fmt("%s: in CW or CW-R only", name);
         return;
     }
     if (band < 0) {
-        msg_update_text_fmt("QRSS3: on 30 m or 80 m only");
+        msg_update_text_fmt("%s: on 30 m or 80 m only", name);
         return;
     }
     if (param_i_get(cfg_band_split)) {      /* before the move: the carrier would go out on the other VFO */
-        msg_update_text_fmt("QRSS3: split or TX shift on");
+        msg_update_text_fmt("%s: split or TX shift on", name);
         return;
     }
     if (param_i_get(cfg_xit)) {     /* the base adds it in TX: the carrier beside the window, or past the band's edge */
-        msg_update_text_fmt("QRSS3: XIT is set (%+i Hz)", (int)param_i_get(cfg_xit));
+        msg_update_text_fmt("%s: XIT is set (%+i Hz)", name, (int)param_i_get(cfg_xit));
         return;
     }
     if (radio_say_no_data("No TX", true)) {     /* none from the base (#152): before the dial moves */
@@ -631,13 +635,13 @@ static void qrss_start(const char *text) {
     hz = qrss_hz(band);
     if (cparam_i_get(cfg_fg_freq) != hz) {
         if (main_screen_freq_locked()) {
-            msg_update_text_fmt("QRSS3: frequency locked");
+            msg_update_text_fmt("%s: frequency locked", name);
             return;
         }
         main_screen_set_freq(hz);
     }
     if (radio_tx_freq() != hz) {
-        msg_update_text_fmt("QRSS3: split or TX shift on");
+        msg_update_text_fmt("%s: split or TX shift on", name);
         return;
     }
     if (radio_say_no_tx("No TX", hz, true)) {    /* receive only, outside the amateur bands (#121) */
@@ -647,7 +651,7 @@ static void qrss_start(const char *text) {
         bcn_sched_t s = sched_set();
         cw_encoder_schedule(&s);
     }
-    if (!cw_encoder_send_qrss3(text, beacon_on)) msg_update_text_fmt("QRSS3: not started");
+    if (!cw_encoder_send_qrss(text, qrss, beacon_on)) msg_update_text_fmt("%s: not started", name);
 }
 
 /* A message or a beacon not started where the radio may not transmit (#121), nor while the base sends no data (#152):
@@ -657,7 +661,7 @@ static void tx_btn_cb(button_data_t *btn) {
 
     (void)btn;
     if (sending()) cw_encoder_stop();
-    else if (sel_text() && qrss_on) qrss_start(cw_encoder_expand(sel_text()));
+    else if (sel_text() && qrss) qrss_start(cw_encoder_expand(sel_text()));
     else if (sel_text() && radio_key_refused(&f))     /* where the key goes out, on the X6200 in split the dial too */
         radio_say_no_tx("No TX", f, true);
     else if (sel_text() && !radio_say_no_data("No TX", true)) {
@@ -709,10 +713,11 @@ static void beacon_cb(button_data_t *btn) {
     timer_cb(NULL);
 }
 
+/* Off, QRSS3, QRSS6, off */
 static void qrss_cb(button_data_t *btn) {
     (void)btn;
     if (sending()) return;
-    qrss_on = !qrss_on;
+    qrss = qrss == 0 ? 3 : qrss == 3 ? 6 : 0;
     buttons_refresh(&btn_qrss);
     timer_cb(NULL);
 }
@@ -741,12 +746,12 @@ static void until_cb(button_data_t *btn) {
     timer_cb(NULL);
 }
 
-/* The QRSS3 frequency of the band the radio is on: the MFK changes it while the button is marked */
+/* The QRSS frequency of the band the radio is on: the MFK changes it while the button is marked */
 static void qfreq_cb(button_data_t *btn) {
     (void)btn;
     if (sending()) return;
     if (qrss_band() < 0) {
-        msg_update_text_fmt("QRSS3: on 30 m or 80 m only");
+        msg_update_text_fmt("%s: on 30 m or 80 m only", "QRSS");
         return;
     }
     set_adjust(adjusting == ADJ_QRSS ? ADJ_NONE : ADJ_QRSS);

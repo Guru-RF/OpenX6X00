@@ -204,9 +204,13 @@ void radio_set_line_out(uint8_t d);
 /* The GUI's CW key. False: a key down refused where the radio may not transmit (the screen says why, #121), or while
  * the base sends no data (#152) */
 bool radio_set_morse_key(bool on);
-/* The GUI's CW key down for at most ms at a time, 0: no limit (QRSS3's TX time limit): past it the radio thread lets
+/* The GUI's CW key down for at most ms at a time, 0: no limit (QRSS's TX time limit): past it the radio thread lets
  * go of the key and counts it. Any thread */
 void radio_set_morse_key_limit(uint32_t ms);
+/* The CW key down as radio_set_morse_key(true), with a TX time limit of its own in place of that one: QRSS6's dash,
+ * which is longer. For this key-down alone: once the key is up, or down again by radio_set_morse_key, the limit set
+ * counts. False: refused, nothing raised. Any thread */
+bool radio_set_morse_key_for(uint32_t ms);
 unsigned radio_morse_key_cuts(void);
 /* Break-in delay of the base, ms (cfg_qsk_time is the setting; the CW encoder holds TX longer) */
 void radio_set_qsk_time(uint16_t ms);

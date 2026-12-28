@@ -1,8 +1,8 @@
 /*
  *  SPDX-License-Identifier: LGPL-2.1-or-later
  *
- *  OpenX6X00 - the rules of the MSG > CW beacon (#71), without the radio: the elements of a text in QRSS3, where
- *  QRSS3 goes on 30 m and 80 m, and when a beacon starts and ends. cw_encoder.c keys them, cw_messages.c shows them,
+ *  OpenX6X00 - the rules of the MSG > CW beacon (#71), without the radio: the elements of a text in QRSS, where QRSS
+ *  goes on 30 m and 80 m, and when a beacon starts and ends. cw_encoder.c keys them, cw_messages.c shows them,
  *  tools/beacon tests them on the PC.
  *
  *  Copyright (c) 2026 Joeri Van Dooren ON6URE / Guru-RF
@@ -18,11 +18,14 @@
 extern "C" {
 #endif
 
-/* QRSS3, slow CW for receivers that draw a long waterfall (the grabbers): a dot 3 s, a dash 9 s, 3 s between the
- * elements of a character, 9 s between characters, 21 s between words */
-#define QRSS3_DOT_MS        3000
-#define QRSS3_DASH_MS       (3 * QRSS3_DOT_MS)
-#define QRSS3_WORD_MS       (7 * QRSS3_DOT_MS)
+/* QRSS, slow CW for receivers that draw a long waterfall (the grabbers), named by its dot (dot_s): 3 s in QRSS3, 6 s in
+ * QRSS6. A dash is 3 dots; 1 dot lies between the elements of a character, 3 between characters, 7 between words */
+#define QRSS_DOT_MS(dot_s)  (1000 * (dot_s))
+#define QRSS_DASH_MS(dot_s) (3 * QRSS_DOT_MS(dot_s))
+#define QRSS_WORD_MS(dot_s) (7 * QRSS_DOT_MS(dot_s))
+
+/* "QRSS3", "QRSS6"; NULL for a dot that is neither, which is not sent */
+const char *qrss_name(int dot_s);
 
 /* One element: the key down for on_ms, then up for off_ms (0 after the last one) */
 typedef struct {
@@ -30,21 +33,21 @@ typedef struct {
     uint32_t off_ms;
 } cw_el_t;
 
-/* The elements of text in QRSS3, in order, at most max of them into out (NULL: only counted); the number there are.
+/* The elements of text in QRSS, in order, at most max of them into out (NULL: only counted); the number there are.
  * The characters of the Morse table as the keyer sends them (upper or lower case, prosigns as <AR>); a space, or a
  * character the table does not have, is a word space. Spaces at the start and at the end are not sent, and a run of
  * them is one word space */
-int qrss3_plan(const char *text, cw_el_t *out, int max);
+int qrss_plan(const char *text, int dot_s, cw_el_t *out, int max);
 
 /* How long the elements take, ms: from the first key down to the last key up */
 uint32_t cw_plan_ms(const cw_el_t *el, int n);
 
-/* QRSS3's TX time limit, on the radio thread (radio.c): the GUI's key, down since down_ms (the low 32 bits of
+/* QRSS's TX time limit, on the radio thread (radio.c): the GUI's key, down since down_ms (the low 32 bits of
  * get_time(), made odd so that it is never 0; 0: up), held longer than limit_ms (0: no limit) at now_ms. A key that
  * went down after now_ms was read, on another thread or later in the same millisecond, has not been held at all */
 bool key_limit_over(uint32_t now_ms, uint32_t down_ms, uint32_t limit_ms);
 
-/* QRSS3 on a band: the window the grabbers watch, the frequency in it the radio transmits on when the user chose no
+/* QRSS on a band: the window the grabbers watch, the frequency in it the radio transmits on when the user chose no
  * other (in CW the carrier is on the frequency shown), the band's edges the user may choose one between, and where
  * the grabbers' receivers are tuned in USB */
 typedef struct {
@@ -63,7 +66,7 @@ extern const qrss_band_t qrss_bands[QRSS_BANDS];
 /* The one of qrss_bands hz is on, -1: none */
 int qrss_band_of(int32_t hz);
 
-/* Where QRSS3 goes on band: the frequency the user chose (0: none, the band's), kept on the band */
+/* Where QRSS goes on band: the frequency the user chose (0: none, the band's), kept on the band */
 int32_t qrss_freq(int band, int32_t chosen);
 
 /* That frequency moved by steps of QRSS_STEP_HZ, kept on the band; the band's own gives 0 back, so that a change of

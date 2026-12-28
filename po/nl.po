@@ -2210,9 +2210,13 @@ msgid "key held 10 s"
 msgstr "sleutel 10 s vast"
 
 #: src/cw_encoder.c
+msgid "key held 19 s"
+msgstr "sleutel 19 s vast"
+
+#: src/cw_encoder.c
 #, c-format
-msgid "QRSS3 stopped: %s"
-msgstr "QRSS3 gestopt: %s"
+msgid "%s stopped: %s"
+msgstr "%s gestopt: %s"
 
 #: src/cw_encoder.c
 #, c-format
@@ -2321,10 +2325,18 @@ msgstr ""
 
 #: src/cw_messages.c
 msgid ""
-"QRSS3\n"
+"QRSS6\n"
+"On"
+msgstr ""
+"QRSS6\n"
+"Aan"
+
+#: src/cw_messages.c
+msgid ""
+"QRSS\n"
 "Off"
 msgstr ""
-"QRSS3\n"
+"QRSS\n"
 "Uit"
 
 #: src/cw_messages.c
@@ -2388,13 +2400,13 @@ msgstr ""
 
 #: src/cw_messages.c
 #, c-format
-msgid "CW KEYER - #%06x QRSS3 %s MHz#"
+msgid "CW KEYER - #%06x %s %s MHz#"
 msgstr ""
 
 #: src/cw_messages.c
 #, c-format
-msgid "CW KEYER - #%06x QRSS3: 30 m or 80 m#"
-msgstr "CW KEYER - #%06x QRSS3: 30 m of 80 m#"
+msgid "CW KEYER - #%06x %s: 30 m or 80 m#"
+msgstr "CW KEYER - #%06x %s: 30 m of 80 m#"
 
 #: src/cw_messages.c
 #, c-format
@@ -2473,22 +2485,22 @@ msgstr "Venster %s-%s"
 #: src/cw_messages.c
 #, c-format
 msgid ""
-"About %.0f s in QRSS3\n"
+"About %.0f s in %s\n"
 "Beacon: %s\n"
 "%s"
 msgstr ""
-"Ongeveer %.0f s in QRSS3\n"
+"Ongeveer %.0f s in %s\n"
 "Baken: %s\n"
 "%s"
 
 #: src/cw_messages.c
 #, c-format
 msgid ""
-"About %.0f min in QRSS3\n"
+"About %.0f min in %s\n"
 "Beacon: %s\n"
 "%s"
 msgstr ""
-"Ongeveer %.0f min in QRSS3\n"
+"Ongeveer %.0f min in %s\n"
 "Baken: %s\n"
 "%s"
 
@@ -2520,33 +2532,38 @@ msgid "Empty message"
 msgstr "Leeg bericht"
 
 #: src/cw_messages.c
-msgid "QRSS3: in CW or CW-R only"
-msgstr "QRSS3: alleen in CW of CW-R"
-
-#: src/cw_messages.c
-msgid "QRSS3: on 30 m or 80 m only"
-msgstr "QRSS3: alleen op 30 m of 80 m"
-
-#: src/cw_messages.c
-msgid "QRSS3: split or TX shift on"
-msgstr "QRSS3: split of TX-shift aan"
+#, c-format
+msgid "%s: in CW or CW-R only"
+msgstr "%s: alleen in CW of CW-R"
 
 #: src/cw_messages.c
 #, c-format
-msgid "QRSS3: XIT is set (%+i Hz)"
-msgstr "QRSS3: XIT staat aan (%+i Hz)"
+msgid "%s: on 30 m or 80 m only"
+msgstr "%s: alleen op 30 m of 80 m"
+
+#: src/cw_messages.c
+#, c-format
+msgid "%s: split or TX shift on"
+msgstr "%s: split of TX-shift aan"
+
+#: src/cw_messages.c
+#, c-format
+msgid "%s: XIT is set (%+i Hz)"
+msgstr "%s: XIT staat aan (%+i Hz)"
 
 #: src/cw_messages.c src/radio.c
 msgid "No TX"
 msgstr "Geen TX"
 
 #: src/cw_messages.c
-msgid "QRSS3: frequency locked"
-msgstr "QRSS3: frequentie vergrendeld"
+#, c-format
+msgid "%s: frequency locked"
+msgstr "%s: frequentie vergrendeld"
 
 #: src/cw_messages.c
-msgid "QRSS3: not started"
-msgstr "QRSS3: niet gestart"
+#, c-format
+msgid "%s: not started"
+msgstr "%s: niet gestart"
 
 #: src/cw_messages.c
 msgid "Press Delete again to delete the message"

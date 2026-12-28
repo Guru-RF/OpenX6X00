@@ -3956,7 +3956,7 @@ void dialog_field_test_beacon(int band) {
         msg_update_text_fmt("Test beacon: the radio is transmitting");
         return;
     }
-    if (radio_no_data()) {      /* none from the base (#152): before the dial moves, as QRSS3 */
+    if (radio_no_data()) {      /* none from the base (#152): before the dial moves, as QRSS */
         msg_update_text_fmt("Test beacon on %s: no data from the base", field_band_name(band));
         return;
     }

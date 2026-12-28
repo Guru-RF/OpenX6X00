@@ -1065,7 +1065,7 @@ static bool ptt_key(keypad_state_t state) {
     }
     if (state == KEYPAD_PRESS) {
         dialog_msg_voice_ptt_pressed();
-        cw_encoder_ptt_pressed();   /* a beacon or QRSS3 lets go of the key first */
+        cw_encoder_ptt_pressed();   /* a beacon or QRSS lets go of the key first */
         ok = radio_set_ptt(true);
         if (cw_mode()) {
             radio_set_morse_key(true);

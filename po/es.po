@@ -2211,9 +2211,13 @@ msgid "key held 10 s"
 msgstr "manipulador presionado 10 s"
 
 #: src/cw_encoder.c
+msgid "key held 19 s"
+msgstr "manipulador presionado 19 s"
+
+#: src/cw_encoder.c
 #, c-format
-msgid "QRSS3 stopped: %s"
-msgstr "QRSS3 detenido: %s"
+msgid "%s stopped: %s"
+msgstr "%s detenido: %s"
 
 #: src/cw_encoder.c
 #, c-format
@@ -2321,7 +2325,13 @@ msgstr ""
 
 #: src/cw_messages.c
 msgid ""
-"QRSS3\n"
+"QRSS6\n"
+"On"
+msgstr ""
+
+#: src/cw_messages.c
+msgid ""
+"QRSS\n"
 "Off"
 msgstr ""
 
@@ -2392,13 +2402,13 @@ msgstr "MENSAJES CW - #%06x %i PPM#"
 
 #: src/cw_messages.c
 #, c-format
-msgid "CW KEYER - #%06x QRSS3 %s MHz#"
-msgstr "MENSAJES CW - #%06x QRSS3 %s MHz#"
+msgid "CW KEYER - #%06x %s %s MHz#"
+msgstr "MENSAJES CW - #%06x %s %s MHz#"
 
 #: src/cw_messages.c
 #, c-format
-msgid "CW KEYER - #%06x QRSS3: 30 m or 80 m#"
-msgstr "MENSAJES CW - #%06x QRSS3: 30 m u 80 m#"
+msgid "CW KEYER - #%06x %s: 30 m or 80 m#"
+msgstr "MENSAJES CW - #%06x %s: 30 m u 80 m#"
 
 #: src/cw_messages.c
 #, c-format
@@ -2477,22 +2487,22 @@ msgstr "Ventana %s-%s"
 #: src/cw_messages.c
 #, c-format
 msgid ""
-"About %.0f s in QRSS3\n"
+"About %.0f s in %s\n"
 "Beacon: %s\n"
 "%s"
 msgstr ""
-"Unos %.0f s en QRSS3\n"
+"Unos %.0f s en %s\n"
 "Baliza: %s\n"
 "%s"
 
 #: src/cw_messages.c
 #, c-format
 msgid ""
-"About %.0f min in QRSS3\n"
+"About %.0f min in %s\n"
 "Beacon: %s\n"
 "%s"
 msgstr ""
-"Unos %.0f min en QRSS3\n"
+"Unos %.0f min en %s\n"
 "Baliza: %s\n"
 "%s"
 
@@ -2524,33 +2534,38 @@ msgid "Empty message"
 msgstr "Mensaje vacío"
 
 #: src/cw_messages.c
-msgid "QRSS3: in CW or CW-R only"
-msgstr "QRSS3: solo en CW o CW-R"
-
-#: src/cw_messages.c
-msgid "QRSS3: on 30 m or 80 m only"
-msgstr "QRSS3: solo en 30 m u 80 m"
-
-#: src/cw_messages.c
-msgid "QRSS3: split or TX shift on"
-msgstr "QRSS3: split o desplazamiento TX encendido"
+#, c-format
+msgid "%s: in CW or CW-R only"
+msgstr "%s: solo en CW o CW-R"
 
 #: src/cw_messages.c
 #, c-format
-msgid "QRSS3: XIT is set (%+i Hz)"
-msgstr "QRSS3: hay XIT (%+i Hz)"
+msgid "%s: on 30 m or 80 m only"
+msgstr "%s: solo en 30 m u 80 m"
+
+#: src/cw_messages.c
+#, c-format
+msgid "%s: split or TX shift on"
+msgstr "%s: split o desplazamiento TX encendido"
+
+#: src/cw_messages.c
+#, c-format
+msgid "%s: XIT is set (%+i Hz)"
+msgstr "%s: hay XIT (%+i Hz)"
 
 #: src/cw_messages.c src/radio.c
 msgid "No TX"
 msgstr "Sin TX"
 
 #: src/cw_messages.c
-msgid "QRSS3: frequency locked"
-msgstr "QRSS3: frecuencia bloqueada"
+#, c-format
+msgid "%s: frequency locked"
+msgstr "%s: frecuencia bloqueada"
 
 #: src/cw_messages.c
-msgid "QRSS3: not started"
-msgstr "QRSS3: no empezó"
+#, c-format
+msgid "%s: not started"
+msgstr "%s: no empezó"
 
 #: src/cw_messages.c
 msgid "Press Delete again to delete the message"
@@ -18662,16 +18677,16 @@ msgid "AUTO:"
 msgstr "AUTO:"
 
 #. not in the list: a line or a word of a longer text
-msgid "About %.0f min in QRSS3"
-msgstr "Unos %.0f min en QRSS3"
+msgid "About %.0f min in %s"
+msgstr "Unos %.0f min en %s"
 
 #. not in the list: a line or a word of a longer text
 msgid "About %.0f s at %i WPM"
 msgstr "Unos %.0f s a %i PPM"
 
 #. not in the list: a line or a word of a longer text
-msgid "About %.0f s in QRSS3"
-msgstr "Unos %.0f s en QRSS3"
+msgid "About %.0f s in %s"
+msgstr "Unos %.0f s en %s"
 
 #. not in the list: a line or a word of a longer text
 msgid "Beacon: %s"

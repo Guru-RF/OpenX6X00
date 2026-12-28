@@ -318,7 +318,8 @@ static uint64_t         block_time;     /* the whole register block last sent (r
 static uint32_t         caps_told;      /* what the base can do as the settings have it (caps_follow) */
 static volatile bool    morse_on;
 static volatile uint32_t morse_ms;      /* the GUI's CW key last changed */
-static atomic_uint      morse_down_ms;  /* when the GUI's CW key went down (get_time, never 0), 0: up */
+static atomic_ullong    morse_down;     /* the GUI's CW key: 0 up, else when it went down (low half: get_time, never 0)
+                                         * and that key-down's own TX time limit, ms (high half), 0 the one set */
 static atomic_uint      morse_limit_ms; /* radio_set_morse_key_limit, 0 none */
 static atomic_uint      morse_cuts;
 static uint64_t         atu_time;       /* the tune asked, then the base last seen in TX for it */
@@ -1556,7 +1557,9 @@ void radio_set_rec_moni(bool on) {
     radio_vol_refresh();
 }
 
-bool radio_set_morse_key(bool on) {
+/* own_ms: the TX time limit of this key-down alone (radio_set_morse_key_for), 0: the one set. One word holds it and the
+ * key being down, so it is over the moment the key goes up, whoever lets go, or goes down again without it */
+static bool morse_key(bool on, uint32_t own_ms) {
     if (on && tx_refused(TX_BY_MORSE)) {
         return false;
     }
@@ -1569,8 +1572,16 @@ bool radio_set_morse_key(bool on) {
         open_tx_cw_wait();  /* a pin, not under the lock: not in the middle of a write to the base */
     }
     hw_pin_set(HW_PIN_MORSE_KEY, on);
-    atomic_store(&morse_down_ms, on ? morse_ms | 1 : 0);
+    atomic_store(&morse_down, on ? (unsigned long long)own_ms << 32 | morse_ms | 1 : 0);
     return true;
+}
+
+bool radio_set_morse_key(bool on) {
+    return morse_key(on, 0);
+}
+
+bool radio_set_morse_key_for(uint32_t ms) {
+    return morse_key(true, ms);
 }
 
 void radio_set_morse_key_limit(uint32_t ms) {
@@ -1581,13 +1592,14 @@ unsigned radio_morse_key_cuts(void) {
     return atomic_load(&morse_cuts);
 }
 
-/* The TX time limit of a key-down (QRSS3's, cw_encoder.c): the GUI's key down past it is let go here, on the radio
- * thread, whatever holds it; the keyer sees the count move and stops */
+/* The TX time limit of a key-down, its own or the one set (QRSS's, cw_encoder.c): the GUI's key down past it is let
+ * go here, on the radio thread, whatever holds it; the keyer sees the count move and stops */
 static void morse_limit_check(void) {
-    uint32_t limit = atomic_load(&morse_limit_ms);
-    uint32_t down  = atomic_load(&morse_down_ms);
+    unsigned long long down  = atomic_load(&morse_down);
+    uint32_t           own   = down >> 32;
+    uint32_t           limit = own ? own : atomic_load(&morse_limit_ms);
 
-    if (key_limit_over((uint32_t)now_time, down, limit)) {
+    if (key_limit_over((uint32_t)now_time, (uint32_t)down, limit)) {
         radio_set_morse_key(false);
         atomic_fetch_add(&morse_cuts, 1);
         fprintf(stderr, "radio: the CW key down over %u ms, let go\n", (unsigned)limit);

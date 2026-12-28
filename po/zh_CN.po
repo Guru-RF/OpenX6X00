@@ -2211,9 +2211,13 @@ msgid "key held 10 s"
 msgstr "电键按住 10 s"
 
 #: src/cw_encoder.c
+msgid "key held 19 s"
+msgstr "电键按住 19 s"
+
+#: src/cw_encoder.c
 #, c-format
-msgid "QRSS3 stopped: %s"
-msgstr "QRSS3 已停止: %s"
+msgid "%s stopped: %s"
+msgstr "%s 已停止: %s"
 
 #: src/cw_encoder.c
 #, c-format
@@ -2322,10 +2326,18 @@ msgstr ""
 
 #: src/cw_messages.c
 msgid ""
-"QRSS3\n"
+"QRSS6\n"
+"On"
+msgstr ""
+"QRSS6\n"
+"开"
+
+#: src/cw_messages.c
+msgid ""
+"QRSS\n"
 "Off"
 msgstr ""
-"QRSS3\n"
+"QRSS\n"
 "关"
 
 #: src/cw_messages.c
@@ -2395,13 +2407,13 @@ msgstr "CW 键控器 - #%06x %i WPM#"
 
 #: src/cw_messages.c
 #, c-format
-msgid "CW KEYER - #%06x QRSS3 %s MHz#"
-msgstr "CW 键控器 - #%06x QRSS3 %s MHz#"
+msgid "CW KEYER - #%06x %s %s MHz#"
+msgstr "CW 键控器 - #%06x %s %s MHz#"
 
 #: src/cw_messages.c
 #, c-format
-msgid "CW KEYER - #%06x QRSS3: 30 m or 80 m#"
-msgstr "CW 键控器 - #%06x QRSS3: 30 m 或 80 m#"
+msgid "CW KEYER - #%06x %s: 30 m or 80 m#"
+msgstr "CW 键控器 - #%06x %s: 30 m 或 80 m#"
 
 #: src/cw_messages.c
 #, c-format
@@ -2480,22 +2492,22 @@ msgstr "时段 %s-%s"
 #: src/cw_messages.c
 #, c-format
 msgid ""
-"About %.0f s in QRSS3\n"
+"About %.0f s in %s\n"
 "Beacon: %s\n"
 "%s"
 msgstr ""
-"QRSS3 约 %.0f s\n"
+"约 %.0f s (%s)\n"
 "信标: %s\n"
 "%s"
 
 #: src/cw_messages.c
 #, c-format
 msgid ""
-"About %.0f min in QRSS3\n"
+"About %.0f min in %s\n"
 "Beacon: %s\n"
 "%s"
 msgstr ""
-"QRSS3 约 %.0f 分钟\n"
+"约 %.0f 分钟 (%s)\n"
 "信标: %s\n"
 "%s"
 
@@ -2527,33 +2539,38 @@ msgid "Empty message"
 msgstr "空消息"
 
 #: src/cw_messages.c
-msgid "QRSS3: in CW or CW-R only"
-msgstr "QRSS3: 仅限 CW 或 CW-R"
-
-#: src/cw_messages.c
-msgid "QRSS3: on 30 m or 80 m only"
-msgstr "QRSS3: 仅限 30 m 或 80 m"
-
-#: src/cw_messages.c
-msgid "QRSS3: split or TX shift on"
-msgstr "QRSS3: 异频或发射偏移已开"
+#, c-format
+msgid "%s: in CW or CW-R only"
+msgstr "%s: 仅限 CW 或 CW-R"
 
 #: src/cw_messages.c
 #, c-format
-msgid "QRSS3: XIT is set (%+i Hz)"
-msgstr "QRSS3: XIT 已设置 (%+i Hz)"
+msgid "%s: on 30 m or 80 m only"
+msgstr "%s: 仅限 30 m 或 80 m"
+
+#: src/cw_messages.c
+#, c-format
+msgid "%s: split or TX shift on"
+msgstr "%s: 异频或发射偏移已开"
+
+#: src/cw_messages.c
+#, c-format
+msgid "%s: XIT is set (%+i Hz)"
+msgstr "%s: XIT 已设置 (%+i Hz)"
 
 #: src/cw_messages.c src/radio.c
 msgid "No TX"
 msgstr "不可发射"
 
 #: src/cw_messages.c
-msgid "QRSS3: frequency locked"
-msgstr "QRSS3: 频率已锁定"
+#, c-format
+msgid "%s: frequency locked"
+msgstr "%s: 频率已锁定"
 
 #: src/cw_messages.c
-msgid "QRSS3: not started"
-msgstr "QRSS3: 未启动"
+#, c-format
+msgid "%s: not started"
+msgstr "%s: 未启动"
 
 #: src/cw_messages.c
 msgid "Press Delete again to delete the message"

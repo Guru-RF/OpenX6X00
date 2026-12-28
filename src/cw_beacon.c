@@ -32,7 +32,11 @@ static size_t morse_of(const char *str, const char **morse) {
     return strlen(c->character);
 }
 
-int qrss3_plan(const char *text, cw_el_t *out, int max) {
+const char *qrss_name(int dot_s) {
+    return dot_s == 3 ? "QRSS3" : dot_s == 6 ? "QRSS6" : NULL;
+}
+
+int qrss_plan(const char *text, int dot_s, cw_el_t *out, int max) {
     int  n    = 0;
     bool word = false;  /* a word space before the next character */
 
@@ -46,12 +50,12 @@ int qrss3_plan(const char *text, cw_el_t *out, int max) {
             continue;
         }
         if (n > 0 && out && n - 1 < max) {
-            out[n - 1].off_ms = word ? QRSS3_WORD_MS : QRSS3_DASH_MS;
+            out[n - 1].off_ms = word ? QRSS_WORD_MS(dot_s) : QRSS_DASH_MS(dot_s);
         }
         for (const char *m = morse; *m; m++, n++) {
             if (out && n < max) {
-                out[n].on_ms  = *m == '-' ? QRSS3_DASH_MS : QRSS3_DOT_MS;
-                out[n].off_ms = m[1] ? QRSS3_DOT_MS : 0;
+                out[n].on_ms  = *m == '-' ? QRSS_DASH_MS(dot_s) : QRSS_DOT_MS(dot_s);
+                out[n].off_ms = m[1] ? QRSS_DOT_MS(dot_s) : 0;
             }
         }
         word = false;
