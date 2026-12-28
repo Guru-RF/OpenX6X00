@@ -197,6 +197,10 @@ static bool service(client_t *c) {
             if (*p != '\t' && (*p < ' ' || *p > '~'))
                 return false;
         *lf = 0;
+        /* "POST / HTTP/1.1": a browser. Any web page open on the network can make one send here, and its lines after
+         * this one, the page's own among them, would be taken as commands */
+        if (strstr(c->in, " HTTP/"))
+            return false;
         int n = answer(c->in, c->out, sizeof(c->out), &c->quit);
         if (n < 0 || (size_t)n >= sizeof(c->out))
             return false;
