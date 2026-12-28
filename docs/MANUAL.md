@@ -20,7 +20,7 @@ Settings. Button and option names are written as the radio shows them.
 - [Settings](#settings): [General](#general-tab), [Display](#display-tab) ([screensaver](#screensaver), [panel stripes fix](#panel-stripes-fix)), [Audio](#audio-tab), [Wireless](#wireless-tab), [Bluetooth](#bluetooth-tab), [Keys](#keys-tab), [Cluster](#cluster-tab), [TX Cal](#tx-cal-tab), [Info](#info-tab), [Walkie](#walkie-tab), [Voice](#voice-tab)
 - [Transmitting](#transmitting): [amateur bands only](#amateur-bands-only), [no TX without data from the base](#no-tx-without-data-from-the-base), [TX shift](#tx-shift), [transverter TX power limit](#transverter-tx-power-limit), [SWR scan and the tuner](#swr-scan-and-the-tuner), [TUNE for an external tuner](#tune-for-an-external-tuner), [digital-mode TX level](#digital-mode-tx-level), [recording voice messages](#recording-voice-messages), [ALC in CW](#alc-in-cw), [PA bias](#pa-bias-x6200), [register 32](#register-32-x6200)
 - [Digital modes](#digital-modes): [opening a mode](#opening-a-mode), [FT8 and FT4](#ft8-and-ft4), [JS8](#js8) ([GhostNet](#ghostnet)), [WSPR](#wspr) ([band hopping](#band-hopping)), [SSTV, WeFax and NavTex](#sstv-wefax-and-navtex), [RADE (FreeDV)](#rade-freedv), [PSK31, PSK63 and Olivia](#psk31-psk63-and-olivia), [JTTY](#jtty), [frequencies of PSK, Olivia and JTTY](#frequencies-of-psk-olivia-and-jtty), [text log of the keyboard modes](#text-log-of-the-keyboard-modes), [RTTY](#rtty), [WeFax TX](#wefax-tx)
-- [CW](#cw): [CW decoder](#cw-decoder), [CW from the keyboard](#cw-from-the-keyboard), [CW Keyboard](#cw-keyboard), [CW Console](#cw-console), [USB paddle](#usb-paddle), [SmartCW](#smartcw), [CW messages](#cw-messages) ([beacon](#cw-beacon), [QRSS3](#qrss3)), [CW Trainer](#cw-trainer)
+- [CW](#cw): [CW decoder](#cw-decoder), [CW from the keyboard](#cw-from-the-keyboard), [CW Keyboard](#cw-keyboard), [CW Console](#cw-console), [USB paddle](#usb-paddle), [SmartCW](#smartcw), [CW messages](#cw-messages) ([beacon](#cw-beacon), [QRSS](#qrss), [Opera](#opera)), [CW Trainer](#cw-trainer)
 - [Apps](#apps): [DX Cluster](#dx-cluster), [xOTA Hunter](#xota-hunter), [Field Ops (SOTA / POTA)](#field-ops-sota--pota), [Bands](#bands), [Propagation](#propagation), [GPS / Clock](#gps--clock), [Channels](#channels), [Scanner](#scanner), [HF Air Band](#hf-air-band), [HFDL](#hfdl), [CB](#cb), [Flights](#flights), [Internet radio](#internet-radio), [Zello](#zello), [SVXConnect](#svxconnect), [DMR](#dmr), [Weather](#weather)
 - [Bluetooth](#bluetooth): [headphones](#bluetooth-headphones), [CAT](#bluetooth-cat), [TCI over Bluetooth](#tci-over-bluetooth), [a PC on Bluetooth](#a-pc-on-bluetooth)
 - [Speech](#speech)
@@ -3355,8 +3355,8 @@ bands (Settings > TX Cal)". What is refused:
   WeFax), the voice messages, Winlink with ARDOP, Mercury or XARA (its page
   says why, see [Winlink](#winlink)).
 - CW: the CW messages and beacons (not started there; one moved out stops),
-  QRSS3, the CW keyboard, the USB paddle, the PTT key in CW, Field Ops' test
-  beacon.
+  QRSS, Opera, the CW keyboard, the USB paddle, the PTT key in CW, Field
+  Ops' test beacon.
 - The radio's tuner (in split checked on both VFOs, at its start and while
   it tunes. On the X6200, base 1.0.8, its carrier goes out on the VFO in
   use, A or B, measured by ea4iln, #201; on the X6100 not known), TUNE for an external tuner, the SWR scan (its sweep
@@ -3524,13 +3524,13 @@ the [amateur bands](#amateur-bands-only) refuse outside them:
   [Transmitting from the browser](#transmitting-from-the-browser)).
 - The digital apps (FT8, FT4, FT2, JS8, WSPR, PSK, Olivia, JTTY, RTTY, SSTV,
   WeFax), the voice messages, Winlink with ARDOP, Mercury or XARA.
-- CW: the CW messages and beacons, QRSS3, the CW keyboard, the USB paddle,
-  the PTT key in CW, Field Ops' test beacon. A message, a beacon and QRSS3
-  are not started. The test beacon says "Test beacon on 20m: no data from
-  the base" at the first press, and "Test beacon stopped: no data from the
-  base" if the data stops before the second press sends. Each element is a
-  key of its own: one under way stops at its next element once the data has
-  been gone for 3 s.
+- CW: the CW messages and beacons, QRSS, Opera, the CW keyboard, the USB
+  paddle, the PTT key in CW, Field Ops' test beacon. A message, a beacon,
+  QRSS and Opera are not started. The test beacon says "Test beacon on 20m:
+  no data from the base" at the first press, and "Test beacon stopped: no
+  data from the base" if the data stops before the second press sends. Each
+  element is a key of its own: one under way stops at its next element once
+  the data has been gone for 3 s.
 - The radio's tuner, the SWR scan, TUNE for an external tuner ("No tune: no
   data from the base"; the Panel's TUNE gives the same reason).
 - The [CW Trainer](#cw-trainer) keeps sounding its sidetone at 0 W; its PTT
@@ -6195,7 +6195,8 @@ works by any name, as the configurator's pages do.
 ### CW messages
 
 The MSG > CW messages are sent with TX or as a beacon. Page 1: TX, New,
-Edit; page 2: Beacon, Delete, QRSS3; page 3: Start, Until, Freq.
+Edit; page 2: Beacon, Delete, QRSS or Opera; page 3: Start, Until, Freq (in
+Opera its speed).
 
 - Edit them on the radio (MSG > CW) or on the web configurator's CW messages
   page (Operating menu): add, edit, delete, 1-64 characters each. The radio
@@ -6203,7 +6204,8 @@ Edit; page 2: Beacon, Delete, QRSS3; page 3: Start, Until, Freq.
 - While a message or beacon is sent, the break-in delay is raised (one word
   space plus 150 ms, at most 1 s), so the transmitter stays keyed through
   the gaps instead of clicking the relay. It goes back to your setting between
-  beacons and when the message ends. Not in [QRSS3](#qrss3).
+  beacons and when the message ends. Not in [QRSS](#qrss); for
+  [Opera](#opera) see there.
 - `{CALL}` is your callsign and `{HIS}` the other station's: the last call
   the decoder confirmed (the one Log QSO offers), e.g. `{HIS} UR 599 599 BK`.
 - The side panel shows how long the message takes as sent (`{CALL}` filled
@@ -6251,20 +6253,28 @@ Edit; page 2: Beacon, Delete, QRSS3; page 3: Start, Until, Freq.
   and in the line at the bottom while it waits and runs), so a day of
   beacon is never a surprise.
 - With Beacon off, Start and Until do nothing: TX sends once, at once.
-- After a restart Beacon (and QRSS3) are off, so a restart never starts a
-  beacon by itself. The pause, Start, Until and the QRSS3 frequencies are
-  kept.
+- After a restart Beacon (and QRSS or Opera) are off, so a restart never
+  starts a beacon by itself. The pause, Start, Until and the QRSS frequencies
+  are kept.
 
-#### QRSS3
+#### QRSS
 
-QRSS3 is very slow CW for receivers that draw a long, narrow waterfall (the
-"grabbers" on the web), read by eye: a dot 3 s, a dash 9 s, 3 s between the
-elements of a character, 9 s between characters, 21 s between words. A
-callsign takes about 3 minutes, `CQ CQ DE {CALL} {CALL} K` about 11; the
-hint counts down the send.
+QRSS is very slow CW for receivers that draw a long, narrow waterfall (the
+"grabbers" on the web), read by eye. The number is the length of a dot in
+seconds, 3 or 6:
 
-- Page 2, QRSS3 On: TX and Beacon send the message in QRSS3 instead of at
-  the keyer's speed. The beacon's pause, start and end work as above.
+| | Dot | Dash | Between elements | Between characters | Between words | A callsign | `CQ CQ DE {CALL} {CALL} K` |
+|---|---|---|---|---|---|---|---|
+| QRSS3 | 3 s | 9 s | 3 s | 9 s | 21 s | about 3 minutes | about 11 minutes |
+| QRSS6 | 6 s | 18 s | 6 s | 18 s | 42 s | about 6 minutes | about 22 minutes |
+
+The side panel shows how long the message takes, the hint counts down the
+send.
+
+- Page 2, QRSS: each press goes to the next of Off, QRSS3, QRSS6 and
+  [Opera](#opera). In QRSS3 or QRSS6 TX and Beacon send the message in it
+  instead of at the keyer's speed. The beacon's pause, start and end work as
+  above.
 - In CW or CW-R, on 30 m or 80 m. TX moves the radio onto the band's QRSS
   frequency; in CW the carrier goes out on the frequency shown.
 
@@ -6282,21 +6292,60 @@ hint counts down the send.
   may not transmit, and while the base sends no data.
 - The radio times every element itself (the base's keyer does not go that
   slow) and keeps your break-in delay: it receives in every gap (3 s at
-  least), with the CW decoder if it is on.
+  least, 6 s in QRSS6), with the CW decoder if it is on.
 - It stops on TX (Stop), ESC or closing MSG > CW, the front PTT key, the
   SWR protection, any transmission between the elements (the mic's PTT,
   CAT, TCI, the Panel), and a change of frequency, band, mode, VFO, split,
   TX shift or XIT (the knob, the band keys, CAT, TCI, the Panel). The screen
   says why: "QRSS3 stopped: tuned away".
-- Its TX time limit: no key-down may last over 10 s (the longest element is
-  a 9 s dash). Past that the radio lets go of the key and QRSS3 stops ("QRSS3
-  stopped: key held 10 s").
+- Its TX time limit: no key-down may last over 10 s. Only the dash of QRSS6,
+  18 s, may last longer: 19 s, for that dash alone; as soon as the key is up
+  the limit is 10 s again. Past its limit the radio lets go of the key and
+  the send stops ("QRSS3 stopped: key held 10 s", "QRSS6 stopped: key held
+  19 s").
 - Should the radio's program end while the key is down (a crash in the
   middle of a dash), the key is let go as soon as it has ended, before it
   starts again.
-- It sends at PWR and keys about half of the time: on a long beacon mind
-  the radio's heat. QRSS is usually sent at low power.
-- QRSS3 only, for now: not QRSS10 or slower, DFCW or FSK-CW.
+- It sends at PWR and keys about half of the time, a QRSS6 dash 18 s without
+  a break: on a long beacon mind the radio's heat. QRSS is usually sent at
+  low power.
+- QRSS3 and QRSS6 only: not QRSS10 or slower, DFCW or FSK-CW.
+
+#### Opera
+
+Opera sends a callsign as a carrier keyed on and off, read by the Opera
+program on a PC. The radio sends it, it does not read it.
+
+- Page 2: press QRSS until it says Opera On. TX and Beacon then send your
+  callsign (Settings > General > STATION) and nothing else: the message
+  chosen does not go out. The beacon's pause, start and end work as above.
+- The callsign has 4 to 6 characters: one or two letters or digits, a digit,
+  two or three letters (ON6URE, W1AW, 9A1AA). Opera cannot send /P or a
+  prefix with a /.
+- Page 3, Opera: its speed, the next one at each press; OP2 after a restart.
+
+  | | A send takes | Longest key-down |
+  |---|---|---|
+  | OP1 | 1 minute | 0.5 s |
+  | OP2 | 2 minutes | 1 s |
+  | OP4 | 4 minutes | 2 s |
+  | OP8 | 8 minutes | 4 s |
+
+- In CW or CW-R, on the frequency shown: TX does not move the radio. Carrier
+  frequencies published for Opera (the manual of QRP Labs' Ultimate3S): 1.8375
+  MHz in OP4; 3.5485, 7.0395, 10.1365, 14.0635 and 18.1065 MHz in OP2;
+  21.0755, 24.9265, 28.0715 and 50.0715 MHz in OP1. Listen first: 10.1365,
+  18.1065 and 21.0755 MHz are now among the FT8 or FT4 signals.
+- Refused as QRSS is, except that any band will do where the radio may
+  transmit. It stops as QRSS does, with the same TX time limit of 10 s.
+- In OP4 and OP8 the radio receives in the gaps. In OP1 and OP2 the
+  transmitter stays keyed through gaps of up to 0.5 s, as in a CW message, and
+  the radio receives in the beacon's pause. A transmission from elsewhere (the
+  mic's PTT, CAT, TCI, the Panel) stops those two in the pause only.
+- It sends at PWR and keys about half of the time: on a long beacon mind the
+  radio's heat.
+- Written from a published description, "Opera Protocol Specification" by
+  Guido PE1NNZ (2012).
 
 ### CW Trainer
 

@@ -14,7 +14,7 @@ pulse_up() {
 }
 
 # The CW key into the base: line 203 of gpiochip1 on both radios, active low, held by the GUI. A GUI that ends with the
-# key down (a crash in the middle of a QRSS3 dash, 9 s, or of any element) leaves the line low, and the base sends a
+# key down (a crash in the middle of a QRSS6 dash, 18 s, or of any element) leaves the line low, and the base sends a
 # carrier until the next GUI opens the line and puts it up. Here it goes up as soon as the GUI is gone, before
 # anything else; gpioset lets go of it again, the level stays
 key_up() {
