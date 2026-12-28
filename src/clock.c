@@ -19,6 +19,7 @@
 #include "params/params.h"
 
 #include <time.h>
+#include <stdarg.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -165,6 +166,30 @@ static void deck_power_place(void) {
 }
 
 /* Time on top (seconds smaller), voltages below, both always shown. */
+/* The clock and the power box are set every 500 ms: a label's text or colour set again as it was is no change, which
+ * LVGL would lay out and draw again all the same */
+static void label_text(lv_obj_t *label, const char *text) {
+    if (strcmp(lv_label_get_text(label), text)) {
+        lv_label_set_text(label, text);
+    }
+}
+
+static void label_fmt(lv_obj_t *label, const char *fmt, ...) {
+    char    text[48];
+    va_list ap;
+
+    va_start(ap, fmt);
+    vsnprintf(text, sizeof(text), fmt, ap);
+    va_end(ap);
+    label_text(label, text);
+}
+
+static void label_color(lv_obj_t *label, lv_color_t color) {
+    if (lv_color_to32(lv_obj_get_style_text_color(label, 0)) != lv_color_to32(color)) {
+        lv_obj_set_style_text_color(label, color, 0);
+    }
+}
+
 static void show_time() {
     time_t      now;
     struct tm   *t;
@@ -181,13 +206,13 @@ static void show_time() {
 
     /* 12-hour: "1:05" and ":30 PM" (12:34:56 PM is 154 px of the 168); VISION has no seconds, the AM or PM in
      * their place (12:34 PM is 130 px of its 132) */
-    lv_label_set_text_fmt(time_label, *ampm ? "%i:%02i" : "%02i:%02i", h, t->tm_min);
+    label_fmt(time_label, *ampm ? "%i:%02i" : "%02i:%02i", h, t->tm_min);
     if (theme_shape.vision) {
-        lv_label_set_text(sec_label, *ampm ? ampm + 1 : "");
+        label_text(sec_label, *ampm ? ampm + 1 : "");
         if (*ampm) lv_obj_clear_flag(sec_label, LV_OBJ_FLAG_HIDDEN);
         else lv_obj_add_flag(sec_label, LV_OBJ_FLAG_HIDDEN);
     } else {
-        lv_label_set_text_fmt(sec_label, ":%02i%s", t->tm_sec, ampm);
+        label_fmt(sec_label, ":%02i%s", t->tm_sec, ampm);
     }
 
     int  show = param_i_get(cfg_power_display);
@@ -222,21 +247,21 @@ static void show_time() {
      * voltage, whatever it says */
     if (v_bat < 3.0f && v_ext < 3.0f) {    /* no reading yet: radio.c gives the first some seconds after start */
         for (int i = 0; i < 4; i++)
-            lv_label_set_text(power_labels[i], "");
+            label_text(power_labels[i], "");
     } else if (no_battery) {        /* a red cross in place of the battery, as Xiegu's app shows it, and
                                      * the plug: nothing to charge, whatever the charging flag says */
-        lv_label_set_text(power_labels[0], LV_SYMBOL_CLOSE);
-        lv_label_set_text(power_labels[1], "");
-        lv_label_set_text(power_labels[2], SYMBOL_PLUG);
-        lv_label_set_text_fmt(power_labels[3], "%.1fv", v_ext);
+        label_text(power_labels[0], LV_SYMBOL_CLOSE);
+        label_text(power_labels[1], "");
+        label_text(power_labels[2], SYMBOL_PLUG);
+        label_fmt(power_labels[3], "%.1fv", v_ext);
         for (int i = 0; i < 4; i++)
-            lv_obj_set_style_text_color(power_labels[i], i == 0 ? TC(tx)
-                                        : (theme_shape.deck && i % 2) ? TC(text_mute) : TC(text_soft), 0);
+            label_color(power_labels[i], i == 0 ? TC(tx)
+                                        : (theme_shape.deck && i % 2) ? TC(text_mute) : TC(text_soft));
     } else if (v_bat < 3.0f) {      /* external power, no battery */
-        lv_label_set_text(power_labels[0], "");
-        lv_label_set_text(power_labels[1], "");
-        lv_label_set_text(power_labels[2], SYMBOL_PLUG);
-        lv_label_set_text_fmt(power_labels[3], "%.1fv", v_ext);
+        label_text(power_labels[0], "");
+        label_text(power_labels[1], "");
+        label_text(power_labels[2], SYMBOL_PLUG);
+        label_fmt(power_labels[3], "%.1fv", v_ext);
     } else {
         power_t pw  = power_get();
         bool    ext = pw.ext;
@@ -248,30 +273,30 @@ static void show_time() {
 
         if (volts) {
             /* The voltages: the battery's after its level, on a supply its sign and its voltage */
-            lv_label_set_text(power_labels[0], bat_sym);
-            lv_label_set_text_fmt(power_labels[1], "%.1fv", v_bat);
-            lv_label_set_text(power_labels[2], !ext ? "" : chg ? LV_SYMBOL_CHARGE : SYMBOL_PLUG);
+            label_text(power_labels[0], bat_sym);
+            label_fmt(power_labels[1], "%.1fv", v_bat);
+            label_text(power_labels[2], !ext ? "" : chg ? LV_SYMBOL_CHARGE : SYMBOL_PLUG);
             if (ext) {
-                lv_label_set_text_fmt(power_labels[3], "%.1fv", v_ext);
+                label_fmt(power_labels[3], "%.1fv", v_ext);
             } else {
-                lv_label_set_text(power_labels[3], "");
+                label_text(power_labels[3], "");
             }
         } else if (pct_v && ext) {
             /* % + V on a supply (#119): the battery's level and %, then the supply's sign and its voltage
              * as Volts has them. No time to full: no room for it. On battery as % + time, below */
-            lv_label_set_text(power_labels[0], bat_sym);
-            lv_label_set_text_fmt(power_labels[1], "%i%%", cap_bat);
-            lv_label_set_text(power_labels[2], chg ? LV_SYMBOL_CHARGE : SYMBOL_PLUG);
-            lv_label_set_text_fmt(power_labels[3], "%.1fv", v_ext);
+            label_text(power_labels[0], bat_sym);
+            label_fmt(power_labels[1], "%i%%", cap_bat);
+            label_text(power_labels[2], chg ? LV_SYMBOL_CHARGE : SYMBOL_PLUG);
+            label_fmt(power_labels[3], "%.1fv", v_ext);
             fit = true;
         } else {
-            lv_label_set_text(power_labels[0], !ext ? bat_sym : chg ? LV_SYMBOL_CHARGE : SYMBOL_PLUG);
-            lv_label_set_text_fmt(power_labels[1], "%i%%", cap_bat);
-            lv_label_set_text(power_labels[2], "");
+            label_text(power_labels[0], !ext ? bat_sym : chg ? LV_SYMBOL_CHARGE : SYMBOL_PLUG);
+            label_fmt(power_labels[1], "%i%%", cap_bat);
+            label_text(power_labels[2], "");
             if (est >= 0) {
-                lv_label_set_text_fmt(power_labels[3], "%s%ih%02i", est_approx ? "~" : "", est / 60, est % 60);
+                label_fmt(power_labels[3], "%s%ih%02i", est_approx ? "~" : "", est / 60, est % 60);
             } else {
-                lv_label_set_text(power_labels[3], "");
+                label_text(power_labels[3], "");
             }
         }
 
@@ -279,8 +304,8 @@ static void show_time() {
         bool low = pw.low;
 
         for (int i = 0; i < 4; i++)
-            lv_obj_set_style_text_color(power_labels[i], low ? TC(tx)
-                                        : (theme_shape.deck && i % 2) ? TC(text_mute) : TC(text_soft), 0);
+            label_color(power_labels[i], low ? TC(tx)
+                                        : (theme_shape.deck && i % 2) ? TC(text_mute) : TC(text_soft));
     }
     power_gaps(fit);
 
@@ -379,7 +404,7 @@ lv_obj_t * clock_init(lv_obj_t * parent) {
     if (!timer_time_sync) {     /* not again on a theme change */
         lv_timer_create(show_time, 500, NULL);
         last_time_sync = get_last_sync_time();
-        timer_time_sync = lv_timer_create(check_time_sync_cb, 200, NULL);
+        timer_time_sync = lv_timer_create(check_time_sync_cb, 2000, NULL);  /* a stat() 5 a second was for nothing */
     }
     return obj;
 }
