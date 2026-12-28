@@ -26,6 +26,7 @@ import tempfile
 import threading
 import time
 import unittest
+from unittest import mock
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 SUPERVISOR = os.path.join(HERE, "..", "..", "rootfs", "usr", "sbin", "x6100-winlink")
@@ -188,6 +189,30 @@ class Predictions(Root):
                 continue
             with open(os.path.join(d, name), "wb") as f:
                 f.write(b"\0" * (size - 1 if name in truncate else size))
+
+    def cached(self, name, size, age):
+        os.makedirs(self.wl.PREDICTIONS, exist_ok=True)
+        path = os.path.join(self.wl.PREDICTIONS, name)
+        with open(path, "wb") as f:
+            f.truncate(size)
+        t = time.time() - age
+        os.utime(path, (t, t))
+
+    def test_prediction_files_do_not_pile_up(self):
+        self.wl.trim_predictions()   # no folder yet
+        now = 1_800_000_000 // 3600 * 3600 + 1800
+        with mock.patch.object(time, "time", return_value=now):
+            self.cached("last hour", 48000, 1801)
+            self.cached("this hour", 48000, 1799)
+            self.cached("clock set back", 48000, -1801)
+            self.wl.trim_predictions()
+            self.assertEqual(os.listdir(self.wl.PREDICTIONS), ["this hour"])
+            for i in range(4):
+                self.cached(f"big {i}", self.wl.PREDICTIONS_MAX // 3, 100 - i)
+            self.wl.trim_predictions()   # over the limit: the oldest go
+            self.assertEqual(sorted(os.listdir(self.wl.PREDICTIONS)), ["big 1", "big 2", "big 3"])
+            self.wl.trim_predictions(everything=True)
+            self.assertEqual(os.listdir(self.wl.PREDICTIONS), [])
 
     def radio(self, pwr, cap):
         """The GUI's radio file with just its power and its cap"""
