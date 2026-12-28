@@ -176,13 +176,16 @@ static const char *span_narrower_label() {
     return z < 8 ? span_label(z << 1) : "Span -\nmin";
 }
 
-/* TX power in the digital apps: press for the next step, up to the apps' 7 W cap */
+/* TX power in the digital apps, after the app and radio limits */
 static const char *dig_pwr_label() {
     static char buf[20];
-    snprintf(buf, sizeof(buf), "Power\n%g W", LV_MIN(cfg_sm.p_pwr.get(), TX_PLAYER_MAX_PWR_W));
+    snprintf(buf, sizeof(buf), "Power\n%g W", tx_player_power());
     return buf;
 }
 
+#ifdef BOARD_X6200
+static constexpr auto dig_pwr_cb = nullptr;    /* readout only: the control ring sets power */
+#else
 /* The setting itself (the radio follows it): radio_set_pwr() alone left the label and the
  * next step on the old value, and the transmission levelled to it */
 static void dig_pwr_cb(button_data_t *data) {
@@ -202,6 +205,7 @@ static void dig_pwr_cb(button_data_t *data) {
         cfg_sm.p_pwr.set(steps[0]);
     }
 }
+#endif
 
 /* TUNE for an external tuner: a press starts it at its own power (the label's), again stops it. ext_tune.c
  * refreshes and marks it as it starts and ends */

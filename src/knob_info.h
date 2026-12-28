@@ -45,4 +45,6 @@ bool knobs_info(bool vol, const char **name, char *val, size_t size, float *leve
 /* What VOL / MFK control now */
 void knobs_set_vol_param(cfg_ctrl_t control);
 void knobs_set_mfk_param(cfg_ctrl_t control);
+/* Brief readout over a digital app, independent of the MFK's usual control */
+void knobs_show_digital_power(float watts);
 #endif

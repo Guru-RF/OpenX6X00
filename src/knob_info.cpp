@@ -17,6 +17,7 @@
 #include "cluster_column.h"
 #include "mfk_control.h"
 #include "vol_control.h"
+#include "voice.h"
 
 #include "cfg/settings_manager.h"
 
@@ -27,6 +28,7 @@
 
 extern "C" {
 #include "gui_styles.h"
+#include "msg_box.h"
 #include "screen_idle.h"
 #include "screen_light.h"
 #include "theme.h"
@@ -171,15 +173,17 @@ class KnobLine {
             return;
         }
 
-        std::string val = knob->value();
+        show_value(knob->name, knob->value().c_str());
+    }
+
+    void show_value(const char *name, const char *val) {
         uint32_t    on = theme_hex(TC_btn_mark), off = theme_hex(TC_text_soft);
         char        buf[64];
 
         if (theme_shape.mono) {     /* 1bit: what the knob changes now in brackets, not in a colour */
-            snprintf(buf, sizeof(buf), edit ? "%s %s: [%s]" : "%s [%s]: %s", arrow, knob->name, val.c_str());
+            snprintf(buf, sizeof(buf), edit ? "%s %s: [%s]" : "%s [%s]: %s", arrow, name, val);
         } else {
-            snprintf(buf, sizeof(buf), "%s #%06x %s:# #%06x %s#", arrow, edit ? off : on, knob->name, edit ? on : off,
-                     val.c_str());
+            snprintf(buf, sizeof(buf), "%s #%06x %s:# #%06x %s#", arrow, edit ? off : on, name, edit ? on : off, val);
         }
         lv_label_set_text(label, buf);
     }
@@ -247,6 +251,39 @@ static bool      covered;           /* the full-screen waterfall is over them (k
 
 static void show_lines();
 
+static KnobLine    power_line(LV_SYMBOL_DOWN);
+static lv_timer_t *power_timer;
+
+static void hide_power(lv_timer_t *timer) {
+    lv_obj_add_flag(power_line.obj(), LV_OBJ_FLAG_HIDDEN);
+    lv_timer_pause(timer);
+}
+
+/* App windows and RTTY's decoder cover the normal knob lines. Show just the power in the MFK
+ * line's place until two seconds after the last turn, or until the main lines come back. */
+void knobs_show_digital_power(float watts) {
+    char value[16], line[32];
+
+    snprintf(value, sizeof(value), BOARD_PWR_LABEL_FMT " W", watts);
+    snprintf(line, sizeof(line), "Power: %s", value);
+    voice_say_ctrl(line);
+    if (!enabled) {
+        msg_update_knob(ENCODER_BIND_MFK, line, true);
+        return;
+    }
+
+    if (!power_line.obj()) {
+        power_line.make(lv_layer_top(), 0);
+        lv_obj_set_style_bg_opa(power_line.obj(), LV_OPA_COVER, 0);   /* over the decoded text */
+        power_timer = lv_timer_create(hide_power, 2000, nullptr);
+    }
+    power_line.show_value("Power", value);
+    lv_obj_align(power_line.obj(), LV_ALIGN_BOTTOM_LEFT, LEFT, -BTN_HEIGHT - 5);
+    lv_obj_clear_flag(power_line.obj(), LV_OBJ_FLAG_HIDDEN);
+    lv_timer_reset(power_timer);
+    lv_timer_resume(power_timer);
+}
+
 static void knob_info_cb(Subject *subj, void *user_data) {
     enabled = cfg_sm.p_knob_info.get();
 }
@@ -295,6 +332,7 @@ static void show_lines() {
 }
 
 void knobs_display(bool on) {
+    if (on && power_timer) hide_power(power_timer);
     wanted = on;
     show_lines();
 }

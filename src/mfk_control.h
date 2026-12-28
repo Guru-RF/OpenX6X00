@@ -34,6 +34,9 @@ void mfk_update(int16_t diff);
 /* The next (dir > 0) or previous control bound to the MFK */
 void mfk_change_ctrl(int16_t dir);
 
+/* The X6200's control ring, positive to the right. False leaves the turn to the usual PREV/NEXT keys. */
+bool mfk_digital_power(int32_t steps);
+
 /* Spoken after an MFK press: choosing or changing, and the control */
 void mfk_say_state();
 

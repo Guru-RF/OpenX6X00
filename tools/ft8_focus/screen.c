@@ -8,5 +8,6 @@ void fixture_screen(void) {
     freq_lock = subject_i_create(false);
     lv_obj_add_event_cb(obj, front_key_cb, EVENT_KEYPAD, NULL);
     buttons_init(obj);
+    knobs_init(obj);
     main_screen_keys_enable(true);
 }

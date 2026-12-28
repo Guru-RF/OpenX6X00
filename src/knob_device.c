@@ -12,6 +12,7 @@
 
 #include "gui_wake.h"
 #include "knob_device.h"
+#include "mfk_control.h"
 #include "mfk_device.h"
 #include "perf_hud.h"
 
@@ -53,6 +54,9 @@ static void vol_read(lv_indev_drv_t *drv, lv_indev_data_t *data) {
 
             ctl_local_input();
             if (!woke) {
+                /* The control ring in the digital apps works on every page, even when a map or list has
+                 * the keys. Take the whole turn before making PREV/NEXT keys. Left counts positive here. */
+                if (knob->mfk_step && sum && mfk_digital_power(-sum)) return;
                 knob->pending          = sum;
                 data->continue_reading = true;
             }

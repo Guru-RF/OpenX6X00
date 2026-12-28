@@ -8,8 +8,8 @@
 
 /* The X6200's lower knob has two rings, each a device of its own. One of them is the MFK proper (it changes the
  * value or chooses the control on the main screen, and walks the items of apps, lists, menus and Settings), the other
- * steps the MFK's control on the main screen and does nothing elsewhere. Settings > Display > INTERFACE > MFK rings
- * says which is which: Stock (the outer ring is the MFK, the inner one steps the control, as the maker's firmware) or
+ * steps the MFK's control on the main screen and sets TX power in the apps with btn_dig_pwr. Settings > Display >
+ * INTERFACE > MFK rings says which is which: Stock (outer ring MFK, inner ring control, as the maker's firmware) or
  * Swapped. The X6100's MFK has one ring: the outer one here, always the MFK.
  *
  * What a ring's device sends becomes clicks here: mfk_ring_scale[] below is THE place for a ring's direction and
