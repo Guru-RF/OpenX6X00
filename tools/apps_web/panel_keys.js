@@ -39,6 +39,26 @@ assert.deepEqual(take(), []);
 click(doc.getElementById('pttbtn'), 0);
 assert.deepEqual(take(), []);
 
+/* In the narrow layout the strip stays above the chosen task, ahead of the radio. */
+const phone = between(p.source, '@media (max-width: 520px)', '\n}');
+assert.match(phone, /\.compact \.pn-strip\s*\{[^}]*display:flex[^}]*position:sticky/);
+assert.match(phone, /\.compact \.pn-radio\s*\{[^}]*order:1/);
+for (const id of ['phone-trx', 'phone-stop', 'phone-ptt', 'phone-log']) {
+  assert.ok(doc.querySelector('.pn-strip #' + id), id);
+}
+p.key('keydown', ' ', doc.getElementById('phone-ptt'));
+p.key('keyup', ' ', doc.getElementById('phone-ptt'));
+assert.deepEqual(take(), ['ptt']);
+p.eval(between(p.script, '$("#phone-log").on', '/* The fields outlive'));
+doc.getElementById('phone-log').click();
+assert.equal(doc.activeElement.id, 'lg-call');
+assert.equal(doc.getElementById('phone-log').textContent, 'Save');
+p.$('#lg-log').on('click', () => sent.push('log'));
+p.$('#lg-call').val('W1AW');
+doc.getElementById('phone-log').click();
+assert.deepEqual(take(), ['log']);
+doc.querySelector('[data-tab=spots]').click();
+
 for (const el of doc.querySelectorAll('[data-knob]')) {
   click(el, 0);
   assert.deepEqual(take(), ['knob ' + el.dataset.knob + ' ' + el.dataset.step]);
