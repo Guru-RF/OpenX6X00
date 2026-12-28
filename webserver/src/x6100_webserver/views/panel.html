@@ -47,6 +47,7 @@
 .b:active small, .b.down small { color:#dde; }
 .b.on { border-color:var(--pon); box-shadow:inset 0 -3px 0 var(--pon); }
 .b.ptt { height:56px; background:#4a1a1a; border-color:#7a2a2a; font-size:15px; color:#fff; }
+.b.ptt.warn { height:auto; min-height:56px; padding:4px; font-size:13px; }
 .b.ptt.down { background:#e03030; border-color:#e03030; }
 .b.xtune.down { background:#9a6200; border-color:#d08a10; color:#fff; }   /* TUNE for an external tuner on the air */
 .b.xtune.warn { background:#5a3a10; border-color:#8a5a16; }
@@ -220,6 +221,7 @@ body.app h2, body.app #intro, body.app #intro-away { display:none; }
   <span class="status" id="st" role="status"></span>
 </div>
 
+<details id="outcomes" class="sub" hidden></details>
 <div class="pn" id="pn">
   <div class="pn-strip">
     <span class="chip" id="phone-trx" role="status">--</span>
@@ -373,7 +375,7 @@ body.app h2, body.app #intro, body.app #intro-away { display:none; }
 
 
 <script src="/static/js/radio_link.js?v=2"></script>
-<script src="/static/js/radio_session.js?v=10"></script>
+<script src="/static/js/radio_session.js?v=11"></script>
 <script>
 (function() {
   "use strict";
@@ -402,7 +404,11 @@ body.app h2, body.app #intro, body.app #intro-away { display:none; }
    * second kind comes with holds(), true while it is so, and goes once it is not: statusCheck() at a change of
    * access or control, and every second (#58: "Take control first" stayed up after control had come back) */
   let stHolds = null;
-  function status(text, error, holds) { stHolds = holds || null; $st.toggleClass("error", !!error).html('<span class="dot"></span>').append(document.createTextNode(text)); }
+  function status(text, error, holds) {
+    if (text === "Connected" && $st.hasClass("error") && (!stHolds || stHolds())) return;
+    stHolds = holds || null;
+    $st.toggleClass("error", !!error).html('<span class="dot"></span>').append(document.createTextNode(text));
+  }
   function statusCheck() { if (stHolds && !stHolds()) { stHolds = null; $st.removeClass("error").empty(); } }
   /* An https page's sockets on its own address and port, the certificate accepted for the page's (#58): tailscaled
    * hands the Funnel page's to the radio's ports, the radio's https server its own page's. On ports of their own
@@ -495,13 +501,20 @@ body.app h2, body.app #intro, body.app #intro-away { display:none; }
   const WANT_MS = 2000;
   let want = {};
   function cur(k) { return want[k] ? want[k].v : state[k]; }
+  function wantDone(k, confirmed) {
+    if (want[k] && want[k].spot) radioOutcome(confirmed ? "spot" : "spotError");
+    delete want[k];
+  }
   function wantCheck() {
     Object.keys(want).forEach(function(k) {
       const w = want[k], got = k === "pwr" ? Math.abs(state.pwr - w.v) < 0.05 : state[k] === w.v;
-      if (got || Date.now() - w.t > WANT_MS) delete want[k];
+      if (got || Date.now() - w.t > WANT_MS) wantDone(k, got);
     });
   }
-  function wantDrop() { if (Object.keys(want).length) { want = {}; showState(); } }
+  function wantDrop() {
+    const keys = Object.keys(want);
+    if (keys.length) { keys.forEach(k => wantDone(k, false)); showState(); }
+  }
   /* May the page ask for a change and show it as asked? Not when it knows the radio would refuse: the reason,
    * and the dialog that changes it */
   function refusal() { return !link.up ? "No link to the radio: nothing is sent" : link.stalled ? "The radio does not answer: nothing is sent until it does" : ses.can(); }
@@ -725,10 +738,11 @@ body.app h2, body.app #intro, body.app #intro-away { display:none; }
     want.freq = {v: hz, t: Date.now()};               /* shown at once as asked, the radio confirms */
     if (!tuneTimer) tuneTimer = setTimeout(function() {
       tuneTimer = null;
-      if (tuneWant !== null && !set("freq", tuneWant)) { delete want.freq; showState(); }
+      if (tuneWant !== null && !set("freq", tuneWant)) { wantDone("freq", false); showState(); }
       tuneWant = null;
     }, 40);
     showState();
+    return true;
   }
   function roundStep(hz) { const st = Math.min(state ? state.step : 100, 5000); return Math.round(hz / st) * st; }   /* a tap or drag: to 5 kHz at most, with 10-100 kHz steps too (#234) */
   function zoomTo(z) { z = Math.max(1, Math.min(8, z)); if (state && z !== state.zoom) set("zoom", z); }
@@ -932,7 +946,11 @@ body.app h2, body.app #intro, body.app #intro-away { display:none; }
       const button = $("<button type='button'>").attr("aria-label", label.filter(Boolean).join(", "));
       button.append($("<span class='f'>").text(fmtK(sp.f)), $("<b>").text(sp.c), $("<span class='m'>").text(sp.m), $("<span class='a'>").text(sp.a + "m"));
       if (sp.k) button.append($("<span class='k'>").text(sp.k + " · " + sp.s));
-      button.on("click", function() { tuneTo(sp.f); });
+      button.on("click", function() {
+        if (!tuneTo(sp.f)) radioOutcome("spotError");
+        else if (want.freq) want.freq.spot = true;
+        else radioOutcome("spot");   /* already on that frequency */
+      });
       const li = $("<li>").toggleClass("al", !!sp.al).attr("data-f", sp.f).append(button);
       ul.append(li);
       if (freq === String(sp.f) && call === sp.c) restore = button[0];
@@ -1223,6 +1241,8 @@ body.app h2, body.app #intro, body.app #intro-away { display:none; }
     const p = pend[id];
     if (!p) return;           /* another tab's QSO (the radio tells every page of the session), or one forgotten */
     if (r === "pending") { p.asks = 0; logRow(id, p.label, "waiting for the radio"); return; }
+    /* logTick repeats a missing answer. Keep only the first timeout in the history. */
+    if (!silent || p.asks === 4) radioOutcome(r === "ok" ? "logged" : r === "no" || r === "conflict" ? "logRefused" : "unknown");
     if (r === "ok") {
       logRow(id, p.label, "logged"); status("QSO logged");
       if (p.draft && $("#lg-call").val().trim().toUpperCase() === logCall(p)) { $("#lg-call, #lg-name").val(""); draftSave(); }   /* the form still shows it */
@@ -1320,7 +1340,12 @@ body.app h2, body.app #intro, body.app #intro-away { display:none; }
       if (head === "err" && xtune.err(body)) return; /* a tune refused or stopped by the radio: the TUNE button says so */
       if (head === "err" && ptt.err(body)) return;   /* a refused or ended transmission: the PTT button says so */
       if (head === "clk") { clockAnswer(body); return; }
-      if (head === "state") { state = JSON.parse(body); stateAt = Date.now(); radioTx(!!state.tx); showState(); requestDraw(); }
+      if (head === "state") {
+        state = JSON.parse(body); stateAt = Date.now();
+        /* Only a fresh report confirms RX. showState also redraws cached values. */
+        if (state.tx === 0 || state.tx === 1 || typeof state.tx === "boolean") radioTx(!!state.tx);
+        showState(); requestDraw();
+      }
       else if (head === "m") showMeter(parseFloat(body));
       else if (head === "t") { const a = body.split(" "); showTx(parseFloat(a[0]), parseFloat(a[1]), parseFloat(a[2])); }
       else if (head === "spots") { spots = JSON.parse(body); showSpots(); requestDraw(); }
@@ -1333,7 +1358,14 @@ body.app h2, body.app #intro, body.app #intro-away { display:none; }
       else if (head === "ft8") { ft8 = JSON.parse(body); ft8At = Date.now(); showFt8(); }
       else if (head === "ft8r") addFt8Row(JSON.parse(body));
       else if (head === "cw") addCw(JSON.parse(body));
-      else if (head === "logged") { const a = body.split(" "); if (a.length > 1) logAnswer(a[0], a[1]); else status(body === "ok" ? "QSO logged" : "QSO not logged (see the radio)", body !== "ok"); }
+      else if (head === "logged") {
+        const a = body.split(" ");
+        if (a.length > 1) logAnswer(a[0], a[1]);
+        else {
+          radioOutcome(body === "ok" ? "logged" : "logRefused");
+          status(body === "ok" ? "QSO logged" : "QSO not logged (see the radio)", body !== "ok");
+        }
+      }
       else if (head === "err") status(body, true, ses.holds(body));
     } catch (e) { status("Bad message: " + e, true); }
   }
@@ -1405,8 +1437,8 @@ body.app h2, body.app #intro, body.app #intro-away { display:none; }
     if (!FUNNEL) { fieldRequest++; showField(null); }
     const hadKeys = letGo("The link dropped: the transmission is over. Press PTT again when it is back");
     radio.classList.add("stale");
-    if (hadKeys) status("Connection lost: keys released, press again when it is back", true);
-    else if (wasUp) status("Connection lost", true);
+    if ((hadKeys || wasUp) && !$st.hasClass("error"))
+      status(hadKeys ? "Connection lost: keys released, press again when it is back" : "Connection lost", true, function() { return !link.up; });
     view();
   }
   function stalled(on) {
@@ -1564,7 +1596,7 @@ body.app h2, body.app #intro, body.app #intro-away { display:none; }
     } else if (!txOn) tlink.send("audio_stop:0;");
   });
   $("#mic").on("click", function() {
-    if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) { status(secure ? "No microphone access in this browser" : "Microphone: open the https page (link below)", true); return; }
+    if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) { radioOutcome("micError"); status(secure ? "No microphone access in this browser" : "Microphone: open the https page (link below)", true); return; }
     micOn = !micOn; $("#mic").attr("aria-pressed", String(micOn));
     ptt.release();                                   /* the TX audio path changes: no transmission carries over */
     if (micStream) { micStream.getTracks().forEach(function(t) { t.stop(); }); micStream = null; }
@@ -1573,15 +1605,15 @@ body.app h2, body.app #intro, body.app #intro-away { display:none; }
       micState = "asking"; status("Asking the browser for the microphone...");
       navigator.mediaDevices.getUserMedia({audio: {echoCancellation: false, noiseSuppression: true, autoGainControl: true}, video: false}).then(function(s) {
         if (req !== micReq) { s.getTracks().forEach(function(t) { t.stop(); }); return; }
-        micStream = s; micState = "ready"; status("Microphone ready: PTT transmits the browser's microphone", false, function() { return micStream === s; });
-        s.getTracks().forEach(function(t) { t.onended = function() { if (micStream === s) { micState = "off"; micOn = false; $("#mic").attr("aria-pressed", "false"); micStream = null; ptt.lost("The microphone went away: transmission ended"); ptt.render(); } }; });
+        micStream = s; micState = "ready"; radioOutcome("mic"); status("Microphone ready: PTT transmits the browser's microphone", false, function() { return micStream === s; });
+        s.getTracks().forEach(function(t) { t.onended = function() { if (micStream === s) { micState = "off"; micOn = false; $("#mic").attr("aria-pressed", "false"); micStream = null; radioOutcome("micError"); ptt.lost("The microphone went away: transmission ended"); ptt.render(); } }; });
         if (!actx) actx = new (window.AudioContext || window.webkitAudioContext)();
         ptt.render();
       }, function(e) {
         if (req !== micReq) return;
-        micOn = false; micState = "refused"; $("#mic").attr("aria-pressed", "false"); status("Microphone refused: " + e.message, true); ptt.render();
+        micOn = false; micState = "refused"; radioOutcome("micError"); $("#mic").attr("aria-pressed", "false"); status("Microphone refused: " + e.message, true); ptt.render();
       });
-    } else { micState = "off"; status("Microphone off: PTT transmits the microphone at the radio"); }
+    } else { micState = "off"; radioOutcome("micOff"); status("Microphone off: PTT transmits the microphone at the radio"); }
     ptt.reset();
   });
   /* GPS: the phone's position to the radio ("pos LAT LON ACC"), Field Ops' place when no GPS is plugged in. Sent when

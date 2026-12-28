@@ -172,6 +172,7 @@ const awayButton = p => [...p.doc.querySelectorAll('#ses button')].find(b => b.t
     let ids = 0;
     p.ctx.setInterval = () => ++ids;                 /* the page keeps its poll's id, and tests it */
     p.ctx.$.post = (url, data, cb) => { const r = p.$.ajax({url: url, type: 'POST', success: cb}); r.fail = () => r; return r; };
+    p.scripts.forEach(file => p.run(file));
     p.run(p.script, 'views/update.html');
     p.$.requests.shift().ok({running: '0.3.7', job: {running: false, what: '', result: ''}});
     return p;
@@ -202,6 +203,7 @@ const awayButton = p => [...p.doc.querySelectorAll('#ses button')].find(b => b.t
     const p = page('update.html');
     p.ctx.setInterval = () => 1;
     p.ctx.$.post = (url, data, cb) => { const r = p.$.ajax({url: url, type: 'POST', success: cb}); r.fail = () => r; return r; };
+    p.scripts.forEach(file => p.run(file));
     p.run(p.script, 'views/update.html');
     const look = p.$.requests.shift();
     p.$('#rollback').trigger('click');
@@ -213,6 +215,7 @@ const awayButton = p => [...p.doc.querySelectorAll('#ses button')].find(b => b.t
   }
   {
     const p = page('update.html');
+    p.scripts.forEach(file => p.run(file));
     p.run(p.script, 'views/update.html');
     p.$.requests.shift().ok({running: '0.3.6', job: {running: false, what: 'rollback', result: 'ok back to 0.3.6'}});
     check('the page opened later: a job of before not shown as if just done', rstatus(p).textContent === '', rstatus(p).textContent);

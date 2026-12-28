@@ -597,6 +597,13 @@ class RemoteReadiness(unittest.TestCase):
         self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
 
 
+class BrowserOutcomes(unittest.TestCase):
+    @unittest.skipUnless(shutil.which("node"), "no node")
+    def test_outcomes(self):
+        r = subprocess.run(["node", os.path.join(HERE, "outcomes.js")], capture_output=True, text=True)
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+
+
 class PanelKeyboard(unittest.TestCase):
     @unittest.skipUnless(shutil.which("node"), "no node")
     def test_frequency_and_filters(self):

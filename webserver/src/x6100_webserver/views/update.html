@@ -2,6 +2,7 @@
 <h2><svg class="i"><use href="#i-download"/></svg>Update</h2>
 <p class="sub">The radio installs a newer OpenX6X00 by itself: the GUI, the web pages, the helpers and their data, from the project's GitHub releases or from a bundle file. The files are checked against the project's signature, the previous version is kept, and the radio software restarts at the end (about a minute). A version that does not come up is put back automatically. The kernel and the WiFi driver still come with a card image.</p>
 
+<details id="outcomes" class="sub" hidden></details>
 <div class="dp-card">
   <div class="dp-head"><span class="dp-ico"><svg class="i"><use href="#i-cpu"/></svg></span><div><h3>Version</h3><p>What runs now, and the latest release</p></div></div>
   <div class="dp-row"><div class="dp-lbl"><b>Running</b></div><div class="dp-ctl" id="running">-</div></div>
@@ -42,8 +43,10 @@
   </div>
 </div>
 
+<script src="/static/js/radio_session.js?v=11"></script>
 <script>
 var showStatus = function(sel, text, error=false) {
+  if (error) radioOutcome("updateError");
   const el = $(sel);
   el.toggleClass("error", error);
   el.html('<span class="dot"></span>').append(document.createTextNode(text));
@@ -90,7 +93,10 @@ var render = function(st, mine) {
     if (poll) { clearInterval(poll); poll = null; }
     var r = st.job.result || "";
     var sel = st.job.what == "install" ? "#ustatus" : st.job.what == "rollback" ? "#rstatus" : "#status";
-    if (r.startsWith("ok")) showStatus(sel, "Done: " + r.slice(3) + ". The radio software is restarting; this page comes back in a moment.");
+    if (r.startsWith("ok")) {
+      radioOutcome("updated");
+      showStatus(sel, "Done: " + r.slice(3) + ". The radio software is restarting; this page comes back in a moment.");
+    }
     else showStatus(sel, r.replace(/^error /, "Failed: "), true);
     setTimeout(refresh, 8000);
   }
@@ -107,6 +113,7 @@ $("#check").on("click", function() {
   showStatus("#status", "Asking GitHub...");
   $.get('/api/update/check', {}, function(c) {
     if (c.error) { showStatus("#status", c.error, true); return; }
+    radioOutcome("checked");
     $("#latest").text(c.latest ? "v" + c.latest : "no release yet");
     $("#notes").text((c.notes || "").split("\n")[0].slice(0, 120));
     $("#upgrade").toggle(!!c.newer);

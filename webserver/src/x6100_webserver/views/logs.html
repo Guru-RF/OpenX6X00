@@ -2,6 +2,7 @@
 <h2><svg class="i"><use href="#i-book"/></svg>Logs</h2>
 <p class="sub">Every QSO on the radio, day by day: the day's logs (FT8, FT4, JS8 and the phone's logger) and the POTA/SOTA activations. Edit a QSO in place, delete QSOs or whole days, export what the filter shows as ADIF or CSV. A QSO deleted or edited here is so in the radio's worked-before list too, the one FT8, FT4 and JS8 mark the calls by, and in the apps' own files (<code>ft_log.adi</code>, <code>js8call_log.adi</code>). Below them, <a href="#textlog">the keyboard modes' text</a>.</p>
 
+<details id="outcomes" class="sub" hidden></details>
 <section class="dp-card">
   <div class="dp-head"><span class="dp-ico"><svg class="i"><use href="#i-search"/></svg></span><div><h3>Filter and export</h3><p>Export, and Delete shown, work on the QSOs the filter shows</p></div></div>
   <div class="dp-body">
@@ -53,12 +54,14 @@
   <input name="sel"><input name="fmt">
 </form>
 
+<script src="/static/js/radio_session.js?v=11"></script>
 <script>
 var qsos = [], active = "";
 const COLS = [["time_on", "UTC"], ["call", "Call"], ["freq", "MHz"], ["band", "Band"], ["mode", "Mode"],
               ["rst_sent", "Sent"], ["rst_rcvd", "Rcvd"], ["name", "Name"], ["gridsquare", "Grid"], ["ref", "Ref"], ["comment", "Comment"]];
 
 var showStatus = function(text, error=false) {
+  if (error) radioOutcome("logError");
   const el = $("#status");
   el.toggleClass("error", error);
   el.html('<span class="dot"></span>').append(document.createTextNode(text));
@@ -197,6 +200,7 @@ var load = function(msg, error=false) {
     fillSelect("#f-mode", "mode", "All modes");
     render();
     showWorked(r.worked);
+    if (msg && !error) radioOutcome("logChanged");
     if (msg) showStatus(msg, error);
   }).fail(fail);
 }
