@@ -186,7 +186,7 @@ scenario(() => {
   const req = next(p, '/api/channels/0');
   p.type(tr('FT8 20|14074000|USB-D').querySelector('.name'), 'FT8 Y');
   req.ok({max: 100, channels: [chan('FT8 X', 14074000)]});
-  check('Memories, a channel renamed X, typed Y while it is saved', view(p, tr('FT8 X|14074000|USB-D')), {values: 'FT8 Y|14.074|USB-D|FAST|false|false', st: 'unsaved', save: true, warns: true});
+  check('Memories, a channel renamed X, typed Y while it is saved', view(p, tr('FT8 X|14074000|USB-D')), {values: 'FT8 Y|14.074|USB-D|FAST|false|false|', st: 'unsaved', save: true, warns: true});
 });
 
 scenario(() => {
@@ -212,7 +212,7 @@ scenario(() => {
   req.fail(409, 'error', changed([chan('FT8 40', 7074000)]));
   check('Memories, FT8 20 deleted on the radio meanwhile: the radio\'s list, the draft kept',
         Object.assign(view(p, tr('FT8 40|7074000')), {rows: p.doc.querySelectorAll('#channels tbody tr').length}),
-        {values: 'FT8 40|7.074|CW|FAST|false|false', st: 'failed', save: true, warns: true, rows: 1});
+        {values: 'FT8 40|7.074|CW|FAST|false|false|', st: 'failed', save: true, warns: true, rows: 1});
   tr('FT8 40|7074000').querySelector('.save').click();
   req = next(p, '/api/channels/0');
   check('Memories, Save again: to the channel where it is now', {was: req.body.was, mode: req.body.mode}, {was: chan('FT8 40', 7074000), mode: 'CW'});
@@ -331,7 +331,7 @@ scenario(() => {
   tr(1).querySelector('.save').click();
   check('Bands, the row\'s fields and Close while its save is on its way', {editable: editable(tr(1)), warns: p.leaving()}, {editable: 0, warns: true});
   next(p, '/api/bands/1').fail(0, 'error');
-  check('Bands, the save failed', Object.assign(view(p, tr(1)), {editable: editable(tr(1))}), {values: '20m X|14|14.35|2|0|true', st: 'failed', save: true, warns: true, editable: 7, bar: '1 unsaved'});
+  check('Bands, the save failed', Object.assign(view(p, tr(1)), {editable: editable(tr(1))}), {values: '20m X||14|14.35|2|0|true', st: 'failed', save: true, warns: true, editable: 8, bar: '1 unsaved'});
   tr(1).querySelector('.save').click();
   next(p, '/api/bands/1').ok({});
   next(p, '/api/bands').ok([band(1, '20m X'), band(2, '17m')]);
