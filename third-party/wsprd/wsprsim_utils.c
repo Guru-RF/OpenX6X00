@@ -218,9 +218,11 @@ int get_wspr_channel_symbols(char *rawmessage, char *hashtab, char *loctab, unsi
         ihash = nhash(callsign, strlen(callsign), (uint32_t)146);
         m = 128 * ihash + ntype + 64;
 
-        char grid6[7];
-        memset(grid6, 0, sizeof(char) * 7);
+        /* Rotate JO22 as "O22  J". NUL padding would make pack_call
+         * stop before the first letter of the locator. */
+        char grid6[7] = "      ";
         j = strlen(grid);
+        if (j != 4 && j != 6) return 0;
         for (i = 0; i < j - 1; i++) {
             grid6[i] = grid[i + 1];
         }

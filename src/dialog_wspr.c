@@ -458,7 +458,7 @@ static void *cycle_thread_cb(void *arg) {
     uint32_t tx_n = 0;
     bool     prepared = false;
     bool     hop_asked = false;
-    bool     paired = strchr(my_call, '/') && strlen(my_grid) >= 6;
+    bool     paired = strchr(my_call, '/') != NULL;
     bool     locator_due[WSPR_HOP_BANDS + 1] = {false};
     int      tx_band = 0;
 

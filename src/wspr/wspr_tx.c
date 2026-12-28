@@ -71,7 +71,7 @@ static bool encode_frame(const char *call, const char *grid, int dbm, bool locat
         return false;
     }
     if (locator) {
-        if (!strchr(call, '/') || strlen(grid) < 6) {
+        if (!strchr(call, '/')) {
             return false;
         }
         snprintf(msg, sizeof(msg), "<%s> %.6s %d", call, grid, dbm);
