@@ -122,6 +122,10 @@ typedef struct {
     int         audio;      /* what each transmission sends: the FT8 tone (0), or one of audio_t */
     float       spike_s;    /* one stray reading in each transmission, the first from here on, 0 none... */
     float       spike_w;    /* ...reads this */
+    float       spike_alc;  /* ...or this ALC, the power as it is... */
+    float       spike_for_s;    /* ...and all those in this long, 0 the one */
+    bool        limiter;    /* the power held and the ALC read as gdyuldin's base does it (base_limit), not alc */
+    const char *ver;        /* the firmware it reports, NULL as start() has it */
 } scenario_t;
 
 static const scenario_t *sc;
@@ -135,6 +139,9 @@ static struct {
     bool     clipped;       /* the codec's output went over full scale */
     bool     cold;          /* cold_db held back still */
     const char *ver;        /* the firmware it reports, NULL Xiegu's */
+    float    slow;          /* limiter: what its slow limiter leaves of the audio */
+    float    held_w;        /* limiter: the power it holds, and its ALC */
+    float    held_alc;
 } base;
 
 /* One transmission as it was on the air, a point each 50 ms from its first audio: how the base was driven, and what the
@@ -144,6 +151,7 @@ static struct {
 static struct {
     float drive[TRACE_MAX];
     float pwr[TRACE_MAX];
+    float alc[TRACE_MAX];
     int   n;                /* points */
     int   audio;            /* those with audio: after them the queue only plays out */
 } trace;
@@ -269,27 +277,59 @@ static unsigned drive_ticks;
  * first 0.5 dB, then 0.4 W a fifth of a second later */
 #define COLD_OFF_W 0.26f
 
+/* The drive the readings show now */
+static float drive_read(void) {
+    return drive_hist[(drive_ticks - 1 - (unsigned)lrintf(sc->lag_s / 0.05f)) % DRIVE_HIST];
+}
+
+static float set_w(void) {
+    return base.pwr > 0.0f ? base.pwr : setting;
+}
+
+/* gdyuldin's base as it holds the power (Guru-RF/X6200-Baseband 02dfac38, App/app_alc.c), 50 ms of it. The slow
+ * limiter comes down while the power is over 1.03 times the setting, goes up again while it is under 0.97 and stays
+ * between the two, from one transmission to the next too; the fast one leaves 1.05 times the setting. The ALC it
+ * reports is what the lower of them takes off, with what is still over the setting: its square root, 10 for 16 dB */
+static void base_limit(void) {
+    float set  = set_w();
+    float in   = set * powf(10.0f, (drive_read() - sc->knee_db) / 10.0f);
+    float fast = fminf(1.0f, 1.05f * set / in);
+    float left, db;
+
+    for (int ms = 0; ms < 50; ms++) {
+        float g = base.slow, p = in * fminf(g * g, fast);
+
+        if (p > 1.03f * set) base.slow += (g * sqrtf(set / p) - g) / 50.0f;
+        if (p < 0.97f * set) base.slow += (1.0f - g) / (p < 0.05f * set ? 10000.0f : 1000.0f);
+    }
+    left          = fminf(base.slow * base.slow, fast);
+    base.held_w   = in * left;
+    db            = -10.0f * log10f(left) + fmaxf(0.0f, 10.0f * log10f(base.held_w / set));
+    base.held_alc = fminf(10.0f, floorf(100.0f * sqrtf(db / 16.0f) + 0.5f) / 10.0f);
+}
+
 /* One reading of the base: what it puts out for the drive, after the key, at the band's top */
 static void base_reading(void) {
     float s     = (atomic_load(&virt_ns) - base.key_ns) / 1e9f;
-    float set   = base.pwr > 0.0f ? base.pwr : setting;
-    float drive = drive_hist[(drive_ticks - 1 - (unsigned)lrintf(sc->lag_s / 0.05f)) % DRIVE_HIST]
-                - (base.cold ? sc->cold_db : 0.0f);
+    float set   = set_w();
+    float drive = drive_read() - (base.cold ? sc->cold_db : 0.0f);
     float p     = drive >= sc->knee_db ? set : set * powf(10.0f, (drive - sc->knee_db) / 10.0f);
 
+    if (sc->limiter) p = base.held_w;
     if (p >= COLD_OFF_W) base.cold = false;
 
     if (sc->reach_w > 0.0f && p > sc->reach_w) p = sc->reach_w;
     if (sc->ramp_w_s > 0.0f) p = fminf(p, floorf(s * sc->ramp_w_s * 10.0f) / 10.0f);
     p *= sc->over > 0.0f ? sc->over : 1.0f;
     p += sc->noise_w * (2.0f * rnd01() - 1.0f);
-    if (sc->spike_s > 0.0f && s >= sc->spike_s && !tx.spiked) {
-        p         = sc->spike_w;
+    reading_alc = sc->alc_share > 0.0f && rnd01() < sc->alc_share ? sc->alc : sc->limiter ? base.held_alc : 0.0f;
+    if (sc->alc_db > 0.0f) reading_alc = fminf(10.0f, fmaxf(reading_alc, (drive - sc->knee_db) * sc->alc_db));
+    if (sc->spike_s > 0.0f && s >= sc->spike_s && (!tx.spiked || s < sc->spike_s + sc->spike_for_s)) {
+        if (sc->spike_alc > 0.0f) reading_alc = sc->spike_alc;
+        else p = sc->spike_w;
         tx.spiked = true;
     }
     reading_pwr = p > 0.0f ? floorf(p * 10.0f + 1e-4f) / 10.0f : 0.0f;
-    reading_alc = sc->alc_share > 0.0f && rnd01() < sc->alc_share ? sc->alc : 0.0f;
-    if (sc->alc_db > 0.0f) reading_alc = fminf(10.0f, fmaxf(reading_alc, (drive - sc->knee_db) * sc->alc_db));
     reading_id++;
 
     if (s >= 2.0f && tx.at2 < 0.0f) tx.at2 = reading_pwr;
@@ -322,9 +362,11 @@ static void base_tick(float drive_db) {
 
     atomic_fetch_add(&virt_ns, 50000000ULL);
     drive_hist[drive_ticks++ % DRIVE_HIST] = drive_db;
+    if (base.modem && sc->limiter) base_limit();
     if (base.modem && ++ticks % (unsigned)(sc->read_every > 0 ? sc->read_every : 1) == 0) base_reading();
     if (trace.n < TRACE_MAX) {
         trace.drive[trace.n] = drive_db;
+        trace.alc[trace.n]   = reading_alc;
         trace.pwr[trace.n++] = reading_pwr;
     }
 }
@@ -427,12 +469,13 @@ static void audio_make(void) {
 static void start(const scenario_t *s) {
     sc          = s;
     setting     = s->pwr;
-    base        = (typeof(base)){.cold = s->cold_db > 0.0f};
+    base        = (typeof(base)){.cold = s->cold_db > 0.0f, .slow = 1.0f};
     zero_w_said = 0;
     rnd         = 1;
     params.ft8_output_gain_offset.x = s->start_db;
     dial       += 1000;     /* another frequency: nothing left of the scenario before */
     if (s->cold_db > 0.0f || s->knee_db > 6.0f) base.ver = "1.2.4-rfg4";
+    if (s->ver) base.ver = s->ver;
     params_str_set(&params.ft8_output_gain_base, radio_base_ver_str());     /* start_db was found on it */
 }
 
@@ -891,6 +934,239 @@ static void ours_bounds(bool verbose) {
           ft8_at.name, params.ft8_output_gain_offset.x);
 }
 
+/* ---- gdyuldin's base from 1.2.4-rfg8 on ---------------------------------------------------------------------- */
+
+/* The bench's X6200 on 1.2.4-rfg8, which takes the audio 8 dB louder, 1.0 W set, FT8 at 14.074 MHz: the +6.90 dB kept
+ * was rfg7's, so the transmission began at the default, and read 1.0 W and ALC 1.8 from its start to its end. On rfg7
+ * the default gave 0.2 W, and +6.97 dB 0.9 W, with ALC 0 */
+#define RFG8 .pwr = 1.0f, .knee_db = -0.52f, .lag_s = 0.85f, .limiter = true, .ver = "1.2.4-rfg8"
+#define RFG7 .pwr = 1.0f, .knee_db = 6.98f, .lag_s = 0.85f, .ver = "1.2.4-rfg7"
+
+/* The most ALC read for the audio from from_s into the last transmission on, to to_s (0: to its last block) */
+static float air_alc(float from_s, float to_s) {
+    int   lag = (int)lrintf(sc->lag_s / 0.05f);
+    int   end = to_s > 0.0f ? (int)lrintf(to_s / 0.05f) : trace.audio - 2;
+    float a   = 0.0f;
+
+    for (int i = (int)lrintf(from_s / 0.05f); i < end && i + lag < trace.n; i++) a = fmaxf(a, trace.alc[i + lag]);
+    return a;
+}
+
+static void rfg8_bench(bool verbose) {
+    static const scenario_t ft8 = {.name = "1.2.4-rfg8, FT8 at 1 W", RFG8, .start_db = 6.9f, .audio = AUDIO_FT8};
+    static const scenario_t rfg7 = {.name = "1.2.4-rfg7, FT8 at 1 W", RFG7, .audio = AUDIO_FT8};
+    int   moved = 0;
+    float level;
+
+    if (verbose) printf("  %s\n", ft8.name);
+    start(&ft8);
+    params_str_set(&params.ft8_output_gain_base, "1.2.4-rfg7");
+    send();
+    say(verbose, 1);
+    level = params.ft8_output_gain_offset.x;
+    check(tx.top_drive < 0.1f && air_min(0.3f, 1.0f) >= 0.99f && fabsf(air_alc(0.3f, 1.0f) - 1.8f) < 0.05f,
+          "%s: rfg7's +6.9 dB not applied, the drive at most %.1f dB: %.1f W and ALC %.1f at first, as on the bench",
+          ft8.name, tx.top_drive, air_min(0.3f, 1.0f), air_alc(0.3f, 1.0f));
+    check(level > -1.0f && level < -0.1f && air_alc(8.0f, 0.0f) < TX_LEVEL_ALC_SHOWS && air_min(8.0f, 0.0f) >= 0.9f
+              && !strcmp(params.ft8_output_gain_base.x, "1.2.4-rfg8"),
+          "%s: down until the ALC is under 1 (%.1f, %.1f W), the level %.2f dB kept as rfg8's", ft8.name,
+          air_alc(8.0f, 0.0f), air_min(8.0f, 0.0f), level);
+    for (int i = 2; i <= 30; i++) {
+        send();
+        say(verbose && i < 4, i);
+        moved += fabsf(trace.drive[2] - level) > 0.05f || climbs().raises > 0 || fabsf(drive_end()) > 0.05f
+              || fabsf(params.ft8_output_gain_offset.x - level) > 0.01f || air_alc(0.3f, 0.0f) >= TX_LEVEL_ALC_SHOWS;
+    }
+    check(moved == 0, "%s: the next 29 begin at that level and stay there, the ALC under 1 (%d not)", ft8.name, moved);
+
+    /* Any PWR, FT8 a little into its limiter and FT4 4 dB: down to where the ALC is under 1, and no step up again for
+     * the up to 3 % less that the base holds then (4.8 W of 5, 6.7 of 7) */
+    static const float pwrs[] = {0.5f, 2.0f, 5.0f, 7.0f};
+
+    for (int k = 0; k < 2 * 4; k++) {
+        scenario_t s = ft8;
+        float      low = 99.0f, alc = 0.0f;
+        int        raises = 0;
+
+        s.name     = k & 1 ? "1.2.4-rfg8, FT4" : "1.2.4-rfg8, FT8";
+        s.audio    = k & 1 ? AUDIO_FT4 : AUDIO_FT8;
+        s.knee_db  = k & 1 ? -4.0f : -0.52f;
+        s.pwr      = pwrs[k / 2];
+        s.start_db = 0.0f;
+        start(&s);
+        for (int i = 1; i <= 8; i++) send();
+        level = params.ft8_output_gain_offset.x;
+        for (int i = 9; i <= 20; i++) {
+            send();
+            raises += climbs().raises;
+            low     = fminf(low, air_min(0.3f, 0.0f));
+            alc     = fmaxf(alc, air_alc(0.3f, 0.0f));
+        }
+        check(level < -0.1f && fabsf(level - s.knee_db) < 0.4f && fabsf(params.ft8_output_gain_offset.x - level) < 0.01f
+                  && raises == 0 && alc < TX_LEVEL_ALC_SHOWS && low >= 0.97f * s.pwr - 0.15f,
+              "%s at %.1f W, %.1f dB into the limiter at the default: the level %.2f dB after 8, %.2f after 20, %d "
+              "raises, ALC %.1f, never under %.1f W", s.name, s.pwr, -s.knee_db, level,
+              params.ft8_output_gain_offset.x, raises, alc, low);
+    }
+
+    /* Short of the setting it climbs as before, on rfg7 whatever its ALC reads: nothing, 10 once, 1.8 all along */
+    static const scenario_t needy = {.name = "1.2.4-rfg8 where the band needs 3 dB more, FT8", .pwr = 1.0f,
+                                     .knee_db = 3.0f, .lag_s = 0.85f, .limiter = true, .ver = "1.2.4-rfg8",
+                                     .audio = AUDIO_FT8};
+
+    start(&needy);
+    send();
+    say(verbose, 1);
+    send();
+    level = params.ft8_output_gain_offset.x;
+    check(level >= 2.4f && level <= 3.2f && air_min(0.3f, 0.0f) >= 0.8f && air_alc(0.3f, 0.0f) < TX_LEVEL_ALC_SHOWS,
+          "%s: up to %.1f dB, never under %.1f W in the second", needy.name, level, air_min(0.3f, 0.0f));
+    for (int k = 0; k < 3; k++) {
+        static const char *alc[] = {"0", "10 in one reading", "1.8 in all"};
+        scenario_t         s     = rfg7;
+        float              first;
+
+        s.spike_s   = k == 1 ? 5.0f : 0.0f;
+        s.spike_alc = 10.0f;
+        s.alc       = 1.8f;
+        s.alc_share = k == 2 ? 1.0f : 0.0f;
+        start(&s);
+        send();
+        first = air_min(0.3f, 1.0f);
+        send();
+        level = params.ft8_output_gain_offset.x;
+        check(fabsf(first - 0.2f) < 0.05f && level >= 6.5f && level <= 7.5f && air_min(0.3f, 0.0f) >= 0.9f,
+              "%s, ALC %s: %.1f W at the default, up to %.2f dB and never under %.1f W in the second", s.name, alc[k],
+              first, level, air_min(0.3f, 0.0f));
+    }
+}
+
+/* Which bases the ALC counts on, and what it does not do there */
+static void rfg8_bounds(void) {
+    static const scenario_t rfg8 = {.name = "1.2.4-rfg8, FT8", RFG8, .audio = AUDIO_FT8};
+    static const struct {
+        const char *ver;
+        bool        down;
+    } vers[] = {{"1.0.8", false}, {"1.2.4", false}, {"1.2.4-rfg0", false}, {"1.2.4-rfg7", false}, {"?", false},
+                {"1.2.4-rfg8", true}, {"1.2.4-rfg9", true}, {"1.2.4-rfg10", true}};
+
+    for (size_t i = 0; i < sizeof(vers) / sizeof(vers[0]); i++) {
+        scenario_t s = rfg8;
+
+        s.ver = vers[i].ver;
+        start(&s);
+        for (int k = 0; k < 3; k++) send();
+        check(vers[i].down ? params.ft8_output_gain_offset.x < -0.1f : params.ft8_output_gain_offset.x == 0.0f,
+              "a base that reports %s, 1 W and ALC 1.8 at the default: the level %.2f dB", vers[i].ver,
+              params.ft8_output_gain_offset.x);
+    }
+
+    /* A stray ALC of 10 in each transmission, wherever it comes, one reading or 0.3 s of them, 20 readings a second or
+     * 3: nothing moves at the setting, on rfg7 either */
+    int moved = 0, n = 0;
+
+    for (int k = 0; k < 2 * 2 * 2 * 24; k++) {
+        static const scenario_t rfg7 = {.name = "", RFG7, .start_db = 7.2f, .audio = AUDIO_FT8};
+        scenario_t              s    = k & 1 ? rfg7 : rfg8;
+
+        if (!(k & 1)) s.start_db = -0.6f;
+        s.read_every  = k & 2 ? 6 : 1;
+        s.spike_for_s = k & 4 ? 0.3f : 0.0f;
+        s.spike_alc   = 10.0f;
+        s.spike_s     = 1.5f + 0.35f * (k / 8);
+        start(&s);
+        send();
+        n++;
+        moved += climbs().raises > 0 || fabsf(drive_end()) > 0.05f
+              || fabsf(params.ft8_output_gain_offset.x - s.start_db) > 0.05f;
+    }
+    check(moved == 0, "a stray ALC of 10 in a transmission at the setting, on rfg8 and rfg7: the drive moved in %d of "
+          "%d", moved, n);
+
+    /* An ALC that is not the drive's in every reading (#123): on rfg8 a step under the setting at most, which the next
+     * transmission without it makes up for (at 0.1 W no reading tells), and never down to "TX 0 W" */
+    static const float pwrs[] = {0.1f, 0.2f, 0.5f, 1.0f, 5.0f};
+
+    for (size_t i = 0; i < sizeof(pwrs) / sizeof(pwrs[0]); i++) {
+        scenario_t clean = rfg8, stray = rfg8;
+        float      low = 99.0f;
+
+        clean.pwr = stray.pwr = pwrs[i];
+        clean.start_db  = -0.6f;
+        stray.alc       = 10.0f;
+        stray.alc_share = 1.0f;
+        start(&clean);
+        send();
+        sc = &stray;
+        send();
+        sc = &clean;
+        for (int k = 0; k < 2; k++) send();
+        low = air_min(0.3f, 0.0f);
+        check(zero_w_said == 0 && low >= 0.88f * pwrs[i] - 0.1f && params.ft8_output_gain_offset.x > -1.4f,
+              "%s at %.1f W, after one with ALC 10 all along: %.1f W in the second, the level %.2f dB, \"TX 0 W\" %d "
+              "times", rfg8.name, pwrs[i], low, params.ft8_output_gain_offset.x, zero_w_said);
+    }
+
+    /* The power held under the setting, with an ALC (a high SWR, an amplifier's ALC line): less drive is no help */
+    static const scenario_t held = {.name = "1.2.4-rfg8, 0.6 W of 1 W with ALC 5, FT8", .pwr = 1.0f, .knee_db = -0.52f,
+                                    .reach_w = 0.6f, .alc = 5.0f, .alc_share = 1.0f, .lag_s = 0.85f,
+                                    .ver = "1.2.4-rfg8", .txs = 10, .audio = AUDIO_FT8};
+    result_t r = run(&held, false);
+
+    check(fabsf(r.level_end) < 0.05f, "%s: the level %.2f dB after 10", held.name, r.level_end);
+
+    /* An ALC that no drive takes away: down to the floor (tx_player.c LEARNED_MIN_DB), and held there */
+    static const scenario_t bottom = {.name = "1.2.4-rfg8, ALC 5 whatever the drive, FT8", .pwr = 1.0f,
+                                      .knee_db = -80.0f, .alc = 5.0f, .alc_share = 1.0f, .lag_s = 0.85f,
+                                      .ver = "1.2.4-rfg8", .start_db = -30.0f, .txs = 20, .audio = AUDIO_FT8};
+
+    r = run(&bottom, false);
+    check(fabsf(r.level_end + 42.0f) < 0.01f && r.zero_w == 0, "%s: the level %.1f dB after 20", bottom.name,
+          r.level_end);
+
+    /* 0.1 W, whose reading is 0.0 W from 3 % under on */
+    scenario_t least = rfg8;
+
+    least.pwr = 0.1f;
+    least.txs = 20;
+    r = run(&least, false);
+    check(r.level_end > -1.0f && r.level_end < -0.1f && r.zero_w == 0, "%s at 0.1 W: the level %.2f dB after 20",
+          rfg8.name, r.level_end);
+
+    /* The readings alone, 3 % under 7 W, where the base stops: no step up. A signal that varies (PSK, OFDM) reads that
+     * too, as the base holds its peaks, and its ALC comes and goes with them: in most readings of two windows in a row
+     * it counts, and again two windows after a step was read */
+    static const struct {
+        const char *name;
+        bool        constant;
+        float       alc[3];     /* its readings, in turn */
+        int         silence;    /* a block of silence each so many, 0 none: one window at most between two */
+        int         steps;      /* down in 130 blocks */
+    } reads[] = {{"a constant level, ALC 0", true, {0.0f, 0.0f, 0.0f}, 0, 0},
+                 {"one that varies, ALC 0", false, {0.0f, 0.0f, 0.0f}, 0, 0},
+                 {"one that varies, ALC 2 in two readings of three", false, {0.0f, 2.0f, 2.0f}, 0, 2},
+                 {"one that varies, ALC 10 in one of three", false, {10.0f, 0.0f, 0.0f}, 0, 0},
+                 {"one that varies, ALC 2, a silence after each window", false, {2.0f, 2.0f, 2.0f}, 34, 0}};
+
+    for (size_t k = 0; k < sizeof(reads) / sizeof(reads[0]); k++) {
+        tx_level_t l;
+        int        down = 0, up = 0;
+
+        tx_level_start(&l, 7.0f);
+        l.power_hold = l.alc_follows = true;
+        for (int i = 0; i < 130; i++) {
+            bool  sound = reads[k].silence == 0 || i % reads[k].silence != 0;
+            float d     = tx_level_block(&l, sound, true, 6.7f, reads[k].alc[i % 3]);
+
+            down += d < 0.0f;
+            up   += d > 0.0f;
+            if (reads[k].constant) tx_level_audio(&l, ft8 + (i % 8) * 2048, 2048);
+        }
+        check(down == reads[k].steps && up == 0, "1.2.4-rfg8, 6.7 W of 7 read, %s: %d steps down in 6 s and %d up",
+              reads[k].name, down, up);
+    }
+}
+
 int main(int argc, char **argv) {
     bool verbose = argc > 1 && !strcmp(argv[1], "-v");
 
@@ -1076,6 +1352,8 @@ int main(int argc, char **argv) {
 
     ours_bench(verbose);
     ours_bounds(verbose);
+    rfg8_bench(verbose);
+    rfg8_bounds();
 
     printf("TXLEVEL %s: %d of %d cases\n", good == cases ? "OK" : "FAILED", good, cases);
     return good == cases ? 0 : 1;

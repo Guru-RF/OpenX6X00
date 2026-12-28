@@ -1,5 +1,20 @@
 # To do
 
+## X6200: the digital modes' level comes down on base 1.2.4-rfg8, on a radio
+
+1.2.4-rfg8 takes the host's audio 8 dB louder. One FT8 transmission on it at 1.0 W, from the default level (0 dB), read
+1.0 W and ALC 1.8 from its start to its end: a little into the base's limiter, and nothing took the level down. Now, on
+1.2.4-rfg8 and later rfg only, an ALC of 1 or more in two windows in a row with the power at the setting takes it down a
+step (src/tx_level.c, `tx_level_alc`). Host test: tools/txlevel (`rfg8_bench`, `rfg8_bounds`), its model of that
+base's limiter from its source and fitted to that transmission. The change has not run on a radio.
+
+- **On the X6200 with 1.2.4-rfg8, a dummy load, 1.0 W**: FT8 on 14.074 twice. The first at 1.0 W and ALC 1.8, then the
+  ALC falls, under 1 from about 7 s on, and the log has one "tx_player: level ... -> A dB" line, A about -0.6. The
+  second begins there: ALC under 1 all along, 0.9 or 1.0 W, no line. The same at 5 and 7 W, and with FT4, JS8 and PSK31.
+- **On 80 and 10 m, and with a poor antenna** (SWR over 2, where the base holds the power lower): the level goes up to
+  the setting where the band needs it, and is not taken down by an ALC with the power under the setting.
+- **On 1.2.4-rfg7 or older, and on Xiegu's base**: as before, whatever the ALC reads.
+
 ## X6200: FT8 and FT4 at the set power from the start of a transmission, on a radio (#591)
 
 On gdyuldin's base (1.2.4-rfg4) at 2 W into a dummy load, FT8 went from 0.2 W up 1 dB a second to 1.4 W, and the FT4
