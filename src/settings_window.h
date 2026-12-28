@@ -20,6 +20,10 @@ extern "C" {
 
 extern dialog_t *dialog_settings;
 
+/* Radio and browser assignments, on the GUI thread. */
+void settings_keys_refresh(void);
+void settings_keys_reset(void);
+
 /* Shortcuts from Remote's station checks. GUI thread only. */
 typedef enum { SETTINGS_STATION, SETTINGS_MIC, SETTINGS_STORAGE } settings_target_t;
 void settings_window_readiness(settings_target_t target);

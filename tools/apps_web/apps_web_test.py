@@ -110,6 +110,35 @@ def wsgi_request(path, headers=None, data=None, method="POST"):
 
 
 @unittest.skipIf(apps is None, "no bottle: give BOTTLE=<a folder with bottle.py>")
+class KeysPage(unittest.TestCase):
+    def test_assignments(self):
+        calls = []
+
+        def gui(cmd):
+            calls.append(cmd)
+            if cmd["cmd"] == "keys_get":
+                return dict(t="keys", rows=[dict(name="main_f1", label="F1", section="main", val=17)])
+            return dict(t="ok")
+
+        with patch.object(config_pages, "display_call", gui):
+            page = wsgi_request("/keys")[1]
+            self.assertIn(b'href="/keys"', page)
+            self.assertIn(b'id="reset-keys"', page)
+            url = "/api/keys"
+            self.assertEqual(json.loads(wsgi_request(url)[1])["rows"][0]["val"], 17)
+            for bad in [{"name": "tap_fst", "val": True}, {"name": "tap_ab", "val": 256}, {"reset": 1},
+                        {"reset": False}, {"reset": True, "name": "tap_fst"}, {"cmd": "keys_reset"}]:
+                self.assertEqual(wsgi_request(url, data=bad)[0], 400)
+            self.assertEqual(calls, [{"cmd": "keys_get"}])
+            self.assertEqual(wsgi_request(url, data={"name": "tap_fst", "val": 17})[0], 200)
+            self.assertEqual(calls[-1], {"cmd": "keys_set", "name": "tap_fst", "val": 17})
+            self.assertEqual(wsgi_request(url, data={"reset": True})[0], 200)
+            self.assertEqual(calls[-1], {"cmd": "keys_reset"})
+        with patch.object(config_pages, "display_call", return_value=dict(t="err", err="Invalid key or action")):
+            self.assertEqual(wsgi_request(url, data={"name": "tap_ptt", "val": 17})[0], 409)
+
+
+@unittest.skipIf(apps is None, "no bottle: give BOTTLE=<a folder with bottle.py>")
 class NetworkPage(unittest.TestCase):
     def test_hotspot(self):
         calls = []

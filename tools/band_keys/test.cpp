@@ -978,6 +978,7 @@ int main(int argc, char **argv) {
     set_plan(BP_PLAN_R1);
     assert(cfg_db_init(db));
     auto &s = cfg_sm;
+    if (which == "save") sql("INSERT OR REPLACE INTO params VALUES ('dial_lock',1)");
     s.init_load(nullptr);
     if (which == "walk") walk();
     else if (which == "groups") groups();
@@ -998,6 +999,29 @@ int main(int argc, char **argv) {
     else if (which == "rows") dial_rows();
     else if (which == "dial_plans") dial_plans();
     else if (which == "save") {
+        assert(s.cp_dial_lock.get() && !s.p_dial_lock.get()); // migrate the old global lock once
+        s.cp_dial_lock.set(0);
+        start(7, 14285000, radio_mode_usb);
+        assert(!s.cp_dial_lock.get());
+        s.cp_dial_lock.set(1);
+        s.p_band_vfob_mode.set(radio_mode_cw);
+        s.p_band_current_vfo.set(RADIO_VFO_B);
+        assert(!s.cp_dial_lock.get());
+        s.cp_cur_mode.set(radio_mode_usb);
+        assert(s.cp_dial_lock.get());
+        s.p_band_current_vfo.set(RADIO_VFO_A);
+        for (auto mode : {radio_mode_cw, radio_mode_cwr, radio_mode_usb_dig, radio_mode_lsb}) {
+            s.cp_cur_mode.set(mode);
+            assert(!s.cp_dial_lock.get());
+        }
+        s.cp_cur_mode.set(radio_mode_cwr);
+        s.cp_dial_lock.set(1);
+        s.cp_cur_mode.set(radio_mode_cw);
+        assert(!s.cp_dial_lock.get());
+        s.cp_cur_mode.set(radio_mode_usb);
+        assert(s.cp_dial_lock.get());
+        start(9, 21262000, radio_mode_usb);
+        assert(!s.cp_dial_lock.get());
         assert(!s.p_dial_follow_mode.get());
         s.p_dial_follow_mode.set(1);
         sql("INSERT INTO band_params VALUES (9,'band_group','Portable'), (7,'band_group','Portable')");
@@ -1011,8 +1035,16 @@ int main(int argc, char **argv) {
         s.p_dial_follow_mode.set(0);
         assert(s.p_band_key_group.get() == "Portable" && s.p_band_key_mode.get() == 1);
         expect(7, 14285000, radio_mode_usb);
+        assert(s.cp_dial_lock.get());
+        s.cp_cur_mode.set(radio_mode_cw);
+        assert(!s.cp_dial_lock.get());
+        s.cp_cur_mode.set(radio_mode_cwr);
+        assert(s.cp_dial_lock.get());
+        s.cp_cur_mode.set(radio_mode_usb);
+        s.cp_dial_lock.set(0);
         panel(true);
         expect(9, 21262000, radio_mode_usb);
+        assert(!s.cp_dial_lock.get());
         s.p_band_key_group.set("");
         s.p_band_key_mode.set(0);
     } else {

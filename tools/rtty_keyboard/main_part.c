@@ -188,6 +188,9 @@ bool cw_field_log_front_key(keypad_key_t key) {
 #pragma GCC diagnostic push
 #pragma GCC diagnostic ignored "-Wunused-parameter"     /* the GUI is built without -Wextra */
 static void winlink_mode_back(void) {}
+#define buttons_home_custom() false
+#define buttons_load_home() buttons_load_page_group(buttons_group_gen)
+#define assigned_press(ev) false    /* factory key assignments */
 #include "main_screen.inc"
 #pragma GCC diagnostic pop
 

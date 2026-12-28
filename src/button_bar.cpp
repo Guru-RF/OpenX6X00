@@ -29,6 +29,7 @@
 
 extern "C" {
 #include "ext_tune.h"
+#include "key_bindings.h"
 #include "screen_rec.h"
 #include "msg_box.h"
 #include "walkie.h"
@@ -480,6 +481,43 @@ static button_data_t btn_dfn_p1 = page_btn("(DFN 1:3)"), btn_dfn_p2 = page_btn("
 static button_data_t btn_mem_p1 = page_btn("(MEM 1:2)"), btn_mem_p2 = page_btn("(MEM 2:2)");
 
 buttons_page_t        buttons_page_vol_1 = {{&btn_vol_p1, &btn_vol, &btn_sql, &btn_rfg, &btn_tx_pwr}};
+
+/* A separate home page so even a reassigned F1 leaves the entire VOL/MFK ring
+ * available via GEN. Default slots use the real controls, with their holds and
+ * live values. Each override has its own button even for duplicate actions. */
+static buttons_page_t home;
+static bool custom_home;
+
+static void home_press(button_data_t *button) {
+    main_screen_action((press_action_t)button->ctrl);
+}
+
+void buttons_home_update() {
+    static button_data_t assigned[BUTTONS];
+
+    bool was_custom = custom_home;
+    custom_home = false;
+    for (int i = 0; i < BUTTONS; i++) {
+        const key_action_t *a = key_override((keypad_key_t)(KEYPAD_F1 + i));
+
+        home.items[i] = buttons_page_vol_1.items[i];
+        if (!a) continue;
+        custom_home = true;
+        assigned[i] = {.type = BTN_TEXT, .label = a->caption, .press = home_press, .ctrl = a->action};
+        home.items[i] = &assigned[i];
+    }
+    if (cur_page == &home || (!was_custom && custom_home && cur_page == &buttons_page_vol_1 && !walkie_on()))
+        buttons_load_home();
+}
+
+bool buttons_home_custom() {
+    return custom_home;
+}
+
+void buttons_load_home() {
+    buttons_load_page(custom_home ? &home : &buttons_page_vol_1);
+}
+
 static buttons_page_t page_vol_2 = {{&btn_vol_p2, &btn_bright, &btn_pre, &btn_att, &btn_atu}};
 static buttons_page_t page_mfk_1 = {{&btn_mfk_p1, &btn_rit, &btn_xit, &btn_zoom, &btn_wf_ref}};
 static buttons_page_t page_mfk_2 = {{&btn_mfk_p2, &btn_agc, &btn_comp, &btn_if_shift, &btn_vox}};
@@ -807,6 +845,7 @@ void buttons_init(lv_obj_t *parent) {
             first->prev = g.pages[(i + g.n - 1) % g.n];
         }
     }
+    buttons_home_update();
     for (int i = 0; i < BUTTONS; i++) make_slot(&slots[i], parent, i * BTN_WIDTH, (uint8_t)i);
     hidden = false;     /* made shown (a theme change), the knob lines too (knobs_init()) */
     cfg_sm.p_encoder_bind.subscribe_delayed_and_notify(knob_binds_cb, NULL);
@@ -1054,6 +1093,7 @@ void buttons_load(uint8_t n, button_data_t *data) {
  * No page (an app's page button without one): the buttons stay empty */
 void buttons_load_page(buttons_page_t *page) {
     buttons_unload_page();
+    if (page == &home && !custom_home) page = &buttons_page_vol_1;   /* reset while an app was open */
     if (!page) return;
     if (page == &page_cw_1) cw_page_fill();
     cur_page = page;
@@ -1122,6 +1162,13 @@ void buttons_press(uint8_t n, bool hold) {
 void buttons_load_page_group(buttons_group_t group) {
     for (const auto &g : groups) {
         if (g.pages != group) continue;
+        /* GEN from home falls through to VOL 1. From another group or the
+         * last MFK page it returns to home. Walkie has its own pages. */
+        if (group == buttons_group_gen && custom_home && !walkie_on() &&
+            (!buttons_group_shown(group) || cur_page == g.pages[g.n - 1])) {
+            buttons_load_home();
+            return;
+        }
         for (size_t i = 0; i < g.n; i++) {
             button_data_t *first = cur_page == g.pages[i] ? cur_page->items[0] : NULL;
 
@@ -1136,6 +1183,7 @@ void buttons_load_page_group(buttons_group_t group) {
 }
 
 bool buttons_group_shown(buttons_group_t group) {
+    if (group == buttons_group_gen && cur_page == &home) return true;
     for (const auto &g : groups) {
         if (g.pages != group) continue;
         for (size_t i = 0; i < g.n; i++) {

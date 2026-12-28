@@ -3,6 +3,9 @@
  * decodes and route the real FT8 waveform to a stub in place of the player. */
 #include "ft8_window.c"
 #include "front_keys.h"
+#include "key_bindings.h"
+#include "settings_window.h"
+#include "dialog_channels.h"
 #include "gui_wake.h"
 #include "lv_tick_mono.h"
 #include "params/db.h"
@@ -46,6 +49,8 @@ bool __wrap_dialog_field_day_log(const qso_log_record_t *r) {
 }
 
 void fixture_screen(void);
+void fixture_turn_dial(int diff);
+bool fixture_fixed_keys(void);
 
 /* The omitted main-screen widgets, saved radio state and physical interfaces.
  * A request to key the radio fails the test. No DSP or socket service starts. */
@@ -53,7 +58,6 @@ void __wrap_panel_update_visibility(bool clear) {}
 void __wrap_mem_save(uint16_t id) {}
 void __wrap_mem_load(uint16_t id) {}
 void __wrap_main_screen_lock_mode(bool on) {}
-void __wrap_main_screen_lock_freq(bool on) {}
 void __wrap_ft8_udp_init(void) {}
 void __wrap_radio_set_modem(bool tx) { assert(!tx); }
 bool __wrap_radio_set_ptt(bool tx) { assert(!tx); return true; }
@@ -1248,6 +1252,80 @@ static void power_ring(void) {
 static void count_spectrum_key(lv_event_t *event) { spectrum_keys++; }
 static void flush(lv_disp_drv_t *drv, const lv_area_t *area, lv_color_t *pixels) { lv_disp_flush_ready(drv); }
 
+/* Exercise the same physical dispatcher and page buttons with assignments in place. */
+static void assigned_keys(void) {
+    scenario = "assigned keys";
+    const keypad_key_t top[] = {KEYPAD_FST, KEYPAD_ATU, KEYPAD_AB, KEYPAD_BAND_UP, KEYPAD_BAND_DOWN,
+                                KEYPAD_MODE_AM, KEYPAD_MODE_CW, KEYPAD_MODE_SSB};
+    const int32_t hz = cparam_i_get(cfg_fg_freq);
+    const int32_t mode = cparam_i_get(cfg_cur_mode);
+
+    assert(!key_override(KEYPAD_POWER) && !key_override(KEYPAD_PTT));
+    assert(!key_assign(key_by_name("tap_power"), ACTION_FREQ_LOCK));
+    assert(!key_assign(key_by_name("tap_ptt"), ACTION_FREQ_LOCK));
+    assert(!key_assign(key_by_name("tap_fst"), ACTION_APP_SNAKE));
+    assert(!key_assign(key_by_name("press_f1"), ACTION_APP_FT8));
+    for (size_t i = 0; i < key_binding_count; i++)
+        assert(key_assign(&key_bindings[i], ACTION_FREQ_LOCK));
+    assert(fixture_fixed_keys());
+    settings_keys_refresh();
+    buttons_load_home();
+    buttons_page_t *home = buttons_get_cur_page();
+    for (int i = 0; i < 5; i++) {
+        assert(!strcmp(home->items[i]->label, "Dial lock"));
+        keypad_button(KEYPAD_F1 + i, 1);
+        keypad_button(KEYPAD_F1 + i, 0);
+        assert(main_screen_freq_user_locked());
+        main_screen_user_lock_freq(false);
+    }
+    for (size_t i = 0; i < sizeof(top) / sizeof(*top); i++) {
+        keypad_button(top[i], 1);
+        if (top[i] == KEYPAD_BAND_UP || top[i] == KEYPAD_BAND_DOWN) {
+            assert(main_screen_freq_user_locked());
+            for (int j = 0; j < 30; j++) step();  /* first repeat must not toggle again */
+        }
+        keypad_button(top[i], 0);
+        assert(main_screen_freq_user_locked());
+        assert(cparam_i_get(cfg_fg_freq) == hz && cparam_i_get(cfg_cur_mode) == mode);
+        main_screen_user_lock_freq(false);
+    }
+    key(BTN_TRIGGER_HAPPY1);
+    assert(buttons_get_cur_page() == &buttons_page_vol_1);  /* GEN despite a reassigned F1 */
+    buttons_load_home();
+    assert(key_assign(key_by_name("main_f1"), ACTION_APP_FT8));
+    settings_keys_refresh();
+    assert(!strcmp(home->items[0]->label, "FT8"));
+    key(BTN_TRIGGER_HAPPY13);
+    assert(dialog_type_is_run(dialog_ft8) && buttons_get_cur_page() == &page_1);
+    main_screen_user_lock_freq(true);
+    int before = params.ft8_tx_freq.x;
+    int dial = cparam_i_get(cfg_fg_freq);
+    fixture_turn_dial(1);
+    expect(params.ft8_tx_freq.x == before + 1 && cparam_i_get(cfg_fg_freq) == dial, "locked FT8 TX offset");
+    traffic();     /* the MFK still picks a station while locked */
+    settings_keys_refresh();
+    key(BTN_TRIGGER_HAPPY20);
+    assert(board_on && main_screen_freq_user_locked());  /* FT8 F5, not our toggle */
+    key(BTN_TRIGGER_HAPPY20);
+    assert(!board_on);
+    assert(!dialog_channels_recall_relative(1));
+    close_ft8();
+    assert(buttons_get_cur_page() == home);
+    assert(main_screen_freq_user_locked() && !main_screen_freq_app_locked());
+    assert(dialog_channels_recall_relative(1) && main_screen_freq_user_locked());
+    assert(cparam_i_get(cfg_fg_freq) != dial);
+    dial = cparam_i_get(cfg_fg_freq);
+    fixture_turn_dial(1);
+    assert(cparam_i_get(cfg_fg_freq) == dial);
+    main_screen_user_lock_freq(false);
+    settings_keys_reset();
+    for (size_t i = 0; i < key_binding_count; i++)
+        assert(*key_bindings[i].value == key_bindings[i].initial);
+    for (int i = 0; i < 5; i++) assert(home->items[i] == buttons_page_vol_1.items[i]);
+    assert(params.long_fst == ACTION_STEP_DOWN && params.press_f1 == ACTION_STEP_UP);
+    assert(!key_override(KEYPAD_FST) && !key_override(KEYPAD_BAND_UP));
+}
+
 int __wrap_main(void) {
     gui_wake_init();
     scheduler_init();
@@ -1284,6 +1362,7 @@ int __wrap_main(void) {
     gui_wake_add_fd(vol->fd);
     gui_wake_add_fd(mfk->fd);
     gui_wake_add_fd(pad->fd);
+    key_defaults(false);
     fixture_screen();
     for (int i = 0; i < 7; i++) step();
     assert(main_screen_has_keys());
@@ -1312,6 +1391,7 @@ int __wrap_main(void) {
     auto_answer_contacts(FTX_PROTOCOL_FT8);
     auto_answer_contacts(FTX_PROTOCOL_FT4);
     auto_answer_controls();
+    assigned_keys();
     scenario = "fresh Traffic";
     open_ft8();
     traffic();

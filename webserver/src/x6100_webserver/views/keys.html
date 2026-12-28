@@ -1,0 +1,92 @@
+% rebase('base.html', title='Keys')
+<h2><svg class="i"><use href="#i-key"/></svg>Keys</h2>
+<p class="sub">Changes apply on the radio immediately. Default keeps the usual key function. None disables the press.
+POWER and PTT stay fixed. Tuner: tune and TUNE ext. tuner on/off can transmit a carrier.</p>
+<style>
+#key-cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,410px),1fr));gap:18px;align-items:start}
+#key-cards select{max-width:min(100%,16em)}
+#key-cards label{font-size:14px}
+#key-cards .dp-card{margin:0}
+#key-actions{margin-bottom:16px}
+</style>
+<div id="key-actions" class="actions">
+  <button id="reset-keys" disabled>Reset all key assignments</button>
+  <span class="status" id="key-status" role="status">Reading keys…</span>
+</div>
+<div id="key-cards"></div>
+<script>
+(() => {
+  const cards = document.getElementById('key-cards');
+  const reset = document.getElementById('reset-keys');
+  const status = document.getElementById('key-status');
+  const sections = [
+    ['short', 'Top and side keys', 'Short presses only. An assigned BAND key runs once per press.'],
+    ['main', 'Main screen softkeys', 'The first GEN page. Press GEN again for the standard controls. Apps keep their own buttons.'],
+    ['long', 'Front keys', 'Long presses, including FST.'],
+    ['mic', 'Hand mic keys', 'F3 is available on the X6200 with an H-22 mic.']
+  ];
+
+  async function request(change) {
+    const response = await fetch('/api/keys', change && {
+      method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify(change)
+    });
+    const data = await response.json();
+    if (!response.ok) throw Error(data.msg || 'Could not read keys');
+    return data;
+  }
+
+  function choice(card, row, options) {
+    const label = document.createElement('label');
+    label.className = 'dp-row';
+    label.textContent = row.label;
+    const select = document.createElement('select');
+    select.name = row.name;
+    for (const opt of options) select.add(new Option(opt.label, opt.val));
+    select.value = row.val;
+    select.onchange = () => update({name:row.name, val:Number(select.value)}, select, row);
+    label.append(select);
+    card.append(label);
+  }
+
+  function show(data) {
+    cards.replaceChildren();
+    for (const [section, title, hint] of sections) {
+      const card = document.createElement('section');
+      card.className = 'dp-card';
+      card.innerHTML = '<div class="dp-head"><div><h3></h3><p></p></div></div>';
+      card.querySelector('h3').textContent = title;
+      card.querySelector('p').textContent = hint;
+      if (section === 'mic') {
+        choice(card, {label:'UP/DOWN', name:'mic_updown', val:data.mic_updown},
+               [{label:'Channels', val:0}, {label:'Tune', val:1}]);
+      }
+      const options = section === 'mic' ? data.mic : section === 'long' ? data.front :
+                      [{label:'Default', val:data.default}, ...data.front];
+      for (const row of data.rows.filter(r => r.section === section)) choice(card, row, options);
+      cards.append(card);
+    }
+  }
+
+  async function update(change, select, row) {
+    reset.disabled = true;
+    cards.inert = true;
+    status.classList.remove('error');
+    status.textContent = change ? 'Applying…' : 'Reading keys…';
+    try {
+      if (change) await request(change);
+      if (row) row.val = change.val;
+      else show(await request());
+      status.textContent = change ? 'Applied on the radio' : '';
+    } catch (e) {
+      if (select) select.value = row.val;
+      status.classList.add('error');
+      status.textContent = e.message;
+    } finally {
+      cards.inert = false;
+      reset.disabled = !cards.childElementCount;
+    }
+  }
+  reset.onclick = () => update({reset:true});
+  update();
+})();
+</script>

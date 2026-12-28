@@ -95,6 +95,9 @@ void            buttons_mark(button_data_t *data, bool val);
 void            buttons_disabled(button_data_t *data, bool val);
 void            buttons_load(uint8_t n, button_data_t *data);
 void            buttons_load_page(buttons_page_t *page);
+void            buttons_home_update();
+void            buttons_load_home();
+bool            buttons_home_custom();
 void            buttons_unload_page();
 /* press and hold of a page button */
 void            button_next_page_cb(button_data_t *data);

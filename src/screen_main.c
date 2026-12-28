@@ -53,6 +53,7 @@
 #include "cw_encoder.h"
 #include "charger_step.h"
 #include "dial_lock.h"
+#include "key_bindings.h"
 #include "dialog_cw_kbd.h"
 #include "dialog_cw_console.h"
 #include "winlink.h"
@@ -209,13 +210,14 @@ static void freq_lock_update(void) {
     freq_strip_set_lock(dial.user);
 }
 
-/* The user's lock, and the setting that brings it back at the next start: written here only, so with the user's
- * lock alone */
-static void set_user_lock(bool lock) {
-    dial.user = lock;
-    if (param_i_get(cfg_dial_lock) != dial_lock_saved(&dial))
-        param_i_set(cfg_dial_lock, dial_lock_saved(&dial));
+/* A band, mode or VFO change can bring back a different user lock. */
+static void on_dial_lock(Subject *subj, void *data) {
+    dial.user = cparam_i_get(cfg_dial_lock);
     freq_lock_update();
+}
+
+static void set_user_lock(bool lock) {
+    cparam_i_set(cfg_dial_lock, lock);
 }
 
 static bool toggle_freq_lock(void) {
@@ -724,7 +726,8 @@ static void close_apps(void) {
 /* As the GEN key: the app closes, the GEN buttons come back */
 void main_screen_close_app(void) {
     close_apps();
-    buttons_load_page_group(buttons_group_gen);
+    if (buttons_home_custom()) buttons_load_home();
+    else buttons_load_page_group(buttons_group_gen);
 }
 
 void main_screen_open_dialog(dialog_t *d) {
@@ -858,11 +861,11 @@ void main_screen_start_rtty_at(int32_t freq, int32_t mode) {
 
 static void wf_full_toggle(bool say);
 
-/* What a long press (or a hand mic F key) was given in Settings */
+/* What a key was given in Settings */
 void main_screen_action(press_action_t action) {
     switch (action) {
         case ACTION_NONE:
-            if (voice_auto_active()) voice_say_text_fmt("No long press action set");
+            if (voice_auto_active()) voice_say_text_fmt("No action set");
             break;
         case ACTION_SCREENSHOT:     screenshot_take(); break;
         case ACTION_RECORDER:       recorder_set_on(!recorder_is_on()); break;
@@ -903,7 +906,8 @@ void main_screen_action(press_action_t action) {
                 action == ACTION_APP_SCAN || action == ACTION_APP_IRADIO || action == ACTION_APP_ZELLO ||
                 action == ACTION_APP_FLIGHTS || action == ACTION_APP_AERO || action == ACTION_APP_CB ||
                 action == ACTION_APP_METEO || action == ACTION_APP_MAIL || action == ACTION_APP_HFDL ||
-                action == ACTION_APP_XOTA || action == ACTION_APP_CW_CONSOLE) {
+                action == ACTION_APP_XOTA || action == ACTION_APP_CW_CONSOLE ||
+                action == ACTION_APP_FREEDV || action == ACTION_APP_SVX || action == ACTION_APP_DMR) {
                 main_screen_start_app(action);
             }
             break;
@@ -1024,7 +1028,9 @@ static bool page_key(keypad_key_t key, bool tap, bool hold, bool step) {
         if (page_keys[i].key != key) {
             continue;
         }
-        if (tap && key == KEYPAD_APP && params.icon_menus.x) {
+        if (tap && key == KEYPAD_GEN && buttons_home_custom() && (dialog_is_run() || rtty_get_state() != RTTY_OFF)) {
+            main_screen_close_app();
+        } else if (tap && key == KEYPAD_APP && params.icon_menus.x) {
             /* The APP grid: APP again closes it, the button pages stay as they are */
             if (dialog_type_is_run(dialog_apps)) {
                 dialog_destruct();
@@ -1579,6 +1585,28 @@ static void on_buttons_hide_change(Subject *subj, void *user_data) {
     main_screen_buttons_wake();
 }
 
+/* BAND normally acts immediately and repeats. A replacement gets just the
+ * first press, even if it opens an app which then owns BAND. Keep the native
+ * steps for an app that already owns the keys when the press starts. */
+static bool assigned_press(const event_keypad_t *ev) {
+    static bool band_override[2];
+    bool band = ev->key == KEYPAD_BAND_UP || ev->key == KEYPAD_BAND_DOWN;
+    bool *taken = &band_override[ev->key == KEYPAD_BAND_UP];
+
+    if (band) {
+        if (ev->state != KEYPAD_PRESS) return *taken;
+        *taken = false;
+        if (band_lock) return false;
+    } else if (ev->state != KEYPAD_RELEASE || (ev->key >= KEYPAD_F1 && ev->key <= KEYPAD_F5)) {
+        return false;   /* holds and page buttons have their own handlers */
+    }
+    const key_action_t *a = key_override(ev->key);
+    if (!a || walkie_on()) return false;
+    if (band) *taken = true;
+    main_screen_action(a->action);
+    return true;
+}
+
 /* Front keys. Most act on the release (a press) or on the long press, not both; BAND UP and DOWN on the press */
 static void front_key_cb(lv_event_t *e) {
     event_keypad_t *ev   = lv_event_get_param(e);
@@ -1628,7 +1656,7 @@ static void front_key_cb(lv_event_t *e) {
     if (!step && (ev->state == KEYPAD_RELEASE || ev->state == KEYPAD_LONG_RELEASE)) {
         woke_group = KEYPAD_UNKNOWN;
     }
-    if (page_key(ev->key, tap, hold, step)) {
+    if (page_key(ev->key, tap, hold, step) || assigned_press(ev)) {
         return;
     }
     switch (ev->key) {
@@ -2945,7 +2973,8 @@ lv_obj_t * main_screen() {
     lv_timer_create(btn_poll_cb, BTN_POLL_MS, NULL);     /* the headset's buttons, Settings > Bluetooth > BUTTON PTT */
 
     /* The user's lock as the radio was switched off with it (#342): LOCK in the frequency strip from the start */
-    dial_lock_start(&dial, param_i_get(cfg_dial_lock));
+    dial_lock_start(&dial, cparam_i_get(cfg_dial_lock));
+    subject_subscribe((Subject *)cfg_dial_lock, on_dial_lock, NULL);
     freq_lock = subject_i_create(dial_lock_on(&dial));
     freq_strip_set_lock(dial.user);
     obj = lv_obj_create(NULL);
@@ -2969,7 +2998,7 @@ lv_obj_t * main_screen() {
     main_call_init();   /* the callsign the layouts show (#292) */
     build();
     channels_on_change(channels_changed);
-    buttons_load_page(&buttons_page_vol_1);
+    buttons_load_home();
     lv_async_call(band_usable_check, NULL);     /* once the radio runs */
     return obj;
 }

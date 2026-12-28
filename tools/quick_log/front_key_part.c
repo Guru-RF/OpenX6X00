@@ -102,6 +102,11 @@ static void buttons_press(int n, bool hold) {
 #define vnet_ptt_key(state)       false
 #define side_ptt_key(state)       ((void)(state), other())
 
+#define buttons_home_custom() false
+#define rtty_get_state() 0
+#define RTTY_OFF 0
+#define main_screen_close_app() close_apps()
+#define assigned_press(ev) false    /* factory key assignments */
 #include "front_key_cb.inc"
 
 /* ---- The test's way in ---- */
