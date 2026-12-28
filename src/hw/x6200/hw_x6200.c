@@ -1056,6 +1056,11 @@ void hw_poweroff(void) {
         }
     }
     refresh_end_us = -1;
+    if (atomic_load(&held)) return;
+    /* The base drives the XIEGU LEDs. Ask it to power down (#622): on the open base
+     * register 12's power-off bit alone does not start the sequence that clears them.
+     * Keep the library's register write and Linux shutdown even if this command fails. */
+    (void)x6200_control_host_cmd(0x8009);
     if (!atomic_load(&held)) x6200_control_poweroff();
 }
 
