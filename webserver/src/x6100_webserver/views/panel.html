@@ -142,6 +142,7 @@
   .pn-pan { height:clamp(180px, 34vh, 420px); }
   .tab { min-height:160px; max-height:50vh; }
 }
+#compact, .pn-strip { display:none; }
 @media (max-width: 520px) {
   .pn-top { grid-template-columns:1fr auto; }
   .freq { grid-row:1; grid-column:2; }
@@ -150,6 +151,29 @@
   .row.r7 { grid-template-columns:repeat(4, 1fr); }
   .row.r6 { grid-template-columns:repeat(3, 1fr); }
   .row.r5 { grid-template-columns:repeat(3, 1fr); }
+  /* Compact is a phone preference. Keep the selected task above the waterfall. */
+  #compact { display:inline-flex; }
+  .compact header, .compact footer, .compact h2, .compact #intro, .compact #intro-away,
+  .compact .pn-bar > :not(#compact):not(#full):not(#st), .compact #pttopts, .compact #pttopts + p { display:none; }
+  body.compact main { padding:6px; }
+  .compact #compact { order:-1; }
+  .compact .pn-bar button { padding:8px; }
+  .compact #st { flex:1 1 6em; min-width:0; max-height:3em; overflow:auto; overflow-wrap:anywhere; align-items:baseline; }
+  .compact .pn:fullscreen { overflow:auto; }
+  .compact .pn-strip { display:flex; flex-wrap:wrap; align-items:center; gap:4px; background:var(--pb);
+    position:sticky; top:var(--view-top, 0px); z-index:10; padding:4px 0; }
+  .pn-strip .b { flex:1 0 auto; align-self:stretch; height:auto; min-height:44px; font-size:14px; }
+  #phone-ptt small { color:inherit; }
+  #phone-stop { background:#b71c1c; color:white; }
+  .compact .pn-radio { order:1; flex:auto; }
+  .compact .pn-top { grid-template-columns:1fr; }
+  .compact .freq { grid-column:1; overflow-wrap:anywhere; }
+  .compact .smeter { grid-column:1; }
+  .compact .logf { grid-template-columns:1fr 1fr; }
+  .compact #lg-call { grid-column:1 / -1; }
+  .compact #tab-log input { min-width:0; font-size:16px; scroll-margin-top:64px; }
+  .compact #lg-log { display:none; }
+  .compact #tab-log { max-height:none; }
 }
 /* App mode: the page alone, no header or footer, the height of the screen */
 body.app header, body.app footer { display:none; }
@@ -180,16 +204,23 @@ body.app h2, body.app #intro, body.app #intro-away { display:none; }
   <button type="button" id="pal" title="The waterfall's colours">Colours</button>
   <button type="button" id="appmode" title="The panel alone, the height of the screen">App</button>
   <button type="button" id="full">Fullscreen</button>
+  <button type="button" id="compact">Compact</button>
   <span class="sesbar" id="ses" title="This browser's access to the radio, and who controls it"></span>
   <span class="health" id="hl" title="The page's links to the radio: link, spectrum, sound, microphone; this browser's access; who controls the radio"></span>
   <span class="status" id="st" role="status"></span>
 </div>
 
 <div class="pn" id="pn">
+  <div class="pn-strip">
+    <span class="chip" id="phone-trx" role="status">--</span>
+    <button class="b" id="phone-stop" title="Release PTT, stop external TUNE and disarm FT8">Stop</button>
+    <button class="b ptt" id="phone-ptt">PTT<small></small></button>
+    <button class="b" id="phone-log">Log</button>
+  </div>
   <section class="pn-radio">
     <div class="pn-top">
       <div class="chips">
-        <span class="chip rx" id="c-trx">RX</span>
+        <span class="chip" id="c-trx">--</span>
         <span class="chip" id="c-band">--</span>
         <span class="chip" id="c-vfo" title="VFO">A</span>
         <span class="chip" id="c-bat" title="Battery">--%</span>
@@ -425,6 +456,18 @@ body.app h2, body.app #intro, body.app #intro-away { display:none; }
   if (pref.app) document.body.classList.add("app");
   $("#appmode").attr("aria-pressed", String(!!pref.app)).on("click", function() { pref.app = !pref.app; savePref(); document.body.classList.toggle("app", pref.app); $(this).attr("aria-pressed", String(pref.app)); setTimeout(resize, 50); });
   $("#full").on("click", function() { if (document.fullscreenElement) document.exitFullscreen(); else if (pn.requestFullscreen) pn.requestFullscreen(); });
+  function compact() {
+    document.body.classList.toggle("compact", !!pref.compact);
+    $("#compact").text(pref.compact ? "Setup" : "Compact");
+  }
+  compact();
+  $("#compact").on("click", function() { pref.compact = !pref.compact; savePref(); compact(); window.scrollTo(0, 0); });
+  /* A phone keyboard can pan the visible viewport inside the layout viewport. */
+  if (window.visualViewport) {
+    const align = function() { pn.style.setProperty("--view-top", window.visualViewport.offsetTop + "px"); };
+    window.visualViewport.addEventListener("scroll", align);
+    window.visualViewport.addEventListener("resize", align);
+  }
 
   /* ---- The state ---- */
   /* What this page asked for and the radio has not confirmed: the frequency and the levels, shown at once but
@@ -463,7 +506,6 @@ body.app h2, body.app #intro, body.app #intro-away { display:none; }
     $("#c-band").text(bandOf(s.freq) + " " + MODES[s.mode]).toggleClass("on", true);
     $("#c-vfo").text(s.vfo ? "B" : "A");
     $("#c-bat").text(s.bat + "%").toggle(s.bat >= 0);
-    $("#c-trx").text(s.tx ? "TX" : "RX").toggleClass("tx", !!s.tx).toggleClass("rx", !s.tx);
     $("#b-mode span").text(MODES[s.mode]);
     $("#b-step span").text(fmtStep(s.step));
     $("#b-zoom span").text("x" + s.zoom);
@@ -472,7 +514,6 @@ body.app h2, body.app #intro, body.app #intro-away { display:none; }
     $("#b-lock span").text(ulock ? "on" : "off"); $("#b-lock").toggleClass("on", !!ulock);
     ["pre", "att", "nb", "nr", "atu"].forEach(function(k) { $("#b-" + k).toggleClass("on", !!s[k]).attr("aria-pressed", String(!!s[k])); });
     $("#b-filter span").text(fmtFilter(s));
-    if (ptt) ptt.radioTx(!!s.tx);
     if (xtune) xtune.radio(!!state.tune, state.tune_s);     /* TUNE for an external tuner, as the radio has it */
     markSpots();
   }
@@ -1140,6 +1181,10 @@ body.app h2, body.app #intro, body.app #intro-away { display:none; }
     logSend(id, pend[id]);
   });
   $("#lg-call").on("keydown", function(e) { if (e.key === "Enter") $("#lg-log").trigger("click"); });
+  $("#phone-log").on("click", function() {
+    if (pref.tab === "log" && $("#lg-call").val().trim()) $("#lg-log").trigger("click");
+    else { $('.tabs button[data-tab="log"]').trigger("click"); $("#lg-call").trigger("focus"); }
+  });
   /* The fields outlive a reload and a lost connection */
   function draftSave() { pref.draft = {call: $("#lg-call").val(), rs: $("#lg-rs").val(), rr: $("#lg-rr").val(), name: $("#lg-name").val()}; savePref(); }
   if (pref.draft) { $("#lg-call").val(pref.draft.call || ""); $("#lg-rs").val(pref.draft.rs || "59"); $("#lg-rr").val(pref.draft.rr || "59"); $("#lg-name").val(pref.draft.name || ""); }
@@ -1151,6 +1196,7 @@ body.app h2, body.app #intro, body.app #intro-away { display:none; }
     const t = this.dataset.tab;
     $(".tabs button").attr("aria-selected", "false"); $(this).attr("aria-selected", "true");
     $(".tab").removeClass("cur"); $("#tab-" + t).addClass("cur");
+    $("#phone-log").text(t === "log" ? "Save" : "Log");
     const want = t === "screen";
     if (want !== screenOn) { screenOn = want; send("screen " + (want ? 1 : 0)); }
     pref.tab = t; savePref();
@@ -1189,7 +1235,7 @@ body.app h2, body.app #intro, body.app #intro-away { display:none; }
       if (head === "err" && xtune.err(body)) return; /* a tune refused or stopped by the radio: the TUNE button says so */
       if (head === "err" && ptt.err(body)) return;   /* a refused or ended transmission: the PTT button says so */
       if (head === "clk") { clockAnswer(body); return; }
-      if (head === "state") { state = JSON.parse(body); stateAt = Date.now(); showState(); requestDraw(); }
+      if (head === "state") { state = JSON.parse(body); stateAt = Date.now(); radioTx(!!state.tx); showState(); requestDraw(); }
       else if (head === "m") showMeter(parseFloat(body));
       else if (head === "t") { const a = body.split(" "); showTx(parseFloat(a[0]), parseFloat(a[1]), parseFloat(a[2])); }
       else if (head === "spots") { spots = JSON.parse(body); showSpots(); requestDraw(); }
@@ -1231,16 +1277,31 @@ body.app h2, body.app #intro, body.app #intro-away { display:none; }
     onStall: function(on) { stalled(on); },
   });
   /* Who this browser is to the radio and who controls it (R3); the PTT as the radio confirms it (R4) */
-  ses = RadioSession.create({send: send, status: status, el: document.getElementById("ses"), onChange: function() { tciKey(); showHealth(); ptt.render(); if (xtune) xtune.render(); statusCheck(); gpsSend(true); }, onTx: function(on) { ptt.radioTx(on); },
+  let lastTx = null;
+  function showTrx() {
+    const on = link.stalled ? null : lastTx;
+    $("#c-trx, #phone-trx").text(on === null ? "--" : on ? "TX" : "RX")
+      .toggleClass("tx", on === true).toggleClass("rx", on === false);
+  }
+  function radioTx(on) { lastTx = on; showTrx(); ptt.radioTx(on); }
+  ses = RadioSession.create({send: send, status: status, el: document.getElementById("ses"), onChange: function() { tciKey(); showHealth(); ptt.render(); if (xtune) xtune.render(); statusCheck(); gpsSend(true); }, onTx: radioTx,
     awayUrl: function() { return !FUNNEL && conf && conf.funnel_url ? conf.funnel_url : null; }});   /* Use away from home (#58) */
   ptt = RadioPtt.create({el: document.getElementById("pttbtn"), send: send, status: status, session: ses, link: link,
     mic: {wanted: function() { return micOn; }, ready: function() { return !!micStream && tlink.up; }, start: function() { return txStart(); }, stop: function() { txStop(); }}});
   /* PTT options (#241): the button tapped on and off, a Bluetooth headset's button, a headset's mute */
   const hands = RadioPttHands.create({ptt: ptt, el: document.getElementById("pttopts"), status: status,
     mic: {on: function() { return micOn; }, stream: function() { return micStream; }, ctx: function() { return actx; }}});
+  function phonePtt() { $("#phone-ptt small").text(hands.tap() ? "tap" : "hold"); }
+  phonePtt();
+  $("#pttopts").on("change", phonePtt);
   /* TUNE for an external tuner (#85): a press, renewed every second while it is on; the radio stops it without */
   xtune = RadioTune.create({el: document.getElementById("b-xtune"), send: send, status: status, session: ses, link: link});
   $("#b-xtune").on("click", function() { xtune.press(); });
+  $("#phone-stop").on("click", function() {
+    ptt.release();
+    if (xtune.radioOn || xtune.state === "requesting" || xtune.state === "on") xtune.press();
+    if (ft8 && ft8.open) $("#ft-stop").trigger("click");
+  });
   /* What touches the air is let go when the link can no longer carry it in time: a held key, a tune on its way, a
    * transmission. The link went (nothing of it is sent again, the radio drops them too), or it stalled: the
    * releases go out behind whatever is stuck, so a late arrival lets go too (audit C02). The operator presses
@@ -1255,6 +1316,7 @@ body.app h2, body.app #intro, body.app #intro-away { display:none; }
     return hadKeys;
   }
   function dropped(wasUp) {
+    lastTx = null; showTrx();
     const hadKeys = letGo("The link dropped: the transmission is over. Press PTT again when it is back");
     radio.classList.add("stale");
     if (hadKeys) status("Connection lost: keys released, press again when it is back", true);
@@ -1262,6 +1324,7 @@ body.app h2, body.app #intro, body.app #intro-away { display:none; }
     view();
   }
   function stalled(on) {
+    showTrx();
     radio.classList.toggle("stale", on);
     if (on && letGo("The radio does not answer: the transmission is ended here. Press PTT again when it answers")) status("The radio does not answer: keys released, press again when it answers", true, function() { return link.stalled; });
     view();
@@ -1325,7 +1388,7 @@ body.app h2, body.app #intro, body.app #intro-away { display:none; }
   function releaseAll() { spaceHeld = false; Object.keys(held).forEach(function(k) { keyUp(k, document.querySelector('[data-key="' + k + '"]')); }); ptt.release(); }
   /* "keys NAME ...": the keys this radio has; the others are greyed (the X6200 has no PRE, V/M, AGC or LOCK key) */
   function keysHave(names) { document.querySelectorAll("[data-key]").forEach(function(el) { const no = names.indexOf(el.dataset.key) < 0; el.disabled = no; el.title = no ? "Not on this radio" : el.title; }); }
-  document.querySelectorAll("[data-key], #pttbtn").forEach(function(el) {
+  document.querySelectorAll("[data-key], #pttbtn, #phone-ptt").forEach(function(el) {
     const name = el.dataset.key || "PTT";
     /* PTT: held, or tapped on and off (PTT options, #241) */
     el.addEventListener("pointerdown", function(e) { e.preventDefault(); el.setPointerCapture(e.pointerId); if (name !== "PTT") keyDown(name, el); else if (hands.tap()) hands.toggle(); else ptt.press(); });
@@ -1351,7 +1414,7 @@ body.app h2, body.app #intro, body.app #intro-away { display:none; }
   let spaceHeld = false;
   const pttEl = document.getElementById("pttbtn");
   document.addEventListener("keydown", function(e) {
-    if (!RadioSession.forRadio(e, pttEl, hands.opt.space)) return;
+    if (!RadioSession.forRadio(e, e.target.id === "phone-ptt" ? e.target : pttEl, hands.opt.space)) return;
     if (e.key === " ") { e.preventDefault(); if (e.repeat) return; spaceHeld = true; ptt.press(); return; }
     if (!state) return;
     const n = e.shiftKey ? 10 : 1;
