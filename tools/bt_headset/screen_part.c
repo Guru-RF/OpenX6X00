@@ -88,6 +88,7 @@ static bool tx_info(void) {
 #define msg_update_text_fmt(...)            said(__VA_ARGS__)
 #define dialog_msg_voice_ptt_pressed()      ((void)scr.others++)
 #define cw_encoder_ptt_pressed()            ((void)0)
+#define dialog_field_stop_sotamat()         ((void)0)
 #define dialog_ale_ptt_pressed()            ((void)0)
 #define vnet_window_open()                  scr.voice_app
 #define tx_info_refresh(seen, alc, b, c)    ((void)(alc), (void)(seen), tx_info())

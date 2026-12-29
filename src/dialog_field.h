@@ -19,6 +19,9 @@ extern "C" {
 
 extern dialog_t *dialog_field;
 
+/* Operator PTT: stop any FT8 spot and restore the activation dial before keying. */
+void dialog_field_stop_sotamat(void);
+
 /* Companion app: field_screen (text SOTA, POTA, BANDS, LOG, HOME), field_ref (text), field_start,
  * field_end, field_log (text "CALL|rst sent|rst received"), field_spot, field_update */
 /* Panel: @START:PROGRAMME:REF| before the QSO for an activation, @| for the day's log. */

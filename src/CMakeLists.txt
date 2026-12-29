@@ -77,7 +77,7 @@ target_sources(${PROJECT_NAME} PUBLIC
     usb_devices.cpp knob_info.cpp
     wr12.c pa_bias.c
     dialog_wspr.c app_frame.c
-    dialog_field.c field_map.c field_maps.c field_zone.c
+    dialog_field.c field/sotamat.c field_map.c field_maps.c field_zone.c
     dialog_bands.c
     sun.c prop_map.c conditions.c beacons.c dialog_propagation.c
     scan.c dialog_scan.c band_keep.c

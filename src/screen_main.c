@@ -1436,6 +1436,7 @@ static bool mic_ptt_begin(const char *src, bt_tx_t by) {
 static bool side_ptt_key(keypad_state_t state) {
     char src[128];
 
+    if (state == KEYPAD_PRESS) dialog_field_stop_sotamat();
     if (state != KEYPAD_PRESS || cw_mode() || !btaudio_mic_source(src, sizeof(src))) {
         return ptt_key(state);
     }
@@ -1488,6 +1489,7 @@ static void btn_poll_cb(lv_timer_t *t) {
         case BT_BUTTON_NONE:
             return;
     }
+    dialog_field_stop_sotamat();
     dialog_ale_ptt_pressed();   /* an ALE call of the radio's own gives way to it */
     if (radio_get_ptt() || radio_get_modem()) {
         return;     /* on the air already another way */
