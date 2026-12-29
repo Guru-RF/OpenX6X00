@@ -2468,6 +2468,8 @@ static void bt_update_view() {
             wl_pill(r->pill_1, PILL_HP);
         } else if (d->input) {
             wl_pill(r->pill_1, PILL_KBD);
+        } else if (d->serial) {
+            wl_pill(r->pill_1, "Serial", theme_hex(TC_pill_cat), theme_hex(TC_pill_cat_text));
         } else if (d->phone) {
             wl_pill(r->pill_1, PILL_PHONE);
         } else {
@@ -2488,7 +2490,7 @@ static void bt_update_view() {
 
         snprintf(said, sizeof(said), "%s, %s%s, %i of %i", d->name,
                  !d->paired ? "new, press to pair" : in_use ? "headset" : d->audio ? "headphones"
-                 : d->input ? "keyboard" : d->phone ? "phone" : "CAT",
+                 : d->input ? "keyboard" : d->phone ? "phone" : d->serial ? "serial" : "CAT",
                  in_use ? ", connected, the mic for TX" : d->paired ? (d->connected ? ", connected" : ", not connected")
                  : "", (int)i + 1, (int)n);
         voice_focus_set_text(r->obj, said);
@@ -2555,7 +2557,7 @@ static void bt_update() {
         }
     }
     if (bt.was_scanning && !scanning && bt.found.empty()) {
-        bt.note = "no headphones or keyboards found";
+        bt.note = "no headphones, keyboards or serial devices found";
     }
     bt.was_scanning = scanning;
 

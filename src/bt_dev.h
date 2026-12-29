@@ -27,6 +27,7 @@ typedef struct {
     bool connected;
     bool audio;     /* headphones, a headset or a speaker (A2DP sink or hands-free unit) */
     bool input;     /* keyboard or other HID device */
+    bool serial;    /* serial port service or positioning receiver */
     bool phone;     /* Class major 0x02 or Icon "phone": a CAT client */
 } bt_dev_t;
 

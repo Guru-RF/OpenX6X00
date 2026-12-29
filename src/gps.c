@@ -16,6 +16,7 @@
 #include "pubsub_ids.h"
 
 #include <errno.h>
+#include <sys/eventfd.h>
 #include <glob.h>
 #include <stdint.h>
 #include <stdio.h>
@@ -23,7 +24,7 @@
 #include <string.h>
 #include <pthread.h>
 #include <poll.h>
-#include <math.h>       /* isfinite */
+#include <math.h>
 #include <time.h>
 #include <unistd.h>
 
@@ -76,22 +77,25 @@ static int                  sats_seen;      /* the last count of the satellites 
 static int                  sats_used;
 static bool                 sats_known;     /* one came */
 #endif
-static volatile gps_status_t status = GPS_STATUS_WAITING;
-
-/* A USB device plugged in cuts the pause before the next try short */
-static pthread_mutex_t lock = PTHREAD_MUTEX_INITIALIZER;
-static pthread_cond_t  cond;
-static bool            woken;
-
-/* Positions handed to other threads. Network NMEA never touches gpsdata. */
-typedef struct {
-    double  lat, lon;
-    int64_t at;
-    bool    valid;
-} position_t;
-
+static _Atomic gps_status_t status = GPS_STATUS_WAITING;
+static int wake_fd = -1;
 static pthread_mutex_t pos_lock = PTHREAD_MUTEX_INITIALIZER;
-static position_t      local_fix, network_fix;
+const int gps_baud_rates[] = {0, 4800, 9600, 19200, 38400, 57600, 115200, 230400, 460800, 921600};
+static gps_config_t selected = {.source = GPS_FIX_GPSD, .port = 50000, .channel = 1};
+static unsigned generation, reading_generation;
+static gps_reading_t position;
+static int64_t position_at, quality_at;
+static bool valid;
+
+static void wake_reader(void) {
+    uint64_t one = 1;
+    while (write(wake_fd, &one, sizeof(one)) < 0 && errno == EINTR) {}
+}
+
+static void pause_ms(int ms) {
+    struct pollfd p = {wake_fd, POLLIN, 0};
+    while (poll(&p, 1, ms) < 0 && errno == EINTR) {}
+}
 
 /* The monotonic clock in ms: the wall clock jumps when NTP or the GPS first sets it, the radio having no RTC battery */
 static int64_t now_ms(void) {
@@ -109,24 +113,6 @@ static int64_t phone_time;          /* when it came (now_ms) */
 static bool    phone_fix;           /* one came */
 
 #if HAVE_LIBGPS
-
-/* The pause before the next try, cut short by a USB device plugged in */
-static void pause_ms(int64_t ms) {
-    struct timespec t;
-
-    clock_gettime(CLOCK_MONOTONIC, &t);
-    t.tv_sec += ms / 1000;
-    t.tv_nsec += (ms % 1000) * 1000000;
-    if (t.tv_nsec >= 1000000000) {
-        t.tv_sec++;
-        t.tv_nsec -= 1000000000;
-    }
-    pthread_mutex_lock(&lock);
-    while (!woken && pthread_cond_timedwait(&cond, &lock, &t) == 0) {
-    }
-    woken = false;
-    pthread_mutex_unlock(&lock);
-}
 
 static bool gpsd_connect(void) {
     if (gps_open(GPSD_HOST, GPSD_PORT, &gpsdata) != 0) {
@@ -151,10 +137,12 @@ static void report(void) {
     if (gpsdata.dev.path[0]) {
         snprintf(port, sizeof(port), "%s", gpsdata.dev.path);
     }
-    if (gpsdata.fix.mode >= MODE_2D && isfinite(gpsdata.fix.latitude) && isfinite(gpsdata.fix.longitude)) {
-        pthread_mutex_lock(&pos_lock);
-        local_fix = (position_t){gpsdata.fix.latitude, gpsdata.fix.longitude, now_ms(), true};
-        pthread_mutex_unlock(&pos_lock);
+    /* libgps retains the last coordinates across SKY and other reports. Only a
+     * new position in a TPV can renew the age of a USB fix. */
+    if (strstr(line, "\"class\":\"TPV\"") && gpsdata.fix.mode >= MODE_2D &&
+        (gpsdata.set & LATLON_SET) && strstr(line, "\"lat\":") && strstr(line, "\"lon\":")) {
+        gps_reading_t fix = {.lat = gpsdata.fix.latitude, .lon = gpsdata.fix.longitude, .used = -1};
+        gps_report(GPS_FIX_GPSD, &fix);
     }
     win_set |= gpsdata.set;
 }
@@ -204,7 +192,7 @@ static void window_copy(int64_t now) {
     win_at = now;
 }
 
-enum { RX_DOWN, RX_GONE, RX_QUIET };
+enum { RX_DOWN, RX_GONE, RX_QUIET, RX_CHANGE };
 
 /* The GPS thread's: the pause before the next try once gpsd was not there or let the GUI go, the quiet that makes it
  * connect again, the quiet that makes it start gpsd again; and what the log has said */
@@ -256,16 +244,18 @@ static int data_receive(bool *talked) {
             return RX_QUIET;
         }
         if (r == 0) {           /* no whole line in libgps's buffer: what comes next, or the end of the wait */
-            struct pollfd p = {gpsdata.gps_fd, POLLIN, 0};
+            struct pollfd p[] = {{gpsdata.gps_fd, POLLIN, 0}, {wake_fd, POLLIN, 0}};
             int64_t       left = quiet_ms - (now - last);
 
             window_copy(now);
             if (win_set && WINDOW_MS - (now - win_at) < left) {
                 left = WINDOW_MS - (now - win_at);
             }
-            if (poll(&p, 1, (int)left) < 0 && errno != EINTR) {
+            if (poll(p, 2, (int)left) < 0 && errno != EINTR) {
                 return RX_GONE;
             }
+            if (p[1].revents)
+                return RX_CHANGE;
         }
     }
 }
@@ -309,104 +299,209 @@ static void restart_gpsd(void) {
     }
 }
 
-static void * gps_thread(void *arg) {
-    heard = now_ms();
-    while (true) {
-        bool talked = false;
-        int  why    = RX_DOWN;
+static void read_usb(void) {
+    bool talked = false;
+    int  why    = RX_DOWN;
 
-        status = GPS_STATUS_WAITING;
-        if (gpsd_connect()) {
-            if (down) {
-                LV_LOG_USER("gps: gpsd there again");
-            }
-            down = false;
-            why = data_receive(&talked);
-            status = GPS_STATUS_RESTARTING;
-            gpsd_disconnect();
-        } else if (!down) {
-            LV_LOG_USER("gps: gpsd not there (%s), trying again, less and less often", gps_errstr(errno));
-            down = true;
+    status = GPS_STATUS_WAITING;
+    if (gpsd_connect()) {
+        if (down) {
+            LV_LOG_USER("gps: gpsd there again");
         }
-        if (why == RX_QUIET) {
-            /* Connected again at once; when nothing came, later each time */
-            if (talked) {
-                LV_LOG_USER("gps: no report for %d s, connecting to gpsd again", (int)(quiet_ms / 1000));
-                trouble = true;
-            } else {
-                quiet_ms = MIN_MS(quiet_ms * 2, QUIET_MAX_MS);
-            }
+        down = false;
+        why = data_receive(&talked);
+        status = GPS_STATUS_RESTARTING;
+        gpsd_disconnect();
+    } else if (!down) {
+        LV_LOG_USER("gps: gpsd not there (%s), trying again, less and less often", gps_errstr(errno));
+        down = true;
+    }
+    if (why == RX_CHANGE)
+        return;
+    if (why == RX_QUIET) {
+        /* Connected again at once; when nothing came, later each time */
+        if (talked) {
+            LV_LOG_USER("gps: no report for %d s, connecting to gpsd again", (int)(quiet_ms / 1000));
+            trouble = true;
         } else {
-            if (why == RX_GONE && !trouble) {
-                LV_LOG_USER("gps: gpsd closed the connection, connecting again");
-                trouble = true;
-            }
-            pause_ms(wait_ms);
-            if (!talked) {
-                wait_ms = MIN_MS(wait_ms * 2, RETRY_MAX_MS);
-            }
+            quiet_ms = MIN_MS(quiet_ms * 2, QUIET_MAX_MS);
         }
-        restart_gpsd();
+    } else {
+        if (why == RX_GONE && !trouble) {
+            LV_LOG_USER("gps: gpsd closed the connection, connecting again");
+            trouble = true;
+        }
+        pause_ms(wait_ms);
+        if (!talked) {
+            wait_ms = MIN_MS(wait_ms * 2, RETRY_MAX_MS);
+        }
+    }
+    restart_gpsd();
+}
+#endif /* HAVE_LIBGPS */
+
+gps_config_t gps_config(void) {
+    pthread_mutex_lock(&pos_lock);
+    gps_config_t config = selected;
+    pthread_mutex_unlock(&pos_lock);
+    return config;
+}
+
+bool gps_configure(gps_config_t config) {
+    bool supported = false;
+    for (size_t i = 0; i < sizeof(gps_baud_rates) / sizeof(gps_baud_rates[0]); i++)
+        supported |= config.baud == gps_baud_rates[i];
+    if (wake_fd < 0 || !supported || config.source < GPS_FIX_GPSD || config.source > GPS_FIX_BLUETOOTH ||
+        config.port < 1 || config.port > 65535 || config.channel < 1 || config.channel > 30 ||
+        config.peer[sizeof(config.peer) - 1])
+        return false;
+
+    pthread_mutex_lock(&pos_lock);
+    bool change = config.source != selected.source ||
+        (config.source == GPS_FIX_GPSD && config.baud != selected.baud) ||
+        (config.source == GPS_FIX_NETWORK && config.port != selected.port) ||
+        (config.source == GPS_FIX_BLUETOOTH &&
+         (config.channel != selected.channel || strcmp(config.peer, selected.peer)));
+    selected = config;
+    if (change) {
+        generation++;
+        valid = false;
+        status = GPS_STATUS_WAITING;
+        wake_reader();
+    }
+    pthread_mutex_unlock(&pos_lock);
+    return true;
+}
+
+/* The worker owns both the socket and gpsd changes. No service operations on
+ * the GUI thread or on a PC. A GUI restart also restores USB after a session. */
+static bool configure_daemon(gps_config_t config) {
+#if HAVE_LIBGPS && !defined(HOST_BUILD)
+    char cmd[96];
+    const char *mode = config.source == GPS_FIX_NETWORK ? "network" :
+                       config.source == GPS_FIX_BLUETOOTH ? "bluetooth" : "usb";
+    snprintf(cmd, sizeof(cmd), "/etc/init.d/S50gpsd select %s %d", mode, config.baud);
+    return system(cmd) == 0;
+#else
+    (void)config;
+    return true;
+#endif
+}
+
+static void *gps_thread(void *arg) {
+    bool apply = true;
+    while (true) {
+        uint64_t count;
+        pthread_mutex_lock(&pos_lock);
+        while (read(wake_fd, &count, sizeof(count)) < 0 && errno == EINTR) {}
+        gps_config_t config = selected;
+        apply |= reading_generation != generation;
+        reading_generation = generation;
+        pthread_mutex_unlock(&pos_lock);
+
+        if (apply) {
+            status = GPS_STATUS_WAITING;
+            if (!configure_daemon(config)) {
+                LV_LOG_WARN("gps: cannot select receiver, retrying");
+                pause_ms(3000);
+                continue;
+            }
+            apply = false;
+#if HAVE_LIBGPS
+            heard = now_ms();
+            quiet_ms = QUIET_MS;
+            wait_ms = 1000;
+            restart_ms = RESTART_MS;
+            port[0] = 0;
+            win_set = 0;
+            sats_known = trouble = down = false;
+#endif
+        }
+        if (config.source != GPS_FIX_GPSD) {
+            gps_stream_read(&config, wake_fd);
+            continue;
+        }
+#if HAVE_LIBGPS
+        read_usb();
+#else
+        pause_ms(-1);
+#endif
     }
     return NULL;
 }
 
-#endif /* HAVE_LIBGPS */
-
-static void on_usb_device_change(void * s, lv_msg_t * msg) {
+static void on_usb_device_change(void *s, lv_msg_t *msg) {
     enum usb_devices_event_t event = (enum usb_devices_event_t)(intptr_t)msg->payload;
-
-    if (event == USB_DEV_ADDED) {
-        pthread_mutex_lock(&lock);
-        woken = true;
-        pthread_cond_signal(&cond);
-        pthread_mutex_unlock(&lock);
-    }
+    if (event == USB_DEV_ADDED && gps_config().source == GPS_FIX_GPSD && status != GPS_STATUS_WORKING)
+        wake_reader();
 }
 
-void gps_init() {
-    pthread_condattr_t a;
-
-    pthread_condattr_init(&a);
-    pthread_condattr_setclock(&a, CLOCK_MONOTONIC);
-    pthread_cond_init(&cond, &a);
-    pthread_condattr_destroy(&a);
-#if HAVE_LIBGPS
+void gps_init(void) {
     pthread_t thread;
-
-    pthread_create(&thread, NULL, gps_thread, NULL);
+    wake_fd = eventfd(0, EFD_CLOEXEC | EFD_NONBLOCK);
+    if (wake_fd < 0 || pthread_create(&thread, NULL, gps_thread, NULL) != 0) {
+        if (wake_fd >= 0)
+            close(wake_fd);
+        wake_fd = -1;
+        LV_LOG_WARN("gps: cannot start reader");
+        return;
+    }
     pthread_detach(thread);
-#else
-    LV_LOG_WARN("Built without libgps: no USB GPS");
-#endif
     lv_msg_subscribe(MSG_USB_DEVICE_CHANGED, on_usb_device_change, NULL);
 }
 
-
-gps_status_t gps_status() {
+gps_status_t gps_status(void) {
     return status;
 }
 
-void gps_network_report(bool valid, double lat, double lon) {
+/* One writer. A switch invalidates even a report already buffered by the
+ * previous reader. RMC often follows GGA in the same second without its DOP. */
+bool gps_report(gps_source_t source, const gps_reading_t *reading) {
+    bool accepted = false;
     pthread_mutex_lock(&pos_lock);
-    network_fix = (position_t){lat, lon, now_ms(), valid};
+    if (source == selected.source && reading_generation == generation) {
+        if (!reading) {
+            valid = false;
+            status = GPS_STATUS_WAITING;
+        } else if (fabs(reading->lat) <= 90 && fabs(reading->lon) <= 180) {
+            int64_t now = now_ms();
+            if (reading->quality || !valid || now - quality_at >= GPS_FRESH_S * 1000) {
+                position = *reading;
+                quality_at = now;
+            } else {
+                position.lat = reading->lat;
+                position.lon = reading->lon;
+            }
+            accepted = valid = true;
+            position_at = now;
+            status = GPS_STATUS_WORKING;
+        }
+    }
     pthread_mutex_unlock(&pos_lock);
+    return accepted;
+}
+
+gps_source_t gps_reading(gps_reading_t *reading, int *age) {
+    pthread_mutex_lock(&pos_lock);
+    gps_source_t source = GPS_FIX_NONE;
+    int64_t elapsed = now_ms() - position_at;
+    if (valid && (selected.source == GPS_FIX_GPSD || elapsed < GPS_FRESH_S * 1000)) {
+        *reading = position;
+        *age = (int)(elapsed / 1000);
+        source = selected.source;
+    }
+    pthread_mutex_unlock(&pos_lock);
+    return source;
 }
 
 gps_source_t gps_position(double *lat, double *lon, int *age) {
-    pthread_mutex_lock(&pos_lock);
-    int64_t now = now_ms();
-    bool network = network_fix.valid && now - network_fix.at < GPS_FRESH_S * 1000 &&
-                   (!local_fix.valid || now - local_fix.at >= GPS_FRESH_S * 1000);
-    position_t fix = network ? network_fix : local_fix;
-    pthread_mutex_unlock(&pos_lock);
-
-    if (!fix.valid)
-        return GPS_FIX_NONE;
-    *lat = fix.lat;
-    *lon = fix.lon;
-    *age = (int)((now - fix.at) / 1000);
-    return network ? GPS_FIX_NETWORK : GPS_FIX_GPSD;
+    gps_reading_t reading;
+    gps_source_t source = gps_reading(&reading, age);
+    if (source != GPS_FIX_NONE) {
+        *lat = reading.lat;
+        *lon = reading.lon;
+    }
+    return source;
 }
 
 bool gps_last_fix(double *lat, double *lon, int *age) {

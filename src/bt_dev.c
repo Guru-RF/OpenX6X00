@@ -567,6 +567,17 @@ static bool props_phone(GVariant *dev) {
     return ((cls >> 8) & 0x1F) == 0x02 || (icon && strcmp(icon, "phone") == 0);
 }
 
+/* A receiver may not publish its Serial Port UUID until paired. The
+ * positioning service class or a GPS name also lets Scan offer it. */
+static bool props_serial(GVariant *dev) {
+    guint32 cls = 0;
+    const char *name = NULL;
+    g_variant_lookup(dev, "Class", "u", &cls);
+    g_variant_lookup(dev, "Name", "&s", &name);
+    return has_uuid(dev, "00001101") || (cls & 0x010000) ||
+           (name && (strcasestr(name, "GPS") || strcasestr(name, "GNSS")));
+}
+
 /* Device1 properties of path over c (unref), or NULL */
 static GVariant *dev_props(GDBusConnection *c, const char *path) {
     GVariant *props;
@@ -631,12 +642,12 @@ static void pairing_open(void) {
 /* ---- Device list -------------------------------------------------------- */
 
 /* Paired or connected devices are listed. Not paired: headphones with a name
- * and keyboards (what Scan is for); phones pair from their side in the
+ * and keyboards or serial receivers (what Scan is for); phones pair from their side in the
  * pairing window. Many cheap BT 3.0 keyboards never answer the remote-name
  * request, so a keyboard without a Name is listed as "Keyboard <addr>".
  * Fills d->name. */
 static bool dev_listed(bt_dev_t *d, const char *addr, const char *name, bool paired) {
-    if (!paired && !(d->input || (name && d->audio))) {
+    if (!paired && !(d->input || d->serial || (name && d->audio))) {
         return false;
     }
     if (name) {
@@ -709,6 +720,7 @@ static void do_refresh(void) {
                 d.input = props_input(dev);
                 d.audio = !d.input && props_audio(dev);
                 d.phone = !d.input && !d.audio && props_phone(dev);
+                d.serial = !d.input && !d.audio && !d.phone && props_serial(dev);
                 if (addr && addr_ok(addr) && dev_listed(&d, addr, name, paired || connected)) {
                     snprintf(d.addr, sizeof(d.addr), "%s", addr);
                     if (paired || connected) {
@@ -1002,6 +1014,15 @@ static void do_pair_connect(const char *addr) {
     plog("Trusted: %s", set_prop(bus(), path, "org.bluez.Device1", "Trusted", true) ? "ok" : "failed");
     if (system(BTAUDIO_CTL " save") != 0) plog("btaudio-ctl save failed");
 
+    /* BlueZ has no generic Connect profile for a serial GPS. Its RFCOMM
+     * connection belongs to GPS / Clock and only starts on selection. */
+    GVariant *props = dev_props(bus(), path);
+    bool serial = props && !input && !props_audio(props) && !props_phone(props) && props_serial(props);
+    unref(props);
+    if (serial) {
+        set_activity("paired");
+        return;
+    }
     set_activity("connecting...");
     if (!connect_dev(path)) {
         plog("result: connect failed");

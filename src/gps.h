@@ -20,15 +20,33 @@ typedef enum {
     GPS_STATUS_EXITED,
 } gps_status_t;
 
-void gps_init();
+void gps_init(void);
 
-gps_status_t gps_status();
+gps_status_t gps_status(void);
 
-/* Position only, any thread, age in seconds. Prefer a current gpsd fix, then live
- * network NMEA. Keep gpsd's last fix for callers that allow an older position. */
+/* Only the selected receiver supplies positions. Ages are monotonic seconds. */
 #define GPS_FRESH_S 10
-typedef enum { GPS_FIX_NONE, GPS_FIX_GPSD, GPS_FIX_NETWORK } gps_source_t;
+typedef enum { GPS_FIX_NONE, GPS_FIX_GPSD, GPS_FIX_NETWORK, GPS_FIX_BLUETOOTH } gps_source_t;
 
+/* Session settings. Zero baud leaves gpsd's speed detection alone. */
+typedef struct {
+    gps_source_t source;
+    int baud, port;
+    char peer[18];
+    int channel;
+} gps_config_t;
+
+extern const int gps_baud_rates[10];
+gps_config_t gps_config(void);
+bool gps_configure(gps_config_t config);
+
+typedef struct {
+    double lat, lon;
+    int quality, used;     /* GGA quality, satellites used (-1 if absent) */
+    double hdop;           /* horizontal dilution of precision, zero if absent */
+} gps_reading_t;
+
+gps_source_t gps_reading(gps_reading_t *reading, int *age);
 gps_source_t gps_position(double *lat, double *lon, int *age);
 bool gps_last_fix(double *lat, double *lon, int *age);
 

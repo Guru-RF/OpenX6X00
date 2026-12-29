@@ -2815,7 +2815,7 @@ by itself. The 20 MHz and channel 12 and 13 settings in `x6100-wifi.conf` are
 | Card | Options |
 |---|---|
 | ADAPTER | Bluetooth (power), Status, Address, USB dongle, Pairing (3 min) |
-| DEVICES | Scan (headphones and keyboards, 16 s), Activity, the device list |
+| DEVICES | Scan (headphones, keyboards and serial receivers, 16 s), Activity, the device list |
 | HEADPHONES | RX to headphones, Volume, Mute speaker, Mic, Mic gain, Auto gain |
 | BUTTON PTT | Call or PTT button, PTT on play/pause, PTT on fast-forward / rewind, Safety stop, Last press |
 | BLUETOOTH CAT | Clients connected, Port |
@@ -2832,14 +2832,15 @@ by itself. The 20 MHz and channel 12 and 13 settings in `x6100-wifi.conf` are
   [A headset's mic on the air](#a-headsets-mic-on-the-air).
 - The list: paired devices first, then what Scan found. Tags: *headphones*,
   *TX mic* (a headset or speaker-microphone in use hands-free: its mic is the
-  one that goes on the air), *keyboard*, *phone*, *CAT* (a PC or other CAT
-  client), *new* (not paired yet), *connected*. When a scan moves the devices
+  one that goes on the air), *keyboard*, *phone*, *Serial* (such as a GPS),
+  *CAT* (a PC or other CAT client), *new* (not paired yet), *connected*. When a scan moves the devices
   around, the MFK stays on the device it was on.
 - MFK press on a *new* device: pair and connect (headphones in pairing mode;
   for a keyboard press its pairing key). A keyboard that never sends its
   name shows as *Keyboard* and its address. Activity says what is going on:
   the code to type on a keyboard (then Enter), or "not found - is it in
   pairing mode?".
+- Pair a serial GPS here, then select and connect it in [GPS / Clock](#gps--clock).
 - MFK press on a paired device: a menu with Connect or Disconnect, Connect at
   startup (headphones) and Forget. Forget asks again (Cancel is first); after
   it the device has to be paired again.
@@ -7408,26 +7409,43 @@ birdie and is not kept.
 
 ### GPS / Clock
 
-APP (page 3) > GPS / Clock: the GPS (fix, satellites in use and in view, the
-grid, gpsd's state) and the clock: what keeps it, what the FT8 decodes say of
-it, and a time station's minute marker. The clock part is F4OLI's (OlivLoze's
-fork, two views after his mockups), merged with FT8's Auto Sync.
+In **APP (page 3) > GPS / Clock**, use the list at the bottom of the Clock
+view to choose **USB**, **Network** or **Bluetooth**. Only one supplies the
+position at a time. Changing the source drops the previous position. The
+locator, the band plan and the green arrow all use the same fix.
 
-To use a phone for **position only**, start an app on the phone that serves
-NMEA over TCP (GGA or RMC). Join the phone's WiFi hotspot on the radio.
-In **Settings > General > NETWORK GPS**, match the NMEA TCP port to the app
-(default 50000) and switch on **GPS from network**. The radio connects to
-the default gateway, which is the phone on its hotspot. No internet is needed.
+- **USB** is selected at every start. Plug the GPS into HOST. Leave the speed
+  at **Baud: Auto** for gpsd to find it as before. For a fast receiver such as
+  a UM980, choose the baud rate its serial port already uses, up to 921600.
+  Set the speed on the receiver separately.
+  The X6200 still leaves the WR12 (0483:5740) alone.
+- **Network** takes the phone's **position only**. Start an app that serves
+  NMEA over TCP (GGA or RMC) and join the phone's WiFi hotspot on the radio.
+  The radio connects to the default gateway, the phone on its hotspot.
+  No internet is needed. Match the app's port in **Settings > General >
+  NETWORK GPS** (default 50000). Its **GPS from network** switch selects
+  Network here too. Switching it off returns to USB. The radio ignores NMEA
+  time from the phone. The [Browser panel](#browser-panel)'s GPS button is
+  separate.
+- **Bluetooth** reads NMEA from a Bluetooth Classic serial GPS (SPP).
+  Pair it first in **Settings > Bluetooth > Scan**. In GPS / Clock choose
+  Bluetooth, then pick the paired receiver by name and the last part of its
+  address. Leave Channel at 1 unless the GPS uses another RFCOMM channel.
+  The radio reconnects if the link drops. A valid RMC with a date, time and
+  checksum can supply time through gpsd. GGA alone gives position only.
 
-APP > GPS / Clock shows **Net GPS**, the locator and the coordinates.
-A USB GPS with a fix less than 10 seconds old takes priority. The radio
-ignores the phone's NMEA time, so FT8 Time Sync remains available when
-nothing else keeps the clock. This is separate from the [Browser panel](#browser-panel)'s
-GPS button. Switching off disconnects the phone and drops its position.
-After a restart the switch is off and the port is back to 50000.
+After a restart the radio is back on USB with automatic speed detection.
+Network and Bluetooth GPS are off and the TCP port is back to 50000.
 
-Two views, View changes between them (Listen goes to Station); the MFK steps
-the stations both ways, as Station does:
+With a fix the page shows the grid and coordinates. When available it shows
+the fix type, satellites used (used/visible for USB) and HDOP. A lower HDOP
+means better satellite geometry. HDOP has no units. A bad sentence
+does not update the position or clock. FT8 Time Sync remains available when
+nothing else keeps the clock.
+
+The clock uses F4OLI's two views from OlivLoze's fork, merged with FT8's
+Auto Sync. View switches between Clock and Station. Listen goes to Station.
+The MFK steps the stations both ways.
 
 - Clock: the time in UTC, large, and the date; under it, in a framed box, what
   keeps the clock now ("NTP (WiFi)" with ntpd's estimate of its error, "GPS",
@@ -7461,8 +7479,8 @@ the stations both ways, as Station does:
 Which source moves the clock, one rule for all, first to last:
 
 1. The radio asks ntpd which source it follows. It shows NTP for an
-   internet server and GPS when ntpd uses the USB GPS for time. A position
-   fix alone leaves the clock available for other sources. While ntpd keeps
+   internet server and GPS when ntpd uses the USB or Bluetooth GPS for time.
+   A position fix alone leaves the clock available for other sources. While ntpd keeps
    the clock, the others only measure and learn what a right clock reads.
 2. A time station, while it is listened to: it moves the clock to the
    millisecond, and WWV sets the date and the time with it.
@@ -12427,7 +12445,7 @@ time set in Settings > General > DATE / TIME, or a time station on the
 #### The GPS icon turns grey after a while
 
 The arrow at the top is green while a GPS position has come in the last 10
-seconds. When nothing comes from the GPS for 5 seconds, the radio connects
+seconds. For USB, when nothing comes from the GPS for 5 seconds, the radio connects
 again to gpsd, the program that reads the GPS. With the GPS still plugged in
 and nothing for about a minute, it starts gpsd again, and then again after 2,
 4, 8 minutes and so on, up to every 30 minutes, for as long as nothing comes.
