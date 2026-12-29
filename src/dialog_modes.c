@@ -33,8 +33,8 @@
 #define ROWS_N ((MODES_N + 1) / 2)    /* two columns, filled top to bottom, left first */
 #define BOX_H  (HEAD_H + ROWS_N * ROW_H + HINT_H + 8)
 
-/* The icon grid: five tiles to a row */
-#define T_COLS  5
+/* The icon grid: six tiles to a row, so 16 modes stay on three rows above the buttons */
+#define T_COLS  6
 #define T_GAP   4
 #define T_PAD   6
 #define T_W     ((BOX_W - 2 * T_PAD - (T_COLS - 1) * T_GAP) / T_COLS)
