@@ -1,9 +1,9 @@
-/* tools/qso_log: the callsign setting, the one setting qso_log.c reads */
+/* tools/qso_log: settings used by the log and keyboard mode tests */
 #pragma once
 typedef struct {
     struct {
         char x[16];
-    } callsign;
+    } callsign, qth;
     struct { int x; } ft8_tx_freq;
     int rtty_center;
     struct { int x; } rtty_mark;

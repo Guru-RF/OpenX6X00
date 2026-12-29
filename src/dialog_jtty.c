@@ -39,6 +39,7 @@
 #include "keyboard.h"
 #include "msg.h"
 #include "digi_freqs.h"
+#include "digi_history.h"
 #include "scheduler.h"
 #include "textarea_window.h"
 #include "theme.h"
@@ -80,9 +81,7 @@
 #define TRACK_PERIOD_MS 500
 #define KNOB_HOLD_MS    8000
 
-#define TXT_LINES       24
 #define TXT_LINE_LEN    96
-#define TXT_SHOW        10
 
 #define DRAFT_LEN       JTTY_MSG_LEN
 
@@ -108,7 +107,7 @@ static lv_obj_t   *text_box = NULL;
 static lv_obj_t   *tx_box = NULL;
 static lv_obj_t   *tx_lbl = NULL;
 static lv_obj_t   *tx_state = NULL;
-static lv_obj_t   *line_lbl[TXT_SHOW];
+static lv_obj_t   *line_lbl[DIGI_HISTORY_LABELS];
 static const lv_font_t *txt_font = &sony_24;
 static lv_coord_t  text_h = 0;
 
@@ -120,7 +119,8 @@ static lv_timer_t *knob_timer = NULL;
 static bool        alive = false;
 static int         cur_band = -1;
 static int32_t     dial_offset_hz = 0;
-static bool        knob_dial = false;
+typedef enum { KNOB_FINE, KNOB_DIAL, KNOB_SCROLL } knob_mode_t;
+static knob_mode_t knob = KNOB_FINE;
 static bool        input_active = false;
 static bool        was_tx = false;
 static int         tol_idx = 1;
@@ -267,66 +267,58 @@ typedef struct {
     int      sig_n;
 } txt_line_t;
 
-static txt_line_t txt[TXT_LINES];
-static int        txt_head = -1;
-static int        txt_cnt = 0;
-static bool       txt_dirty = false;
+static txt_line_t txt[DIGI_HISTORY_LINES];
+static digi_history_t history;
+static bool txt_dirty;
 
 static void txt_clear(void)
 {
     memset(txt, 0, sizeof(txt));
-    txt_head = -1;
-    txt_cnt = 0;
+    history = (digi_history_t){.head = -1};
     txt_dirty = true;
 }
 
 static txt_line_t *txt_add(uint8_t kind, uint32_t id)
 {
-    txt_head = (txt_head + 1) % TXT_LINES;
-    if (txt_cnt < TXT_LINES)
-        txt_cnt++;
-    txt[txt_head].kind = kind;
-    txt[txt_head].id = id;
-    txt[txt_head].sig_sum = 0;
-    txt[txt_head].sig_n = 0;
-    txt[txt_head].s[0] = '\0';
+    int slot = digi_history_add(&history);
+    txt[slot] = (txt_line_t){.kind = kind, .id = id};
     txt_dirty = true;
-    return &txt[txt_head];
+    return &txt[slot];
 }
 
 static txt_line_t *txt_find(uint32_t id)
 {
-    for (int k = 0; k < txt_cnt; k++) {
-        txt_line_t *l = &txt[(txt_head - k + TXT_LINES) % TXT_LINES];
+    for (int k = 0; k < history.count; k++) {
+        txt_line_t *l = &txt[digi_history_slot(&history, k)];
         if (id && l->id == id)
             return l;
     }
     return NULL;
 }
 
-/* One label per line, stacked upwards from the bottom (as dialog_psk.c) */
+static int txt_height(int slot)
+{
+    lv_point_t size;
+    lv_txt_get_size(&size, txt[slot].s, txt_font, 0, 0, WIDTH - 2 * TEXT_PAD - 2, LV_TEXT_FLAG_NONE);
+    return size.y;
+}
+
+/* Separate labels keep the TX colour across wrapped rows without
+ * interpreting any '#' received off the air as colour markup. */
 static void txt_render(void)
 {
-    int n = txt_cnt < TXT_SHOW ? txt_cnt : TXT_SHOW;
-    lv_coord_t y = text_h - 2 * TEXT_PAD - 2;
+    digi_view_t view = digi_history_view(&history, false,
+                                         text_h - 2 * TEXT_PAD - 2, txt_height);
 
-    for (int k = n; k < TXT_SHOW; k++)
+    for (int k = view.count; k < DIGI_HISTORY_LABELS; k++)
         lv_obj_add_flag(line_lbl[k], LV_OBJ_FLAG_HIDDEN);
-    for (int k = 0; k < n; k++) {
-        const txt_line_t *l = &txt[(txt_head - k + TXT_LINES) % TXT_LINES];
+    for (int k = 0; k < view.count; k++) {
+        const txt_line_t *l = &txt[view.slot[k]];
         lv_obj_t *lbl = line_lbl[k];
-        lv_point_t size;
 
-        lv_txt_get_size(&size, l->s, txt_font, 0, 0, WIDTH - 2 * TEXT_PAD - 2, LV_TEXT_FLAG_NONE);
-        y -= size.y;
-        if (y < 0) {
-            for (int j = k; j < n; j++)
-                lv_obj_add_flag(line_lbl[j], LV_OBJ_FLAG_HIDDEN);
-            break;
-        }
         lv_label_set_text(lbl, l->s);
         lv_obj_set_style_text_color(lbl, l->kind == 2 ? TC(tx) : l->kind == 1 ? TC(text_dim) : TC(text), 0);
-        lv_obj_set_pos(lbl, 0, y);
+        lv_obj_set_pos(lbl, 0, view.y[k]);
         lv_obj_clear_flag(lbl, LV_OBJ_FLAG_HIDDEN);
     }
 }
@@ -555,18 +547,30 @@ static void dial_apply(void)
     refresh_btn(&btn_dial);
 }
 
+static void scroll_mark(bool on)
+{
+    lv_obj_set_style_border_color(text_box, on ? TC(btn_mark) : TC(dialog_border), 0);
+    lv_obj_set_style_border_opa(text_box, on ? LV_OPA_COVER : 96, 0);
+    if (!on) {
+        history.back = 0;
+        txt_dirty = true;
+    }
+}
+
 static void knob_release(void)
 {
     if (knob_timer) {
         lv_timer_del(knob_timer);
         knob_timer = NULL;
     }
-    if (knob_dial) {
-        knob_dial = false;
+    if (knob == KNOB_SCROLL)
+        scroll_mark(false);
+    if (knob == KNOB_DIAL) {
         if (btn_dial.disp_btn)
             buttons_mark(&btn_dial, false);
         btn_dial.mark = false;
     }
+    knob = KNOB_FINE;
 }
 
 static void knob_timer_cb(lv_timer_t *t)
@@ -589,6 +593,27 @@ static void knob_timer_restart(void)
     }
 }
 
+/* A tap borrows the MFK like Dial. An encoder press is a separate action. */
+static void scroll_click_cb(lv_event_t *e)
+{
+    lv_indev_t *indev = lv_indev_get_act();
+
+    (void)e;
+    if (!indev || lv_indev_get_type(indev) != LV_INDEV_TYPE_POINTER || input_active)
+        return;
+    lv_group_set_editing(keyboard_group, true);
+    bool release = knob == KNOB_SCROLL;
+    knob_release();
+    if (release) {
+        msg_update_text_fmt("Knob: fine tuning");
+        return;
+    }
+    knob = KNOB_SCROLL;
+    scroll_mark(true);
+    knob_timer_restart();
+    msg_update_text_fmt("Knob: scroll text");
+}
+
 static const char *dial_label_getter(void)
 {
     static char buf[32];
@@ -603,12 +628,14 @@ static const char *dial_label_getter(void)
 /* Press: the multifunction knob moves the VFO in 1 kHz steps */
 static void dial_press_cb(button_data_t *b)
 {
-    if (knob_dial) {
+    if (knob == KNOB_DIAL) {
         knob_release();
         msg_update_text_fmt("Knob: fine tuning");
         return;
     }
-    knob_dial = true;
+    if (knob == KNOB_SCROLL)
+        scroll_mark(false);
+    knob = KNOB_DIAL;
     if (b->disp_btn)
         buttons_mark(b, true);
     b->mark = true;
@@ -1130,11 +1157,14 @@ static void key_cb(lv_event_t *e)
         case KEY_VOL_RIGHT_SELECT:
             radio_change_vol(1);
             break;
-        /* Multifunction knob: the VFO while Dial has it, else 1 Hz tuning */
         case LV_KEY_LEFT:
         case LV_KEY_RIGHT: {
             int d = (key == LV_KEY_RIGHT) ? 1 : -1;
-            if (knob_dial)
+            if (knob == KNOB_SCROLL) {
+                digi_history_scroll(&history, false, d);
+                txt_dirty = true;
+                knob_timer_restart();
+            } else if (knob == KNOB_DIAL)
                 dial_change(d);
             else if (!jtty_tx_is_on())
                 set_freq((int)jtty_tx_get_freq() + d);
@@ -1228,7 +1258,7 @@ static void construct_cb(lv_obj_t *parent)
     text_h = DIALOG_H - TEXT_Y - 13 - GAP - tx_h;
 
     text_box = panel_box(TEXT_Y, text_h);
-    for (int i = 0; i < TXT_SHOW; i++) {
+    for (int i = 0; i < DIGI_HISTORY_LABELS; i++) {
         lv_obj_t *lbl = lv_label_create(text_box);
         lv_label_set_long_mode(lbl, LV_LABEL_LONG_WRAP);
         lv_obj_set_width(lbl, WIDTH - 2 * TEXT_PAD - 2);
@@ -1252,6 +1282,7 @@ static void construct_cb(lv_obj_t *parent)
     lv_obj_align(tx_state, LV_ALIGN_RIGHT_MID, 0, 0);
 
     lv_obj_add_event_cb(text_box, key_cb, LV_EVENT_KEY, NULL);
+    lv_obj_add_event_cb(text_box, scroll_click_cb, LV_EVENT_CLICKED, NULL);
     lv_obj_add_event_cb(text_box, click_cb, LV_EVENT_CLICKED, NULL);
     lv_group_add_obj(keyboard_group, text_box);
     lv_group_focus_obj(text_box);
@@ -1269,7 +1300,7 @@ static void construct_cb(lv_obj_t *parent)
     draft_dirty = true;
     input_active = false;
     was_tx = false;
-    knob_dial = false;
+    knob = KNOB_FINE;
 
     pthread_mutex_lock(&spec_mux);
     spec_ok = (psk_spec_init(&spec, (float)JTTY_RX_RATE) == 0);
@@ -1300,7 +1331,8 @@ static void destruct_cb(void)
     del_timer(&focus_timer);
     del_timer(&editor_timer);
     del_timer(&knob_timer);
-    knob_dial = false;
+    history.back = 0;
+    knob = KNOB_FINE;
     btn_dial.mark = false;
 
     if (input_active) {

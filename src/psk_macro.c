@@ -135,22 +135,26 @@ static bool put_str(char *out, size_t out_sz, size_t *o, const char *s) {
 
 bool psk_macro_expand(const char *in, char *out, size_t out_sz,
                       const char **missing) {
-    static const struct {
-        const char *tok;
-        int         id;
-    } toks[] = {
-        /* <RSTR> before <RST>: the shorter token is a prefix of it */
-        {"<MYCALL>", 0}, {"<CALL>", 1}, {"<RSTR>", 3}, {"<RST>", 2},
-    };
-
     size_t o = 0;
     bool   ok = true;
-    char   mycall[32];
+    char   mycall[sizeof(params.callsign.x)], qth[sizeof(params.qth.x)];
 
     if (!out || out_sz == 0) return false;
-    snprintf(mycall, sizeof(mycall), "%s", params.callsign.x ? params.callsign.x : "");
+    snprintf(mycall, sizeof(mycall), "%s", params.callsign.x);
+    snprintf(qth, sizeof(qth), "%s", params.qth.x);
     out[0] = '\0';
     if (!in) return true;
+
+    const struct {
+        const char *tok;
+        const char *value;
+    } toks[] = {
+        {"<MYCALL>", mycall},
+        {"<QTH>",    qth},
+        {"<CALL>",   digi_qso_dx()},
+        {"<RSTR>",   digi_qso_rst_rcvd()},
+        {"<RST>",    digi_qso_rst_sent()},
+    };
 
     for (const char *p = in; *p; ) {
         bool matched = false;
@@ -159,13 +163,7 @@ bool psk_macro_expand(const char *in, char *out, size_t out_sz,
             size_t len = strlen(toks[t].tok);
             if (strncmp(p, toks[t].tok, len) != 0) continue;
 
-            const char *val = "";
-            switch (toks[t].id) {
-                case 0: val = mycall;                break;
-                case 1: val = digi_qso_dx();         break;
-                case 2: val = digi_qso_rst_sent();   break;
-                case 3: val = digi_qso_rst_rcvd();   break;
-            }
+            const char *val = toks[t].value;
             if (!val || !*val) {
                 if (ok && missing) *missing = toks[t].tok;
                 ok = false;

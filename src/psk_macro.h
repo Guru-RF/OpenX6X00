@@ -48,7 +48,8 @@ void               psk_macro_set(int idx, const char *name, const char *text);
 void               psk_macro_delete(int idx);
 
 /*
- * Replace <MYCALL>, <CALL>, <RST> (sent) and <RSTR> (received).
+ * Replace <MYCALL> and <QTH> (saved locator) from Settings,
+ * plus <CALL>, <RST> (sent) and <RSTR> (received).
  *
  * Returns false and leaves *missing pointing at the token's name when
  * the text needs a value that is empty - in practice <CALL> before any
