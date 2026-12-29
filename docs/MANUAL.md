@@ -7756,13 +7756,18 @@ voice, open it to cover about 200 to 2700 Hz.
   knob to scroll. The frame count also includes other traffic such as
   ground station broadcasts. With Settings > General > TEXT LOG enabled,
   the radio also saves the messages to DATA in `digi_text/<UTC date>.txt`.
-- **Split map** shows the [Flights](#flights) plot beside the log. It uses
+- **Split radar** shows the [Flights](#flights) plot beside the log. It uses
   position reports heard over HF. The centre is the radio's position or,
   without a fix or locator, the selected ground station. North is up.
   **Range** changes the outer ring. The count includes aircraft outside
   the ring. Up to 64 aircraft are kept for 30 minutes from last reception.
-- Tap the plot or press **Full map** for the whole screen. Turn the knob
+- Tap the plot or press **Full radar** for the whole screen. Turn the knob
   for range and tap again to return. HF positions can be sparse or delayed.
+- On the full radar, tap **World map** or press **F4** to see aircraft
+  on the same offline map as FT8. Each dot marks the last position
+  reported by that aircraft, even outside the radar range. Flight IDs
+  appear where space allows. Press **Split radar** to return to the log
+  and radar.
 
 ### CB
 

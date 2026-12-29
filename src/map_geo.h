@@ -15,6 +15,7 @@ typedef struct {
     double clat, clon;   /* centre */
     int    z;            /* 1 the world, 2, 4 ... MAP_ZOOM_MAX */
     int    w, h;         /* pixels */
+    int    lat_span;     /* latitude span in degrees before zoom */
 } map_view_t;
 
 /* Longitude east of lon0, -180..180 */
