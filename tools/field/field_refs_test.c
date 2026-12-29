@@ -163,6 +163,7 @@ static void modes(void) {
     field_qso_t     back[2];
     char            rec[768];
 
+    check(!strcmp(field_qso_mode("Feld Hell", radio_mode_usb_dig, q.freq_hz), "HELL"), "Feld Hell log mode");
     snprintf(q.mode, sizeof(q.mode), "%s", field_qso_mode("Contestia", radio_mode_usb, q.freq_hz));
     check(!strcmp(q.mode, "CONTESTI"), "Contestia's QSO: mode not CONTESTI");
     field_adif_record(rec, sizeof(rec), &q, &sta);
