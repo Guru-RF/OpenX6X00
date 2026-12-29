@@ -51,6 +51,13 @@ static inline int filter_shade_spans(int where, int32_t left, int32_t right, int
     return n;
 }
 
+/* Which side of the dial a passband is on, its edges in Hz from the dial: 1 above, -1 below. By its middle: an edge on
+ * the dial, a filter down to 0 Hz, is on neither side by itself, and had RTTY's lower tone line mirrored to the other
+ * side of the dial (#364). 1 for one evenly around the dial (AM) */
+static inline int filter_side(int32_t lo, int32_t hi) {
+    return lo + hi < 0 ? -1 : 1;
+}
+
 /* Outside, the passband moved from columns old_x1..old_x2 to new_x1..new_x2: the columns whose shade may have
  * changed, those between the old and the new left edge and between the old and the new right edge, not cut to a
  * view. All of the shade drawn again at each move was most of the waterfall's width at every tuning step in Fixed
