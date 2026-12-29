@@ -54,7 +54,7 @@ void mfk_init() {
 bool mfk_digital_power(int32_t steps) {
     switch (main_screen_digital_app_action()) {
         case ACTION_APP_FT8: case ACTION_APP_JS8: case ACTION_APP_RTTY:
-        case ACTION_APP_SSTV: case ACTION_APP_WEFAX:
+        case ACTION_APP_SSTV: case ACTION_APP_WEFAX: case ACTION_APP_ALE:
             break;
         default:
             return false;

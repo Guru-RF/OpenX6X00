@@ -28,6 +28,7 @@
 #include "dialog_hell.h"
 #include "dialog_olivia.h"
 #include "dialog_jtty.h"
+#include "dialog_ale.h"
 #include "dialog_wspr.h"
 #include "app_sstv.h"
 
@@ -234,7 +235,7 @@ void tx_info_set_tune(float w, float seconds) {
 /* The digital apps keep their screen while transmitting: the strip, not the panel */
 static bool digital_app_open(void) {
     static dialog_t **const apps[] = {&dialog_ft8, &dialog_js8, &dialog_wspr, &dialog_sstv,
-                                      &dialog_psk, &dialog_olivia, &dialog_jtty, &dialog_hell};
+                                      &dialog_psk, &dialog_olivia, &dialog_jtty, &dialog_hell, &dialog_ale};
 
     for (size_t i = 0; i < sizeof(apps) / sizeof(apps[0]); i++)
         if (dialog_type_is_run(*apps[i])) return true;

@@ -68,6 +68,7 @@ static const struct {
     {"WeFax", "", ACTION_APP_WEFAX, -1, "image"},
     {"NavTex", "", ACTION_APP_NAVTEX, -1, "navtex"},
     {"RADE", "FreeDV", ACTION_APP_FREEDV, -1, "text"},
+    {"ALE", "HFLink", ACTION_APP_ALE, -1, "scan"},
 };
 
 #define MODES_N ((int)(sizeof(modes) / sizeof(modes[0])))
