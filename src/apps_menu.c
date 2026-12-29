@@ -216,12 +216,12 @@ static void open_sel(void) {
 static void key_cb(lv_event_t *e) {
     switch (*((uint32_t *)lv_event_get_param(e))) {
         case LV_KEY_LEFT:
-            if (sel > 0) sel--;
+            sel = sel > 0 ? sel - 1 : shown_n - 1;
             show_sel();
             say_sel(NULL);
             break;
         case LV_KEY_RIGHT:
-            if (sel < shown_n - 1) sel++;
+            sel = sel < shown_n - 1 ? sel + 1 : 0;
             show_sel();
             say_sel(NULL);
             break;
