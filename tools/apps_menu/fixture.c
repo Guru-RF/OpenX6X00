@@ -111,7 +111,7 @@ static void read_sample(lv_indev_drv_t *drv, lv_indev_data_t *data) {
     sample->enc_diff = 0;
 }
 
-static void check_clamped_detent(int edge, int drag_px) {
+static void check_wrap(int start_app, int drag_px) {
     lv_indev_data_t touch = {0}, turn = {0};
     lv_indev_drv_t pointer, encoder;
     lv_indev_drv_init(&pointer);
@@ -127,7 +127,10 @@ static void check_clamped_detent(int edge, int drag_px) {
     lv_indev_t *knob = lv_indev_drv_register(&encoder);
     lv_indev_set_group(knob, keyboard_group);
 
-    build(edge);
+    build(start_app);
+    int edge = sel;
+    assert(edge == 0 || edge == shown_n - 1);
+    assert(apps[shown[shown_n - 1]].id == APPID_SETTINGS);
     memcpy(reference, pixels, sizeof(pixels));  /* clean highlight before the pointer takes focus */
     lv_area_t view, tile;
     lv_obj_get_content_coords(lv_obj_get_parent(tiles[edge]), &view);
@@ -150,21 +153,23 @@ static void check_clamped_detent(int edge, int drag_px) {
     assert((clipped >= TILE_H) == (drag_px >= TILE_H));
     assert(!lv_indev_get_scroll_obj(finger));
 
-    for (int i = 0; i < 3; i++) {
+    /* One detent across the boundary, then one back to the original tile. */
+    for (int i = 0; i < 2; i++) {
+        int target = i == 0 ? shown_n - 1 - edge : edge;
         clear_metrics();
-        turn.enc_diff = direction;
+        turn.enc_diff = i == 0 ? direction : -direction;
         lv_indev_read_timer_cb(encoder.read_timer);
         draw();
-        lv_obj_get_coords(tiles[edge], &tile);
-        printf("edge=%d clipped=%d detent=%d tile_y=%d..%d view_y=%d..%d flushes=%u pixels=%u\n",
-               edge, clipped, i + 1, tile.y1, tile.y2, view.y1, view.y2, flush_count, flush_pixels);
+        assert(sel == target && styled_sel == target && sel_app == shown[target]);
+        lv_obj_get_coords(tiles[target], &tile);
+        printf("edge=%d clipped=%d detent=%d app=%s tile_y=%d..%d view_y=%d..%d flushes=%u pixels=%u\n",
+               edge, clipped, i + 1, apps[sel_app].name, tile.y1, tile.y2, view.y1, view.y2, flush_count, flush_pixels);
         assert(tile.y1 >= view.y1 && tile.y2 <= view.y2);
-        assert((flush_count > 0) == (i == 0));
-        assert(sel == edge && styled_sel == edge && sel_app == shown[edge]);
+        assert(flush_count > 0);
         assert(lv_group_get_focused(keyboard_group) == dialog.obj && lv_group_get_editing(keyboard_group));
         check_frame();
-        assert(memcmp(reference, pixels, sizeof(pixels)) == 0);
     }
+    assert(memcmp(reference, pixels, sizeof(pixels)) == 0);
 
     /* Let a stray async activation run before checking the service stubs. */
     lv_tick_mono_now += 100;
@@ -212,10 +217,13 @@ int main(int argc,char **argv){
     driver.draw_buf=&draw_buf;driver.flush_cb=flush;lv_disp_drv_register(&driver);
     lv_obj_set_style_bg_color(lv_scr_act(),lv_color_hex(0x101820),0);
     lv_style_init(&popup_style);lv_style_set_pad_all(&popup_style,0);
-    check_clamped_detent(0, 120);
-    check_clamped_detent(0, 24);
-    check_clamped_detent(APPS_N - 1, 120);
-    check_clamped_detent(APPS_N - 1, 24);
+    check_wrap(0, 120);
+    check_wrap(0, 24);
+    check_wrap(APPS_N - 1, 120);
+    check_wrap(APPS_N - 1, 24);
+    hidden_apps="modes,scan";
+    check_wrap(0, 24);
+    hidden_apps="";
     unsigned local=pair(0,1,"single step"),back=pair(1,0,"reverse step");
     assert(local<35000&&back<35000);
     pair(0,4,"next row");pair(15,16,"scroll into fifth row");
