@@ -314,7 +314,7 @@ def mark_sent(state, q, once=False, accepted=True):
     """q sent (or refused): not sent again as it stands, nor as any log holds it now (two copies of the QSO that
     differ, in two logs, went as one)"""
     if once:
-        if accepted:   # eQSL: remember the whole QSO, keep revisions only for refusals
+        if accepted:   # eQSL and GMA: remember the whole QSO, keep revisions only for refusals
             state["sent"][q["key"]] = q["t"]
             state["revs"].pop(q["key"], None)
             return
@@ -339,11 +339,11 @@ def mark_refused(state, q, why):
         del refused[key]
 
 
-def collect(state, queue, since, once=False):
+def collect(state, queue, since, once=False, eligible=None):
     """The QSOs logged since `since` into the queue: a new one, or one changed since it was sent ("fix"). One that
     waits goes as it stands at the run, and not at all when no log holds it any more (deleted, or its call or time
     corrected meanwhile) or each log holds it as it was sent (an edit undone). The logs that did not change since
-    the last run are not read again. In once mode (eQSL), an accepted key stays sent even after an
+    the last run are not read again. In once mode (eQSL and GMA), an accepted key stays sent even after an
     edit. Only refused records need revision history, and there are no old Wavelog keys."""
     files = state.setdefault("files", {})
     sent = state.setdefault("sent", {})
@@ -376,6 +376,8 @@ def collect(state, queue, since, once=False):
         found, held = [], set()
         for rec in adif_records(data):
             f = adif_fields(rec)
+            if eligible and not eligible(f):
+                continue
             t, key, rev = qso_time(f), qso_key(f), qso_rev(f)
             held.add(key)
             if t < since or (once and key in sent):
@@ -485,8 +487,8 @@ def cmd_sync(conf):
     return sync_queue("Wavelog", conf, deliver)
 
 
-def sync_queue(service, conf, deliver, once=False):
-    """Shared by x6100-wavelog and x6100-eqsl. Only the transport and station selection differ.
+def sync_queue(service, conf, deliver, once=False, eligible=None):
+    """Shared by Wavelog, eQSL and GMA. An optional eligibility check filters records before queuing.
     deliver returns ok, dupe or reject, or raises Wait (one station), Retry or Fail (whole run)."""
     name = service.lower()
     state_file = os.path.join(FIELD_DIR, name + ".state")
@@ -498,7 +500,7 @@ def sync_queue(service, conf, deliver, once=False):
         state = load_json(state_file, {})
         queue = load_json(queue_file, [])
         since = int(conf.get("since") or 0) or int(time.time())
-        collect(state, queue, since, once)
+        collect(state, queue, since, once, eligible)
         save_json(queue_file, queue)
         save_json(state_file, state)
         ok, dupe, bad, last, nobody, kept = 0, 0, [], "", [], []

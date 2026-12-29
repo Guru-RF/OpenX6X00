@@ -98,7 +98,7 @@ def wavelog_rows(service="wavelog"):
         parts = qso(fields)
         aliases.add(old_key(parts))
         # mark_sent records refusals too. An edited QSO can have gone through since.
-        if service == "eqsl" and parts in rows:   # only accepted QSOs enter eqsl.state sent
+        if service in ("eqsl", "gma") and parts in rows:   # only accepted QSOs enter sent
             continue
         history = revs.get("|".join(parts))
         if parts in rows and isinstance(history, list) and len(history) > 1:
@@ -201,5 +201,6 @@ def page(name, rows):
 
 @apps.app.get("/uploads")
 def uploads():
-    services = [page("wavelog", wavelog_rows()), page("eqsl", wavelog_rows("eqsl")), page("qrz", qrz_rows())]
+    services = [page("wavelog", wavelog_rows()), page("eqsl", wavelog_rows("eqsl")),
+                page("gma", wavelog_rows("gma")), page("qrz", qrz_rows())]
     return bottle.template("uploads", services=services, hide=apps.secret_hider())

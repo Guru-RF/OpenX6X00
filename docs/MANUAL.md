@@ -27,6 +27,7 @@ Settings. Button and option names are written as the radio shows them.
 - [Themes](#themes)
 - [Web configurator](#web-configurator)
 - [eQSL](#eqsl)
+- [GMA live logging](#gma-live-logging)
 - [Wavelog](#wavelog): [live link](#live-link)
 - [Winlink](#winlink): [Mail on the radio](#mail-on-the-radio), [Listening for P2P calls](#listening-for-p2p-calls), [HF APRS](#hf-aprs), [Mercury](#mercury-experimental), [XARA](#xara-experimental)
 - [Browser panel](#browser-panel)
@@ -7215,10 +7216,11 @@ two mountains with a mast.
   and `SIG_INFO`, and the log shows S2S. Most GMA references look like a
   SOTA summit's: the radio knows them by the list, so without the list it
   takes `DA/NI-001` for a SOTA summit.
-- Spot posts `GMA DA/NI-001 SSB` on the DX cluster. Nothing is spotted by
-  itself. The radio does not post on gma.rocks: spot yourself there as well.
-- The log goes to GMA (ADIF upload, the reference typed in the upload
-  form). Download it from the web configurator's Field Ops page.
+- Spot posts `GMA DA/NI-001 SSB` on the DX cluster. If you enable
+  [GMA live logging](#gma-live-logging), GMA can also show the QSOs on
+  its spotting services.
+- To upload by hand, download the ADIF log from the web configurator's
+  Field Ops page and type the reference in GMA's upload form.
 
 XOTA has its own tile too, a concrete bunker with a pennant: a list of
 places of your own (bunkers, ruins, remains, abandoned places, spots you
@@ -9082,7 +9084,7 @@ The menu has General and six groups:
 | | Markers | search the current plan’s calling marks, manage personal waterfall labels and import or export CSV (see [Waterfall](#waterfall)) |
 | | Memories | MEM 1-9 slots and named [channel lists](#channels) with JSON import and export. Opens sets the app to launch on recall (RTTY, WeFax, NAVTEX, SSTV) |
 | Operating | Cluster | DX cluster servers, filters and alerts (writes `/mnt/cluster.conf`) |
-| | Field Ops | QRZ Logbook profiles (three callsigns with their API keys, the active one), Upload every QSO ([QRZ Logbook](#qrz-logbook)), [World Radio League](#world-radio-league) automatic upload and history, HOTA key, WWFF key, update the reference lists, download the activation logs |
+| | Field Ops | [GMA live logging](#gma-live-logging), QRZ Logbook profiles (three callsigns with their API keys, the active one), Upload every QSO ([QRZ Logbook](#qrz-logbook)), [World Radio League](#world-radio-league) automatic upload and history, HOTA key, WWFF key, update the reference lists, download the activation logs |
 | | [eQSL](#eqsl) | Direct upload to eQSL.cc, credentials, QTH nickname by station callsign, Test connection and Send now |
 | | Wavelog | every logged QSO to your Wavelog: URL, API key, station profile (one, or Automatic by the radio's callsign), connection test, Send now; the live link: Show the radio in Wavelog, Radio name, Tune from Wavelog, the radio's address for Wavelog, Wavelog in the browser (writes `/mnt/field/wavelog.conf`, see [Wavelog](#wavelog) and [live link](#live-link)) |
 | | Winlink | Winlink email over HF with Pat and ARDOP, or Mercury or XARA (both experimental): Enabled, callsign, locator, the Winlink password (write only, and where Pat's is set), the modem, ARDOP's, Mercury's or XARA's bandwidth, Mercury's version (Legacy 1.9.25 or Current 1.9.27), the VARA HF licence tick box (XARA's full speed; the radio does not check it), the status and Open the mailbox (Pat's page on port 8080), the radio before a connection, the last connection with what to do next, and the logs as a download (writes `/mnt/winlink.conf`, see [Winlink](#winlink)) |
@@ -9153,14 +9155,14 @@ line offers Undo, which puts the entry back where it was. QSO logs and
 activation logs cannot be undone and say so, with the advice to export first.
 
 Stored secrets (the QRZ Logbook and WRL keys, the HOTA and WWFF keys, the Wavelog
-key, the eQSL and Winlink passwords) are never sent back to the browser: not shown on
+key, the eQSL, GMA and Winlink passwords) are never sent back to the browser: not shown on
 their page, not in any answer of the radio, not on the Files page. Each row
 says only Set or Not set. A key or password typed in replaces the stored one,
 the row's Clear button takes it away, and a field left empty keeps it. What a
 server or a helper program answers (Wavelog's Test, a reference list update,
 Winlink's messages) is shown with any stored secret in it replaced by
 "(hidden)". The Files page lists the files that hold them (`field/wavelog.conf`,
-`eqsl.conf`, `qrz.conf`, `hota.conf`, `wwff.conf`, and `backups/`, with the copy of the WiFi
+`eqsl.conf`, `gma.conf`, `qrz.conf`, `hota.conf`, `wwff.conf`, and `backups/`, with the copy of the WiFi
 passwords, the SSH host keys and the Bluetooth pairings made at power-off), but
 does not download them; take the SD card out to copy them. The Backup download
 holds the WiFi passwords when its WiFi part is ticked, as it did: that file is
@@ -9297,6 +9299,29 @@ In **Operating > eQSL**, enter your eQSL username and password. **Test connectio
 - A few seconds after logging, the display says “eQSL: DL1ABC uploaded” or “eQSL: DL1ABC was already there”. The radio remembers both results and skips that QSO on later reads, even if you edit its report.
 - Offline contacts wait in `/mnt/field/eqsl.queue`. The radio retries at the next QSO, about a minute after startup and every five minutes after a connection failure. **Send now** uses the saved settings. **Operating > QSO uploads** lists waiting, sent and refused contacts. Correct a refused record on the Logs page before trying it again.
 - The password stays in `/mnt/field/eqsl.conf` on the SD card. Files and Backup exclude it. The page shows only whether a password is set. Leave the field blank to keep it. **Clear** removes it and switches uploads off.
+
+## GMA live logging
+
+Open **Operating > Field Ops > Setup > GMA live logging**. Enter your GMA
+username and password, turn on **GMA live logging** and press **Save**.
+The switch starts off and goes off at every restart. It is available once
+the firmware has GMA's numeric software ID for OpenX6X00 (`LOGC` in
+`/etc/x6100-gma.logc`).
+
+- A few seconds after you log a QSO, the radio sends it to the GMA logbook
+  over HTTPS. GMA can show it immediately on its spotting services.
+  The [GMA logging API](https://www.gma.rocks/doc/index.php?file=logging_api_documentation.md)
+  requires your activation reference or the worked station's reference.
+  QSOs without either stay on the radio.
+- Offline QSOs wait in `/mnt/field/gma.queue`. The radio retries at the next
+  QSO and every five minutes after a connection failure. Switching off pauses
+  the queue. Switching on resumes it and starts collecting new QSOs from
+  that point. **Operating > QSO uploads** shows waiting and sent contacts.
+  Once GMA confirms a contact, editing its report does not send it again.
+- The radio stores your username and password in `/mnt/field/gma.conf`.
+  Files and Backup exclude it. The page shows only whether a password is set.
+  Leave the password blank to keep it. **Clear** removes it and turns live
+  logging off.
 
 ## Wavelog
 

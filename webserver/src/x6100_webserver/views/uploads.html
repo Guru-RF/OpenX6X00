@@ -20,7 +20,7 @@
   }
 </style>
 <h2><svg class="i"><use href="#i-upload"/></svg>QSO uploads</h2>
-<p class="sub">Automatic uploads to <a href="#wavelog">Wavelog</a>, <a href="#eqsl">eQSL</a> and <a href="#qrz">QRZ Logbook</a>, newest QSO first. Reload to see changes.</p>
+<p class="sub">Automatic uploads to <a href="#wavelog">Wavelog</a>, <a href="#eqsl">eQSL</a>, <a href="#gma">GMA</a> and <a href="#qrz">QRZ Logbook</a>, newest QSO first. Reload to see changes.</p>
 % colors = {'Sent': 'ok', 'Waiting': 'stale', 'Refused': 'off', 'Unconfirmed': 'off'}
 % for service in services:
 % name = service['name']
@@ -32,6 +32,9 @@
     % elif name == 'eqsl':
     <h3>eQSL</h3>
     <p>Sent includes QSOs that were already on eQSL.cc.</p>
+    % elif name == 'gma':
+    <h3>GMA</h3>
+    <p>Waiting QSOs resume when you switch GMA live logging on in Field Ops.</p>
     % else:
     <h3>QRZ Logbook</h3>
     <p>QRZ history covers 30 days. The radio also keeps refused and unconfirmed QSOs in separate files. A dash means the helper did not record that field.</p>
@@ -49,7 +52,7 @@
     % end
   </div>
   <div class="table-wrap">
-    <table aria-label="{{dict(wavelog='Wavelog', eqsl='eQSL', qrz='QRZ')[name]}} automatic uploads">
+    <table aria-label="{{dict(wavelog='Wavelog', eqsl='eQSL', gma='GMA', qrz='QRZ')[name]}} automatic uploads">
       <thead><tr><th>Call</th><th>QSO time (UTC)</th><th>Band / mode</th><th>Station</th><th>Status</th></tr></thead>
       <tbody>
         % for (call, date, time, band, mode, station), status, why in service['rows']:

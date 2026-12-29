@@ -79,6 +79,7 @@ except ImportError:
 from x6100_webserver import apps, config_pages, settings  # noqa: E402
 
 EQSL_PW = secrets.token_hex(16)
+GMA_PW = secrets.token_hex(16)
 WAVELOG_KEY = "wl4f1c2e9a7b3d5"
 QRZ_KEYS = ("QRZ1-AAAA-1111-AAAA", "QRZ2-BBBB-2222-BBBB", "QRZ3-CCCC-3333-CCCC")
 HOTA_KEY = "hota-5e1f-44aa-9c0d"
@@ -104,7 +105,7 @@ WG_PRIVATE, WG_PUBLIC, WG_PSK = (base64.b64encode(bytes([n]) * 32).decode() for 
 WG_CONFIG = (f"[Interface]\nPrivateKey = {WG_PRIVATE}\nAddress = 10.77.0.2/32\n"
              f"[Peer]\nPublicKey = {WG_PUBLIC}\nPresharedKey = {WG_PSK}\n"
              "Endpoint = vpn.example.org:51820\nAllowedIPs = 10.77.0.0/24\nPersistentKeepalive = 25\n")
-SECRETS = (NODE_PW, NODE_KEY_LINE, EQSL_PW, WAVELOG_KEY, *QRZ_KEYS, HOTA_KEY, WWFF_KEY, WINLINK_PW, PAT_PW, *WIFI_PSKS, BT_KEY, TYPED_KEY, CAT_TOKEN,
+SECRETS = (NODE_PW, NODE_KEY_LINE, EQSL_PW, GMA_PW, WAVELOG_KEY, *QRZ_KEYS, HOTA_KEY, WWFF_KEY, WINLINK_PW, PAT_PW, *WIFI_PSKS, BT_KEY, TYPED_KEY, CAT_TOKEN,
            ZELLO_USER, ZELLO_PW, ZELLO_ISSUER, *ZELLO_KEY_LINES, *SVX_KEY_LINES, DMR_PW, ECHO_PW, WG_PRIVATE, WG_PSK)
 HOST = "192.168.1.10"     # an address: one of the radio's own names, by which every page and answer is given
 # Field Ops (fieldops.py, #506): a place of our own with its photo, and a map tile, synthetic
@@ -261,6 +262,9 @@ class Secrets(unittest.TestCase):
         con.close()
 
         f = settings.FIELD_DIR
+        write(f + "/gma.conf", f"username=ON6URE\npassword={GMA_PW}\n", 0o600)
+        write(f + "/gma.conf.tmp", f"password={GMA_PW}\n", 0o600)
+        write(f + "/gma.state", json.dumps({"last": {"result": "error " + GMA_PW}}))
         write(f + "/eqsl.conf", f"enabled=0\nusername=ON6URE\npassword={EQSL_PW}\n", 0o600)
         write(f + "/eqsl.conf.tmp", f"password={EQSL_PW}\n", 0o600)
         write(f + "/eqsl.state", json.dumps({"last": {"result": "error " + EQSL_PW}}))
@@ -531,7 +535,8 @@ class Secrets(unittest.TestCase):
                      "/files/field/logs/2026-11-13-ONFF-0001.adi", "/files/zello/channels.txt",
                      "/files/svxconnect/svxconnect.conf"):
             self.assertIn(path, files)       # the others are still downloaded
-        for path in ("/files/field/eqsl.conf", "/files/field/eqsl.conf.tmp",
+        for path in ("/files/field/gma.conf", "/files/field/gma.conf.tmp", "/files/field/gma.state",
+                     "/files/field/eqsl.conf", "/files/field/eqsl.conf.tmp",
                      "/files/field/wavelog.conf", "/files/field/qrz.conf", "/files/field/hota.conf",
                      "/files/field/wwff.conf", "/files/field/copy-of-wavelog.conf", "/files/backups/backup.tgz",
                      "/files/backups/bluetooth.tgz", "/files/backup_work/stage/wifi/Home.nmconnection",
@@ -550,6 +555,49 @@ class Secrets(unittest.TestCase):
         st, data = self.get("/files/field/", 200)
         self.assertIn(b"wavelog.conf", data)     # listed, without a link
         self.assertNotIn(b'href="wavelog.conf"', data)
+
+    def test_gma(self):
+        path = "/api/field/gma"
+        for name in ("gma.conf", "gma.conf.tmp"):
+            file = apps.field_path(name)
+            with open(file) as f:
+                self.addCleanup(write, file, f.read(), 0o600)
+        self.assertIn(b"GMA live logging", self.get("/fieldops", 200)[1])
+        state = self.json_get(path)
+        self.assertFalse(state["enabled"])
+        self.assertIs(state["password"], True)
+        self.assertEqual(state["last"], "error (hidden)")
+        form = {"username": "ON6URE", "password": "", "enabled": True}
+        self.assertEqual(self.req("POST", path, form)[0], 400)    # no assigned LOGC
+        write(settings.GMA_LOGC, "9876\n")
+        self.addCleanup(os.remove, settings.GMA_LOGC)
+        for change in ({"username": "OTHER"}, {"password": GMA_PW + "\nenabled=1"}):
+            self.assertEqual(self.req("POST", path, dict(form, **change))[0], 400)
+        st, data = self.req("POST", path, form)
+        self.assertEqual(st, 200)
+        self.assertNoSecret(path, data)
+        self.assertTrue(json.loads(data)["enabled"])
+        self.assertTrue(apps.gma.read()["password"] == GMA_PW)
+        self.assertNotIn("enabled", apps.gma.read())
+        with open(settings.GMA_LIVE) as f:
+            live = f.read()
+        self.assertIn("logc=9876", live)
+        self.assertFalse(GMA_PW in live)
+        os.unlink(settings.GMA_LIVE)    # reboot
+        self.assertFalse(self.json_get(path)["enabled"])
+        self.assertTrue(self.json_get(path)["password"])
+        self.assertEqual(self.req("POST", path, form)[0], 200)
+        st, data = self.req("POST", path, {"remove": True})
+        self.assertEqual(st, 200)
+        self.assertFalse(json.loads(data)["password"])
+        self.assertFalse(os.path.exists(settings.GMA_LIVE))
+        st, data = self.req("POST", path, dict(form, password=GMA_PW, enabled=False))
+        self.assertEqual(st, 200)
+        self.assertNoSecret(path, data)
+        self.assertIs(json.loads(data)["password"], True)
+        self.assertTrue(apps.gma.read()["password"] == GMA_PW)
+        self.assertEqual(os.stat(apps.field_path("gma.conf")).st_mode & 0o777, 0o600)
+        self.assertFalse(os.path.exists(settings.GMA_LIVE))
 
     def test_eqsl(self):
         path = "/api/eqsl"
@@ -926,6 +974,7 @@ class Secrets(unittest.TestCase):
         st, data = self.get("/api/backup/download?parts=settings,memories,cluster,tci,qso,cw,voice,bootpic,apps", 200)
         with tarfile.open(fileobj=io.BytesIO(data)) as tf:   # the Zello channels in it, its account and key not
             names = tf.getnames()
+        self.assertFalse(any("gma.conf" in name for name in names))
         self.assertIn("zello/channels.txt", names)
         self.assertFalse([n for n in names if "account" in n or n.endswith(".pem")], names)
         if hasattr(settings, "SVX_DIR"):                      # SVXConnect's settings in it, its key and certificate not
