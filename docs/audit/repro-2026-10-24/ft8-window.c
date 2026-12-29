@@ -8,6 +8,7 @@
 #include "cfg/subject_api.h"
 #include "dialog_field.h"
 #include "ft8/audio_worker.h"
+#include "ft8/auto_answer.h"
 #include "ft8/decode_list.h"
 #include "ft8/ft2.h"
 #include "ft8/heard.h"
@@ -44,7 +45,8 @@ static pthread_mutex_t  qso_mux = PTHREAD_MUTEX_INITIALIZER, save_mux = PTHREAD_
 static ftx_tx_msg_t     tx_msg;
 static atomic_bool      sending;
 static bool             decoder_on, rx_held, board_on;
-static int              rx_proto;
+static int              rx_proto, dec_proto = FTX_PROTOCOL_FT8;
+static enum { CQ_IDLE, CQ_REPEAT, CQ_ANSWER, CQ_ANSWER_ONCE } cq_run;
 static char             board_sel_call[16], last_logged[16];
 static time_t           last_logged_at;
 static done_qso_t       done_qsos[2];
@@ -144,6 +146,10 @@ static int     cur_proto(void) { return FTX_PROTOCOL_FT8; }
 static int64_t clock_ns(clockid_t id) { (void)id; return 0; }
 static ftx_tx_settings_t tx_settings(void) { return (ftx_tx_settings_t){0}; }
 static void run_off(void) {}
+static void run_end_locked(void) {}
+static void run_refresh(void) {}
+void        ft8_aa_completed(const char *call) { (void)call; }
+static void qso_lock(void), qso_unlock(void);
 static void diag_line(const char *text, void *ctx) { (void)text; (void)ctx; }
 
 /* The decoder's thread: its last turn, whatever the window asks meanwhile, ends before its join does */

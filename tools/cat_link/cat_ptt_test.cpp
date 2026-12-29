@@ -39,6 +39,8 @@ int16_t meter_get_raw_db() { return 0; }
 float tx_info_get_alc(bool *) { return 0; }
 void tx_info_get(float *p, float *s) { *p = *s = 0; }
 radio_state_t radio_get_state() { return keyed ? RADIO_TX : RADIO_RX; }
+bool radio_get_ptt() { return keyed; }
+bool radio_get_modem() { return false; }
 
 bool radio_set_ptt(bool tx) {
     assert(scheduler_on_gui_thread());

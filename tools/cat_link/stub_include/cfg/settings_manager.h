@@ -2,6 +2,7 @@
  * The parameters used by cat.cpp. Only the dial and mode are set in cat_ptt_test. */
 #pragma once
 #include <stdint.h>
+#include "cfg/scope_zoom.h"
 
 struct Subject {};
 

@@ -4,6 +4,7 @@
 extern "C" {
 #include "cfg/cfg_api.h"
 }
+#include "cfg/scope_zoom.h"
 struct Subject {};
 template <class T> struct Parameter {
     T                  value = 0;
