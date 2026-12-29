@@ -42,6 +42,7 @@ ZELLO_CMD = "x6100-zello"
 SVX_DIR = "/mnt/svxconnect"         # the SVXConnect app's settings (svxconnect.conf), its key and certificate (pki/)
 SVX_CMD = "/usr/bin/svxconnect"     # SVXConnect-CLI (tools/svxconnect): the app's helper, the enrolment here
 SVX_ENROLL_LOG = "/mnt/app_logs/svxconnect-enroll.txt"   # what the last enrolment said
+NODE_DIR = "/mnt/repeater"          # the SvxLink repeater's settings with its password, its key (src/node_conf.h)
 DMR_DIR = "/mnt/dmr"                # the DMR app's settings (dmr.conf) and hotspot password (rootfs/usr/sbin/x6100-dmr)
 DMR_CMD = "x6100-dmr"
 DMR_STATUS = "/tmp/x6100-dmr.json"  # the helper's state while the app listens: the page's "On the air"

@@ -256,6 +256,28 @@ static void test_operator_wins(void) {
     thread_ends(&w, VLINK_TX_DONE);
     step(&w);
     CHECK(w.l.tx_since_id && w.l.id_ms == 0);   /* the ID did not go: still owed */
+
+    /* The transmission's thread looks at the key too. Ended by itself before the rules saw the key: the rest of the
+     * message does not go after the operator's own transmission either, the next message does */
+    world_init(&w);
+    w.c.id_on    = false;
+    w.in.net_msg = true;
+    step(&w);
+    CHECK(w.keys == 1);
+    advance(&w, 2000);
+    w.in.operator_key = true;
+    w.in.radio_busy   = true;
+    thread_ends(&w, VLINK_TX_DONE);
+    step(&w);
+    advance(&w, 10000);
+    w.in.radio_busy = false;
+    step(&w);
+    CHECK(w.keys == 1);
+    w.in.net_msg = false;
+    step(&w);
+    w.in.net_msg = true;
+    step(&w);
+    CHECK(w.keys == 2);
 }
 
 static void test_no_loop(void) {

@@ -11478,6 +11478,112 @@ msgstr ""
 "Modus:\n"
 "NAVTEX"
 
+#: src/node.c
+msgid "Repeater off"
+msgstr "Repeater uit"
+
+#: src/node.c
+msgid "No TX here"
+msgstr "Hier geen TX"
+
+#: src/node.c
+msgid "The radio stopped the transmission"
+msgstr "De radio heeft de uitzending gestopt"
+
+#: src/node.c src/settings_window.cpp
+msgid "Repeater"
+msgstr ""
+
+#: src/node.c src/settings_window.cpp
+msgid "Reflector"
+msgstr ""
+
+#: src/node.c
+msgid "REPEATER"
+msgstr ""
+
+#: src/node.c
+msgid "The repeater's program does not start"
+msgstr "Het programma van de repeater start niet"
+
+#: src/node.c
+msgid "connecting"
+msgstr "verbinden"
+
+#: src/node.c
+#, c-format
+msgid "%s talks"
+msgstr "%s praat"
+
+#: src/node.c
+#, c-format
+msgid "%s, talkgroup %u"
+msgstr "%s, gespreksgroep %u"
+
+#: src/node_conf.c
+msgid "Not an address: a name, or a name:port"
+msgstr "Geen adres: een naam, of naam:poort"
+
+#: src/node_conf.c
+msgid "Letters, digits and - only, like ON0XXX-1"
+msgstr "Alleen letters, cijfers en -, zoals ON0XXX-1"
+
+#: src/node_conf.c
+msgid "Not a talkgroup: a number from 1 up"
+msgstr "Geen gespreksgroep: een getal vanaf 1"
+
+#: src/node_conf.c
+msgid "The password is too long"
+msgstr "Het wachtwoord is te lang"
+
+#: src/node_conf.c
+msgid "The password has a character that cannot be sent"
+msgstr "Het wachtwoord heeft een teken dat niet verzonden kan worden"
+
+#: src/node_conf.c
+msgid "That is too long"
+msgstr "Dat is te lang"
+
+#: src/node_conf.c
+msgid "The repeater's settings cannot be saved"
+msgstr "De instellingen van de repeater kunnen niet bewaard worden"
+
+#: src/node_rules.c
+msgid "On 4 m only through a transverter (Settings > General)"
+msgstr "Op 4 m alleen via een transverter (Instellingen > Algemeen)"
+
+#: src/node_rules.c
+msgid "The transmit frequency is not on 10 m, 8 m, 6 m or 4 m"
+msgstr "De zendfrequentie ligt niet in 10 m, 8 m, 6 m of 4 m"
+
+#: src/node_rules.c
+msgid "Only on 10 m, 8 m, 6 m and 4 m"
+msgstr "Alleen op 10 m, 8 m, 6 m en 4 m"
+
+#: src/node_rules.c
+msgid "Set the reflector's address first"
+msgstr "Stel eerst het adres van de reflector in"
+
+#: src/node_rules.c
+msgid "Set the talkgroup first"
+msgstr "Stel eerst de gespreksgroep in"
+
+#: src/node_rules.c
+msgid "Set the node callsign first"
+msgstr "Stel eerst de roepnaam van de node in"
+
+#: src/node_rules.c
+msgid "Set the squelch (SQL) first, it tells when a station is on"
+msgstr "Stel eerst de squelch (SQL) in, die geeft aan wanneer een station actief is"
+
+#: src/node_rules.c
+msgid "It transmits in LSB, USB, AM or FM only"
+msgstr "Zendt alleen in LSB, USB, AM of FM"
+
+#: src/node_rules.c
+msgid "Set your callsign first, it is sent as the CW ID"
+msgstr "Stel eerst je roepnaam in, die wordt als CW-ID gezonden"
+
 #: src/olivia_macro.c src/psk_macro.c
 msgid "CQ CQ CQ de <MYCALL> <MYCALL> <MYCALL> pse k"
 msgstr ""
@@ -13245,6 +13351,18 @@ msgid "Forget all"
 msgstr "Alles vergeten"
 
 #: src/settings_window.cpp
+msgid "Not set"
+msgstr "Niet ingesteld"
+
+#: src/settings_window.cpp
+msgid "Password set"
+msgstr "Wachtwoord ingesteld"
+
+#: src/settings_window.cpp
+msgid "Off: nothing is keyed, nothing is sent"
+msgstr "Uit: zendt niets, verstuurt niets"
+
+#: src/settings_window.cpp
 msgid "no client"
 msgstr "geen client"
 
@@ -13360,6 +13478,18 @@ msgstr "50.85, 4.35 of JO20ft"
 #: src/settings_window.cpp
 msgid "Not a place: degrees (50.85, 4.35) or a locator (JO20ft)"
 msgstr "Geen plaats: graden (50.85, 4.35) of een locator (JO20ft)"
+
+#: src/settings_window.cpp
+msgid "Name or address, :port if not 5300"
+msgstr "Naam of adres, :poort indien niet 5300"
+
+#: src/settings_window.cpp
+msgid "Empty: the station's callsign"
+msgstr "Leeg: de roepnaam van het station"
+
+#: src/settings_window.cpp
+msgid "Empty: a certificate"
+msgstr "Leeg: een certificaat"
 
 #: src/settings_window.cpp
 msgid "Auto ("
@@ -13523,6 +13653,46 @@ msgid "Enable 10 W"
 msgstr ""
 
 #: src/settings_window.cpp
+msgid ""
+"Off\n"
+"Transmit, from the reflector\n"
+"Receive, to the reflector\n"
+"Simplex, both in turn"
+msgstr ""
+"Uit\n"
+"Zenden, van de reflector\n"
+"Ontvangen, naar de reflector\n"
+"Simplex, beide om beurten"
+
+#: src/settings_window.cpp
+msgid "Node callsign"
+msgstr "Roepnaam node"
+
+#: src/settings_window.cpp
+msgid "The station's"
+msgstr "Die van het station"
+
+#: src/settings_window.cpp
+msgid "Talkgroup"
+msgstr "Gespreksgroep"
+
+#: src/settings_window.cpp
+msgid "None: a certificate"
+msgstr "Geen: een certificaat"
+
+#: src/settings_window.cpp
+msgid "TX time limit"
+msgstr "TX-tijdslimiet"
+
+#: src/settings_window.cpp
+msgid "CW ID every, 0 none"
+msgstr "CW-ID elke, 0 geen"
+
+#: src/settings_window.cpp
+msgid "CTCSS tone, FM"
+msgstr "CTCSS-toon, FM"
+
+#: src/settings_window.cpp
 msgid "STATION"
 msgstr ""
 
@@ -13581,6 +13751,10 @@ msgstr "TCI-SERVER"
 #: src/settings_window.cpp
 msgid "BROWSER REMOTE"
 msgstr "BROWSER-BEDIENING"
+
+#: src/settings_window.cpp
+msgid "SVXLINK REPEATER"
+msgstr "SVXLINK-REPEATER"
 
 #: src/settings_window.cpp
 msgid "TEXT LOG"

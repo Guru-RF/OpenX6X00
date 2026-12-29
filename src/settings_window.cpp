@@ -73,6 +73,8 @@ extern "C" {
     #include "meteo.h"
     #include "tci_server.h"
     #include "wfview.h"
+    #include "node.h"
+    #include "ctcss.h"
     #include "rigctl_server.h"
     #include "remote_server.h"
     #include "cluster/client.h"
@@ -2992,8 +2994,39 @@ static void wf_power_cb(lv_event_t *e) {
     wf_update();
 }
 
+/* The SvxLink repeater (node.h, #193): off, or one of three, each named by what the radio does then. It turns itself
+ * off as well (tuned off its bands, stopped by the radio): the list follows it, except while it is open (as TCI's) */
+static lv_obj_t *rp_mode, *rp_text;
+
+static void rp_update() {
+    node_status_t st;
+
+    node_status(&st);
+    if (!lv_dropdown_is_open(rp_mode) && lv_dropdown_get_selected(rp_mode) != st.mode)
+        lv_dropdown_set_selected(rp_mode, st.mode);
+    bool plain = st.mode == NODE_OFF && !st.text[0];        /* off because it was turned off */
+    if (plain) snprintf(st.text, sizeof(st.text), "%s", _("Off: nothing is keyed, nothing is sent"));
+    if (strcmp(lv_label_get_text(rp_text), st.text)) lv_label_set_text(rp_text, st.text);
+    lv_obj_set_style_text_color(rp_text, plain ? TC(text_faint) : TC(text), 0);
+}
+
+static void rp_mode_cb(lv_event_t *e) {
+    const char *why = node_set_mode((node_mode_t)lv_dropdown_get_selected(lv_event_get_target(e)));
+
+    if (why) msg_update_text_fmt("%s", _(why));
+    rp_update();
+}
+
+/* The tone is the voice apps' links' too (ctcss.h): it belongs to the frequency */
+static void rp_tone_cb(lv_event_t *e) {
+    uint16_t i = lv_dropdown_get_selected(lv_event_get_target(e));
+
+    cfg_sm.p_link_ctcss.set(i ? ctcss_tone(i - 1) : CTCSS_OFF);
+}
+
 static void wv_update() {
     wf_update();
+    rp_update();
     const char      *name = tci_server_client();
     char             port[24], addrs[320];
     const lv_font_t *font = SF(22);
@@ -3543,9 +3576,11 @@ static void grid_create() {
 #define ST_PLACE    3
 #define ST_WF_USER  4
 #define ST_WF_PASS  5
+#define ST_RP       6       /* the repeater's: from here on, in node_item_t's order */
 
 static bool readiness_open;   /* focus the requested row as the page is built */
 static int st_kbd;  /* field being edited on General */
+static int st_back; /* the repeater's field just edited: the page built again comes back to it, far down as it is */
 
 /* The place typed for the weather: degrees or a locator (meteo_place_parse()), or nothing. A place typed is the one
  * the weather is for (Weather from: Typed); none typed, where the radio is again */
@@ -3581,14 +3616,24 @@ static bool weather_place_save(const char *val) {
 
 /* The keyboard gets all the keys: the page is built again when it closes */
 static bool st_kbd_close() {
+    st_back = st_kbd >= ST_RP ? st_kbd : 0;
     st_kbd = 0;
     textarea_window_close();
     make_general_page();
+    st_back = 0;
     return true;
 }
 
 static bool st_kbd_ok() {
     const char *val = textarea_window_get();
+    if (st_kbd >= ST_RP) {
+        const char *err = node_set((node_item_t)(st_kbd - ST_RP), val);
+        if (err) {
+            msg_update_text_fmt("%s", _(err));
+            return false;
+        }
+        return st_kbd_close();
+    }
     if (st_kbd == ST_WF_USER || st_kbd == ST_WF_PASS) {
         const char *err = wfview_set_login(st_kbd == ST_WF_PASS, val);
         if (err) {
@@ -3604,11 +3649,44 @@ static bool st_kbd_ok() {
     return ok && st_kbd_close();
 }
 
+/* The repeater's settings as they are, except the password, which is never shown: typed anew */
+static void rp_edit(node_item_t item, lv_obj_t *field) {
+    node_conf_t c;
+    char        tg[16];
+
+    node_settings(&c);
+    switch (item) {
+        case NODE_SET_REFLECTOR:
+            lv_textarea_set_max_length(field, NODE_HOST_MAX);
+            lv_textarea_set_placeholder_text(field, "Name or address, :port if not 5300");
+            textarea_window_set(c.reflector);
+            break;
+        case NODE_SET_CALLSIGN:
+            lv_textarea_set_max_length(field, NODE_CALL_MAX);
+            lv_textarea_set_placeholder_text(field, "Empty: the station's callsign");
+            textarea_window_set(c.callsign);
+            break;
+        case NODE_SET_TALKGROUP:
+            textarea_window_digits();
+            lv_textarea_set_max_length(field, 10);
+            snprintf(tg, sizeof(tg), "%u", (unsigned)c.talkgroup);
+            textarea_window_set(c.talkgroup ? tg : "");
+            break;
+        case NODE_SET_PASSWORD:
+            lv_textarea_set_max_length(field, NODE_PASS_MAX);
+            lv_textarea_set_password_mode(field, true);
+            lv_textarea_set_placeholder_text(field, "Empty: a certificate");
+            break;
+    }
+}
+
 static void st_kbd_open_cb(lv_event_t *e) {
     st_kbd = (int)(intptr_t)lv_obj_get_user_data(lv_event_get_current_target(e));
     lv_group_remove_all_objs(keyboard_group);
     textarea_window_open(st_kbd_ok, st_kbd_close);
-    if (st_kbd == ST_WF_USER || st_kbd == ST_WF_PASS) {
+    if (st_kbd >= ST_RP) {
+        rp_edit((node_item_t)(st_kbd - ST_RP), textarea_window_text());
+    } else if (st_kbd == ST_WF_USER || st_kbd == ST_WF_PASS) {
         lv_obj_t *field = textarea_window_text();
         lv_textarea_set_max_length(field, WF_MAX);
         if (st_kbd == ST_WF_PASS) {
@@ -3655,7 +3733,7 @@ static uint8_t make_station_row(uint8_t row, const char *label, const char *val,
     lv_obj_set_size(obj, 150, ROW_H - 4);
     lv_obj_set_grid_cell(obj, LV_GRID_ALIGN_START, 1, 1, LV_GRID_ALIGN_CENTER, row, 1);
     lv_obj_set_user_data(obj, (void *)(intptr_t)which);
-    if (readiness_open && which == ST_CALLSIGN) lv_group_focus_obj(obj);
+    if ((readiness_open && which == ST_CALLSIGN) || which == st_back) lv_group_focus_obj(obj);
     return row + 1;
 }
 
@@ -4038,6 +4116,57 @@ static void network_gps_cb(lv_event_t *e) {
     }
 }
 
+static param_slider_t rp_limit_slider = {&cfg_sm.p_repeater_limit, 30, 300, 30, "%i s"};
+static param_slider_t rp_id_slider    = {&cfg_sm.p_repeater_id_min, 0, 120, 5, "%i min"};
+
+/* One of the repeater's settings: its value beside the button that edits it, a long name on two lines */
+static uint8_t make_repeater_row(uint8_t row, const char *label, node_item_t item, const char *val) {
+    bool wide = lv_txt_get_width(val, strlen(val), wl_note_font(), 0, LV_TEXT_FLAG_NONE) > SMALL_3;
+
+    make_station_row(row, label, "Edit", ST_RP + item);
+    lv_label_set_text(wide ? wl_note_list(row) : wl_note(row), val);
+    return row + 1;
+}
+
+static uint8_t make_repeater(uint8_t row) {
+    std::string tones = _("Off");
+    char        tg[16], hz[16];
+    int         tone = 0;
+    node_conf_t c;
+
+    node_settings(&c);
+    /* All six cells wide and at the zone's size: what the radio does is in the list itself */
+    wl_row_label(row, "Repeater");
+    rp_mode = row_choice(row++, 1, 6, SMALL_6,
+                         "Off\nTransmit, from the reflector\nReceive, to the reflector\nSimplex, both in turn",
+                         node_mode(), rp_mode_cb, NULL);
+    lv_obj_set_style_text_font(rp_mode, &sony_22, 0);
+    lv_obj_set_style_text_font(lv_dropdown_get_list(rp_mode), SF(22), 0);
+
+    wl_row_label(row, "Status");
+    rp_text = wl_label(grid, wl_note_font(), theme_hex(TC_text), 0);
+    lv_obj_set_width(rp_text, SMALL_6);
+    lv_label_set_long_mode(rp_text, LV_LABEL_LONG_WRAP);
+    lv_obj_set_grid_cell(rp_text, LV_GRID_ALIGN_START, 1, 6, LV_GRID_ALIGN_CENTER, row++, 1);
+
+    row = make_repeater_row(row, "Reflector", NODE_SET_REFLECTOR, c.reflector[0] ? c.reflector : "Not set");
+    row = make_repeater_row(row, "Node callsign", NODE_SET_CALLSIGN, c.callsign[0] ? c.callsign : "The station's");
+    snprintf(tg, sizeof(tg), "%u", (unsigned)c.talkgroup);
+    row = make_repeater_row(row, "Talkgroup", NODE_SET_TALKGROUP, c.talkgroup ? tg : "Not set");
+    row = make_repeater_row(row, "Password", NODE_SET_PASSWORD, c.password[0] ? "Password set" : "None: a certificate");
+
+    row = make_param_slider(row, "TX time limit", &rp_limit_slider);
+    row = make_param_slider(row, "CW ID every, 0 none", &rp_id_slider);
+    for (int i = 0; i < ctcss_count(); i++) {
+        snprintf(hz, sizeof(hz), "\n%d.%d Hz", ctcss_tone(i) / 10, ctcss_tone(i) % 10);
+        tones += hz;
+        if (ctcss_tone(i) == cfg_sm.p_link_ctcss.get()) tone = i + 1;
+    }
+    wl_row_label(row, "CTCSS tone, FM");
+    row_choice(row, 1, 3, SMALL_3, tones.c_str(), tone, rp_tone_cb, NULL);
+    return row + 1;
+}
+
 static void make_general_page() {
     time_t  now = time(NULL);
     uint8_t row;
@@ -4114,6 +4243,10 @@ static void make_general_page() {
 
     row = card_begin("BROWSER REMOTE");
     row = make_remote(row);
+    card_end(row);
+
+    row = card_begin("SVXLINK REPEATER");
+    row = make_repeater(row);
     card_end(row);
     wv_update();
     wv_timer = lv_timer_create(wv_timer_cb, 1000, NULL);   /* deleted by st_delete_cb */

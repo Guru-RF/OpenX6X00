@@ -7,9 +7,10 @@ bottle's WSGI app, every path of the radio it uses moved into a new temporary fo
 The secrets stored: the Wavelog key and the live link's token (the path Wavelog's page tunes the radio by, #245),
 three QRZ Logbook keys, the HOTA and WWFF keys, the Winlink page's password and
 one typed in Pat's own Settings, two WiFi passwords, the Zello account (its user name, password, Issuer and the
-developer key's Private Key), SVXConnect's private key, the DMR hotspot password. On the DATA partition the files
+developer key's Private Key), SVXConnect's private key, the DMR hotspot password, the SvxLink repeater's password and
+private key. On the DATA partition the files
 that hold them: field/*.conf, zello/account.conf and zello/private_key.pem, svxconnect/pki/ (the key, the request, the
-certificate), dmr/password,
+certificate), dmr/password, repeater/ (repeater.conf, pki/),
 backups/ (backup.tgz, bluetooth.tgz), an uploaded backup waiting in backup_work, the WiFi networks a restore replaced
 in backup_before_restore/wifi, and a second name for the Wavelog key's file (a hard link here; on the radio's FAT,
 WAVELOG.CONF or the short name WAVELO~1.CON).
@@ -93,7 +94,9 @@ ZELLO_PEM = "-----BEGIN PRIVATE KEY-----\n" + "\n".join(ZELLO_KEY_LINES) + "\n--
 SVX_KEY_LINES = ("MIIEowIBAAKCAQEAsvxSVXconnectKEYline1aaaabbbbccccdddd", "SvXcOnNeCtPrIvAtEkEyLiNeTwOeeeeffff00001111")
 SVX_KEY = "-----BEGIN RSA PRIVATE KEY-----\n" + "\n".join(SVX_KEY_LINES) + "\n-----END RSA PRIVATE KEY-----\n"
 DMR_PW = "dmr-Hotspot-pw-42"
-SECRETS = (EQSL_PW, WAVELOG_KEY, *QRZ_KEYS, HOTA_KEY, WWFF_KEY, WINLINK_PW, PAT_PW, *WIFI_PSKS, BT_KEY, TYPED_KEY, CAT_TOKEN,
+NODE_PW = "Repeater-refl-pw-193"                 # the SvxLink repeater's (src/node_conf.h)
+NODE_KEY_LINE = "MIIEvQIBADANBgkqhkiG9w0svxNodeKeyLine1aaaabbbbccccddddeeeeffff193"
+SECRETS = (NODE_PW, NODE_KEY_LINE, EQSL_PW, WAVELOG_KEY, *QRZ_KEYS, HOTA_KEY, WWFF_KEY, WINLINK_PW, PAT_PW, *WIFI_PSKS, BT_KEY, TYPED_KEY, CAT_TOKEN,
            ZELLO_USER, ZELLO_PW, ZELLO_ISSUER, *ZELLO_KEY_LINES, *SVX_KEY_LINES, DMR_PW)
 HOST = "192.168.1.10"     # an address: one of the radio's own names, by which every page and answer is given
 # Field Ops (fieldops.py, #506): a place of our own with its photo, and a map tile, synthetic
@@ -300,6 +303,10 @@ class Secrets(unittest.TestCase):
         write(dmr + "/dmr.conf", "NETWORK=freedmr\nHOST=master.example.org\nPORT=62031\nDMR_ID=9990001\nSSID=01\n"
                                  "OPTIONS=\nTALKGROUPS=91 World|2062 Belgium\n")
         cls.write_dmr_password()
+        node = getattr(settings, "NODE_DIR", r + "/mnt/repeater")
+        write(node + "/repeater.conf", f"reflector=refl.example.org\ncallsign=\ntalkgroup=8\npassword={NODE_PW}\n", 0o600)
+        write(node + "/pki/refl.example.org/ON6URE.key",
+              f"-----BEGIN PRIVATE KEY-----\n{NODE_KEY_LINE}\n-----END PRIVATE KEY-----\n", 0o600)
         # the helper's state while the app listens, a master's words in it with the password
         write(getattr(settings, "DMR_STATUS", r + "/tmp/x6100-dmr.json"),
               json.dumps({"state": "retry", "why": f"the master said {DMR_PW}", "network": "FreeDMR",
@@ -333,7 +340,8 @@ class Secrets(unittest.TestCase):
                                    f'esac\n')
         stub(apps.WINLINK_CMD, f'echo "$*" >> {cls.calls}\n'
                                f'case "$1" in\n'
-                               f'  logs) echo "Pat: login {WINLINK_PW} / {PAT_PW}; wifi {WIFI_PSKS[0]}" ;;\n'
+                               f'  logs) echo "Pat: login {WINLINK_PW} / {PAT_PW}; wifi {WIFI_PSKS[0]}; "'
+                               f'"{NODE_PW} {NODE_KEY_LINE}" ;;\n'
                                f'  set-password) cat > /dev/null ;;\n'
                                f'  on) echo "error login {WINLINK_PW} refused" >&2; exit 1 ;;\n'
                                f'esac\n')
@@ -518,7 +526,8 @@ class Secrets(unittest.TestCase):
                      "/files/backup_before_restore/wifi/Club.nmconnection", "/files/zello/account.conf",
                      "/files/zello/private_key.pem", "/files/svxconnect/pki/ON6URE.key",
                      "/files/svxconnect/pki/ON6URE.csr", "/files/svxconnect/pki/ON6URE.crt",
-                     "/files/svxconnect/pki/ca-bundle.crt"):
+                     "/files/svxconnect/pki/ca-bundle.crt", "/files/repeater/repeater.conf",
+                     "/files/repeater/pki/refl.example.org/ON6URE.key"):
             self.assertNotIn(path, files)
             self.get(path, 403)              # asked for by name
         if hasattr(settings, "DMR_DIR"):

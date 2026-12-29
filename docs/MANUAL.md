@@ -34,6 +34,7 @@ Settings. Button and option names are written as the radio shows them.
 - [Browser apps](#browser-apps): [FT8](#ft8-in-the-browser), [JS8](#js8-in-the-browser), [WeFax](#wefax-in-the-browser)
 - [Hamlib NET rigctl](#hamlib-net-rigctl)
 - [wfview server](#wfview-server)
+- [SvxLink repeater](#svxlink-repeater)
 - [TCI server](#tci-server)
 - [Network name](#network-name): [the radio's own names](#the-radios-own-names)
 - [SSH](#ssh): [a key on Windows](#a-key-on-windows), [on a Mac or on Linux](#a-key-on-a-mac-or-on-linux), [in PuTTY](#a-key-in-putty), [on a security key](#a-key-on-a-security-key), [adding the key on the radio](#adding-the-key-on-the-radio), [the first login](#the-first-login), [after a new card image](#after-a-new-card-image), [when SSH does not let you in](#when-ssh-does-not-let-you-in)
@@ -2187,6 +2188,7 @@ shift row after a band change, the labels in another language.
 | TCI SERVER | on/off, Port / Status (the port, "connected" while a client is), Connected from (the address of each client connected), Clients (Operate or Listen only), Ask before TX (on by default) and Allowed with Forget all (see [TCI server](#tci-server)) |
 | WFVIEW SERVER | [wfview](#wfview-server) switch, user name and password. Off by default |
 | HAMLIB NET RIGCTL | Dial and mode enables [Hamlib NET rigctl](#hamlib-net-rigctl) on TCP port 4533. Off by default |
+| SVXLINK REPEATER | Repeater (Off, the default, Transmit, Receive or Simplex), Status, Reflector, Node callsign, Talkgroup, Password, TX time limit, CW ID and CTCSS tone: the radio as a node on an SvxLink reflector (see [SvxLink repeater](#svxlink-repeater)) |
 | TEXT LOG | Keyboard modes (on by default), Size limit (1-100 MB, 10 MB by default): what PSK, Olivia, Contestia, JTTY and RTTY receive and send, on the card (see [Text log of the keyboard modes](#text-log-of-the-keyboard-modes)) |
 
 #### Units
@@ -3254,7 +3256,9 @@ of a transverter you turned on, and never on the X6200's receive-only ranges
   the amateur bands. What they send to the internet follows TX outside ham
   bands: what the radio receives inside this table or a transverter's range
   goes to a Zello channel or a talkgroup; CB, aeronautical or broadcast audio
-  only with TX outside ham bands on (MARS, CAP), and then with a warning.
+  only with TX outside ham bands on (MARS, CAP), and then with a warning. The
+  [SvxLink repeater](#svxlink-repeater) works on 10 m, 8 m, 6 m and 4 m only,
+  both ways, whatever the switch says.
 
 TX outside ham bands. Where: Settings > TX Cal > TX PROTECTION > TX outside
 ham bands (also on the web Display page, Transmitter card). Off by default,
@@ -7914,7 +7918,8 @@ Its switches are on pages 2 and 3 of the app and are kept:
   one down; Off sits between the highest and the lowest. The 50 usual tones
   are there, 67.0 to 254.1 Hz. The tone is on from the moment the radio keys
   to the moment it unkeys, under the gaps and the CW ID too. One setting for
-  both voice apps: SVXConnect's Tone button is the same one.
+  both voice apps: SVXConnect's Tone button is the same one, and so is the
+  [SvxLink repeater](#svxlink-repeater)'s CTCSS tone.
   - **FM only**: in LSB, USB and AM no tone goes out.
   - **Only what the link transmits**: your own voice from the hand mic
     never carries the tone. Neither baseband has a tone of its own, and the
@@ -11062,6 +11067,105 @@ an amateur-band TX frequency and a mode other than CW or CW-R. The radio's
 own TX restrictions still apply. The transmission ends on PTT release,
 disconnect, loss of audio for half a second or after three minutes.
 
+## SvxLink repeater
+
+The radio can be a node on the reflector of an [SvxLink](https://www.svxlink.org)
+network: the transmit site or the receive site of a repeater whose two halves
+stand in different places, or a simplex link on one frequency. It works on
+10 m, 8 m, 6 m and, through a transverter, 4 m. The idea is
+[TailChaser](https://github.com/Guru-RF/TailChaser)'s (#193). The other nodes
+on the talkgroup see one more SvxLink node.
+
+It can transmit with nobody at the radio, so **you must hold a licence that
+allows an unattended or internet-linked station where you operate it**, on
+that band and frequency. Many countries ask for a special permit or a
+repeater licence for this, or do not allow it at all. Check before you turn
+it on.
+
+**Settings > General > SVXLINK REPEATER > Repeater** has four choices:
+
+| Choice | What the radio does |
+|---|---|
+| Off | Keys nothing and sends nothing to the network. This is the default, and the choice after every start of the radio |
+| Transmit, from the reflector | The transmit site: what the talkgroup says goes on the air. What its own receiver hears goes nowhere |
+| Receive, to the reflector | The receive site: what the radio hears goes to the talkgroup. It never transmits, and sends no CW ID |
+| Simplex, both in turn | One radio on one frequency: what it hears goes to the talkgroup, and what the talkgroup says goes on the air, never both at once. Its own transmission is not sent back |
+
+To set it up:
+
+1. **Reflector**: its name or address, from the reflector's sysop. Add
+   `:port` when the port is not 5300.
+2. **Talkgroup**: its number. Both sites of a repeater use the same one.
+3. **Password**: the sysop's, for a reflector that works with passwords.
+   Leave it empty for one that works with certificates.
+4. **Node callsign**: the name the reflector knows this node by, such as
+   ON0XXX-1. Empty, it is the radio's callsign. Every node on a reflector
+   needs a name of its own.
+5. Tune the radio to the frequency and choose the mode: LSB, USB, AM or FM.
+   For Receive and Simplex, set the squelch (SQL) so that it stays closed on
+   noise and opens on a station.
+6. Choose Transmit, Receive or Simplex. **Status** says when the radio is
+   on the reflector, who talks, or why it does not work yet.
+
+With no password, the radio asks the reflector for a certificate the first
+time. Status then says "waiting for the reflector's sysop to sign the
+certificate of" and the node's callsign. Once the sysop has signed it, the
+radio logs in by itself.
+
+**A repeater on two sites needs two frequencies.** Put the receive site on
+the frequency its users transmit on, and the transmit site on the one they
+listen on. A receive site that hears the transmit site sends that audio back
+to the talkgroup, round and round.
+
+The other settings:
+
+- **TX time limit** (30 to 300 s, 120 s unless you change it): the longest a
+  transmission lasts. The rest of that over is not sent. An over to the
+  reflector has the same limit.
+- **CW ID every, 0 none** (60 minutes unless you change it): the station's
+  callsign in Morse, at the end of the first transmission and then at least
+  this often while the repeater transmits. Turn it to 0 only where your
+  licence asks for no ID.
+- **CTCSS tone, FM**: a tone under what the repeater transmits. It is the
+  Tone of [Zello's Simplex repeater](#zello-simplex-repeater), one setting
+  for both.
+
+What it keeps to:
+
+- **10 m, 8 m, 6 m and 4 m only**, as the [amateur bands](#amateur-bands-only)
+  have the first three. 4 m is 70.0-70.5 MHz, where a transverter you set in
+  Settings > General > TRANSVERTERS covers it. Anywhere else the repeater
+  does not start and says why, also with TX outside ham bands on. Tuned off
+  these bands while it is on, it unkeys, turns itself off, and Status keeps
+  the reason.
+- **The radio's own TX rules**: the TX ranges, the transverter's power limit
+  and the SWR protection. The power is your TX power setting, at most 7 W.
+  When the radio stops a transmission, the repeater turns itself off and says
+  so.
+- **You come first**: your PTT unkeys the repeater at once, and the rest of
+  that over is not sent. What you say goes on the air, not to the reflector.
+- **One at a time**: turning the repeater on ends a Zello or SVXConnect
+  connection, and connecting one of those turns the repeater off.
+
+The speaker stays the receiver's: the talkgroup is not heard on it. The main
+screen shows **REPEATER** at the top left of the spectrum, with TG>RF for the
+talkgroup to the air and RF>TG for the receiver to the talkgroup. It turns
+red with [TX] while the repeater transmits and with [ID] during the CW ID,
+and shows [RX>TG] while the receiver goes to the talkgroup.
+
+**What others can read.** With a password, the password itself is never sent,
+but the rest of the connection is not encrypted. With a certificate, the
+login and the audio are encrypted. The first time, the radio keeps the
+reflector's own certificate (its CA), and afterwards talks to no reflector
+that shows another one. When a sysop has replaced it, Status says "the
+reflector has another CA than before". Ask the sysop whether that is right,
+then set the reflector's address again, and the radio takes the new one.
+
+The settings with the password are in `/mnt/repeater` on the card, and so are
+the key and the certificate. They are not in a Backup and not on the Files
+page. Anyone who has the card can read them. A report for a problem is
+`/mnt/app_logs/repeater.txt` (Files page), without the password or the key.
+
 ## TCI server
 
 While a TCI client transmits (the knob's PTT, AetherSDR, the browser remote's
@@ -12494,6 +12598,7 @@ The DATA partition, readable on a PC.
 | `incoming_log.adi` | put an ADIF log here to import it at the next start; a record with neither OPERATOR nor STATION_CALLSIGN is logged under your callsign |
 | `field/` | Field Ops state and activation logs (`field/logs/`) |
 | `digi_text/` | the [text log of the keyboard modes](#text-log-of-the-keyboard-modes): `YYYY-MM-DD.txt`, a file a UTC day |
+| `repeater/` | the [SvxLink repeater](#svxlink-repeater)'s reflector, talkgroup and password (`repeater.conf`), its key and certificate (`pki/`) |
 | `conditions.txt` | the Propagation app's last band conditions from hamqsl.com |
 | `iradio/` | the [Internet radio](#internet-radio)'s favourites (`favorites.tsv`: name, address, format, kbps, country and the directory's id, tab-separated, a station a line) and the chosen country (`country`) |
 | `meteo/` | the [Weather](#weather) app's place names (`places.json`), the warnings its notices have shown (`seen`) and, if you put it there, `nominatim.url` |

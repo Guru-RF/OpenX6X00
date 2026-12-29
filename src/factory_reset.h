@@ -26,7 +26,8 @@
  *  broadcast.csv, conditions.txt), the own TX list (tx_ranges.conf: the choice of list is a setting,
  *  reset), and the network and the accounts: the radio's name (hostname.conf), the Network page's
  *  own names (own_names.conf), Tailscale (tailscale.conf, tailscale/), Winlink (winlink.conf,
- *  winlink/), the upload accounts (field/), https/ and device_id. The WiFi networks and the SSH keys
+ *  winlink/), the upload accounts (field/), the SvxLink repeater's reflector and certificate
+ *  (repeater/), https/ and device_id. The WiFi networks and the SSH keys
  *  are not on /mnt but on the system partition (S04restore_backup_config keeps their copy in
  *  backups/, for a rewritten card): a reset leaves them, unless its WiFi choice deletes the WiFi
  *  networks too (factory_reset_wifi below).

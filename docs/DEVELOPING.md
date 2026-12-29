@@ -75,6 +75,7 @@ rootfs/                  init scripts, helper scripts (x6100-update, x6100-field
                          x6100-broadcast-update, x6100-hostname, x6100-tailscale, x6100-wifilog,
                          btcat-ctl, btaudio-ctl), data files
 btcat/ bootanim/         Bluetooth CAT bridge, boot animation
+svxnode/                 the SvxLink repeater's node (x6100-svxnode), the program that talks to the reflector
 boot/                    boot logo
 sql/                     the default params.db
 themes/                  the Holo, Material 3, Codec and Ops Room themes to copy by hand (make_codec.py and
@@ -100,6 +101,7 @@ docs/                    MANUAL.md, THEMES.md, MENUS.md, UPSTREAM_README.md, aud
 ## Host tests
 
 - [The wfview server's host test](../tools/wfview/README.md)
+- [The SvxLink repeater's host test](../tools/svxnode/README.md)
 - [The TCI server's host test](../tools/tci/README.md), [the Winlink modems'](../tools/winlink/README.md), the
   [ITU region's](../tools/itu_region/itu_region_test.c), the [DX cluster bands'](../tools/cluster/cluster_bands_test.c),
   the [DATA partition's](../tools/data_partition/Makefile), the [channel list's and the web Memories page's](../tools/channels/Makefile), the
@@ -126,6 +128,11 @@ Added:
   comes from OpenX6X00's archived wfbridge (d6b43590). The GUI serves it
   directly, with CI-V in `src/cat.cpp` and the TCI audio path shared in
   `src/network_tx.c`. See [the manual](MANUAL.md#wfview-server).
+- the **SvxLink repeater**: the radio as a transmit site, a receive site or
+  a simplex link on an SvxLink reflector. `src/node.c` is a session of
+  `src/voice_net.c`, so its audio and PTT go the way Zello's and SVXConnect's
+  Simplex repeaters do. `svxnode/` is the program that speaks the reflector's
+  protocol. See [the manual](MANUAL.md#svxlink-repeater).
 - a **TCI v2.0 server** (Expert Electronics' protocol, as AetherSDR serves
   it) over a WebSocket on port 50001, on by default on whatever network the
   radio is on, WiFi or Ethernet: Settings > General > TCI SERVER on the radio,

@@ -581,6 +581,13 @@ class SettingsManager {
     // 0 off. One for both: it belongs to the frequency, not to the network
     Parameter<int32_t> p_link_ctcss{"link_ctcss", 0, 0, 2541,
         StorageType::GLOBAL, pending_writes_, &global_params_};
+    // The SvxLink repeater (node.h, #193): a transmission's longest, and an over's to the reflector, s; the CW ID of
+    // the station's callsign at least this often while it transmits, min, 0 none. Whether it is on is not kept: off at
+    // every start. Where it connects is in /mnt/repeater (node_conf.h)
+    Parameter<int32_t> p_repeater_limit{"repeater_limit", 120, 30, 300,
+        StorageType::GLOBAL, pending_writes_, &global_params_};
+    Parameter<int32_t> p_repeater_id_min{"repeater_id_min", 60, 0, 120,
+        StorageType::GLOBAL, pending_writes_, &global_params_};
     // The DMR app (dialog_dmr.c): the talkgroup last listened to, which Connect asks for again; 0 none yet
     Parameter<int32_t> p_dmr_tg{"dmr_tg", 0, 0, 16'777'215,
         StorageType::GLOBAL, pending_writes_, &global_params_};

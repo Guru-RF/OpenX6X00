@@ -144,6 +144,12 @@ layouts and login coding table follow [wfview](https://github.com/wf-group/wfvie
 by Elliott H. Liggett W6EL, Phil E. Taylor M0VSE and the wfview contributors.
 Thanks to YO4CIL for reporting the missing TX audio and testing details.
 
+The [SvxLink repeater](docs/MANUAL.md#svxlink-repeater) (`svxnode/`, `src/node*`, LGPL-2.1-or-later) was written for
+this repository. What its three modes do follows [TailChaser](https://github.com/Guru-RF/TailChaser) (GPL-3.0): its
+documentation was read, none of its source. The protocol is that of the SvxReflector in
+[SvxLink](https://www.svxlink.org) by Tobias Blomberg SM0SVX, written down from what SvxLink 24.02 and 26.05.2 nodes and
+reflectors send each other and from [SVXConnect-CLI](https://github.com/Guru-RF/SVXConnect-CLI) (MIT).
+
 The neural [CW decoder](docs/MANUAL.md#cw-decoder), the main screen's and the [CW Console](docs/MANUAL.md#cw-console)'s,
 is [DeepCW](https://github.com/e04/deepcw-engine) by e04
 (MIT, Copyright (c) 2026 e04): its narrow model's weights (`model_narrow.onnx` of deepcw-engine a0ec8524, the same file
