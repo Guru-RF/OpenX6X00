@@ -14,7 +14,7 @@
 #include "params/params.h"
 #include "cfg/cfg_api.h"
 #include "radio.h"
-#include "panel.h"
+#include "cw_field.h"
 #include "msg_box.h"
 #include "opera.h"
 #include "util.h"
@@ -471,8 +471,7 @@ void cw_encoder_ptt_pressed(void) {
     }
 }
 
-/* {CALL}: my callsign; {HIS}: the other station's, the last call the decoder confirmed
- * (the one Log QSO offers), nothing when there is none */
+/* {CALL} is my callsign, {HIS} the CW page's DX call (empty when unset). */
 const char *cw_encoder_expand(const char *text) {
     static char buf[512];
     const char *call = params.callsign.x;
@@ -485,7 +484,7 @@ const char *cw_encoder_expand(const char *text) {
             }
             text += 5;
         } else if (!strncasecmp(text, "{HIS}", 5)) {
-            for (const char *c = panel_last_call(); *c && n < sizeof(buf) - 1; c++) {
+            for (const char *c = cw_field_dx_call(); *c && n < sizeof(buf) - 1; c++) {
                 buf[n++] = toupper((unsigned char)*c);
             }
             text += 4;

@@ -14,7 +14,7 @@ INC      := -I $(TOP) -I $(SRC) -I $(SRC)/cfg -I $(DEPS)/include -isystem $(LVGL
 GC       := -ffunction-sections -fdata-sections
 GUI      := -std=gnu11 -O1 -g -pthread $(DEFS) $(INC) $(GC)
 CFLAGS   := $(GUI) -Wall -Wextra -Wno-comment
-FILES    := cw_field text_popup fonts/sony_16 fonts/sony_36 fonts/sony_44
+FILES    := cw_field cw_encoder text_popup fonts/sony_16 fonts/sony_36 fonts/sony_44
 HDRS     := $(wildcard $(SRC)/*.h)
 SCREEN_MAIN ?= $(SRC)/screen_main.c
 

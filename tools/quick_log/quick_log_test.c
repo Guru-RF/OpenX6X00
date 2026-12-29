@@ -17,7 +17,10 @@
 
 #include "lvgl/lvgl.h"
 #include "cfg/cfg_api.h"
+#include "button_bar.h"
+#include "cw_encoder.h"
 #include "cw_field.h"
+#include "params/params.h"
 #include "dialog_cluster.h"
 #include "dialog_field.h"
 #include "field/flog.h"
@@ -109,16 +112,27 @@ uint32_t theme_hex(theme_color_t c) {
     return 0xffffff;
 }
 
-ComputedParamInt *cfg_fg_freq;
+params_t params;
+static int mode_param;
+ComputedParamInt *cfg_fg_freq, *cfg_cur_mode = (ComputedParamInt *)&mode_param;
+static int mode = radio_mode_usb;
+static char dx_label[32];
+static const char *spot;
+
+void buttons_refresh(button_data_t *button) {
+    snprintf(dx_label, sizeof(dx_label), "%s", button->label_fn());
+}
 
 int32_t cparam_i_get(const ComputedParamInt *p) {
-    (void)p;
-    return 14200000;
+    return p == cfg_cur_mode ? mode : 14200000;
 }
 
 bool dialog_cluster_call_here(int32_t freq_hz, char *call, size_t size, char *ref, size_t ref_size) {
-    (void)freq_hz; (void)call; (void)size; (void)ref; (void)ref_size;
-    return false;
+    (void)freq_hz; (void)ref_size;
+    if (!spot) return false;
+    snprintf(call, size, "%s", spot);
+    ref[0] = 0;
+    return true;
 }
 
 bool panel_shown(void) {
@@ -402,6 +416,46 @@ int main(void) {
     check(one_box(), "opened twice: one box and one keyboard");
     typed = knob_type("K") && knob_type(LV_SYMBOL_OK);
     check(typed && logged == 2 && main_screen_back(), "its tick logs and nothing stays on the screen");
+
+    /* The decoder panel reports a confirmed call. Exercise the actual button, popup,
+     * macro expansion and log handoff. No keyer thread or radio is linked. */
+    mode = radio_mode_cw;
+    cw_field_dx_decoded("EI5DS");
+    check(!strcmp(dx_label, "DX call\nEI5DS"), "decoded station appears on DX call [%s]", dx_label);
+    btn_cw_dx.press(&btn_cw_dx);
+    check(one_box() && !strcmp(textarea_window_get(), "EI5DS"), "DX call opens with the decoded station");
+    textarea_window_type(LV_KEY_BACKSPACE);
+    typed = knob_type("Z") && knob_type(LV_SYMBOL_OK);
+    check(typed && main_screen_back() && logged == 2 && !strcmp(dx_label, "DX call\nEI5DZ"),
+          "saving the correction updates the button without logging [%s]", dx_label);
+    cw_field_dx_decoded("DL1ABC");
+    check(!strcmp(btn_cw_dx.label_fn(), "DX call\nEI5DZ"), "later decodes leave the edit in place");
+    check(!strcmp(cw_encoder_expand("{HIS} TU"), "EI5DZ TU"), "{HIS} uses the correction");
+    spot = "K1ABC";
+    mode = radio_mode_cwr;
+    tap(KEYPAD_F5);
+    check(!strcmp(textarea_window_get(), "EI5DZ "), "Log QSO opens with the correction");
+    check(knob_type(LV_SYMBOL_OK) && logged == 3 && !strcmp(logged_line, "EI5DZ|||||||"),
+          "Log QSO hands off the corrected call [%s]", logged_line);
+    btn_cw_dx.press(&btn_cw_dx);
+    textarea_window_set("W1AW");
+    tap(KEYPAD_GEN);
+    check(main_screen_back() && !strcmp(cw_encoder_expand("{HIS}"), "EI5DZ"), "cancel keeps the correction");
+    btn_cw_dx.hold(&btn_cw_dx);
+    check(!strcmp(dx_label, "DX call\nDL1ABC") && !strcmp(cw_encoder_expand("{HIS}"), "DL1ABC"),
+          "hold DX call to follow the decoder again");
+    cw_field_dx_decoded("");
+    check(!strcmp(dx_label, "DX call\n---") && !*cw_encoder_expand("{HIS}"), "no decoded call");
+    tap(KEYPAD_F5);
+    check(!strcmp(textarea_window_get(), "K1ABC "), "an empty DX call still offers a cluster spot");
+    tap(KEYPAD_GEN);
+    spot = NULL;
+    btn_cw_dx.press(&btn_cw_dx);
+    textarea_window_set("ei5ds/p");
+    check(knob_type(LV_SYMBOL_OK) && !strcmp(dx_label, "DX call\nEI5DS/P"), "manual entry from empty");
+    cw_field_dx_decoded(NULL);
+    mode = radio_mode_usb;
+    check(!*cw_encoder_expand("{HIS}"), "leaving CW forgets the correction");
 
     /* In xOTA Hunter both the tick and cancel must return the knob to the list. */
     main_screen_keys_enable(false);
