@@ -70,6 +70,8 @@ typedef struct {
     void (*talk)(bool start, bool bt, bool link);
     /* Every TIMER_MS on the GUI thread while the session runs */
     void (*tick)(void);
+    /* Optional. Consume a PTT press for setup before talking (GUI thread). */
+    bool (*ptt_setup)(void);
 } vnet_app_t;
 
 typedef struct {

@@ -100,6 +100,7 @@ typedef enum {
     ACTION_APP_SVX = 206,   /* SVXConnect (dialog_svx.c) */
     ACTION_APP_DMR = 207,   /* DMR (dialog_dmr.c); the CX8ANM edition's is 206, SVXConnect's here */
     ACTION_APP_HFDL = 208,  /* HF data link */
+    ACTION_APP_DV = 209,    /* Digital voice */
 } press_action_t;
 
 typedef enum {
