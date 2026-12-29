@@ -1,4 +1,4 @@
-/* Made by tools/countries/gen.py: not edited by hand. tzdata 2026e (public domain); the names and their order from the Unicode CLDR 48.0 (Unicode License V3: src/LICENSE-Unicode-CLDR.txt) as ICU 78.3 has them */
+/* Made by tools/countries/gen.py: not edited by hand. tzdata 2026f (public domain); the names and their order from the Unicode CLDR 48.0 (Unicode License V3: src/LICENSE-Unicode-CLDR.txt) as ICU 78.3 has them */
 #define COUNTRIES_N 245
 #define COUNTRY_LANGS 7
 static const char *const country_langs[COUNTRY_LANGS] = {"", "de", "es", "fr", "it", "nl", "zh_CN"};
@@ -101,7 +101,7 @@ static const country_t country_tab[COUNTRIES_N] = {
     {"HT", 2, "EST5EDT,M3.2.0,M11.1.0", 18.53f, -72.33f},
     {"HU", 1, "CET-1CEST,M3.5.0,M10.5.0/3", 47.50f, 19.08f},
     {"ID", 3, "WIB-7", -6.17f, 106.80f},
-    {"IE", 1, "IST-1GMT0,M10.5.0,M3.5.0/1", 53.33f, -6.25f},
+    {"IE", 1, "GMT0IST,M3.5.0/1,M10.5.0", 53.33f, -6.25f},
     {"IL", 1, "IST-2IDT,M3.4.4/26,M10.5.0", 31.78f, 35.22f},
     {"IM", 1, "GMT0BST,M3.5.0/1,M10.5.0", 54.15f, -4.47f},
     {"IN", 3, "IST-5:30", 22.53f, 88.37f},

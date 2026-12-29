@@ -3,7 +3,7 @@
 
     BOTTLE=<a directory with bottle.py> python3 -I -B tools/ghostnet/ghostnet_web_test.py
 
-1. The radio's time zone read from its POSIX TZ string as the C library reads it (each zone of src/clock.c's list,
+1. The radio's time zone read from its POSIX TZ string as the C library reads it (each zone of src/clock_zones.inc's list,
    through 2026, against time.localtime under that TZ), and a local time back to UTC as mktime does.
 2. The schedule the image ships, read as src/ghostnet.c reads it (7 nets, 23 windows), the next window in UTC and in
    the radio's time across midnight and summer time, where the reminder comes, the times shown.
@@ -63,8 +63,8 @@ def fresh_dir():
 
 
 def gui_zones():
-    with open(os.path.join(TOP, "src", "clock.c")) as f:
-        return re.findall(r'\{ "[^"]+",\s*"([^"]+)" \}', f.read())
+    with open(os.path.join(TOP, "src", "clock_zones.inc")) as f:
+        return re.findall(r'\{ "[^"]+", "[^"]+", "([^"]+)",', f.read())
 
 
 class Zones(unittest.TestCase):
