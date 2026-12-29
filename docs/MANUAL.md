@@ -10207,11 +10207,12 @@ When it does not work:
 
 XARA (MIT, by x0rro, carried on by NR5P) comes with the firmware built from
 NR5P's source at a pinned commit, with x0rro's 0.1.3 modem and resampler and
-four changes of ours: its sound card and PTT through the radio's GUI, its CW
-ID with any callsign, a cancelled call that ends at once, and a busy
-detector that learns the radio's passband (`tools/xara/UPSTREAM.md`). The
-Rust crates in it are MIT (some also Apache-2.0, Zlib or 0BSD) and the Rust
-standard library Apache-2.0 or MIT; their texts are on the radio in
+five changes of ours: its sound card and PTT through the radio's GUI, its CW
+ID with any callsign, a cancelled call that ends at once, a busy detector
+that learns the radio's passband, and a search for data that needs less of
+the radio's processor (`tools/xara/UPSTREAM.md`). The Rust crates in it are
+MIT (some also Apache-2.0, Zlib or 0BSD) and the Rust standard library
+Apache-2.0 or MIT; their texts are on the radio in
 `/usr/share/x6100/licenses/xara`.
 
 ## Browser panel

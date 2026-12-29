@@ -200,22 +200,6 @@ and ALSA and had neither our backend nor the `registered` feature.
   Its test (`a_receivers_noise_is_not_a_vara_signal` in `crates/xara-phy/tests/busy.rs`): 262 s of noise at
   300-2700 Hz without BUSY (with 20 rows, three times a VARA signal), then VARA transmissions at the noise's level
   and 3 dB under it busy within 0.8 s, as VARA signals.
-- `0008-prepare-psk-during-the-outgoing-frame.patch` (MIT, as XARA, #464). On an incoming BREAK (c49)
-  after a header or data, the first 10 ms block of the reply used to run a new PSK detector over a frame
-  plus a second of history. That is about 15,000 samples at 3 kHz for both 500 Hz level 6 and 2300 Hz
-  level 5. The pump says "while keyed" before asking the PTT thread to key. The GUI can still be sending
-  receiver audio during all that work.
-
-  XARA already knows the level it offered the peer. During the header or final data frame it now filters
-  up to 60 baseband samples per block for that PSK level and saves the search scores. Only `expect`
-  activates the detector, at the same sample as before. A different level or missing history still gets
-  the original search. In particular this change does not address extra levels searched after a missed
-  acknowledgment or establish the cause of the lost connections.
-
-  `prepared_psk_turn` in `crates/xara-phy/tests/rx_loop.rs` compares the timed events and payload with
-  and without preparation, including a frame buffered before the turn and a late start. On x86_64 the
-  peak processing time through the turn, including preparation, fell from 3.63 to 0.08 ms at 500 Hz
-  and from 2.41 to 0.06 ms at 2300 Hz (best of three runs). X6200 timing still needs a bench check.
 - `0009-backlog-said-again-with-where-the-time-went.patch` (MIT, as XARA, #464): what XARA's log says of a
   capture backlog, in `crates/xara/src/audio/x6x00.rs` (0003's file). It changes no audio and no timing.
 
@@ -228,12 +212,12 @@ and ALSA and had neither our backend nor the `registered` feature.
 
   From 400 ms on a second line follows: `audio: in the N ms that took, the audio loop had N ms of processor time
   and waited N ms for capture; the other N ms it did not run`, counted from the last read that left under 100 ms
-  waiting, or from the last report. The processor time is the reading thread's own
-  (`CLOCK_THREAD_CPUTIME_ID`). In that log the backlog went from 800 to 1600 ms with no "audio loop slow" line in
-  the 14 s before it, so no block of 30 ms or more: either blocks under 30 ms each for seconds, or a loop that did
-  not run. On this PC the modem's whole work on a 10 ms block is 0.04 to 0.08 ms through such a session (two
-  stations over audio at 2300 Hz, levels 4 to 6), under 1 % of real time, with single blocks of 1 to 4 ms; the
-  X6200's lines for those same blocks are 30 to 150 ms. The line tells the two apart on the radio.
+  waiting, or from the last report. The processor time is the reading thread's own (`CLOCK_THREAD_CPUTIME_ID`). In
+  that log the backlog went from 800 to 1600 ms with no "audio loop slow" line in the 14 s before it, so no block
+  of 30 ms or more: either blocks under 30 ms each for seconds, or a loop that did not run. On this PC the modem's
+  whole work on a 10 ms block is 0.04 to 0.08 ms through such a session (two stations over audio at 2300 Hz, levels
+  4 to 6, without 0010), under 1 % of real time, with single blocks of 1 to 4 ms; the X6200's lines for those same
+  blocks are 30 to 150 ms. The line tells the two apart on the radio.
 
   Capture that waited 2 s is dropped unread, 1.9 s at a time, and that was not said. It is now: `audio: N ms of
   capture waited 2 s to be read and was dropped unread`.
@@ -242,13 +226,61 @@ and ALSA and had neither our backend nor the `registered` feature.
   `a_loop_that_did_not_run_is_told_from_one_that_worked` (a loop asleep for 500 ms and one at work for 500 ms,
   each with 500 ms of receiver audio waiting) and `capture_kept_too_long_is_dropped_and_said`. Without the
   change the first two fail. Not tried on a radio.
+- `0010-search-for-data-frames-in-less-time.patch` (MIT, as XARA, #430): the search for data frames takes a
+  fraction of the processor time. It replaces 0008 (`prepare-psk-during-the-outgoing-frame`, #464, in v0.3.17),
+  which spread a PSK level's first search over our own frame before it: that search now takes about a tenth of the
+  time by itself. The other patches keep their numbers.
+
+  While XARA waits for data it searches the receiver's audio for each level the other end may send, in the thread
+  that also moves the audio. The X6100 logs on #430 have two clocks, the wall's and XARA's own, which counts the
+  audio it has processed. While it waited for levels 6 and 10 at 2750 Hz it took 1.8 s for each second of audio (90
+  s of it on 9 December, 92 s on 28 December), and 73 and 71 s of those two sessions were never processed. After a
+  lost frame it waits for four levels at once, which is more work still. A modem that far behind answers late and
+  leaves holes in what it sends.
+
+  `crates/xara/tests/slow_radio.rs` models that thread: a gateway on the air's clock, and a station for which each
+  block takes the processor time it took on this machine, times how much slower the radio is. How much is measured
+  against a step those logs timed, the first search for level 6 at 2750 Hz (568 ms; about 170 times this PC's).
+  Mails of 4000 bytes to that station at 2750 Hz and the X6100's speed: 0 of 12 arrived without this patch, 12 of
+  12 do with it, and the same when it hears nothing for 5 s after one of its transmissions. At 2300 Hz 6 and 7 of
+  12 arrived, and all do. It stops as in the logs: the gateway asks again and again, and the radio answers each
+  request it hears with the same acknowledgement, too late and with holes. The model is kinder than the radio (1.3
+  s for a second of audio where the logs show 1.8); with this patch all of these mails also arrive at half the
+  X6100's speed.
+
+  The steady load in the model, in % of real time on the X6100 (2750 Hz):
+
+  | Levels expected | without the patch | with it |
+  |---|---|---|
+  | none | 19 | 14 |
+  | 6 | 58 | 17 |
+  | 6 and 10 | 130 | 21 |
+  | 1 to 4 | 98 | 46 |
+  | 7 to 10 | 331 | 33 |
+  | 10 to 13 | 179 | 37 |
+
+  What the search does differently is in the patch's own description. It is not less sensitive. In 3,520 cases
+  (frames from 4.5 dB under to 12 dB over what their level needs, two in five of them fading, up to 12 Hz off) it
+  decodes 5,627 of 9,115 frames, and the search before it 5,591. It takes the frame of another level for one it
+  waits for 43 times instead of 202, and reports 4 % fewer frames that cannot be decoded. One frame in four is
+  reported 10 ms later.
+
+  Its tests: `a_mail_arrives_on_a_slow_radio` and `a_mail_arrives_on_a_slow_radio_after_a_lost_frame` (the model)
+  fail without the patch. `weak_frames_are_found`, `a_level_expected_late_finds_its_frame` and
+  `a_link_that_comes_up_or_goes_loses_no_frame` in `crates/xara-phy/tests/rx_loop.rs` pass with either search.
+
+  Not tried on a radio, and it does not explain everything in the logs. In the second session of 28 December the
+  radio was sending, asked for an answer 17 times and got none. In the model 400 bytes sent at that speed arrive
+  without the patch too, and no longer on a radio 1.6 times slower; with it they do. So it can be the same cause,
+  but the model does not show it. The X6200's backlog of 1.6 s (#464) came while XARA waited for level 1 alone,
+  which is little work. 0009's line is there to tell what that is.
 
 `cargo test` with the seven patches (Rust 1.99.1, 2026-11-19): the workspace with pulse, alsa, registered and x6x00,
 453 passed (7 ignored); the `xara` crate with `registered` and `x6x00` alone, 173 (5 ignored). With the five
 (2026-11-09): 444 and 169. `make test` here (`build.sh --test`: the pinned source unpacked, `patches/` applied,
 offline from the cache) runs `xara-arq`, `xara-phy` and `xara-host` and the `xara` crate as the radios have it,
 without PulseAudio or ALSA. With 0008 on 2026-12-27, 388 passed and 7 were ignored; with 0009 on 2026-12-28, 391
-and 7.
+and 7; with 0010 in 0008's place on 2026-12-29, 395 and 7.
 
 The XARA part of `tools/winlink`'s modem test (`winlink_modems_test.py --only xara`, patched Pat v1.1.0,
 2026-12-27) delivered mail at 2300 Hz at free and full speed and 500 Hz at full speed. Neither end reported
@@ -395,7 +427,8 @@ x0rro's 0.1.4 ("libxara") will not come. A new pin is NR5P's main at a newer com
 into main (0003 to 0005 are made on top of it), 0002 once its resampler is 0.1.2's, 0004 once it acts on `CWID ON`
 itself (with that patch or a change of its own), 0005 once a cancelled call gives up at once there (it waits the same
 way with a US call), 0006 once NR5P's BUSY reads a sloped passband as clear (its tests show it), 0007 once its
-signature test leaves noise out (`a_receivers_noise_is_not_a_vara_signal`); 0004 to 0007 are not offered to NR5P yet.
+signature test leaves noise out (`a_receivers_noise_is_not_a_vara_signal`), 0010 once its search is light enough for
+the radios (its two slow-radio tests show it); 0004 to 0007 and 0010 are not offered to NR5P yet.
 Keep `make modems`' CW ID checks. Change the commit, the tar's SHA-256 and the version its `Cargo.toml` says in
 `build.sh` (and the Rust version and its four hashes if the fork's needs move past 1.99.1), rebase `patches/`, and
 update this file.
