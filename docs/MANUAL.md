@@ -9313,6 +9313,17 @@ In **Operating > eQSL**, enter your eQSL username and password. **Test connectio
 
 Every QSO the radio logs goes to your [Wavelog](https://github.com/wavelog/wavelog) as well, a few seconds after it is logged: FT8, FT4, FT2, JS8, voice, CW and the keyboard modes (the phone's logger, the CW keyboard) and the Field Ops activations, all that the web Logs page lists. The radio's own logs stay as they are. Where: web configurator, Operating > Wavelog.
 
+If Wavelog is on your tailnet, turn on [Tailscale](#tailscale) on the radio
+under **Remote > Tailscale > Enabled** and wait for **Connected**. In
+**Operating > Wavelog**, enter the server's full Tailscale URL, for example
+`https://log.tail1234.ts.net`, or use its Tailscale IP address. Include any
+port and path you normally use. A short name such as `log` uses the ordinary
+network. Enter the API key for that address and press **Test connection**.
+For QSOs, load the station profiles, choose one and turn on **Upload to
+Wavelog**. For the [live link](#live-link), turn on **Show the radio in
+Wavelog**. Save each section. Saving Wavelog settings leaves Tailscale as it is.
+With Tailscale off, posts to the tailnet stop and unsent QSOs wait on the card.
+
 - Set up: the Wavelog URL (the address you open Wavelog with), a read & write API key (Wavelog: your account menu, API Keys, Create a read & write key; in Wavelog 3.1 and later under Legacy API Keys (API v1)), then Load, choose the station profile and switch Upload to Wavelog on. Test connection asks Wavelog for its version and the key's rights, with what is typed, before Save: a read-only key, with which every QSO would be refused, fails the test. Test connection, Load and Send now wait for Wavelog one at a time, their buttons off meanwhile. A Wavelog that doesn't answer gives "no connection" after 20 s; a name lookup the radio's network never answers holds the radio's side longer, and Test connection or Load then says, at 40 s, "no answer in 40 s: check the URL, and that the radio can reach that address". The API tokens of Wavelog's API v2 (wl2_...) don't work yet: the page says so at Test connection, Load and Save. The saved key goes only to the server it was saved with: with the URL of another server (your Wavelog moved), type the key again for Test connection, Load and Save.
 - Station profile Automatic: each QSO goes to the Wavelog profile with the callsign the radio logged it with (Settings > General > STATION). With a profile DF8MH and one DF8MH/P in Wavelog, changing the callsign on the radio is all it takes; when several profiles have the callsign, the one Wavelog marks active. A QSO whose callsign has no profile waits, "Wavelog: no station profile for DF8MH/M, 1 QSO waiting", and the others still go; make the profile in Wavelog, then Send now.
 - From the moment it is switched on: the QSOs logged before are not sent. To send an older log, import its ADIF in Wavelog (Files, Logs page, Export).
@@ -12008,10 +12019,12 @@ Good to know:
   added on System > SSH ([SSH](#ssh)). Share the radio's machine in Tailscale
   only with people you would let in at home. The Panel and Screen pages still
   ask for pairing before they operate.
-- Tailscale runs in userspace mode (the radio's kernel has no TUN device): it
-  hands each incoming connection to the radio's own port. The radio itself
-  cannot reach the other machines of the tailnet, and needs not.
-- It hands them to the radio's own address, 127.0.0.1, so what listens on
+- Tailscale runs in userspace mode because the radio's kernel has no TUN
+  device. The radio can reach [Wavelog](#wavelog) on your tailnet through
+  Tailscale's built-in proxy. Full `*.ts.net` names and Tailscale addresses
+  (`100.64.0.0/10` and `fd7a:115c:a1e0::/48`) select the proxy automatically.
+  This works without Funnel. Other apps keep their usual network routes.
+- Tailscale forwards incoming connections to 127.0.0.1, so what listens on
   this radio only is open to the tailnet too while Tailscale runs: the hamlib
   port of Winlink (4532, it tunes the radio), ardopcf's host ports (8515 and
   8516, which can make it transmit while Winlink is on) and gpsd (2947, the
