@@ -178,8 +178,8 @@ it, the first time with a download of about 150 MB, then it only gives the path;
   5.6 to 5.9 s (B's, which waits out A's ID first), the longest. The whole `make
   modems`: 257, 266 and 266 s. With the cancelled-call patch and the cancelled call,
   2026-11-04: 258 s, its ID 2.8 s; without that patch it fails there, the ID on the
-  frequency tuned to. For the PSK timing and decode comparison on NR5P's XARA,
-  see patch 0008 in `tools/xara/UPSTREAM.md`.
+  frequency tuned to. For how long XARA's search for frames takes, and what it
+  decodes, see patch 0010 in `tools/xara/UPSTREAM.md`.
 
 It prints `MODEMS OK`; `--keep DIR` (run the script by hand) keeps the logs, `--only
 ardop|mercury|xara` runs one.

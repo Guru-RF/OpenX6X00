@@ -1,0 +1,1551 @@
+Subject: [PATCH] HF: search for data frames in a fraction of the processor time
+
+While a session waits for data it searches the receiver's audio for each
+level the other end may send. On an X6100 that took 1.8 s for a second of
+audio with levels 6 and 10 at 2750 Hz (the logs on OpenX6X00 #430), and
+after a lost frame XARA waits for four levels at once. The thread that
+searches also moves the audio. So XARA fell up to 2 s behind the gateway,
+answered late and had holes in what it sent. In a model of that thread on
+a processor as slow as the X6100's the transfer then stops, as reported.
+
+The search finds the same frames with less work:
+- PSK and OFDM score a start every 8 and 12 samples, not every 2 and 4.
+  The scores next to the best one say where between them the frame begins.
+  If the best one is under the threshold but over half of it, the start in
+  between is scored itself.
+- PSK and OFDM score a start's known symbols first. The data symbols, most
+  of the work, are looked at only where those alone score 4 or more. In
+  noise one start in fifty does. All 3,800 frames that were decoded near
+  their level's limit did.
+- PSK runs its pulse filter only at the starts it scores, and decodes at
+  the start and frequency the search found instead of trying seven starts.
+- FSK gives a start up once too many of its pilots are missing, and keeps
+  only the bins it uses. Its results are the same.
+- The session's receiver, the unproto receiver and BUSY share one front
+  end. So BUSY too gets silence while we transmit; from the radio it did
+  already.
+- A level that is newly expected is not searched for in audio from before
+  the other end's last control code.
+
+A PSK level's first search takes about a tenth of the time it took, so it
+is no longer prepared during the frame before it (0008, which this
+replaces).
+
+tests/slow_radio.rs sends a mail from a gateway to a station on such a
+slow processor, without and with a lost frame. Both stall without this
+change. In tests/rx_loop.rs weak_frames_are_found,
+a_level_expected_late_finds_its_frame and
+a_link_that_comes_up_or_goes_loses_no_frame hold the search to what it
+found before. Not tried on a radio.
+
+diff --git a/crates/xara-phy/src/busy.rs b/crates/xara-phy/src/busy.rs
+index 150c5fe..4b37831 100644
+--- a/crates/xara-phy/src/busy.rs
++++ b/crates/xara-phy/src/busy.rs
+@@ -248,13 +248,18 @@ impl Busy {
+     }
+ 
+     pub fn feed(&mut self, x: &[f64], forced: bool) -> Vec<bool> {
++        let (_, bb) = self.fe.process(x);
++        self.feed_baseband(x, &bb, forced)
++    }
++
++    /// The same with what a front end of the caller's (FrontEnd::process) made of `x`
++    pub fn feed_baseband(&mut self, x: &[f64], bb: &[Complex64], forced: bool) -> Vec<bool> {
+         let mut edges = Vec::new();
+         if forced {
+             self.hang = HANG;
+             self.set(true, &mut edges);
+         }
+         self.peak = x.iter().fold(self.peak, |m, v| m.max(v.abs()));
+-        let (_, bb) = self.fe.process(x);
+         for z in bb {
+             let z = z * FULL_SCALE;
+             if self.last64.len() == 64 {
+diff --git a/crates/xara-phy/src/dsp.rs b/crates/xara-phy/src/dsp.rs
+index 5b6a553..83dc2f5 100644
+--- a/crates/xara-phy/src/dsp.rs
++++ b/crates/xara-phy/src/dsp.rs
+@@ -40,6 +40,11 @@ impl<T: Clone + Default> Track<T> {
+         &self.buf[(i - self.base) as usize]
+     }
+ 
++    /// What is at `i`, the default where nothing is
++    pub fn peek(&self, i: i64) -> T {
++        if i >= self.base && i < self.end() { self.buf[(i - self.base) as usize].clone() } else { T::default() }
++    }
++
+     pub fn get(&self, a: i64, b: i64) -> Vec<T> {
+         let mut v = Vec::new();
+         self.fill(a, b, &mut v);
+@@ -48,9 +53,7 @@ impl<T: Clone + Default> Track<T> {
+ 
+     pub fn fill(&self, a: i64, b: i64, out: &mut Vec<T>) {
+         out.clear();
+-        out.extend((a..b.max(a)).map(|i| {
+-            if i >= self.base && i < self.end() { self.buf[(i - self.base) as usize].clone() } else { T::default() }
+-        }));
++        out.extend((a..b.max(a)).map(|i| self.peek(i)));
+     }
+ }
+ 
+@@ -76,6 +79,12 @@ impl Window {
+ }
+ 
+ pub const CHI_MIN: f64 = 20.0;
++/// What a search asks of the starts it scores, which are some samples apart. A frame that begins between two of them
++/// can score half as much at both; scored where it begins it has to reach CHI_MIN.
++pub const CHI_NEAR: f64 = CHI_MIN / 2.0;
++/// The score of a start's known symbols alone from which its data symbols are looked at too, most of the work. A frame
++/// that can be decoded has more; noise has it at one start in fifty.
++pub const CHI_KNOWN: f64 = 4.0;
+ 
+ pub fn quantise(x: f64) -> f64 {
+     const ULP_ONE: f64 = 4_503_599_627_370_496.0;
+@@ -127,6 +136,16 @@ impl<X: Copy> Hold<X> {
+         self.best.take_if(|b| !f(&mut b.2));
+     }
+ 
++    /// Whether a candidate waits for a better one next to it
++    pub fn pending(&self) -> bool {
++        self.best.is_some()
++    }
++
++    /// What just came out was no frame after all: it holds off none
++    pub fn release(&mut self) {
++        self.block = i64::MIN / 2;
++    }
++
+     pub fn offer(&mut self, pos: i64, candidate: Option<(f64, X)>) -> Option<(i64, f64, X)> {
+         let out = match candidate {
+             Some((metric, extra)) => self.push(pos, metric, extra),
+@@ -159,6 +178,20 @@ pub fn peak_mid(vals: &[f64], i: usize, rel: f64) -> usize {
+     (j0 + j1) / 2
+ }
+ 
++/// `x` against the taps of a filter that reads the same from both ends, an odd number of them
++pub fn fold(x: &[Complex64], taps: &[f64]) -> Complex64 {
++    let mid = taps.len() / 2;
++    let (left, right) = (&x[..mid], &x[mid + 1..taps.len()]);
++    let ends = left.iter().zip(right.iter().rev()).zip(taps).map(|((&a, &b), &t)| (a + b) * t);
++    ends.sum::<Complex64>() + x[mid] * taps[mid]
++}
++
++/// Where between -0.5 and 0.5 the top of the parabola is through a peak's value and those one step before and after it
++pub fn top(before: f64, peak: f64, after: f64) -> f64 {
++    let bend = before - 2.0 * peak + after;
++    if bend < 0.0 { 0.5 * (before - after) / bend } else { 0.0 }
++}
++
+ pub fn unit(z: Complex64) -> Complex64 {
+     z / (z.norm() + 1e-30)
+ }
+diff --git a/crates/xara-phy/src/hf/fsk.rs b/crates/xara-phy/src/hf/fsk.rs
+index b9f5c4b..722edb5 100644
+--- a/crates/xara-phy/src/hf/fsk.rs
++++ b/crates/xara-phy/src/hf/fsk.rs
+@@ -9,7 +9,7 @@ pub(crate) struct Grid {
+     pub symbols: usize,
+     pub sps: u32,
+     pub first: u32,
+-    nb: u32,
++    pub nb: u32,
+     step: u32,
+ }
+ 
+diff --git a/crates/xara-phy/src/hf/rx/frontend.rs b/crates/xara-phy/src/hf/rx/frontend.rs
+index dd13710..7d761e4 100644
+--- a/crates/xara-phy/src/hf/rx/frontend.rs
++++ b/crates/xara-phy/src/hf/rx/frontend.rs
+@@ -1,4 +1,4 @@
+-use crate::dsp::{Track, kaiser_lowpass};
++use crate::dsp::{Track, fold, kaiser_lowpass};
+ use crate::ofdm::FS;
+ use num_complex::Complex64;
+ use std::f64::consts::PI;
+@@ -65,6 +65,9 @@ impl FrontEnd {
+ }
+ 
+ fn fir(t: &Track<Complex64>, h: &[f64], start: i64) -> Complex64 {
++    if start >= t.base {
++        return fold(&t.buf[(start - t.base) as usize..], h);
++    }
+     let mut acc = Complex64::default();
+     for (i, &c) in h.iter().enumerate() {
+         let n = start + i as i64;
+diff --git a/crates/xara-phy/src/hf/rx/fsk.rs b/crates/xara-phy/src/hf/rx/fsk.rs
+index e8e3a92..0a905cf 100644
+--- a/crates/xara-phy/src/hf/rx/fsk.rs
++++ b/crates/xara-phy/src/hf/rx/fsk.rs
+@@ -1,4 +1,4 @@
+-use super::receiver::{Ctx, Decoded, Detection, Hint};
++use super::receiver::{Ctx, Decoded, Detection, Hint, SEARCH_HZ_UNLINKED};
+ use super::{FS3, rot, snr};
+ use crate::decode::FrameDecoder;
+ use crate::demap::energy_llrs;
+@@ -7,6 +7,7 @@ use crate::hf::fsk::{GRAY, Grid};
+ use crate::hf::level::{Bandwidth, FSK_PILOTS, Level, Record};
+ use num_complex::Complex64;
+ use rustfft::{Fft, FftPlanner};
++use std::ops::Range;
+ use std::sync::Arc;
+ 
+ const HOP: i64 = 4;
+@@ -30,12 +31,20 @@ pub(crate) struct FskEngine {
+     pilot_tones: Vec<Vec<usize>>,
+     fft: Arc<dyn Fft<f64>>,
+     win: Window,
+-    energy: Track<Vec<f64>>,
++    /// The bins of the level's tones and what it can be off its frequency on both sides
++    bins: Range<usize>,
++    /// Their energy, a row of them every HOP samples
++    energy: Track<f32>,
+     pub(crate) stft_next: i64,
+     pub(crate) search_next: i64,
+     hold: Hold<i64>,
+ }
+ 
++/// How many bins `hz` can be to either side
++fn shifts(hz: f64, binhz: f64) -> i64 {
++    ((hz / binhz).ceil() as i64).max(1)
++}
++
+ impl FskEngine {
+     pub fn new(bw: Bandwidth, record: Record, other: &[u16]) -> Self {
+         let l = bw.level(record);
+@@ -50,6 +59,9 @@ impl FskEngine {
+         let pilot_bins = pilot_rows.iter().map(|&i| bin(base[i], u32::from(pval[i]))).collect();
+         let pilot_tones = pilot_rows.iter().map(|&i| (0..tones as u32).map(|t| bin(base[i], t)).collect()).collect();
+         let hop_rows = sps as i64 / HOP;
++        let binhz = FS3 / sps as f64;
++        let off = shifts(SEARCH_HZ_UNLINKED, binhz) as usize;
++        let bins = (grid.first as usize).saturating_sub(off)..((grid.first + grid.nb) as usize + off).min(sps);
+         Self {
+             record,
+             l,
+@@ -59,7 +71,7 @@ impl FskEngine {
+             tones,
+             span: (nrow * sps) as i64,
+             hop_rows,
+-            binhz: FS3 / sps as f64,
++            binhz,
+             base,
+             is_pilot,
+             pilot_rows,
+@@ -67,7 +79,8 @@ impl FskEngine {
+             pilot_tones,
+             fft: FftPlanner::new().plan_fft_forward(sps),
+             win: Window::new(sps),
+-            energy: Track::new(nrow * hop_rows as usize + 64 * hop_rows as usize),
++            energy: Track::new((nrow + 64) * hop_rows as usize * bins.len()),
++            bins,
+             stft_next: 0,
+             search_next: 0,
+             hold: Hold::new(4, (nrow as i64 - 2) * hop_rows),
+@@ -90,39 +103,50 @@ impl FskEngine {
+             return;
+         }
+         self.stft_next = self.stft_next.max((buf.base + HOP - 1).div_euclid(HOP));
+-        let rows: Vec<Vec<f64>> = (self.stft_next..=j_hi)
+-            .map(|j| self.win.at(buf, j * HOP, self.sps).iter().map(|v| v.norm_sqr()).collect())
+-            .collect();
+-        self.energy.append(self.stft_next, rows);
++        for j in self.stft_next..=j_hi {
++            let row = &self.win.at(buf, j * HOP, self.sps)[self.bins.clone()];
++            self.energy.append(j * row.len() as i64, row.iter().map(|v| v.norm_sqr() as f32));
++        }
+         self.stft_next = j_hi + 1;
+     }
+ 
+-    fn metric(&self, j: i64, d: i64) -> (f64, usize) {
+-        let clip = |k: usize| (k as i64 + d).clamp(0, self.sps as i64 - 1) as usize;
+-        let (mut pe, mut ce, mut hits) = (0.0, 0.0, 0);
++    fn row(&self, j: i64) -> &[f32] {
++        let n = self.bins.len();
++        let at = (j * n as i64 - self.energy.base) as usize;
++        &self.energy.buf[at..at + n]
++    }
++
++    /// The part of the pilots' energy that is in their own tones, if enough of these are the strongest
++    fn metric(&self, j: i64, d: i64) -> Option<f64> {
++        let clip = |k: usize| (k as i64 + d - self.bins.start as i64).clamp(0, self.bins.len() as i64 - 1) as usize;
++        // Few starts have them. The others are done with as soon as too many are missing.
++        let mut spare = self.pilot_rows.len() - MIN_HITS;
+         for (n, &i) in self.pilot_rows.iter().enumerate() {
+-            let row = self.energy.at(j + i as i64 * self.hop_rows);
++            let row = self.row(j + i as i64 * self.hop_rows);
+             let p = row[clip(self.pilot_bins[n])];
+-            let mut cmax = f64::NEG_INFINITY;
+-            for &k in &self.pilot_tones[n] {
+-                let v = row[clip(k)];
+-                ce += v;
+-                cmax = cmax.max(v);
+-            }
+-            pe += p;
+-            if p >= cmax && p > 1e-9 {
+-                hits += 1;
++            if p <= 1e-9 || self.pilot_tones[n].iter().any(|&k| row[clip(k)] > p) {
++                if spare == 0 {
++                    return None;
++                }
++                spare -= 1;
+             }
+         }
+-        (pe / (ce + 1e-30), hits)
++        let (mut pe, mut ce) = (0.0, 0.0);
++        for (n, &i) in self.pilot_rows.iter().enumerate() {
++            let row = self.row(j + i as i64 * self.hop_rows);
++            pe += f64::from(row[clip(self.pilot_bins[n])]);
++            ce += self.pilot_tones[n].iter().map(|&k| f64::from(row[clip(k)])).sum::<f64>();
++        }
++        Some(pe / (ce + 1e-30))
+     }
+ 
+     pub fn step(&mut self, ctx: &Ctx) -> Vec<Detection> {
+         self.stft(ctx.buf);
+         let need = (self.nrow as i64 - 1) * self.hop_rows;
+-        let c_hi = self.energy.end() - 1 - need;
+-        let lo = self.search_next.max(self.energy.base);
+-        let dmax = ((ctx.search_hz / self.binhz).ceil() as i64).max(1);
++        let n = self.bins.len() as i64;
++        let c_hi = self.energy.end() / n - 1 - need;
++        let lo = self.search_next.max((self.energy.base + n - 1) / n);
++        let dmax = shifts(ctx.search_hz, self.binhz);
+         let mut out = Vec::new();
+         if c_hi < lo {
+             return out;
+@@ -130,8 +154,7 @@ impl FskEngine {
+         for j in lo..=c_hi {
+             let mut best: Option<(f64, i64)> = None;
+             for d in -dmax..=dmax {
+-                let (frac, hits) = self.metric(j, d);
+-                if hits >= MIN_HITS && best.is_none_or(|b| frac > b.0) {
++                if let Some(frac) = self.metric(j, d).filter(|&f| best.is_none_or(|b| f > b.0)) {
+                     best = Some((frac, d));
+                 }
+             }
+diff --git a/crates/xara-phy/src/hf/rx/ofdm.rs b/crates/xara-phy/src/hf/rx/ofdm.rs
+index 1bb7037..7b5aae0 100644
+--- a/crates/xara-phy/src/hf/rx/ofdm.rs
++++ b/crates/xara-phy/src/hf/rx/ofdm.rs
+@@ -5,129 +5,72 @@ use super::{DEC, FS3, rot, snr};
+ use crate::constellation::constellation;
+ use crate::decode::FrameDecoder;
+ use crate::demap::soft_bits;
+-use crate::dsp::{CHI_MIN, Hold, Track, argmax, peak_mid, thin, unit};
++use crate::dsp::{CHI_KNOWN, CHI_MIN, CHI_NEAR, Hold, Track, argmax, peak_mid, thin, top, unit};
+ use crate::eq;
+ use crate::hf::level::{Bandwidth, Level, Record, Waveform};
+ use crate::hf::ofdm::{PILOT_PERIOD, qam_pilot};
+ use crate::hf::psk::symbol_map;
+ use crate::ofdm::{NCP, NFFT};
+-use num_complex::Complex64;
++use num_complex::{Complex32, Complex64};
+ use rustfft::{Fft, FftPlanner};
+-use std::collections::VecDeque;
+ use std::f64::consts::PI;
+ use std::sync::Arc;
+ 
+-const HOP: i64 = 4;
++/// The search scores a start every HOP samples. Where a frame begins is at most 6 from one of these, less than the
++/// cyclic prefix.
++const HOP: i64 = 12;
+ const NF: usize = NFFT / DEC as usize;
+ const SYMLEN: i64 = (NFFT + NCP) as i64 / DEC;
+ const SYM: i64 = SYMLEN / HOP;
+ const PP: usize = PILOT_PERIOD as usize;
+-const PILOT_ROWS: i64 = PILOT_PERIOD as i64;
+-const RESUME_WINDOW: i64 = (PILOT_ROWS + 1) * SYMLEN;
+ const GUARD: i64 = 8;
+ const MAX_DAT: usize = 2000;
++/// The longest frame any level has, 155 symbols, and 1.4 s
++const ROWS_KEPT: usize = 155 * SYM as usize + 4096 / HOP as usize;
+ pub const HYPOTHESES: [f64; 3] = [0.0, -23.4375, 23.4375];
+ 
++/// The spectra the OFDM levels' searches share, NF bins a row, a row every HOP samples
+ pub(crate) struct Stft {
+     fh: f64,
+     fft: Arc<dyn Fft<f64>>,
+-    rows: VecDeque<Vec<Complex64>>,
+-    base: i64,
++    bins: Track<Complex32>,
+ }
+ 
+ impl Stft {
+     pub(crate) fn hypotheses() -> Vec<Stft> {
+         HYPOTHESES
+             .iter()
+-            .map(|&fh| Stft { fh, fft: FftPlanner::new().plan_fft_forward(NF), rows: VecDeque::new(), base: 0 })
++            .map(|&fh| Stft { fh, fft: FftPlanner::new().plan_fft_forward(NF), bins: Track::new(ROWS_KEPT * NF) })
+             .collect()
+     }
+ 
+-    fn end(&self) -> i64 {
+-        self.base + self.rows.len() as i64
++    /// The first row there is, and the one after the last
++    fn rows(&self) -> (i64, i64) {
++        (self.bins.base / NF as i64, self.bins.end() / NF as i64)
+     }
+ 
+-    fn row(&self, j: i64) -> &[Complex64] {
+-        &self.rows[(j - self.base) as usize]
++    fn at(&self, row: i64, bin: usize) -> Complex64 {
++        let z = self.bins.peek(row * NF as i64 + bin as i64);
++        Complex64::new(z.re.into(), z.im.into())
+     }
+ 
+-    fn compute(&self, buf: &Track<Complex64>, j: i64) -> Vec<Complex64> {
+-        let a = j * HOP;
+-        let mut seg = buf.get(a, a + NF as i64);
+-        if self.fh != 0.0 {
+-            for (v, r) in seg.iter_mut().zip(rot(a, NF, self.fh)) {
+-                *v *= r;
+-            }
+-        }
+-        self.fft.process(&mut seg);
+-        seg
+-    }
+-
+-    pub(crate) fn update(&mut self, buf: &Track<Complex64>, (lo, hi): (i64, i64)) {
+-        if self.rows.is_empty() || lo > self.end() {
+-            self.rows.clear();
+-            self.base = lo;
+-        }
+-        while self.base > lo {
+-            let r = self.compute(buf, self.base - 1);
+-            self.rows.push_front(r);
+-            self.base -= 1;
++    /// The rows `buf` has since the last; where there is a gap to `from`, from there on
++    pub(crate) fn update(&mut self, buf: &Track<Complex64>, from: i64) {
++        let from = from.max((buf.base + HOP - 1).div_euclid(HOP));
++        if from > self.rows().1 {
++            self.bins.restart(from * NF as i64);
+         }
+-        for j in self.end()..=hi {
+-            let r = self.compute(buf, j);
+-            self.rows.push_back(r);
+-        }
+-    }
+-
+-    pub(crate) fn keep_from(&mut self, j: Option<i64>) {
+-        let n = j.map_or(self.rows.len(), |j| (j - self.base).clamp(0, self.rows.len() as i64) as usize);
+-        self.rows.drain(..n);
+-        self.base += n as i64;
+-    }
+-}
+-
+-struct Scan {
+-    f_base: i64,
+-    stft_next: i64,
+-    acc: VecDeque<(Complex64, Complex64)>,
+-    acc_base: i64,
+-    chi: Track<f64>,
+-}
+-
+-impl Scan {
+-    fn new() -> Self {
+-        Self { f_base: 0, stft_next: 0, acc: VecDeque::new(), acc_base: 0, chi: Track::new(1024) }
+-    }
+-
+-    fn restart(&mut self, j: i64) {
+-        self.f_base = j;
+-        self.stft_next = j;
+-        self.acc.clear();
+-        self.acc_base = j;
+-        self.chi.restart(j);
+-    }
+-
+-    fn rows(&self, buf: &Track<Complex64>) -> (i64, i64) {
+-        let j0 = self.stft_next.max((buf.base + HOP - 1).div_euclid(HOP));
+-        (j0, (buf.end() - NF as i64).div_euclid(HOP))
+-    }
+-}
+-
+-struct Group {
+-    off: i64,
+-    cells: Vec<(usize, Complex64)>,
+-}
+-
+-fn groups(cells: &[Cell], off: impl Fn(usize) -> i64) -> Vec<Group> {
+-    let mut g: Vec<Group> = Vec::new();
+-    for c in cells {
+-        let o = off(c.s);
+-        match g.iter_mut().find(|g| g.off == o) {
+-            Some(g) => g.cells.push((c.b, c.q)),
+-            None => g.push(Group { off: o, cells: vec![(c.b, c.q)] }),
++        for j in self.rows().1..=(buf.end() - NF as i64).div_euclid(HOP) {
++            let mut seg = buf.get(j * HOP, j * HOP + NF as i64);
++            if self.fh != 0.0 {
++                for (v, r) in seg.iter_mut().zip(rot(j * HOP, NF, self.fh)) {
++                    *v *= r;
++                }
++            }
++            self.fft.process(&mut seg);
++            self.bins.append(j * NF as i64, seg.iter().map(|z| Complex32::new(z.re as f32, z.im as f32)));
+         }
+     }
+-    g
+ }
+ 
+ #[derive(Clone, Copy)]
+@@ -158,13 +101,11 @@ pub(crate) struct OfdmEngine {
+     markers: Vec<Cell>,
+     data: Vec<Cell>,
+     qam_pilots: Vec<Cell>,
+-    ga: Vec<Group>,
+-    gb: Vec<Group>,
+     pub span: i64,
+     fft: Arc<dyn Fft<f64>>,
+-    scans: Vec<Scan>,
+-    search_next: Option<i64>,
+-    hold: Hold<f64>,
++    /// The row of the next start to score
++    next: i64,
++    hold: Hold<usize>,
+ }
+ 
+ impl OfdmEngine {
+@@ -199,8 +140,6 @@ impl OfdmEngine {
+             }
+         }
+         let data = thin(data, MAX_DAT);
+-        let ga = groups(&markers, |s| s as i64 - 2);
+-        let gb = if qam { groups(&qam_pilots, |s| s as i64 + 6) } else { groups(&data, |s| s as i64 - 2) };
+         Self {
+             record,
+             l,
+@@ -215,22 +154,15 @@ impl OfdmEngine {
+             markers,
+             data,
+             qam_pilots,
+-            ga,
+-            gb,
+             span: nsy as i64 * SYMLEN,
+             fft: FftPlanner::new().plan_fft_forward(NF),
+-            scans: HYPOTHESES.iter().map(|_| Scan::new()).collect(),
+-            search_next: None,
+-            hold: Hold::new(2, SYM * (nsy as i64 - 2)),
++            next: 0,
++            hold: Hold::new(1, SYM * (nsy as i64 - 2)),
+         }
+     }
+ 
+     pub fn start_at(&mut self, start: i64) {
+-        for sc in &mut self.scans {
+-            if sc.stft_next * HOP < start - RESUME_WINDOW {
+-                sc.restart(start.div_euclid(HOP));
+-            }
+-        }
++        self.next = (start + HOP - 1).div_euclid(HOP);
+     }
+ 
+     fn spectrum(&self, seg: &mut [Complex64]) -> Vec<Complex64> {
+@@ -238,92 +170,64 @@ impl OfdmEngine {
+         seg[self.fb..self.fb + self.nb].to_vec()
+     }
+ 
+-    pub(crate) fn rows_needed(&self, i: usize, buf: &Track<Complex64>) -> Option<(i64, i64)> {
+-        let sc = &self.scans[i];
+-        let (j0, j_hi) = sc.rows(buf);
+-        if j_hi < j0 {
+-            return None;
++    /// The first row a search needs: a candidate up to two back can still wait, and the score before it counts
++    pub fn first_row(&self) -> i64 {
++        self.next - 3
++    }
++
++    /// How well a frame's markers agree, and its data or, in QAM, its pilots. `turn` is how far a cell turned in `lag`
++    /// symbols. Where the markers alone score under `least`, the score is theirs.
++    fn score(&self, least: f64, turn: impl Fn(&Cell, usize) -> Complex64) -> f64 {
++        let known: Complex64 = self.markers.iter().map(|m| turn(m, 1)).sum();
++        let chi = known.norm_sqr() / self.markers.len() as f64;
++        if chi < least {
++            return chi;
+         }
+-        Some((if j0 != sc.stft_next { j0 } else { sc.f_base.max(j0 - PILOT_ROWS * SYM) }, j_hi))
++        let (rest, n) = if self.qam {
++            let later = |p: &Cell| Cell { s: p.s + PP, ..*p };
++            (self.qam_pilots.iter().map(|p| turn(&later(p), PP)).sum::<Complex64>(), self.qam_pilots.len())
++        } else {
++            (self.data.iter().map(|d| turn(d, 1).powi(self.order)).sum(), self.data.len())
++        };
++        chi + rest.norm_sqr() / n as f64
+     }
+ 
+-    pub(crate) fn rows_kept(&self, i: usize) -> i64 {
+-        let sc = &self.scans[i];
+-        sc.f_base.max(sc.stft_next - PILOT_ROWS * SYM)
++    /// The score of a frame that begins at row `j`
++    fn chi(&self, st: &Stft, j: i64, least: f64) -> f64 {
++        self.score(least, |m, lag| {
++            let at = |s: usize| st.at(j + SYM * (s as i64 - 2), self.fb + m.b);
++            unit(at(m.s) * at(m.s - lag).conj()) * m.q
++        })
+     }
+ 
+-    fn update(&mut self, i: usize, buf: &Track<Complex64>, st: &Stft) {
+-        let (j0, j_hi) = self.scans[i].rows(buf);
+-        if j_hi < j0 {
+-            return;
+-        }
+-        if j0 != self.scans[i].stft_next {
+-            self.scans[i].restart(j0);
+-        }
+-        let (na, nb) =
+-            (self.markers.len() as f64, if self.qam { self.qam_pilots.len() } else { self.data.len() } as f64);
+-        let done = SYM * (self.spf as i64 - 2);
+-        let zero = Complex64::default();
+-        let bins = self.fb..self.fb + self.nb;
+-        let sc = &mut self.scans[i];
+-        for j in j0..=j_hi {
+-            let row = &st.row(j)[bins.clone()];
+-            let lagged = |lag: i64| -> Vec<Complex64> {
+-                if j - lag >= sc.f_base {
+-                    row.iter().zip(&st.row(j - lag)[bins.clone()]).map(|(&a, &b)| unit(a * b.conj())).collect()
+-                } else {
+-                    vec![zero; row.len()]
+-                }
+-            };
+-            let g1 = lagged(SYM);
+-            let gb = if self.qam { lagged(PILOT_ROWS * SYM) } else { g1.iter().map(|v| v.powi(self.order)).collect() };
+-            sc.acc.push_back((zero, zero));
+-            for (gs, g, second) in [(&self.ga, &g1, false), (&self.gb, &gb, true)] {
+-                for grp in gs {
+-                    let k = j - SYM * grp.off - sc.acc_base;
+-                    if k < 0 {
+-                        continue;
+-                    }
+-                    let v: Complex64 = grp.cells.iter().map(|&(b, q)| g[b] * q).sum();
+-                    let e = &mut sc.acc[k as usize];
+-                    if second { e.1 += v } else { e.0 += v }
+-                }
+-            }
+-            while sc.acc_base <= j - done {
+-                let (x, y) = sc.acc.pop_front().unwrap();
+-                sc.chi.append(sc.acc_base, [x.norm_sqr() / na + y.norm_sqr() / nb]);
+-                sc.acc_base += 1;
+-            }
+-        }
+-        sc.stft_next = j_hi + 1;
++    /// The score of a frame that begins at sample `t`
++    fn chi_at(&self, buf: &Track<Complex64>, t: i64, fh: f64) -> f64 {
++        let c = self.cells(buf, t, fh);
++        self.score(0.0, |m, lag| unit(c[m.s - 2][m.b] * c[m.s - 2 - lag][m.b].conj()))
+     }
+ 
+     pub fn step(&mut self, ctx: &Ctx) -> Vec<Detection> {
+-        let nh = if ctx.linked { 1 } else { HYPOTHESES.len() };
+-        for i in 0..nh {
+-            self.update(i, ctx.buf, &ctx.ofdm[i]);
+-        }
+-        let scans = &self.scans[..nh];
+-        let hi = scans.iter().map(|s| s.chi.end()).min().unwrap_or(0) - 1;
+-        let lo_ok = scans.iter().map(|s| s.chi.base).max().unwrap_or(0) + if self.qam { PILOT_ROWS * SYM } else { SYM };
+-        let lo = self.search_next.unwrap_or(lo_ok).max(lo_ok);
++        let stfts = &ctx.ofdm[..if ctx.linked { 1 } else { HYPOTHESES.len() }];
++        let lo = stfts.iter().map(|st| st.rows().0 + 1).max().unwrap_or(0).max(self.next);
++        let hi = stfts.iter().map(|st| st.rows().1).min().unwrap_or(0) - 1 - SYM * (self.spf as i64 - 2);
+         let mut out = Vec::new();
+-        if hi < lo {
+-            return out;
+-        }
+         for j in lo..=hi {
+-            let (mut chi, mut fh) = (f64::NEG_INFINITY, 0.0);
+-            for (sc, &h) in scans.iter().zip(&HYPOTHESES) {
+-                let v = *sc.chi.at(j);
+-                if v > chi {
+-                    (chi, fh) = (v, h);
+-                }
+-            }
+-            if let Some((j, _, fh)) = self.hold.offer(j, (chi >= CHI_MIN).then_some((chi, fh))) {
+-                out.push(Detection { record: self.record, t: j * HOP, hint: Hint::Ofdm(fh) });
++            // Next to a candidate all of a start counts: its markers can dip where the whole still rises
++            let least = if self.hold.pending() { 0.0 } else { CHI_KNOWN };
++            let scores = stfts.iter().map(|st| self.chi(st, j, least)).enumerate();
++            let Some((h, chi)) = scores.max_by(|a, b| a.1.total_cmp(&b.1)) else { break };
++            let Some((j, chi, h)) = self.hold.offer(j, (chi >= CHI_NEAR).then_some((chi, h))) else { continue };
++            // Of all of them: one that is no longer searched since the link came up can still have had a candidate
++            let (st, fh) = (&ctx.ofdm[h], HYPOTHESES[h]);
++            let off = top(self.chi(st, j - 1, 0.0), chi, self.chi(st, j + 1, 0.0));
++            let t = j * HOP + (off * HOP as f64).round() as i64;
++            if chi >= CHI_MIN || self.chi_at(ctx.buf, t, fh) >= CHI_MIN {
++                out.push(Detection { record: self.record, t, hint: Hint::Ofdm(fh) });
++            } else {
++                self.hold.release();
+             }
+         }
+-        self.search_next = Some(hi + 1);
++        self.next = self.next.max(hi + 1);
+         out
+     }
+ 
+diff --git a/crates/xara-phy/src/hf/rx/psk.rs b/crates/xara-phy/src/hf/rx/psk.rs
+index e0ddded..969e226 100644
+--- a/crates/xara-phy/src/hf/rx/psk.rs
++++ b/crates/xara-phy/src/hf/rx/psk.rs
+@@ -3,7 +3,7 @@ use super::{FS3, snr};
+ use crate::constellation::constellation;
+ use crate::decode::FrameDecoder;
+ use crate::demap::soft_bits;
+-use crate::dsp::{CHI_MIN, Hold, Track, argmax, thin, unit};
++use crate::dsp::{CHI_KNOWN, CHI_MIN, CHI_NEAR, Hold, Track, fold, thin, top, unit};
+ use crate::eq::dpsk_nvar;
+ use crate::hf::level::{Bandwidth, Level, Record, Waveform};
+ use crate::hf::psk::{pulse_taps, stagger, symbol_map};
+@@ -11,22 +11,43 @@ use num_complex::Complex64;
+ use std::f64::consts::PI;
+ 
+ const SPS: i64 = crate::hf::psk::SPS as i64;
+-const STEP: i64 = 2;
++/// The search scores a start every GRID samples, a quarter of a symbol. Where a frame begins is at most an eighth from
++/// one of these.
++const GRID: i64 = 8;
++const GRID_SYM: i64 = SPS / GRID;
+ const MAX_DAT: usize = 1500;
+ 
+ struct Carrier {
+-    fc: f64,
++    /// super::rot at the carrier, from sample 0 to where it begins again
++    mix: Vec<Complex64>,
+     stagger: i64,
+     phasors: Vec<Complex64>,
+     pilots: Vec<usize>,
+     data: Vec<usize>,
+     data_all: Vec<usize>,
+-    pilot_ref: Vec<Complex64>,
+-    data_ref: Vec<Complex64>,
++    /// What takes a symbol's phasor and that of the one before it off the turn between them
++    refs: Vec<Complex64>,
+     marker_syms: Vec<usize>,
++    /// The filter's output on the grid, from `stagger` on, and its turn since the symbol before
+     filtered: Track<Complex64>,
+     diff: Track<Complex64>,
+-    diff_pow: Track<Complex64>,
++}
++
++impl Carrier {
++    /// `x`, from sample `n` on, with the carrier at 0 Hz
++    fn mixed(&self, n: i64, x: &[Complex64]) -> Vec<Complex64> {
++        let at = n.rem_euclid(self.mix.len() as i64) as usize;
++        self.mix.iter().cycle().skip(at).zip(x).map(|(&r, &x)| r * x).collect()
++    }
++}
++
++/// The samples after which a whole number of Hz is back at its phase
++fn period(hz: u32) -> usize {
++    let (mut a, mut b) = (FS3 as usize, hz as usize);
++    while b > 0 {
++        (a, b) = (b, a % b);
++    }
++    FS3 as usize / a
+ }
+ 
+ pub(crate) struct PskEngine {
+@@ -42,9 +63,11 @@ pub(crate) struct PskEngine {
+     pilot_count: usize,
+     data_count: usize,
+     carriers: Vec<Carrier>,
+-    pub(crate) filter_next: i64,
+-    search_next: Option<i64>,
+-    hold: Hold<()>,
++    /// Where the search began: no frame from before it is decoded
++    start: i64,
++    filter_next: i64,
++    search_next: i64,
++    hold: Hold<Complex64>,
+ }
+ 
+ impl PskEngine {
+@@ -72,12 +95,10 @@ impl PskEngine {
+                 let data_all: Vec<usize> = (1..nsym).filter(|&s| !pilot(c, s)).collect();
+                 let n = ((data_all.len() as f64 * keep) as usize).max(1);
+                 let data = thin(data_all.clone(), n);
+-                let q = |s: usize| p[s] * p[s - 1].conj();
+                 Carrier {
+-                    fc: f64::from(fc),
++                    mix: super::rot(0, period(fc), f64::from(fc)).collect(),
+                     stagger: stagger(c, nc) as i64,
+-                    pilot_ref: pilots.iter().map(|&s| q(s)).collect(),
+-                    data_ref: data.iter().map(|&s| q(s).powi(order)).collect(),
++                    refs: (0..nsym).map(|s| p[s] * p[s.max(1) - 1].conj()).collect(),
+                     marker_syms: other[c * markers as usize..(c + 1) * markers as usize]
+                         .iter()
+                         .map(|&v| v as usize)
+@@ -86,9 +107,8 @@ impl PskEngine {
+                     pilots,
+                     data,
+                     data_all,
+-                    filtered: Track::new(nsym * SPS as usize + 4096),
+-                    diff: Track::new(nsym * SPS as usize + 4096),
+-                    diff_pow: Track::new(nsym * SPS as usize + 4096),
++                    filtered: Track::new(64),
++                    diff: Track::new((nsym + 128) * GRID_SYM as usize),
+                 }
+             })
+             .collect();
+@@ -106,118 +126,115 @@ impl PskEngine {
+             data_count: carriers.iter().map(|c| c.data.len()).sum(),
+             taps,
+             carriers,
++            start: 0,
+             filter_next: 0,
+-            search_next: None,
+-            hold: Hold::new(8, span - 4 * SPS),
++            search_next: 0,
++            hold: Hold::new(1, (nsym as i64 - 4) * GRID_SYM),
+         }
+     }
+ 
+     pub fn start_at(&mut self, start: i64) {
+-        self.filter_next = start + self.delay;
++        self.start = start;
++        self.filter_next = (start + self.delay + GRID - 1).div_euclid(GRID);
+         for c in &mut self.carriers {
+             c.filtered.restart(self.filter_next);
+             c.diff.restart(self.filter_next);
+-            c.diff_pow.restart(self.filter_next);
+         }
+     }
+ 
+     fn filter(&mut self, buf: &Track<Complex64>) {
+-        let m_hi = buf.end() - 1 - self.delay;
+-        if m_hi < self.filter_next {
+-            return;
+-        }
+-        if self.filter_next < buf.base + self.delay {
++        if self.filter_next * GRID < buf.base + self.delay {
+             self.start_at(buf.base);
+         }
+-        let a = self.filter_next - self.delay;
+-        let seg = buf.get(a, m_hi + self.delay + 1);
+-        let order = self.order;
++        let hi = (buf.end() - 1 - self.delay - self.max_stagger).div_euclid(GRID);
++        if hi < self.filter_next {
++            return;
++        }
++        let a = self.filter_next * GRID - self.delay;
++        let seg = buf.get(a, hi * GRID + self.max_stagger + self.delay + 1);
+         for c in &mut self.carriers {
+-            let v: Vec<Complex64> = super::rot(a, seg.len(), c.fc).zip(&seg).map(|(r, &s)| r * s).collect();
+-            let y: Vec<Complex64> = (0..=(m_hi - self.filter_next) as usize)
+-                .map(|i| v[i..i + self.taps.len()].iter().zip(&self.taps).map(|(&x, &t)| x * t).sum())
+-                .collect();
+-            c.filtered.append(self.filter_next, y);
+-            let diff: Vec<Complex64> = (self.filter_next..=m_hi)
+-                .map(|n| {
+-                    if n - SPS >= c.filtered.base {
+-                        unit(*c.filtered.at(n) * c.filtered.at(n - SPS).conj())
+-                    } else {
+-                        Complex64::default()
+-                    }
+-                })
+-                .collect();
+-            c.diff_pow.append(self.filter_next, diff.iter().map(|p| p.powi(order)));
+-            c.diff.append(self.filter_next, diff);
++            let v = c.mixed(a, &seg);
++            for i in self.filter_next..=hi {
++                let y = fold(&v[((i - self.filter_next) * GRID + c.stagger) as usize..], &self.taps);
++                let last = i - GRID_SYM;
++                let turn = if last < c.filtered.base { Complex64::default() } else { y * c.filtered.at(last).conj() };
++                c.filtered.append(i, [y]);
++                c.diff.append(i, [unit(turn)]);
++            }
+         }
+-        self.filter_next = m_hi + 1;
++        self.filter_next = hi + 1;
+     }
+ 
+-    fn chi(&self, t: i64) -> (f64, Complex64) {
+-        let mut a = Complex64::default();
+-        let mut b = Complex64::default();
+-        for c in &self.carriers {
+-            let base = t + c.stagger;
+-            for (&s, &q) in c.pilots.iter().zip(&c.pilot_ref) {
+-                a += *c.diff.at(base + SPS * s as i64) * q;
+-            }
+-            for (&s, &q) in c.data.iter().zip(&c.data_ref) {
+-                b += *c.diff_pow.at(base + SPS * s as i64) * q;
+-            }
++    /// How well a frame's known and data symbols agree, and the sum of the known ones. `turn` is how far a carrier
++    /// turned since the symbol before. Where the known ones alone score under `least`, the score is theirs.
++    fn score(&self, least: f64, turn: impl Fn(usize, usize) -> Complex64) -> (f64, Complex64) {
++        let (mut known, mut data) = (Complex64::default(), Complex64::default());
++        for (i, c) in self.carriers.iter().enumerate() {
++            known += c.pilots.iter().map(|&s| turn(i, s)).sum::<Complex64>();
++        }
++        let chi = known.norm_sqr() / self.pilot_count as f64;
++        if chi < least || self.data_count == 0 {
++            return (chi, known);
+         }
+-        let mut chi = a.norm_sqr() / self.pilot_count as f64;
+-        if self.data_count > 0 {
+-            chi += b.norm_sqr() / self.data_count as f64;
++        for (i, c) in self.carriers.iter().enumerate() {
++            data += c.data.iter().map(|&s| turn(i, s).powi(self.order)).sum::<Complex64>();
+         }
+-        (chi, a)
++        (chi + data.norm_sqr() / self.data_count as f64, known)
++    }
++
++    /// The score of a frame that begins at grid sample `n`
++    fn chi(&self, n: i64, least: f64) -> (f64, Complex64) {
++        self.score(least, |i, s| {
++            let c = &self.carriers[i];
++            c.diff.peek(n + GRID_SYM * s as i64) * c.refs[s]
++        })
++    }
++
++    /// The score of a frame that begins at sample `t`
++    fn chi_at(&self, buf: &Track<Complex64>, t: i64) -> f64 {
++        let z = self.symbols(buf, t, 0.0);
++        self.score(0.0, |i, s| unit(z[i][s] * z[i][s - 1].conj())).0
+     }
+ 
+     pub fn step(&mut self, ctx: &Ctx) -> Vec<Detection> {
+         self.filter(ctx.buf);
+-        let y0 = &self.carriers[0].filtered;
+-        let lo_ok = y0.base + SPS;
+-        let hi = y0.end() - 1 - self.max_stagger - SPS * (self.nsym as i64 - 1);
+-        let mut lo = self.search_next.unwrap_or(lo_ok).max(lo_ok);
+-        lo += (-lo).rem_euclid(STEP);
++        let diff = &self.carriers[0].diff;
++        let hi = diff.end() - 1 - GRID_SYM * (self.nsym as i64 - 1);
+         let mut out = Vec::new();
+-        if hi < lo {
+-            return out;
+-        }
+-        let mut t = lo;
+-        while t <= hi {
+-            let (chi, _) = self.chi(t);
+-            if let Some((t, _, ())) = self.hold.offer(t, (chi >= CHI_MIN).then_some((chi, ()))) {
+-                out.push(Detection { record: self.record, t, hint: Hint::Psk });
++        for n in self.search_next.max(diff.base + GRID_SYM)..=hi {
++            // Next to a candidate all of a start counts: its known symbols can dip where the whole still rises
++            let (chi, known) = self.chi(n, if self.hold.pending() { 0.0 } else { CHI_KNOWN });
++            let near = (chi >= CHI_NEAR).then_some((chi, known));
++            let Some((n, chi, known)) = self.hold.offer(n, near) else { continue };
++            let off = top(self.chi(n - 1, 0.0).0, chi, self.chi(n + 1, 0.0).0);
++            let t = n * GRID + (off * GRID as f64).round() as i64;
++            if chi >= CHI_MIN || self.chi_at(ctx.buf, t) >= CHI_MIN {
++                let df = known.arg() * FS3 / (2.0 * PI * SPS as f64);
++                out.push(Detection { record: self.record, t, hint: Hint::Psk(df) });
++            } else {
++                self.hold.release();
+             }
+-            t += STEP;
+         }
+-        self.search_next = Some(t);
++        self.search_next = self.search_next.max(hi + 1);
+         out
+     }
+ 
++    /// The symbols of the frame that begins at sample `t`, `df` Hz off its frequency
+     fn symbols(&self, buf: &Track<Complex64>, t: i64, df: f64) -> Vec<Vec<Complex64>> {
+-        let idx = |c: &Carrier, k: usize| t + c.stagger + SPS * k as i64;
+-        if df == 0.0 {
+-            return self
+-                .carriers
+-                .iter()
+-                .map(|c| (0..self.nsym).map(|k| *c.filtered.at(idx(c, k)) * c.phasors[k]).collect())
+-                .collect();
++        let a = t - self.delay;
++        let mut seg = buf.get(a, t + self.max_stagger + SPS * (self.nsym as i64 - 1) + self.delay + 1);
++        if df != 0.0 {
++            let n = seg.len();
++            for (v, r) in seg.iter_mut().zip(super::rot(a, n, df)) {
++                *v *= r;
++            }
+         }
+-        let a = t - self.delay - 1;
+-        let b = t + self.max_stagger + SPS * (self.nsym as i64 - 1) + self.delay + 1;
+-        let seg = buf.get(a, b);
+         self.carriers
+             .iter()
+             .map(|c| {
+-                let v: Vec<Complex64> = super::rot(a, seg.len(), c.fc + df).zip(&seg).map(|(r, &s)| r * s).collect();
+-                (0..self.nsym)
+-                    .map(|k| {
+-                        let i = (idx(c, k) - self.delay - a) as usize;
+-                        let y: Complex64 = v[i..i + self.taps.len()].iter().zip(&self.taps).map(|(&x, &t)| x * t).sum();
+-                        y * c.phasors[k]
+-                    })
+-                    .collect()
++                let v = c.mixed(a, &seg);
++                let at = |k: usize| c.stagger as usize + SPS as usize * k;
++                c.phasors.iter().enumerate().map(|(k, &p)| fold(&v[at(k)..], &self.taps) * p).collect()
+             })
+             .collect()
+     }
+@@ -242,16 +259,11 @@ impl PskEngine {
+         snr::phase_error_snr(&prods, self.l, snr::PSK_K_DB)
+     }
+ 
+-    pub fn decode(&self, buf: &Track<Complex64>, dec: &FrameDecoder, t0: i64, index: usize) -> Option<Decoded> {
+-        let refine = 3;
+-        let y0 = &self.carriers[0].filtered;
+-        if t0 + self.max_stagger + SPS * (self.nsym as i64 - 1) + refine > y0.end() - 1 || t0 - refine - SPS < y0.base {
++    pub fn decode(&self, buf: &Track<Complex64>, dec: &FrameDecoder, t: i64, df: f64, index: usize) -> Option<Decoded> {
++        let last = t + self.max_stagger + SPS * (self.nsym as i64 - 1) + self.delay;
++        if last >= buf.end() || t - self.delay < buf.base.max(self.start) {
+             return None;
+         }
+-        let cands: Vec<(f64, Complex64)> = (t0 - refine..=t0 + refine).map(|t| self.chi(t)).collect();
+-        let i = argmax(&cands.iter().map(|c| c.0).collect::<Vec<_>>());
+-        let t = t0 - refine + i as i64;
+-        let df = cands[i].1.arg() * FS3 / (2.0 * PI * SPS as f64);
+         let df = if df.abs() > 1.0 { df } else { 0.0 };
+         let z = self.symbols(buf, t, df);
+         let acc = self.coherence(&z);
+@@ -281,7 +293,7 @@ impl PskEngine {
+             snr_avg_db: None,
+             afc_res: df_tot,
+             iterations: out.iterations,
+-            metric: cands[i].0,
++            metric: acc.norm_sqr() / self.pilot_count as f64,
+         })
+     }
+ }
+diff --git a/crates/xara-phy/src/hf/rx/receiver.rs b/crates/xara-phy/src/hf/rx/receiver.rs
+index 6eefd06..b89c5ac 100644
+--- a/crates/xara-phy/src/hf/rx/receiver.rs
++++ b/crates/xara-phy/src/hf/rx/receiver.rs
+@@ -18,7 +18,7 @@ pub use crate::receiver::DecodeStats;
+ 
+ const BUF_SECONDS: f64 = 24.0;
+ const SEARCH_HZ_LINKED: f64 = 30.0;
+-const SEARCH_HZ_UNLINKED: f64 = 117.0;
++pub(crate) const SEARCH_HZ_UNLINKED: f64 = 117.0;
+ const GRACE: i64 = (0.04 * FS3) as i64;
+ const CONFIRM_GAP: i64 = 8;
+ const CONFIRM_GAP_PSK: i64 = 48;
+@@ -43,7 +43,7 @@ pub(crate) struct Detection {
+ #[derive(Clone, Copy, Debug)]
+ pub(crate) enum Hint {
+     Fsk(i64),
+-    Psk,
++    Psk(f64),
+     Ofdm(f64),
+ }
+ 
+@@ -175,7 +175,7 @@ impl Engine {
+     fn decode(&self, buf: &Track<Complex64>, dec: &FrameDecoder, t: i64, index: usize, k: Hint) -> Option<Decoded> {
+         match self {
+             Engine::Fsk(e) => e.decode(buf, dec, t, if let Hint::Fsk(d) = k { d } else { 0 }, index),
+-            Engine::Psk(e) => e.decode(buf, dec, t, index),
++            Engine::Psk(e) => e.decode(buf, dec, t, if let Hint::Psk(df) = k { df } else { 0.0 }, index),
+             Engine::Ofdm(e) => e.decode(buf, dec, t, if let Hint::Ofdm(fh) = k { fh } else { 0.0 }, index),
+         }
+     }
+@@ -206,6 +206,8 @@ pub struct Receiver {
+     pub confirm_end: bool,
+     engines: BTreeMap<Record, Engine>,
+     asm: Assembly<FrameRx, Wait>,
++    /// The end of the last control code
++    ctrl_end: i64,
+     muted: Muted,
+     ctrl: Option<CtrlDetector>,
+     dec: FrameDecoder,
+@@ -230,6 +232,7 @@ impl Receiver {
+             confirm_end: true,
+             engines: BTreeMap::new(),
+             asm: Assembly::new(nframes),
++            ctrl_end: i64::MIN / 2,
+             muted: Muted::default(),
+             ctrl: ctrl.map(|e| CtrlDetector::new(bw, e)),
+             dec: FrameDecoder::new(bw),
+@@ -248,7 +251,9 @@ impl Receiver {
+         for &r in records {
+             if !self.engines.contains_key(&r) {
+                 let mut e = Engine::new(self.bw, r, &self.dec.tables[r.index()], hf::psk_phasors(), hf::ofdm_phasors());
+-                let back = (self.buf.end() - e.span() - FS3 as i64).max(self.asm.done_until - 64 - FS3 as i64 / 4);
++                // The other end's next frame begins after its last one, and after its last control code
++                let heard = self.asm.done_until.max(self.ctrl_end);
++                let back = (self.buf.end() - e.span() - FS3 as i64).max(heard - 64 - FS3 as i64 / 4);
+                 e.start_at(self.buf.base.max(back));
+                 self.engines.insert(r, e);
+             }
+@@ -289,6 +294,11 @@ impl Receiver {
+ 
+     pub fn feed(&mut self, x: &[f64]) -> Vec<Event> {
+         let (m0, b3) = self.fe.process(x);
++        self.feed_baseband(m0, &b3)
++    }
++
++    /// The same from a front end of the caller's (FrontEnd::process), whose sample 0 the times count from
++    pub fn feed_baseband(&mut self, m0: i64, b3: &[Complex64]) -> Vec<Event> {
+         if !b3.is_empty() {
+             let w = -2.0 * PI * self.afc_hz / FS3;
+             let ph0 = self.ph;
+@@ -304,21 +314,17 @@ impl Receiver {
+                 if self.ctrl_afc {
+                     self.afc_hz += if linked { d.df_hz / 2.0 } else { d.df_hz };
+                 }
++                self.ctrl_end = d.t_end;
+                 ev.push(Event::Ctrl(CtrlEvent { det: d, afc_hz: self.afc_hz }));
+             }
+         }
+-        let nh = if linked { 1 } else { HYPOTHESES.len() };
+-        for (i, st) in self.ofdm_stfts.iter_mut().enumerate().take(nh) {
+-            let need = self.engines.values().filter_map(|e| e.ofdm()?.rows_needed(i, &self.buf));
+-            if let Some(r) = need.reduce(|a, b| (a.0.min(b.0), a.1.max(b.1))) {
+-                st.update(&self.buf, r);
++        if let Some(from) = self.engines.values().filter_map(|e| Some(e.ofdm()?.first_row())).min() {
++            for st in self.ofdm_stfts.iter_mut().take(if linked { 1 } else { HYPOTHESES.len() }) {
++                st.update(&self.buf, from);
+             }
+         }
+         let ctx = Ctx { buf: &self.buf, linked, search_hz: self.search_hz(), ofdm: &self.ofdm_stfts };
+         let mut dets: Vec<Detection> = self.engines.values_mut().flat_map(|e| e.step(&ctx)).collect();
+-        for (i, st) in self.ofdm_stfts.iter_mut().enumerate() {
+-            st.keep_from(self.engines.values().filter_map(|e| Some(e.ofdm()?.rows_kept(i))).min());
+-        }
+         dets.sort_by_key(|d| d.t);
+         for d in dets {
+             ev.extend(self.on_det(d.record, d.t, d.hint));
+diff --git a/crates/xara-phy/tests/rx_loop.rs b/crates/xara-phy/tests/rx_loop.rs
+index 96769a5..0b87a93 100644
+--- a/crates/xara-phy/tests/rx_loop.rs
++++ b/crates/xara-phy/tests/rx_loop.rs
+@@ -227,3 +227,77 @@ fn noise_after_a_single_frame_is_not_frame_2() {
+     }
+     assert!(fails.is_empty(), "{fails:?}");
+ }
++
++/// 1 dB under what their level needs, 19 of 20 PSK and OFDM frames are still decoded, whatever sample they begin at. A
++/// search that scores too few starts, or takes the best of those for the frame's own, loses more.
++#[test]
++fn weak_frames_are_found() {
++    let mut cases = Vec::new();
++    for bw in Bandwidth::ALL {
++        for rec in bw.levels().filter(|&r| !bw.level(r).is_fsk()) {
++            cases.extend((0..16).map(|k| (bw, rec, k)));
++        }
++    }
++    let ok = common::par_map(&cases, |&(bw, rec, k)| {
++        let mut rng = Rng::new(1000 * k + 100 * bw as u64 + rec.get() as u64);
++        let frame = random_frame(&mut rng, bw.level(rec).frame_bytes() as usize);
++        // The level's SNR is in 2.5 kHz, the noise in 24; burst() sends at 0.12
++        let snr = 10f64.powf((f64::from(bw.level(rec).snr_thr_db) - 1.0) / 20.0);
++        let mut x = vec![0.0; rng.below(192) as usize];
++        x.extend(burst(&mut rng, &Modulator::new(bw), rec, &[&frame], 0.12 / snr * (24.0f64 / 2.5).sqrt()));
++        let mut rx = Receiver::new(bw, &[rec], 1, None);
++        rx.linked = true;
++        decoded(&run(&mut rx, &x)) == [frame]
++    });
++    let n = ok.iter().filter(|&&ok| ok).count();
++    assert!(n * 20 >= cases.len() * 19, "{n} of {}", cases.len());
++}
++
++/// A level that is expected only when its frame has begun, or is over, is searched for in what came before
++#[test]
++fn a_level_expected_late_finds_its_frame() {
++    let cases: Vec<(Bandwidth, Record)> =
++        Bandwidth::ALL.iter().flat_map(|&bw| bw.levels().map(move |r| (bw, r))).collect();
++    let missed = common::par_map(&cases, |&(bw, rec)| {
++        let mut rng = Rng::new(464);
++        let frame = random_frame(&mut rng, bw.level(rec).frame_bytes() as usize);
++        let x = burst(&mut rng, &Modulator::new(bw), rec, &[&frame], 0.002);
++        // In the frame, at its end and half a second later
++        [x.len() / 2, x.len() - 24000, x.len()].map(|turn| {
++            let (before, after) = x.split_at(turn / 480 * 480);
++            let mut rx = Receiver::idle(bw);
++            let mut ev = run(&mut rx, before);
++            rx.expect(&[rec], Some(1));
++            ev.extend(run(&mut rx, &[after, &[0.0; 9600]].concat()));
++            decoded(&ev) != std::slice::from_ref(&frame)
++        })
++    });
++    let fails: Vec<_> = cases.iter().zip(missed).filter(|(_, m)| m.contains(&true)).collect();
++    assert!(fails.is_empty(), "{fails:?}");
++}
++
++/// A linked receiver looks for OFDM frames at its own frequency only, one without a link 23 Hz to both sides too. The
++/// turn from one to the other can come just as a frame is found.
++#[test]
++fn a_link_that_comes_up_or_goes_loses_no_frame() {
++    let mut rng = Rng::new(5);
++    let bw = Bandwidth::Hz2300;
++    let rec = Record::new(10).unwrap();
++    let frame = random_frame(&mut rng, bw.level(rec).frame_bytes() as usize);
++    let clean = burst(&mut rng, &Modulator::new(bw), rec, &[&frame], 0.0);
++    for (hz, linked) in [(0.0, false), (0.0, true), (23.0, false)] {
++        let x: Vec<f64> = shift(&clean, hz).iter().map(|v| v + 0.002 * rng.gauss()).collect();
++        // The frame ends 0.5 s before the audio does
++        let turns: Vec<usize> = (0..25).map(|k| x.len() - (60 - k) * 480).collect();
++        let found = common::par_map(&turns, |&turn| {
++            let mut rx = Receiver::new(bw, &[rec], 1, None);
++            rx.linked = linked;
++            let mut ev: Vec<Event> = x[..turn].chunks(480).flat_map(|b| rx.feed(b)).collect();
++            rx.linked = !linked;
++            ev.extend(run(&mut rx, &x[turn..]));
++            decoded(&ev) == [frame.clone()]
++        });
++        // Off its frequency the frame is lost to a link that comes up before it is over, to no later one
++        assert!(if hz == 0.0 { !found.contains(&false) } else { found.is_sorted() && found[24] }, "{hz} Hz: {found:?}");
++    }
++}
+diff --git a/crates/xara/src/station/hf.rs b/crates/xara/src/station/hf.rs
+index d7caaa3..1c64ad4 100644
+--- a/crates/xara/src/station/hf.rs
++++ b/crates/xara/src/station/hf.rs
+@@ -15,6 +15,7 @@ use xara_phy::hf::ctrl::{self, Codebook, Fmt, Symbol, frame_audio, leadin_grids}
+ use xara_phy::hf::frame::term_marker;
+ use xara_phy::hf::level::{Bandwidth, Record};
+ use xara_phy::hf::rx::ctrl::{CtrlEntry, rx_entries};
++use xara_phy::hf::rx::frontend::FrontEnd;
+ use xara_phy::hf::rx::receiver::{Event, Receiver, Transmission};
+ use xara_phy::hf::tx::{CWID_BACKOFF_DB, Modulator, tune_symbol};
+ use xara_phy::rnd::VbRnd;
+@@ -59,8 +60,9 @@ impl Unproto {
+ 
+ pub struct Station {
+     c: Common<Session>,
++    /// One for both receivers and the BUSY detector
++    fe: FrontEnd,
+     rx: Receiver,
+-    rx_base: Time,
+     modm: Modulator,
+     grids: [Vec<Symbol>; 3],
+     keys: Option<Keys>,
+@@ -77,8 +79,8 @@ impl Station {
+         let mut s = Self {
+             un: Unproto::new(cfg.seed),
+             c: Common::new(Session::new(cfg.clone()), cfg, opts, Busy::new(bw)),
++            fe: FrontEnd::new(),
+             rx: Receiver::idle(bw),
+-            rx_base: 0,
+             modm: Modulator::new(bw),
+             grids: leadin_grids(),
+             keys: None,
+@@ -214,7 +216,7 @@ impl Station {
+ 
+     fn on_event(&mut self, ev: Event) {
+         let now = self.c.now;
+-        let Some(t_end) = rx_end(&ev).map(|t| self.rx_base + t) else {
++        let Some(t_end) = rx_end(&ev) else {
+             self.drain();
+             return;
+         };
+@@ -329,8 +331,8 @@ impl Station {
+ impl TxFront for Station {
+     fn burst_done(&mut self, kind: Kind, start: Time, end: Time) {
+         let heard = end + self.c.tx.latency();
+-        self.rx.mute(start - self.rx_base, heard - self.rx_base);
+-        self.rx.mark_tx_end(heard - self.rx_base);
++        self.rx.mute(start, heard);
++        self.rx.mark_tx_end(heard);
+         self.un.rx.mute(start, heard);
+         let mark = self.c.reports.len();
+         if kind == Kind::Session {
+@@ -446,7 +448,6 @@ impl Modem for Station {
+         }
+         if cfg.bw != self.rx.bw {
+             self.rx = Receiver::idle(cfg.bw);
+-            self.rx_base = self.c.now;
+             self.modm = Modulator::new(cfg.bw);
+         }
+         self.c.cfg = cfg;
+@@ -461,7 +462,8 @@ impl Modem for Station {
+         self.c.busy.set_bw(self.c.session.bandwidth());
+         let forced = self.c.tx.ptt() || !self.c.tx.is_empty() || self.c.session.state() != State::Listen;
+         let warmed = self.c.busy.shape().1;
+-        for e in self.c.busy.feed(input, forced) {
++        let (m0, baseband) = self.fe.process(&fed);
++        for e in self.c.busy.feed_baseband(&fed, &baseband, forced) {
+             // Why BUSY came on, in the log: a stuck BUSY says what holds it (forced: our own key or link)
+             if e && !forced {
+                 self.c.reports.push_back(Report::Trace(busy_why(self.c.busy.why())));
+@@ -473,10 +475,10 @@ impl Modem for Station {
+                 "busy: the receiver's noise shape taken from its first blocks, too few were clear".into(),
+             ));
+         }
+-        for ev in self.rx.feed(&fed) {
++        for ev in self.rx.feed_baseband(m0, &baseband) {
+             self.on_event(ev);
+         }
+-        for ev in self.un.rx.feed(&fed) {
++        for ev in self.un.rx.feed_baseband(m0, &baseband) {
+             self.on_unproto_event(ev);
+         }
+         if self.c.session.next_deadline().is_some_and(|d| d <= self.c.now) {
+diff --git a/crates/xara/tests/slow_radio.rs b/crates/xara/tests/slow_radio.rs
+new file mode 100644
+index 0000000..1c43a80
+--- /dev/null
++++ b/crates/xara/tests/slow_radio.rs
+@@ -0,0 +1,275 @@
++//! A mail on a processor as slow as the X6100's (OpenX6X00 #430: the transfer starts, then both ends are silent).
++//!
++//! The modem computes in the thread that also moves its audio (daemon.rs, pump). What it computes too slowly makes its
++//! answers late and leaves holes in what it sends. Here a gateway keeps the air's clock and the station that gets the
++//! mail the radio's: a block costs it the processor time it took on this machine, times how much slower the radio is.
++#![cfg(unix)]
++
++mod common;
++
++use common::air::{BLOCK, FS, Rng, payload};
++use std::collections::VecDeque;
++use std::f64::consts::TAU;
++use std::hint::black_box;
++use xara::station::hf::Station;
++use xara::station::{Modem, Options, Report};
++use xara_arq::hf::session::Config;
++use xara_arq::host::HostEvent;
++use xara_phy::hf::level::{Bandwidth, Record};
++
++/// The way in from the antenna, and the way out to it with the keying (x6x00.rs, PATH_MS), in samples
++const IN: usize = 25 * 48;
++const OUT: usize = 130 * 48;
++/// The capture that waits for a modem that is behind, and what is left of it when that is full (x6x00.rs)
++const KEEP: usize = 96_000;
++const KEEP_AFTER_DROP: usize = 4800;
++
++fn thread_cpu() -> f64 {
++    let mut t = libc::timespec { tv_sec: 0, tv_nsec: 0 };
++    // SAFETY: t is a timespec to fill in
++    assert_eq!(unsafe { libc::clock_gettime(libc::CLOCK_THREAD_CPUTIME_ID, &mut t) }, 0);
++    t.tv_sec as f64 + t.tv_nsec as f64 * 1e-9
++}
++
++/// How much slower the radio is, by a piece of work the issue's log timed on an X6100: the first search for a level 6
++/// frame at 2750 Hz took it 567 and 569 ms. Its sums are here as they were then, so that the yardstick stays the same
++/// when the modem's search changes: four carriers mixed down and filtered over a frame and a second, then 1500 starts
++/// scored by a frame's symbols each.
++struct Yardstick {
++    audio: Vec<(f64, f64)>,
++    taps: Vec<f64>,
++}
++
++impl Yardstick {
++    const X6100: f64 = 0.568;
++    const SYMBOLS: usize = 364;
++    const STARTS: usize = 1500;
++
++    fn new() -> Self {
++        let mut r = Rng(568);
++        let n = Self::SYMBOLS * 32 + 2 * Self::STARTS + 64;
++        let y = Self {
++            audio: (0..n).map(|_| (r.gauss(), r.gauss())).collect(),
++            taps: (0..33).map(|i| 1.0 + f64::from(i)).collect(),
++        };
++        y.slower();
++        y
++    }
++
++    /// The X6100's time for a second of this machine's
++    fn slower(&self) -> f64 {
++        let t0 = thread_cpu();
++        let mul = |a: (f64, f64), b: (f64, f64)| (a.0 * b.0 - a.1 * b.1, a.0 * b.1 + a.1 * b.0);
++        let carrier = |hz: f64| -> Vec<(f64, f64)> {
++            let mixed: Vec<_> = (self.audio.iter().enumerate())
++                .map(|(n, &x)| {
++                    let (s, c) = (-TAU * hz * n as f64 / 3000.0).sin_cos();
++                    mul((c, s), x)
++                })
++                .collect();
++            let filtered: Vec<_> = mixed
++                .windows(self.taps.len())
++                .map(|w| w.iter().zip(&self.taps).fold((0.0, 0.0), |a, (x, t)| (a.0 + x.0 * t, a.1 + x.1 * t)))
++                .collect();
++            (filtered[32..].iter().zip(&filtered))
++                .map(|(&b, &a)| {
++                    let d = mul(b, (a.0, -a.1));
++                    let r = d.0.hypot(d.1) + 1e-30;
++                    let twice = mul((d.0 / r, d.1 / r), (d.0 / r, d.1 / r));
++                    mul(twice, twice)
++                })
++                .collect()
++        };
++        let turns = [510.0, 1170.0, 1830.0, 2490.0].map(carrier);
++        for start in 0..Self::STARTS {
++            let mut sum = (0.0, 0.0);
++            for t in &turns {
++                for s in 0..Self::SYMBOLS {
++                    let v = mul(t[2 * start + 32 * s], self.audio[s]);
++                    sum = (sum.0 + v.0, sum.1 + v.1);
++                }
++            }
++            black_box(sum);
++        }
++        Self::X6100 / (thread_cpu() - t0)
++    }
++}
++
++/// A station on the X6100, with the loop that moves its audio (daemon.rs, pump) and the radio's end of that (x6x00.rs)
++struct Radio {
++    st: Station,
++    yard: Yardstick,
++    slower: f64,
++    blocks: usize,
++    /// The capture that waits to be read, when some was read last, and when the loop is done with that
++    capture: VecDeque<f64>,
++    read_at: f64,
++    free_at: f64,
++    /// What is still to be sent, whether the radio transmits, and whether it stops after it
++    out: VecDeque<f64>,
++    on_air: bool,
++    stop: bool,
++    /// The most capture that waited, and how long the radio transmitted with nothing to send
++    behind: usize,
++    holes: usize,
++}
++
++impl Radio {
++    fn new(st: Station) -> Self {
++        Self {
++            st,
++            yard: Yardstick::new(),
++            slower: 0.0,
++            blocks: 0,
++            capture: VecDeque::new(),
++            read_at: 0.0,
++            free_at: 0.0,
++            out: VecDeque::new(),
++            on_air: false,
++            stop: false,
++            behind: 0,
++            holes: 0,
++        }
++    }
++
++    /// The next block of the air's clock: what the antenna hears goes in, what the radio sends comes out
++    fn block(&mut self, now: f64, heard: &[f64]) -> Vec<f64> {
++        if !self.on_air {
++            self.capture.extend(heard);
++            if self.capture.len() > KEEP {
++                self.capture.drain(..self.capture.len() - KEEP_AFTER_DROP);
++            }
++        }
++        while self.free_at < now + BLOCK as f64 / FS {
++            // What waits is read at once. While it transmits the radio gives silence, at the clock's pace
++            let input: Vec<f64> = if self.capture.len() >= BLOCK {
++                self.capture.drain(..BLOCK).collect()
++            } else if self.on_air && self.read_at < now {
++                vec![0.0; BLOCK]
++            } else {
++                break;
++            };
++            self.read_at = now;
++            self.behind = self.behind.max(self.capture.len());
++            self.free_at = self.free_at.max(now) + self.process(&input);
++        }
++        let sent = (0..BLOCK).map(|_| self.out.pop_front().unwrap_or(0.0)).collect();
++        if self.on_air && self.out.is_empty() {
++            self.holes += usize::from(!self.stop);
++            self.on_air = !self.stop;
++        }
++        sent
++    }
++
++    /// One turn of the loop, and how long it takes the X6100
++    fn process(&mut self, input: &[f64]) -> f64 {
++        if self.blocks % 100 == 0 {
++            self.slower = self.yard.slower();
++        }
++        self.blocks += 1;
++        let (was_keyed, mut output) = (self.st.ptt(), vec![0.0; BLOCK]);
++        let t0 = thread_cpu();
++        self.st.process(input, &mut output);
++        let took = thread_cpu() - t0;
++        let keyed = self.st.ptt();
++        if keyed && !was_keyed {
++            (self.on_air, self.stop) = (true, false);
++            self.out.extend([0.0; OUT]);
++        }
++        if keyed {
++            self.out.extend(output);
++        }
++        self.stop |= was_keyed && !keyed;
++        took * self.slower
++    }
++}
++
++const GREETING: &[u8] = b"[WL2K-5.0-B2FWIHJM$]\rCMS via N0CALL >\r";
++const ANSWER: &[u8] = b"[PAT-0.16-B2FHM$]\r; N0CALL DE N1CALL\rFF\r";
++
++/// The radio calls a gateway, they greet as in Winlink, and it gets a mail of 4000 bytes. From the end of its `lost`th
++/// transmission on it hears nothing for 3 s.
++fn mail_arrives(bw: Bandwidth, lost: Option<usize>) -> Result<(), String> {
++    let cfg = |call: &str, seed| {
++        let mut c = Config { seed, ..Config::new(bw, call) };
++        c.host.registered = true;
++        c
++    };
++    let mut gateway = Station::new(cfg("N0CALL", 3), Options::default());
++    let opts = Options { tx_latency: (IN + OUT) as i64, rx_lag: IN as i64, ..Options::default() };
++    let mut radio = Radio::new(Station::new(Config { offer_level: Record::new(6), ..cfg("N1CALL", 5) }, opts));
++    radio.st.connect("N1CALL", "N0CALL", &[]);
++    let mail = payload(4000, 77);
++    let (mut got, mut answered, mut log) = (Vec::new(), 0, Vec::new());
++    let (mut to_radio, mut to_gateway) = (VecDeque::from(vec![0.0; IN + 2400]), VecDeque::from(vec![0.0; 2400]));
++    let (mut rng, mut now, mut deaf_until, mut transmissions) = (Rng(0x9E37_79B9_7F4A_7C15), 0.0, 0.0, 0);
++    while got.len() < GREETING.len() + mail.len() && now < 120.0 {
++        let mut hear = |wire: &mut VecDeque<f64>, deaf: bool| -> Vec<f64> {
++            wire.drain(..BLOCK).map(|v| if deaf { 0.0 } else { v } + 0.002 * rng.gauss()).collect()
++        };
++        let heard = [hear(&mut to_radio, now < deaf_until), hear(&mut to_gateway, false)];
++        let (was_keyed, mut sent) = (radio.st.ptt(), vec![0.0; BLOCK]);
++        to_gateway.extend(radio.block(now, &heard[0]));
++        gateway.process(&heard[1], &mut sent);
++        to_radio.extend(sent);
++        if was_keyed && !radio.st.ptt() {
++            transmissions += 1;
++            if lost == Some(transmissions) {
++                deaf_until = now + 3.0;
++            }
++        }
++        while let Some(r) = radio.st.pop() {
++            match r {
++                Report::Host(HostEvent::Data(d)) => {
++                    got.extend(d);
++                    if got.len() == GREETING.len() {
++                        radio.st.send(ANSWER);
++                    }
++                }
++                Report::Trace(s) => log.push(format!("{now:8.2} radio   {s}")),
++                _ => {}
++            }
++        }
++        while let Some(r) = gateway.pop() {
++            match r {
++                Report::Host(HostEvent::Connected { .. }) => gateway.send(GREETING),
++                Report::Host(HostEvent::Data(d)) => {
++                    answered += d.len();
++                    if answered == ANSWER.len() {
++                        gateway.send(&mail);
++                    }
++                }
++                Report::Trace(s) => log.push(format!("{now:8.2} gateway {s}")),
++                _ => {}
++            }
++        }
++        now += BLOCK as f64 / FS;
++    }
++    if got == [GREETING, &mail].concat() {
++        return Ok(());
++    }
++    Err(format!(
++        "{bw:?}: {} of {} bytes in {now:.0} s, the radio up to {:.1} s behind, {:.1} s of holes in what it sent\n{}\n",
++        got.len(),
++        GREETING.len() + mail.len(),
++        radio.behind as f64 / FS,
++        (radio.holes * BLOCK) as f64 / FS,
++        log.join("\n")
++    ))
++}
++
++fn mails_arrive(lost: Option<usize>) {
++    let stuck: Vec<String> = Bandwidth::ALL.into_iter().filter_map(|bw| mail_arrives(bw, lost).err()).collect();
++    assert!(stuck.is_empty(), "{}", stuck.join("\n"));
++}
++
++#[test]
++fn a_mail_arrives_on_a_slow_radio() {
++    mails_arrive(None);
++}
++
++/// The gateway can then come back at any of four levels, and the radio listens for all of them at once
++#[test]
++fn a_mail_arrives_on_a_slow_radio_after_a_lost_frame() {
++    mails_arrive(Some(7));
++}
