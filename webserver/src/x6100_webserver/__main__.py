@@ -23,6 +23,7 @@ from . import apps
 from . import settings
 from . import smartcw
 from . import wavelog_live
+from . import wireguard
 
 
 class ThreadingWSGIServer(ThreadingMixIn, WSGIServer):
@@ -469,6 +470,8 @@ def serve():
     settings.HTTP_PORT = opts.port
     if not (opts.debug and "BOTTLE_CHILD" not in os.environ):   # not in the reloader's parent
         wavelog_live.start()   # Wavelog's live link, while it is on (#245)
+        if os.path.isfile(settings.WG_ENABLED):
+            threading.Thread(target=wireguard.boot, daemon=True).start()
     apps.app.run(server=ThreadedServer, host=opts.host, port=opts.port, debug=opts.debug, reloader=opts.debug)
 
 

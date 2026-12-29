@@ -19,6 +19,11 @@ IRADIO_FAV_FILE = "/mnt/iradio/favorites.tsv"   # the Internet radio's favourite
 IRADIO_COUNTRY_FILE = "/mnt/iradio/country"     # the country its list of stations is of, src/dialog_iradio.c
 FFMPEG = "/usr/bin/ffmpeg"          # the Internet radio's decoder of every format but MP3, on an image that has it
 WIFI_DIR = "/etc/NetworkManager/system-connections"
+# The system partition supports root-only permissions and is outside Files and Backup.
+WG_CONF = "/etc/wireguard/openx6x00/wg-radio.conf"
+WG_ENABLED = "/etc/wireguard/openx6x00/enabled"
+WG_CMD = "/usr/bin/wg"
+WG_FLAGS = "/sys/class/net/wg-radio/flags"
 BACKUP_WORK = "/mnt/backup_work"    # uploaded backup, unpacked
 BACKUP_SAFETY = "/mnt/backup_before_restore"
 GUI_INIT = "/etc/init.d/S95gui"

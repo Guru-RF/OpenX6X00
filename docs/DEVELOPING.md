@@ -7,6 +7,10 @@ What the project takes on is in [SCOPE.md](../SCOPE.md).
 
 ## Build
 
+Both radio images use `buildroot/local-build.sh` to select Linux WireGuard
+(`CONFIG_WIREGUARD=y`) and `wg` (`BR2_PACKAGE_WIREGUARD_TOOLS=y`).
+BusyBox supplies `ip`. The kernel and tools require a new card image.
+
 The images are built by
 [AetherX6100Buildroot](https://github.com/Guru-RF/AetherX6100Buildroot) and
 [AetherX6200Buildroot](https://github.com/Guru-RF/AetherX6200Buildroot), our forks
@@ -100,6 +104,9 @@ docs/                    MANUAL.md, THEMES.md, MENUS.md, UPSTREAM_README.md, aud
 
 ## Host tests
 
+- For [WireGuard](../tools/secrets/Makefile), run `make -C tools/secrets wireguard`
+  with `BOTTLE` pointing to the directory containing `bottle.py`. The test uses
+  synthetic keys, the web app in memory and stand-ins for every network command.
 - [The wfview server's host test](../tools/wfview/README.md)
 - [The SvxLink repeater's host test](../tools/svxnode/README.md)
 - [The TCI server's host test](../tools/tci/README.md), [the Winlink modems'](../tools/winlink/README.md), the

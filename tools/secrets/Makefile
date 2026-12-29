@@ -36,3 +36,8 @@ clean:
 	rm -rf build
 
 .PHONY: all test v0310 clean
+
+# The WireGuard page and boot path alone. All ip and wg calls are intercepted.
+.PHONY: wireguard
+wireguard:
+	$(RUN) -v Secrets.test_wireguard
