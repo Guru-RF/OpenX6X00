@@ -150,6 +150,8 @@ ParamInt         *cfg_svx_pause           = nullptr;
 ParamInt         *cfg_svx_id              = nullptr;
 ParamInt         *cfg_svx_id_min          = nullptr;
 ParamInt         *cfg_link_ctcss          = nullptr;
+ParamInt         *cfg_repeater_limit      = nullptr;
+ParamInt         *cfg_repeater_id_min     = nullptr;
 ParamInt         *cfg_dmr_tg              = nullptr;
 ParamInt         *cfg_field_boot          = nullptr;
 ParamInt         *cfg_field_respot        = nullptr;
@@ -443,6 +445,8 @@ void cfg_api_init(void (*on_db_error)(const char *)) {
     cfg_svx_id           = &cfg_sm.p_svx_id;
     cfg_svx_id_min       = &cfg_sm.p_svx_id_min;
     cfg_link_ctcss       = &cfg_sm.p_link_ctcss;
+    cfg_repeater_limit   = &cfg_sm.p_repeater_limit;
+    cfg_repeater_id_min  = &cfg_sm.p_repeater_id_min;
     cfg_dmr_tg           = &cfg_sm.p_dmr_tg;
     cfg_field_boot       = &cfg_sm.p_field_boot;
     cfg_field_respot     = &cfg_sm.p_field_respot;

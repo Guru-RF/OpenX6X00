@@ -11141,6 +11141,34 @@ msgid ""
 "NAVTEX"
 msgstr ""
 
+#: src/node.c
+msgid "Repeater off"
+msgstr ""
+
+#: src/node.c
+msgid "No TX here"
+msgstr ""
+
+#: src/node.c
+msgid "The radio stopped the transmission"
+msgstr ""
+
+#: src/node.c src/settings_window.cpp
+msgid "Repeater"
+msgstr ""
+
+#: src/node.c src/settings_window.cpp
+msgid "Reflector"
+msgstr ""
+
+#: src/node.c
+msgid "REPEATER"
+msgstr ""
+
+#: src/node.c
+msgid "The repeater's program does not start"
+msgstr ""
+
 #: src/olivia_macro.c src/psk_macro.c
 msgid "CQ CQ CQ de <MYCALL> <MYCALL> <MYCALL> pse k"
 msgstr ""
@@ -12883,6 +12911,18 @@ msgid "Forget all"
 msgstr "Dimentica tutto"
 
 #: src/settings_window.cpp
+msgid "Not set"
+msgstr ""
+
+#: src/settings_window.cpp
+msgid "Password set"
+msgstr ""
+
+#: src/settings_window.cpp
+msgid "Off: nothing is keyed, nothing is sent"
+msgstr ""
+
+#: src/settings_window.cpp
 msgid "no client"
 msgstr "nessun client"
 
@@ -12991,6 +13031,18 @@ msgstr ""
 
 #: src/settings_window.cpp
 msgid "Not a place: degrees (50.85, 4.35) or a locator (JO20ft)"
+msgstr ""
+
+#: src/settings_window.cpp
+msgid "Name or address, :port if not 5300"
+msgstr ""
+
+#: src/settings_window.cpp
+msgid "Empty: the station's callsign"
+msgstr ""
+
+#: src/settings_window.cpp
+msgid "Empty: a certificate"
 msgstr ""
 
 #: src/settings_window.cpp
@@ -13146,6 +13198,42 @@ msgid "Enable 10 W"
 msgstr ""
 
 #: src/settings_window.cpp
+msgid ""
+"Off\n"
+"Transmit, from the reflector\n"
+"Receive, to the reflector\n"
+"Simplex, both in turn"
+msgstr ""
+
+#: src/settings_window.cpp
+msgid "Node callsign"
+msgstr ""
+
+#: src/settings_window.cpp
+msgid "The station's"
+msgstr ""
+
+#: src/settings_window.cpp
+msgid "Talkgroup"
+msgstr ""
+
+#: src/settings_window.cpp
+msgid "None: a certificate"
+msgstr ""
+
+#: src/settings_window.cpp
+msgid "TX time limit"
+msgstr ""
+
+#: src/settings_window.cpp
+msgid "CW ID every, 0 none"
+msgstr ""
+
+#: src/settings_window.cpp
+msgid "CTCSS tone, FM"
+msgstr ""
+
+#: src/settings_window.cpp
 msgid "STATION"
 msgstr "STAZIONE"
 
@@ -13204,6 +13292,10 @@ msgstr "SERVER TCI"
 #: src/settings_window.cpp
 msgid "BROWSER REMOTE"
 msgstr "CONTROLLO DA BROWSER"
+
+#: src/settings_window.cpp
+msgid "SVXLINK REPEATER"
+msgstr ""
 
 #: src/settings_window.cpp
 msgid "TEXT LOG"
@@ -17834,6 +17926,80 @@ msgstr "disconnesso"
 #. not in the list: a line or a word of a longer text
 msgid "connecting"
 msgstr "connessione"
+
+#: src/node.c
+#, c-format
+msgid "%s talks"
+msgstr ""
+
+#: src/node.c
+#, c-format
+msgid "%s, talkgroup %u"
+msgstr ""
+
+#: src/node_conf.c
+msgid "Not an address: a name, or a name:port"
+msgstr ""
+
+#: src/node_conf.c
+msgid "Letters, digits and - only, like ON0XXX-1"
+msgstr ""
+
+#: src/node_conf.c
+msgid "Not a talkgroup: a number from 1 up"
+msgstr ""
+
+#: src/node_conf.c
+msgid "The password is too long"
+msgstr ""
+
+#: src/node_conf.c
+msgid "The password has a character that cannot be sent"
+msgstr ""
+
+#: src/node_conf.c
+msgid "That is too long"
+msgstr ""
+
+#: src/node_conf.c
+msgid "The repeater's settings cannot be saved"
+msgstr ""
+
+#: src/node_rules.c
+msgid "On 4 m only through a transverter (Settings > General)"
+msgstr ""
+
+#: src/node_rules.c
+msgid "The transmit frequency is not on 10 m, 8 m, 6 m or 4 m"
+msgstr ""
+
+#: src/node_rules.c
+msgid "Only on 10 m, 8 m, 6 m and 4 m"
+msgstr ""
+
+#: src/node_rules.c
+msgid "Set the reflector's address first"
+msgstr ""
+
+#: src/node_rules.c
+msgid "Set the talkgroup first"
+msgstr ""
+
+#: src/node_rules.c
+msgid "Set the node callsign first"
+msgstr ""
+
+#: src/node_rules.c
+msgid "Set the squelch (SQL) first, it tells when a station is on"
+msgstr ""
+
+#: src/node_rules.c
+msgid "It transmits in LSB, USB, AM or FM only"
+msgstr ""
+
+#: src/node_rules.c
+msgid "Set your callsign first, it is sent as the CW ID"
+msgstr ""
 
 #. not in the list: a line or a word of a longer text
 msgid "saved"

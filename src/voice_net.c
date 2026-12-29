@@ -6,7 +6,9 @@
  *  at power on. One at a time: another app's session ends first. What the network says plays on the speaker at the
  *  radio's volume (on the Bluetooth headphones while they stand in for it). The user's messages: the hand mic without
  *  its PTT (the base sends it to Linux while it receives, AUDIO_PLAY_VOICE_REC) or a Bluetooth headset's mic (the
- *  helper records it, or the app does and sends it with vnet_send_audio).
+ *  helper records it, or the app does and sends it with vnet_send_audio). The SvxLink repeater (node.c) is a session
+ *  too, started from Settings: the Simplex repeater below alone, with its directions and its bands from vnet_node_t,
+ *  no window, no messages of the user's, nothing on the speaker.
  *
  *  What keys the radio here is the Simplex repeater alone (voice_link.h), off by default, under main's TX rules: the
  *  key through tx_player's claim (no other app's slot meanwhile) and radio_set_modem, which refuses where the radio may
@@ -195,6 +197,7 @@ static atomic_int  tx_stop;         /* 0 go on; 1 what is queued played out, 2 d
 static atomic_bool tx_with_id;      /* the ID before unkeying, set before tx_stop */
 static atomic_int  tx_result;       /* vlink_tx_result_t, once tx_live has gone false */
 static char        tx_call[32];     /* the callsign for its ID, set before the thread starts */
+static const vnet_app_t *tx_app;    /* whose it is, too */
 static uint64_t    tx_began_ms;     /* its start (play thread) */
 static bool        tx_forced;       /* the play thread unkeyed it: it hung (play thread) */
 
@@ -447,19 +450,40 @@ static void ring_clear(void) {
 
 #define P(a, f) param_i_get(*(a)->f)
 
+/* The link as the app's settings, or the node's choice, have it */
+static void link_wanted(const vnet_app_t *a, vlink_cfg_t *c) {
+    memset(c, 0, sizeof(*c));
+    if (a->node) {
+        a->node->cfg(c);
+    } else {
+        c->to_rf        = P(a, to_rf);
+        c->to_net       = P(a, to_net);
+        c->id_on        = P(a, id);
+        c->id_period_ms = (uint32_t)P(a, id_min) * 60000u;
+        c->limit_ms     = (uint32_t)P(a, limit) * 1000u;
+        c->pause_ms     = (uint32_t)P(a, pause) * 1000u;
+    }
+    c->net = a->net;
+    c->tr  = i18n_tr;
+}
+
+/* ... and as it can be: RF to the network takes the squelch to tell when a station is on */
 static void link_cfg(const vnet_app_t *a, vlink_cfg_t *c) {
-    c->to_rf        = P(a, to_rf);
-    c->to_net       = P(a, to_net) && param_i_get(cfg_squelch) > 0;
-    c->id_on        = P(a, id);
-    c->id_period_ms = (uint32_t)P(a, id_min) * 60000u;
-    c->limit_ms     = (uint32_t)P(a, limit) * 1000u;
-    c->pause_ms     = (uint32_t)P(a, pause) * 1000u;
-    c->net          = a->net;
-    c->tr           = i18n_tr;
+    link_wanted(a, c);
+    c->to_net = c->to_net && param_i_get(cfg_squelch) > 0;
+}
+
+/* A node that only transmits: its receiver is not on this frequency, or need not be, and holds nothing back */
+static bool deaf(const vnet_app_t *a) {
+    vlink_cfg_t c;
+
+    if (!a->node) return false;
+    link_wanted(a, &c);
+    return !c.to_net;
 }
 
 /* A voice mode, a callsign for the ID, the squelch to tell a busy frequency */
-static bool voice_mode(void) {
+bool vnet_voice_mode(void) {
     switch (cparam_i_get(cfg_cur_mode)) {
         case radio_mode_lsb:
         case radio_mode_usb:
@@ -471,29 +495,38 @@ static bool voice_mode(void) {
     }
 }
 
-static bool can_key(const vlink_cfg_t *c) {
-    return voice_mode() && (!c->id_on || params.callsign.x[0]) && param_i_get(cfg_squelch) > 0;
+static bool can_key(const vnet_app_t *a, const vlink_cfg_t *c) {
+    return vnet_voice_mode() && (!c->id_on || params.callsign.x[0]) && (param_i_get(cfg_squelch) > 0 || deaf(a));
 }
 
 /* The link keys only inside the amateur bands (ham_bands.h) or a transverter's range, whatever Settings > TX Cal > TX
  * outside ham bands says and whatever the TX ranges allow outside them: the CB and HF Air Band apps tune outside the
  * bands, and the link would relay the internet there unattended. Both the frequency it transmits on and the one the
- * base keys (the dial, in split on the X6200) */
-static bool ham_freq(int32_t f) {
-    return ham_tx_check(f, cfg_is_tx_freq(f), cfg_transverter_shift_for(f) != 0, false) == HAM_TX_OK;
+ * base keys (the dial, in split on the X6200). A node only on its own bands of those */
+static bool ham_freq(const vnet_app_t *a, int32_t f) {
+    bool xvtr = cfg_transverter_shift_for(f) != 0;
+
+    return ham_tx_check(f, cfg_is_tx_freq(f), xvtr, false) == HAM_TX_OK && (!a->node || a->node->band(f, xvtr));
 }
 
-static bool in_ham_band(void) {
-    return ham_freq(radio_tx_freq()) && ham_freq(radio_key_freq());
+static bool in_ham_band(const vnet_app_t *a) {
+    return ham_freq(a, radio_tx_freq()) && ham_freq(a, radio_key_freq());
 }
 
-/* RF to the network: the frequency the receiver is on (the VFO in use, as radio.c reads it) inside the amateur bands
- * or a transverter's range (vlink_rx_band); outside them TX outside ham bands decides (vlink_in_t.rx_outside_ok) */
-static bool rx_in_ham_band(void) {
-    bool    a = param_i_get(cfg_band_current_vfo) == RADIO_VFO_A;
-    int32_t f = param_i_get(a ? cfg_band_vfoa_freq : cfg_band_vfob_freq);
+/* The VFO in use, as radio.c reads it */
+int32_t vnet_rx_freq(void) {
+    bool a = param_i_get(cfg_band_current_vfo) == RADIO_VFO_A;
 
-    return vlink_rx_band(f, cfg_transverter_shift_for(f) != 0);
+    return param_i_get(a ? cfg_band_vfoa_freq : cfg_band_vfob_freq);
+}
+
+/* RF to the network: the frequency the receiver is on inside the amateur bands or a transverter's range
+ * (vlink_rx_band); outside them TX outside ham bands decides (vlink_in_t.rx_outside_ok). A node only on its own bands */
+static bool rx_in_ham_band(const vnet_app_t *a) {
+    int32_t f    = vnet_rx_freq();
+    bool    xvtr = cfg_transverter_shift_for(f) != 0;
+
+    return vlink_rx_band(f, xvtr) && (!a->node || a->node->band(f, xvtr));
 }
 
 /* Someone else on the air or about to be: the radio's TX that is not ours, the GUI's PTT, a transmission holding the
@@ -506,8 +539,8 @@ static bool radio_busy(void) {
 }
 
 /* The network's audio is the link's: on the air, or dropped while its message was cut; not on the speaker */
-static bool relaying(const vlink_cfg_t *c) {
-    return c->to_rf && !rules.to_rf_stopped && can_key(c);
+static bool relaying(const vnet_app_t *a, const vlink_cfg_t *c) {
+    return c->to_rf && !rules.to_rf_stopped && can_key(a, c);
 }
 
 /* The link's audio to the transmitter, the CTCSS tone under it (none: as it is) */
@@ -543,7 +576,7 @@ static void *tx_fn(void *arg) {
     ctcss_init(&tone, fm ? ctcss_valid(param_i_get(cfg_link_ctcss)) : CTCSS_OFF, AUDIO_PLAY_RATE);
     if (!rs_ok || !(claimed = tx_player_claim())) goto out;
     if (radio_get_state() != RADIO_RX || radio_get_ptt() || radio_get_modem()) goto out;
-    if (!in_ham_band()) goto out;       /* looked at again under the claim: nothing keyed */
+    if (!in_ham_band(tx_app)) goto out; /* looked at again under the claim: nothing keyed */
 
     float set = param_f_get(cfg_pwr);
     float w   = LV_MIN(LV_MIN(set, TX_PLAYER_MAX_PWR_W), cfg_pwr_max_get());
@@ -553,13 +586,14 @@ static void *tx_fn(void *arg) {
     swr0   = radio_swr_trips();
     stops0 = radio_band_stops();
 
+    if (atomic_load(&tx_stop) || !atomic_load(&running)) goto out;     /* switched off since: nothing keyed */
     radio_set_modem(true);
     if (!radio_get_modem()) {
         result = VLINK_TX_STOPPED;      /* refused where the radio may not transmit: it said why */
         goto out;
     }
     result = VLINK_TX_DONE;
-    for (int t = 0; t < LEAD_MS / 20 && radio_get_modem(); t++) {
+    for (int t = 0; t < LEAD_MS / 20 && radio_get_modem() && atomic_load(&tx_stop) != 3; t++) {
         tx_play_silence(&tone, zeros, sizeof(zeros) / sizeof(zeros[0]));
     }
 
@@ -598,6 +632,7 @@ static void *tx_fn(void *arg) {
             }
         }
     }
+    if (radio_get_ptt()) atomic_store(&ptt_pressed, true);     /* seen here first: the rules are to know */
     if (atomic_load(&tx_stop) == 3 || radio_get_ptt() || !radio_get_modem()) {
         audio_play_flush();     /* the operator, or the radio ended it: none of it left */
     }
@@ -615,9 +650,10 @@ out:
     return NULL;
 }
 
-static void tx_start(bool id_only) {
+static void tx_start(const vnet_app_t *a, bool id_only) {
     pthread_t t;
 
+    tx_app = a;
     snprintf(tx_call, sizeof(tx_call), "%s", params.callsign.x);
     tx_began_ms = get_time();
     tx_forced   = false;
@@ -634,14 +670,15 @@ static void tx_start(bool id_only) {
 
 /* The link's rules for now, and what they say done (play thread) */
 static void link_tick(const vnet_app_t *a) {
-    vlink_cfg_t c;
+    vlink_cfg_t c, wanted;
 
     link_cfg(a, &c);
     /* Network to RF switched off after transmitting: the ID it owes goes now, the last thing the link sends */
     if (!c.to_rf && rules.tx_since_id) c.id_period_ms = 0;
     if (atomic_exchange(&rearm_rf, false)) vlink_rearm(&rules);
-    atomic_store(&rx_tap, c.to_net || (c.to_rf && param_i_get(cfg_squelch) > 0));
-    atomic_store(&link_on, (c.to_rf || P(a, to_net)));
+    atomic_store(&rx_tap, c.to_net || (c.to_rf && param_i_get(cfg_squelch) > 0 && !deaf(a)));
+    link_wanted(a, &wanted);
+    atomic_store(&link_on, wanted.to_rf || wanted.to_net);
     atomic_store(&link_stopped, rules.to_rf_stopped);
     if (!c.to_rf && !c.to_net && rules.state == VLINK_IDLE && !rules.tx_since_id && !atomic_load(&tx_live)) {
         atomic_store(&link_show, VNET_SHOW_IDLE);
@@ -655,16 +692,16 @@ static void link_tick(const vnet_app_t *a) {
     }
 
     bool       keyed   = atomic_load(&tx_live);
-    bool       band    = in_ham_band();
-    bool       rx_band = rx_in_ham_band();
-    bool       mars    = param_i_get(cfg_tx_outside_bands) != 0;
+    bool       band    = in_ham_band(a);
+    bool       rx_band = rx_in_ham_band(a);
+    bool       mars    = param_i_get(cfg_tx_outside_bands) != 0 && !a->node;
     vlink_in_t in    = {
         .now_ms        = get_time(),
         .connected     = atomic_load(&connected),
         .net_msg       = c.to_rf && (atomic_load(&talker_on) || ring_count() > 0),
         .squelch_open  = atomic_load(&sql_open),
         .radio_busy    = radio_busy(),
-        .can_key       = can_key(&c),
+        .can_key       = can_key(a, &c),
         .ham_band      = band,
         .rx_ham_band   = rx_band,
         .rx_outside_ok = mars,
@@ -687,7 +724,7 @@ static void link_tick(const vnet_app_t *a) {
     }
 
     if (out.key) {
-        tx_start(out.id);
+        tx_start(a, out.id);
     }
     if (out.unkey) {
         atomic_store(&tx_with_id, out.id);
@@ -727,7 +764,7 @@ static void path_tick(const vnet_app_t *a, vgate_t *g) {
     bool        talk = atomic_load(&talk_want);
 
     link_cfg(a, &c);
-    bool play = !relaying(&c) && (atomic_load(&talker_on) || now - heard_ms < PLAY_HOLD_MS);
+    bool play = !a->node && !relaying(a, &c) && (atomic_load(&talker_on) || now - heard_ms < PLAY_HOLD_MS);
     /* A message from the Bluetooth mic needs no path of the base's: the radio's own meanwhile */
     vpath_t to = vpath(g, atomic_load(&connected), talk && !atomic_load(&talk_bt), play, air, now);
 
@@ -816,7 +853,7 @@ static void *play_fn(void *arg) {
     pthread_mutex_lock(&gate_lock);
     play_user = a->user;
     pthread_mutex_unlock(&gate_lock);
-    if (audio_user_open(a->user) < 0) LV_LOG_ERROR("%s: no stream to play the network on", a->name);
+    if (!a->node && audio_user_open(a->user) < 0) LV_LOG_ERROR("%s: no stream to play the network on", a->name);
 
     pthread_mutex_lock(&fd_lock);
     fd = helper_fd;
@@ -836,7 +873,7 @@ static void *play_fn(void *arg) {
 
             link_cfg(a, &c);
             heard_ms = get_time();
-            if (relaying(&c)) {
+            if (relaying(a, &c)) {
                 if (!rules.cut) ring_put(rec + 1, ((size_t)n - 1) / 2);
             } else if (rs_ok) {
                 play_block(a, &gate, &rs, rec + 1, (size_t)n - 1);
@@ -858,6 +895,7 @@ static void *play_fn(void *arg) {
     atomic_store(&talker_on, false);
     atomic_store(&sql_open, false);
     atomic_store(&link_show, VNET_SHOW_IDLE);
+    atomic_store(&link_stopped, false);
     atomic_store(&off_band, false);
     atomic_store(&rx_off_band, false);
     atomic_store(&rx_outside, false);
@@ -866,7 +904,7 @@ static void *play_fn(void *arg) {
     pthread_mutex_lock(&gate_lock);
     apply_path(VPATH_OFF);
     pthread_mutex_unlock(&gate_lock);
-    audio_user_close(a->user);
+    if (!a->node) audio_user_close(a->user);
     if (rs_ok) olivia_resamp_free(&rs);
 
     /* The socket closed: the helper's stdin ends, it says goodbye to its network and exits */
@@ -1054,15 +1092,17 @@ static void timer_cb(lv_timer_t *t) {
         char        text[112], rf[48] = "", rx[48] = "";
         vnet_show_t s    = (vnet_show_t)atomic_load(&link_show);
         const char *what = s == VNET_SHOW_TX ? " [TX]" : s == VNET_SHOW_ID ? " [ID]" : "";
+        vlink_cfg_t c;
 
-        if (P(a, to_rf)) {
+        link_wanted(a, &c);
+        if (c.to_rf) {
             snprintf(rf, sizeof(rf), " %s>RF%s", a->tag,
                      atomic_load(&link_stopped)     ? _("(off)")
-                     : param_i_get(cfg_squelch) == 0 ? _("(no SQL)")
+                     : param_i_get(cfg_squelch) == 0 && !deaf(a) ? _("(no SQL)")
                      : atomic_load(&off_band)        ? _("(no ham band)")
                                                      : "");
         }
-        if (P(a, to_net)) {
+        if (c.to_net) {
             snprintf(rx, sizeof(rx), " RF>%s%s", a->tag,
                      param_i_get(cfg_squelch) == 0  ? _("(no SQL)")
                      : atomic_load(&rx_off_band)    ? _("(no ham band)")
@@ -1137,9 +1177,9 @@ bool vnet_connect(const vnet_app_t *a) {
     const vnet_app_t *was = vnet_current();
 
     prepare();
-    window_app = a;
+    if (!a->node) window_app = a;
     if (was && was != a) {
-        msg_schedule_text_fmt("%s %s, %s %s", was->name, _("off"), a->name, _("on"));   /* one session at a time */
+        msg_schedule_text_fmt("%s %s, %s %s", _(was->name), _("off"), _(a->name), _("on"));     /* one at a time */
     }
     want       = a;
     relaunches = 0;
@@ -1152,7 +1192,7 @@ bool vnet_connect(const vnet_app_t *a) {
         want = NULL;
         return false;
     }
-    if (P(a, to_rf) || P(a, to_net)) {
+    if (!a->node && (P(a, to_rf) || P(a, to_net))) {
         msg_schedule_text_fmt("%s: %s%s%s%s", _("Simplex repeater on"), P(a, to_rf) ? a->net : "",
                               P(a, to_rf) ? _(" to RF ") : "", P(a, to_net) ? _("RF to ") : "", P(a, to_net) ? a->net : "");
     }
@@ -1306,11 +1346,15 @@ void vnet_put_mic(size_t nsamples, const int16_t *samples) {
 
 /* Audio thread: the receiver's audio. Its level is the squelch (the base mutes it with the squelch closed), read only
  * while it is the receiver's (the path the radio's own, the radio receiving); while the link sends the receiver to
- * the network, it goes to the helper at 16 kHz */
+ * the network, it goes to the helper at 16 kHz.
+ * Right after the link's own transmission a burst is the receiver coming back, not a station: with the whole hang it
+ * held the squelch open past VLINK_HOLD_MS, and a second of nothing went to the network after each relayed message */
 void vnet_put_rx(size_t n, const int16_t *samples) {
     static vlink_sql_t sql;
     static double      sum;
     static int         count;
+    static uint64_t    own_ms;      /* the link's own transmission was last on */
+    uint64_t           now = get_time();
     float              in[MIC_BLOCK], out[MIC_BLOCK / 2 + 8];
     int16_t            pcm[MIC_BLOCK / 2 + 8];
 
@@ -1324,13 +1368,16 @@ void vnet_put_rx(size_t n, const int16_t *samples) {
     bool valid = atomic_load(&path_now) == VPATH_OFF && radio_get_state() == RADIO_RX && !radio_get_modem() &&
                  !radio_get_ptt();
 
+    if (atomic_load(&tx_live)) own_ms = now;
+    uint32_t hang = now - own_ms < VLINK_HOLD_MS ? VLINK_TAIL_MS : VLINK_HANG_MS;
+
     for (size_t i = 0; i < n; i++) {
         sum += (double)samples[i] * samples[i];
         if (++count == SQL_BLOCK) {
             int rms = (int)sqrt(sum / count);
 
             if (valid) {
-                atomic_store(&sql_open, vlink_sql_step(&sql, rms, 20, VLINK_HANG_MS));
+                atomic_store(&sql_open, vlink_sql_step(&sql, rms, 20, hang));
             } else {
                 memset(&sql, 0, sizeof(sql));
                 atomic_store(&sql_open, false);

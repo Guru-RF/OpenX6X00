@@ -8,6 +8,7 @@ import base64
 import binascii
 import csv
 import fcntl
+import glob
 import hashlib
 import io
 import ipaddress
@@ -1883,8 +1884,8 @@ def winlink_secrets():
 
 def stored_secrets():
     """Every secret the radio keeps: the Wavelog key and its live link's secret path, the QRZ, HOTA and WWFF keys, the
-    Winlink passwords, the WiFi passwords, the Zello password and developer key, SVXConnect's private key, the DMR
-    hotspot password"""
+    Winlink passwords, the WiFi passwords, the Zello password and developer key, SVXConnect's private key, the SvxLink
+    repeater's password and private key, the DMR hotspot password"""
     wl = wavelog_read()
     found = {wl.get("key", ""), wl.get("cat_token", ""), field_key("hota.conf"), field_key("wwff.conf")}
     found.add(eqsl.read().get("password", ""))
@@ -1894,7 +1895,23 @@ def stored_secrets():
     found.update(wifi_secrets())
     found.update(zello_secrets())
     found.update(svx_secrets())
+    found.update(node_secrets())
     found.update(dmr_secrets())
+    return found
+
+
+def node_secrets():
+    """The SvxLink repeater's password and its private keys' lines. The GUI alone writes them (src/node_conf.h)"""
+    found = set()
+    for path in [os.path.join(settings.NODE_DIR, "repeater.conf"), *glob.glob(settings.NODE_DIR + "/pki/*/*.key")]:
+        try:
+            with open(path, encoding="utf-8", errors="replace") as f:
+                lines = f.read(16384).splitlines()
+        except OSError:
+            continue
+        found.update(line[9:] for line in lines if line.startswith("password="))
+        if path.endswith(".key"):
+            found.update(line for line in lines if len(line) >= 8 and "-----" not in line)
     return found
 
 
@@ -5099,8 +5116,8 @@ def backup_files():
             "cw_trainer.json": ("cw", settings.CW_TRAINER_FILE),
             "bootlogo.png": ("bootpic", settings.BOOT_PICTURE),
             # The apps' own lists and settings, none of their accounts or keys (Zello's account.conf and
-            # private_key.pem, SVXConnect's pki/, the DMR hotspot password stay out): the GUI reads each again when
-            # its app opens, GhostNet's when it changes
+            # private_key.pem, SVXConnect's pki/, the SvxLink repeater's folder, the DMR hotspot password stay out): the
+            # GUI reads each again when its app opens, GhostNet's when it changes
             "ghostnet.conf": ("apps", settings.GHOSTNET_CONF),
             "ghostnet_nets.txt": ("apps", settings.GHOSTNET_NETS_USER),
             "iradio/favorites.tsv": ("apps", settings.IRADIO_FAV_FILE),

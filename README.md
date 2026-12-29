@@ -83,7 +83,7 @@ would lose them: download the Backup from the web configurator first. More in th
 | **Logging** | Uploads to [Wavelog](docs/MANUAL.md#wavelog), QRZ Logbook and [World Radio League](docs/MANUAL.md#world-radio-league) |
 | **[Winlink](docs/MANUAL.md#winlink)** | Email over HF from the radio alone |
 | **Bands and signals** | [Bands](docs/MANUAL.md#bands), [Propagation](docs/MANUAL.md#propagation) and a [Scanner](docs/MANUAL.md#scanner) |
-| **Over the internet** | [Zello](docs/MANUAL.md#zello), [SVXConnect](docs/MANUAL.md#svxconnect), [DMR](docs/MANUAL.md#dmr) (listening only), [radio stations](docs/MANUAL.md#internet-radio), [Weather](docs/MANUAL.md#weather) and [Flights](docs/MANUAL.md#flights) |
+| **Over the internet** | [Zello](docs/MANUAL.md#zello), [SVXConnect](docs/MANUAL.md#svxconnect), an [SvxLink repeater](docs/MANUAL.md#svxlink-repeater), [DMR](docs/MANUAL.md#dmr) (listening only), [radio stations](docs/MANUAL.md#internet-radio), [Weather](docs/MANUAL.md#weather) and [Flights](docs/MANUAL.md#flights) |
 | **Remote** | The radio in a [browser](docs/MANUAL.md#browser-panel), a [web configurator](docs/MANUAL.md#web-configurator), a [TCI server](docs/MANUAL.md#tci-server) and [Tailscale](docs/MANUAL.md#tailscale) |
 | **[Bluetooth](docs/MANUAL.md#bluetooth)** | Headphones, keyboards and CAT |
 | **[Speech](docs/MANUAL.md#speech)** | The screen, keys and decoded text spoken, for blind and low-vision operators |

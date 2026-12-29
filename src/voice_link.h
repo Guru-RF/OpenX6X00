@@ -42,6 +42,7 @@ extern "C" {
 
 #define VLINK_HOLD_MS     500       /* after any transmission: nothing new (the TX's tail, the receiver back) */
 #define VLINK_HANG_MS     1500      /* the squelch closed this long: the message to the network ends */
+#define VLINK_TAIL_MS     100       /* ... within VLINK_HOLD_MS of our own transmission: closed again after this */
 
 typedef struct {
     bool        to_rf;          /* the network to RF */
