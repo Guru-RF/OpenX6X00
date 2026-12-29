@@ -463,6 +463,7 @@ static button_data_t btn_hfdl = app_btn("HFDL", ACTION_APP_HFDL);
 static button_data_t btn_flights = app_btn("Flights", ACTION_APP_FLIGHTS);
 static button_data_t btn_aero = app_btn("HF Air\nBand", ACTION_APP_AERO);
 static button_data_t btn_cb = app_btn("CB", ACTION_APP_CB);
+static button_data_t btn_swl = app_btn("SWL list", ACTION_APP_SWL);
 static button_data_t btn_meteo = app_btn("Weather", ACTION_APP_METEO);
 static button_data_t btn_mail = app_btn("Mail", ACTION_APP_MAIL);
 static button_data_t btn_gps = {.type = BTN_TEXT, .label = "GPS /\nClock", .press = app_press,
@@ -588,7 +589,7 @@ static const struct {
     {&btn_zello, APPID_ZELLO},       {&btn_svx, APPID_SVX},               {&btn_flights, APPID_FLIGHTS},
     {&btn_aero, APPID_AERO},         {&btn_cb, APPID_CB},                 {&btn_meteo, APPID_METEO},
     {&btn_mail, APPID_MAIL},         {&btn_dmr, APPID_DMR},               {&btn_hfdl, APPID_HFDL},
-    {&btn_xota, APPID_XOTA},         {&btn_cwconsole, APPID_CW_CONSOLE},
+    {&btn_xota, APPID_XOTA},         {&btn_cwconsole, APPID_CW_CONSOLE}, {&btn_swl, APPID_SWL},
 };
 
 #define APP_BTNS  ARRAY_SIZE(app_btns)

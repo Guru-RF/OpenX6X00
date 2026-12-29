@@ -48,6 +48,7 @@ static const key_action_t front_actions[] = {
     {"APP Bands", ACTION_APP_BANDS, "Bands"},
     {"APP Propagation", ACTION_APP_PROPAGATION, "Propa-\ngation"},
     {"APP Channels", ACTION_APP_CHANNELS, "Channels"},
+    {"APP SWL list", ACTION_APP_SWL, "SWL list"},
     {"APP Scanner", ACTION_APP_SCAN, "Scanner"},
     {"APP Internet radio", ACTION_APP_IRADIO, "Internet\nradio"},
     {"APP Zello", ACTION_APP_ZELLO, "Zello"},

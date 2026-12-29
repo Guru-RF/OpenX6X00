@@ -9,12 +9,12 @@
  *  app of a later version, a typing error); "settings" is never taken; the text written back is in the apps' order
  *  and reads back as the same set, whole names only when the room is short. An app added later: a setting written
  *  before it existed does not name it, so it is shown. Hiding and showing one app leaves the others as they were.
- *  The pages: the APP bar's 26 apps on seven pages as the manual has them; with apps hidden the others close
+ *  The pages: the APP bar's 27 apps on seven pages as the manual has them; with apps hidden the others close
  *  up in the same order on fewer pages, no gap before the last page's end; all but Settings hidden leaves one page
  *  with Settings; a page past the last has the last one's apps.
  *
  *  The sources are read too: the APP grid's table (src/apps_menu.c) names every app once, and the bar's (src/
- *  button_bar.cpp) the 26 of this test's order once and no other. The web Display page has no list of its own: it
+ *  button_bar.cpp) the 27 of this test's order once and no other. The web Display page has no list of its own: it
  *  shows the radio's (tools/apps_web).
  *
  *    apps_hide_test <src dir>
@@ -49,7 +49,7 @@ static const uint8_t bar[] = {
     APPID_PROPAGATION, APPID_SCAN,      APPID_IRADIO,     APPID_ZELLO,
     APPID_SVX,         APPID_FLIGHTS,   APPID_AERO,       APPID_CB,
     APPID_METEO,       APPID_MAIL,      APPID_DMR,        APPID_HFDL,
-    APPID_XOTA,        APPID_CW_CONSOLE,
+    APPID_XOTA,        APPID_CW_CONSOLE, APPID_SWL,
 };
 
 #define BAR_N ((int)(sizeof(bar) / sizeof(bar[0])))
@@ -93,7 +93,7 @@ static void sources(const char *src) {
         "APPID_CHANNELS", "APPID_SCAN",     "APPID_SWRSCAN",    "APPID_RECORDER", "APPID_CWTRAINER",
         "APPID_CW_CONSOLE", "APPID_CW_KBD",  "APPID_MAIL",      "APPID_GPS",        "APPID_SCREEN_REC", "APPID_WALKIE",
         "APPID_BIRDIE",  "APPID_IRADIO",    "APPID_ZELLO",      "APPID_SVX",    "APPID_DMR",
-        "APPID_FLIGHTS", "APPID_AERO",      "APPID_HFDL", "APPID_CB",         "APPID_METEO",  "APPID_SETTINGS",
+        "APPID_FLIGHTS", "APPID_AERO",      "APPID_HFDL", "APPID_CB",         "APPID_METEO",  "APPID_SWL", "APPID_SETTINGS",
     };
     char *grid = slurp(src, "apps_menu.c"), *bar_src = slurp(src, "button_bar.cpp");
     char  what[96];
@@ -190,26 +190,27 @@ int main(int argc, char **argv) {
     check(apps_hidden_set(hidden, APPID_COUNT, true) == hidden && apps_hidden_set(hidden, -1, true) == hidden, "an id that is none hidden");
 
     /* The pages: nothing hidden, the first six pages unchanged */
-    check(BAR_N == 26 && apps_shown(bar, BAR_N, 0, out) == BAR_N && !memcmp(out, bar, sizeof(bar)), "nothing hidden: not all 26 in order");
-    check(apps_pages(BAR_N, APPS_PER_PAGE) == 7, "26 apps are not seven pages");
+    check(BAR_N == 27 && apps_shown(bar, BAR_N, 0, out) == BAR_N && !memcmp(out, bar, sizeof(bar)), "nothing hidden: not all 27 in order");
+    check(apps_pages(BAR_N, APPS_PER_PAGE) == 7, "27 apps are not seven pages");
     check(at(0, 0, 0) == APPID_MODES && at(0, 0, 3) == APPID_RECORDER, "APP 1:7");
     check(at(0, 1, 0) == APPID_SETTINGS && at(0, 1, 3) == APPID_CHANNELS, "APP 2:7");
     check(at(0, 2, 2) == APPID_SCREEN_REC && at(0, 3, 0) == APPID_PROPAGATION && at(0, 4, 3) == APPID_CB, "APP 3:7 to 5:7");
     check(at(0, 5, 0) == APPID_METEO && at(0, 5, 1) == APPID_MAIL && at(0, 5, 2) == APPID_DMR && at(0, 5, 3) == APPID_HFDL, "APP 6:7");
 
-    check(at(0, 6, 0) == APPID_XOTA && at(0, 6, 1) == APPID_CW_CONSOLE && at(0, 6, 2) == -1, "xOTA Hunter and CW Console on APP 7:7");
-    check(at(apps_hidden_parse("xota,cwconsole"), 6, 3) == APPID_HFDL, "hiding Hunter and the Console leaves the original six pages");
+    check(at(0, 6, 0) == APPID_XOTA && at(0, 6, 1) == APPID_CW_CONSOLE && at(0, 6, 2) == APPID_SWL &&
+          at(0, 6, 3) == -1, "xOTA Hunter, CW Console and SWL list on APP 7:7");
+    check(at(apps_hidden_parse("xota,cwconsole,swl"), 6, 3) == APPID_HFDL, "hiding the last three apps leaves the original six pages");
     check(at(apps_hidden_parse("xota"), 6, 0) == APPID_CW_CONSOLE, "hiding Hunter: the Console first on APP 7:7");
 
     /* Hidden: the others close up, in order */
     hidden = apps_hidden_parse("cluster");
-    check(apps_shown(bar, BAR_N, hidden, out) == 25 && out[0] == APPID_MODES && out[1] == APPID_SWRSCAN, "Cluster hidden: 25, SWR Scan second");
+    check(apps_shown(bar, BAR_N, hidden, out) == 26 && out[0] == APPID_MODES && out[1] == APPID_SWRSCAN, "Cluster hidden: 26, SWR Scan second");
     check(at(hidden, 0, 1) == APPID_SWRSCAN && at(hidden, 0, 3) == APPID_SETTINGS && at(hidden, 1, 0) == APPID_CWTRAINER,
           "Cluster hidden: page 1 does not close up, Settings fourth");
-    check(apps_pages(25, APPS_PER_PAGE) == 7 && at(hidden, 5, 1) == APPID_DMR && at(hidden, 5, 2) == APPID_HFDL && at(hidden, 5, 3) == APPID_XOTA &&
-          at(hidden, 6, 0) == APPID_CW_CONSOLE && at(hidden, 6, 1) == -1, "25 apps: six full pages and the Console");
-    hidden = apps_hidden_parse("swrscan,cwtrainer,screenrec,walkie,birdie,iradio,zello,svx,dmr,flights,aero,hfdl,cb,xota");
-    check(apps_shown(bar, BAR_N, hidden, out) == 14 && apps_pages(14, APPS_PER_PAGE) == 4, "14 hidden, 12 of them on the bar: not 14 on four pages");
+    check(apps_pages(26, APPS_PER_PAGE) == 7 && at(hidden, 5, 1) == APPID_DMR && at(hidden, 5, 2) == APPID_HFDL && at(hidden, 5, 3) == APPID_XOTA &&
+          at(hidden, 6, 0) == APPID_CW_CONSOLE && at(hidden, 6, 1) == APPID_SWL && at(hidden, 6, 2) == -1, "26 apps: six full pages and two apps");
+    hidden = apps_hidden_parse("swrscan,cwtrainer,screenrec,walkie,birdie,iradio,zello,svx,dmr,flights,aero,hfdl,cb,xota,swl");
+    check(apps_shown(bar, BAR_N, hidden, out) == 14 && apps_pages(14, APPS_PER_PAGE) == 4, "15 hidden, 13 of them on the bar: not 14 on four pages");
     check(at(hidden, 0, 0) == APPID_MODES && at(hidden, 0, 1) == APPID_CLUSTER && at(hidden, 0, 2) == APPID_RECORDER &&
           at(hidden, 0, 3) == APPID_SETTINGS, "14 left: page 1");
     check(at(hidden, 2, 3) == APPID_METEO && at(hidden, 3, 0) == APPID_MAIL && at(hidden, 3, 1) == APPID_CW_CONSOLE && at(hidden, 3, 2) == -1, "14 left: pages 3 and 4");

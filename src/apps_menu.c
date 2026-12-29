@@ -77,6 +77,7 @@ static const struct {
     {"HFDL", "HF aircraft data, ACARS", "flights", OPEN_APP, ACTION_APP_HFDL, APPID_HFDL},
     {"CB", "27 MHz channels", "cb", OPEN_APP, ACTION_APP_CB, APPID_CB},
     {"Weather", "Forecast, warnings", "meteo", OPEN_APP, ACTION_APP_METEO, APPID_METEO},
+    {"SWL list", "Broadcasts on air", "iradio", OPEN_APP, ACTION_APP_SWL, APPID_SWL},
     {"Settings", "All settings", "settings", OPEN_APP, ACTION_APP_SETTINGS, APPID_SETTINGS},
 };
 
