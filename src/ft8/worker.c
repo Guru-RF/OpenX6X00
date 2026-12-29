@@ -268,6 +268,14 @@ void ftx_worker_reset() {
     }
 }
 
+int16_t *ftx_worker_ft8_samples(const ftx_message_t *msg, uint16_t signal_freq, uint32_t sample_rate,
+                                uint32_t *n_samples) {
+    uint8_t tones[FT8_NN];
+
+    ft8_encode(msg->payload, tones);
+    return gfsk_synth(tones, FT8_NN, signal_freq, FT8_SYMBOL_BT, FT8_SYMBOL_PERIOD, sample_rate, n_samples);
+}
+
 bool ftx_worker_generate_tx_samples(const char *text, const uint16_t signal_freq, const uint32_t sample_rate,
                                     int16_t **samples, uint32_t *n_samples) {
     ftx_message_t    msg;
@@ -278,21 +286,15 @@ bool ftx_worker_generate_tx_samples(const char *text, const uint16_t signal_freq
         return false;
     }
 
-    uint8_t tones[n_tones];
-    float   symbol_bt;
+    int16_t *out;
 
-    switch (wf.protocol) {
-    case FTX_PROTOCOL_FT8:
-        ft8_encode(msg.payload, tones);
-        symbol_bt = FT8_SYMBOL_BT;
-        break;
-    case FTX_PROTOCOL_FT4:
+    if (wf.protocol == FTX_PROTOCOL_FT8) {
+        out = ftx_worker_ft8_samples(&msg, signal_freq, sample_rate, n_samples);
+    } else {
+        uint8_t tones[FT4_NN];
         ft4_encode(msg.payload, tones);
-        symbol_bt = FT4_SYMBOL_BT;
-        break;
+        out = gfsk_synth(tones, FT4_NN, signal_freq, FT4_SYMBOL_BT, symbol_period, sample_rate, n_samples);
     }
-
-    int16_t *out = gfsk_synth(tones, n_tones, signal_freq, symbol_bt, symbol_period, sample_rate, n_samples);
     if (!out) {
         LV_LOG_ERROR("gfsk_synth allocation failed");
         return false;

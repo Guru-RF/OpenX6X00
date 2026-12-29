@@ -21,6 +21,7 @@
 
 #include <stdbool.h>
 #include <stdint.h>
+#include <ft8lib/message.h>
 
 #ifdef __cplusplus
 extern "C" {
@@ -37,6 +38,9 @@ typedef enum {
 /* Latest FT8 selection the player can still accept, seconds from the slot boundary.
  * slot_run checks the actual sample count and time again before keying. */
 float tx_worker_ft8_limit(void);
+
+/* One FT8 slot from an already packed message, independent of the FT8 app's selected protocol. */
+tx_worker_rc_t tx_worker_ft8(const ftx_message_t *msg, tx_abort_fn_t abort_check, void *ctx);
 
 /* Transmit tx_text */
 tx_worker_rc_t tx_worker_run(const char    *tx_text,

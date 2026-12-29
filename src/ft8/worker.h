@@ -9,6 +9,7 @@
 #pragma once
 
 #include <ft8lib/constants.h>
+#include <ft8lib/message.h>
 
 #include <complex.h>
 #include <stdbool.h>
@@ -31,6 +32,10 @@ void ftx_worker_reset();
 /// @brief Our callsign, kept in the callsign hash table so that a reply to a non-standard one ("<KF0QGT/6Y> W1ABC
 /// -05") decodes. Set before ftx_worker_init()
 void ftx_worker_set_own_call(const char *call);
+
+/* A packed FT8 message, also for TX without a running decoder (Field Ops). */
+int16_t *ftx_worker_ft8_samples(const ftx_message_t *msg, uint16_t signal_freq, uint32_t sample_rate,
+                                uint32_t *n_samples);
 
 /// @brief Generate audio samples for TX
 /// @param[in] text message to send

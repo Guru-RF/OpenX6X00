@@ -17,7 +17,7 @@
 #include <time.h>
 
 #include "../cfg/cfg_api.h"     /* cfg_ft8_protocol */
-#include "../params/params.h"
+#include "../audio.h"
 #include "../tx_player.h"       /* tx_player_play, tx_player_stream */
 #include "../tx_info.h"         /* tx_info_set_length: the slot in the strip */
 #include "ft2.h"                /* ftx_slot_time */
@@ -121,15 +121,23 @@ static tx_worker_rc_t slot_run(int16_t *samples, uint32_t n_samples, uint32_t ra
                 (double)past / rate);
         return TX_WORKER_LATE;
     }
-    if (into < 0) {
-        sleep_ns(-into);
-        if (abort_check && abort_check(abort_check_ctx)) return TX_WORKER_STOPPED;
-    }
+    if (into < 0) sleep_ns(-into);
+    if (abort_check && abort_check(abort_check_ctx)) return TX_WORKER_STOPPED;
     tx_info_set_length(t.slot);
     return tx_player_stream(slot_fill, &t, offset_hz, base_gain_offset, abort_check,
                             abort_check_ctx)
                ? TX_WORKER_SENT
                : TX_WORKER_STOPPED;
+}
+
+tx_worker_rc_t tx_worker_ft8(const ftx_message_t *msg, tx_abort_fn_t abort_check, void *ctx) {
+    uint32_t n;
+    int16_t *samples = ftx_worker_ft8_samples(msg, TX_PLAYER_AUDIO_HZ, AUDIO_PLAY_RATE, &n);
+    if (!samples) return TX_WORKER_STOPPED;
+    tx_worker_rc_t rc = slot_run(samples, n, AUDIO_PLAY_RATE, FTX_PROTOCOL_FT8, TX_PLAYER_AUDIO_HZ,
+                                 tx_player_base_gain_offset(), abort_check, ctx);
+    free(samples);
+    return rc;
 }
 
 /* The FT8/FT4/FT2 message as audio, sent by tx_player.c (keying, level, power cap, VFO). FT8 and FT4 lined up with

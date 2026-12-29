@@ -21,6 +21,7 @@
 #include "buttons.h"
 #include "cb.h"
 #include "cfg/cfg_api.h"
+#include "cfg/digital_modes.h"
 #include "cluster/client.h"
 #include "cluster/spots.h"
 #include "cw_encoder.h"
@@ -32,6 +33,7 @@
 #include "field/qsy.h"
 #include "field/rbn.h"
 #include "field/refs.h"
+#include "field/sotamat.h"
 #include "ft8_udp.h"
 #include "jtty_tx.h"
 #include "olivia_tx.h"
@@ -58,6 +60,7 @@
 #include "styles.h"
 #include "textarea_window.h"
 #include "theme.h"
+#include "tx_player.h"
 #include "util.h"
 #include "vol.h"
 
@@ -176,6 +179,8 @@ static void prog_info_update(void);
 static void refresh(void);
 static bool map_here(void);
 static bool        kbd_open;
+static char        sm_text[SOTAMAT_LEN + 1];  /* this activation only */
+static lv_obj_t   *sm_box, *sm_message, *sm_freq, *sm_status;
 
 /* Reference screen */
 static lv_obj_t *info_ref, *info_name, *info_lines, *info_dot, *info_state;
@@ -1298,6 +1303,15 @@ static button_data_t b_ref2   = {.type = BTN_TEXT_FN, .label_fn = ref2_label, .p
 static button_data_t b_ref3   = {.type = BTN_TEXT, .label = "(3:3)", .press = page_cb, .hold = page_back_cb};
 static button_data_t b_act1   = {.type = BTN_TEXT, .label = "(1:2)", .press = page_cb, .hold = page_back_cb};
 static button_data_t b_act2   = {.type = BTN_TEXT, .label = "(2:2)", .press = page_cb, .hold = page_back_cb};
+static void sm_text_cb(button_data_t *b);
+static void sm_band_cb(button_data_t *b);
+static void sm_prev_cb(button_data_t *b);
+static void sm_send_cb(button_data_t *b);
+static void sm_page(bool open);
+static button_data_t b_act3   = {.type = BTN_TEXT, .label = "(3:3)", .press = page_cb, .hold = page_back_cb};
+static button_data_t b_smtext = {.type = BTN_TEXT, .label = "SOTAmat\nText", .press = sm_text_cb};
+static button_data_t b_smband = {.type = BTN_TEXT, .label = "FT8\nBand", .press = sm_band_cb, .hold = sm_prev_cb};
+static button_data_t b_smsend = {.type = BTN_TEXT, .label = "Send 3x", .press = sm_send_cb};
 static button_data_t b_act    = {.type = BTN_TEXT_FN, .label_fn = activate_label, .press = activate_cb};
 static const char *spot_label(void);
 static button_data_t b_spot   = {.type = BTN_TEXT_FN, .label_fn = spot_label, .press = spot_cb};
@@ -1327,6 +1341,7 @@ static buttons_page_t page_ref2  = {.items = {&b_ref2, &b_update, &b_reccq, &b_c
 static buttons_page_t page_ref3  = {.items = {&b_ref3, &b_view, &b_zout, &b_zin, &b_back}};
 static buttons_page_t page_act1  = {.items = {&b_act1, &b_cq, &b_log, &b_spot, &b_back}};
 static buttons_page_t page_act2  = {.items = {&b_act2, &b_act, &b_band, &b_reccq, &b_back}};   /* b_book: LOG hidden */
+static buttons_page_t page_act3  = {.items = {&b_act3, &b_smtext, &b_smband, &b_smsend, &b_back}};
 static buttons_page_t page_bands = {.items = {&b_bands, &b_beacon, &b_tune, NULL, &b_back}};
 static buttons_page_t page_log   = {.items = {&b_logpg, &b_log, &b_qrz, &b_qrzprof, &b_back}};
 
@@ -1383,15 +1398,26 @@ static const char *ref2_label(void) {
     return map_here() ? "(2:3)" : "(2:2)";
 }
 
+static bool has_sotamat(void) {
+    return st.prog == 'S' || st.prog == 'P';
+}
+
+static void change_page(buttons_page_t *page) {
+    if (kbd_open) return;
+    if (sm_box || page == &page_act3) sm_page(page == &page_act3);
+    buttons_unload_page();
+    buttons_load_page(page);
+}
+
 static void page_cb(button_data_t *b) {
     buttons_page_t *next = b == &b_ref1   ? &page_ref2
                            : b == &b_ref2 ? (map_here() ? &page_ref3 : &page_ref1)
                            : b == &b_ref3 ? &page_ref1
                            : b == &b_act1 ? &page_act2
+                           : b == &b_act2 ? (has_sotamat() ? &page_act3 : &page_act1)
                                           : &page_act1;
 
-    buttons_unload_page();
-    buttons_load_page(next);
+    change_page(next);
 }
 
 /* Held: the page before (#317) */
@@ -1399,11 +1425,11 @@ static void page_back_cb(button_data_t *b) {
     buttons_page_t *prev = b == &b_ref1   ? (map_here() ? &page_ref3 : &page_ref2)
                            : b == &b_ref2 ? &page_ref1
                            : b == &b_ref3 ? &page_ref2
-                           : b == &b_act1 ? &page_act2
+                           : b == &b_act1 ? (has_sotamat() ? &page_act3 : &page_act2)
+                           : b == &b_act3 ? &page_act2
                                           : &page_act1;
 
-    buttons_unload_page();
-    buttons_load_page(prev);
+    change_page(prev);
 }
 
 static void view_cb(button_data_t *b) {
@@ -1441,6 +1467,7 @@ static void exit_cb(button_data_t *b) {
 }
 
 static void back_cb(button_data_t *b) {
+    if (sm_box && kbd_open) return;
     show(SCR_HOME);
 }
 
@@ -1922,7 +1949,7 @@ static void act_update(void) {
     lv_label_set_text(act_band, band[0] ? band : "--");
     freq_text(buf, sizeof(buf), hz);
     lv_label_set_text(act_freq, buf);
-    lv_label_set_text(act_mode, shown_mode());
+    lv_label_set_text(act_mode, sotamat_active() ? "FT8" : shown_mode());
 
     /* S-meter: 9 S units of 6 dB, then +10 .. +40 */
     int db = meter_get_raw_db();
@@ -2023,6 +2050,8 @@ static void build_act(void) {
     act_update();
     lv_label_set_text(status, is_cw() ? "CQ calls in CW.  Log QSO: call [rst sent [rst rcvd]]"
                                       : "CQ sends your voice CQ (Rec CQ: page 2).  Log QSO: call [rst...]");
+    b_act1.label = has_sotamat() ? "(1:3)" : "(1:2)";
+    b_act2.label = has_sotamat() ? "(2:3)" : "(2:2)";
     buttons_load_page(&page_act1);
 }
 
@@ -2987,6 +3016,7 @@ static void chips_layout(void) {
 }
 
 static void show(screen_t s) {
+    if (sm_box) sm_page(false);
     units_take();       /* what is built from here on in the units of now */
     if (st.screen != s)
         sel = 0;
@@ -3025,7 +3055,7 @@ static void show(screen_t s) {
 }
 
 static void refresh(void) {
-    if (dialog.run)
+    if (dialog.run && !sm_box)   /* an updated log must not dismiss the SOTAmat page */
         show(st.screen);
 }
 
@@ -3066,7 +3096,8 @@ static bool spot_job(bool qrt) {
 static void qsy_cb(lv_timer_t *t) {
     bool moved;
 
-    if (!st.active || !prog_of(st.ref.type)->site || !qsy.spot_at) {
+    /* The three FT8 slots are not a move of the activation. */
+    if (sotamat_active() || !st.active || !prog_of(st.ref.type)->site || !qsy.spot_at) {
         return;
     }
     moved = abs(cparam_i_get(cfg_fg_freq) - spot_hz) >= 1000 || strcmp(shown_mode(), spot_mode);
@@ -3095,6 +3126,7 @@ static bool activation_start(void) {
         msg_update_text_fmt("Set your callsign in Settings");
         return false;
     }
+    sm_text[0] = 0;
     st.active = true;
     st.spot[0] = st.upload[0] = 0;
     st.start  = time(NULL);
@@ -3568,6 +3600,130 @@ static bool log_ok(void) {
 static bool kbd_cancel(void) {
     kbd_end();
     return true;
+}
+
+/* SOTA and POTA activation, page 3. Cover just the CQ box so the dial and
+ * the activation stay visible. The preset is separate from the spot in the text. */
+static cfg_digital_preset_t sm_presets[48];
+static int sm_count, sm_index;
+static int32_t sm_hz = 14074000;
+
+static void sm_ready(void) {
+    lv_label_set_text(sm_message, sm_text[0] ? sm_text : "Enter 13 characters");
+    if (!sm_count) {
+        lv_label_set_text(sm_status, "No FT8 frequencies configured");
+        return;
+    }
+    sm_hz = sm_presets[sm_index].freq;
+    lv_label_set_text_fmt(sm_freq, "FT8  %s   %.4f MHz   USB-D", field_band(sm_hz), sm_hz / 1e6);
+    lv_label_set_text_fmt(sm_status, "%.1f W    Check the clock before sending", tx_player_power());
+}
+
+static void sm_buttons(void) {
+    bool active = sotamat_active();
+    buttons_disabled(&b_smtext, active);
+    buttons_disabled(&b_smband, active || !sm_count);
+    b_smsend.label = active ? "Stop" : "Send 3x";
+    buttons_disabled(&b_smsend, !sm_count);
+    buttons_mark(&b_smsend, active);
+}
+
+static void sm_page(bool open) {
+    if (!open) {
+        sotamat_finish(true);
+        lv_obj_del(sm_box);
+        sm_box = NULL;
+        return;
+    }
+    sm_count = cfg_digital_list(CFG_DIG_TYPE_FT8, sm_presets, ARRAY_SIZE(sm_presets));
+    sm_index = 0;
+    for (int i = 1; i < sm_count; i++)
+        if (abs(sm_presets[i].freq - sm_hz) < abs(sm_presets[sm_index].freq - sm_hz)) sm_index = i;
+
+    sm_box = panel(body, 21, 111, 558, body_h - STATUS_H - 130);
+    lv_obj_set_style_border_color(sm_box, prog_accent(), 0);
+    lv_label_set_text(label(sm_box, VF(24), prog_accent(), 14, 8, 526), "SOTAmat message from the phone app");
+    sm_message = label(sm_box, VF(40), TC(text), 14, 44, 526);
+    sm_freq = label(sm_box, VF(28), TC(text), 14, 104, 526);
+    sm_status = label(sm_box, VF(22), TC(text_dim), 14, 154, 526);
+    sm_ready();
+    sm_buttons();
+}
+
+static bool sm_text_ok(void) {
+    const char *text = textarea_window_get();
+    const char *why = sotamat_check(text);
+    if (why) {
+        msg_update_text_fmt("%s", why);
+        return false;
+    }
+    memcpy(sm_text, text, sizeof(sm_text));
+    kbd_end();
+    sm_ready();
+    return true;
+}
+
+static void sm_text_cb(button_data_t *b) {
+    if (kbd_open || sotamat_active()) return;
+    kbd_open = true;
+    lv_group_remove_obj(dialog.obj);
+    textarea_window_open_w_label(sm_text_ok, kbd_cancel, "SOTAmat: ");
+    textarea_window_set(sm_text);  /* leave room for a 14th character so it can be refused */
+}
+
+static void sm_band_step(int dir) {
+    if (kbd_open || sotamat_active() || !sm_count) return;
+    sm_index = (sm_index + sm_count + dir) % sm_count;
+    sm_ready();
+}
+
+static void sm_band_cb(button_data_t *b) {
+    sm_band_step(1);
+}
+
+static void sm_prev_cb(button_data_t *b) {
+    sm_band_step(-1);
+}
+
+static void sm_poll(bool stop) {
+    bool done = sotamat_finish(stop);
+    int sent = sotamat_sent();
+
+    if (done) {
+        sm_buttons();
+        lv_label_set_text_fmt(sm_status, "%s   %d / %d sent", sent == SOTAMAT_SENDS ? "Finished" : "Stopped",
+                              sent, SOTAMAT_SENDS);
+    } else {
+        lv_label_set_text_fmt(sm_status, "%s   %d / %d sent   %.1f W", radio_get_modem() ? "TX" : "Waiting",
+                              sent, SOTAMAT_SENDS, tx_player_power());
+    }
+}
+
+void dialog_field_stop_sotamat(void) {
+    if (sotamat_active()) {
+        sm_poll(true);
+        act_update();
+    }
+}
+
+static void sm_send_cb(button_data_t *b) {
+    if (kbd_open || !sm_count) return;
+    if (sotamat_active()) {
+        dialog_field_stop_sotamat();
+        return;
+    }
+    if (dialog_msg_voice_get_state() != MSG_VOICE_OFF || cw_encoder_state() != CW_ENCODER_IDLE) {
+        msg_update_text_fmt("Stop voice or CW first");
+        return;
+    }
+    const char *why = sotamat_start(sm_text, sm_hz);
+    if (why) {
+        msg_update_text_fmt("%s", why);
+        return;
+    }
+    sm_buttons();
+    sm_poll(false);
+    act_update();
 }
 
 static void log_cb(button_data_t *b) {
@@ -4388,6 +4544,7 @@ static void timer_cb(lv_timer_t *t) {
     }
     maps_tick(now);
     maps_badge(head_maps);
+    if (sotamat_active()) sm_poll(false);
     msg_voice_poll(false);
     log_watch();
     chips_update();   /* the app or the radio's own keys may change them too */
@@ -4478,6 +4635,7 @@ static void construct_cb(lv_obj_t *parent) {
 
 static void destruct_cb(void) {
     cq_level_adj = false;
+    if (sm_box) sm_page(false);
     msg_voice_poll(true);   /* never leaves a recording open or the radio keyed */
     if (kbd_open) {
         textarea_window_close();

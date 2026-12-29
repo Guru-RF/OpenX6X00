@@ -6897,12 +6897,28 @@ the start and the last call.
 - Spot: a POTA self-spot on pota.app with the frequency and mode of the radio
   (WiFi needed). The first press shows what will be posted and the button
   reads Spot?; press again within 4 s to post.
+- **SOTAmat** works without phone coverage or WiFi. On page 3 of a SOTA or
+  POTA activation, press **SOTAmat Text** and copy the message shown by the
+  phone app. Enter exactly 13 characters, including spaces. FT8 free text
+  accepts A–Z, digits, spaces and `+ - . / ?`. OK keeps the text for this
+  activation. Get a new message from the app if the spot frequency or mode
+  changes.
+- **FT8 Band** steps through the radio's FT8 presets, starting on 20 m.
+  Hold it to step back. Choose a band your antenna can transmit on. The
+  spot frequency is in the message and can be on a different band.
+  Check the clock first, using GPS or Time Sync in the FT8 app if needed.
+- Only **Send 3x** starts transmission. The radio switches to USB-D, sends
+  the text in three 15-second FT8 slots at the TX power setting (7 W at
+  most), then returns to the activation frequency and mode. **Stop** or
+  leaving page 3 cancels the send and returns to the activation. The count
+  shows transmissions. A monitoring station still has to hear the message
+  for the spot to appear.
 - In POTA the radio also spots by itself: when the activation starts, and
   after a QSY (1 kHz or more away, or another mode) once you have transmitted
   there and stayed a minute. Tuning around and listening doesn't spot. At most one automatic spot in 5 minutes; pota.app keeps
   only your latest spot, so the old frequency goes away. These QSY spots go
   to pota.app only: a DX cluster spot can't be withdrawn.
-- SOTAwatch spots are not available yet (they need an API client approved by
+- Direct SOTAwatch spots are not available yet (they need an API client approved by
   SOTA): post an alert on SOTAwatch and call CQ in CW, RBNHole spots you from
   the Reverse Beacon Network.
 - End (page 2), pressed twice, ends the activation. In POTA, if the
