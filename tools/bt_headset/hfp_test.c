@@ -239,12 +239,24 @@ static void test_call(void) {
     answered("AT+CHUP\r\n", L("OK"));
     check(n_signals == 7, "the command ended with a line feed too");
 
+    /* A BHM-79 ends each command with two carriage returns, and lets go with three commands (#708). In one read, or
+     * the second return in the next one: each command is answered once, and the press is not lost */
+    answered("AT+XEVENT=PTT_DOWN\r\r", L("OK"));
+    answered("AT+BLDN\r\r", L("OK"));
+    answered("AT+XEVENT=PTT_UP\r\rAT+XEVENT=BLE\r\rAT+CHUP\r\r", L("OK") L("OK") L("OK"));
+    check(n_signals == 8, "the press at the end of the read");
+    answered("AT+CHUP\r", L("OK"));
+    answered("\r", "");
+    answered("\rAT+CHUP\r", L("OK"));
+    answered("\r\nAT+CHUP\r\n", L("OK"));
+    check(n_signals == 11, "one signal a press");
+
     /* What is no press: redial, voice dial, a dialled number, the music's own */
     answered("AT+BLDN\r", L("OK"));
     answered("AT+BVRA=1\r", L("OK"));
     answered("ATD123;\r", L("OK"));
     answered("AT+CKPD=200\r", L("OK"));
-    check(n_signals == 7, "no signal");
+    check(n_signals == 11, "no signal");
 
     /* It asks again for another codec while the call is on: not told of a second one */
     answered("AT+BAC=1\r", L("OK"));
