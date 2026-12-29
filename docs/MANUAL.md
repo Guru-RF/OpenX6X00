@@ -6175,7 +6175,8 @@ The buttons:
   heard ("DL1ABC 599 579") to look over, change and save, as the [quick QSO log](#quick-qso-log)
   takes it; nothing is logged before you save.
 - The MSG > CW messages are keyed as typed lines; in them {HIS} is the
-  console's station.
+  console's station. `{LOG}` saves that station and the reports shown by
+  Log QSO without opening the box.
 - Clear empties the text, the station, the calls heard and the line.
 
 Limits, as of this version:
@@ -6345,6 +6346,11 @@ Opera its speed).
   [Opera](#opera) see there.
 - `{CALL}` is your callsign and `{HIS}` the other station's: the last call
   the decoder confirmed (the one Log QSO offers), e.g. `{HIS} UR 599 599 BK`.
+- `{LOG}` saves one QSO with `{HIS}` when the send starts, using the same
+  frequency, mode and reports as Log QSO. It sends no Morse. For example,
+  `{HIS} TU 73 {LOG} CQ POTA de {CALL} pse k` logs the contact and calls CQ.
+  An empty `{HIS}` skips logging. Repeating `{LOG}` in the same message or
+  repeating the message as a beacon adds no further entries.
 - The side panel shows how long the message takes as sent (`{CALL}` filled
   in), whether the beacon is on, and its start and end.
 

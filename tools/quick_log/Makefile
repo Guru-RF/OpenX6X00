@@ -55,7 +55,19 @@ build/cluster_qso_test: cluster_qso_test.c $(QSO_SRC) $(HDRS) $(wildcard $(SRC)/
 	$(CC) $(GUI) $(shell pkg-config --cflags libnm) -DCTY_SD='"/nonexistent/cty.dat"' -DCLUSTER_CONF='"$(CURDIR)/build/cluster-qso.conf"' \
 	  -o $@ cluster_qso_test.c $(QSO_SRC) -Wl,--gc-sections -lm
 
-test: quick_log_x6100 quick_log_x6200 build/cluster_qso_test
+# The Quick Log parser, without the window or the upload workers.
+build/cw_macro.inc: $(SRC)/dialog_field.c
+	mkdir -p build
+	awk '/^static bool (ref_ok|is_cw)\(/,/^}$$/; \
+	  /^static const char \*adif_mode\(/,/^}$$/; /^static void parse_log_text\(/,/^}$$/; \
+	  /^bool dialog_field_qso_log_ref\(/,/^}$$/' $^ > $@
+
+MACRO_SRC := $(SRC)/cw_macro.c $(SRC)/cw_field.c $(SRC)/field/flog.c
+build/cw_macro_test: cw_macro_test.c build/cw_macro.inc $(MACRO_SRC) $(HDRS) $(SRC)/field/flog.h
+	$(CC) $(GUI) -o $@ cw_macro_test.c $(MACRO_SRC) -Wl,--gc-sections -lm
+
+test: quick_log_x6100 quick_log_x6200 build/cluster_qso_test build/cw_macro_test
+	./build/cw_macro_test
 	./build/cluster_qso_test
 	./quick_log_x6100
 	./quick_log_x6200

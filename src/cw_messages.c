@@ -25,6 +25,7 @@
 #include "key_input.h"
 #include "text_popup.h"
 #include "cw_encoder.h"
+#include "cw_macro.h"
 #include "msg_box.h"
 #include "button_bar.h"
 #include "screen_main.h"
@@ -158,7 +159,7 @@ static const char *slow_name(void) {
  * callsign the same */
 static float text_secs(const char *text) {
     if (opera) return OPERA_SYMBOLS * OPERA_SYMBOL_MS(opera_op) / 1000.0f;
-    text = cw_encoder_expand(text);
+    text = cw_macro_expand(text, NULL, NULL);
     if (qrss) {
         int      n  = qrss_plan(text, qrss, NULL, 0);
         cw_el_t *el = n ? malloc(n * sizeof(*el)) : NULL;
@@ -451,6 +452,7 @@ static void update_status(void) {
 
 static void timer_cb(lv_timer_t *t) {
     (void)t;
+    cw_macro_poll();
     if (delete_armed && lv_tick_elaps(delete_armed) > CONFIRM_MS) delete_armed = 0;
     if (adjusting && (buttons_get_cur_page() != &page_3 || sending() || (adjusting == ADJ_QRSS && qrss_band() < 0)))
         set_adjust(ADJ_NONE);
@@ -679,7 +681,7 @@ static void slow_start(const char *text) {
         bcn_sched_t s = sched_set();
         cw_encoder_schedule(&s);
     }
-    if (!(opera ? cw_encoder_send_opera(text, opera_op, beacon_on) : cw_encoder_send_qrss(text, qrss, beacon_on)))
+    if (!(opera ? cw_encoder_send_opera(text, opera_op, beacon_on) : cw_macro_send(text, beacon_on, qrss)))
         msg_update_text_fmt("%s: not started", name);
 }
 
@@ -691,7 +693,7 @@ static void tx_btn_cb(button_data_t *btn) {
     (void)btn;
     if (sending()) cw_encoder_stop();
     else if (opera) slow_start(params.callsign.x);
-    else if (sel_text() && qrss) slow_start(cw_encoder_expand(sel_text()));
+    else if (sel_text() && qrss) slow_start(sel_text());
     else if (sel_text() && radio_key_refused(&f))     /* where the key goes out, on the X6200 in split the dial too */
         radio_say_no_tx("No TX", f, true);
     else if (sel_text() && !radio_say_no_data("No TX", true)) {
@@ -699,7 +701,7 @@ static void tx_btn_cb(button_data_t *btn) {
             bcn_sched_t s = sched_set();
             cw_encoder_schedule(&s);
         }
-        cw_encoder_send(cw_encoder_expand(sel_text()), beacon_on);
+        cw_macro_send(sel_text(), beacon_on, 0);
     }
     timer_cb(NULL);
 }
