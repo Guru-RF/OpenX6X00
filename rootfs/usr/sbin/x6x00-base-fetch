@@ -489,6 +489,7 @@ def put(out, name, data, sha):
         f.flush()
         os.fsync(f.fileno())
     os.replace(path + ".part", path)
+    os.sync()       # FAT gives the new name its size later: a power cut before that can leave it at 0 bytes
     return path
 
 
