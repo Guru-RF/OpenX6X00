@@ -674,6 +674,21 @@ static void d3_cases(lv_obj_t *wf) {
     check(d3_thread_on && !d3_thread_failed, "drawn by the 3D thread (%u pictures)", d3_job.seq);
     d3_image_is("at rest", true);
 
+    printf("Waterfall off while a 3D picture is being drawn\n");
+    slow_3d = true;
+    d3_row();
+    loop(2 * STEP);
+    check(d3_busy, "a picture is being drawn");
+    waterfall_set_visible(false);
+    slow_3d = false;
+    uint32_t last = d3_job.seq;
+    d3_row();
+    loop(4 * STEP);
+    check(!d3_busy && d3_job.seq == last, "the pending picture dropped and no new one drawn");
+    waterfall_set_visible(true);
+    check(d3_settle(), "the waterfall came back");
+    d3_image_is("after showing it again", true);
+
     printf("3D: rows and tunes while a picture is being drawn\n");
     uint32_t before = d3_job.seq;
     bool     was_busy = false;
@@ -772,6 +787,15 @@ int main(void) {
     for (int i = 0; i < WF_H; i++) row();
     loop(300);
     picture_is_rows("at rest, the waterfall full");
+
+    waterfall_set_visible(false);
+    uint16_t last = newest;
+    row();
+    loop(100);
+    picture_is(last, "Waterfall off, a new row leaves the image untouched");
+    waterfall_set_visible(true);
+    loop(100);
+    picture_is_rows("Waterfall back on, the new row drawn");
 
     printf("A tune of 500 Hz from rest, no new line meanwhile\n");
     tune(500);

@@ -2878,6 +2878,15 @@ static void wf_full_set(bool on) {
     wf_tag_update();
 }
 
+static void on_wf_show_change(Subject *subj, void *user_data) {
+    bool show = param_i_get(cfg_wf_show);
+
+    if (!show) {
+        wf_full_set(false);     /* switched off from the web while full screen */
+    }
+    waterfall_set_visible(show);
+}
+
 /* The decoder's text over the whole screen, or back (see text_full). Only while its panel is on the screen */
 static void text_full_set(bool on) {
     if (on == text_full || !text_full_bg || (on && !panel_shown())) {
@@ -2932,6 +2941,10 @@ static void wf_full_toggle(bool say) {
         if (!app) {
             text_full_set(true);    /* nothing without the panel */
         }
+        return;
+    }
+    if (!app && !param_i_get(cfg_wf_show)) {
+        text_full_set(true);    /* skip the waterfall, still allow full-screen decoder text */
         return;
     }
     if (!app && rtty_get_state() != RTTY_OFF && panel_shown()) {
@@ -3047,6 +3060,7 @@ static void build(void) {
     subject_subscribe_delayed((Subject*)cfg_cluster_column, on_cluster_column_change, NULL);
     subject_subscribe_delayed((Subject*)cfg_spectrum_show, on_spectrum_layout_change, NULL);
     subject_subscribe_delayed((Subject*)cfg_spectrum_height, on_spectrum_layout_change, NULL);
+    subject_subscribe_delayed_and_notify((Subject*)cfg_wf_show, on_wf_show_change, NULL);
 
     cw_field_init(obj);
     knobs_init(obj);

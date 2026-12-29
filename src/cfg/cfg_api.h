@@ -126,6 +126,7 @@ extern ParamInt         *cfg_smeter_att;         // p_smeter_att (X6200: p_band_
 extern ParamInt         *cfg_smeter_att_bat;     // X6200: p_band_smeter_att_bat, current band, on battery (#125)
 extern ParamInt         *cfg_smeter_rfg;         // p_smeter_rfg
 extern ParamInt         *cfg_waterfall_speed;    // p_waterfall_speed
+extern ParamInt         *cfg_wf_show;            // p_wf_show
 extern ParamInt         *cfg_wf_mode;            // p_wf_mode
 extern ParamInt         *cfg_wf_3d;              // p_wf_3d
 extern ParamInt         *cfg_wf_3d_colors;       // p_wf_3d_colors

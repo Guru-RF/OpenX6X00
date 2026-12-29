@@ -1915,8 +1915,24 @@ bool waterfall_mini_draw(lv_color_t *buf, lv_coord_t w, lv_coord_t h, uint32_t c
     return true;
 }
 
+/* Hide the image or the hole onto the DRM plane, including their overlays. Keep the rows for Walkie. */
+void waterfall_set_visible(bool show) {
+    if (!show) {
+        lv_obj_add_flag(obj, LV_OBJ_FLAG_HIDDEN);
+        freq_scale_lines_hide(true);    /* the dashed lines are siblings of the waterfall */
+        d3_wait();                      /* drop any picture still on its way to the plane */
+        closeup_pause();
+        d3_drawn_buf = NULL;
+        wfp_full = true;
+    } else if (lv_obj_has_flag(obj, LV_OBJ_FLAG_HIDDEN)) {
+        lv_obj_clear_flag(obj, LV_OBJ_FLAG_HIDDEN);
+        wf_center_freq = radio_center_freq - waterfall_view_shift();
+        waterfall_redraw();
+    }
+}
+
 static void refresh_waterfall(void *arg) {
-    if (!ready || ++refresh_count < refresh_period) {
+    if (!ready || lv_obj_has_flag(obj, LV_OBJ_FLAG_HIDDEN) || ++refresh_count < refresh_period) {
         return;
     }
     refresh_count = 0;

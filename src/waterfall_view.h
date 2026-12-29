@@ -17,6 +17,7 @@
 lv_obj_t *waterfall_init(lv_obj_t *parent);
 /* The height left under the spectrum: at start, and again when the spectrum changes */
 void waterfall_set_height(lv_coord_t h);
+void waterfall_set_visible(bool show);
 
 /* A row from the DSP thread: size dB values over width_hz centred on base_freq (0: not known) */
 void waterfall_data(float *db, uint16_t size, bool tx, uint32_t base_freq, uint32_t width_hz);
