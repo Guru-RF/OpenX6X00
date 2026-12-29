@@ -18,7 +18,7 @@
  *  10 MHz across the bands: it says OUT OF BAND TX, unkeys between every two points outside the bands (the filters
  *  change anywhere there), and never sits on the distress, search and rescue, time signal and radio astronomy
  *  frequencies (safety[]).
- *  Power (Band, Segment, VFO): 1 W as before, or 2, 3, 5 W for a closer look; over 1 W, three readings over 3 in a
+ *  Power: 1 W as before, or 2, 3, 4, 5 W for a closer look; over 1 W, three readings over 3 in a
  *  row bring the power back to 1 W, and the sweep goes on there.
  *  The readings come on the radio thread: dialog_swrscan_update hands each to the GUI thread, where the sweep moves,
  *  stops between two bands and ends (the VFO settings put back there, as Stop does).
@@ -27,6 +27,7 @@
  */
 
 #include "swrscan_window.h"
+#include "swrscan.h"
 
 #include "gui_styles.h"
 #include "theme.h"
@@ -53,9 +54,7 @@
 
 #define POINTS      50      /* across a span under 1 MHz */
 #define POINTS_WIDE 100     /* from 1 MHz: one every 25 kHz at 2.5 MHz, so a narrow dip still shows (#107) */
-#define POINTS_BAND 160     /* a band or a segment, looked at closely */
 #define POINTS_MAX  POINTS_BAND
-#define POINTS_ALL  32      /* each band in the All bands pass */
 #define TOP_H       34      /* the frequencies above the grid */
 #define BOTTOM_H    10
 #define REKEY_MS    400     /* between two bands: unkeyed, the relays set, then the carrier again */
@@ -71,14 +70,9 @@
 
 typedef enum { R_VFO, R_ALL, R_BAND, R_SEG, R_CAL, R_COUNT } range_t;
 
-typedef struct {
-    const char *name;
-    int32_t     lo, hi;
-} band_t;
-
 /* The bands swept, edge to edge as ham_bands.h has them (bands_check reads them there at every opening): the widest
  * any licence has, for the expeditions abroad. Whether a licence covers all of it is the operator's to know */
-static band_t bands[] = {
+static swr_band_t bands[] = {
     {"160m", 1810000, 2000000},   {"80m", 3500000, 3800000},    {"60m", 5351500, 5366500},
     {"40m", 7000000, 7200000},    {"30m", 10100000, 10150000},  {"20m", 14000000, 14350000},
     {"17m", 18068000, 18168000},  {"15m", 21000000, 21450000},  {"12m", 24890000, 24990000},
@@ -107,7 +101,7 @@ static const struct { int32_t lo, hi; } safety[] = {
     {25550000, 25670000},
 };
 
-static const float pwr_w[] = {1.0f, 2.0f, 3.0f, 5.0f};
+static const float pwr_w[] = {1.0f, 2.0f, 3.0f, 4.0f, 5.0f};
 #define NP  (int)(sizeof(pwr_w) / sizeof(pwr_w[0]))
 
 /* Without swr_segments.tsv. No FT8 window among them: a segment sweeps over and over, its carrier back every pass */
@@ -183,7 +177,7 @@ static bool pass_range(void) {
 }
 
 static int32_t freq_at(int p) {
-    return f_low + (int64_t)(f_high - f_low) * p / (points - 1);
+    return swr_frequency(f_low, f_high, points, p);
 }
 
 static bool is_quiet(int32_t f) {
@@ -240,11 +234,11 @@ static float corrected(float v, int32_t f) {
     return (1.0f + g) / (1.0f - g);
 }
 
-static void set_band_sweep(int b) {
-    cur_band = b;
-    f_low = bands[b].lo;
-    f_high = bands[b].hi;
-    points = POINTS_ALL;
+static void set_span(swr_span_t span) {
+    cur_band = span.band;
+    f_low = span.lo;
+    f_high = span.hi;
+    points = span.points;
 }
 
 /* A flat line and the scan back at the low edge of the range. VFO: around the frequency the radio transmits on (the
@@ -273,18 +267,19 @@ static void reset_scan() {
             points = f_high - f_low >= 5000000 ? POINTS_MAX : f_high - f_low >= 1000000 ? POINTS_WIDE : POINTS;
             break;
         case R_BAND:
-            f_low = bands[sel_band].lo;
-            f_high = bands[sel_band].hi;
-            points = POINTS_BAND;
+            set_span(swr_band_span(bands, sel_band));
             break;
         case R_SEG:
-            f_low = segs[sel_seg].lo;
-            f_high = segs[sel_seg].hi;
-            points = POINTS_BAND;
+            set_span(swr_segment_span(segs[sel_seg].lo, segs[sel_seg].hi));
             break;
-        default:
-            set_band_sweep(next_ok_band(-1, 1) < 0 ? 0 : next_ok_band(-1, 1));
+        default: {
+            swr_span_t span;
+            if (swr_next_band(bands, band_ok, NB, 0, &span))
+                set_span(span);
+            else
+                set_span(swr_band_span(bands, 0));  /* preview only, Run refuses */
             break;
+        }
     }
     for (int i = 0; i < POINTS_MAX; i++) swr[i] = NAN;
     have_ghost = false;
@@ -333,6 +328,9 @@ static void segs_load(void) {
     }
 }
 
+/* File indices 0..3 have always meant 1, 2, 3 and 5 W. Append 4 W in slot 4. */
+static const int cal_slot[NP] = {0, 1, 2, 4, 3};
+
 static void cal_load(void) {
     FILE *f = fopen(CAL_PATH, "r");
     char  name[16];
@@ -344,8 +342,8 @@ static void cal_load(void) {
     while (fscanf(f, "%15s %d %f", name, &p, &g) == 3)
         for (int b = 0; b < NB; b++)
             if (!strcmp(name, bands[b].name) && p >= 0 && p < NP) {
-                cal_g[b][p] = g;
-                cal_ok[b][p] = true;
+                cal_g[b][cal_slot[p]] = g;
+                cal_ok[b][cal_slot[p]] = true;
             }
     fclose(f);
 }
@@ -356,7 +354,7 @@ static void cal_save(void) {
     if (!f) return;
     for (int b = 0; b < NB; b++)
         for (int p = 0; p < NP; p++)
-            if (cal_ok[b][p]) fprintf(f, "%s\t%d\t%.4f\n", bands[b].name, p, cal_g[b][p]);
+            if (cal_ok[b][p]) fprintf(f, "%s\t%d\t%.4f\n", bands[b].name, cal_slot[p], cal_g[b][p]);
     fclose(f);
     rename(CAL_PATH ".tmp", CAL_PATH);
 }
@@ -785,7 +783,7 @@ static void sweep_save(const char *name, int nb, const int *band, const int32_t 
             band_of(lo[0]) >= 0 && cal_ok[band_of(lo[0])][pwr_idx()] ? ", calibrated" : "");
     for (int b = 0; b < nb; b++)
         for (int i = 0; i < n[b]; i++) {
-            int32_t fr = lo[b] + (int64_t)(hi[b] - lo[b]) * i / (n[b] - 1);
+            int32_t fr = swr_frequency(lo[b], hi[b], n[b], i);
             if (isfinite(v[b][i]))
                 fprintf(f, "%d;%s;%.2f;%.1f\n", (int)fr, band[b] >= 0 ? bands[band[b]].name : "", v[b][i], p[b][i]);
             else
@@ -853,8 +851,8 @@ static void pass_done(void) {
     bool cal = range == R_CAL;
     int  n = 0, bad = 0;
 
-    pass_save();
     run_cb(NULL);
+    pass_save();
     if (cal) {
         for (int b = 0; b < NB; b++) {
             float sum = 0.0f;
@@ -889,18 +887,17 @@ static void pass_done(void) {
  * faint under the next */
 static void sweep_done(void) {
     if (pass_range()) {
-        int nb;
+        swr_span_t next;
 
         memcpy(ov[cur_band], swr, sizeof(ov[cur_band]));
         memcpy(ov_pwr[cur_band], pwr, sizeof(ov_pwr[cur_band]));
         ov_done[cur_band] = true;
         sweep_send(cur_band, bands[cur_band].lo, bands[cur_band].hi, ov[cur_band], POINTS_ALL);
-        nb = next_ok_band(cur_band, 1);
-        if (nb <= cur_band) {
+        if (!swr_next_band(bands, band_ok, NB, cur_band + 1, &next)) {
             pass_done();
             return;
         }
-        set_band_sweep(nb);
+        set_span(next);
         for (int i = 0; i < POINTS_MAX; i++) swr[i] = NAN;
         pos = next_point(0);
         move_unkeyed(freq_at(pos));
@@ -937,6 +934,10 @@ static void scan_step(float v, float p) {
     pwr[pos] = p;
     if (scan_pwr() > pwr_w[0] && isfinite(v) && v > GUARD_SWR) {
         if (++guard_n >= GUARD_N) {     /* the sweep goes on at 1 W: a band's edges often read over 3 */
+            if (range == R_CAL) {
+                dialog_swrscan_give_up("Calibration stopped: check 50 ohm load");
+                return;
+            }
             pwr_i = 0;
             guard_n = 0;
             radio_swrscan_power(pwr_w[0]);
@@ -1087,13 +1088,13 @@ static void plot_key_cb(lv_event_t *e) {
  * frequency) says why and moves nothing: it used to keep "Run" and move the VFO to the low edge in silence (#25) */
 static void run_cb(button_data_t *b) {
     if (scanning) {
-        run_save();
         scanning = false;
         if (rekey) {
             lv_timer_del(rekey);
             rekey = NULL;
         }
         radio_stop_swrscan();
+        run_save();
         radio_set_tx_freq(0);
         mem_load(MEM_BACKUP_ID);
     } else if (radio_get_state() != RADIO_RX) {
@@ -1104,6 +1105,11 @@ static void run_cb(button_data_t *b) {
         mem_save(MEM_BACKUP_ID);
         reset_scan();
         if (pass_range()) memset(ov_done, 0, sizeof(ov_done));
+        if (pos >= points || (range == R_BAND && !band_ok[sel_band])) {
+            mem_load(MEM_BACKUP_ID);
+            msg_update_text_fmt("SWR scan: no available points");
+            return;
+        }
         radio_swrscan_power(scan_pwr());
         settle_n = SETTLE_N;
         settle_v = NAN;
