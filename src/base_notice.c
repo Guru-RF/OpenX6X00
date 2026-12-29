@@ -2,9 +2,11 @@
  *  SPDX-License-Identifier: LGPL-2.1-or-later
  *
  *  OpenX6X00 - the X6200's notice at the start when its base is older than the one OpenX6X00 goes with (BASE_OURS_VER,
- *  base_ours.h): Xiegu's, or an older one of ours. A box over the main screen with both versions and two buttons.
+ *  base_ours.h): Xiegu's, or an older one of ours. A box over the main screen with both versions and three buttons.
  *    - Flash now opens the Base firmware screen with that release chosen (base_update_open_ours). Nothing is written
  *      from here: that screen's own Flash and its questions come first, as always;
+ *    - Skip this version closes it for good, until OpenX6X00 goes with a later release (params.base_notice_skip). The
+ *      Base firmware screen has the release all the same;
  *    - Cancel, or ESC, closes it for this start.
  *  The radio goes on under it as under any window: the main knob tunes, VOL is the volume, PTT and the band and mode
  *  keys work, and a key that opens something else (GEN, APP) closes it. When it comes up: base_notice_rule.h.
@@ -22,6 +24,8 @@
 #include "gui_events.h"
 #include "gui_styles.h"
 #include "key_input.h"
+#include "msg_box.h"
+#include "params/params.h"
 #include "radio.h"
 #include "rtty.h"
 #include "screen_main.h"
@@ -34,18 +38,27 @@
 
 static void construct_cb(lv_obj_t *parent);
 static void destruct_cb(void);
+static void skip_cb(button_data_t *b);
 static void flash_cb(button_data_t *b);
 static void cancel_cb(button_data_t *b);
 
+static button_data_t btn_skip   = {.type = BTN_TEXT, .label = "Skip this\nversion", .press = skip_cb};
 /* On the keys the Base firmware screen has its Flash and Close on */
 static button_data_t btn_flash  = {.type = BTN_TEXT, .label = "Flash now", .press = flash_cb};
 static button_data_t btn_cancel = {.type = BTN_TEXT, .label = "Cancel", .press = cancel_cb};
 
-static buttons_page_t page = {.items = {NULL, NULL, NULL, &btn_flash, &btn_cancel}};
+static buttons_page_t page = {.items = {NULL, NULL, &btn_skip, &btn_flash, &btn_cancel}};
 
 static dialog_t dialog = {.construct_cb = construct_cb, .destruct_cb = destruct_cb, .btn_page = &page};
 
 static base_notice_t notice;
+
+static void skip_cb(button_data_t *b) {
+    (void)b;
+    params_str_set(&params.base_notice_skip, BASE_OURS_VER);
+    dialog_destruct();
+    msg_schedule_long_text_fmt("Base firmware %s stays in Settings > Info > Base firmware", BASE_OURS_VER);
+}
 
 static void flash_cb(button_data_t *b) {
     (void)b;
@@ -119,7 +132,8 @@ static void tick_cb(lv_timer_t *t) {
         lv_timer_set_period(t, TICK_MS);
         return;
     }
-    if (base_notice_due(&notice, radio_base_kind(), radio_base_ver_str(), base_update_flashing(),
+    if (base_notice_due(&notice, radio_base_kind(), radio_base_ver_str(), params.base_notice_skip.x,
+                        base_update_flashing(),
                         main_screen_has_keys() && rtty_get_state() == RTTY_OFF && radio_get_state() == RADIO_RX)) {
         main_screen_open_dialog(&dialog);
     }

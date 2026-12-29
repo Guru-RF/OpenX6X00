@@ -970,6 +970,13 @@ it was worked out and tested: [tools/base_update](../tools/base_update/README.md
 
 Where: Settings > Info > Base firmware > Open.
 
+At the start, a radio whose base is older than the OpenX6X00 base this version
+goes with says so, with three buttons. **Flash now** opens this window with
+that release chosen; nothing is written until you press Flash here. **Skip this
+version** keeps the notice away until a later OpenX6X00 goes with a newer base;
+the release stays in this window's list. **Cancel**, or ESC, closes it until
+the next start.
+
 - The top line: the base the radio runs, and its supply now. The next: what
   the last check found on xiegu.eu and on GitHub, NEWER when there is
   something to go to.

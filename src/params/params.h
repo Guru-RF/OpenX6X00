@@ -255,6 +255,8 @@ typedef struct {
 
     params_bool_t       base_daily_check;   /* xiegu.eu and our releases on GitHub looked at once a day for a newer
                                              * base (S99basecheck); off until the owner turns it on in Settings > Info */
+    params_str_t        base_notice_skip;   /* the release of ours the start's notice is not to offer again
+                                             * (base_notice_rule.h), "" none */
 
     /* Theme */
 

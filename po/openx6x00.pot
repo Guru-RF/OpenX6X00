@@ -12724,8 +12724,19 @@ msgstr ""
 msgid "Forget "
 msgstr ""
 
+#: src/base_notice.c
+msgid ""
+"Skip this\n"
+"version"
+msgstr ""
+
 #: src/settings_window.cpp src/wefax_window.c src/winlink_mail.c
 msgid "Cancel"
+msgstr ""
+
+#: src/base_notice.c
+#, c-format
+msgid "Base firmware %s stays in Settings > Info > Base firmware"
 msgstr ""
 
 #: src/settings_window.cpp

@@ -762,7 +762,7 @@ static void notice_start(void) {
 }
 
 static int notice_ask(void) {
-    return notices += base_notice_due(&notice, hw_base_kind(), hw_base_ver_str(), false, true);
+    return notices += base_notice_due(&notice, hw_base_kind(), hw_base_ver_str(), "", false, true);
 }
 
 /* A start of the GUI on Xiegu's base: none of the three, and nothing written to the page by anything. reads: of the info

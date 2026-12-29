@@ -51,7 +51,9 @@ GitHub's public API, with no account and no key:
 - **For the next image**, its line goes into both lists by hand, base_releases.txt and `known[]` in
   [base_flash.c](base_flash.c), newest first (`fetch.sh --discover` prints it), and its version into `BASE_OURS_VER` in
   [base_ours.h](../../src/base_ours.h): on an X6200 whose base is older, Xiegu's or ours, the GUI's start says so, and
-  its Flash now opens the screen with that release chosen. A later base gets no notice. The tests compare the three.
+  its Flash now opens the screen with that release chosen. Skip this version keeps the notice away until
+  `BASE_OURS_VER` is a later release (`base_notice_skip` in `/mnt/params.db`). A later base gets no notice. The tests
+  compare the three.
 - **A file named as ours that is none of these is refused**, by the screen and by the writer, `--unknown-ok` or not:
   another build, a damaged copy, or gdyuldin's own releases of x6200_bb_fw, which are not listed, looked for or offered.
   A test build of the base goes under another name (`test_NAME.xgf`), as an unknown file.

@@ -13,6 +13,8 @@
  *    found at the start or with any of the ten, no notice then, nor later whatever is read
  *  - its version not read: the notice when it is not ours, none when it is, as it may be the very one
  *  - Cancel remembered: shown once, it does not come up again in that start; the next start has it again
+ *  - Skip this version: no notice of that release at any later start, whichever older base there is, nor of one before
+ *    it; a later release has its notice again
  *  - it waits for a write to the base to end, and for the screen to be free, and comes up once after them
  *  - a radio it does not apply to (the X6100): never
  * And which row of the release list (rootfs/usr/share/x6100/base_releases.txt) its Flash now chooses
@@ -73,6 +75,7 @@ typedef struct {
     int               left;
     radio_base_kind_t kind;
     const char       *ver;          /* the version the base reports, read at the start (hw_base_ver_str) */
+    const char       *skip;         /* the release Skip this version was chosen for (params.base_notice_skip) */
     base_notice_t     notice;
     int               shown;        /* how often the notice came up */
 } gui_t;
@@ -87,13 +90,14 @@ static bool look(gui_t *g, answer_t a) {
 
 /* The notice asked for, with nothing in its way */
 static void ask(gui_t *g) {
-    g->shown += base_notice_due(&g->notice, g->kind, g->ver, false, true);
+    g->shown += base_notice_due(&g->notice, g->kind, g->ver, g->skip, false, true);
 }
 
 /* hw_x6200.c's ext_start, then its ext_keepalive */
 static void start(gui_t *g, answer_t a, const char *ver) {
     memset(g, 0, sizeof(*g));
-    g->ver = ver;
+    g->ver  = ver;
+    g->skip = "";
     ext_page_start(&g->page, 1);
     g->left = look(g, a) ? 0 : AGAIN;
     g->kind = ext_page_base(&g->page, g->left);
@@ -309,6 +313,73 @@ static void cancelled(void) {
     }
 }
 
+/* Skip this version, saved: which releases it was chosen for keep the notice of NOW away, on every base that would have
+ * it, found at the start or with the last read after it. Not before the base is settled, as without it */
+static void skipped(void) {
+    static const struct {
+        const char *skip;
+        int         shown;
+    } s[] = {
+        {"", 1},                        /* never chosen */
+        {NOW, 0},
+        {BEFORE, 1},                    /* chosen for the release before: this one is news */
+        {"1.2.4-rfg0", 1},
+        {"1.2.4", 1},
+        {AFTER, 0},                     /* OpenX6X00 put back to an older version since */
+        {"1.2.5", 0},
+        {STOCK, 1},                     /* nothing the button saves: as never chosen */
+        {"?", 1},
+        {NOW "-test", 1},
+    };
+    static const struct {
+        answer_t    a;
+        const char *ver;
+    } base[] = {{ZEROS, STOCK}, {ZEROS, "1.0.7"}, {ZEROS, "?"}, {OURS, BEFORE}, {OURS, "1.2.4"}};
+
+    for (size_t i = 0; i < sizeof(s) / sizeof(s[0]); i++) {
+        for (size_t b = 0; b < sizeof(base) / sizeof(base[0]); b++) {
+            for (int at = 0; at <= AGAIN; at += AGAIN) {
+                gui_t g;
+
+                start(&g, at ? NOTHING : base[b].a, base[b].ver);
+                g.skip = s[i].skip;
+                for (int k = 1; k <= at; k++) {
+                    ask(&g);
+                    CHECK(!g.shown && !g.notice.over, "\"%s\" skipped, \"%s\" not told yet: shown %d, over %d",
+                          s[i].skip, base[b].ver, g.shown, g.notice.over);
+                    keepalive(&g, k == at ? base[b].a : NOTHING);
+                }
+                for (int k = 0; k < 2 * AGAIN; k++) {
+                    ask(&g);
+                    CHECK(g.shown == s[i].shown && g.notice.over, "\"%s\" skipped, \"%s\" at read %d: shown %d (%d)",
+                          s[i].skip, base[b].ver, at, g.shown, s[i].shown);
+                    keepalive(&g, base[b].a);
+                }
+            }
+        }
+    }
+}
+
+/* The box, then its button: gone for the rest of that start, and at the next one */
+static void skip_chosen(void) {
+    const char *saved = "";
+
+    for (int run = 1; run <= 3; run++) {
+        gui_t g;
+
+        start(&g, ZEROS, STOCK);
+        g.skip = saved;
+        ask(&g);
+        CHECK(g.shown == (run == 1), "start %d: shown %d times", run, g.shown);
+        g.skip = saved = BASE_OURS_VER;
+        for (int i = 0; i < 100; i++) {
+            keepalive(&g, ZEROS);
+            ask(&g);
+        }
+        CHECK(g.shown == (run == 1), "start %d, after Skip this version: shown %d times", run, g.shown);
+    }
+}
+
 /* Settled, but a write to the base goes on or something else has the screen: it waits, and comes up once after. While
  * it waits nothing is taken as shown */
 static void waits(void) {
@@ -318,8 +389,8 @@ static void waits(void) {
 
         start(&g, ZEROS, STOCK);
         for (int i = 0; i < 20; i++) {
-            CHECK(!base_notice_due(&g.notice, g.kind, g.ver, flashing, !taken) && !g.notice.over, "flashing %d, screen "
-                  "taken %d: shown, or over", flashing, taken);
+            CHECK(!base_notice_due(&g.notice, g.kind, g.ver, g.skip, flashing, !taken) && !g.notice.over, "flashing %d, "
+                  "screen taken %d: shown, or over", flashing, taken);
         }
         ask(&g);
         ask(&g);
@@ -332,7 +403,7 @@ static void not_applicable(void) {
     base_notice_t n = {0};
 
     for (int i = 0; i < 20; i++) {
-        CHECK(!base_notice_due(&n, RADIO_BASE_NA, i % 2 ? STOCK : "V1.1.9 Nov 27 2025,13:31:09", false, true),
+        CHECK(!base_notice_due(&n, RADIO_BASE_NA, i % 2 ? STOCK : "V1.1.9 Nov 27 2025,13:31:09", "", false, true),
               "not applicable: shown");
     }
     CHECK(n.over, "not applicable: still asked for");
@@ -347,6 +418,8 @@ int main(void) {
     versions();
     flash_now();
     cancelled();
+    skipped();
+    skip_chosen();
     waits();
     not_applicable();
     printf("%d checks, %d failed\n", checks, fails);

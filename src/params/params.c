@@ -132,6 +132,7 @@ params_t params = {
 
     .wifi_enabled           = { .x = false, .name="wifi_enabled" },
     .base_daily_check       = { .x = false, .name = "base_daily_check" },
+    .base_notice_skip       = { .x = "",    .name = "base_notice_skip" },
 
     .theme                  = { .x = THEME_SIMPLE, .name="theme"},
     .theme_name             = { .x = "RF.Guru", .max_len = 31, .name = "theme_name" },
@@ -337,6 +338,7 @@ static bool params_load() {
         if (params_load_str(&params.language, name, t)) continue;
         if (params_load_bool(&params.wifi_enabled, name, i)) continue;
         if (params_load_bool(&params.base_daily_check, name, i)) continue;
+        if (params_load_str(&params.base_notice_skip, name, t)) continue;
         if (params_load_uint8(&params.theme, name, i)) continue;
         if (params_load_uint8(&params.font, name, i)) continue;
     }
@@ -489,6 +491,7 @@ static bool params_save() {
     params_save_str(&params.language);
     params_save_bool(&params.wifi_enabled);
     params_save_bool(&params.base_daily_check);
+    params_save_str(&params.base_notice_skip);
     params_save_uint8(&params.theme);
     params_save_uint8(&params.font);
 

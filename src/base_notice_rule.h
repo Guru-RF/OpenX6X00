@@ -8,8 +8,9 @@
  *  base reports says it, not whose base it is: an older one of ours has the extended page too (RADIO_BASE_OURS). Whose
  *  it is says when: not while the reads that tell the bases apart go on, and never on a radio it does not apply to.
  *  Until it is settled, and while the base is being written or the screen is taken, the notice waits. Shown, it is over
- *  for this start, whichever way it is closed; nothing of it is saved, so the next start has it again. Here only the
- *  decision, for the host test (tools/x6200_ext_page); base_notice.c shows it.
+ *  for this start, whichever way it is closed. Cancel and ESC save nothing, so the next start has it again; Skip this
+ *  version saves the release it offered (params.base_notice_skip), and it stays away until OpenX6X00 goes with a later
+ *  one. Here only the decision, for the host test (tools/x6200_ext_page); base_notice.c shows it.
  *
  *  Copyright (c) 2026 RF.Guru
  */
@@ -80,18 +81,25 @@ static inline bool base_ver_later(const char *ver) {
     return false;
 }
 
+/* The owner chose Skip this version for BASE_OURS_VER. skipped: the release it was chosen for, "" none. A later one than
+ * BASE_OURS_VER counts too: OpenX6X00 was put back to an older version since, whose base is no news */
+static inline bool base_notice_skipped(const char *skipped) {
+    return !strcmp(skipped, BASE_OURS_VER) || base_ver_later(skipped);
+}
+
 /* Asked again and again from the start on: true once, when the notice is to come up now. kind: whose base it is, as
- * known now (radio_base_kind); ver: the version it reports, the whole text (radio_base_ver_str); flashing: a write to
- * the base goes on, or is done and the power-off is awaited; screen_free: nothing else has the screen */
-static inline bool base_notice_due(base_notice_t *n, radio_base_kind_t kind, const char *ver, bool flashing,
-                                   bool screen_free) {
+ * known now (radio_base_kind); ver: the version it reports, the whole text (radio_base_ver_str); skipped: the release
+ * the owner wants no notice of (params.base_notice_skip), "" none; flashing: a write to the base goes on, or is done
+ * and the power-off is awaited; screen_free: nothing else has the screen */
+static inline bool base_notice_due(base_notice_t *n, radio_base_kind_t kind, const char *ver, const char *skipped,
+                                   bool flashing, bool screen_free) {
     if (kind == RADIO_BASE_LOOKING) {
         return false;
     }
     /* One of ours whose version was not read may be this very one or a later one: nothing is said then, and the next
      * start reads it again. Any other base has the notice then */
     if (kind == RADIO_BASE_NA || !strcmp(ver, BASE_OURS_VER) || base_ver_later(ver) ||
-        (kind == RADIO_BASE_OURS && !base_ver_known(ver))) {
+        (kind == RADIO_BASE_OURS && !base_ver_known(ver)) || base_notice_skipped(skipped)) {
         n->over = true;
     }
     if (n->over || flashing || !screen_free) {
