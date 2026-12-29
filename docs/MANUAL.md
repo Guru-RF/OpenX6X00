@@ -3778,9 +3778,15 @@ At very low power the bridge can read low even with RF present.
   scan.
 
 - Run starts the sweep and the button turns into Stop. Stop, or closing the
-  window, ends it and puts the VFO and the mode back.
+  window, ends it and puts the VFO and the mode back. The band beside
+  SWR Scan follows the sweep. The large frequency digits stay on the VFO.
 - The scan ignores packets without TX or measured output power, even if the
-  base reports SWR 1.0. Stop saves the last complete VFO, Band or Segment
+  base reports SWR 1.0. If those packets keep coming for 3 seconds at one
+  point, All bands and Calibrate leave that reading blank and continue.
+  Only measured points count toward calibration. A band with no readings
+  keeps its previous calibration. VFO, Band and Segment stop if there is
+  no measured power for 3 seconds.
+- Stop saves the last complete VFO, Band or Segment
   sweep. All bands and Calibrate save at the end of the pass. CSV files in
   `/mnt/swr` include frequency in Hz, band, SWR and measured power in watts.
 - On the X6200 each reading waits until the power is up. On some radios the
@@ -3788,13 +3794,11 @@ At very low power the bridge can read low even with RF present.
   jumps far under the true SWR in USB, with the stock firmware too), so the
   radio keys a plain FM carrier, the way the digital apps key (the
   microphones stay out), and after each step the base brings the power up
-  from 0 in about a second; then it averages three readings. A sweep of 25
-  points takes about half a minute, one of 100 points (1000 kHz and up) about
-  two; it reads the ends and a few points first and then fills the gaps, so
-  the whole width shows within seconds. A thin line marks the point being
-  read. On the X6100 a sweep takes a few seconds. Up to v0.3.8 the X6200 used
-  the base's sweep, and on some radios the curve stayed at 1.0 whatever the
-  antenna.
+  from 0 in about a second. The scan averages three readings at each
+  point and uses the first settled average at the start of each band.
+  A thin line marks the point being read. On the X6100 a sweep takes a
+  few seconds. Up to v0.3.8 the X6200 used the base's sweep, and on some
+  radios the curve stayed at 1.0 whatever the antenna.
 - Sweep (X6200 only, not while scanning): Carrier, the plain FM carrier
   above (the default), or Quick, the base's own sweep as up to v0.3.8: in
   AM, a reading at each step, 50 points from the low edge up, a sweep in a
@@ -3826,9 +3830,10 @@ At very low power the bridge can read low even with RF present.
     `/mnt/swr_cal.tsv` and taken off the readings after (the reflection
     coefficient's), "cal" on the plot; a band that reads over 1.5 has no load
     on it (an antenna, an open socket) and keeps what it had.
-- The bands are the widest any licence has (`cfg/ham_bands.c`: 40 m to 7.3,
-  80 m to 4.0, 60 m 5.25 to 5.45, 6 m to 54 MHz), for the radio taken on
-  expeditions: what the licence of the day covers is the operator's to know.
+- With TX outside ham bands off, Band, All bands and Calibrate follow the
+  same band list edges as VFO. For example, the default 80 m sweep ends at
+  3.800 MHz in Region 1 and 4.000 MHz in Region 2. With the switch on,
+  these ranges use the full amateur bands. TX range limits still apply.
 - Between two bands the carrier stops, and comes back 0.4 s later on the next:
   the filter relays never switch under power.
 - The carrier steps over the NCDXF beacons, the WSPR windows and the 10 m and
