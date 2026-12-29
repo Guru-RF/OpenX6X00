@@ -7,7 +7,7 @@
  *       The others only measure and learn what a right clock reads by them.
  *    2. a time station's minute marker (time_station.h), while the GPS / Clock page listens to one: it moves the
  *       clock to the ms, and holds FT8 off for an hour after (the FT8 stations' own clocks and our receive path move
- *       FT8's word by a tenth of a second);
+ *       FT8's word by a tenth of a second). WWV's time code sets the date and the time with it;
  *    3. FT8 and FT4 (ft8/time_sync.h, the decodes' DT): with Auto Sync on (cfg ft8_auto_sync, on the GPS / Clock
  *       page), the clock follows them;
  *    4. by hand: FT8's Time Sync key, pressed as a slot starts.
@@ -20,6 +20,8 @@
  */
 
 #pragma once
+
+#include "time_station.h"
 
 #include <stdbool.h>
 #include <stddef.h>
@@ -40,6 +42,7 @@ typedef enum {
 } clock_by_t;
 
 #define CLOCK_SYNC_STATION_TRUST_S  0.5     /* FT8 moves a clock a time station set only when this far off: a drift */
+#define CLOCK_SYNC_STATION_RIGHT_S  0.02    /* a time station saying the clock is this close: not moved */
 
 /* ---- the rule, pure (clock_rule.c; tools/clock_sync tests it) ---- */
 
@@ -57,6 +60,19 @@ clock_by_t clock_sync_keeper_of(ntpd_source_t ntpd, bool kernel_synced);
  * station's clock is right to the millisecond and FT8's word is off by the stations' own clocks: after a station, FT8
  * moves it only CLOCK_SYNC_STATION_TRUST_S or more (the crystal's drift over days), however long since */
 bool clock_sync_may_step(clock_by_t by, clock_by_t keeper, clock_by_t last_by, double step, bool auto_sync);
+
+/* What a time station's result (time_station.h: two readings that agree) does to the clock, each result once: *seen is
+ * the last one taken. keeper keeps the clock now, delay is from the station to the measure, s. *step gets what the
+ * clock is short of, s, with all but CLOCK_STATION_NONE */
+typedef enum {
+    CLOCK_STATION_NONE,     /* not listened to, no result, or one taken already */
+    CLOCK_STATION_KEPT,     /* GPS or NTP keeps the clock: the station only measures */
+    CLOCK_STATION_RIGHT,    /* within CLOCK_SYNC_STATION_RIGHT_S: the clock is left alone */
+    CLOCK_STATION_STEP,     /* the clock moves by *step */
+} clock_station_rc_t;
+
+clock_station_rc_t clock_sync_station(const time_station_state_t *st, unsigned *seen, double delay, clock_by_t keeper,
+                                      double *step);
 
 /* System status in a mode 6 READVAR reply (ntpq -c rv). */
 ntpd_source_t clock_sync_ntpd_reply(const uint8_t *r, size_t n);

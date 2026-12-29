@@ -31,6 +31,17 @@ bool clock_sync_may_step(clock_by_t by, clock_by_t keeper, clock_by_t last_by, d
     }
 }
 
+clock_station_rc_t clock_sync_station(const time_station_state_t *st, unsigned *seen, double delay, clock_by_t keeper,
+                                      double *step) {
+    if (!st->on || !st->result || st->result_id == *seen)
+        return CLOCK_STATION_NONE;
+    *seen = st->result_id;
+    *step = st->raw + delay;
+    if (!clock_sync_may_step(CLOCK_BY_STATION, keeper, CLOCK_BY_NONE, *step, false))
+        return CLOCK_STATION_KEPT;
+    return fabs(*step) < CLOCK_SYNC_STATION_RIGHT_S ? CLOCK_STATION_RIGHT : CLOCK_STATION_STEP;
+}
+
 ntpd_source_t clock_sync_ntpd_reply(const uint8_t *r, size_t n) {
     /* Mode 6 READVAR reply, no error, system association (0). */
     if (n < 12 || (r[0] & 7) != 6 || (r[1] & 0xdf) != 0x82 || r[6] || r[7])

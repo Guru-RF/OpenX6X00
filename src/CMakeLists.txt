@@ -65,7 +65,7 @@ target_sources(${PROJECT_NAME} PUBLIC
     sstv/sstv_png.c
     sstv/denoise.c
     wefax_window.c wefax_bulletin.c wefax_viewer.c wefax_night.c wefax/decoder.c wefax/encoder.c wefax/plan.c
-    wefax/quality.c wefax/thumb.c wefax/tilt.c wefax/night.c clock_sync.c clock_rule.c time_station.c
+    wefax/quality.c wefax/thumb.c wefax/tilt.c wefax/night.c clock_sync.c clock_rule.c time_station.c time_code.c
     navtex_window.c navtex/sitorb.c navtex/dsc.c
     dialog_freedv.c freedv_rx.c freedv_text.c freedv_tx.c
     channel_list.c broadcast_db.c swl_list.c dialog_swl.c cJSON.c

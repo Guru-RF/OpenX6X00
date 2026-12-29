@@ -1,13 +1,15 @@
 /*
  *  SPDX-License-Identifier: LGPL-2.1-or-later
  *
- *  Host test of the clock in the field: the rule (src/clock_rule.c) and a time station's minute marker
- *  (src/time_station.c) on audio made up here. See the Makefile.
+ *  Host test of the clock in the field: the rule (src/clock_rule.c), a time station's minute marker
+ *  (src/time_station.c) and WWV's time code (src/time_code.c) on audio made up here. See the Makefile.
  */
 
 #include "clock_sync.h"
+#include "time_code.h"
 #include "time_station.h"
 
+#include <complex.h>
 #include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -153,7 +155,8 @@ static double gauss(void) {
  * by `ahead`, the signal `delay` late (the path), blocks of 256 samples coming 0 to `late` s after their last sample */
 static void feed(kind_t k, int listen, double ahead, double delay, double late, double minutes, double snr_amp) {
     float  buf[256];
-    double tone = k == WWVH ? 1200.0 : 1000.0;
+    double dial = time_stations[listen].freq_hz - time_stations[listen].dial_hz;    /* below the carrier */
+    double tone = dial + (k == RWM ? 0.0 : k == WWVH ? 1200.0 : 1000.0);            /* RWM keys its carrier */
     long   n    = (long)((minutes * 60.0 + 20.0) * FS);
 
     time_station_start(listen);
@@ -165,9 +168,9 @@ static void feed(kind_t k, int listen, double ahead, double delay, double late, 
             buf[j] = (float)(a * sin(2 * M_PI * tone * t) + 0.05 * gauss());
         }
 
-        double last = T0 - 20.0 + (i + 255) / FS;
+        double up = (i + 255) / FS + late * (rand() / (double)RAND_MAX);
 
-        time_station_audio_at(256, buf, last + ahead + late * (rand() / (double)RAND_MAX));
+        time_station_audio_at(256, buf, T0 - 20.0 + ahead + up, up);
     }
 }
 
@@ -209,6 +212,7 @@ static void test_marker(void) {
         CHECK(st.markers == 4, "%s: the four minute markers, no second pulse (%d)", cases[c].listen, st.markers);
         CHECK(st.result && fabs(st.raw - want) < 0.003, "%s: the clock found to 3 ms (%+.4f, want %+.4f)",
               cases[c].listen, st.raw, want);
+        CHECK(!st.code_read, "%s: no time code in it", cases[c].listen);
     }
 
     /* WWVH's 1200 Hz to a WWV listener (1000 Hz): nothing; WWV's to a WWVH listener neither */
@@ -234,7 +238,7 @@ static void test_marker(void) {
     {
         float b[256] = {0};
 
-        time_station_audio_at(256, b, T0);
+        time_station_audio_at(256, b, T0, 0.0);
     }
     time_station_get(&st);
     CHECK(st.on && !st.result && st.markers == 0, "after a restart: no result until two new markers");
@@ -262,6 +266,363 @@ static void test_quiet(void) {
     CHECK(time_station_next_s(station("WWV 10000"), (time_t)T0 + 30) == 30, "WWV: the next minute's");
 }
 
+/* ---- WWV's time code: its signal made up here from NIST SP 250-67, and a made-up clock it sets ---- */
+
+#define M0  ((time_t)1798536660)    /* 2026-12-29 09:31 UTC, a minute's start */
+
+/* The minute's 60 seconds in the code (table 2.1): the second, the number it is of, its weight */
+static void encode(time_t utc, char sec[60]) {
+    static const struct {
+        int  s;
+        char of;
+        int  weight;
+    } bits[] = {
+        {4, 'y', 1},   {5, 'y', 2},   {6, 'y', 4},   {7, 'y', 8},   {51, 'y', 10}, {52, 'y', 20}, {53, 'y', 40},
+        {54, 'y', 80}, {10, 'm', 1},  {11, 'm', 2},  {12, 'm', 4},  {13, 'm', 8},  {15, 'm', 10}, {16, 'm', 20},
+        {17, 'm', 40}, {20, 'h', 1},  {21, 'h', 2},  {22, 'h', 4},  {23, 'h', 8},  {25, 'h', 10}, {26, 'h', 20},
+        {30, 'd', 1},  {31, 'd', 2},  {32, 'd', 4},  {33, 'd', 8},  {35, 'd', 10}, {36, 'd', 20}, {37, 'd', 40},
+        {38, 'd', 80}, {40, 'd', 100}, {41, 'd', 200},
+    };
+    struct tm tm;
+
+    gmtime_r(&utc, &tm);
+    for (int s = 0; s < 60; s++)
+        sec[s] = s == 0 ? '-' : s % 10 == 9 ? 'P' : '0';
+    for (size_t i = 0; i < sizeof(bits) / sizeof(bits[0]); i++) {
+        int of = bits[i].of == 'y' ? tm.tm_year % 100 : bits[i].of == 'm' ? tm.tm_min
+                 : bits[i].of == 'h' ? tm.tm_hour : tm.tm_yday + 1;
+        int unit = bits[i].weight >= 100 ? 100 : bits[i].weight >= 10 ? 10 : 1;
+
+        if (of / unit % 10 & bits[i].weight / unit)
+            sec[bits[i].s] = '1';
+    }
+}
+
+/* encode's minute with second s something else: what is read of it from 2026 on, 0 nothing */
+static time_t with(time_t utc, int s, char c) {
+    char   sec[60];
+    time_t got = 0;
+
+    encode(utc, sec);
+    sec[s] = c;
+    return time_code_frame(sec, 2026, &got) ? got : 0;
+}
+
+static time_t at_utc(int year, int mon, int day, int hour, int min) {
+    struct tm tm = {.tm_year = year - 1900, .tm_mon = mon - 1, .tm_mday = day, .tm_hour = hour, .tm_min = min};
+
+    return timegm(&tm);
+}
+
+static void test_frame(void) {
+    /* The pulses drawn in the publication's figure 2.7: "2001, 173 days, 21 hours, 10 minutes", in summer time */
+    static const char figure[] = "-01010000P" "000001000P" "100000100P" "110001110P" "100000000P" "100001110P";
+    time_t            fig = at_utc(2001, 6, 22, 21, 10), t = 0;
+    char              sec[60];
+    int               wrong = 0;
+
+    CHECK(time_code_frame(figure, 2001, &t) && t == fig, "figure 2.7 read: %ld, want %ld", (long)t, (long)fig);
+    encode(fig, sec);
+    for (int s = 0; s < 60; s++)
+        wrong += sec[s] != figure[s] && s != 2 && s != 50 && s < 55;    /* the summer time and UT1, not made here */
+    CHECK(!wrong, "this test's own code is the figure's (%d seconds not)", wrong);
+
+    /* WWV itself, 10 March 2022 19:08, as this decoder read it off a recording in the Shortwave Radio Audio Archive: a
+     * reserved second or two spoiled, the year's 80 under the voice */
+    static const char heard[] = "-?0001000P" "0001?0000P" "10010100-P" "100100110P" "00000?000P" "0010?0100P";
+
+    CHECK(time_code_frame(heard, 2010, &t) && t == at_utc(2022, 3, 10, 19, 8), "a minute heard: %ld", (long)t);
+
+    for (time_t d = at_utc(2026, 1, 1, 0, 0); d < at_utc(2046, 1, 1, 0, 0); d += 86400 + 3660)
+        wrong += with(d, 1, '0') != d || with(d, 52, '?') != d || with(d, 54, '?') != d;
+    CHECK(!wrong, "twenty years of dates and times read, the voice over the year's tens too (%d not)", wrong);
+    CHECK(!with(at_utc(2025, 12, 31, 23, 59), 1, '0') && !with(at_utc(2046, 1, 1, 0, 1), 1, '0'), "and no other year");
+    CHECK(with(at_utc(2028, 12, 31, 23, 59), 1, '0') == at_utc(2028, 12, 31, 23, 59), "a leap year's day 366");
+    CHECK(!with(at_utc(2028, 12, 31, 23, 59), 4, '1'), "day 366 of 2029: there is none");
+
+    t = at_utc(2026, 12, 29, 9, 31);
+    CHECK(!with(t, 0, '0') && !with(t, 0, '?'), "second 0 with a pulse, or not read: no minute");
+    CHECK(!with(t, 39, '1') && !with(t, 59, '?'), "a position marker missing: no minute");
+    CHECK(!with(t, 22, 'P') && !with(t, 22, '-'), "a position marker or no pulse where a bit has to be: no minute");
+    CHECK(!with(t, 12, '?') && !with(t, 51, '?'), "a bit of the time or the date not read: no minute");
+    CHECK(!with(t, 53, '1') && !with(t, 52, '0'), "2066, 2006: not this one's year");
+    CHECK(with(t, 55, '?') == t && with(t, 44, '1') == t, "the bits not used: whatever they are");
+    CHECK(!with(t, 22, '1'), "an hour's units of 13: no minute");
+    CHECK(!with(at_utc(2026, 12, 29, 9, 51), 16, '1'), "a minute of 71: no minute");
+    CHECK(!with(at_utc(2026, 12, 29, 19, 31), 26, '1'), "an hour of 39: no minute");
+}
+
+typedef struct {
+    time_t     first;       /* the first whole minute, after 20 s of the one before */
+    double     minutes;
+    double     ahead;       /* the clock's error, s: the page moves it */
+    clock_by_t keeper;
+    double     path;        /* s from the station to here, and what the page takes off for it */
+    double     noise;       /* rms, the carrier 1 */
+    double     dial_off;    /* Hz */
+    bool       rough;       /* fading, a fast AGC and a voice low in tone */
+    long       lie[6];      /* s that a minute's code is wrong by */
+    double     stop_at;     /* Listen stopped then, s into the first minute; 0 never */
+    double     other_at;    /* and the clock set by another hand, by this */
+    double     other_step;
+    bool       deaf;        /* the page not looking */
+
+    int        steps, kept, right;
+    double     step, step_at;   /* the last one */
+} play_t;
+
+static unsigned seen;
+
+/* The GPS / Clock page's part (station_result): the clock moves when the rule says so */
+static void page(play_t *p, double t) {
+    time_station_state_t st;
+    double               step;
+
+    time_station_get(&st);
+    switch (clock_sync_station(&st, &seen, p->path, p->keeper, &step)) {
+        case CLOCK_STATION_KEPT:  p->kept++; break;
+        case CLOCK_STATION_RIGHT: p->right++; break;
+        case CLOCK_STATION_STEP:
+            p->ahead += step;
+            time_station_restart();     /* as clock_sync_step does */
+            p->steps++;
+            p->step    = step;
+            p->step_at = t;
+            break;
+        default: break;
+    }
+}
+
+/* A tone (its phase) that modulates the carrier by depth: the upper sideband, and the lower one down to the 50 Hz the
+ * receiver's USB filter still passes, 450 Hz below the carrier */
+static double complex am(double hz, double depth, double phase) {
+    return depth / 2 * (hz < 450.0 ? 2 * cos(phase) : cexp(I * phase));
+}
+
+/* WWV t s after the first minute's start, its own time, round its carrier: the ticks and the minute's marker at 100 %,
+ * nothing else from 10 ms before a second to 30 ms after, the code's 100 Hz at 50 % (3.3 times less between the
+ * pulses), a 500 or 600 Hz tone at 50 % to second 45, the voice at 75 % before the minute */
+static double complex wwv(const play_t *p, double t) {
+    static long    minute = -99;
+    static char    sec[60];
+    long           k  = (long)floor(t / 60.0);
+    double         in = t - 60.0 * k, w = 2 * M_PI * t;
+    int            s  = (int)in;
+    double complex v  = 1.0;
+
+    if (k != minute)        /* each play starts in minute -1 */
+        encode(p->first + 60 * k + (k >= 0 && k < 6 ? p->lie[k] : 0), sec);
+    minute = k;
+    in    -= s;
+
+    if (s == 0 && in < 0.8)
+        return v + am(1000, 1.0, w * ((p->first + 60 * k) % 3600 ? 1000 : 1500));   /* the hour's is 1500 Hz */
+    if (in < 0.005 && s != 0 && s != 29 && s != 59)
+        return v + am(1000, 1.0, w * 1000);
+    if (in < 0.03 || in >= 0.99)
+        return v;
+
+    double pulse = sec[s] == '0' ? 0.17 : sec[s] == '1' ? 0.47 : sec[s] == 'P' ? 0.77 : 0.0;
+
+    v += am(100, in < 0.03 + pulse ? 0.5 : 0.5 / 3.3, w * 100);
+    if (s > 0 && s < 45)
+        v += am(500, 0.5, w * (k % 2 ? 500 : 600));
+    if (p->rough && s + in > 52.5 && s + in < 58.8) {
+        double pitch = 2 * M_PI * 118.0 * t - 60.0 * cos(w * 0.3);      /* 100 to 136 Hz */
+        double loud  = 0.75 / 3.0 * (0.6 + 0.4 * sin(w * 3.7));
+
+        for (int h = 1; h <= 10; h++)
+            v += am(118.0 * h, loud / h, pitch * h);
+    }
+    return v;
+}
+
+static void play(play_t *p) {
+    float  buf[256];
+    double level = 1.0, hold = 0.0;
+
+    for (long i = 0; i < (long)((p->minutes * 60.0 + 20.0) * FS); i += 256) {
+        double t = 0;
+
+        for (int j = 0; j < 256; j++) {
+            t = (i + j) / FS - 20.0;    /* the true time, from the first minute */
+
+            double complex v = wwv(p, t - p->path) * cexp(I * 2 * M_PI * (500.0 + p->dial_off) * t);
+
+            if (p->rough)
+                v *= 0.6 + 0.4 * sin(2 * M_PI * 0.23 * t);
+            v += p->noise * (gauss() + I * gauss());
+            if (p->rough) {     /* up in 1.5 ms, 15 ms later down by 300 dB a second */
+                double a = cabs(v);
+
+                if (a > level) {
+                    level += (a - level) / (0.0015 * FS);
+                    hold   = 0.015 * FS;
+                } else if (hold > 0) {
+                    hold--;
+                } else {
+                    level *= pow(10.0, -300.0 / 20.0 / FS);
+                }
+                v /= level;
+            }
+            buf[j] = (float)(0.2 * creal(v));
+        }
+
+        if (p->stop_at > 0 && t >= p->stop_at)
+            time_station_stop();
+        if (p->other_at > 0 && t >= p->other_at) {
+            p->ahead   += p->other_step;
+            p->other_at = 0;
+        }
+
+        double up = t + 0.015 * (rand() / (double)RAND_MAX);     /* the block comes late */
+
+        time_station_audio_at(256, buf, (double)p->first + p->ahead + up, up);
+        if (!p->deaf && i / 256 % 4 == 0)
+            page(p, t);
+    }
+}
+
+static time_station_state_t listen(play_t *p) {
+    time_station_state_t st;
+
+    time_station_start(station("WWV 10000"));
+    play(p);
+    time_station_get(&st);
+    return st;
+}
+
+#define SLOW  -19043.4      /* a clock 5 h 17 min 23.4 s behind */
+
+static void test_code(void) {
+    time_station_state_t st;
+
+    srand(5);
+    for (int i = 0; i < time_stations_n; i++) {
+        const time_station_t *s = &time_stations[i];
+
+        CHECK(!s->code_hz || (s->code_hz == s->freq_hz - s->dial_hz && s->code_hz % 25 == 0),
+              "%s: its carrier is the tone the dial gives", s->name);
+    }
+
+    /* One minute, however well read, and the next one's marker: the clock stays */
+    play_t one = {.first = M0, .minutes = 1.9, .ahead = SLOW, .path = 0.012, .noise = 0.1};
+
+    st = listen(&one);
+    CHECK(st.code_read == 1 && st.code_utc == M0, "a minute read: its date and time (%d, %ld)", st.code_read,
+          (long)st.code_utc);
+    CHECK(st.markers >= 2, "and two markers heard (%d)", st.markers);
+    CHECK(!one.steps && !st.result, "one reading: the clock stays (%d steps, %+.3f s)", one.steps, one.step);
+
+    /* The second minute says the same of the clock: set, the seconds on the station's ticks */
+    play_t two = {.first = M0, .minutes = 2.3, .ahead = SLOW, .path = 0.012, .noise = 0.1};
+
+    listen(&two);
+    printf("  a clock 5 h 17 min 23.4 s behind: moved %+.4f s after %.1f s, then %+.4f s off\n", two.step, two.step_at,
+           two.ahead);
+    CHECK(two.steps == 1 && two.step_at > 119.0 && two.step_at < 121.0,
+          "two readings that agree: set once (%d, %.1f s)", two.steps, two.step_at);
+    CHECK(fabs(two.ahead) < 0.003, "its seconds on the station's ticks, to 3 ms (%+.4f s)", two.ahead);
+
+    /* A clock chip without its battery: 1970 */
+    play_t old = {.first = M0, .minutes = 2.3, .ahead = -(double)M0 + 3725.25, .path = 0.03, .noise = 0.1};
+
+    listen(&old);
+    CHECK(old.steps == 1 && fabs(old.ahead) < 0.003, "a clock in 1970: set to the date (%d steps, %+.4f s off)",
+          old.steps, old.ahead);
+
+    /* The second minute says another time: the two disagree, and it takes two more */
+    play_t lie = {.first = M0, .minutes = 3.9, .ahead = SLOW, .noise = 0.1, .lie = {0, 180}};
+
+    st = listen(&lie);
+    CHECK(st.code_read == 3 && !lie.steps,
+          "a wrong minute between two right ones: the clock stays (%d read, %d steps, %+.3f s)", st.code_read,
+          lie.steps, lie.step);
+    lie.minutes = 4.3;
+    lie.ahead   = SLOW;
+    listen(&lie);
+    CHECK(lie.steps == 1 && lie.step_at > 239.0 && fabs(lie.ahead) < 0.003,
+          "until the fourth agrees with the third (%d steps, at %.1f s, %+.4f s off)", lie.steps, lie.step_at,
+          lie.ahead);
+
+    /* A clock on the right minute, the first minute's code wrong: never an hour off, the markers still set the ms */
+    play_t near = {.first = M0, .minutes = 3.3, .ahead = 0.21, .noise = 0.1, .lie = {3600}};
+
+    listen(&near);
+    CHECK(near.steps == 1 && fabs(near.step) < 1.0 && fabs(near.ahead) < 0.003,
+          "a wrong hour to a clock 0.21 s ahead: only the 0.21 s (%d steps, %+.4f s)", near.steps, near.step);
+
+    /* A year misread the same way twice (the voice is over its tens): 2066 */
+    play_t year = {.first = M0, .minutes = 2.3, .noise = 0.1};
+
+    year.lie[0] = year.lie[1] = (long)(at_utc(2066, 12, 29, 9, 31) - M0);
+    st = listen(&year);
+    CHECK(!st.code_read && st.code_missed == 2 && !year.steps, "2066 twice: not a year (%d read, %d not, %d steps)",
+          st.code_read, st.code_missed, year.steps);
+
+    /* Off: never listened to, stopped after a reading, stopped with a result the page had not seen */
+    play_t off = {.first = M0, .minutes = 3.3, .ahead = SLOW, .noise = 0.1};
+
+    time_station_stop();
+    play(&off);
+    time_station_get(&st);
+    CHECK(!st.on && !off.steps && off.ahead == SLOW, "off: the clock stays (%d steps)", off.steps);
+    off.stop_at = 90.0;
+    listen(&off);
+    CHECK(!off.steps && off.ahead == SLOW, "stopped after the first minute: the clock stays (%d steps)", off.steps);
+    off.stop_at = 0;
+    off.minutes = 2.3;
+    off.deaf    = true;
+    st = listen(&off);
+    CHECK(st.result, "two readings that agree, the page not looking");
+    time_station_stop();
+    page(&off, 0);
+    CHECK(!off.steps && off.ahead == SLOW, "stopped before it looked: the clock stays (%d steps)", off.steps);
+
+    /* NTP or the GPS keeps the clock: the station only measures */
+    play_t ntp = {.first = M0, .minutes = 2.3, .ahead = 0.004, .path = 0.02, .noise = 0.1, .keeper = CLOCK_BY_NTP};
+
+    listen(&ntp);
+    CHECK(!ntp.steps && ntp.kept, "under NTP: the clock stays (%d steps, %d results)", ntp.steps, ntp.kept);
+    ntp.keeper = CLOCK_BY_GPS;
+    ntp.ahead  = SLOW;
+    ntp.kept   = 0;
+    listen(&ntp);
+    CHECK(!ntp.steps && ntp.kept, "under the GPS: the clock stays (%d steps, %d results)", ntp.steps, ntp.kept);
+
+    /* Another hand sets the clock between two readings: both were of a clock that is gone, two new ones */
+    play_t other = {.first = M0, .minutes = 4.3, .ahead = SLOW, .noise = 0.1, .other_at = 90.0, .other_step = 7200.0};
+
+    listen(&other);
+    CHECK(other.steps == 1 && other.step_at > 200.0 && fabs(other.ahead) < 0.003,
+          "the clock set by another hand: started over (%d steps, at %.1f s, %+.4f s off)", other.steps, other.step_at,
+          other.ahead);
+
+    /* The New Year between two readings, the hour's own marker (1500 Hz) not taken for a minute's */
+    play_t eve = {.first = at_utc(2026, 12, 31, 23, 59), .minutes = 3.3, .ahead = 3 * 86400 + 0.5, .noise = 0.1};
+
+    st = listen(&eve);
+    CHECK(eve.steps == 1 && fabs(eve.ahead) < 0.003 && eve.step_at > 179.0,
+          "over the New Year: set (%d steps, at %.1f s, %+.4f s off)", eve.steps, eve.step_at, eve.ahead);
+
+    /* A rough path: fading, a fast AGC, the dial 12 Hz off, a low voice before the minute */
+    play_t rough = {.first = M0, .minutes = 4.3, .ahead = SLOW, .path = 0.03, .noise = 0.15, .rough = true};
+
+    rough.dial_off = -12;
+
+    listen(&rough);
+    printf("  a rough path: set after %.1f s, then %+.4f s off\n", rough.step_at, rough.ahead);
+    CHECK(rough.steps >= 1 && fabs(rough.ahead) < 0.005, "a rough path: set (%d steps, %+.4f s off)", rough.steps,
+          rough.ahead);
+
+    /* Only noise */
+    play_t noise = {.first = M0, .minutes = 2.3, .ahead = SLOW, .noise = 30.0};
+
+    st = listen(&noise);
+    CHECK(!noise.steps && !st.code_read, "noise: the clock stays (%d markers, %d read)", st.markers, st.code_read);
+    time_station_stop();
+}
+
 int main(void) {
     test_keeper();
     test_may_step();
@@ -269,6 +630,8 @@ int main(void) {
     test_learn();
     test_marker();
     test_quiet();
+    test_frame();
+    test_code();
     printf("clock: %d checks, %d failed\n", checks, fails);
     return fails != 0;
 }

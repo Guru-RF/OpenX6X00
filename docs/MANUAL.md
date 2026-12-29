@@ -7405,7 +7405,8 @@ the stations both ways, as Station does:
   their level, "agree" when one is within 30 ms of the one before: a result;
   while NTP or the GPS keeps the clock, "delay 0.031 s": what the radio learns,
   the clock being right), and the hour as a bar, the minutes with a marker
-  green, now marked.
+  green, now marked. With WWV also what its time code says ("Time code:
+  29/12/2026 09:31, one more to agree", then "agrees").
 
 | Button | |
 |---|---|
@@ -7422,7 +7423,8 @@ Which source moves the clock, one rule for all, first to last:
    fix alone leaves the clock available for other sources. While ntpd keeps
    the clock, the others only measure and learn what a right clock reads.
 2. A time station, while it is listened to: it moves the clock to the
-   millisecond. After it FT8 moves the clock only when its word is 0.5 s or
+   millisecond, and WWV sets the date and the time with it.
+   After it FT8 moves the clock only when its word is 0.5 s or
    more off, however long since: the FT8 stations' own clocks and the receive
    path move FT8's word by a tenth of a second, a station does not; half a
    second is the crystal's drift over days away from the station, and the
@@ -7440,7 +7442,8 @@ not set since the start").
 
 A time station sends a marker on each minute; heard, the radio knows when
 the minute starts to a few milliseconds. The clock must already be within 30
-s (the clock chip keeps it so): which minute it is, is the clock's own.
+s (the clock chip keeps it so): which minute it is, is the clock's own. WWV
+says that too, so with it a clock that is hours or years off is set as well.
 
 - RWM (Moscow, 4996, 9996 and 14996 kHz): keys its carrier 500 ms on the
   minute in the minutes :10 to :29 and :40 to :59; in the others there is
@@ -7454,6 +7457,11 @@ s (the clock chip keeps it so): which minute it is, is the clock's own.
 - WWV (Colorado, 2.5 to 20 MHz): a 1000 Hz tone 800 ms on each minute (1500
   Hz at the hour, not taken). WWVH (Hawaii, on WWV's frequencies) sends 1200
   Hz: each is listened to on its own tone, the other one not heard.
+- WWV's time code: the date and the time in UTC, a bit a second on a 100 Hz
+  tone under its voice and tones, a whole minute for one reading. For it the
+  dial goes 500 Hz below WWV: the steady 500 Hz tone you hear is its carrier.
+  NR, NB and the notch are off while the page listens (the auto notch would
+  take the carrier out), and come back after.
 
 Two markers 1 to 5 minutes apart that agree within 30 ms move the clock
 ("Clock moved +0.031 s by RWM 9996"); within 20 ms it is right and left
@@ -7463,6 +7471,15 @@ distance), kept in `/mnt/clock_sync.conf` with FT8's learned DT; listen to
 one once at home to calibrate. CHU (Ottawa) shut down for good on 22 June
 2026 (#261). DCF77, MSF and TDF (#275) send below the
 radio's HF range; EBC and IAM are not done yet.
+
+WWV's time code goes by the same rule. Two minutes of it, each with its marker,
+that say the same of the clock set the date and the time, the seconds on WWV's
+own ("Clock set by WWV 10000, 29/12/2026 09:33 UTC"). That takes two to three
+minutes of a clear signal; one minute, or two that disagree, change nothing.
+While the code says another minute than the clock, markers alone don't move it;
+a minute whose code can't be read ("Time code: not read yet") still has its
+marker. WWVH sends the same code, not read yet. With Listen off, as it is at
+every start and when the page closes, no station moves the clock.
 
 ### Channels
 
