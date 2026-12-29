@@ -1,7 +1,7 @@
 /*
  *  SPDX-License-Identifier: LGPL-2.1-or-later
  *
- *  APP "Modes" menu: one button for all the digital mode apps. The MFK
+ *  APP "Modes" menu: the radio's HF modes. The MFK
  *  chooses, a press opens the app; Modes again closes the menu.
  */
 
@@ -69,12 +69,11 @@ static const struct {
     {"NavTex", "", ACTION_APP_NAVTEX, -1, "navtex"},
     {"RADE", "FreeDV", ACTION_APP_FREEDV, -1, "text"},
     {"ALE", "HFLink", ACTION_APP_ALE, -1, "scan"},
-    {"DV", "Digital voice", ACTION_APP_DV, -1, "audio"},
 };
 
 #define MODES_N ((int)(sizeof(modes) / sizeof(modes[0])))
 
-/* Nine rows in the list, three in the grid, even with the tallest buttons. */
+/* Eight rows in the list, three in the grid, even with the tallest buttons. */
 _Static_assert(BOX_Y + BOX_H <= BOARD_DISP_H - BUTTONS_H_MAX, "Modes menu overlaps the buttons");
 _Static_assert(BOX_Y + T_BOX_H <= BOARD_DISP_H - BUTTONS_H_MAX, "Modes grid overlaps the buttons");
 

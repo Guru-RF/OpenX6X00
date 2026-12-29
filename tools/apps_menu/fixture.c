@@ -25,13 +25,14 @@ ParamText *cfg_apps_hidden=(ParamText*)1;
 ParamInt *cfg_walkie=(ParamInt*)2;
 static const char *hidden_apps="";
 static unsigned launches,flush_pixels,flush_count,style_changes;
+static press_action_t launched;
 static uint32_t pixels[800*480],reference[800*480],buffer[800*480];
 static const uint32_t icon_pixels[36*36]={[0 ... 36*36-1]=0xffa0b0c0};
 static const lv_img_dsc_t icon={.header={.cf=LV_IMG_CF_TRUE_COLOR_ALPHA,.w=36,.h=36},
                               .data_size=sizeof(icon_pixels),.data=(const uint8_t*)icon_pixels};
 size_t param_t_get(const ParamText *p,char *out,size_t n){(void)p;snprintf(out,n,"%s",hidden_apps);return strlen(out);}
 void param_i_set(ParamInt *p,int32_t v){(void)p;(void)v;launches++;}
-void main_screen_start_app(press_action_t action){(void)action;launches++;}
+void main_screen_start_app(press_action_t action){launched=action;launches++;}
 void dialog_destruct(void){launches++;}
 void screen_rec_toggle(void){launches++;}
 void buttons_load_page(buttons_page_t *page){(void)page;}
@@ -199,6 +200,20 @@ static unsigned pair(int start_app,int target,const char *label){
     clear_metrics();show_sel();draw();assert(!flush_pixels&&!style_changes);
     destroy();return new_pixels;
 }
+/* Follow a real tile click through the asynchronous APP dispatch to the startup stub. */
+static void check_voice_tile(app_id_t id, press_action_t action) {
+    build(0);
+    int i = 0;
+    while (i < shown_n && apps[shown[i]].id != id) i++;
+    assert(i < shown_n && !launches);
+    lv_event_send(tiles[i], LV_EVENT_CLICKED, NULL);
+    lv_tick_mono_now += 100;
+    lv_timer_handler();
+    assert(launches == 1 && launched == action);
+    launches = 0;
+    destroy();
+}
+
 static void snapshot(const char *path) {
     lv_img_dsc_t *img=lv_snapshot_take(lv_scr_act(),LV_IMG_CF_TRUE_COLOR);assert(img);
     FILE *f=fopen(path,"wb");assert(f);
@@ -233,6 +248,11 @@ int main(int argc,char **argv){
     /* Larger line metrics exercise the centring policy used by alternate theme fonts. */
     sony_22.line_height=22;sony_16.line_height=17;pair(0,1,"larger font line heights");
     sony_22.line_height=17;sony_16.line_height=12;
+    check_voice_tile(APPID_SVX, ACTION_APP_SVX);
+    check_voice_tile(APPID_ALLSTAR, ACTION_APP_ALLSTAR);
+    check_voice_tile(APPID_ECHOLINK, ACTION_APP_ECHOLINK);
+    check_voice_tile(APPID_DMR, ACTION_APP_DMR);
+    check_voice_tile(APPID_DV, ACTION_APP_DV);
     if(argc>1){build(0);snapshot(argv[1]);destroy();}
-    assert(!launches);puts("PASS: vertically centred text, fixed icon/text bounds, 2px selection overlay, exact pixels, local invalidation, scroll, hidden apps, reopen and no-op selection");
+    assert(!launches);puts("PASS: voice tile actions, vertically centred text, fixed icon/text bounds, 2px selection overlay, exact pixels, local invalidation, scroll, hidden apps, reopen and no-op selection");
 }

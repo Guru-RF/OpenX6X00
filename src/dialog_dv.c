@@ -12,13 +12,22 @@
 #include <stdio.h>
 #include <string.h>
 
+// Only one app window can be open. All three use the same PTT-only session.
+static dialog_t *active;
 static dv_page_t page;
 static lv_obj_t *title, *status, *hint, *power, *target;
 static lv_timer_t *timer;
-static const char *names[] = {"D-Star", "AllStarLink", "Fusion (YSF)"};
 static const vnet_app_t network;
 
-static char *modes[] = {"dstar", "allstar", "ysf"};
+static const struct {
+    const char *name;
+    char *protocol;
+} modes[] = {
+    [DV_DSTAR] = {"D-Star", "dstar"},
+    [DV_FUSION] = {"Fusion (YSF)", "ysf"},
+    [DV_ALLSTAR] = {"AllStarLink", "allstar"},
+    [DV_ECHOLINK] = {"EchoLink", "echolink"},
+};
 static char endpoint[256];
 static dv_peer_t peer;
 
@@ -29,11 +38,14 @@ static void destination(void) {
     if (f) {
         while (fgets(endpoint, sizeof(endpoint), f)) {
             if (!strchr(endpoint, '\n') && !feof(f)) break;
-            if (!dv_config(&peer, modes[page.mode], params.callsign.x, endpoint)) continue;
+            if (!dv_config(&peer, modes[page.mode].protocol, params.callsign.x, endpoint)) continue;
             fclose(f);
             char text[180];
-            snprintf(text, sizeof(text), "%s   >   %s:%s   %s %c", peer.call, peer.host, peer.port,
-                     peer.remote, peer.module ? peer.module : ' ');
+            if (page.mode == DV_ECHOLINK)
+                snprintf(text, sizeof(text), "%s   >   EchoLink node %s", peer.call, peer.remote);
+            else
+                snprintf(text, sizeof(text), "%s   >   %s:%s   %s %c", peer.call, peer.host, peer.port,
+                         peer.remote, peer.module ? peer.module : ' ');
             lv_label_set_text(target, text);
             return;
         }
@@ -45,7 +57,7 @@ static void destination(void) {
 
 static char *const *command(void) {
     static char *args[] = {"/usr/sbin/x6100-dv", NULL, peer.call, endpoint, NULL};
-    args[1] = modes[page.mode];
+    args[1] = modes[page.mode].protocol;
     return args;
 }
 
@@ -70,7 +82,7 @@ static bool setup(void) {
             msg_update_text_fmt("Voice session busy");
             page.state = DV_ARMED;
         } else if (!vnet_connect(&network)) {
-            msg_update_text_fmt("Digital voice helper unavailable");
+            msg_update_text_fmt("Network voice helper unavailable");
             page.state = DV_OFF;
         }
         return true;
@@ -78,10 +90,10 @@ static bool setup(void) {
     return page.state != DV_READY;
 }
 
-/* SVXConnect and DV are mutually exclusive. Share its audio stream and
+/* The voice apps are mutually exclusive. Share SVXConnect's audio stream and
  * hand mic, with neither direction of the Simplex repeater configured. */
 static const vnet_app_t network = {
-    .name = "Digital voice", .net = "DV", .user = AUDIO_USER_SVX, .not_yet = "Connecting",
+    .name = "Network voice", .net = "DV", .user = AUDIO_USER_SVX, .not_yet = "Connecting",
     .argv = command, .line = event_line, .talk = talk, .ptt_setup = setup,
 };
 
@@ -92,14 +104,12 @@ static void back(button_data_t *b) {
     dialog_destruct();
 }
 
-static button_data_t controls[] = {
-    {.type = BTN_TEXT, .label = "D-Star", .press = choose, .ctrl = DV_DSTAR},
-    {.type = BTN_TEXT, .label = "AllStarLink", .press = choose, .ctrl = DV_ALLSTAR},
-    {.type = BTN_TEXT, .label = "Fusion", .press = choose, .ctrl = DV_FUSION},
-    {.type = BTN_TEXT, .label = "On / Off", .press = toggle},
-    {.type = BTN_TEXT, .label = "Back", .press = back},
-};
-static buttons_page_t bar = {{controls, controls + 1, controls + 2, controls + 3, controls + 4}};
+static button_data_t dstar = {.type = BTN_TEXT, .label = "D-Star", .press = choose, .ctrl = DV_DSTAR};
+static button_data_t fusion = {.type = BTN_TEXT, .label = "Fusion", .press = choose, .ctrl = DV_FUSION};
+static button_data_t on_off = {.type = BTN_TEXT, .label = "On / Off", .press = toggle};
+static button_data_t exit_btn = {.type = BTN_TEXT, .label = "Back", .press = back};
+static buttons_page_t digital = {{&dstar, &fusion, NULL, &on_off, &exit_btn}};
+static buttons_page_t analog = {{NULL, NULL, NULL, &on_off, &exit_btn}};
 
 static void refresh(lv_timer_t *t) {
     (void)t;
@@ -107,15 +117,16 @@ static void refresh(lv_timer_t *t) {
     vnet_status(&network, &s);
     if (page.state >= DV_JOINING) page.state = !s.on ? DV_OFF : s.connected ? DV_READY : DV_JOINING;
 
-    for (int i = 0; i < DV_COUNT; i++) {
-        bool selected = page.mode == (dv_mode_t)i;
-        if (controls[i].mark != selected) buttons_mark(&controls[i], selected);
+    if (active == dialog_dv) {
+        if (dstar.mark != (page.mode == DV_DSTAR)) buttons_mark(&dstar, page.mode == DV_DSTAR);
+        if (fusion.mark != (page.mode == DV_FUSION)) buttons_mark(&fusion, page.mode == DV_FUSION);
     }
-    if (controls[3].mark != (page.state != DV_OFF)) buttons_mark(&controls[3], page.state != DV_OFF);
-    lv_label_set_text(title, names[page.mode]);
+    if (on_off.mark != (page.state != DV_OFF)) buttons_mark(&on_off, page.state != DV_OFF);
+    lv_label_set_text(title, modes[page.mode].name);
     lv_label_set_text(status, page.state == DV_OFF ? "Off" : page.state == DV_ARMED ? "On" :
                       page.state == DV_JOINING ? "Connecting" : s.talking ? "Talking" : "Listening");
-    lv_label_set_text(hint, page.state == DV_OFF ? "Choose a mode, then press On / Off" :
+    const char *off_hint = active == dialog_dv ? "Choose D-Star or Fusion, then press On / Off" : "Press On / Off";
+    lv_label_set_text(hint, page.state == DV_OFF ? off_hint :
                       page.state == DV_ARMED ? "Press PTT once to connect" :
                       page.state == DV_JOINING ? "Waiting for a reply" :
                       "Hold the radio PTT to talk into the hand mic");
@@ -125,7 +136,7 @@ static void refresh(lv_timer_t *t) {
 }
 
 static void choose(button_data_t *b) {
-    if (page.mode == (dv_mode_t)b->ctrl) return;
+    if (active != dialog_dv || page.mode == (dv_mode_t)b->ctrl) return;
     vnet_disconnect(&network);
     dv_select(&page, b->ctrl);
     destination();
@@ -135,9 +146,13 @@ static void choose(button_data_t *b) {
 static void toggle(button_data_t *b) {
     (void)b;
     if (page.state == DV_OFF) {
+        if (vnet_current()) {
+            msg_update_text_fmt("Voice session busy");
+            return;
+        }
         destination();
         if (!endpoint[0]) {
-            msg_update_text_fmt("Set up %s first", names[page.mode]);
+            msg_update_text_fmt("Set up %s first", modes[page.mode].name);
             return;
         }
     }
@@ -149,25 +164,28 @@ static void toggle(button_data_t *b) {
 static void key_cb(lv_event_t *e) {
     switch (*(uint32_t *)lv_event_get_param(e)) {
         case LV_KEY_ESC: dialog_destruct(); break;
-        case LV_KEY_LEFT: choose(&controls[(page.mode + DV_COUNT - 1) % DV_COUNT]); break;
-        case LV_KEY_RIGHT: choose(&controls[(page.mode + 1) % DV_COUNT]); break;
+        case LV_KEY_LEFT:
+        case LV_KEY_RIGHT:
+            if (active == dialog_dv) choose(page.mode == DV_DSTAR ? &fusion : &dstar);
+            break;
         case KEY_VOL_LEFT_EDIT: case KEY_VOL_LEFT_SELECT: radio_change_vol(-1); break;
         case KEY_VOL_RIGHT_EDIT: case KEY_VOL_RIGHT_SELECT: radio_change_vol(1); break;
     }
 }
 
 static lv_obj_t *label(int y, const lv_font_t *font, lv_color_t color) {
-    lv_obj_t *l = lv_label_create(dialog_dv->obj);
+    lv_obj_t *l = lv_label_create(active->obj);
     lv_obj_set_style_text_font(l, font, 0);
     lv_obj_set_style_text_color(l, color, 0);
     lv_obj_align(l, LV_ALIGN_TOP_MID, 0, y);
     return l;
 }
 
-static void construct_cb(lv_obj_t *parent) {
-    dv_select(&page, DV_DSTAR);
+static void open_app(lv_obj_t *parent, dialog_t *app, dv_mode_t mode) {
+    active = app;
+    dv_select(&page, mode);
     vnet_window_opened(&network);
-    lv_obj_t *box = dialog_dv->obj = dialog_init(parent);
+    lv_obj_t *box = active->obj = dialog_init(parent);
     title = label(24, &sony_30, TC(text_head));
     status = label(78, &sony_30, TC(accent));
     hint = label(134, &sony_22, TC(text));
@@ -189,9 +207,17 @@ static void destruct_cb(void) {
     dv_leave(&page);
     vnet_window_closed(&network);
     lv_timer_del(timer);
-    lv_group_remove_obj(dialog_dv->obj);
+    lv_group_remove_obj(active->obj);
     radio_set_digi_cap(false);
 }
 
-static dialog_t window = {.construct_cb = construct_cb, .destruct_cb = destruct_cb, .btn_page = &bar};
-dialog_t *dialog_dv = &window;
+static void open_dv(lv_obj_t *parent)       { open_app(parent, dialog_dv, DV_DSTAR); }
+static void open_allstar(lv_obj_t *parent)  { open_app(parent, dialog_allstar, DV_ALLSTAR); }
+static void open_echolink(lv_obj_t *parent) { open_app(parent, dialog_echolink, DV_ECHOLINK); }
+
+static dialog_t dv = {.construct_cb = open_dv, .destruct_cb = destruct_cb, .btn_page = &digital};
+static dialog_t allstar = {.construct_cb = open_allstar, .destruct_cb = destruct_cb, .btn_page = &analog};
+static dialog_t echolink = {.construct_cb = open_echolink, .destruct_cb = destruct_cb, .btn_page = &analog};
+dialog_t *dialog_dv = &dv;
+dialog_t *dialog_allstar = &allstar;
+dialog_t *dialog_echolink = &echolink;

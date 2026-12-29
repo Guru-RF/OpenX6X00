@@ -2,9 +2,11 @@
 #pragma once
 #include "protocol.h"
 #include <mbelib-neo/mbelib.h>
+#include <gsm.h>
 
 typedef struct {
     dv_mode_t mode;
+    gsm gsm_tx, gsm_rx;
     mbe_ambe2400_encoder *ds;
     mbe_ambe2450_encoder *dn;
     mbe_parms tx, tx_prev, tx_enh, rx, rx_prev, rx_enh;

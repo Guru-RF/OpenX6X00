@@ -217,7 +217,7 @@ def plain_page(view='index'):
 def secret_places():
     """The files and folders of the DATA partition that hold secrets (apps.py, SECRET_HIDDEN): the keys of the
     Wavelog, eQSL and Field pages, the Zello account and developer key, SVXConnect's key and certificate (all of its pki/
-    folder), the SvxLink repeater's folder, the DMR hotspot password, the copy of the WiFi passwords, the SSH host keys
+    folder), the SvxLink repeater's folder, the DMR and EchoLink passwords, the copy of the WiFi passwords, the SSH host keys
     and root's SSH files made at each power-off and the Bluetooth link keys (backups/: backup.tgz, bluetooth.tgz), an
     uploaded backup while it waits for Restore (its WiFi passwords) and the WiFi networks a restore replaced"""
     private = ("wavelog.conf", "eqsl.conf", "eqsl.state", "qrz.conf", "hota.conf", "wwff.conf")
@@ -228,7 +228,8 @@ def secret_places():
     files += [os.path.join(settings.DMR_DIR, "password" + tmp) for tmp in ("", ".tmp")]
     folders = [os.path.dirname(settings.WRL_KEY), os.path.join(settings.FIELD_DIR, "wrl-private"),
                os.path.join(settings.FILEBROWSER_PATH, "backups"), settings.BACKUP_WORK,
-               os.path.join(settings.BACKUP_SAFETY, "wifi"), os.path.join(settings.SVX_DIR, "pki"), settings.NODE_DIR]
+               os.path.join(settings.BACKUP_SAFETY, "wifi"), os.path.join(settings.SVX_DIR, "pki"), settings.NODE_DIR,
+               settings.ECHOLINK_DIR]
     return files, folders
 
 

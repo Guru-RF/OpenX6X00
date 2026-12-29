@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: LGPL-2.1-or-later
 #include "protocol.h"
+#include "echo_directory.h"
 #include "tx_player.h"
 #include <assert.h>
 #include <stdio.h>
@@ -117,15 +118,56 @@ static void allstar(void) {
     assert(!dv_voice(&l, &a).n && dv_disconnect(&l, 400).data[11] == 5);
 }
 
+static void echolink(void) {
+    dv_link_t l = start("echolink", "echolink 456");
+    char list[] = "@@@\r\n2\r\nTEST2\nOther\n1456\n192.0.2.2\n.\n\n\n\nTEST1\nHere\n456\n192.0.2.1\n";
+    FILE *f = fmemopen(list, strlen(list), "r");
+    assert(f && echo_find_node(f, &l.peer));
+    fclose(f);
+    assert(!strcmp(l.peer.host, "192.0.2.1") && !strcmp(l.peer.echo_call, "TEST1"));
+    dv_packet_t hello = dv_connect(&l), reply;
+    dv_audio_t audio = {0}, rx;
+    assert(hello.n == 72 && !memcmp(hello.data, "\xc0\xc9\0\1\0\0\0\0\xc1\xca\0\x0f", 12));
+    assert(!memcmp(hello.data + 28, "TEST1          OpenX6X00", 24));
+    assert(echo_control(&l, hello.data, hello.n - 1) == DV_IGNORE && !l.ready);
+    hello.data[32] = '2';
+    assert(echo_control(&l, hello.data, hello.n) == DV_IGNORE && !l.ready);
+    hello.data[32] = '1';
+    assert(dv_receive(&l, hello.data, hello.n, &reply, &rx) == DV_IGNORE && !l.ready);
+    assert(echo_control(&l, hello.data, hello.n) == DV_CONTROL && l.ready);
+    assert(!dv_voice(&l, &audio).n);
+    assert(!dv_press(&l, 100).n);
+    for (int i = 0; i < 8; i++) {
+        memset(audio.gsm[0], i, 33);
+        dv_packet_t b = dv_voice(&l, &audio);
+        if (i % 4 != 3) {
+            assert(!b.n);
+            continue;
+        }
+        assert(b.n == 144 && b.data[0] == 0xc0 && b.data[1] == 3 && b.data[3] == i / 4);
+        assert(dv_receive(&l, b.data, b.n - 1, &reply, &rx) == DV_IGNORE);
+        assert(dv_receive(&l, b.data, b.n, &reply, &rx) == DV_AUDIO);
+        for (int j = 0; j < 4; j++) assert(rx.gsm[j][32] == i - 3 + j);
+    }
+    dv_release(&l);
+    assert(!dv_voice(&l, &audio).n);
+    dv_packet_t bye = dv_disconnect(&l, 0);
+    assert(!l.ready && echo_control(&l, bye.data, bye.n) == DV_END);
+}
+
 int main(void) {
     dv_peer_t peer;
     assert(!dv_config(&peer, "dstar", "test1", "dstar peer.invalid 30051 C DCS999"));
     assert(!dv_config(&peer, "ysf", "test1", "ysf peer.invalid 65536"));
     assert(!dv_config(&peer, "allstar", "test1", "allstar peer.invalid 4569 x 456"));
     assert(!dv_config(&peer, "ysf", "", "ysf peer.invalid 42000"));
+    assert(!dv_config(&peer, "echolink", "test1", "echolink 0"));
+    assert(!dv_config(&peer, "echolink", "test1", "echolink bad"));
+    assert(!dv_config(&peer, "echolink", "test1", "echolink 456 password"));
     switches();
     dstar();
     fusion();
     allstar();
-    puts("PASS: off on entry / exit / mode change, PTT gating, 7 W, DCS, YSF DN, IAX2");
+    echolink();
+    puts("PASS: off on entry / exit / mode change, PTT gating, 7 W, DCS, YSF DN, IAX2, EchoLink");
 }

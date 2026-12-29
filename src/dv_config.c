@@ -19,17 +19,26 @@ bool dv_config(dv_peer_t *peer, const char *mode, const char *call, const char *
         field[n++] = p;
     }
     dv_peer_t c = {0};
-    if (n < 3 || strcmp(field[0], mode) || strlen(field[1]) >= sizeof(c.host) ||
-        strlen(field[2]) >= sizeof(c.port) || !digits(field[2]) || atoi(field[2]) < 1 || atoi(field[2]) > 65535)
-        return false;
-    strcpy(c.host, field[1]);
-    strcpy(c.port, field[2]);
+    if (!n || strcmp(field[0], mode)) return false;
     if (!*call || strlen(call) >= sizeof(c.call)) return false;
     for (int i = 0; call[i]; i++) {
         unsigned char ch = call[i];
         if (!isalnum(ch) && ch != '/' && ch != '-') return false;
         c.call[i] = toupper(ch);
     }
+    if (!strcmp(mode, "echolink")) {
+        if (n != 2 || !digits(field[1]) || field[1][0] == '0' || strlen(field[1]) >= sizeof(c.remote))
+            return false;
+        c.mode = DV_ECHOLINK;
+        strcpy(c.remote, field[1]);
+        *peer = c;
+        return true;
+    }
+    if (n < 3 || strlen(field[1]) >= sizeof(c.host) ||
+        strlen(field[2]) >= sizeof(c.port) || !digits(field[2]) || atoi(field[2]) < 1 || atoi(field[2]) > 65535)
+        return false;
+    strcpy(c.host, field[1]);
+    strcpy(c.port, field[2]);
     if (!strcmp(mode, "dstar")) {
         if (n != 6 || strlen(c.call) > 7 || strlen(field[4]) > 7 || strlen(field[3]) != 1 ||
             strlen(field[5]) != 1 || !isupper((unsigned char)*field[5]) || !isupper((unsigned char)*field[3])) return false;

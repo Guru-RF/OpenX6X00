@@ -154,12 +154,63 @@ static int iax_receive(dv_link_t *l, const uint8_t *p, size_t n, dv_packet_t *re
     return DV_AUDIO;
 }
 
+// EchoLink uses RTP version 3 and a compound receiver report plus SDES or BYE.
+// The name item begins with the station callsign in a 15-character field.
+static dv_packet_t echo_report(const dv_peer_t *peer, bool bye) {
+    dv_packet_t b = {.n = 16, .data = {0xc0, 201, 0, 1, 0, 0, 0, 0, 0xc1, bye ? 203 : 202}};
+    if (!bye) {
+        uint8_t name[15 + 9];
+        field(name, peer->call, 15);
+        memcpy(name + 15, "OpenX6X00", 9);
+        ie(&b, 1, "CALLSIGN", 8);
+        ie(&b, 2, name, sizeof(name));
+        ie(&b, 3, "CALLSIGN", 8);
+        ie(&b, 4, "08:30", 5);
+        b.n = (b.n + 4) & ~(size_t)3; // zero end marker and word alignment
+    }
+    b.data[11] = (b.n - 8) / 4 - 1;
+    return b;
+}
+
+static bool echo_name(const uint8_t *p, size_t n, const char *call) {
+    size_t len = strlen(call);
+    while (n >= 2 && p[0]) {
+        size_t size = p[1];
+        if (size + 2 > n) return false;
+        if (p[0] == 2 && len && size >= len && !memcmp(p + 2, call, len) &&
+            (size == len || p[2 + len] == ' ')) return true;
+        p += size + 2;
+        n -= size + 2;
+    }
+    return false;
+}
+
+int echo_control(dv_link_t *l, const uint8_t *p, size_t n) {
+    if (n < 8 || (p[1] != 200 && p[1] != 201)) return DV_IGNORE;
+    bool matched = false;
+    while (n) {
+        if (n < 4 || (p[0] >> 6 != 3 && p[0] >> 6 != 1)) return DV_IGNORE;
+        size_t size = 4 * (be16(p + 2) + 1);
+        if (size < 8 || size > n) return DV_IGNORE;
+        if (p[1] == 203) return DV_END;
+        if (p[1] == 202 && (p[0] & 31) && echo_name(p + 8, size - 8, l->peer.echo_call))
+            matched = true;
+        n -= size;
+        p += size;
+    }
+    if (!matched) return DV_IGNORE;
+    l->ready = true;
+    return DV_CONTROL;
+}
+
 dv_packet_t dv_connect(dv_link_t *l) {
+    if (l->peer.mode == DV_ECHOLINK) return echo_report(&l->peer, false);
     return l->peer.mode == DV_ALLSTAR ? dial(l, NULL, 0) : reflector(&l->peer, false);
 }
 
 dv_packet_t dv_keepalive(dv_link_t *l, uint32_t ms) {
     if (l->peer.mode == DV_ALLSTAR) return full(l, IAX, PING, ms);
+    if (l->peer.mode == DV_ECHOLINK) return echo_report(&l->peer, false);
     if (l->peer.mode == DV_FUSION) return reflector(&l->peer, false);
     dv_packet_t b = {.n = 17};
     field(b.data, l->peer.call, 7);
@@ -171,11 +222,17 @@ dv_packet_t dv_keepalive(dv_link_t *l, uint32_t ms) {
 
 dv_packet_t dv_disconnect(dv_link_t *l, uint32_t ms) {
     l->ready = l->keyed = false;
+    if (l->peer.mode == DV_ECHOLINK) return echo_report(&l->peer, true);
     return l->peer.mode == DV_ALLSTAR ? full(l, IAX, HANGUP, ms) : reflector(&l->peer, true);
 }
 
 int dv_receive(dv_link_t *l, const uint8_t *p, size_t n, dv_packet_t *reply, dv_audio_t *a) {
     reply->n = 0;
+    if (l->peer.mode == DV_ECHOLINK) {
+        if (!l->ready || n != 12 + sizeof(a->gsm) || p[0] != 0xc0 || p[1] != 3) return DV_IGNORE;
+        memcpy(a->gsm, p + 12, sizeof(a->gsm));
+        return DV_AUDIO;
+    }
     if (l->peer.mode == DV_ALLSTAR) return iax_receive(l, p, n, reply, a);
     if (l->peer.mode == DV_FUSION) {
         if (n == 14 && !memcmp(p, "YSFP", 4)) {
@@ -218,6 +275,15 @@ dv_packet_t dv_voice(dv_link_t *l, const dv_audio_t *a) {
         if (l->pending < 5) return (dv_packet_t){0};
         l->pending = 0;
         return fusion(l, YSF_VOICE);
+    }
+    if (l->peer.mode == DV_ECHOLINK) {
+        memcpy(l->gsm[l->pending++], a->gsm[0], sizeof(l->gsm[0]));
+        if (l->pending < 4) return (dv_packet_t){0};
+        l->pending = 0;
+        uint16_t seq = l->echo_seq++;
+        dv_packet_t b = {.n = 12 + sizeof(l->gsm), .data = {0xc0, 3, seq >> 8, seq}};
+        memcpy(b.data + 12, l->gsm, sizeof(l->gsm));
+        return b;
     }
     uint32_t ts = l->timestamp;
     l->timestamp += 20;
