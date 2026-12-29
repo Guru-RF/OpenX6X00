@@ -18,7 +18,7 @@ Settings. Button and option names are written as the radio shows them.
 - [Updating the firmware](#updating-the-firmware): [the X6200's base firmware](#the-x6200s-base-firmware), [the X6100's base firmware](#the-x6100s-base-firmware)
 - [Main screen](#main-screen): [band keys](#band-keys), [receiving outside the ham bands](#receiving-outside-the-ham-bands), [WR12 receiver](#wr12-receiver-x6200), [low battery](#low-battery), [battery time](#battery-time), [status bar](#status-bar), [S-meter](#s-meter), [waterfall](#waterfall), [band plan](#band-plan), [screen recording](#screen-recording), [Walkie Talkie](#walkie-talkie-mode)
 - [Settings](#settings): [General](#general-tab), [Display](#display-tab) ([screensaver](#screensaver), [panel stripes fix](#panel-stripes-fix)), [Audio](#audio-tab), [Wireless](#wireless-tab), [Bluetooth](#bluetooth-tab), [Keys](#keys-tab), [Cluster](#cluster-tab), [TX Cal](#tx-cal-tab), [Info](#info-tab), [Walkie](#walkie-tab), [Voice](#voice-tab)
-- [Transmitting](#transmitting): [amateur bands only](#amateur-bands-only), [no TX without data from the base](#no-tx-without-data-from-the-base), [TX shift](#tx-shift), [transverter TX power limit](#transverter-tx-power-limit), [SWR scan and the tuner](#swr-scan-and-the-tuner), [TUNE for an external tuner](#tune-for-an-external-tuner), [digital-mode TX level](#digital-mode-tx-level), [recording voice messages](#recording-voice-messages), [ALC in CW](#alc-in-cw), [PA bias](#pa-bias-x6200), [register 32](#register-32-x6200)
+- [Transmitting](#transmitting): [amateur bands only](#amateur-bands-only), [no TX without data from the base](#no-tx-without-data-from-the-base), [TX shift](#tx-shift), [QO-100](#qo-100), [transverter TX power limit](#transverter-tx-power-limit), [SWR scan and the tuner](#swr-scan-and-the-tuner), [TUNE for an external tuner](#tune-for-an-external-tuner), [digital-mode TX level](#digital-mode-tx-level), [recording voice messages](#recording-voice-messages), [ALC in CW](#alc-in-cw), [PA bias](#pa-bias-x6200), [register 32](#register-32-x6200)
 - [Digital modes](#digital-modes): [opening a mode](#opening-a-mode), [FT8 and FT4](#ft8-and-ft4), [JS8](#js8) ([GhostNet](#ghostnet)), [WSPR](#wspr) ([band hopping](#band-hopping)), [SSTV, WeFax and NavTex](#sstv-wefax-and-navtex), [RADE (FreeDV)](#rade-freedv), [PSK31, PSK63 and Olivia](#psk31-psk63-and-olivia), [Feld Hell](#feld-hell), [JTTY](#jtty), [ALE](#ale), [frequencies of PSK, Olivia and JTTY](#frequencies-of-psk-olivia-and-jtty), [text log of the keyboard modes](#text-log-of-the-keyboard-modes), [RTTY](#rtty), [WeFax TX](#wefax-tx)
 - [CW](#cw): [CW decoder](#cw-decoder), [CW from the keyboard](#cw-from-the-keyboard), [CW Keyboard](#cw-keyboard), [CW Console](#cw-console), [USB paddle](#usb-paddle), [SmartCW](#smartcw), [CW messages](#cw-messages) ([beacon](#cw-beacon), [QRSS](#qrss), [Opera](#opera)), [CW Trainer](#cw-trainer)
 - [Apps](#apps): [DX Cluster](#dx-cluster), [xOTA Hunter](#xota-hunter), [Field Ops (SOTA / POTA)](#field-ops-sota--pota), [Bands](#bands), [Propagation](#propagation), [GPS / Clock](#gps--clock), [Channels](#channels), [SWL list](#swl-list), [Scanner](#scanner), [HF Air Band](#hf-air-band), [HFDL](#hfdl), [CB](#cb), [Flights](#flights), [Internet radio](#internet-radio), [Zello](#zello), [SVXConnect](#svxconnect), [AllStarLink](#allstarlink), [EchoLink](#echolink), [D-Star/Fusion](#d-starfusion), [DMR](#dmr), [Weather](#weather)
@@ -1240,7 +1240,9 @@ says, in plain words.
   in TX. That holds until the WR12 answers that it is back in its bypass
   (and 50 ms more, for its relay), or has been unplugged for 3 s (back
   sooner, after a reset on USB, it is set up again first); a WR12 that stops
-  answering keeps it held. For just as long the base itself is told to key
+  answering keeps it held. One exception: with [QO-100](#qo-100) received
+  through it and a TX IF of its own, the WR12 goes into its bypass for each
+  transmission the radio's software keys, and out of it again after. For just as long the base itself is told to key
   nothing outside its own band table (160 to 6 m, as Xiegu's firmware always
   has it), before the radio's receiver goes onto the IF, so the hand mic's
   PTT does not even close its TX relay. It is told the way back once TX goes
@@ -2230,6 +2232,7 @@ shift row after a band change, the labels in another language.
 | NETWORK GPS | GPS from network and NMEA TCP port (50000 by default). Takes the phone's position for this session. See [GPS / Clock](#gps--clock). |
 | CONTROLS | Freq acceleration, Accel. onset, Charger (Off, On, Shadow), Per band S-meter cal, TX shift of the band the radio is on (see [TX shift](#tx-shift)), Walkie Talkie (see [Walkie Talkie mode](#walkie-talkie-mode)) |
 | TRANSVERTERS | two transverters: from, to, shift in MHz; a shift of 0 is off, the default on both radios (see [Amateur bands only](#amateur-bands-only) and [WR12 receiver](#wr12-receiver-x6200)); TX power limit, W: Off, or 0.1 W up to the radio's top (see [Transverter TX power limit](#transverter-tx-power-limit)) |
+| QO-100 | Satellite frequencies (off by default), RX IF of 10489.500 and TX IF of 2400.000, MHz: the satellite's frequencies on the screen and in the log, the radio on the converters' IF (see [QO-100](#qo-100)) |
 | WR12 RECEIVER | the X6200 only: WR12 on HOST (see [WR12 receiver](#wr12-receiver-x6200)) |
 | TCI SERVER | on/off, Port / Status (the port, "connected" while a client is), Connected from (the address of each client connected), Clients (Operate or Listen only), Ask before TX (on by default) and Allowed with Forget all (see [TCI server](#tci-server)) |
 | WFVIEW SERVER | [wfview](#wfview-server) switch, user name and password. Off by default |
@@ -3704,12 +3707,143 @@ Two examples:
   narrowband transponder's lower beacon (10489.500 MHz) at 28.500 MHz, the
   transmit one taking 2400.000 MHz (which comes down at 10489.500) from
   28.000 MHz: a shift of -500 kHz on 10 m. Tune the downlink and the uplink
-  follows.
+  follows. The screen and the log then have the 28 MHz frequencies: with
+  [QO-100](#qo-100) set up they have the satellite's, and need no shift.
 
 Not tried on the air yet. The hand mic's PTT and the paddle go to the base
 directly, without the GUI's check: what the base does with a VFO B it cannot
 transmit on is its own TX permit. Outside the amateur bands the radio holds
 the base at 0 W for them (see [Amateur bands only](#amateur-bands-only)).
+
+### QO-100
+
+For the narrowband transponder of the QO-100 satellite through converters:
+the screen and the log have the satellite's frequencies, the radio itself
+stays on the converters' IF (#394). Where: Settings > General > QO-100. Off
+by default, and then the dial, the log and a [TX shift](#tx-shift) are as
+without it.
+
+The transponder is 500 kHz wide and does not invert: what goes up on 2400.000
+to 2400.500 MHz comes down on 10489.500 to 10490.000 MHz.
+
+| Row | What to set |
+|---|---|
+| Satellite frequencies | on: the satellite's frequencies on the screen and in the log while the dial is on it. Beside the switch stands where the dial then has the transponder ("Dial 50.500 to 51.000 MHz"), or why this radio cannot do the IFs you set |
+| RX IF of 10489.500, MHz | where your receive converter or LNB puts 10489.500 MHz, in steps of 10 Hz; 50.500 by default |
+| TX IF of 2400.000, MHz | what your transmit converter sends up on 2400.000 MHz, in steps of 10 Hz; 50.500 by default |
+
+Two examples, both 245 kHz up the transponder:
+
+| | One IF both ways | Two IFs |
+|---|---|---|
+| Station | a DX Patrol Groundstation 2, 50.500 MHz both ways | an LNB with a 9750 MHz oscillator, received with the [WR12](#wr12-receiver-x6200), and a transmit converter that takes 51.000 MHz for 2400.000 |
+| Radio | X6100 or X6200 | X6200 |
+| RX IF | 050.50000 | 739.50000 |
+| TX IF | 050.50000 | 051.00000 |
+| The dial (the VFO, CAT) | 50.745 MHz | 739.745 MHz |
+| The screen, downlink | 10489.745.000 | 10489.745.000 |
+| The screen, uplink | TX A 2400.245.000 | TX A 2400.245.000 |
+| The radio transmits on | 50.745 MHz | 51.245 MHz |
+
+A QSO in SSB there is in the log, with either setup, as
+
+```
+<BAND:4>13cm <FREQ:11>2400.245000 <BAND_RX:3>3cm <FREQ_RX:12>10489.745000 <PROP_MODE:3>SAT <SAT_NAME:6>QO-100 <MODE:3>SSB
+```
+
+(An example for the numbers only: from 10489.745 to 10489.755 MHz is the
+satellite's middle beacon with its guard bands. Do not call there.)
+
+Setting it up:
+
+1. Set PWR to what the transmit converter takes, before you connect it. PWR
+   is one setting for all bands, and the
+   [limit of a transverter](#transverter-tx-power-limit) is not for QO-100:
+   the power you use on HF goes into the converter. TUNE for an external
+   tuner, WSPR and RADE have a power of their own, whatever PWR is.
+2. Set the two IFs and turn Satellite frequencies on. For an RX IF above
+   54 MHz turn on WR12 on HOST too. A TX shift you gave the band for QO-100
+   goes back to 0: it would move the uplink besides.
+3. Go there: type the downlink or the uplink in the frequency box (F-INP),
+   10489.6 and 2400.1 are the same place on the dial. A channel you save there
+   brings you back.
+4. Listen to the lower beacon, CW on 10489.500 MHz. If it comes in on
+   10489.503 your LNB is 3 kHz off: raise the RX IF by 3 kHz. On an X6200
+   with one IF both ways keep the two IFs the same and take the error with
+   RIT, up to 1.5 kHz: two IFs that differ, by however little, cost it what
+   the table below says.
+
+On the satellite:
+
+- The dial counts as on the satellite from 1 MHz below the transponder to
+  1 MHz above it; the strip then has QO-100 where the band stands. Everywhere
+  else the radio is as without it. With an IF on 6 m, turn Satellite
+  frequencies off to use that part of 6 m itself.
+- The frequency is the downlink. Beside it stand the VFO that transmits, TX A
+  or TX B, and the uplink: under the frequency in VISION, at the top right in
+  Black Metal and Total Black, on the small display in Amber Trey. A red "No
+  TX" in place of TX A means that the radio does not or may not transmit
+  there. The waterfall's scale has the downlink, the TX panel the uplink, and
+  the [speech](#speech) says both. The IF's band plan, DX spots and calling
+  marks are not shown there.
+- Split works as on any band. Both VFOs are on the RX IF, and TX B has the
+  uplink of VFO B's dial: with A on 10489.700 and B on 10489.705 you
+  transmit on 2400.205.
+- The radio transmits on the transponder only. Off it PTT, the apps, CW and
+  TUNE are refused: "No TX on 2400.620 MHz", then "QO-100: 2400.000-2400.500
+  MHz". The IF it transmits on goes by the rules of any frequency besides
+  (see [Amateur bands only](#amateur-bands-only)).
+- The radio's tuner and the SWR scan are refused ("No tuner on QO-100", "No
+  SWR scan on QO-100"): their carrier would go into the converter, and up.
+- A digital mode opened on the satellite stays where the dial is, and so does
+  a change of mode in it: FT8, FT4, FT2, JS8, WSPR, PSK, Olivia, JTTY and Feld
+  Hell go to USB-D, RTTY, SSTV and RADE keep the mode the radio is in (USB
+  there). The band keys in it leave the satellite for the presets of the other
+  bands. Opened on another band it goes to the frequency it had, as always.
+  Freq in FT8 and JS8 takes a downlink or an uplink too. ALE goes to its own
+  channels.
+- The log has the uplink as FREQ, the downlink as FREQ_RX, and SAT_NAME
+  QO-100, for the QSO log, Field Ops and every digital mode; the CSV of the
+  web Logs page has the uplink alone. Your spots (Field Ops, JS8, FreeDV
+  Reporter) carry the downlink. Nothing goes to PSK Reporter or WSPRnet from
+  there: what the radio has is the IF, a false spot on another band.
+- CAT, TCI, Hamlib, Wavelog's live link, the browser Panel, and the text log
+  of the keyboard modes keep the IF, 50.745 MHz: set the converters' offset in
+  the program there.
+
+What each radio can do. An IF it cannot tune or transmit on is refused, by
+name, beside the switch and when you press PTT:
+
+| | X6100 | X6200 |
+|---|---|---|
+| One IF both ways, up to 55 MHz | every key and app | every key and app |
+| Two IFs up to 55 MHz (RX 50.500, TX 28.500) | every key and app | what the radio's software keys: the PTT key on its side, CAT, TCI, the browser Panel, the voice messages, the digital modes |
+| An RX IF above 55 MHz (an LNB on 739.500) | no: "X6100 receives only to 55 MHz" | with the WR12, up to 1 GHz; TX as the line above |
+| A TX IF above 55 MHz (144 or 432 MHz) that no transverter covers | no: "X6100 transmits only to 55 MHz" | no: "X6200 transmits only to 55 MHz" |
+
+- With two IFs the X6200's **hand mic PTT, VOX, KEY jack** and the CW the
+  radio keys itself (messages, the CW keyboard, a USB paddle) do not work: its
+  base keys those on the frequency it listens on, whatever split says (#201),
+  and that is your receive converter. The radio holds them at 0 W, or refuses
+  them, and says "QO-100 with two IFs", "Use the radio's PTT key". Only a
+  change of the base firmware could do more. The X6100's base honours split:
+  everything works there.
+- With the WR12 the antenna connector is one for both. The radio puts the
+  WR12 in its bypass before it transmits, and the TX IF (51.245 MHz) then
+  leaves by the WR12's ANT, where the LNB's 739 MHz comes in: put a diplexer
+  there, so that your power does not go into the LNB and its supply. PTT and
+  the apps start a few tenths of a second later than on HF, the time the WR12
+  takes to change over.
+
+What the radio does not do for you. It does not receive while it transmits,
+and AMSAT-DL asks every station on QO-100 to listen to its own downlink while
+it transmits: use a second receiver. Nor does it keep you off the beacons and
+their guard bands, or tell you how strong you come down: no louder than the
+beacons, and no FM. See
+[AMSAT-DL's band plan and guidelines](https://amsat-dl.org/en/p4-a-nb-transponder-bandplan-and-operating-guidelines/).
+
+Not tried on a radio with converters, nor through the satellite: checked on
+the PC build and in the host test (`make -C tools/radio_wr12 qo100`).
 
 ### Transverter TX power limit
 

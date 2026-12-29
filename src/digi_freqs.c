@@ -190,6 +190,12 @@ int digi_freqs_get(cfg_digital_type_t type, digi_freq_t *out, int max) {
     return digi_freqs_merge(type, band_plan_region(), own, n, out, max);
 }
 
+int digi_freqs_only(digi_freq_t *list, int32_t freq, const char *label) {
+    list[0] = (digi_freq_t){.freq = freq};
+    snprintf(list[0].label, sizeof(list[0].label), "%s", label);
+    return 0;
+}
+
 int digi_freqs_step(const digi_freq_t *list, int n, int32_t freq, int dir) {
     int     best = -1;
     int64_t best_d = 0;

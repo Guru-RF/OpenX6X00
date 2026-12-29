@@ -313,6 +313,11 @@ extern ParamInt   *cfg_wf_fixed_jump;        // p_wf_fixed_jump
 extern ParamInt   *cfg_wf_fixed_after;       // p_wf_fixed_after
 extern ParamInt   *cfg_wf_cursor;            // p_wf_cursor: ask cfg_cursor_on(), which has the base in it
 
+// QO-100 (#394): ask radio_sat() (radio.h), which has the dial and the converters in it
+extern ParamInt   *cfg_qo100;                // p_qo100
+extern ParamInt   *cfg_qo100_rx_if;          // p_qo100_rx_if
+extern ParamInt   *cfg_qo100_tx_if;          // p_qo100_tx_if
+
 // --- BAND params ---
 extern ParamInt   *cfg_band_current_vfo;  // p_band_current_vfo
 extern ParamInt   *cfg_band_if_shift;     // p_band_if_shift

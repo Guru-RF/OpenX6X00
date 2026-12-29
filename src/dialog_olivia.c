@@ -36,6 +36,7 @@
 #include "dialog.h"
 #include "styles.h"
 #include "cfg/cfg_api.h"
+#include "qo100.h"
 #include "radio.h"
 #include "audio.h"
 #include "dsp.h"
@@ -728,14 +729,16 @@ static void scroll_click_cb(lv_event_t *e)
 
 /* ---- Band selection --------------------------------------------------- */
 
-static void band_msg(uint32_t f)
+static void band_msg(uint32_t dial)
 {
+    int64_t f = radio_shown_hz((int32_t)dial);
+
     if (dial_offset_hz == 0)
         msg_update_text_fmt("%s %s  %u.%04u MHz", family(), olivia_bands[cur_band].label,
-                            (unsigned)(f / 1000000u), (unsigned)((f / 100u) % 10000u));
+                            (unsigned)(f / 1000000), (unsigned)(f / 100 % 10000));
     else
         msg_update_text_fmt("%s %s  %u.%04u MHz (%+d kHz)", family(), olivia_bands[cur_band].label,
-                            (unsigned)(f / 1000000u), (unsigned)((f / 100u) % 10000u),
+                            (unsigned)(f / 1000000), (unsigned)(f / 100 % 10000),
                             (int)(dial_offset_hz / 1000));
 }
 
@@ -748,7 +751,8 @@ static void load_band(int8_t dir)
 {
     int32_t from = dir == 0 || cur_band < 0 ? cparam_i_get(cfg_fg_freq) : olivia_bands[cur_band].freq;
     int     n = digi_freqs_get(CFG_DIG_TYPE_OLIVIA, olivia_bands, DIGI_FREQS_MAX);
-    int     idx = digi_freqs_step(olivia_bands, n, from, cur_band < 0 ? 0 : dir);
+    int     idx = dir == 0 && radio_sat(NULL) ? digi_freqs_only(olivia_bands, from, QO100_NAME)
+                                              : digi_freqs_step(olivia_bands, n, from, cur_band < 0 ? 0 : dir);
 
     if (idx < 0)
         return;     /* never: the built-in list is not empty */

@@ -28,8 +28,9 @@ extern "C" {
 
 #define FREEDV_REPORT_MSG_MAX 64    /* characters of the status message (the helper keeps as many) */
 
-/* Starts the helper (false: it could not be started). version: "OpenX6X00 0.3.12" */
-bool freedv_report_start(const char *call, const char *grid, bool rx_only, uint32_t freq_hz, const char *version);
+/* Starts the helper (false: it could not be started). version: "OpenX6X00 0.3.12". freq_hz: 64 bits for a satellite's
+ * downlink (#394) */
+bool freedv_report_start(const char *call, const char *grid, bool rx_only, uint64_t freq_hz, const char *version);
 
 /* Ends it; returns at once (the reaper thread waits for it). Nothing happens when it does not run */
 void freedv_report_stop(void);
@@ -37,7 +38,7 @@ void freedv_report_stop(void);
 bool freedv_report_running(void);
 
 /* The events; each one sent only when it changes (rx always). Nothing happens when the helper does not run */
-void freedv_report_freq(uint32_t hz);
+void freedv_report_freq(uint64_t hz);
 void freedv_report_tx(bool on);
 void freedv_report_rx(const char *call, int snr_db);
 void freedv_report_message(const char *text);

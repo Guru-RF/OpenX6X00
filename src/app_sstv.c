@@ -363,7 +363,7 @@ static void show_decoding(const char *name)
 static void header(void)
 {
     char l[64];
-    snprintf(l, sizeof(l), "SSTV   %.3f MHz", cparam_i_get(cfg_fg_freq) / 1e6);
+    snprintf(l, sizeof(l), "SSTV   %.3f MHz", radio_shown_hz(cparam_i_get(cfg_fg_freq)) / 1e6);
     if (strcmp(l, lv_label_get_text(sstv_frame.head_left))) lv_label_set_text(sstv_frame.head_left, l);
 }
 

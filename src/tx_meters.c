@@ -20,7 +20,8 @@
 #include "util.h"
 #include "info_bar.h"
 #include "smeter.h"            /* meter_tx_redraw */
-#include "radio.h"             /* radio_key_freq */
+#include "qo100.h"
+#include "radio.h"             /* radio_key_freq, radio_sat */
 #include "rtty.h"
 #include "ft8_window.h"
 #include "dialog_js8.h"
@@ -188,13 +189,14 @@ static lv_obj_t *make_label(lv_obj_t *parent, const lv_font_t *font, uint32_t co
 
 static void update_head(void) {
     uint32_t  s    = lv_tick_elaps(tx_start) / 1000;
-    int32_t   f    = radio_key_freq();     /* in split the other VFO's, or the TX shift's; the dial if the base keys that */
-    uint16_t  mhz, khz, hz;
+    int64_t   f    = radio_key_freq();     /* in split the other VFO's, or the TX shift's; the dial if the base keys that */
     float     tune = tune_len;
+    char      mhz[24];
+    radio_sat_t sat;
 
-    split_freq(f, &mhz, &khz, &hz);
-    lv_label_set_text_fmt(head_label, "%s - %i.%03i%s%03i", tune > 0.0f ? "EXTERNAL TUNE" : info_params_mode_label_get(),
-                          mhz, khz, freq_strip_dot(), hz);
+    if (radio_sat(&sat)) f = sat.up;       /* QO-100 */
+    lv_label_set_text_fmt(head_label, "%s - %s", tune > 0.0f ? "EXTERNAL TUNE" : info_params_mode_label_get(),
+                          qo100_text(f, freq_strip_dot(), mhz, sizeof(mhz)));
     if (tune > 0.0f)
         lv_label_set_text_fmt(time_label, "%u / %u s", (unsigned)s, (unsigned)(tune + 0.5f));
     else

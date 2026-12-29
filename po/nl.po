@@ -11723,6 +11723,15 @@ msgid "TX power %0.0f W on battery"
 msgstr "Zendvermogen %0.0f W op batterij"
 
 #: src/radio.c
+#, c-format
+msgid "%s: QO-100 with two IFs"
+msgstr "%s: QO-100 met twee MF"
+
+#: src/radio.c
+msgid "Use the radio's PTT key"
+msgstr "Gebruik de PTT-toets van de radio"
+
+#: src/radio.c
 msgid "base: its pins or its line could not be opened"
 msgstr "basis: pinnen of lijn konden niet geopend worden"
 
@@ -11749,13 +11758,41 @@ msgid "base: TEST ONLY base, compressor and CESSB off, TX filter 300-3000 Hz"
 msgstr "basis: basis ALLEEN VOOR TESTS, compressor en CESSB uit, TX-filter 300-3000 Hz"
 
 #: src/radio.c
+msgid "X6200: no reception on that IF"
+msgstr "X6200: geen ontvangst op die MF"
+
+#: src/radio.c
+msgid "X6200 needs WR12 on HOST for it"
+msgstr "X6200 heeft WR12 op HOST nodig"
+
+#: src/radio.c
+msgid "X6100 receives only to 55 MHz"
+msgstr "X6100 ontvangt maar tot 55 MHz"
+
+#: src/radio.c
+msgid "X6200 transmits only to 55 MHz"
+msgstr "X6200 zendt maar tot 55 MHz"
+
+#: src/radio.c
+msgid "X6100 transmits only to 55 MHz"
+msgstr "X6100 zendt maar tot 55 MHz"
+
+#: src/radio.c
 msgid "Speaker always off: Settings > Audio"
 msgstr "Luidspreker altijd uit: Instellingen > Audio"
+
+#: src/radio.c
+msgid "No tuner on QO-100"
+msgstr "Geen tuner op QO-100"
 
 #: src/radio.c
 #, c-format
 msgid "No tuner: %.1f W transverter"
 msgstr "Geen tuner: %.1f W transverter"
+
+#: src/radio.c
+msgid "No SWR scan on QO-100"
+msgstr "Geen SWR-scan op QO-100"
 
 #: src/radio.c
 #, c-format
@@ -12982,6 +13019,27 @@ msgstr "%i: grens zendvermogen, W"
 #, c-format
 msgid "TX shift %s, kHz"
 msgstr "TX-shift %s, kHz"
+
+#: src/settings_window.cpp
+#, c-format
+msgid ""
+"Dial %d.%03d\n"
+"to %d.%03d MHz"
+msgstr ""
+"Dial %d.%03d\n"
+"tot %d.%03d MHz"
+
+#: src/settings_window.cpp
+msgid "RX IF of 10489.500, MHz"
+msgstr "RX-MF van 10489.500, MHz"
+
+#: src/settings_window.cpp
+msgid "TX IF of 2400.000, MHz"
+msgstr "TX-MF van 2400.000, MHz"
+
+#: src/settings_window.cpp
+msgid "Satellite frequencies"
+msgstr "Satellietfrequenties"
 
 #: src/settings_window.cpp
 msgid "Spectrum"

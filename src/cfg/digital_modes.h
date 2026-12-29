@@ -34,6 +34,8 @@ typedef enum {
 // mode preset for `type` relative to the current front-panel frequency, and
 // apply it (frequency + mode). Returns true on success; on NOT_FOUND or a DB
 // error returns false and leaves the frequency, mode and label unchanged.
+// With the dial on QO-100 (#394) dir == 0 sets the mode alone: the frequency
+// stays, its label is "QO-100".
 bool cfg_digital_load(int8_t dir, cfg_digital_type_t type);
 
 // The same for the `type` preset closest to freq, wherever the front panel is: the WSPR app's band hopping goes to

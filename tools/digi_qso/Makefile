@@ -26,7 +26,7 @@ build/day.inc: $(SRC)/dialog_field.c Makefile
 	awk '/^typedef enum .* screen_t;|^#define PROG_LETTERS/; /Kept on the SD card/,/^static bool st_loaded;/; \
 	     /^static void (state_load|ensure_state|parse_log_text)\(/,/^}$$/; /^static bool (ref_ok|log_add)\(/,/^}$$/; \
 	     /^static bool activation_log_add\(.* {$$/,/^}$$/; \
-	     /^static int32_t log_frequency\(/,/^}$$/; /^static char gma_ref\(/,/^}$$/; \
+	     /^static int32_t log_frequency\(/,/^}$$/; /^static void log_where\(/,/^}$$/; /^static char gma_ref\(/,/^}$$/; \
 	     /^bool dialog_field_qso_log(_ref)?\(/,/^}$$/; /^(void|bool) dialog_field_day_log\(/,/^}$$/' $< > $@
 
 # The screen and radio headers pull in LVGL, liquid and ft8lib.

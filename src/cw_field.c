@@ -48,12 +48,17 @@ static char      queue[512];           /* waiting */
 static char      queued_log[16];       /* {HIS} as it went into the queue */
 static char      done[LINE_MAX + 1];   /* Live: the line keyed so far, until Enter or Esc */
 
-/* CW / CW-R, VFO in a CW segment, no app open: what is queued goes on air */
+/* CW / CW-R, VFO in a CW segment (or on QO-100, #394), no app open: what is queued goes on air */
 static bool can_send(void) {
     int32_t m = cparam_i_get(cfg_cur_mode);
 
-    return (m == radio_mode_cw || m == radio_mode_cwr) && band_plan_is_cw(cparam_i_get(cfg_fg_freq)) &&
-           !dialog_is_run();
+    return (m == radio_mode_cw || m == radio_mode_cwr) &&
+           (band_plan_is_cw(cparam_i_get(cfg_fg_freq)) || radio_sat(NULL)) && !dialog_is_run();
+}
+
+/* The dial among the DX spots: on QO-100 it is its converter's IF, on none of their bands */
+static int32_t spot_dial(void) {
+    return radio_sat(NULL) ? 0 : cparam_i_get(cfg_fg_freq);
 }
 
 /* ... and a keyboard to type on */
@@ -177,7 +182,7 @@ void cw_field_log_qso(const char *text) {
     snprintf(line, sizeof(line), "%s|%s|%s|%s|%s|%s||%s", call, rs, rr, extra.name, extra.qth, extra.grid,
              extra.comment);
     /* The spot the radio is on and the call its own: its park, summit, bunker... into the QSO (#245) */
-    if (!dialog_cluster_call_here(cparam_i_get(cfg_fg_freq), spot, sizeof(spot), ref, sizeof(ref)) ||
+    if (!dialog_cluster_call_here(spot_dial(), spot, sizeof(spot), ref, sizeof(ref)) ||
         strcasecmp(spot, call) != 0) {
         ref[0] = 0;
     }
@@ -308,16 +313,17 @@ void cw_field_log_open_with(const char *given) {
         textarea_window_set(given);
         return;
     }
-    /* On the main CW screen offer exactly what {HIS} uses. Hunter still
-     * prefers the spot, and RTTY can still offer a received call. */
+    /* On the main CW screen offer exactly what {HIS} uses. The cluster uses
+     * the frequency on the screen, so a QO-100 spot matches the satellite
+     * dial. Hunter still prefers the spot, and RTTY can still offer a received call. */
     int32_t     mode = cparam_i_get(cfg_cur_mode);
     bool        cw   = mode == radio_mode_cw || mode == radio_mode_cwr;
     const char *call = cw && !dialog_obj() ? cw_field_dx_call() : "";
 
     if (!*call) {
-        if (dialog_cluster_call_here(cparam_i_get(cfg_fg_freq), spot, sizeof(spot), ref, sizeof(ref))) {
+        if (dialog_cluster_call_here(spot_dial(), spot, sizeof(spot), ref, sizeof(ref))) {
             call = spot;
-        } else if (panel_shown()) {
+        } else if (panel_shown() && *panel_last_call()) {
             call = panel_last_call();
         }
     }

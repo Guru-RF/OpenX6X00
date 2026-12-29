@@ -5,6 +5,7 @@
  */
 
 #include "pskreporter.h"
+#include "radio.h"
 
 #include <ctype.h>
 #include <netdb.h>
@@ -246,6 +247,7 @@ static bool grid_ok(const char *g) {
 void pskr_spot(const char *rcall, const char *rgrid, const char *version, const char *call, const char *grid,
                uint32_t freq_hz, int snr, const char *mode) {
     if (!rcall[0] || strlen(rgrid) < 4 || !call_ok(call) || !strcasecmp(call, rcall)) return;
+    if (radio_sat(NULL)) return;    /* QO-100 (#394): freq_hz is the converter's IF, a false spot on another band */
 
     time_t   now = time(NULL);
     uint32_t mhz = freq_hz / 1000000;

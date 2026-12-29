@@ -257,6 +257,7 @@ static void reset_scan() {
     int32_t lo, hi;
 
     f_center = radio_tx_freq();
+    if (!f_center) f_center = cparam_i_get(cfg_fg_freq);    /* off QO-100's transponder: no scan, the plot drawn */
     switch (range) {
         case R_VFO:
             f_low = f_center - span_hz / 2;

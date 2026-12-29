@@ -452,7 +452,7 @@ class Reporter:
                 f = int(rest)
             except ValueError:
                 return
-            if 0 < f < 10 ** 10:
+            if 0 < f < 10 ** 11:     # QO-100's downlink is 10489.5 MHz (#394)
                 self.freq = f           # sent by timers(), one a second at most
         elif word == "tx":
             tx = rest == "1"
@@ -574,7 +574,7 @@ def main(argv):
         os.nice(10)     # after the RADE decoder and the GUI, whose CPU it shares
     except OSError:
         pass
-    code = Reporter(call, grid, rx_only, freq if 0 < freq < 10 ** 10 else 0, version, sys.stdout.fileno()).run(
+    code = Reporter(call, grid, rx_only, freq if 0 < freq < 10 ** 11 else 0, version, sys.stdout.fileno()).run(
         sys.stdin.fileno())
     os._exit(code)      # a connection attempt in its thread is not waited for
 

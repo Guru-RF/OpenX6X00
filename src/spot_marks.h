@@ -25,6 +25,10 @@ void spot_marks_layout(lv_coord_t line_y, lv_coord_t tag_y);
 /* Span shown: center - half_width .. center + half_width */
 void spot_marks_update(int32_t center, int32_t half_width);
 
+/* The operator's own marks and channels only: on QO-100 (#394) the dial is the converter's IF, whose band the DX spots
+ * and the calling frequencies there are of */
+void spot_marks_own_only(bool on);
+
 /* Memory channels on the main spectrum, using its own span in Hz. */
 void spot_marks_spectrum(lv_draw_ctx_t *ctx, const lv_area_t *area, int32_t span);
 

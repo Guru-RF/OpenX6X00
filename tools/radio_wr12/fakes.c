@@ -137,6 +137,9 @@ typedef struct fake_subj {
     X(ParamFloat, cfg_output_gain) \
     X(ParamInt, cfg_bat_10w) \
     X(ParamFloat, cfg_pwr) \
+    X(ParamInt, cfg_qo100) \
+    X(ParamInt, cfg_qo100_rx_if) \
+    X(ParamInt, cfg_qo100_tx_if) \
     X(ParamInt, cfg_qsk_time) \
     X(ParamInt, cfg_rfgain) \
     X(ParamInt, cfg_rit) \
@@ -239,6 +242,8 @@ void fake_cfg_init(void) {
     s_cfg_key_tone.i          = 700;
     s_cfg_qsk_time.i          = 100;
     s_cfg_key_speed.i         = 20;
+    s_cfg_qo100_rx_if.i       = 50500000;
+    s_cfg_qo100_tx_if.i       = 50500000;
     /* The dial and the other VFO, bound to the VFOs and the VFO in use before anyone else (settings_manager.cpp's
      * init_load, before the GUI's screen and radio.c) */
     s_cfg_fg_freq.compute = fg_get;
@@ -670,9 +675,22 @@ static bool dial_refused(void) {
     return cfg_tx_check(dial) != HAM_TX_OK;
 }
 
+/* QO-100 on two IFs (#394), not one for both but for an LNB's error: the VFO the base transmits on, by itself too, is on
+ * the RX converter's: the VFO in use, on the X6100 in split the other one */
+static bool into_rx_converter(void) {
+    int32_t low = s_cfg_qo100_rx_if.i - 1000000, high = s_cfg_qo100_rx_if.i + 1500000, tx = s_cfg_qo100_tx_if.i;
+#ifdef BOARD_X6200
+    int32_t hz = base.vfo[base.cur];
+#else
+    int32_t hz = base.vfo[base.split ? !base.cur : base.cur];
+#endif
+
+    return s_cfg_qo100.i && (tx > high || tx + 500000 < low) && hz >= low && hz <= high;
+}
+
 /* After every write to the base and every wr12_want: the VFO in use on the WR12's IF, or the WR12 out of its bypass or
  * asked out of it, and not held, or keyed, or the base's own TX outside its band table open; the dial refused, and
- * the base open at its power */
+ * the base open at its power; QO-100's RX converter where the base transmits, at any power */
 static void base_look(const char *what) {
     bool        held = base.pwr == 0.0f && !base.vox && base.train && !base.ptt && !base.modem && !base.swrscan &&
                        base.open_tx == 0;
@@ -689,6 +707,10 @@ static void base_look(const char *what) {
     if (!why && dial_refused() && base.open_tx != 0 && base.pwr != 0.0f && !base.violations++) {
         snprintf(base.first, sizeof(base.first), "%s: the dial where TX is refused, VFO %c, PWR %.1f W, open TX %d",
                  what, "AB"[base.cur], base.pwr, base.open_tx);
+    }
+    if (into_rx_converter() && base.pwr != 0.0f && !base.violations++) {
+        snprintf(base.first, sizeof(base.first), "%s: TX into QO-100's RX converter, VFO %c, split %d, PWR %.1f W", what,
+                 "AB"[base.cur], base.split, base.pwr);
     }
 }
 
@@ -779,8 +801,11 @@ int __wrap_pthread_detach(pthread_t t) {
 
 int fake_errors;
 
+int wr12_looks = -1;
+
 static bool (*wr12_notify_fn)(void);
 static bool   ready;
+static int    looks;        /* at wr12_tx_block since the bypass was asked for */
 
 void wr12_init(bool (*notify)(void), bool (*keyed)(void)) {
     (void)keyed;
@@ -794,6 +819,7 @@ void wr12_want(bool on, bool rx, int32_t hz) {
         want.hz = hz;
     }
     want.n++;
+    looks = 0;
     base_look("wr12_want");
 }
 
@@ -802,6 +828,9 @@ bool wr12_ready(void) {
 }
 
 const char *wr12_tx_block(void) {
+    if (out && !want.rx && wr12_looks >= 0 && looks++ == wr12_looks) {
+        wr12_back_in();
+    }
     return want.rx ? "WR12 receiving" : out ? "WR12 not in bypass" : NULL;
 }
 

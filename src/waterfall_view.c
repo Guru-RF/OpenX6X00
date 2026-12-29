@@ -634,6 +634,7 @@ static void direct_redraw(int new_row) {
 #define D3_STEP     3       /* rows from one trace to the next */
 #define MAX_D3_REFS 8
 #define D3_LABELS   MAX_D3_REFS
+#define D3_LABEL_W  100     /* "10489.745" on one line (#394) */
 #define D3_LABEL_H  18      /* the front labels' row, under the floor */
 #define D3_GRID     0x2c3848
 #define D3_WALL     0x222c3a
@@ -667,7 +668,7 @@ static int32_t      d3_peak_center;         /* the view they were held at */
 static uint32_t     d3_peak_span;
 static uint32_t     d3_peak_tick;
 static lv_obj_t    *d3_labels[D3_LABELS];   /* the reference frequencies at the front edge */
-static int32_t      d3_label_hz[D3_LABELS];
+static int64_t      d3_label_hz[D3_LABELS];
 static lv_coord_t   d3_label_y = -1;
 static uint32_t     d3_last_ms;             /* when the last picture was drawn */
 static float        d3_drawn_phase = 1.0f;  /* the phase of the last picture (d3_phase()) */
@@ -1501,7 +1502,7 @@ static void d3_labels_update(bool on, const int32_t *ref_x, const int32_t *ref_h
             d3_labels[i] = lv_label_create(obj);
             lv_obj_set_style_text_font(d3_labels[i], &sony_16, 0);
             lv_obj_set_style_text_color(d3_labels[i], TC(text_dim), 0);
-            lv_obj_set_width(d3_labels[i], 80);
+            lv_obj_set_width(d3_labels[i], D3_LABEL_W);
             lv_obj_set_style_text_align(d3_labels[i], LV_TEXT_ALIGN_CENTER, 0);
             lv_obj_clear_flag(d3_labels[i], LV_OBJ_FLAG_CLICKABLE);
             lv_obj_add_flag(d3_labels[i], LV_OBJ_FLAG_HIDDEN);
@@ -1510,15 +1511,14 @@ static void d3_labels_update(bool on, const int32_t *ref_x, const int32_t *ref_h
         bool show = on && i < n;
 
         if (show) {
-            if (d3_label_hz[i] != ref_hz[i]) {
-                uint16_t mhz, khz, hz;
+            int64_t hz = freq_scale_offset() + ref_hz[i];
 
-                split_freq(ref_hz[i], &mhz, &khz, &hz);
-                lv_label_set_text_fmt(d3_labels[i], "%i.%03i", mhz, khz);
-                d3_label_hz[i] = ref_hz[i];
+            if (d3_label_hz[i] != hz) {
+                lv_label_set_text_fmt(d3_labels[i], "%i.%03i", (int)(hz / 1000000), (int)(hz / 1000 % 1000));
+                d3_label_hz[i] = hz;
             }
-            if (lv_obj_get_x(d3_labels[i]) != ref_x[i] - 40 || y != d3_label_y) {
-                lv_obj_set_pos(d3_labels[i], ref_x[i] - 40, y);
+            if (lv_obj_get_x(d3_labels[i]) != ref_x[i] - D3_LABEL_W / 2 || y != d3_label_y) {
+                lv_obj_set_pos(d3_labels[i], ref_x[i] - D3_LABEL_W / 2, y);
             }
         }
         if (show == lv_obj_has_flag(d3_labels[i], LV_OBJ_FLAG_HIDDEN)) {

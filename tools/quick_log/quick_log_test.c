@@ -108,6 +108,11 @@ uint16_t radio_change_vol(int16_t df) {
     return 0;
 }
 
+bool radio_sat(radio_sat_t *s) {    /* not on QO-100 (#394) */
+    (void)s;
+    return false;
+}
+
 uint32_t theme_hex(theme_color_t c) {
     (void)c;
     return 0xffffff;

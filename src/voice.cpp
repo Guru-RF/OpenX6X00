@@ -459,10 +459,9 @@ void voice_say_prompted_fmt(const char *prompt, const char *fmt, ...) {
 /* "14.074" or "7" or "14.074.5": the megahertz said first, so that after a few repeats on the same
  * band only the kilohertz are */
 static size_t freq_text(uint64_t freq, char *out, size_t size) {
-    uint16_t mhz, khz, hz;
-    int      n;
+    int mhz = (int)(freq / 1000000), khz = (int)(freq / 1000 % 1000), hz = (int)(freq % 1000);    /* 64 bits: QO-100 */
+    int n;
 
-    split_freq((int32_t)freq, &mhz, &khz, &hz);
     if (!hz && !khz) {
         snprintf(out, size, "%i", mhz);
         return 0;

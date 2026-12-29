@@ -71,6 +71,10 @@ uint16_t radio_change_vol(int16_t df) {
     return 0;
 }
 
+radio_qso_t radio_qso(int32_t tx_hz) {  /* not on QO-100 (#394) */
+    return (radio_qso_t){.tx_hz = tx_hz, .sat = ""};
+}
+
 uint32_t theme_hex(theme_color_t c) {
     (void)c;
     return 0xffffff;

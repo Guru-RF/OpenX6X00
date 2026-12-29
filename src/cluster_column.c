@@ -8,6 +8,7 @@
 #include "cluster/client.h"
 #include "cfg/cfg_api.h"
 #include "dialog_cluster.h"
+#include "radio.h"
 #include "styles.h"
 #include "theme.h"
 
@@ -256,13 +257,18 @@ static void redraw(void) {
     }
 }
 
+/* On QO-100 (#394) it is the converter's IF, on none of the spots' bands */
+static int32_t dial(void) {
+    return radio_sat(NULL) ? 0 : cparam_i_get(cfg_fg_freq);
+}
+
 /* 4 Hz, redraws only when the spots, the minute, the VFO or the view changed. Not at each
  * VFO step: its 64 labels laid out again at every step slowed tuning down */
 static void timer_cb(lv_timer_t *t) {
     int      n   = cluster_client_snapshot(spots, CLUSTER_MAX_SPOTS, &spots_gen);
     uint16_t min = (time(NULL) / 60) % 1440;
 
-    vfo = cparam_i_get(cfg_fg_freq);
+    vfo = dial();
     if (n >= 0) {
         spots_n = n;
     }
@@ -319,7 +325,7 @@ void cluster_column_layout(lv_coord_t y) {
 }
 
 void cluster_column_refresh(void) {
-    vfo      = cparam_i_get(cfg_fg_freq);
+    vfo      = dial();
     last_vfo = vfo;
     redraw();
 }

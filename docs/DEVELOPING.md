@@ -113,7 +113,8 @@ docs/                    MANUAL.md, THEMES.md, MENUS.md, UPSTREAM_README.md, aud
   [ITU region's](../tools/itu_region/itu_region_test.c), the [DX cluster bands'](../tools/cluster/cluster_bands_test.c),
   the [DATA partition's](../tools/data_partition/Makefile), the [channel list's and the web Memories page's](../tools/channels/Makefile), the
   [web Backup page's WiFi restore](../tools/wifi_restore/Makefile) and [memory slots](../tools/backup_restore/Makefile), the
-  [battery readings'](../tools/battery/bat_watch_test.c) and the [PC build](../host/README.md).
+  [battery readings'](../tools/battery/bat_watch_test.c), [QO-100's](../tools/radio_wr12/qo100_test.c)
+  (`make -C tools/radio_wr12 qo100`) and the [PC build](../host/README.md).
 
 ## What changed from the fork
 

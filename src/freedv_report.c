@@ -42,7 +42,7 @@ extern char **environ;
 static const char *helper = X6100_SBIN "/x6100-freedv-reporter";
 static int         fd = -1;
 static pid_t       pid = -1;
-static uint32_t    sent_freq;
+static uint64_t    sent_freq;
 static int         sent_tx = -1;
 static char        sent_msg[FREEDV_REPORT_MSG_MAX + 1];
 static uint32_t    rx_eoo = EOO_NONE;   /* the receiver's End-of-Over count last seen, EOO_NONE: none yet */
@@ -79,10 +79,10 @@ static void *reaper(void *arg)
     return NULL;
 }
 
-bool freedv_report_start(const char *call, const char *grid, bool rx_only, uint32_t freq_hz, const char *version)
+bool freedv_report_start(const char *call, const char *grid, bool rx_only, uint64_t freq_hz, const char *version)
 {
     int                        sv[2];
-    char                       freq[16];
+    char                       freq[24];
     posix_spawn_file_actions_t fa;
     posix_spawnattr_t          attr;
     sigset_t                   none, dfl;
@@ -91,7 +91,7 @@ bool freedv_report_start(const char *call, const char *grid, bool rx_only, uint3
         return true;
     if (socketpair(AF_UNIX, SOCK_SEQPACKET | SOCK_CLOEXEC, 0, sv) != 0)
         return false;
-    snprintf(freq, sizeof(freq), "%u", (unsigned)freq_hz);
+    snprintf(freq, sizeof(freq), "%llu", (unsigned long long)freq_hz);
     char *argv[] = {(char *)helper, (char *)call, (char *)grid, rx_only ? "1" : "0", freq, (char *)version, NULL};
 
     posix_spawn_file_actions_init(&fa);
@@ -150,13 +150,13 @@ void freedv_report_stop(void)
     pid = -1;
 }
 
-void freedv_report_freq(uint32_t hz)
+void freedv_report_freq(uint64_t hz)
 {
     char line[32];
 
     if (pid <= 0 || !hz || hz == sent_freq)
         return;
-    snprintf(line, sizeof(line), "freq %u\n", (unsigned)hz);
+    snprintf(line, sizeof(line), "freq %llu\n", (unsigned long long)hz);
     send_line(line);
     sent_freq = hz;
 }

@@ -50,6 +50,7 @@
 #include "dialog.h"
 #include "styles.h"
 #include "cfg/cfg_api.h"
+#include "qo100.h"
 #include "radio.h"
 #include "audio.h"
 #include "dsp.h"
@@ -968,7 +969,8 @@ static void load_band(int8_t dir)
 {
     int32_t from = dir == 0 || cur_band < 0 ? cparam_i_get(cfg_fg_freq) : psk_bands[cur_band].freq;
     int     n = digi_freqs_get(CFG_DIG_TYPE_PSK, psk_bands, DIGI_FREQS_MAX);
-    int     idx = digi_freqs_step(psk_bands, n, from, cur_band < 0 ? 0 : dir);
+    int     idx = dir == 0 && radio_sat(NULL) ? digi_freqs_only(psk_bands, from, QO100_NAME)
+                                              : digi_freqs_step(psk_bands, n, from, cur_band < 0 ? 0 : dir);
 
     if (idx < 0)
         return;     /* never: the built-in list is not empty */
@@ -981,9 +983,10 @@ static void load_band(int8_t dir)
     cparam_i_set(cfg_fg_freq, psk_bands[idx].freq);
     cparam_i_set(cfg_cur_mode, radio_mode_usb_dig);
 
-    msg_update_text_fmt("%s %s  %u.%03u MHz", mode_name(), psk_bands[idx].label,
-                        (unsigned)(psk_bands[idx].freq / 1000000),
-                        (unsigned)((psk_bands[idx].freq / 1000) % 1000));
+    int64_t shown = radio_shown_hz(psk_bands[idx].freq);
+
+    msg_update_text_fmt("%s %s  %u.%03u MHz", mode_name(), psk_bands[idx].label, (unsigned)(shown / 1000000),
+                        (unsigned)(shown / 1000 % 1000));
 }
 
 static void restart_rx(void)
@@ -1040,12 +1043,14 @@ static void dial_apply(void)
     restart_rx();
     quiet_since = lv_tick_get();
 
+    int64_t shown = radio_shown_hz((int32_t)f);
+
     if (dial_offset_hz == 0)
         msg_update_text_fmt("%s %s  %u.%03u MHz", mode_name(), psk_bands[cur_band].label,
-                            (unsigned)(f / 1000000u), (unsigned)((f / 1000u) % 1000u));
+                            (unsigned)(shown / 1000000), (unsigned)(shown / 1000 % 1000));
     else
         msg_update_text_fmt("%s %s  %u.%03u MHz (%+d kHz)", mode_name(), psk_bands[cur_band].label,
-                            (unsigned)(f / 1000000u), (unsigned)((f / 1000u) % 1000u),
+                            (unsigned)(shown / 1000000), (unsigned)(shown / 1000 % 1000),
                             (int)(dial_offset_hz / 1000));
     refresh_btn(&btn_dial);
 }

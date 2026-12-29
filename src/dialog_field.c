@@ -466,7 +466,9 @@ static bool ref_text_ok(const char *r) {
 /* The mode of a QSO logged here: the digital app open (PSK31, Olivia, JTTY, RTTY...), else the radio's mode and
  * frequency; "" in USB-D or LSB-D with no app, away from FT8 and FT4 (field_qso_mode) */
 static const char *adif_mode(void) {
-    return field_qso_mode(main_screen_digital_app(), cparam_i_get(cfg_cur_mode), cparam_i_get(cfg_fg_freq));
+    /* On QO-100 (#394) the dial is its converter's IF: none of FT8's own frequencies */
+    return field_qso_mode(main_screen_digital_app(), cparam_i_get(cfg_cur_mode),
+                          radio_sat(NULL) ? 0 : cparam_i_get(cfg_fg_freq));
 }
 
 /* The mode on the screen and in a spot: the log's, DATA for a data mode it does not know */
@@ -482,19 +484,34 @@ static bool is_cw(void) {
 }
 
 /* Manual log from the panel or an activation. Only an open app knows its offset.
- * A mode inferred from a familiar dial frequency has no known offset. */
+ * A mode inferred from a familiar dial frequency has no known offset. On QO-100
+ * (#394) where the radio transmits, for log_where. */
 static int32_t log_frequency(void) {
-    const char *app = main_screen_digital_app();
+    const char *app  = main_screen_digital_app();
+    int32_t     dial = radio_tx_freq();
 
-    if (!app || is_cw()) return cparam_i_get(cfg_fg_freq);
-    int32_t dial = radio_tx_freq();
+    if (!app || is_cw()) return radio_sat(NULL) ? dial : cparam_i_get(cfg_fg_freq);
     if (!strcmp(app, "RTTY")) return rtty_log_freq();
     if (!strcmp(app, "PSK31") || !strcmp(app, "PSK63")) return dial + psk_tx_get_center();
     if (!strcmp(app, "Olivia") || !strcmp(app, "Contestia")) return dial + olivia_tx_get_center();
     if (!strcmp(app, "JTTY")) return dial + jtty_tx_get_freq();
     if (!strcmp(app, "Feld Hell")) return dial + HELL_TONE_HZ;
     if (!strcmp(app, "FT8") || !strcmp(app, "FT4") || !strcmp(app, "FT2")) return dial + params.ft8_tx_freq.x;
-    return cparam_i_get(cfg_fg_freq);
+    return radio_sat(NULL) ? dial : cparam_i_get(cfg_fg_freq);
+}
+
+/* The QSO's frequency, on QO-100 (#394) the uplink, the downlink and the satellite's name */
+static void log_where(field_qso_t *q) {
+    radio_qso_t at = radio_qso(log_frequency());
+
+    q->freq_hz    = at.tx_hz;
+    q->freq_rx_hz = at.rx_hz;
+    snprintf(q->sat, sizeof(q->sat), "%s", at.sat);
+}
+
+/* What a spot says, kHz: on QO-100 the downlink, where the others listen */
+static double spot_khz(void) {
+    return radio_shown_hz(cparam_i_get(cfg_fg_freq)) / 1000.0;
 }
 
 /* The best position: radio GPS, else the phone's (the Panel page's GPS button), else the QTH locator. src: "GPS",
@@ -567,8 +584,8 @@ static int act_count(void) {
     return n;
 }
 
-static void freq_text(char *buf, size_t size, int32_t hz) {
-    snprintf(buf, size, "%d.%03d.%03d", hz / 1000000, hz / 1000 % 1000, hz % 1000);
+static void freq_text(char *buf, size_t size, int64_t hz) {
+    snprintf(buf, size, "%d.%03d.%03d", (int)(hz / 1000000), (int)(hz / 1000 % 1000), (int)(hz % 1000));
 }
 
 /* x6100-field jobs */
@@ -1964,8 +1981,8 @@ static void build_ref(void) {
 /* A program: the activation */
 
 static void act_update(void) {
-    char buf[64];
-    int  hz = cparam_i_get(cfg_fg_freq);
+    char    buf[64];
+    int64_t hz = radio_shown_hz(cparam_i_get(cfg_fg_freq));
 
     if (!act_freq)
         return;
@@ -3100,7 +3117,7 @@ static bool wwff_key(void) {
 /* The spot on the program's site (POTA, WWBOTA, HOTA, WWFF); qrt: the activation ended. False for a programme
  * with no site of its own (progs[].site) */
 static bool spot_job(bool qrt) {
-    double      khz = cparam_i_get(cfg_fg_freq) / 1000.0;
+    double      khz = spot_khz();
     const char *m   = shown_mode();
     const char *cmd = st.ref.type == 'P' ? "pota-spot" : st.ref.type == 'H' ? "hota-spot" : st.ref.type == 'F' ? "wwff-spot" : NULL;
 
@@ -3265,11 +3282,10 @@ static void spot_to(bool cluster) {
         const char *p = prog_name_of(st.ref.type);
         snprintf(comment, sizeof(comment), "%s %s %s", prog_of(st.ref.type)->spot ? prog_of(st.ref.type)->spot : p,
                  st.ref.ref, shown_mode());
-        bool queued = cluster_client_send_spot(cparam_i_get(cfg_fg_freq) / 1000.0, my_call(), comment);
+        bool queued = cluster_client_send_spot(spot_khz(), my_call(), comment);
         spot_result(queued ? "DX cluster queued" : "DX cluster unavailable");
         if (queued)
-            msg_update_text_fmt("%s spot on the DX clusters: %s %.1f %s", p, st.ref.ref,
-                                cparam_i_get(cfg_fg_freq) / 1000.0, shown_mode());
+            msg_update_text_fmt("%s spot on the DX clusters: %s %.1f %s", p, st.ref.ref, spot_khz(), shown_mode());
         else
             msg_update_text_fmt("DX cluster not running: no %s spot", p);
         return;
@@ -3281,7 +3297,7 @@ static void spot_to(bool cluster) {
     qsy.spot_at = time(NULL);
     snprintf(comment, sizeof(comment), "%s %s %s", p, st.ref.ref, shown_mode());
     if (cluster)
-        cluster_client_send_spot(cparam_i_get(cfg_fg_freq) / 1000.0, my_call(), comment);   /* the DX clusters too */
+        cluster_client_send_spot(spot_khz(), my_call(), comment);   /* the DX clusters too */
     if ((st.ref.type == 'H' && !hota_key()) || (st.ref.type == 'F' && !wwff_key())) {
         /* cqhota.app and the WWFF Spotline take spots with the activator's own key only */
         spot_result("No programme key");
@@ -3291,7 +3307,7 @@ static void spot_to(bool cluster) {
     }
     if (spot_job(false)) {
         spot_result("Sending");
-        msg_update_text_fmt("%s spot: %s %.1f %s...", p, st.ref.ref, cparam_i_get(cfg_fg_freq) / 1000.0, shown_mode());
+        msg_update_text_fmt("%s spot: %s %.1f %s...", p, st.ref.ref, spot_khz(), shown_mode());
     } else
         spot_result("Not sent");
 }
@@ -3305,8 +3321,8 @@ static void spot_cb(button_data_t *b) {
         spot_armed    = true;
         spot_armed_at = time(NULL);
         buttons_refresh(&b_spot);
-        msg_update_text_fmt("Press Spot again to post %s %.1f %s", st.have_ref ? st.ref.ref : "",
-                            cparam_i_get(cfg_fg_freq) / 1000.0, shown_mode());
+        msg_update_text_fmt("Press Spot again to post %s %.1f %s", st.have_ref ? st.ref.ref : "", spot_khz(),
+                            shown_mode());
         return;
     }
     spot_armed = false;
@@ -3400,10 +3416,11 @@ static char gma_ref(const char *ref) {
 }
 
 bool dialog_field_qso_log_ref(const char *text, const char *their_ref) {
-    field_qso_t     q   = {.t = time(NULL), .freq_hz = log_frequency()};
+    field_qso_t     q   = {.t = time(NULL)};
     const char     *rst = is_cw() ? "599" : "59";
     char            call[32] = "", rs[8] = "", rr[8] = "";
 
+    log_where(&q);
     parse_log_text(text, call, sizeof(call), rs, rr, &q);
     if (their_ref && field_ref_prog(their_ref)) {   /* a shape the log files under a programme, nothing else */
         snprintf(q.their_ref, sizeof(q.their_ref), "%s", their_ref);
@@ -3433,8 +3450,8 @@ bool dialog_field_qso_log_ref(const char *text, const char *their_ref) {
 /* Digital QSOs go through the same formatter as ft_log.adi (adif.c). */
 bool dialog_field_day_log(const qso_log_record_t *r) {
     field_qso_t q = adif_field_qso(r);
-    /* The FT8 window sends its FT8, FT4 and FT2 QSOs over UDP itself */
-    bool        udp = r->mode != MODE_FT8 && r->mode != MODE_FT4 && r->mode != MODE_FT2;
+    /* The FT8 window sends its FT8, FT4 and FT2 QSOs over UDP itself, all but a satellite's (#394) */
+    bool        udp = r->sat[0] || (r->mode != MODE_FT8 && r->mode != MODE_FT4 && r->mode != MODE_FT2);
 
     /* An activation going on: the QSO counts for it and goes in its log, as the voice QSOs
      * logged here do; otherwise in the day's log. Not both: the web page lists every log */
@@ -3446,13 +3463,14 @@ bool dialog_field_day_log(const qso_log_record_t *r) {
 /* A QSO in the log: false when the call is not a callsign */
 /* more: name, QTH, grid and country of the other station (the phone's QRZ lookup), or NULL */
 static bool log_add(const char *call_in, const char *rst_s, const char *rst_r, const field_qso_t *more) {
-    field_qso_t     q   = {.t = time(NULL), .freq_hz = log_frequency()};
+    field_qso_t     q   = {.t = time(NULL)};
     const char     *rst = is_cw() ? "599" : "59";
     char            call[32];
 
     snprintf(call, sizeof(call), "%s", call_in);
     if (!st.active || !ref_ok(call))
         return false;
+    log_where(&q);
     for (char *p = call; *p; p++)
         *p = toupper((unsigned char)*p);
     snprintf(q.call, sizeof(q.call), "%s", call);

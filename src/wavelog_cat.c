@@ -36,6 +36,7 @@ int wavelog_cat_state(char *buf, size_t size) {
     int32_t     mode = cparam_i_get(cfg_cur_mode);
     const char *app  = main_screen_digital_app();
     float       pwr  = param_f_get(cfg_pwr);
+    int32_t     tx   = radio_tx_freq();     /* 0 on QO-100 off the transponder (#394) */
 
     if (mode < radio_mode_lsb || mode > radio_mode_last)
         mode = radio_mode_usb;
@@ -44,7 +45,7 @@ int wavelog_cat_state(char *buf, size_t size) {
     return snprintf(buf, size,
                     "{\"t\":\"radio\",\"hz\":%d,\"tx_hz\":%d,\"mode\":\"%s\",\"log_mode\":\"%s\",\"app\":\"%s\","
                     "\"pwr\":%.1f,\"tx\":%d}\n",
-                    (int)hz, (int)radio_tx_freq(), mode_names[mode], field_qso_mode(app, mode, hz), app ? app : "",
+                    (int)hz, (int)(tx ? tx : hz), mode_names[mode], field_qso_mode(app, mode, hz), app ? app : "",
                     pwr, ctl_transmitting() ? 1 : 0);
 }
 

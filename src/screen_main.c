@@ -24,6 +24,7 @@
 #include "waterfall_view.h"
 #include "util.h"
 #include "radio.h"
+#include "qo100.h"
 #include "gui_events.h"
 #include "msg_box.h"
 #include "msg_note.h"
@@ -514,6 +515,21 @@ static void voice_mode_now(char *out, size_t size) {
 
 static void say_band(void);
 
+/* What is said after it there: ", uplink 2400.245 on VFO A", or ", no TX" where the radio may not; "" elsewhere */
+static const char *uplink_text(char *out, size_t size) {
+    radio_sat_t s;
+    char        f[32];
+
+    out[0] = '\0';
+    if (radio_sat(&s) && s.tx_ok) {
+        voice_freq_text(s.up, f, sizeof(f));
+        snprintf(out, size, ", uplink %s on VFO %c", f, s.tx_b ? 'B' : 'A');
+    } else if (radio_sat(NULL)) {
+        snprintf(out, size, ", no TX");
+    }
+    return out;
+}
+
 /* The power key's tap with speech on: the open window's text, or on the main screen where the radio is ("14.074, U S B,
  * VFO A, 20 meters, 10:42, battery 80 percent"). A blind operator has no use for the screen off/on it does otherwise */
 static void say_screen(void) {
@@ -528,16 +544,16 @@ static void say_screen(void) {
         return;
     }
 
-    char        f[32], m[32], t[16], bat[48] = "", band[32] = "";
+    char        f[32], m[32], t[16], bat[48] = "", band[32] = "", up[64];
     const char *l = info_params_vfo_label_get();
-    const char *bn = ft8_udp_band_name(cparam_i_get(cfg_fg_freq));
+    const char *bn = radio_sat(NULL) ? NULL : ft8_udp_band_name(cparam_i_get(cfg_fg_freq));
     time_t      now = time(NULL);
     struct tm   tm;
     float       ext, volts;
     uint8_t     cap;
     bool        charge;
 
-    voice_freq_text(cparam_i_get(cfg_fg_freq), f, sizeof(f));
+    voice_freq_text(radio_shown_hz(cparam_i_get(cfg_fg_freq)), f, sizeof(f));
     voice_mode_text(channels_mode_name(cparam_i_get(cfg_cur_mode)), m, sizeof(m));
     localtime_r(&now, &tm);
     clock_hm(&tm, t, sizeof(t));
@@ -549,18 +565,21 @@ static void say_screen(void) {
         size_t n = strlen(bn);
 
         if (bn[n - 1] == 'm') snprintf(band, sizeof(band), ", %.*s meters", (int)(n - 1), bn);
+    } else if (radio_sat(NULL)) {
+        snprintf(band, sizeof(band), ", " QO100_NAME);
     }
     char ipt[80], addr[96] = "";
 
     voice_ip_text(ipt, sizeof(ipt));
     if (ipt[0]) snprintf(addr, sizeof(addr), ", WiFi address %s", ipt);
-    voice_say_text_fmt("%s, %s, %s%s%s, %s%s%s%s%s%s", f, m, strncmp(l, "SPL-", 4) == 0 ? "Split " : "VFO ", l + 4,
-                       band, t, bat, subject_i_get(freq_lock) ? ", dial locked" : "", addr, tail[0] ? ". " : "", tail);
+    voice_say_text_fmt("%s, %s, %s%s%s%s, %s%s%s%s%s%s", f, m, strncmp(l, "SPL-", 4) == 0 ? "Split " : "VFO ", l + 4,
+                       band, uplink_text(up, sizeof(up)), t, bat, subject_i_get(freq_lock) ? ", dial locked" : "", addr,
+                       tail[0] ? ". " : "", tail);
 }
 
 /* "VFO-B" said "VFO B, 14.074", "SPL-A" "Split A, ..." */
 static void say_vfo(void) {
-    char        vfo[32], f[32];
+    char        vfo[32], f[32], up[64];
     const char *l = info_params_vfo_label_get();
 
     if (strncmp(l, "SPL-", 4) == 0) {
@@ -570,8 +589,8 @@ static void say_vfo(void) {
     } else {
         snprintf(vfo, sizeof(vfo), "%s", l);
     }
-    voice_freq_text(cparam_i_get(cfg_fg_freq), f, sizeof(f));
-    voice_say_text_fmt("%s, %s", vfo, f);
+    voice_freq_text(radio_shown_hz(cparam_i_get(cfg_fg_freq)), f, sizeof(f));
+    voice_say_text_fmt("%s, %s%s", vfo, f, uplink_text(up, sizeof(up)));
 }
 
 static void tiny_vfo(void) {
@@ -636,11 +655,10 @@ static bool toggle_cparam(ComputedParamInt *p) {
 /* Band up/down, unless an app holds the band; the app hears of it anyway */
 /* Spoken feedback: "20 meters, 14.074, U S B", the band the radio is on now */
 static void say_band(void) {
-        int32_t     freq = cparam_i_get(cfg_fg_freq);
-        const char *band = ft8_udp_band_name(freq);
+        const char *band = radio_sat(NULL) ? QO100_NAME : ft8_udp_band_name(cparam_i_get(cfg_fg_freq));
         char        f[32], m[32], b[32];
 
-        voice_freq_text(freq, f, sizeof(f));
+        voice_freq_text(radio_shown_hz(cparam_i_get(cfg_fg_freq)), f, sizeof(f));
         voice_mode_now(m, sizeof(m));
         b[0] = '\0';
         if (band && band[0]) {
@@ -1930,7 +1948,7 @@ static void mic_key_cb(lv_event_t *e) {
                 char f[32];
 
                 channel_overlay_show(dialog_channels_last_recalled_name());
-                voice_freq_text(cparam_i_get(cfg_fg_freq), f, sizeof(f));
+                voice_freq_text(radio_shown_hz(cparam_i_get(cfg_fg_freq)), f, sizeof(f));
                 voice_say_text_fmt("Channel %s, %s", dialog_channels_last_recalled_name(), f);
             } else if (ud.what == MIC_UD_CHANNEL) {
                 voice_say_text_fmt("No channels");
@@ -2110,7 +2128,13 @@ static void freq_shift(int16_t diff, uint16_t dt, bool main_dial) {
     int32_t step = param_i_get(cfg_mode_freq_step);
     int64_t df   = (int64_t)diff * step * (step > 5000 ? 1 : freq_accel(dt));
     if (!df || df < -INT32_MAX || df > INT32_MAX || old + df > INT32_MAX || old + df < INT32_MIN) return;
-    int32_t freq = align_int((int32_t)(old + df), abs((int32_t)df));
+    /* On QO-100 (#394) round as the screen shows it: an RX IF set for the LNB's error is no round number. The band plan
+     * at the IF is not the satellite's */
+    radio_sat_t sat;
+    bool        on_sat = radio_sat(&sat);
+    int32_t     odd    = on_sat ? (int32_t)((sat.down - old) % df) : 0;
+
+    int32_t freq = align_int((int32_t)(old + odd + df), abs((int32_t)df)) - odd;
     bool    snap = slow && spot_marks_crossed(old, freq, &spot);
     if (snap) freq = spot;
 
@@ -2118,7 +2142,7 @@ static void freq_shift(int16_t diff, uint16_t dt, bool main_dial) {
      * step can have the same timing. Apps and their own knobs keep control. */
     bool rx = receiving();
     bool filtered = main_dial && !dialog_is_run() && !walkie_on() && rtty_get_state() == RTTY_OFF &&
-                    rx && !radio_no_data() &&
+                    rx && !radio_no_data() && !on_sat &&
                     cfg_main_dial(old, freq, step, !band_lock && !mode_lock && !ab_lock, band_plan_dial_span);
     if (!filtered) {
         if (rx) {
@@ -2127,13 +2151,13 @@ static void freq_shift(int16_t diff, uint16_t dt, bool main_dial) {
             cparam_i_set(cfg_fg_freq, freq);    /* Cursor too: the base takes the IF shift and the frequency one after
                                                  * the other, and would transmit a step off in between */
         }
-        plan_mode(old, freq);
+        if (!on_sat) plan_mode(old, freq);
     }
     if (snap && (!filtered || cparam_i_get(cfg_fg_freq) == spot)) {
         snap_hz   = spot;
         snap_hold = hold;
     }
-    voice_say_freq(cparam_i_get(cfg_fg_freq));     /* spoken once the knob rests (voice.cpp) */
+    voice_say_freq(radio_shown_hz(cparam_i_get(cfg_fg_freq)));     /* spoken once the knob rests (voice.cpp) */
 }
 
 /* Settings > General > Mode from band plan: the knob turned into another segment of the band plan
@@ -2641,18 +2665,26 @@ static int32_t shown_freq(void) {
     return cparam_i_get(cfg_fg_freq);
 }
 
+/* The same as the operator reads it: on QO-100 (#394) the satellite's, the uplink while transmitting */
+static int64_t shown_hz(void) {
+    radio_sat_t s;
+
+    if (!radio_sat(&s)) return shown_freq();
+    return radio_get_state() == RADIO_TX ? s.up : s.down;
+}
+
 /* Settings > Display > big frequency: the new frequency in the middle of the screen */
 static void on_freq_change(Subject *subj, void *user_data) {
-    uint16_t mhz, khz, hz;
+    int64_t f = shown_hz();
+    char    text[24];
 
     if (!params.mag_freq.x) {
         return;
     }
-    split_freq(shown_freq(), &mhz, &khz, &hz);
-    if (mhz < 100) {
-        msg_tiny_set_text_fmt("%i.%03i%s%03i", mhz, khz, freq_strip_dot(), hz);
+    if (f < 100000000) {
+        msg_tiny_set_text_fmt("%s", qo100_text(f, freq_strip_dot(), text, sizeof(text)));
     } else {
-        msg_tiny_set_text_fmt("%i.%03i", mhz, khz);    /* VHF and up: no Hz */
+        msg_tiny_set_text_fmt("%i.%03i", (int)(f / 1000000), (int)(f / 1000 % 1000));    /* VHF and up: no Hz */
     }
 }
 
@@ -2663,14 +2695,21 @@ static void on_span_change(Subject *subj, void *user_data) {
     int32_t  half  = zoom_span_hz(zoom) / 2;
     uint32_t color = theme_hex(subject_i_get(freq_lock) ? TC_text_soft : TC_text);
 
+    /* On QO-100 (#394) the scale has the downlink. The IF's band is not the satellite's: neither its plan nor its spots */
+    radio_sat_t sat;
+    bool        on_sat = radio_sat(&sat);
+    int32_t     dial   = on_sat ? cparam_i_get(cfg_fg_freq) : shown_freq();
+
     /* The waterfall is centred on the VFO minus the IF shift */
     /* Fixed waterfall mode: the centre stays put while the VFO moves */
-    int32_t center = shown_freq() - param_i_get(cfg_band_if_shift) - waterfall_view_shift();
+    int32_t center = dial - param_i_get(cfg_band_if_shift) - waterfall_view_shift();
 
+    freq_scale_set_offset(on_sat ? sat.down - dial : 0);
     freq_scale_update(center, half, color);
+    spot_marks_own_only(on_sat);
     spot_marks_update(center, half);
     if (param_i_get(cfg_channel_marks)) lv_obj_invalidate(spectrum);
-    band_plan_update(center, half);
+    band_plan_update(on_sat ? 0 : center, on_sat ? 0 : half);
 }
 
 /* A big IF shift would put the VFO off a zoomed waterfall: zoom out until it is within
@@ -2835,14 +2874,13 @@ static void on_spectrum_layout_change(Subject *subj, void *user_data) {
 /* The tag over the full-screen waterfall: the frequency and the mode; on the air TX before them on the TX colours,
  * and a frame of the TX colour around the screen, as the walkie screen's */
 static void wf_tag_update(void) {
-    uint16_t mhz, khz, hz;
+    char text[24];
 
     if (!wf_full && !text_full) {
         return;
     }
-    split_freq(shown_freq(), &mhz, &khz, &hz);
-    lv_label_set_text_fmt(wf_tag, "%s%i.%03i%s%03i %s", on_air ? "TX " : "", mhz, khz, freq_strip_dot(), hz,
-                          info_params_mode_label_get());
+    lv_label_set_text_fmt(wf_tag, "%s%s %s", on_air ? "TX " : "",
+                          qo100_text(shown_hz(), freq_strip_dot(), text, sizeof(text)), info_params_mode_label_get());
     lv_obj_set_style_bg_color(wf_tag, on_air ? TC(tx_bg) : TC(chip), 0);
     lv_obj_set_style_border_color(wf_tag, on_air ? TC(tx) : TC(bar_border), 0);
     lv_obj_set_style_border_width(wf_tag_box, on_air ? 4 : 0, 0);
@@ -3145,6 +3183,8 @@ static void build(void) {
     subject_subscribe_delayed((Subject*)cfg_band_split, on_wf_tag_change, NULL);
     subject_subscribe_delayed((Subject*)cfg_cur_mode, on_wf_tag_change, NULL);
     subject_subscribe_delayed((Subject*)cfg_freq_one_dot, on_wf_tag_change, NULL);     /* 14.074000 (#344) */
+    subject_subscribe_delayed((Subject*)cfg_qo100, on_wf_tag_change, NULL);     /* the satellite's (#394) */
+    subject_subscribe_delayed((Subject*)cfg_qo100_rx_if, on_wf_tag_change, NULL);
 
     /* The order counts: these run in it when several change at once */
     subject_subscribe_delayed((Subject*)freq_lock, on_freq_change, NULL);
@@ -3164,6 +3204,8 @@ static void build(void) {
     subject_subscribe_delayed((Subject*)cfg_cur_filter_high, on_span_change, NULL);
     subject_subscribe_delayed((Subject*)cfg_cur_mode, on_span_change, NULL);
     subject_subscribe_delayed((Subject*)cfg_key_tone, on_span_change, NULL);
+    subject_subscribe_delayed((Subject*)cfg_qo100, on_span_change, NULL);   /* the scale's frequencies (#394) */
+    subject_subscribe_delayed((Subject*)cfg_qo100_rx_if, on_span_change, NULL);
 
     subject_subscribe_delayed_and_notify((Subject*)cfg_bg_freq, on_freq_change, NULL);
 

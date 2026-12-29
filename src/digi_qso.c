@@ -17,6 +17,7 @@
 #include "msg.h"
 #include "params/params.h"
 #include "qth/qth.h"
+#include "radio.h"
 #include "station.h"
 
 static char    qso_dx[16];
@@ -153,8 +154,10 @@ void digi_qso_log(qso_log_mode_t mode, uint32_t freq_hz) {
         msg_update_text_fmt("Set the DX call before logging");
         return;
     }
+    radio_qso_t      at  = radio_qso((int32_t)freq_hz);     /* on QO-100 (#394) the satellite's frequencies */
     qso_log_record_t rec = qso_log_record_create(params.callsign.x, qso_dx, time(NULL), mode, atoi(rst_s),
-                                                 atoi(rst_r), freq_hz, NULL, NULL, station_qth(), NULL);
+                                                 atoi(rst_r), at.tx_hz, NULL, NULL, station_qth(), NULL);
+    qso_log_record_sat(&rec, at.rx_hz, at.sat);
     int saved = qso_log_record_save(rec);
     if (saved <= 0) {
         msg_update_text_fmt(saved ? "QSO not saved" : "QSO already logged");

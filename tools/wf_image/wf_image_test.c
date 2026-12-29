@@ -281,6 +281,10 @@ void freq_scale_lines_hide(bool hide) {
     (void)hide;
 }
 
+int64_t freq_scale_offset(void) {   /* not on QO-100 (#394) */
+    return 0;
+}
+
 int freq_scale_refs(int32_t *x, int32_t *hz, int max) {
     (void)x, (void)hz, (void)max;
     return 0;

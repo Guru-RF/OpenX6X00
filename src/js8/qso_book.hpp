@@ -69,6 +69,8 @@ struct LogEntry { ///< one log record
     std::string rst_sent, rst_rcvd;       ///< e.g. "-12"; empty if unknown
     std::int64_t on_ms = 0, off_ms = 0;   ///< QSO start and end, ms since the epoch
     std::uint64_t freq_hz = 0;            ///< dial frequency plus the audio offset
+    std::uint64_t freq_rx_hz = 0;         ///< through a satellite (#394) its downlink; freq_hz is the uplink then
+    std::string sat;                      ///< and its name, "QO-100"; empty: none
     std::string my_call, my_grid, op_call;
     float tx_pwr_w = 0;                   ///< left out of the record when 0
     std::string pota_ref;                 ///< goes in MY_SIG_INFO, with MY_SIG POTA

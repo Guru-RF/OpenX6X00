@@ -16,6 +16,7 @@
 #include "gui_styles.h"
 #include "theme.h"
 
+#include <math.h>
 #include <stdlib.h>
 #include <string.h>
 
@@ -28,14 +29,16 @@ static dialog_t dialog = { .construct_cb = open_cb, .key_cb = entry_key_cb };
 
 dialog_t *dialog_freq = &dialog;
 
-/* MHz as typed, "7.074" or ".5"; nothing typed changes nothing */
+/* MHz as typed, "7.074" or ".5"; nothing typed changes nothing. With QO-100 on (#394) the satellite's too, up or down:
+ * "10489.745" */
 static void tune_to_entry(void) {
     const char  *mhz = lv_textarea_get_text(entry);
-    int32_t     hz;
+    int64_t     hz, dial;
 
     if (!*mhz) return;
-    hz = atof(mhz) * 1000000L;
-    if (radio_check_freq(hz))
+    hz = llround(atof(mhz) * 1e6);
+    if ((dial = radio_sat_dial(hz))) hz = dial;
+    if (hz <= INT32_MAX && radio_check_freq(hz))
         main_screen_set_freq(hz);
     else
         msg_update_text_fmt("Incorrect freq");
@@ -74,7 +77,7 @@ static void open_cb(lv_obj_t *parent) {
 
     lv_textarea_set_one_line(entry, true);
     lv_textarea_set_accepted_chars(entry, "0123456789.");
-    lv_textarea_set_max_length(entry, 9);
+    lv_textarea_set_max_length(entry, 11);     /* "10489.74550" */
     lv_textarea_set_placeholder_text(entry, "Freq in MHz");
     lv_obj_clear_flag(entry, LV_OBJ_FLAG_SCROLLABLE);
     lv_obj_set_style_text_font(entry, &sony_44, 0);

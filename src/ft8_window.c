@@ -195,6 +195,7 @@ static bool            decoder_on;
  * ones (rx_hold). Under qso_mux */
 static bool            rx_held;
 static int64_t         rx_dial;
+static radio_qso_t     rx_log;      /* rx_dial as the log has it: on QO-100 (#394) the satellite's frequencies */
 static int             rx_proto;
 static int             rx_band;
 
@@ -713,8 +714,8 @@ static void udp_status(void) {
     char dx[16];
 
     udp_dx_call(dx);
-    ft8_udp_send_status((uint64_t)cparam_i_get(cfg_fg_freq), mode_name(), params.callsign.x, station_qth(), dx,
-                        params.ft8_tx_freq.x, params.ft8_tx_freq.x, sending, !sending);
+    ft8_udp_send_status((uint64_t)radio_shown_hz(cparam_i_get(cfg_fg_freq)), mode_name(), params.callsign.x,
+                        station_qth(), dx, params.ft8_tx_freq.x, params.ft8_tx_freq.x, sending, !sending);
     udp_sent.sending = sending;
     udp_sent.df      = params.ft8_tx_freq.x;
     udp_sent.dial    = cparam_i_get(cfg_fg_freq);
@@ -815,6 +816,7 @@ typedef struct {
     int      rcvd, sent;
     bool     aside;     /* a QSO the sequence had put aside: the cursor is the current one's */
     ftx_tx_settings_t tx;
+    radio_qso_t       at;   /* tx.freq_hz as the log has it */
     int      proto;
     uint32_t tx_gen;    /* of the step that completed it */
 } done_qso_t;
@@ -843,12 +845,12 @@ static void save_qso(const done_qso_t *d) {
     const char *call = d->call, *grid = d->grid;
     const int   rcvd = d->rcvd, sent = d->sent;
     time_t now = time(NULL);
-    int freq = d->tx.freq_hz;
     char  *canon = util_canonize_callsign(call, false);
 
     qso_log_record_t rec = qso_log_record_create(params.callsign.x, canon, now, proto_of(d->proto)->log_mode, sent,
-                                                 rcvd, freq, NULL, NULL, station_qth(), grid);
+                                                 rcvd, d->at.tx_hz, NULL, NULL, station_qth(), grid);
     rec.tx_pwr = d->tx.watts;
+    qso_log_record_sat(&rec, d->at.rx_hz, d->at.sat);
     free(canon);
 
     pthread_mutex_lock(&save_mux);
@@ -861,8 +863,9 @@ static void save_qso(const done_qso_t *d) {
     saved_job_t job = {.rec = rec, .ui = {.cursor_off = !d->aside, .tx_gen = d->tx_gen, .win_gen = win_gen}};
 
     gui_post(save_qso_apply, &job, sizeof(job));
-    ft8_udp_log_qso(now, rec.remote_call, grid, (uint64_t)freq, ftx_protocol_name(d->proto), sent, rcvd,
-                    rec.tx_pwr, params.callsign.x, station_qth());
+    if (!rec.sat[0])    /* else dialog_field_day_log() sends it, with the satellite's fields */
+        ft8_udp_log_qso(now, rec.remote_call, grid, (uint64_t)d->at.tx_hz, ftx_protocol_name(d->proto), sent, rcvd,
+                        rec.tx_pwr, params.callsign.x, station_qth());
 
     if (strlen(grid) >= 4) {
         double lat, lon;
@@ -889,6 +892,18 @@ static ftx_tx_settings_t tx_settings(void) {
     return (ftx_tx_settings_t){dial + params.ft8_tx_freq.x, tx_player_power()};
 }
 
+/* A QSO sent on hz as the log has it: held, with the dial of before */
+static radio_qso_t log_freq(int32_t hz) {
+    if (!rx_held) return radio_qso(hz);
+
+    radio_qso_t q    = rx_log;
+    int64_t     tone = hz - rx_dial;
+
+    q.tx_hz += tone;
+    if (q.rx_hz) q.rx_hz += tone;
+    return q;
+}
+
 /* The processor's save callback, and Hound's RR73: under qso_mux, so noted only. The candidate
  * that called it may be gone once the lock is free */
 static void qso_completed(const char *call, const char *grid, const int rcvd, const int sent, bool aside,
@@ -906,6 +921,7 @@ static void qso_completed(const char *call, const char *grid, const int rcvd, co
     d->sent   = sent;
     d->aside  = aside;
     d->tx     = tx.freq_hz ? tx : tx_settings();    /* Force save before a report */
+    d->at     = log_freq(d->tx.freq_hz);
     d->proto  = rx_held ? rx_proto : cur_proto();
     d->tx_gen = tx_gen;
 }
@@ -1194,7 +1210,7 @@ static bool load_band(int8_t dir) {
 }
 
 /* "14.091" from 14091000 Hz: MHz, 3 decimals at least */
-static void format_mhz(int32_t hz, char *buf, size_t size) {
+static void format_mhz(int64_t hz, char *buf, size_t size) {
     snprintf(buf, size, "%d.%06d", (int)(hz / 1000000), (int)(hz % 1000000));
     char *end = buf + strlen(buf) - 1;
     while (*end == '0' && end > strchr(buf, '.') + 3) *end-- = '\0';
@@ -1205,21 +1221,30 @@ static const char *where_label(void) {
     static char buf[40];
     if (!params.ft8_custom_on.x) return cfg_digital_label_get();
     char mhz[16];
-    format_mhz(params.ft8_custom_hz.x, mhz, sizeof(mhz));
+    format_mhz(radio_shown_hz(params.ft8_custom_hz.x), mhz, sizeof(mhz));
     snprintf(buf, sizeof(buf), "%s Custom %s", mode_name(), mhz);
     return buf;
 }
 
-/* The band's preset, or the custom frequency (in the preset's mode) */
-static void load_base(void) {
+/* A dial frequency for this app: one of the radio's bands, or on QO-100 (#394) whatever its converter's IF is */
+static bool custom_ok(int32_t hz) {
+    return (hz >= CUSTOM_MIN_HZ && hz <= CUSTOM_MAX_HZ) || radio_shown_hz(hz) != hz;
+}
+
+/* The band's preset, or the custom frequency (in the preset's mode). Opened with the dial on QO-100 the app stays on
+ * the satellite: only a custom frequency there counts, or one typed just now */
+static void load_base(bool typed) {
+    bool    sat = radio_sat(NULL);
+    int32_t hz  = params.ft8_custom_hz.x;
+
     load_band(0);
     if (!params.ft8_custom_on.x) return;
-    if (params.ft8_custom_hz.x < CUSTOM_MIN_HZ || params.ft8_custom_hz.x > CUSTOM_MAX_HZ) {
+    if (!custom_ok(hz) || (sat && !typed && radio_shown_hz(hz) == hz)) {
         params_bool_set(&params.ft8_custom_on, false);
         return;
     }
     int32_t mode = cparam_i_get(cfg_cur_mode);
-    cparam_i_set(cfg_fg_freq, params.ft8_custom_hz.x);
+    cparam_i_set(cfg_fg_freq, hz);
     if (cparam_i_get(cfg_cur_mode) != mode) cparam_i_set(cfg_cur_mode, mode); /* another band loads its own mode */
     msg_update_text_fmt("%s", where_label());
 }
@@ -1240,11 +1265,13 @@ static void clear_view(void) {
 /* Before a change of dial frequency or mode, which restarts the decoder (on), or none after all
  * (off): until it restarts, the old decoder's QSOs are logged with the dial and mode of before */
 static void rx_hold(bool on) {
-    int64_t dial = radio_tx_freq();
+    int64_t     dial = radio_tx_freq();
+    radio_qso_t at   = radio_qso(dial);
 
     qso_lock();
     rx_held  = on;
     rx_dial  = dial;
+    rx_log   = at;
     rx_proto = cur_proto();
     rx_band  = param_i_get(cfg_band_id);
     qso_unlock();
@@ -1456,7 +1483,7 @@ static const char *freq_label(void) {
     static char buf[32];
     if (!params.ft8_custom_on.x) return "Freq:\nPreset";
     char mhz[16];
-    format_mhz(params.ft8_custom_hz.x, mhz, sizeof(mhz));
+    format_mhz(radio_shown_hz(params.ft8_custom_hz.x), mhz, sizeof(mhz));
     snprintf(buf, sizeof(buf), "Freq:\n%s", mhz);
     return buf;
 }
@@ -2116,7 +2143,7 @@ static void freq_hold_cb(button_data_t *btn) {
     lv_textarea_set_placeholder_text(text, " 14091 or 14.091, empty: presets");
     if (params.ft8_custom_hz.x) {
         char mhz[16];
-        format_mhz(params.ft8_custom_hz.x, mhz, sizeof(mhz));
+        format_mhz(radio_shown_hz(params.ft8_custom_hz.x), mhz, sizeof(mhz));
         textarea_window_set(mhz);
     }
     kb_open = true;
@@ -2250,8 +2277,8 @@ static bool freq_typed(void) {
     if (text[0]) {
         char   *end;
         double  v  = strtod(text, &end);
-        int32_t hz = (int32_t)(v < 100 ? v * 1e6 + 0.5 : v * 1e3 + 0.5);
-        if (end == text || *end || hz < CUSTOM_MIN_HZ || hz > CUSTOM_MAX_HZ) {
+        int32_t hz = radio_typed_dial(v);
+        if (end == text || *end || !custom_ok(hz)) {
             msg_schedule_text_fmt("Type 1800 - 54000 kHz, e.g. 14091");
             return false;
         }
@@ -2260,7 +2287,7 @@ static bool freq_typed(void) {
     params_bool_set(&params.ft8_custom_on, text[0] != '\0');
     kb_close();
     rx_hold(true);
-    load_base();
+    load_base(true);
     retuned();
     buttons_refresh(&button_freq);
     return true;
@@ -2596,8 +2623,8 @@ static void add_rx_text(int16_t snr, const char *text, const slot_info_t *slot, 
         return;
 
     if (meta.type == FTX_MSG_TYPE_CQ)
-        row.worked_type = qso_log_search_worked(meta.call_de, proto()->log_mode,
-                                                qso_log_freq_to_band(cparam_i_get(cfg_fg_freq)));
+        row.worked_type = qso_log_search_worked(
+            meta.call_de, proto()->log_mode, qso_log_freq_to_band(radio_qso(cparam_i_get(cfg_fg_freq)).tx_hz));
     row.pota = meta.call_de[0] && (!strncmp(text, "CQ POTA ", 8) || pota_spotted(meta.call_de));
     snprintf(row.text, sizeof(row.text), "%s %s", slot_time, text);
     if (parsed) set_country(&row, meta.call_de);
@@ -2943,7 +2970,7 @@ static void construct_cb(lv_obj_t *parent) {
 
     give_list_the_mfk();
 
-    load_base();
+    load_base(false);
     hound_on = false;
     memset(&hound, 0, sizeof(hound));
     ftx_sync_reset(&sync_state);    /* the decoder is not running yet */

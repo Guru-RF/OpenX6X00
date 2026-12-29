@@ -34,6 +34,9 @@ static dialog_t *step_window;        /* dialog_on_close(): opened as another win
 static lv_async_cb_t step_back;      /* and what brings that one back */
 
 bool app_mem_load(const char *name, int32_t *freq, int32_t *mode) {
+    if (radio_sat(NULL)) {
+        return false;       /* on QO-100 (#394) an app opens where the dial is */
+    }
     if (param_i_get(cfg_decoder_open_here) &&
         (!strcmp(name, "RTTY") || !strcmp(name, "WeFax") || !strcmp(name, "NavTex"))) {
         return false;
@@ -48,6 +51,9 @@ bool app_mem_load(const char *name, int32_t *freq, int32_t *mode) {
     while (fscanf(f, "%15s %d %d", app, &hz, &md) == 3) {
         if (!strcmp(app, name)) {
             fclose(f);
+            if (radio_shown_hz(hz) != hz) {
+                return false;       /* its 6 m, where QO-100's converter comes in now */
+            }
             *freq = hz;
             *mode = md;
             return true;
@@ -57,8 +63,12 @@ bool app_mem_load(const char *name, int32_t *freq, int32_t *mode) {
     return false;
 }
 
-/* The other apps' lines are kept (at most 16), this one's goes last */
+/* The other apps' lines are kept (at most 16), this one's goes last. Closed on QO-100 (#394) it keeps the one it had: the
+ * dial there is the converter's IF */
 void app_mem_save(const char *name) {
+    if (radio_sat(NULL)) {
+        return;
+    }
     app_mem_set(name, (int32_t)cparam_i_get(cfg_fg_freq), (int32_t)cparam_i_get(cfg_cur_mode));
 }
 

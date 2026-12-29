@@ -32,6 +32,10 @@ void msg_update_text_fmt(const char *fmt, ...) {
 static const char *station_qth(void) { return "JO31JG"; }
 #define cparam_i_get(p) 14085330 /* RX VFO in split */
 #define radio_tx_freq() 14087330
+/* Not on QO-100 (#394): tools/radio_wr12/qo100_test.c has its log lines */
+typedef struct { int64_t tx_hz, rx_hz; const char *sat; } radio_qso_t;
+#define radio_qso(hz) ((radio_qso_t){.tx_hz = (hz), .sat = ""})
+#define radio_sat(s) false
 #define psk_tx_get_center() 1451
 static enum {
     radio_mode_lsb, radio_mode_lsb_dig, radio_mode_usb, radio_mode_usb_dig, radio_mode_cw
