@@ -118,12 +118,12 @@ static uint32_t    tuned_seq;      /* meter_seq() then: the readings that may st
 
 /* ---- The lists ---- */
 
-static int add(int32_t freq, radio_mode_t mode, const char *name) {
-    if (list_n >= SCAN_MAX || !radio_check_freq(freq)) return list_n;
+static void add(int32_t freq, radio_mode_t mode, const char *name) {
+    if (list_n >= SCAN_MAX || !radio_check_freq(freq)) return;
     list[list_n].freq = freq;
     list[list_n].mode = mode;
     snprintf(list[list_n].name, NAME_MAX, "%s", name ? name : "");
-    return ++list_n;
+    list_n++;
 }
 
 static void build_list(void) {
@@ -132,11 +132,7 @@ static void build_list(void) {
     list_n = 0;
     switch (source) {
         case SCAN_SRC_CHANNELS:
-            channels_reload_if_changed();
-            for (uint16_t i = 0; i < channels_count(); i++) {
-                const channel_t *c = channels_get(i);
-                add(c->freq, c->mode, c->name);
-            }
+            channels_for_scan(add);
             break;
         case SCAN_SRC_AIRBAND:
             for (int32_t f = 118000000; f <= 136975000; f += 25000) add(f, radio_mode_am, "");
@@ -414,7 +410,7 @@ static void source_cb(button_data_t *b) {
     for (int k = 0; k < SCAN_SRC_N; k++) {
         source = (source + 1) % SCAN_SRC_N;
         build_list();
-        if (list_n) break;      /* the airband only where the radio receives it */
+        if (list_n || source == SCAN_SRC_CHANNELS) break;
     }
     radio_set_scan_mute(false);
     labels_refresh();
@@ -572,11 +568,10 @@ static void construct_cb(lv_obj_t *parent) {
     lv_group_set_editing(keyboard_group, true);
 
     band_keep_begin();
-    channels_load();
     if (preset >= 0 && preset < SCAN_SRC_N) source = preset;
     preset = -1;
     build_list();
-    if (!list_n) source_cb(NULL);       /* no channels: the next list that has some */
+    if (!list_n && source != SCAN_SRC_CHANNELS) source_cb(NULL);
     tuned_freq = 0;
     labels_refresh();
     fill();

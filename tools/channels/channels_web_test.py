@@ -20,6 +20,7 @@ import os
 import re
 import shutil
 import sqlite3
+import subprocess
 import sys
 import tempfile
 import types
@@ -196,8 +197,9 @@ class Memories(unittest.TestCase):
             return f.read()
 
     def req(self, method, path, body=None):
-        data = b"" if body is None else json.dumps(body).encode()
-        env = {"REQUEST_METHOD": method, "PATH_INFO": path, "HTTP_HOST": "192.168.1.10",
+        data = body if isinstance(body, bytes) else b"" if body is None else json.dumps(body).encode()
+        path, _, query = path.partition("?")
+        env = {"REQUEST_METHOD": method, "PATH_INFO": path, "QUERY_STRING": query, "HTTP_HOST": "192.168.1.10",
                "CONTENT_TYPE": "application/json", "CONTENT_LENGTH": str(len(data)), "wsgi.input": io.BytesIO(data)}
         setup_testing_defaults(env)
         got = {}
@@ -240,6 +242,78 @@ class Memories(unittest.TestCase):
         code, r = answer
         self.assertEqual(code, 200, r)
         return r
+
+    def test_named_lists(self):
+        # The C binary has BOARD_DATA="build/data" relative to its working directory.
+        data = os.path.join(self.root, "build", "data")
+        os.makedirs(data)
+        settings.CHANNELS_FILE = os.path.join(data, "channels.json")
+        original = self.write([ch("One", 7000000), ch("Two", 7100000)])
+        self.assertEqual(self.ok("GET", "/api/channels")["lists"], {"default": "Default"})
+        self.ok("PUT", "/api/channel-lists?list=default", {"name": "Local"})
+        page = self.ok("POST", "/api/channel-lists", {"name": "Weather"})
+        key = page["selected"]
+        target = "?list=" + key
+        self.assertEqual((page["active"], page["channels"]), ("default", []))
+        self.assertEqual(page["lists"], {"default": "Local", key: "Weather"})
+        self.assertEqual(self.req("DELETE", "/api/channel-lists?list=default")[0], 409)
+        self.assertEqual(self.req("POST", "/api/channel-lists", {"name": " LOCAL "})[0], 400)
+        self.assertEqual(self.req("POST", "/api/channels?list=../channels", ch("B", 7100000))[0], 400)
+
+        doc = {"version": 1, "channels": [ch("WX", 14000000, app="RTTY"), ch("Net", 14100000)]}
+        self.ok("POST", "/api/channels/import" + target, doc)
+        exported = self.ok("GET", "/api/channels/export" + target)
+        self.assertEqual(exported, doc)
+        self.ok("POST", "/api/channels/import" + target, {"version": 1, "channels": []})
+        self.assertEqual(self.ok("POST", "/api/channels/import" + target, exported)["channels"], doc["channels"])
+        self.assertEqual(self.read(), original)
+
+        def radio(action):
+            subprocess.run([os.path.join(HERE, "build", "channel_list_test"), key, action],
+                           cwd=self.root, check=True)
+
+        radio("switch")
+        page = self.ok("GET", "/api/channels")
+        self.assertEqual((page["active"], page["channels"][0]["name"]), (key, "Radio edit"))
+        self.assertEqual(self.read(), original)
+        self.assertEqual(self.req("DELETE", "/api/channel-lists" + target)[0], 409)
+        self.ok("PUT", "/api/channel-lists" + target, {"name": "Regional"})
+        # The page can continue to edit the other list after the operator switches.
+        old = self.ok("GET", "/api/channels?list=default")["channels"]
+        self.ok("PUT", "/api/channels/1?list=default", {**old[1], "name": "Web edit", "was": old[1]})
+        self.assertEqual(self.channels(), page["channels"])
+        saved = self.read()
+        self.assertEqual(json.loads(saved)["channels"][1]["name"], "Web edit")
+        self.write(raw=b'{"channels":')
+        radio("bad")
+        self.assertEqual(self.read(), b'{"channels":')
+        self.assertEqual(self.ok("GET", "/api/channels")["active"], key)
+        self.write(raw=saved)
+        radio("back")
+        self.assertEqual(self.ok("GET", "/api/channels")["active"], "default")
+        self.ok("DELETE", "/api/channel-lists" + target)
+        self.assertEqual(self.req("POST", "/api/channels" + target, ch("stale", 7300000))[0], 400)
+        self.assertEqual(self.read(), saved)
+
+    def test_more_lists_than_channels_per_list(self):
+        for i in range(apps.CHANNELS_MAX + 1):
+            page = self.ok("POST", "/api/channel-lists", {"name": f"Area {i}"})
+        self.assertEqual(len(page["lists"]), apps.CHANNELS_MAX + 2)
+        self.assertEqual(page["active"], "default")
+        self.assertEqual(page["channels"], [])
+
+    def test_import_refuses_bad_file(self):
+        original = self.write([ch("Home", 7000000)])
+        key = self.ok("POST", "/api/channel-lists", {"name": "Away"})["selected"]
+        target = "?list=" + key
+        self.ok("POST", "/api/channels" + target, ch("Away", 14000000))
+        before = self.ok("GET", "/api/channels/export" + target)
+        for bad in (b'{', b'{"channels":[]} garbage', [], {}, {"channels": {}}, {"version": 2, "channels": []},
+                    {"channels": [ch("A", 7000000), {"name": "bad"}]}, {"channels": [ch("A", 7000000)] * 101},
+                    {"channels": [ch("X", 0.5)]}, {"channels": [ch("X", 7000000, app=2)]}):
+            self.assertEqual(self.req("POST", "/api/channels/import" + target, bad)[0], 400)
+            self.assertEqual(self.ok("GET", "/api/channels/export" + target), before)
+            self.assertEqual(self.read(), original)
 
     # Reading
 
@@ -472,10 +546,10 @@ class Memories(unittest.TestCase):
         """The GUI saves these lists, one each time the page is about to put its file in place"""
         real, lists = apps.write_channels, list(lists)
 
-        def write(doc, ready):
+        def write(path, doc, expected):
             if lists:
                 self.write(lists.pop(0))
-            return real(doc, ready)
+            return real(path, doc, expected)
         apps.write_channels = write
         self.addCleanup(setattr, apps, "write_channels", real)
 
