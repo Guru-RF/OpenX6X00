@@ -8,6 +8,10 @@
  *  the clock must already be within 30 s (the clock chip keeps it so). Two markers 1 to 5 minutes apart that agree
  *  within 30 ms make a result.
  *
+ *  WWV sends the date and the time as well (time_code.h). There a minute's marker with the code of that minute is a
+ *  reading of its own, whatever the clock says: two of them that agree, by the same rule, make a result that sets a
+ *  clock any time off. A minute whose code can't be read still has its marker.
+ *
  *  From OlivLoze's fork (F4OLI): the detector and RWM and WWV; CHU and WWVH added here (#261, #275).
  */
 
@@ -34,6 +38,7 @@ typedef struct {
     uint64_t    minutes;    /* bit m: the start of minute m has a UTC marker (RWM keys none from :00 to :09 and :30 to
                                :39, BPM sends UT1 from :25 to :29 and :55 to :59, its carrier alone :10-:14, :40-:44;
                                WWV's hour has its 1500 Hz tone) */
+    int         code_hz;    /* its time code is read, by its carrier at this tone; 0 it sends none (or not yet read) */
 } time_station_t;
 
 extern const time_station_t time_stations[];
@@ -43,14 +48,16 @@ extern const int            time_stations_n;
 void time_station_start(int i);
 void time_station_stop(void);
 
-/* Every marker so far was of the clock before (it was set): start over. Any thread */
+/* Every marker so far was of the clock before (it was set): start over. No result of that clock is given after it. Any
+ * thread */
 void time_station_restart(void);
 
 /* The receiver's audio at TIME_STATION_FS (audio thread), the clock read as it comes */
 void time_station_audio(unsigned int n, float *samples);
 
-/* The same with the clock given (CLOCK_REALTIME, s) as the block came: the host test */
-void time_station_audio_at(unsigned int n, const float *samples, double now);
+/* The same with the clocks given (CLOCK_REALTIME and CLOCK_MONOTONIC, s) as the block came: the host test. Their
+ * difference changes only when the clock is set: by another hand (ntpd, the web's Time page), the markers start over */
+void time_station_audio_at(unsigned int n, const float *samples, double now, double up);
 
 #define TIME_STATION_HIST 4
 
@@ -59,7 +66,7 @@ typedef struct {
     float  raw;             /* the minute's start minus the marker, s */
     float  ahead;           /* the clock ahead (+) or behind (-) by it, the delay as it was then taken off */
     float  snr_db;
-    bool   agree;           /* within 30 ms of the one before it: a result */
+    bool   agree;           /* within 30 ms of the one before it */
 } time_station_marker_t;
 
 typedef struct {
@@ -68,13 +75,17 @@ typedef struct {
     float    snr_db;        /* the last marker over the noise, 0 none */
     int      markers;       /* heard since the start or the last restart */
     double   marker_at;     /* the last one, by the clock */
-    bool     result;        /* two markers agree */
-    float    raw;           /* then the minute's start minus the marker, by the clock, s: -(the clock ahead + the
-                             * delay from the station to the measure) */
-    unsigned result_id;     /* changes with each result */
+    bool     result;        /* two markers agree, or two minutes' codes */
+    double   raw;           /* then the minute's start minus the marker, by the clock, s: -(the clock ahead + the
+                             * delay from the station to the measure). By the code any size, by markers 30 s at most */
+    unsigned result_id;     /* changes with each result, from one start to the next too */
     float    tone_db;       /* the tone over the noise now (the last 0.2 s's peak), 0 none */
     int      hist_n;        /* the markers heard, newest last */
     time_station_marker_t hist[TIME_STATION_HIST];
+    int      code_read;     /* the minutes heard whose code was read, and not, since the start or the last restart */
+    int      code_missed;
+    time_t   code_utc;      /* the last one read: the start of its minute, UTC */
+    bool     code_agree;    /* and the one before it said the same of the clock: a result */
 } time_station_state_t;
 
 void time_station_get(time_station_state_t *st);

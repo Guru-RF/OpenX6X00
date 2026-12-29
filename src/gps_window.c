@@ -4,7 +4,8 @@
  *  Xiegu X6100 LVGL GUI - GPS / Clock screen, two views (F4OLI's redesign, 22/11/2026). Clock: the time, what keeps
  *  it, and the sources in their order (NTP, GPS, a time station, FT8; the clock chip only the start), by clock_sync.h's
  *  rule. Station: a time station heard, its minute on a dial with the next marker, the tone's level, the markers heard
- *  and whether they agree, the hour's marker minutes. View changes the view; Listen goes to Station.
+ *  and whether they agree, the date and time WWV sends, the hour's marker minutes. View changes the view; Listen goes
+ *  to Station.
  *
  *  Copyright (c) 2026 Giovanni Ricciardi IU1WXY, own code of the IU1WXY firmware
  */
@@ -41,7 +42,7 @@
 #define SEGS        30
 
 #define FT8_WORD_AGE_S  600     /* FT8's word older than this is none */
-#define STATION_RIGHT_S 0.02f   /* a time station saying the clock is this close: not moved */
+#define STEP_LONG_S     60.0    /* a step this long is told as the date and time set, not in seconds */
 
 static lv_obj_t   *win;
 static lv_obj_t   *view_clock, *view_station;
@@ -57,7 +58,7 @@ static lv_obj_t *src_box[SRC_N], *src_name[SRC_N], *src_detail[SRC_N], *src_tag[
 
 /* Station view */
 static lv_obj_t *l_st_name, *l_st_freq, *chip, *l_chip, *l_holder, *dial, *l_next, *tone_bar, *l_tone, *sched;
-static lv_obj_t *l_hist_hint;
+static lv_obj_t *l_hist_hint, *l_code;
 static lv_obj_t *hist_box[TIME_STATION_HIST], *hist_t[TIME_STATION_HIST], *hist_off[TIME_STATION_HIST],
     *hist_db[TIME_STATION_HIST], *hist_ok[TIME_STATION_HIST];
 static float     tone_db;
@@ -142,6 +143,14 @@ static void hhmm(char *buf, size_t size, time_t t) {
 
     gmtime_r(&t, &tm);
     snprintf(buf, size, "%02d:%02d", tm.tm_hour, tm.tm_min);
+}
+
+/* "29/12/2026 09:31" */
+static void date_hhmm(char *buf, size_t size, time_t t) {
+    struct tm tm;
+
+    gmtime_r(&t, &tm);
+    strftime(buf, size, "%d/%m/%Y %H:%M", &tm);
 }
 
 /* One report from gpsd (gps.c): satellites, fix, grid */
@@ -257,8 +266,12 @@ static void clock_view_update(void) {
         case SRC_STATION:
             hhmm(t, sizeof(t), when);
             lv_label_set_text(l_keep_name, name);
-            lv_label_set_text_fmt(l_keep_detail, "set %+.3f s at %s, FT8 only past %.1f s", step, t,
-                                  CLOCK_SYNC_STATION_TRUST_S);
+            if (fabs(step) < STEP_LONG_S)
+                lv_label_set_text_fmt(l_keep_detail, "set %+.3f s at %s, FT8 only past %.1f s", step, t,
+                                      CLOCK_SYNC_STATION_TRUST_S);
+            else
+                lv_label_set_text_fmt(l_keep_detail, "date and time set at %s, FT8 only past %.1f s", t,
+                                      CLOCK_SYNC_STATION_TRUST_S);
             break;
         case SRC_FT8:
         case SRC_HAND:
@@ -296,7 +309,10 @@ static void clock_view_update(void) {
         lv_label_set_text(src_detail[SRC_GPS], source == GPS_FIX_NETWORK ? "Network position only" : usb);
     if (station) {
         hhmm(t, sizeof(t), when);
-        lv_label_set_text_fmt(src_detail[SRC_STATION], "%s: %+.3f s at %s", name, step, t);
+        if (fabs(step) < STEP_LONG_S)
+            lv_label_set_text_fmt(src_detail[SRC_STATION], "%s: %+.3f s at %s", name, step, t);
+        else
+            lv_label_set_text_fmt(src_detail[SRC_STATION], "%s: date and time at %s", name, t);
     } else if (st.on) {
         lv_label_set_text_fmt(src_detail[SRC_STATION], "%s: %s", time_stations[st.station].name,
                               h < SRC_STATION ? "learning the delay" : "listening");
@@ -329,23 +345,66 @@ static void clock_view_update(void) {
 
 /* ---- the station: a result sets the clock, or teaches the delay ---- */
 
+/* The time by WWV's code as its last minute ends */
+static const char *code_now(const time_station_state_t *st) {
+    static char now[24];
+
+    date_hhmm(now, sizeof(now), st->code_utc + 60);
+    return now;
+}
+
 static void station_result(const time_station_state_t *st) {
-    const char *name = time_stations[st->station].name;
-    float       delay = clock_sync_station_delay(NULL), ahead = -st->raw - delay;
-    clock_by_t  keeper;
+    const char *name   = time_stations[st->station].name;
+    float       delay  = clock_sync_station_delay(NULL);
+    clock_by_t  keeper = clock_sync_keeper(NULL);
+    double      step;
 
     time_station_delay(delay);      /* each marker's offset as it is measured */
-    if (!st->result || st->result_id == result_seen)
-        return;
-    result_seen = st->result_id;
-    if (!clock_sync_allowed(CLOCK_BY_STATION, -ahead, &keeper)) {
-        clock_sync_station_delay_learn(-st->raw);
-        msg_update_text_fmt("%s keeps the clock\nThe marker's delay learned: %.3f s", clock_sync_by_name(keeper),
-                            -st->raw);
-    } else if (fabsf(ahead) < STATION_RIGHT_S) {
-        msg_update_text_fmt("Clock right by %s\n%+.3f s", name, ahead);
-    } else if (clock_sync_step(-ahead, CLOCK_BY_STATION, name)) {
-        msg_update_text_fmt("Clock moved %+.3f s\nby %s", -ahead, name);
+    switch (clock_sync_station(st, &result_seen, delay, keeper, &step)) {
+        case CLOCK_STATION_KEPT:
+            if (fabs(st->raw) < 1.0) {
+                clock_sync_station_delay_learn((float)-st->raw);
+                msg_update_text_fmt("%s keeps the clock\nThe marker's delay learned: %.3f s",
+                                    clock_sync_by_name(keeper), -st->raw);
+            } else if (fabs(step) < STEP_LONG_S) {
+                msg_update_text_fmt("%s keeps the clock\nBy %s it is %+.1f s off", clock_sync_by_name(keeper), name,
+                                    -step);
+            } else {
+                msg_update_text_fmt("%s keeps the clock\n%s: %s", clock_sync_by_name(keeper), name, code_now(st));
+            }
+            break;
+        case CLOCK_STATION_RIGHT:
+            msg_update_text_fmt("Clock right by %s\n%+.3f s", name, -step);
+            break;
+        case CLOCK_STATION_STEP:
+            if (!clock_sync_step(step, CLOCK_BY_STATION, name))
+                break;
+            if (fabs(step) < STEP_LONG_S)
+                msg_update_text_fmt("Clock moved %+.3f s\nby %s", step, name);
+            else
+                msg_update_text_fmt("Clock set by %s\n%s UTC", name, code_now(st));
+            break;
+        default:
+            break;
+    }
+}
+
+/* What WWV's time code says, beside the markers; the other stations send none */
+static void code_text(const time_station_state_t *st) {
+    char utc[24];
+
+    if (!time_stations[station].code_hz) {
+        lv_label_set_text(l_code, "");
+    } else if (!st->on) {
+        lv_label_set_text(l_code, "Its time code gives the date and time");
+    } else if (!st->code_read) {
+        lv_label_set_text(l_code, st->code_missed ? "Time code: not read yet" : "Time code: listening");
+    } else {
+        date_hhmm(utc, sizeof(utc), st->code_utc);
+        if (st->code_agree)
+            lv_label_set_text_fmt(l_code, "Time code: %s, agrees", utc);
+        else
+            lv_label_set_text_fmt(l_code, "Time code: %s, one more to agree", utc);
     }
 }
 
@@ -513,6 +572,7 @@ static void station_view_update(void) {
     lv_obj_invalidate(tone_bar);
     lv_obj_invalidate(sched);
 
+    code_text(&st);
     lv_label_set_text(l_hist_hint, !st.on ? "Listen: its markers come here, two that agree set the clock"
                                    : st.hist_n ? "" : "Listening: the first marker comes at the next one");
     for (int i = 0; i < TIME_STATION_HIST; i++) {
@@ -641,6 +701,10 @@ static void build_station_view(void) {
 
     cap = label(v, &sony_18, TC(text_mute), HIST_X, 98);
     lv_label_set_text(cap, "Markers heard");
+    l_code = label(v, &sony_18, TC(text), HIST_X + 130, 98);
+    lv_obj_set_width(l_code, HIST_W - 130);
+    lv_obj_set_style_text_align(l_code, LV_TEXT_ALIGN_RIGHT, 0);
+    lv_label_set_long_mode(l_code, LV_LABEL_LONG_DOT);
     l_hist_hint = label(v, &sony_18, TC(text_mute), HIST_X + 10, 126);
     for (int i = 0; i < TIME_STATION_HIST; i++) {
         lv_obj_t *b = hist_box[i] = box(v, HIST_X, 122 + i * 29, HIST_W, 27, TC(row));
@@ -715,11 +779,14 @@ static void tune(void) {
 
 static void listen_start(void) {
     tune();
+    radio_set_rx_dsp_off(true);     /* the auto notch takes out a steady carrier, WWV's code hangs on it */
     time_station_start(station);
     dialog.audio_cb = time_station_audio;
 }
 
 static void listen_stop(void) {
+    if (dialog.audio_cb)
+        radio_set_rx_dsp_off(false);
     dialog.audio_cb = NULL;
     time_station_stop();
 }
