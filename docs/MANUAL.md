@@ -11147,7 +11147,17 @@ each. Clear a field and save to remove its value. **Reload** discards your
 edits and reads the radio's settings. Opening the page and saving settings
 do not queue a transmission or turn on automatic replies.
 
-After the first saved MSG, **Download js8_inbox.txt** gets a copy of
+For live directed messages in **JS8Spotter**, open JS8 on the radio. In
+JS8Spotter's settings, enter the radio's LAN IPv4 address and TCP port
+**2442**. Keep the computer on the same local network. The radio listens
+while JS8 is open and sends complete `RX.DIRECTED` messages, including
+traffic for other stations and groups. This receive-only subset of the
+JS8Call API answers callsign and speed queries. JS8Spotter cannot change
+the speed or transmit through it. Use a trusted network as there is no
+password.
+
+The inbox file is still available. After the first saved MSG,
+**Download js8_inbox.txt** gets a copy of
 `/mnt/js8_inbox.txt` without marking messages read. The inbox holds up to
 200 messages for you and your groups. For scripts, fetch
 `/files/js8_inbox.txt` again after changes. The radio replaces the file on
@@ -11158,8 +11168,7 @@ fields in order — ID, UTC time in milliseconds since the Unix epoch, `U`
 For live traffic beyond the inbox, the radio's existing remote WebSocket
 provides `js8r` messages with a `panel 1` subscription. For complete received
 messages with a destination, look for `tx` and `part` both zero and a
-nonempty `to`. This interface uses the radio's remote protocol. Clients
-expecting the JS8Call TCP API on port 2442 cannot connect directly.
+nonempty `to`. This interface uses the radio's remote protocol.
 
 The browser shows the radio's [JS8](#js8) app as four screens over its
 buttons, as on the FT8 page.
