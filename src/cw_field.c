@@ -12,6 +12,7 @@
 #include "cfg/cfg_api.h"
 #include "cw.h"
 #include "cw_encoder.h"
+#include "cw_macro.h"
 #include "dialog.h"
 #include "dialog_cluster.h"
 #include "dialog_field.h"
@@ -44,6 +45,7 @@ static cfg_ctrl_t prev_mfk;             /* the MFK's control before the field to
 static char      input[LINE_MAX + 1];  /* typed */
 static char      sending[512];         /* being keyed */
 static char      queue[512];           /* waiting */
+static char      queued_log[16];       /* {HIS} as it went into the queue */
 static char      done[LINE_MAX + 1];   /* Live: the line keyed so far, until Enter or Esc */
 
 /* CW / CW-R, VFO in a CW segment, no app open: what is queued goes on air */
@@ -126,7 +128,7 @@ static void timer_cb(lv_timer_t *t) {
         if (queue[0]) {
             snprintf(sending, sizeof(sending), "%s", queue);
             queue[0] = 0;
-            cw_encoder_send(sending, false);
+            if (cw_encoder_send(sending, false) && queued_log[0]) cw_field_log_qso(queued_log);
         }
     }
     update_view();
@@ -140,10 +142,17 @@ void cw_field_send_text(const char *text) {
 
 /* space: a word space after the text; without it the Link paddle sends letter by letter */
 static void add_text(const char *text, bool space) {
-    size_t q = strlen(queue);
+    size_t      q = strlen(queue);
+    const char *log_call;
 
+    if (q >= sizeof(queue) - 1) return;
+    text = cw_macro_expand(text, NULL, &log_call);
+    if (!q) queued_log[0] = 0;
+    if (log_call && !queued_log[0] && q + strlen(text) < sizeof(queue) - 1) {
+        snprintf(queued_log, sizeof(queued_log), "%s", log_call);
+    }
     /* '#' would break the colours */
-    for (text = cw_encoder_expand(text); *text && q < sizeof(queue) - 2; text++) {
+    for (; *text && q < sizeof(queue) - 2; text++) {
         if (*text != '#') {
             queue[q++] = toupper((unsigned char)*text);
         }
