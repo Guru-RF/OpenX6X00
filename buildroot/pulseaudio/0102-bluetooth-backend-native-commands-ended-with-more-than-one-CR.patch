@@ -1,0 +1,45 @@
+From: OpenX6X00 <noreply@openx6x00>
+Subject: [PATCH] bluetooth: backend-native: commands ended with more than one \r
+
+A BHM-79 speaker-microphone ends each AT command with \r\r, and sends
+AT+XEVENT=PTT_UP, AT+XEVENT=BLE and AT+CHUP together as its button is let
+go. The loop over the commands of a read (0100) went on after the first \r,
+so the next command began with the second one: "\rAT+CHUP" was not taken for
+the call button, only answered OK (#708). The button keys and lets go in
+turn, so a press lost could leave the radio transmitting.
+
+Skip every \r and \n before a command. Nothing is answered to an empty one.
+
+--- a/src/modules/bluetooth/backend-native.c
++++ b/src/modules/bluetooth/backend-native.c
+@@ -823,7 +823,11 @@
+ 
+         /* A read may hold more than one command: a headset that sends AT+CHLD=? and AT+BCS=2 back to back had its
+          * AT+BCS=2 lost and HFP never connected. Each one in turn, as PulseAudio 17 does */
+-        while (buf[0]) {
++        for (;;) {
++            /* The ends of the command before, one or more, and the start of one in the format \r\nCOMMAND\r\n */
++            buf += strspn(buf, "\r\n");
++            if (!buf[0])
++                break;
+             do_reply = false;
+ 
+             /* There are only four HSP AT commands:
+@@ -915,16 +919,7 @@
+             if (t->config)
+                 hfp_call_up(fd, t->config); /* after the OK of the command that ended the negotiation */
+ 
+-            if (buf[0] == '\r') /* in case it is the command with format \r\nCOMMAND\r\n, skip the starting \r */
+-                buf = buf + 1;
+-
+-            buf = strstr(buf, "\r"); /* try to find the next AT command in the buf */
+-            if (!buf)
+-                break;
+-            else if (buf[1] == '\n')
+-                buf = buf + 2; /* skip \r\n */
+-            else
+-                buf = buf + 1; /* skip \r */
++            buf += strcspn(buf, "\r"); /* the end of this command */
+         }
+     }
+ 
