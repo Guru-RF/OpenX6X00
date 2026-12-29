@@ -1,5 +1,5 @@
 /* SPDX-License-Identifier: LGPL-2.1-or-later
- * The actual window, receiver audio adapter, dumphfdl and Flights plot.
+ * The actual window, receiver audio adapter, dumphfdl, radar and world map.
  * No hardware, PulseAudio, Internet service or card writes. */
 #include "dialog_hfdl.c"
 #include <assert.h>
@@ -150,6 +150,58 @@ static void capture(void) {
     printf("%u frames, %u ACARS, %d aircraft plotted\n", data.frames, data.messages, data.count);
 }
 
+static void views(void) {
+    lv_refr_now(NULL);
+    assert(view == SPLIT && !strcmp(map_label(), "Full radar"));
+    assert(lv_obj_get_width(plot) == APP_FRAME_BODY_H && !lv_obj_has_flag(history, LV_OBJ_FLAG_HIDDEN));
+    map_btn.press(&map_btn);
+    lv_refr_now(NULL);
+    assert(view == FULL && !strcmp(map_label(), "World map"));
+    assert(lv_obj_get_width(plot) == BOARD_DISP_W && lv_obj_get_height(plot) == BOARD_DISP_H &&
+           lv_obj_has_flag(history, LV_OBJ_FLAG_HIDDEN));
+    assert(!lv_obj_has_flag(world_btn, LV_OBJ_FLAG_HIDDEN));
+    lv_event_send(world_btn, LV_EVENT_CLICKED, NULL);
+    lv_refr_now(NULL);
+    assert(view == WORLD && !strcmp(map_label(), "Split radar"));
+    assert(lv_obj_has_flag(plot, LV_OBJ_FLAG_HIDDEN) && lv_obj_has_flag(history, LV_OBJ_FLAG_HIDDEN));
+    assert(world && !lv_obj_has_flag(world, LV_OBJ_FLAG_HIDDEN));
+
+    /* Check the actual canvas at the position decoded from riverhead.s16. */
+    const lv_img_dsc_t *img    = lv_canvas_get_img(world);
+    const lv_color_t   *pixels = (const lv_color_t *)img->data;
+    map_view_t          v      = map_geo_world(img->header.w, img->header.h, 0);
+    double              x, y;
+    map_geo_project(&v, data.tracks[0].lat, data.tracks[0].lon, &x, &y);
+    assert(pixels[(int)y * v.w + (int)x].full == TC(accent).full);
+    map_btn.press(&map_btn);
+    assert(view == SPLIT && !lv_obj_has_flag(history, LV_OBJ_FLAG_HIDDEN));
+    lv_event_send(plot, LV_EVENT_CLICKED, NULL);
+    assert(view == FULL);
+    lv_event_send(plot, LV_EVENT_CLICKED, NULL);
+    assert(view == SPLIT);
+
+    /* F4 also reaches the world map while the soft keys are covered. */
+    map_btn.press(&map_btn);
+    map_btn.press(&map_btn);
+    assert(view == WORLD);
+    /* A position-only report beyond the standard FT8 extent must still be visible. */
+    decoded("{\"hfdl\":{\"freq\":21931000,\"lpdu\":{\"err\":false,\"hfnpdu\":{\"err\":false,"
+            "\"flight_id\":\"TEST01\",\"pos\":{\"lat\":85,\"lon\":0}}}}}");
+    assert(data.count == 2 && data.messages == 2);
+    status();
+    pixels = (const lv_color_t *)lv_canvas_get_img(world)->data;
+    assert(pixels[((v.h - 1) * 5 / 180) * v.w + (v.w - 1) / 2].full == TC(accent).full);
+    data.tracks[0].seen -= HFDL_TTL;
+    data.tracks[1].seen -= HFDL_TTL;
+    tick(NULL);
+    assert(!data.count);
+    for (int i = 0; i < v.w * v.h; i++)
+        assert(pixels[i].full != TC(accent).full);
+    enter();
+    assert(view == SPLIT);
+    puts("split and full radar, AVA244 at its decoded world map position OK");
+}
+
 static void reports(void) {
     static hfdl_data_t d;
     const char        *report = "{\"hfdl\":{\"freq\":3455000,\"lpdu\":{\"err\":false,\"hfnpdu\":{\"err\":false,"
@@ -205,21 +257,15 @@ int main(void) {
     assert(freq == 21931000 && mode == radio_mode_usb && active == 27 && view == SPLIT);
     printf("2 USB tunes, 1 TX refusal\n");
     capture();
-    lv_refr_now(NULL);
-    assert(lv_obj_get_width(plot) == APP_FRAME_BODY_H && !lv_obj_has_flag(history, LV_OBJ_FLAG_HIDDEN));
-    map_cb(NULL);
-    lv_refr_now(NULL);
-    assert(lv_obj_get_width(plot) == BOARD_DISP_W && lv_obj_get_height(plot) == BOARD_DISP_H &&
-           lv_obj_has_flag(history, LV_OBJ_FLAG_HIDDEN));
+    views();
     log_cb(NULL);
     assert(strstr(lv_table_get_cell_value(history, 1, 0), "IB0124"));
     freq++;
     tick(NULL);
     assert(active < 0 && !dsp_off);
     assert(!hfdl_parse(&data, freq, "malformed", 0));
-    hfdl_expire(&data, data.tracks[0].seen + HFDL_TTL);
-    assert(data.count == 0);
     map_cb(NULL);
+    assert(view == SPLIT);
     map_cb(NULL);
     assert(view == FULL);
     destruct_cb();
