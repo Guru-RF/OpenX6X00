@@ -185,8 +185,8 @@ these settings and sends nothing to the base for them.
 - **TX filter** (Settings > Audio > TX AUDIO): the transmitted audio's
   passband, low edge 50-400 Hz, high edge 2000-4000 Hz. 180 and 2900 Hz by
   default, what the base starts with.
-- **CW peak** (Settings > Audio > CW PEAK; also CW peak and CW peak Q on the
-  CW 1:2 page): a peak filter on the received CW at the key tone. On, Q 2.0 by
+- **CW peak** filters received CW at the key tone. Set it in Settings >
+  Audio > CW PEAK or hold CW peak on CW 1:2 to adjust Q. On, Q 2.0 by
   default, what the base starts with. The Q goes from 1.0 to 10.0 in steps of
   0.1: higher is narrower.
 - **CESSB** (Settings > TX Cal > CESSB): on, 5.0 dB by default, 0.0 to 6.0 dB.
@@ -816,9 +816,10 @@ reads CW 1:2, then F5), opens a one-line box near the top,
   `QTH`, `GRIDSQUARE` and `COMMENT`, and so to [Wavelog](#wavelog). The box
   takes 64 characters. Field Ops' Log QSO takes them too, after the call,
   the reports and their reference (issue #195).
-- In CW with the decoder's text on the screen (and in RTTY) the call it
-  confirmed last is in the box already, never one from what RTTY sent. Not
-  in SSB after CW: the call heard in CW stays out.
+- In CW and CW-R the box starts with the [DX call](#cw-decoder) shown on
+  F4, including any correction you made. It takes priority over a cluster
+  spot. In RTTY the decoder offers only a received call. Switching to SSB
+  leaves the CW call behind.
 - With the dial on a [DX Cluster](#dx-cluster) spot, the box opens with the
   spot's call in it, however you tuned there, the main knob too: within
   1 kHz of a spot the waterfall marks in SSB, AM and FM, within 200 Hz in CW
@@ -826,8 +827,8 @@ reads CW 1:2, then F5), opens a one-line box near the top,
   a busy band the call might not be the one you hear, unless one of them is
   a spot you tuned to with the MFK (in the Cluster app, on the cluster column
   or on an alert). A spot tuned with the MFK is also offered while the radio
-  is within 3 kHz of it and no other spot is on the dial. That call comes
-  before the decoder's. Up to v0.3.11 only a spot tuned with the MFK was
+  is within 3 kHz of it and no other spot is on the dial. In CW this applies
+  when DX call is empty. Up to v0.3.11 only a spot tuned with the MFK was
   offered. When the spot's comment has an activity
   reference (a POTA park US-1234, a SOTA summit G/LD-001, a WWBOTA bunker
   B/G-0070, a HOTA one RO-H0390, a WWFF one ONFF-0123) and you log that call
@@ -5799,12 +5800,21 @@ Train is for practice: the key, the paddle, the CW messages and the
 
 ### CW decoder
 
-In CW mode the decoder buttons are on the CW pages: CW 1:2 has ZAP, CW
-peak, CW peak Q and Log QSO (the [quick QSO log](#quick-qso-log)), CW 2:2 Decoder (DeepCW,
-Classic, Off), Tuner (tuning
-indicator), Dec SNR and Parse. On an X6200 the CW peak and its Q are there with
-[OpenX6X00's own base](#openx6x00s-own-x6200-base) only. Text and speed (WPM) appear in the panel
-over the waterfall, or over the whole screen: held DFL once for the
+Press KEY until the page reads CW 1:2. It has ZAP, CW peak, **DX call**
+(F4) and [Log QSO](#quick-qso-log) (F5). Tap CW peak to switch the filter
+on or off. Hold it to adjust Q with the MFK. On an X6200 the filter requires
+[OpenX6X00's own base](#openx6x00s-own-x6200-base).
+
+DX call shows the last call the decoder confirmed, or `---` if there is
+none. Press F4 to correct it or enter a call with the keyboard. Press
+Enter or tap the tick to save, or Esc to cancel. Both `{HIS}` in CW
+messages and Log QSO use the displayed call. A saved correction stays
+in place as new text arrives. Hold F4 or save an empty field to follow
+the decoder again. Leaving CW and CW-R clears the correction.
+
+CW 2:2 has Decoder (DeepCW, Classic, Off), Tuner (tuning indicator), Dec
+SNR and Parse. Text and speed (WPM) appear in the panel over the waterfall
+or over the whole screen. Hold DFL once for the
 full-screen waterfall, again for the text (see Full-screen text under
 [Waterfall](#waterfall)).
 
@@ -6344,8 +6354,9 @@ Opera its speed).
   the gaps instead of clicking the relay. It goes back to your setting between
   beacons and when the message ends. Not in [QRSS](#qrss); for
   [Opera](#opera) see there.
-- `{CALL}` is your callsign and `{HIS}` the other station's: the last call
-  the decoder confirmed (the one Log QSO offers), e.g. `{HIS} UR 599 599 BK`.
+- `{CALL}` is your callsign. In a message such as `{HIS} UR 599 599 BK`,
+  `{HIS}` uses [DX call on CW 1:2](#cw-decoder). It expands to nothing
+  when the button shows `---`.
 - `{LOG}` saves one QSO with `{HIS}` when the send starts, using the same
   frequency, mode and reports as Log QSO. It sends no Morse. For example,
   `{HIS} TU 73 {LOG} CQ POTA de {CALL} pse k` logs the contact and calls CQ.

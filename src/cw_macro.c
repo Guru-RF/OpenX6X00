@@ -11,15 +11,18 @@
 #include <string.h>
 #include <strings.h>
 
-/* {CALL}: my callsign; {HIS}: the other station's, the last call the decoder confirmed
- * (the one Log QSO offers), nothing when there is none */
+/* {CALL}: my callsign. {HIS}: the call the caller passed, else the CW page's DX call,
+ * else the last call the decoder confirmed. Nothing when all of those are empty. */
 const char *cw_macro_expand(const char *text, const char *his, const char **log_call) {
     static char buf[512];
     const char *call = params.callsign.x;
     size_t      n    = 0;
 
     if (log_call) *log_call = NULL;
-    if (!his && strchr(text, '{')) his = panel_last_call();
+    if (!his && strchr(text, '{')) {
+        const char *dx = cw_field_dx_call();
+        his = dx && *dx ? dx : panel_last_call();
+    }
     for (; *text && n < sizeof(buf) - 1; text++) {
         if (call[0] && !strncasecmp(text, "{CALL}", 6)) {
             for (const char *c = call; *c && n < sizeof(buf) - 1; c++) {

@@ -28,7 +28,7 @@
 #include "cfg/cfg_api.h"
 #include "cw_encoder.h"
 #include "msg_box.h"
-#include "panel.h"
+#include "cw_field.h"
 #include "params/params.h"
 #include "radio.h"
 #include "radio_key_part.h"
@@ -214,7 +214,7 @@ Observer *subject_subscribe(Subject *subj, observer_cb fn, void *user_data) {
 
 params_t params = {.cw_encoder_period = 10, .callsign = {"ON6URE"}};
 
-const char *panel_last_call(void) {
+const char *cw_field_dx_call(void) {
     return "";
 }
 
