@@ -19,7 +19,7 @@ Settings. Button and option names are written as the radio shows them.
 - [Main screen](#main-screen): [band keys](#band-keys), [receiving outside the ham bands](#receiving-outside-the-ham-bands), [WR12 receiver](#wr12-receiver-x6200), [low battery](#low-battery), [battery time](#battery-time), [status bar](#status-bar), [S-meter](#s-meter), [waterfall](#waterfall), [band plan](#band-plan), [screen recording](#screen-recording), [Walkie Talkie](#walkie-talkie-mode)
 - [Settings](#settings): [General](#general-tab), [Display](#display-tab) ([screensaver](#screensaver), [panel stripes fix](#panel-stripes-fix)), [Audio](#audio-tab), [Wireless](#wireless-tab), [Bluetooth](#bluetooth-tab), [Keys](#keys-tab), [Cluster](#cluster-tab), [TX Cal](#tx-cal-tab), [Info](#info-tab), [Walkie](#walkie-tab), [Voice](#voice-tab)
 - [Transmitting](#transmitting): [amateur bands only](#amateur-bands-only), [no TX without data from the base](#no-tx-without-data-from-the-base), [TX shift](#tx-shift), [transverter TX power limit](#transverter-tx-power-limit), [SWR scan and the tuner](#swr-scan-and-the-tuner), [TUNE for an external tuner](#tune-for-an-external-tuner), [digital-mode TX level](#digital-mode-tx-level), [recording voice messages](#recording-voice-messages), [ALC in CW](#alc-in-cw), [PA bias](#pa-bias-x6200), [register 32](#register-32-x6200)
-- [Digital modes](#digital-modes): [opening a mode](#opening-a-mode), [FT8 and FT4](#ft8-and-ft4), [JS8](#js8) ([GhostNet](#ghostnet)), [WSPR](#wspr) ([band hopping](#band-hopping)), [SSTV, WeFax and NavTex](#sstv-wefax-and-navtex), [RADE (FreeDV)](#rade-freedv), [PSK31, PSK63 and Olivia](#psk31-psk63-and-olivia), [Feld Hell](#feld-hell), [JTTY](#jtty), [frequencies of PSK, Olivia and JTTY](#frequencies-of-psk-olivia-and-jtty), [text log of the keyboard modes](#text-log-of-the-keyboard-modes), [RTTY](#rtty), [WeFax TX](#wefax-tx)
+- [Digital modes](#digital-modes): [opening a mode](#opening-a-mode), [FT8 and FT4](#ft8-and-ft4), [JS8](#js8) ([GhostNet](#ghostnet)), [WSPR](#wspr) ([band hopping](#band-hopping)), [SSTV, WeFax and NavTex](#sstv-wefax-and-navtex), [RADE (FreeDV)](#rade-freedv), [PSK31, PSK63 and Olivia](#psk31-psk63-and-olivia), [Feld Hell](#feld-hell), [JTTY](#jtty), [ALE](#ale), [frequencies of PSK, Olivia and JTTY](#frequencies-of-psk-olivia-and-jtty), [text log of the keyboard modes](#text-log-of-the-keyboard-modes), [RTTY](#rtty), [WeFax TX](#wefax-tx)
 - [CW](#cw): [CW decoder](#cw-decoder), [CW from the keyboard](#cw-from-the-keyboard), [CW Keyboard](#cw-keyboard), [CW Console](#cw-console), [USB paddle](#usb-paddle), [SmartCW](#smartcw), [CW messages](#cw-messages) ([beacon](#cw-beacon), [QRSS](#qrss), [Opera](#opera)), [CW Trainer](#cw-trainer)
 - [Apps](#apps): [DX Cluster](#dx-cluster), [xOTA Hunter](#xota-hunter), [Field Ops (SOTA / POTA)](#field-ops-sota--pota), [Bands](#bands), [Propagation](#propagation), [GPS / Clock](#gps--clock), [Channels](#channels), [SWL list](#swl-list), [Scanner](#scanner), [HF Air Band](#hf-air-band), [HFDL](#hfdl), [CB](#cb), [Flights](#flights), [Internet radio](#internet-radio), [Zello](#zello), [SVXConnect](#svxconnect), [DMR](#dmr), [Weather](#weather)
 - [Bluetooth](#bluetooth): [headphones](#bluetooth-headphones), [CAT](#bluetooth-cat), [TCI over Bluetooth](#tci-over-bluetooth), [a PC on Bluetooth](#a-pc-on-bluetooth)
@@ -4161,7 +4161,7 @@ it, and the X6100 is not changed.
 ### Opening a mode
 
 APP (page 1) > Modes opens a menu: RTTY, PSK31, PSK63, Feld Hell, FT8, FT4, FT2, WSPR, Olivia
-(Contestia too, from the Olivia window's Mode), JTTY, JS8, SSTV, WeFax, NavTex, RADE. Turn the MFK to choose, press to open; the last used mode is marked.
+(Contestia too, from the Olivia window's Mode), JTTY, JS8, SSTV, WeFax, NavTex, RADE, ALE. Turn the MFK to choose, press to open; the last used mode is marked.
 Pressing Modes again closes the menu.
 
 - Callsign and QTH: Settings > General > STATION.
@@ -5452,6 +5452,44 @@ tuner. Decoded stations go to PSK Reporter when it is on. TX goes through the sa
 protection). I haven't made a QSO with it yet, so reports are welcome. A
 QSO logged from the browser panel's Log tab while JTTY is open goes into the
 log as JTTY (ADIF 3.1.8: mode MFSK, submode JTTY).
+
+### ALE
+
+2G ALE (MIL-STD-188-141D, Appendix A) calls a station on the channel where the
+two of you hear each other best. When it answers there is a link, and you talk
+there in USB. It is made to work with the stations of HFLink (hflink.com). It
+has been tried on a PC only, not on the air yet, so reports are welcome.
+
+APP > Modes > ALE turns it on, and leaving the window turns it off. It goes to
+the channel of its list nearest to the dial and listens there for calls. It
+transmits only what you ask for: a call, the answer to a call, the end of a
+link. It never answers by itself, and scanning does not transmit. Your PTT, or
+a turn of the main knob, ends a call and the scan.
+
+- **Scan** (page 1) goes round the channels marked "scan", two a second, with
+  the speaker quiet. It stops when a call for you comes in.
+- **Call** asks for the address: a callsign, one of your nets (`HFL`), a
+  pattern with `?` for any character (`ON6???`), or `@@?` for anybody. Press
+  the MFK on a station of the list to have its address filled in. The channel
+  you hear that station best on goes first, then the others. A channel in use
+  is left for the next one.
+- **Answer** takes the call, also while it is still coming in. One you missed
+  can be called back for five minutes with the same button.
+- **End link** tells the other station that you are leaving. During a call the
+  button is Stop call or Ignore.
+- Page 2: the list (the stations heard, the log, the channels), **All call**
+  (hold it: every station that hears it stops to listen), whether calls go out
+  on the best channel or on this one only, and whether it listens before it
+  calls.
+- Page 3: the channels. The MFK tunes to one. HFLink's for your region are
+  built in; your own list is kept in `/mnt/ale_channels.txt`.
+- Page 4: your address (made of your callsign), your nets with their slot
+  (`HFL:2/5` is the second of five), how long a call goes on, and after how long
+  an unused link is over.
+- Page 5: Reports asks how the other station hears you (HFLink does not use
+  it). Their tuner is the time it may need to tune before it answers.
+
+Split and XIT have to be off. The 7 W cap holds for your voice in a link too.
 
 ### Frequencies of PSK, Olivia and JTTY
 

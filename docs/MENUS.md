@@ -39,10 +39,10 @@ closed v0.129, finds the same things under these names:
 
 ## Modes grid
 
-The same thirteen modes as the text menu, five to a row, with an icon by family: a clock
+The same fifteen modes as the text menu, five to a row, with an icon by family: a clock
 for the timed modes (FT8, FT4, FT2), a keyboard for the typed ones (RTTY, JTTY, PSK31,
 PSK63, Olivia), a bubble for JS8, a beacon for WSPR, a picture for SSTV and WeFax, lines
-of text for NavTex.
+of text for NavTex, a tuning scale for ALE.
 
 ## Settings rail
 

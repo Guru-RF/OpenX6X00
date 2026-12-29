@@ -21,6 +21,7 @@ target_sources(${PROJECT_NAME} PUBLIC
     olivia_rx.c olivia_tx.c
     dialog_jtty.c jtty.c jtty_rx.c jtty_tx.c
     dialog_hell.c feld_hell.c
+    dialog_ale.c ale.c ale_modem.c ale_ear.c ale_lqa.c ale_link.c ale_setup.c ale_tx.c
     digi_freqs.c
     digi_textlog.c digi_history.c
     tx_player.c tx_level.c voice_eq.c bt_micgain.c
