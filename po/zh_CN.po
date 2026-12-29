@@ -14514,6 +14514,10 @@ msgid "WATERFALL"
 msgstr "瀑布"
 
 #: src/settings_window.cpp
+msgid "Cursor"
+msgstr "光标"
+
+#: src/settings_window.cpp
 msgid "Smooth scroll"
 msgstr "平滑滚动"
 

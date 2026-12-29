@@ -1,5 +1,6 @@
 #include "settings_manager_api.h"
 
+#include "cursor_tune.h"
 #include "db.h"
 #include "ham_bands.h"
 #include "freq_steps.h"
@@ -432,7 +433,30 @@ bool SettingsManager::dial_step(int32_t here, int32_t proposed, int32_t step, bo
 }
 
 bool cfg_main_dial(int32_t here, int32_t proposed, int32_t step, bool allow_jump, cfg_dial_span_fn span) {
-    return cfg_sm.dial_step(here, proposed, step, allow_jump, span);
+    cfg_sm.dial_turn(true);
+    const bool done = cfg_sm.dial_step(here, proposed, step, allow_jump, span);
+    cfg_sm.dial_turn(false);
+    return done;
+}
+
+void cfg_dial_set(int32_t freq) {
+    cfg_sm.dial_turn(true);
+    cfg_sm.cp_fg_freq.set(freq);
+    cfg_sm.dial_turn(false);
+}
+
+bool cfg_cursor_on(void) {
+    return cfg_sm.cursor_on();
+}
+
+int32_t cfg_cursor_lo_off(void) {
+    const int32_t lo = cfg_sm.cursor_lo();
+
+    return lo - cursor_tune_grid(lo);
+}
+
+void cfg_cursor_fit(void) {
+    cfg_sm.cursor_fit();
 }
 
 void cfg_band_load_next(bool up) {
@@ -449,6 +473,7 @@ void cfg_pwr_set(float watts) {
 
 void cfg_hw_caps_set(uint32_t caps) {
     cfg_sm.hw_caps_ = caps;
+    cfg_sm.cursor_look();
     cfg_sm.cp_mode_lo_offset.recompute();
     cfg_sm.cp_mode_tx_lo_offset.recompute();
     cfg_sm.cp_iambic_mode.recompute();

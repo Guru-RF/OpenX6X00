@@ -1,6 +1,7 @@
 #include "settings_manager.h"
 
 #include "smeter_att.h"
+#include "cursor_tune.h"
 #include "lo_offset.h"
 #include "../wfm_filter.h"
 #include "../boot_cw.h"
@@ -149,6 +150,8 @@ void SettingsManager::init_load(void (*on_db_error)(const char *msg)) {
     // when p_band_id is set. Subscribed after the initial load so the restore
     // of the persisted band does not trigger a switch.
     band_id_obs_ = Subscription(p_band_id.subscribe(switch_band_observer_cb, this));
+
+    cursor_obs_ = Subscription(p_wf_cursor.subscribe(cursor_cb, this));
 
     // Bind the computed fg_freq to its sources (VFO frequency params +
     // current_vfo) so it recomputes automatically when they change.
@@ -467,6 +470,9 @@ void SettingsManager::switch_band(int new_band_id, bool implicit, int32_t key_hz
 
         set_band_context(band_id_);
 
+        // A band with no IF shift saved keeps the last one's: the band's own, not where Cursor had it
+        cursor_end();
+
         load_band_switch(band_id_, implicit);
 
         // Override the active dial inside this same notification batch. Neither
@@ -475,6 +481,9 @@ void SettingsManager::switch_band(int new_band_id, bool implicit, int32_t key_hz
             fg_freq_set(key_hz);
             cur_mode_set(key_mode);
         }
+
+        // Cursor, the main dial over this band's edge: the LO stays where the span received takes in both sides
+        if (turn_lo_) cursor_move(*turn_lo_);
 
         cp_fg_freq.recompute();
         cp_cur_mode.recompute();
@@ -1035,6 +1044,54 @@ void SettingsManager::band_follow(int32_t freq) {
     BandInfoLoadResult result = BandsTable::get_by_freq(static_cast<uint32_t>(freq));
     if (result.rc == SUCCESS && result.value.id != band_id_) {
         switch_band(result.value.id, true);
+    } else if (turn_lo_) {
+        cursor_move(*turn_lo_);
+    }
+}
+
+// Cursor: the base listens at its LO plus its IF shift, and radio.c sends it the dial less the shift as its frequency.
+// The dial's step put into the shift as well leaves the LO alone. band_follow does that, the first to hear of a new
+// frequency: by the time radio.c does, the shift is there too, and the base is never sent the LO away and back
+void SettingsManager::dial_turn(bool on) {
+    turn_lo_.reset();
+    if (on && cursor_on()) turn_lo_ = cursor_tune_grid(cursor_lo());
+}
+
+void SettingsManager::cursor_move(int32_t lo) {
+    const int32_t own = if_shift_own_.value_or(p_band_if_shift.get());
+    const int32_t hz  = cursor_tune_shift(lo, fg_freq_get(), p_mode_zoom.get(), own);
+
+    if (hz != p_band_if_shift.get()) {
+        if_shift_own_ = own;
+        p_band_if_shift.set_quiet(hz);
+    }
+}
+
+void SettingsManager::cursor_fit() {
+    if (cursor_on()) cursor_move(cursor_tune_grid(cursor_lo()));
+}
+
+void SettingsManager::cursor_end() {
+    if (if_shift_own_) {
+        p_band_if_shift.set_quiet(*if_shift_own_);
+        if_shift_own_.reset();
+    }
+}
+
+void SettingsManager::cursor_look() {
+    if (!cursor_on()) cursor_end();
+}
+
+void SettingsManager::cursor_cb(Subject * /*subj*/, void *user_data) {
+    static_cast<SettingsManager *>(user_data)->cursor_look();
+}
+
+void SettingsManager::if_shift_set(int32_t hz) {
+    if (cursor_on()) {
+        if (!if_shift_own_) if_shift_own_ = p_band_if_shift.get();
+        p_band_if_shift.set_quiet(hz);
+    } else {
+        p_band_if_shift.set(hz);
     }
 }
 

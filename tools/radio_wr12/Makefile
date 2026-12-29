@@ -30,7 +30,7 @@ WRAPS  := -Wl,--wrap=hw_vfo_set_freq -Wl,--wrap=hw_set_i -Wl,--wrap=hw_set_f -Wl
 all: test
 
 # Exercise the same supply transitions (power_test.c), and RTTY's carrier off the dial (carrier_test.c, #495), through
-# radio.c on both boards.
+# radio.c on both boards; the waterfall's Cursor (cursor_test.c, #243) on the X6100, whose base has an IF shift.
 COMMON := fakes.c ../speech/silent.c $(SRC)/hw/stub/hw_stub.c $(SRC)/base_guard.c $(SRC)/pa_bias.c \
           $(SRC)/cfg/ham_bands.c $(SRC)/cfg/tx_ranges.c $(SRC)/bat_watch.c
 
@@ -43,15 +43,17 @@ build/power_x6200: power_test.c build/radio.o
 build/power_x6100: power_test.c build/radio_x6100.o
 build/carrier_x6200: carrier_test.c build/radio.o
 build/carrier_x6100: carrier_test.c build/radio_x6100.o
-radio_wr12_test build/power_x6200 build/power_x6100 build/carrier_x6200 build/carrier_x6100: $(COMMON) fakes.h
+build/cursor_x6100: cursor_test.c build/radio_x6100.o
+radio_wr12_test build/power_x6200 build/power_x6100 build/carrier_x6200 build/carrier_x6100 build/cursor_x6100: $(COMMON) fakes.h
 	$(CC) $(CFLAGS) -o $@ $(filter %.c %.o,$^) -lm $(WRAPS)
 
-test: radio_wr12_test build/power_x6100 build/power_x6200 build/carrier_x6100 build/carrier_x6200
+test: radio_wr12_test build/power_x6100 build/power_x6200 build/carrier_x6100 build/carrier_x6200 build/cursor_x6100
 	./radio_wr12_test
 	./build/power_x6100
 	./build/power_x6200
 	./build/carrier_x6100
 	./build/carrier_x6200
+	./build/cursor_x6100
 
 clean:
 	rm -rf radio_wr12_test radio_wr12_test.log build

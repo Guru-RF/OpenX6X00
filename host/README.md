@@ -51,6 +51,10 @@ anywhere else: `HOST_STUB_SCAN=118300000,27185000` (Hz, on 15 s and off 15 s, so
 and `HOST_STUB_BEACONS=13,0` (the NCDXF beacons by their place in the round, here OH2B and 4U1UN, each keyed in
 its own slots on 14.100 to 28.200 MHz, at the CW pitch).
 
+`HOST_STUB_IF_SHIFT=1` gives the stub radio an IF shift, as the X6100's base has from 1.1.9 on, and Settings >
+Display > WATERFALL its Cursor. The stub's own carrier goes along with the LO, as a birdie does;
+`HOST_STUB_CARRIERS=10000` adds one on every 10 kHz that keeps its frequency.
+
 ## Keys
 
 The front keys and the knobs are FIFOs under `build-host/data/run`, named as the board's

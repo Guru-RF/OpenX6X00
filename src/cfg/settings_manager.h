@@ -941,6 +941,11 @@ class SettingsManager {
         StorageType::GLOBAL, pending_writes_, &global_params_};
     Parameter<int32_t> p_wf_fixed_after{"wf_fixed_after", 0, 0, 2,
         StorageType::GLOBAL, pending_writes_, &global_params_};
+    // Waterfall Cursor (Settings > Display > WATERFALL, #243, only with a base that has an IF shift: cursor_on): the
+    // main dial moves the line and where the radio listens inside the span it receives, the LO staying where it is
+    // until the line would leave that span. Off, the default: the LO follows the dial, whatever Mode is
+    Parameter<int32_t> p_wf_cursor{"wf_cursor", 0, 0, 1,
+        StorageType::GLOBAL, pending_writes_, &global_params_};
 
     // --- BAND params (`band_params` table) ---
     // One bit per exact radio_mode_t, shared by both VFOs. An unvisited band starts unlocked.
@@ -1227,6 +1232,22 @@ class SettingsManager {
     void vfo_toggle();
     void band_follow(int32_t freq);    // the band the active VFO's frequency lies in, implicitly
 
+    // -- Waterfall Cursor (#243, cursor_tune.h) --
+    // It is on, and the base can listen away from its LO
+    bool cursor_on() const { return p_wf_cursor.get() && (hw_caps_ & HW_CAP_IF_SHIFT); }
+    // On before the main dial sets a frequency, off after it: in between the LO keeps the place it had. Every other
+    // change of frequency moves the LO with it, Cursor or not
+    void dial_turn(bool on);
+    // The span got narrower: the LO under the line, if that is out of it now
+    void cursor_fit();
+    // Cursor is off, or gone with the base: the band's own IF shift back
+    void cursor_look();
+    // The IF shift chosen by hand: the band's, saved. With Cursor the one in use only, which the dial moves on from
+    void if_shift_set(int32_t hz);
+    // The LO, Hz: the dial less the IF shift, both as they are now (cp_fg_freq has a new dial only once every
+    // observer of the VFO heard of it)
+    int32_t cursor_lo() { return fg_freq_get() - p_band_if_shift.get(); }
+
     // The TX shift of the current band, Hz (Settings, the web Bands page): split comes on with a shift, off with 0
     void tx_shift_set(int32_t hz);
 
@@ -1383,6 +1404,11 @@ class SettingsManager {
     // VFO frequency changes into a different band, triggers an implicit band
     // switch (the frequency that caused the switch is preserved).
     static void vfo_freq_change_cb(Subject *subj, void *user_data);
+
+    // Cursor: the IF shift for the VFO in use with the LO at its place `lo`; the band's own back in its stead
+    void cursor_move(int32_t lo);
+    void cursor_end();
+    static void cursor_cb(Subject *subj, void *user_data);
 
     // Trampoline for the p_band_id observer: an explicit band switch is triggered
     // by setting p_band_id; the observer runs switch_band with implicit=false.
@@ -1555,6 +1581,12 @@ class SettingsManager {
     // guard: tx_shift_follow writes a VFO it watches
     Subscription tx_shift_obs_[7];
     bool         tx_shift_busy_ = false;
+
+    // Cursor: the LO's place while the main dial sets a frequency (dial_turn), and the band's own IF shift while
+    // p_band_if_shift holds the cursor's, which is never saved
+    std::optional<int32_t> turn_lo_;
+    std::optional<int32_t> if_shift_own_;
+    Subscription           cursor_obs_;
 
     // Background flush thread control.
     bool                    flush_thread_running_ = false;

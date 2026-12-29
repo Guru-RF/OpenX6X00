@@ -2070,6 +2070,10 @@ static uint16_t freq_accel(uint16_t dt) {
 static int32_t snap_hz;
 static int     snap_hold;
 
+static bool receiving(void) {
+    return !on_air && radio_get_state() == RADIO_RX && !radio_get_ptt();
+}
+
 /* diff steps of the tuning step, dt ms per detent (0: a key, no acceleration) */
 static void plan_mode(int32_t old, int32_t freq);
 
@@ -2101,11 +2105,17 @@ static void freq_shift(int16_t diff, uint16_t dt, bool main_dial) {
 
     /* Only the physical main dial in ordinary receive. A mic or keyboard
      * step can have the same timing. Apps and their own knobs keep control. */
+    bool rx = receiving();
     bool filtered = main_dial && !dialog_is_run() && !walkie_on() && rtty_get_state() == RTTY_OFF &&
-                    !on_air && radio_get_state() == RADIO_RX && !radio_get_ptt() && !radio_no_data() &&
+                    rx && !radio_no_data() &&
                     cfg_main_dial(old, freq, step, !band_lock && !mode_lock && !ab_lock, band_plan_dial_span);
     if (!filtered) {
-        cparam_i_set(cfg_fg_freq, freq);
+        if (rx) {
+            cfg_dial_set(freq);
+        } else {
+            cparam_i_set(cfg_fg_freq, freq);    /* Cursor too: the base takes the IF shift and the frequency one after
+                                                 * the other, and would transmit a step off in between */
+        }
         plan_mode(old, freq);
     }
     if (snap && (!filtered || cparam_i_get(cfg_fg_freq) == spot)) {
@@ -2653,8 +2663,12 @@ static void on_span_change(Subject *subj, void *user_data) {
 }
 
 /* A big IF shift would put the VFO off a zoomed waterfall: zoom out until it is within
- * 40 kHz of the zoomed span */
+ * 40 kHz of the zoomed span. With Cursor a zoom in is kept: the LO goes under the line (#243) */
 static void on_if_shift_zoom(Subject *subj, void *user_data) {
+    if (subj == (Subject *)cfg_mode_zoom && receiving()) {
+        cfg_cursor_fit();
+    }
+
     uint32_t shift = abs(param_i_get(cfg_band_if_shift));
     uint32_t zoom  = param_i_get(cfg_mode_zoom);
     uint32_t fit   = zoom;
@@ -3130,6 +3144,7 @@ static void build(void) {
     subject_subscribe_delayed((Subject*)cfg_fg_freq, on_span_change, NULL);
     subject_subscribe_delayed((Subject*)cfg_band_if_shift, on_span_change, NULL);
     subject_subscribe_delayed((Subject*)cfg_wf_mode, on_span_change, NULL);
+    subject_subscribe_delayed((Subject*)cfg_wf_cursor, on_span_change, NULL);
     subject_subscribe_delayed_and_notify((Subject*)cfg_mode_zoom, on_span_change, NULL);
     /* Fixed mode: these move the view on too (waterfall_view_shift(): Jump at Passband edge, #10) */
     subject_subscribe_delayed((Subject*)cfg_wf_fixed_jump, on_span_change, NULL);

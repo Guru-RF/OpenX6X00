@@ -141,15 +141,19 @@ const char *hw_base_ver_str(void) {
 /* The CW peak alone, which every X6100 has: the X6100's ways. HOST_STUB_CW=x6200: the X6200's CW, its spectrum on the
  * dial and the tone rising as the dial goes up in CW too (#115), to see its picture on a PC: the carrier keeps its
  * place in the stream, 1 kHz off the dial in SSB, in every mode (the S-meter from the stream still takes the X6100's
- * CW band) */
+ * CW band). HOST_STUB_IF_SHIFT=1: an IF shift, as the X6100's base has from 1.1.9 on: the stream is centred on the VFO's
+ * frequency, which is the dial less the shift then. The 1 kHz carrier goes along with that, as a birdie does, and
+ * HOST_STUB_CARRIERS' stay on theirs, to see the waterfall's Cursor on a PC (#243) */
 uint32_t hw_caps(void) {
-    static int cw = -1;
+    static int cw = -1, shift;
 
     if (cw < 0) {
         const char *e = getenv("HOST_STUB_CW");
         cw = e && !strcmp(e, "x6200");
+        shift = getenv("HOST_STUB_IF_SHIFT") != NULL;
     }
-    return HW_CAP_CW_PEAK | (cw ? HW_CAP_CW_SPECTRUM_ON_DIAL | HW_CAP_CW_TONE_RISES : 0);
+    return HW_CAP_CW_PEAK | (cw ? HW_CAP_CW_SPECTRUM_ON_DIAL | HW_CAP_CW_TONE_RISES : 0) |
+           (shift ? HW_CAP_IF_SHIFT : 0);
 }
 
 /* ---- Settings ------------------------------------------------------------------------- */

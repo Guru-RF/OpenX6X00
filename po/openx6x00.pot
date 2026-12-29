@@ -13824,6 +13824,10 @@ msgid "WATERFALL"
 msgstr ""
 
 #: src/settings_window.cpp
+msgid "Cursor"
+msgstr ""
+
+#: src/settings_window.cpp
 msgid "Smooth scroll"
 msgstr ""
 

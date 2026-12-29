@@ -162,6 +162,7 @@ typedef struct fake_subj {
     X(ParamInt, cfg_vox_delay) \
     X(ParamInt, cfg_vox_gain) \
     X(ParamInt, cfg_vox_on) \
+    X(ParamInt, cfg_wf_cursor) \
     X(ParamInt, cfg_wr12) \
     X(ParamInt, cfg_xit) \
 
@@ -455,6 +456,11 @@ void cfg_hw_caps_set(uint32_t now) {
     caps.n++;
 }
 
+/* settings_manager.h's: Cursor chosen, on a base with an IF shift (#243) */
+bool cfg_cursor_on(void) {
+    return s_cfg_wf_cursor.i && (caps.told & HW_CAP_IF_SHIFT);
+}
+
 void spectrum_caps_changed(void) {
 }
 
@@ -702,12 +708,17 @@ bool __wrap_hw_vfo_set_freq(radio_vfo_t vfo, int32_t hz) {
 }
 
 bool __wrap_hw_set_i(hw_param_t p, int32_t v) {
+    static int32_t if_shift_hz;
+    static bool    if_shift_on;
+
     switch (p) {
         case HW_VFO_CUR:    base.cur = v; base.pwr_at_cur = base.pwr; base.open_tx_at_cur = base.open_tx; break;
         case HW_VOX:        base.vox = v; break;
         case HW_KEY_TRAIN:  base.train = v; break;
         case HW_IQ_SWAP:    base.iq = v; break;
         case HW_RIT:        base.rit = v; break;
+        case HW_IF_SHIFT_HZ: if_shift_hz = v; base.if_shift = if_shift_on ? v : 0; break;
+        case HW_IF_SHIFT_ON: if_shift_on = v; base.if_shift = v ? if_shift_hz : 0; break;
         case HW_SPLIT:      base.split = v; break;
         case HW_PTT:
             base.open_tx_at_key = v ? base.open_tx : base.open_tx_at_key;

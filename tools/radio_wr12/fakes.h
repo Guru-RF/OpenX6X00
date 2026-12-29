@@ -52,6 +52,8 @@ typedef struct {
     bool    vox, train, iq, ptt, modem, split;
     bool    swrscan;        /* HW_SWRSCAN: the base's own sweep keyed (the X6200 scan's Sweep: Quick) */
     int32_t rit;
+    int32_t if_shift;       /* HW_IF_SHIFT_HZ while HW_IF_SHIFT_ON is on, else 0: listens and transmits this far above
+                             * the VFO's frequency (the X6100's base from 1.1.9 on) */
     int     vfo_writes;     /* to either VFO */
     int     vfo_writes_keyed;   /* with PTT set */
     float   pwr_at_ptt;     /* the power when PTT last went down */

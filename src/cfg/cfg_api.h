@@ -311,6 +311,7 @@ extern ParamText  *cfg_kbd_dev_volume;       // p_kbd_dev_volume (kbd_devices.h)
 // Waterfall Mode Fixed: when the view moves on, and where the line goes
 extern ParamInt   *cfg_wf_fixed_jump;        // p_wf_fixed_jump
 extern ParamInt   *cfg_wf_fixed_after;       // p_wf_fixed_after
+extern ParamInt   *cfg_wf_cursor;            // p_wf_cursor: ask cfg_cursor_on(), which has the base in it
 
 // --- BAND params ---
 extern ParamInt   *cfg_band_current_vfo;  // p_band_current_vfo

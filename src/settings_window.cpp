@@ -5713,6 +5713,10 @@ static void make_display_page() {
     row = card_begin("WATERFALL");
     row = make_param_switch(row, "Waterfall", cfg_sm.p_wf_show);
     row = make_wf_mode(row);
+    if (radio_caps() & HW_CAP_IF_SHIFT) {
+        /* The LO stays while the dial turns (#243): not on the X6200, nor on an X6100 with a base before 1.1.9 */
+        row = make_param_switch(row, "Cursor", cfg_sm.p_wf_cursor);
+    }
     row = make_auto_offset(row);
     row = make_grid_min_max(row);
     row = make_waterfall_line_zoom(row);

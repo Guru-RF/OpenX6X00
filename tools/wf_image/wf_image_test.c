@@ -99,7 +99,7 @@ ParamInt         *cfg_wf_mode = P(0), *cfg_wf_3d = P(1), *cfg_waterfall_speed = 
                  *cfg_wf_3d_colors = P(14), *cfg_wf_3d_depth = P(15), *cfg_wf_3d_tilt = P(16),
                  *cfg_wf_3d_floor = P(17), *cfg_wf_3d_peak = P(18), *cfg_wf_3d_glide = P(19),
                  *cfg_wf_3d_range = P(20), *cfg_filter_shade = P(21), *cfg_filter_shade_where = P(22),
-                 *cfg_wf_closeup = P(23);
+                 *cfg_wf_closeup = P(23), *cfg_wf_cursor = P(24);
 ComputedParamInt *cfg_fg_freq = P(30), *cfg_cur_filter_low = P(31), *cfg_cur_filter_high = P(32),
                  *cfg_cur_mode = P(33), *cfg_mode_lo_offset = P(34), *cfg_mode_tx_lo_offset = P(35),
                  *cfg_carrier_offset = P(36);
@@ -116,6 +116,15 @@ static uint32_t base_caps;
 
 uint32_t radio_caps(void) {
     return base_caps;
+}
+
+/* The waterfall's Cursor (#243): off in all of these cases */
+bool cfg_cursor_on(void) {
+    return false;
+}
+
+int32_t cfg_cursor_lo_off(void) {
+    return 0;
 }
 
 int32_t param_i_get(const ParamInt *p) {
