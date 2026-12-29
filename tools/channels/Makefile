@@ -1,4 +1,6 @@
 # Host tests of the channel list: `make` runs both.
+# For #339 the web test runs the C binary on its temporary card, including a restart
+# between selections. The mic keys and Scanner use the GUI's channel_list.c and scan.c.
 # channel_list_test (#346): the GUI's own parser and writer (src/channel_list.c, with src/cJSON.c) on a channels.json
 # in build/data, and a recall's order (src/channel_recall.h): the "app" key read, written and round-tripped, a file
 # without it, the presets' apps, the app before the tune. See channel_list_test.c for the cases. The sources are
@@ -18,13 +20,15 @@ TOP       := ../..
 SRC       := $(TOP)/src
 BOTTLE    ?= $(patsubst %/,%,$(dir $(firstword $(wildcard \
                  $(TOP)/../AetherX6200Buildroot/build/build/python-bottle-*/bottle.py \
-                 $(TOP)/../AetherX6100Buildroot/build/build/python-bottle-*/bottle.py))))
+                 $(TOP)/../AetherX6100Buildroot/build/build/python-bottle-*/bottle.py \
+                 $(TOP)/../../../AetherX6200Buildroot/build/build/python-bottle-*/bottle.py \
+                 $(TOP)/../../../AetherX6100Buildroot/build/build/python-bottle-*/bottle.py))))
 WEBSERVER ?=
 RUN        = mkdir -p build/tmp && TMPDIR=$(CURDIR)/build/tmp BOTTLE=$(if $(BOTTLE),$(abspath $(BOTTLE))) \
              WEBSERVER=$(WEBSERVER) python3 -I -B channels_web_test.py
 OLD       ?= v0.3.13
 CFLAGS    := -std=gnu11 -Wall -O1 -g -DBOARD_DATA='"build/data"' -I stub_include
-COPIED    := channel_list.c channel_list.h channel_recall.h cJSON.c cJSON.h board.h radio_types.h
+COPIED    := channel_list.c channel_list.h channel_recall.h scan.c scan.h cJSON.c cJSON.h board.h radio_types.h
 
 all: test
 
@@ -32,12 +36,12 @@ build/c/.copied: $(addprefix $(SRC)/,$(COPIED))
 	mkdir -p build/c build/data && cp $^ build/c/ && touch $@
 
 build/channel_list_test: channel_list_test.c build/c/.copied $(wildcard stub_include/*.h stub_include/*/*.h)
-	$(CC) $(CFLAGS) -I build/c -o $@ channel_list_test.c build/c/channel_list.c build/c/cJSON.c -lm
+	$(CC) $(CFLAGS) -I build/c -o $@ channel_list_test.c build/c/channel_list.c build/c/scan.c build/c/cJSON.c -lm
 
 list: build/channel_list_test
 	build/channel_list_test
 
-web:
+web: build/channel_list_test
 	$(RUN)
 
 test: list web

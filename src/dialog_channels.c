@@ -15,6 +15,7 @@
 
 #include "dialog_channels.h"     /* dialog_channels */
 
+#include <stdlib.h>
 #include <stdio.h>       /* snprintf */
 #include <string.h>      /* strcmp, strlen */
 
@@ -34,6 +35,9 @@
 static void window_open_cb(lv_obj_t *parent);
 static void window_close_cb(void);
 static void key_close_cb(button_data_t *data);
+static void key_lists_cb(button_data_t *data);
+static void key_back_cb(button_data_t *data);
+static void key_page_cb(button_data_t *data);
 static void key_add_cb(button_data_t *data);
 static void key_delete_cb(button_data_t *data);
 static void key_edit_cb(button_data_t *data);
@@ -41,7 +45,8 @@ static void key_app_cb(button_data_t *data);
 static void key_drag_cb(button_data_t *data);
 static void key_drop_cb(button_data_t *data);
 
-static button_data_t btn_close  = { .type = BTN_TEXT, .label = "Close",  .press = key_close_cb };
+static button_data_t btn_close  = { .type = BTN_TEXT, .label = "Close\nhold: Lists", .press = key_close_cb,
+                                    .hold = key_lists_cb };
 static button_data_t btn_add    = { .type = BTN_TEXT, .label = "Add",    .press = key_add_cb };
 static button_data_t btn_delete = { .type = BTN_TEXT, .label = "Delete", .press = key_delete_cb };
 /* Edit: the name; held: the app the channel opens (#346) */
@@ -54,6 +59,11 @@ static buttons_page_t keys_page = {
     .items = { &btn_close, &btn_add, &btn_delete, &btn_edit, &btn_drag }
 };
 
+static button_data_t btn_back = { .type = BTN_TEXT, .label = "Back", .press = key_back_cb };
+static button_data_t btn_prev = { .type = BTN_TEXT, .label = "Prev page", .press = key_page_cb };
+static button_data_t btn_next = { .type = BTN_TEXT, .label = "Next page", .press = key_page_cb };
+static buttons_page_t lists_page = { .items = { &btn_back, &btn_prev, &btn_next } };
+
 static dialog_t win = {
     .btn_page       = &keys_page,
     .construct_cb   = window_open_cb,
@@ -62,7 +72,28 @@ static dialog_t win = {
 
 dialog_t *dialog_channels = &win;   /* the hand mic V/M key opens it */
 
-static lv_obj_t *table;
+static lv_obj_t *table, *title;
+
+/* The picker shares the table and MFK. Keep each page small even on cards with
+ * more lists than LVGL can address or scroll in a single table. */
+#define LISTS_PER_PAGE 100
+static channel_list_info_t *choices;
+static size_t choice_count, page_start;
+
+static uint16_t row_count(void) {
+    return choices ? LV_MIN(choice_count - page_start, LISTS_PER_PAGE) : channels_count();
+}
+
+static void show_title(void) {
+    channel_list_info_t *lists;
+    size_t n = channels_catalog(&lists);
+    const char *name = "?";
+
+    for (size_t i = 0; i < n; i++)
+        if (!strcmp(lists[i].id, channels_active_id())) name = lists[i].name;
+    lv_label_set_text_fmt(title, "CHANNELS   %s", name);
+    free(lists);
+}
 
 /* Rows, -1 for none. recalled lives as long as the GUI (not saved): the window
    opens on it, the hand mic UP/DOWN step from it */
@@ -80,9 +111,17 @@ static const char *mode_label(radio_mode_t mode) {
 }
 
 static void fill_table(void) {
-    uint16_t n = channels_count();
+    uint16_t n = row_count();
 
     if (!table) return;
+    if (choices) {
+        for (uint16_t i = 0; i < n; i++) {
+            const channel_list_info_t *item = &choices[page_start + i];
+            lv_table_set_cell_value_fmt(table, i, 0, "%s%s", item->name,
+                                        !strcmp(item->id, channels_active_id()) ? "  *" : "");
+        }
+        return;
+    }
     /* One empty row when there are no channels: LVGL crashes on a table cut to zero rows */
     for (uint16_t i = 0; i < (n ? n : 1); i++) lv_table_set_cell_value(table, i, 0, " ");
     lv_table_set_row_cnt(table, n ? n : 1);
@@ -91,7 +130,7 @@ static void fill_table(void) {
 static void draw_row_cb(lv_event_t *e) {
     lv_obj_draw_part_dsc_t *dsc = lv_event_get_draw_part_dsc(e);
 
-    if (!dsc || dsc->part != LV_PART_ITEMS) return;
+    if (choices || !dsc || dsc->part != LV_PART_ITEMS) return;
 
     lv_obj_t *obj = lv_event_get_target(e);
     uint16_t cols = lv_table_get_col_cnt(obj);
@@ -143,6 +182,10 @@ static void draw_row_cb(lv_event_t *e) {
 /* Row under the cursor, -1 when there is none */
 /* Spoken: "40 meters net, 7.150, L S B" */
 static void row_said(lv_obj_t *t, uint16_t row, char *buf, size_t size) {
+    if (choices) {
+        snprintf(buf, size, "%s", row < row_count() ? choices[page_start + row].name : "");
+        return;
+    }
     const channel_t *c = channels_get(row);
     char             f[32], m[32];
 
@@ -164,7 +207,7 @@ static int16_t cursor_row(void) {
 
     if (!table) return -1;
     lv_table_get_selected_cell(table, &row, &col);
-    return row < channels_count() ? row : -1;
+    return row < row_count() ? row : -1;
 }
 
 static void give_table_the_mfk(void) {
@@ -212,7 +255,7 @@ static void make_table(void) {
 
 /* Move the cursor to a row as the MFK would, optionally scrolling it to mid-list */
 static void cursor_to(int16_t row, bool middle) {
-    if (!table || row < 0 || row >= channels_count()) return;
+    if (!table || row < 0 || row >= row_count()) return;
 
     for (int16_t i = 0; i < row; i++) lv_group_send_data(keyboard_group, LV_KEY_DOWN);
     lv_obj_update_layout(table);
@@ -290,13 +333,67 @@ static void set_f5(button_data_t *btn) {
     buttons_load(4, btn);
 }
 
+static void show_choices(size_t at) {
+    page_start = at / LISTS_PER_PAGE * LISTS_PER_PAGE;
+    lv_label_set_text_fmt(title, "CHOOSE LIST   %u-%u / %u", (unsigned)page_start + 1,
+                          (unsigned)page_start + row_count(), (unsigned)choice_count);
+    make_table();
+    cursor_to(at - page_start, true);
+}
+
+static void key_lists_cb(button_data_t *data) {
+    if (dragging >= 0 || renaming >= 0 || choices) return;
+    choice_count = channels_catalog(&choices);
+    if (!choice_count) {
+        msg_update_text_fmt("Cannot read channel lists");
+        return;
+    }
+    size_t at = 0;
+    for (size_t i = 0; i < choice_count; i++)
+        if (!strcmp(choices[i].id, channels_active_id())) at = i;
+    lists_page.items[1] = choice_count > LISTS_PER_PAGE ? &btn_prev : NULL;
+    lists_page.items[2] = choice_count > LISTS_PER_PAGE ? &btn_next : NULL;
+    buttons_load_page(&lists_page);
+    show_choices(at);
+}
+
+static void key_page_cb(button_data_t *data) {
+    if (data == &btn_next)
+        show_choices(page_start + LISTS_PER_PAGE < choice_count ? page_start + LISTS_PER_PAGE : 0);
+    else
+        show_choices(page_start ? page_start - LISTS_PER_PAGE : choice_count - 1);
+}
+
+static void key_back_cb(button_data_t *data) {
+    free(choices);
+    choices = NULL;
+    buttons_load_page(&keys_page);
+    show_title();
+    make_table();
+    cursor_to(recalled, true);
+}
+
 static void pressed_cb(lv_event_t *e) {
     if (dragging >= 0) return;
 
-    uint16_t row = LV_TABLE_CELL_NONE, col;
-
-    lv_table_get_selected_cell(table, &row, &col);
-    if (row != LV_TABLE_CELL_NONE) tune(row, true, true);
+    int16_t row = cursor_row();
+    if (row < 0) return;
+    if (!choices) {
+        tune(row, true, true);
+        return;
+    }
+    const channel_list_info_t *item = &choices[page_start + row];
+    bool switching = strcmp(item->id, channels_active_id()) != 0;
+    if (!channels_select(item->id)) {
+        msg_update_text_fmt("Cannot select list %s", item->name);
+        return;
+    }
+    if (switching) recalled = -1;
+    voice_say_text_fmt("Channels, %s", item->name);
+    /* Do not let this press carry through to the channel table. */
+    lv_indev_t *indev = lv_indev_get_act();
+    if (indev) lv_indev_wait_release(indev);
+    key_back_cb(NULL);
 }
 
 /* While dragging, the channel follows the cursor; the order is saved on Drop */
@@ -447,7 +544,7 @@ static void key_drop_cb(button_data_t *data) {
 }
 
 static void window_open_cb(lv_obj_t *parent) {
-    channels_load();        /* the file may have changed since the last time */
+    if (!channels_load()) msg_update_text_fmt("Cannot read active channel list");
     dragging = -1;
     keys_page.items[4] = &btn_drag;
 
@@ -475,9 +572,9 @@ static void window_open_cb(lv_obj_t *parent) {
     lv_obj_clear_flag(frame, LV_OBJ_FLAG_CLICKABLE);
     lv_obj_move_background(frame);
 
-    lv_obj_t *title = lv_label_create(win.obj);
-
-    lv_label_set_text(title, "CHANNELS");
+    title = lv_label_create(win.obj);
+    lv_obj_set_style_text_font(title, &sony_22, 0);
+    show_title();
     lv_obj_align(title, LV_ALIGN_TOP_MID, 0, 12);
 
     make_table();
@@ -486,7 +583,9 @@ static void window_open_cb(lv_obj_t *parent) {
 }
 
 static void window_close_cb(void) {
-    table = NULL;
+    free(choices);
+    choices = NULL;
+    title = table = NULL;
     renaming = -1;
     dragging = -1;
     keys_page.items[4] = &btn_drag;
@@ -503,21 +602,12 @@ const char *dialog_channels_last_recalled_name(void) {    /* see dialog_channels
 bool dialog_channels_recall_relative(int8_t step) {
     /* Read the file every time: the hand mic UP/DOWN keys work before the window was ever
        opened and see edits made by hand */
-    if (!step || !channels_load()) return false;
-
-    int16_t n = channels_count();
-    int16_t row = 0;
-
-    if (n <= 0) return false;
-    if (recalled < 0 || recalled >= n)
-        row = step < 0 ? n - 1 : 0;
-    else
-        row = (recalled + (step < 0 ? n - 1 : 1)) % n;
-
-    if (!tune(row, false, false)) return false;
+    if (dragging >= 0 || renaming >= 0) return false;
+    int16_t row = channels_relative(recalled, step);
+    if (row < 0 || !tune(row, false, false)) return false;
 
     /* The window is open: rebuild it with the cursor on the new channel */
-    if (win.run && win.obj && table) {
+    if (win.run && win.obj && table && !choices) {
         make_table();
         cursor_to(recalled, true);
     }

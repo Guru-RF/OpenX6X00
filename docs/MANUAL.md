@@ -7521,8 +7521,29 @@ every start and when the page closes, no station moves the clock.
 
 ### Channels
 
-A list of named frequencies: APP (page 2) > Channels, the long-press action
-APP Channels, or the V/M key of the hand mic.
+Open **APP (page 2) > Channels**, use the long-press action APP Channels
+or press V/M on the hand mic. The title shows the active list. Your existing
+`/mnt/channels.json` starts as **Default**.
+
+**Hold F1 (Lists)** in Channels to choose the active list. Turn the MFK to
+a name and press it. The star marks the current list. Back returns without
+changing it. With more than 100 lists, use Prev page and Next page. The
+radio remembers your choice after power-off. Add, Delete, Edit and Drag
+work on this list alone. The hand mic's channel keys and the Scanner
+with **Source** set to **Channels** step through the same list.
+
+On the web configurator's **Memories** page, use **New list** and give it
+a unique name of up to 31 printable ASCII characters. Make as many lists
+as fit on the SD card, each with up to 100 channels. Choose a list to edit
+or rename it. Choosing it here leaves the radio's active list unchanged.
+To delete the active list, first choose another on the radio and reload
+the page.
+
+**Export JSON** downloads one list in the existing `channels.json` format.
+**Import JSON** replaces the channels in the selected list with those in
+one JSON file (up to 1 MiB). The list keeps its name. To keep your current
+channels, create a new list first and import into that. The Backup page
+covers the original `channels.json` only. Export additional lists separately.
 
 The name beside the main frequency appears when the frequency, mode, AGC,
 PRE and ATT match a saved channel. Tune away or change any of those settings
@@ -7566,11 +7587,10 @@ starts off and has no effect on the name beside the main frequency.
   before or after the last one tuned and show its name for a moment, without
   opening the window. With an app holding the frequency or the mode they do
   not tune either; LOCK lets them through.
-- Up to 100 channels. They are the same as on the web configurator's
-  Memories page; a change made there shows on the radio within a few
-  seconds, unless the window is open. The window has the list it read when
-  it opened, and a change made in it (Add, Delete, Edit, Drop) writes that
-  list over the file: the page's changes since the window opened are lost. A
+- Changes to the active list on the Memories page show on the radio
+  within a few seconds, unless the Channels window is open. Add, Delete,
+  Edit and Drop save the copy in the window, overwriting any edits made
+  on the web since you opened it. Reopen Channels after a web edit. A
   change the radio saves while the page is writing its own is kept: the page
   makes its change again on the radio's list. The page lists them all, on
   any frequency: an entry of `channels.json` that the radio leaves out (a
@@ -7657,7 +7677,7 @@ frequency and mode: a band key goes where it went before the scan.
 
 | Button | What |
 |---|---|
-| Source | the list: **Channels** (the [Channels](#channels) app's, with their modes; not their AGC, PRE and ATT), **Airband** (118 to 137 MHz, AM, 25 kHz steps; the X6200), **HF Air** (the [HF Air Band](#hf-air-band) app's frequencies of the area it shows, USB), **CB** (the channels of the plan the [CB](#cb) app shows, in its mode), **Segment** (the band plan segment the dial is in, in 3 kHz steps in SSB, 500 Hz in CW, 5 kHz in AM) |
+| Source | the list: **Channels** (the active list in [Channels](#channels), using each channel's mode and leaving AGC, PRE and ATT alone), **Airband** (118 to 137 MHz, AM, 25 kHz steps; the X6200), **HF Air** (the [HF Air Band](#hf-air-band) app's frequencies of the area it shows, USB), **CB** (the channels of the plan the [CB](#cb) app shows, in its mode), **Segment** (the band plan segment the dial is in, in 3 kHz steps in SSB, 500 Hz in CW, 5 kHz in AM) |
 | Start / Pause / Resume | from the channel the dial is on, else the top |
 | Skip | on to the next one, from a stop or a pause |
 | Lock out | leaves the one it is on out until the list changes (a carrier that is always there) |
@@ -9008,7 +9028,7 @@ The menu has General and six groups:
 | Frequencies | Bands | band edges, default modes and TX shifts ([TX shift](#tx-shift)); the band plan the radio uses, whose region 160m, 80m, 40m SSB and 6m follow unless edited ([Band plan](#band-plan)). A band may overlap an inactive broadcast band (80m to 4 MHz over Broadcast 75m): the radio takes the band |
 | | Digital modes | add, edit and delete the FT8/FT4, JS8, WSPR and FT2 frequencies, and your own for PSK, Olivia and JTTY in the place of their built-in ones; a card shows what the band keys of those three step through, with the band plan ([Frequencies of PSK, Olivia and JTTY](#frequencies-of-psk-olivia-and-jtty)); WSPR band hopping: Hop and each band's Off, RX or RX+TX, set live (see [Band hopping](#band-hopping)) |
 | | Markers | search the current plan’s calling marks, manage personal waterfall labels and import or export CSV (see [Waterfall](#waterfall)) |
-| | Memories | MEM 1-9 slots and the named channel list ([Channels](#channels)), on the frequencies the radio tunes; Opens: the app a channel opens when recalled (RTTY, WeFax, NAVTEX, SSTV) |
+| | Memories | MEM 1-9 slots and named [channel lists](#channels) with JSON import and export. Opens sets the app to launch on recall (RTTY, WeFax, NAVTEX, SSTV) |
 | Operating | Cluster | DX cluster servers, filters and alerts (writes `/mnt/cluster.conf`) |
 | | Field Ops | QRZ Logbook profiles (three callsigns with their API keys, the active one), Upload every QSO ([QRZ Logbook](#qrz-logbook)), [World Radio League](#world-radio-league) automatic upload and history, HOTA key, WWFF key, update the reference lists, download the activation logs |
 | | [eQSL](#eqsl) | Direct upload to eQSL.cc, credentials, QTH nickname by station callsign, Test connection and Send now |

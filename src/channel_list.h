@@ -1,9 +1,9 @@
 // SPDX-License-Identifier: LGPL-2.1-or-later
 //
-// Xiegu X6100 LVGL GUI - named channels, kept in /mnt/channels.json.
+// Xiegu X6100 LVGL GUI - named channel lists, one active at a time.
 //
-// The file is shared with the web configurator (webserver apps.py) and with the walkie
-// channels file (walkie.c), which use the same mode and AGC names.
+// Shared with the web configurator (apps.py). The walkie channels file (walkie.c)
+// uses the same mode and AGC names.
 //
 // Copyright (c) 2026 Giovanni Ricciardi IU1WXY, own code of the IU1WXY firmware
 
@@ -11,12 +11,14 @@
 
 #include <stdbool.h>
 #include <stdint.h>
+#include <stddef.h>
 
 #include "radio_types.h"
 
 #define CHANNELS_MAX        100
 #define CHANNEL_NAME_MAX    32
 #define CHANNEL_APP_MAX     12
+#define CHANNEL_LIST_ID_MAX 17
 
 typedef struct {
     char            name[CHANNEL_NAME_MAX];
@@ -30,10 +32,20 @@ typedef struct {
     char            app[CHANNEL_APP_MAX];
 } channel_t;
 
+/* The Memories page owns the names. IDs stay the same across a rename. */
+typedef struct {
+    char id[CHANNEL_LIST_ID_MAX];
+    char name[CHANNEL_NAME_MAX];
+} channel_list_info_t;
+
+size_t channels_catalog(channel_list_info_t **out);    /* caller frees *out, zero on error */
+const char *channels_active_id(void);
+bool channels_select(const char *id);               /* read and remember, or leave the active list alone */
+
 /* All the calls below that write the file return false when that fails, with the list in
  * memory as it was before the call */
 
-/* The file into memory; a missing one is written with a few preset stations */
+/* The active file into memory. Only the original channels.json starts with presets */
 bool channels_load(void);                           /* also false on a bad file: the list stays */
 bool channels_save(void);                           /* the list in memory to the file */
 
@@ -42,6 +54,8 @@ bool channels_save(void);                           /* the list in memory to the
 void channels_reload_if_changed(void);
 
 uint16_t channels_count(void);                      /* entries in memory */
+int16_t channels_relative(int16_t recalled, int8_t step);  /* mic keys, -1 if unavailable */
+void channels_for_scan(void (*add)(int32_t freq, radio_mode_t mode, const char *name));
 const channel_t *channels_get(uint16_t i);          /* NULL past the end */
 
 /* GUI thread. Unnamed channels use "CHANNEL n" in a shared buffer. */

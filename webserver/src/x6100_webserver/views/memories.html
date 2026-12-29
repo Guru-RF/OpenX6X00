@@ -1,6 +1,6 @@
 % rebase('base.html', title='Memories')
 <h2><svg class="i"><use href="#i-bookmark"/></svg>Memories</h2>
-<p class="sub">MEM slots are the radio's MEM 1-9 buttons (hold to save, tap to load). Channels are the named list in APP → Channels. A row is saved with its own Save, or all at once; a cleared slot or a deleted channel can be brought back for twenty seconds.</p>
+<p class="sub">MEM slots are the radio's MEM 1-9 buttons (hold to save, tap to load). Choose the active channel list on the radio in APP → Channels by holding F1. Selecting a list here only changes which one you edit. A row is saved with its own Save, or all at once; a cleared slot or a deleted channel can be brought back for twenty seconds.</p>
 
 <section class="dp-card">
 <div class="dp-head"><span class="dp-ico"><svg class="i"><use href="#i-bookmark"/></svg></span><div><h3>MEM slots</h3><p>The MEM 1-9 buttons: hold to save, tap to load</p></div></div>
@@ -18,8 +18,17 @@
 </section>
 
 <section class="dp-card">
-<div class="dp-head"><span class="dp-ico"><svg class="i"><use href="#i-list"/></svg></span><div><h3>Channels</h3><p>The named list in APP → Channels. A name that starts with WEFAX also puts the channel in the WeFax app's Freq. list: give it the dial, 1.5 kHz below the fax station (7.7935 for a station on 7.795 MHz). Opens: the app a press on the channel in APP → Channels opens before it tunes there (RTTY, WeFax, NAVTEX or SSTV), for a broadcast you listen to in that app; the hand mic's UP/DOWN and the Scanner only tune</p></div><div class="dp-x"><button id="add" class="primary"><svg class="i"><use href="#i-plus"/></svg>Add</button></div></div>
+<div class="dp-head"><span class="dp-ico"><svg class="i"><use href="#i-list"/></svg></span><div><h3>Channels</h3><p>A name that starts with WEFAX also puts the channel in the WeFax app's Freq. list: give it the dial, 1.5 kHz below the fax station (7.7935 for a station on 7.795 MHz). Opens: the app a press on the channel in APP → Channels opens before it tunes there (RTTY, WeFax, NAVTEX or SSTV), for a broadcast you listen to in that app; the hand mic's UP/DOWN and the Scanner only tune</p></div><div class="dp-x"><button id="add" class="primary"><svg class="i"><use href="#i-plus"/></svg>Add</button></div></div>
 <div class="dp-body tbl">
+<div class="actions">
+  <label>List <select id="channel-list"></select></label>
+  <button id="list-new">New list</button>
+  <button id="list-rename">Rename</button>
+  <button id="list-delete">Delete list</button>
+  <input type="file" id="list-file" accept=".json,application/json" hidden>
+  <button id="list-import">Import JSON</button>
+  <a id="list-export" download>Export JSON</a>
+</div>
 <div class="table-wrap">
 <table id="channels">
   <thead>
@@ -44,10 +53,12 @@ const APPS = [["", "No app"], ["RTTY", "RTTY"], ["WEFAX", "WeFax"], ["NAVTEX", "
 // X6100 not 55-70)
 const TUNE_MHZ = [{{mhz[0]}}, {{mhz[1]}}];
 let max = 100;
+let listId, listName;
+const picker = $("#channel-list"), channelCard = picker.closest(".dp-card");
 let shownList = [];   // the channel list as the page shows it, from the radio's last answer
 const slotsBody = $("#slots>tbody"), chBody = $("#channels>tbody");
 EditFlow.effect($("#slots").closest(".dp-card").find("h3"), "at the next tap of the MEM button");
-EditFlow.effect($("#channels").closest(".dp-card").find("h3"), "on the radio within a few seconds, unless APP → Channels is open there: a change made in it then writes its list over the page's changes");
+EditFlow.effect($("#channels").closest(".dp-card").find("h3"), "for the active list within a few seconds. Reopen APP → Channels before making changes there");
 
 var showStatus = function(kind, text, error=false) {
   const el = $("#status_" + kind);
@@ -106,10 +117,11 @@ var readRow = function(row, named) {
  * the page showed it and nothing was changed; the radio's list comes with it, the drafts kept. url can be a
  * function, called when the request's turn comes: it gives {url, payload}, or null to send nothing */
 var call = function(kind, type, url, payload, tk, done) {
+  const query = kind === "channels" ? "?list=" + listId : "";
   EditFlow.ajax(kind === "slots" ? slotsBody : chBody, function() {
     const to = typeof url === "function" ? url() : {url: url, payload: payload};
     return to && {
-      url: to.url, type: type, data: to.payload ? JSON.stringify(to.payload) : undefined,
+      url: to.url + query, type: type, data: to.payload ? JSON.stringify(to.payload) : undefined,
       contentType: "application/json; charset=utf-8", dataType: "json", timeout: X6100_WAIT_MS,
       success: function(r) { done(r); },
       error: function(xhr, why) {
@@ -238,5 +250,58 @@ $("#add").on("click", function() {
 });
 
 $.get('/api/memories', {}, renderSlots);
-$.get('/api/channels', {}, renderChannels);
+// Queue list operations behind any pending row edits. Never carry drafts or Undo
+// into the next table, even when two lists contain identical channels.
+function loadList(type, url, data) {
+  picker.val(listId);
+  channelCard.prop("inert", true);
+  EditFlow.ajax(chBody, function() {
+    if (chBody.find("tr.unsaved, tr[data-tk]").length) {
+      channelCard.prop("inert", false);
+      showStatus("channels", "Save or discard your channel edits first.", true);
+      return null;
+    }
+    return {
+      type, url, data, processData: false, contentType: "application/json", dataType: "json", timeout: X6100_WAIT_MS,
+      success: function(r) {
+        if (r.lists) {
+          listId = r.selected;
+          listName = r.lists[listId];
+          picker.empty();
+          Object.entries(r.lists).forEach(function([id, name]) {
+            picker.append($("<option>").val(id).text(name + (id === r.active ? " (active)" : "")));
+          });
+          picker.val(listId);
+          $("#list-delete").prop("disabled", listId === r.active)
+            .attr("title", listId === r.active ? "Choose another list on the radio to delete this one" : "");
+          $("#list-export").attr("href", "/api/channels/export?list=" + listId);
+        }
+        chBody.empty();
+        $("#status_channels").empty();
+        renderChannels(r);
+        if (!r.error && data instanceof File) showStatus("channels", "Imported " + r.channels.length + (r.channels.length === 1 ? " channel" : " channels") + " into " + listName);
+      },
+      error: function(xhr, why) { showStatus("channels", x6100FailText(xhr, why), true); },
+      complete: function() { channelCard.prop("inert", !listId); }
+    };
+  });
+}
+picker.on("change", function() { loadList("GET", "/api/channels?list=" + this.value); });
+$("#list-new, #list-rename").on("click", function() {
+  const rename = this.id === "list-rename";
+  const name = prompt("Channel list name (1–31 printable ASCII characters)", rename ? listName : "");
+  if (name !== null) loadList(rename ? "PUT" : "POST", "/api/channel-lists" + (rename ? "?list=" + listId : ""), JSON.stringify({name}));
+});
+$("#list-delete").on("click", function() {
+  if (confirm('Delete "' + listName + '" and all its channels? This cannot be undone.'))
+    loadList("DELETE", "/api/channel-lists?list=" + listId);
+});
+$("#list-import").on("click", function() { $("#list-file").trigger("click"); });
+$("#list-file").on("change", function() {
+  const file = this.files[0];
+  this.value = "";
+  if (file && confirm('Replace all channels in "' + listName + '" with ' + file.name + '?'))
+    loadList("POST", "/api/channels/import?list=" + listId, file);
+});
+loadList("GET", "/api/channels");
 </script>

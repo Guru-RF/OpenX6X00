@@ -4491,12 +4491,58 @@ def channel_entry(old, new):
     return entry
 
 
-def channels_read():
-    """channels.json's bytes, None for no file"""
+# channel_list.c reads this same index of stable IDs to display names. Only APP > Channels
+# writes active. A card from before named lists needs no conversion, even after a rename.
+def channel_dir():
+    return os.path.join(os.path.dirname(settings.CHANNELS_FILE), "channel-lists")
+
+
+def channel_path(key):
+    if key == "default":
+        return settings.CHANNELS_FILE
+    if not re.fullmatch(r"[a-f0-9]{16}", key):
+        raise ValueError("Invalid channel list ID")
+    return os.path.join(channel_dir(), key + ".json")
+
+
+def channel_catalog():
     try:
-        with open(settings.CHANNELS_FILE, "rb") as f:
+        with open(os.path.join(channel_dir(), "index.json"), encoding="utf-8") as f:
+            lists = json.load(f)
+    except FileNotFoundError:
+        lists = {"default": "Default"}
+    if not isinstance(lists, dict):
+        raise ValueError("Invalid channel list index")
+    for key, name in lists.items():
+        channel_path(key)
+        if not isinstance(name, str) or not name.strip() or not CHANNEL_NAME_RE.fullmatch(name):
+            raise ValueError("Invalid channel list name")
+    try:
+        with open(os.path.join(channel_dir(), "active"), encoding="ascii") as f:
+            active = f.read().rstrip("\n")
+    except FileNotFoundError:
+        active = "default"
+    if active not in lists:
+        raise ValueError("Unknown active channel list")
+    return lists, active
+
+
+def channel_target():
+    lists, active = channel_catalog()
+    key = bottle.request.query.get("list", active)
+    if key not in lists:
+        raise ValueError("Channel list no longer available. Reload the page.")
+    return channel_path(key), lists[key]
+
+
+def channels_read(path):
+    """Only the original file may be absent on a new card."""
+    try:
+        with open(path, "rb") as f:
             return f.read()
     except FileNotFoundError:
+        if path != settings.CHANNELS_FILE:
+            raise
         return None
 
 
@@ -4524,9 +4570,9 @@ def channels_unreadable(ex):
            "radio writes it anew"
 
 
-def write_channels(doc, ready):
+def write_channels(path, doc, expected):
     """The file whole again, the bytes of each string as they were read: an entry left as it was means to the GUI
-    what it meant (a name not in UTF-8 too). No NaN or Infinity, which the GUI can't read. ready: replace_file's.
+    what it meant (a name not in UTF-8 too). No NaN or Infinity, which the GUI can't read. expected: bytes we read before editing.
     The GUI sees a change of the file by its time (channels_reload_if_changed), which FAT keeps to 2 s: a second
     write within those left it the same, and the radio on the list before until APP > Channels was opened. So the
     new file's time is later than the one it replaces"""
@@ -4536,23 +4582,28 @@ def write_channels(doc, ready):
     before = []
 
     def check():
-        ready()
+        if expected is not None and channels_read(path) != expected:
+            raise ChannelsWritten()
+        if expected is None and os.path.exists(path):
+            raise ChannelsWritten()
         try:
-            before.append(os.stat(settings.CHANNELS_FILE).st_mtime_ns)
+            before.append(os.stat(path).st_mtime_ns)
         except FileNotFoundError:
             pass
-    replace_file(settings.CHANNELS_FILE, write, ready=check, encoding="utf-8", errors="surrogateescape")
+    replace_file(path, write, ready=check, encoding="utf-8", errors="surrogateescape")
     try:
-        st = os.stat(settings.CHANNELS_FILE)
+        st = os.stat(path)
         if before and st.st_mtime_ns <= before[0]:
-            os.utime(settings.CHANNELS_FILE, ns=(st.st_atime_ns, before[0] + 2_000_000_000))
+            os.utime(path, ns=(st.st_atime_ns, before[0] + 2_000_000_000))
     except OSError:
         pass   # saved all the same
 
 
-def channels_state():
+def channels_state(path=None):
     try:
-        return {"channels": [c for _, c in channels_load(channels_read())[1]], "max": CHANNELS_MAX}
+        if path is None:   # WeFax follows the radio, independent of any browser selection
+            path = channel_path(channel_catalog()[1])
+        return {"channels": [c for _, c in channels_load(channels_read(path))[1]], "max": CHANNELS_MAX}
     except (OSError, ValueError) as ex:
         return {"channels": [], "max": CHANNELS_MAX, "error": channels_unreadable(ex)}
 
@@ -4576,13 +4627,14 @@ def channels_edit(change):
     never drops what it doesn't show. ChannelsChanged: 409 with the list as it is, and nothing written.
     A save of the GUI's that lands between the read and the write is not written over: the change is made again
     on the GUI's list, once; a second one is a 409 too"""
-    def unchanged():
-        if channels_read() != data:
-            raise ChannelsWritten()
     with config_lock:
+        try:
+            path, _ = channel_target()
+        except (OSError, ValueError) as ex:
+            return api_error(400, str(ex))
         for last in (False, True):
             try:
-                data = channels_read()
+                data = channels_read(path)
                 doc, kept = channels_load(data)
             except (OSError, ValueError) as ex:
                 return api_error(500, channels_unreadable(ex))
@@ -4593,16 +4645,16 @@ def channels_edit(change):
             except ValueError as ex:
                 return api_error(400, str(ex))
             try:
-                write_channels(doc, unchanged)
+                write_channels(path, doc, data)
                 break
             except ChannelsWritten:
                 if last:
-                    return dict(api_error(409, CHANNELS_CHANGED), **channels_state())
+                    return dict(api_error(409, CHANNELS_CHANGED), **channels_state(path))
             except (OSError, ValueError) as ex:
                 return api_error(500, f"Can't save: {ex}")
             except RecursionError:   # json.dump, on a file this Python reads but can't write back
                 return api_error(500, "Can't save: channels.json is nested too deep for the page")
-    return dict(channels_state(), **(more or {}))
+        return dict(channels_state(path), **(more or {}))
 
 
 def shown_place(kept, i, was):
@@ -4622,9 +4674,133 @@ def channel_request():
     return data
 
 
+def channel_page(lists, active, key):
+    if key not in lists:
+        return api_error(404, "Channel list no longer available. Reload the page.")
+    return dict(channels_state(channel_path(key)), lists=lists, active=active, selected=key)
+
+
 @app.get('/api/channels')
 def get_channels():
-    return channels_state()
+    with config_lock:
+        try:
+            lists, active = channel_catalog()
+            return channel_page(lists, active, bottle.request.query.get("list", active))
+        except (OSError, ValueError) as ex:
+            return api_error(500, str(ex))
+
+
+def update_channel_catalog(folder, method):
+    lists, active = channel_catalog()
+    key = bottle.request.query.get("list")
+    if method != "POST" and key not in lists:
+        return api_error(404, "Channel list no longer available. Reload the page.")
+    if method == "DELETE":
+        if key == active:
+            return api_error(409, "Choose another active list in APP → Channels before deleting this one.")
+        del lists[key]
+    else:
+        name = channel_request().get("name")
+        if not isinstance(name, str) or not name.strip() or not CHANNEL_NAME_RE.fullmatch(name.strip()):
+            raise ValueError("Use 1 to 31 printable ASCII characters for the list name")
+        name = name.strip()
+        if method == "POST":
+            key = secrets.token_hex(8)
+            while key in lists or os.path.exists(channel_path(key)):
+                key = secrets.token_hex(8)
+        if any(n.lower() == name.lower() for k, n in lists.items() if k != key):
+            raise ValueError("A channel list already has that name")
+        lists[key] = name
+        lists = dict(sorted(lists.items(), key=lambda pair: pair[1].lower()))
+
+    # Publish a new list only after its file is on the card. Remove the index entry
+    # before unlinking, so a failed index write cannot lose a list.
+    path = channel_path(key)
+    if method == "POST":
+        write_channels(path, {"version": 1, "channels": []}, None)
+    try:
+        replace_file(os.path.join(folder, "index.json"), lambda f: json.dump(lists, f, indent=2))
+    except OSError:
+        if method == "POST":
+            os.unlink(path)
+        raise
+    if method == "DELETE":
+        if os.path.exists(path):
+            os.unlink(path)
+        key = active
+    return channel_page(lists, active, key)
+
+
+@app.post('/api/channel-lists')
+@app.put('/api/channel-lists')
+@app.delete('/api/channel-lists')
+def change_channel_lists():
+    folder = channel_dir()
+    with config_lock:
+        try:
+            os.makedirs(folder, exist_ok=True)
+            lock = os.open(folder, os.O_RDONLY | os.O_DIRECTORY)
+            try:
+                # Match channels_select(): a list cannot become active between the check and Delete.
+                fcntl.flock(lock, fcntl.LOCK_EX)
+                return update_channel_catalog(folder, bottle.request.method)
+            finally:
+                os.close(lock)
+        except ChannelsWritten:
+            return api_error(409, CHANNELS_CHANGED)
+        except ValueError as ex:
+            return api_error(400, str(ex))
+        except OSError as ex:
+            return api_error(500, f"Can't change channel lists: {ex}")
+
+
+@app.get('/api/channels/export')
+def export_channels():
+    with config_lock:
+        try:
+            path, name = channel_target()
+            doc, _ = channels_load(channels_read(path))
+        except (OSError, ValueError) as ex:
+            return api_error(400, str(ex))
+        filename = re.sub(r"[^a-zA-Z0-9_-]+", "-", name).strip("-") or "channels"
+        bottle.response.set_header("Content-Disposition", f'attachment; filename="{filename}.json"')
+        return doc
+
+
+@app.post('/api/channels/import')
+def import_channels():
+    # A shared file must be a complete JSON document. The tolerant on-card reader
+    # would silently skip bad rows, ignore trailing text or stop at the hundredth.
+    limit = 1024 * 1024
+    if bottle.request.content_length > limit:
+        return api_error(413, "Channel list over 1 MiB")
+    raw = bottle.request.body.read(limit + 1)
+    if len(raw) > limit:
+        return api_error(413, "Channel list over 1 MiB")
+    try:
+        json.loads(raw.decode("utf-8-sig"))
+        doc, kept = channels_load(raw)
+        version = doc.get("version", 1)
+        if type(version) is not int or version != 1:
+            raise ValueError("Unknown channel list version")
+        if len(doc["channels"]) > CHANNELS_MAX:
+            raise ValueError(f"At most {CHANNELS_MAX} channels")
+        if len(kept) != len(doc["channels"]):
+            raise ValueError("Invalid channel in file")
+        for i, channel in kept:
+            entry = doc["channels"][i]
+            if any(entry[k] != v for k, v in channel.items()) or entry.get("app", "") != channel.get("app", ""):
+                raise ValueError(f"Channel {i + 1} would be truncated or lose its app")
+        with config_lock:
+            path, _ = channel_target()
+            write_channels(path, doc, channels_read(path))
+            return channels_state(path)
+    except ChannelsWritten:
+        return api_error(409, CHANNELS_CHANGED)
+    except (ValueError, RecursionError) as ex:
+        return api_error(400, f"Can't import: {ex}")
+    except OSError as ex:
+        return api_error(500, f"Can't import: {ex}")
 
 
 @app.post('/api/channels')

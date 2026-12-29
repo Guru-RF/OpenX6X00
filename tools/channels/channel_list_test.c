@@ -21,11 +21,15 @@
 #include <string.h>
 #include <unistd.h>
 
+#ifndef BOARD_DATA
+#error "Run make in tools/channels to set the test data directory"
+#endif
 #include "board.h"
 #include "channel_list.h"
 #include "cfg/cfg_api.h"
 #ifndef OLD_GUI
 #include "channel_recall.h"
+#include "scan.h"
 #endif
 
 #define FILE_PATH BOARD_DATA "/channels.json"
@@ -177,7 +181,65 @@ static const char *recall(uint16_t i, bool with_app, bool *opened) {
     return seen;
 }
 
-int main(void) {
+/* The web test prepares two files in its private build/data. Use the actual radio reader,
+ * mic step and Scanner source on those files, then leave the selection for a fresh process. */
+static int32_t scan_freq[CHANNELS_MAX];
+static int scan_n;
+
+static void scan_add(int32_t hz, radio_mode_t m, const char *name) {
+    scan_freq[scan_n++] = hz;
+}
+
+static void check_steps(const char *id, uint32_t first, uint32_t second) {
+    check(!strcmp(channels_active_id(), id), "active ID");
+    if (channels_count() != 2) {
+        check(0, "two rows");
+        return;
+    }
+    check(channels_get(0)->freq == first && channels_get(1)->freq == second, "Channels table");
+    check(channels_relative(-1, 1) == 0 && channels_get(0)->freq == first &&
+          channels_relative(0, -1) == 1 && channels_get(1)->freq == second &&
+          channels_relative(1, 1) == 0, "mic keys wrap in this list");
+    scan_n = 0;
+    channels_for_scan(scan_add);
+    scan_init(scan_n);
+    scan_start(0, 0);
+    check(scan_n == 2 && scan_tick(0, 0) == 0 && scan_freq[0] == first, "Scanner starts on this list");
+    scan_skip(1);
+    check(scan_tick(1, 0) == 1 && scan_freq[1] == second, "Scanner steps within it");
+    scan_skip(2);
+    check(scan_tick(2, 0) == 0, "Scanner wraps");
+}
+
+static int named_lists(const char *id, const char *action) {
+    check(channels_load(), "load radio selection");
+    channel_list_info_t *items;
+    size_t n = channels_catalog(&items);
+    check(n == 2 && !strcmp(items[0].name, "Local") && !strcmp(items[1].id, id), "picker shows both named lists");
+    free(items);
+    if (!strcmp(action, "switch")) {
+        check_steps("default", 7000000, 7100000);
+        check(channels_select(id), "switch to web list");
+        check_steps(id, 14000000, 14100000);
+        check(channels_set_name(0, "Radio edit"), "radio edits the new list");
+    } else {
+        check_steps(id, 14000000, 14100000);
+        check(channels_get(0) && !strcmp(channels_get(0)->name, "Radio edit") && !strcmp(channels_get(0)->app, "RTTY"),
+              "saved edit and imported app after restart");
+        check(!channels_select("../channels"), "invalid ID");
+        if (!strcmp(action, "bad")) {
+            check(!channels_select("default"), "broken list refused");
+            check_steps(id, 14000000, 14100000);
+        } else {
+            check(channels_select("default"), "switch back");
+            check_steps("default", 7000000, 7100000);
+        }
+    }
+    return failures != 0;
+}
+
+int main(int argc, char **argv) {
+    if (argc == 3) return named_lists(argv[1], argv[2]);
     static channel_t before[CHANNELS_MAX];
     const char      *text;
     uint16_t         n;
