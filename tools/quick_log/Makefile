@@ -14,7 +14,7 @@ INC      := -I $(TOP) -I $(SRC) -I $(SRC)/cfg -I $(DEPS)/include -isystem $(LVGL
 GC       := -ffunction-sections -fdata-sections
 GUI      := -std=gnu11 -O1 -g -pthread $(DEFS) $(INC) $(GC)
 CFLAGS   := $(GUI) -Wall -Wextra -Wno-comment
-FILES    := cw_field text_popup fonts/sony_16 fonts/sony_36 fonts/sony_44
+FILES    := cw_field cw_encoder cw_macro text_popup fonts/sony_16 fonts/sony_36 fonts/sony_44
 HDRS     := $(wildcard $(SRC)/*.h)
 SCREEN_MAIN ?= $(SRC)/screen_main.c
 
@@ -55,7 +55,19 @@ build/cluster_qso_test: cluster_qso_test.c $(QSO_SRC) $(HDRS) $(wildcard $(SRC)/
 	$(CC) $(GUI) $(shell pkg-config --cflags libnm) -DCTY_SD='"/nonexistent/cty.dat"' -DCLUSTER_CONF='"$(CURDIR)/build/cluster-qso.conf"' \
 	  -o $@ cluster_qso_test.c $(QSO_SRC) -Wl,--gc-sections -lm
 
-test: quick_log_x6100 quick_log_x6200 build/cluster_qso_test
+# The Quick Log parser, without the window or the upload workers.
+build/cw_macro.inc: $(SRC)/dialog_field.c
+	mkdir -p build
+	awk '/^static bool (ref_ok|is_cw)\(/,/^}$$/; \
+	  /^static const char \*adif_mode\(/,/^}$$/; /^static void parse_log_text\(/,/^}$$/; \
+	  /^bool dialog_field_qso_log_ref\(/,/^}$$/' $^ > $@
+
+MACRO_SRC := $(SRC)/cw_macro.c $(SRC)/cw_field.c $(SRC)/field/flog.c
+build/cw_macro_test: cw_macro_test.c build/cw_macro.inc $(MACRO_SRC) $(HDRS) $(SRC)/field/flog.h
+	$(CC) $(GUI) -o $@ cw_macro_test.c $(MACRO_SRC) -Wl,--gc-sections -lm
+
+test: quick_log_x6100 quick_log_x6200 build/cluster_qso_test build/cw_macro_test
+	./build/cw_macro_test
 	./build/cluster_qso_test
 	./quick_log_x6100
 	./quick_log_x6200

@@ -5,7 +5,7 @@ TCI := ../tci
 PORT ?= 35121
 PYTHON ?= python3
 COPIED := board.h radio_types.h cat.cpp cat.h cat_link.h common/queue.h cfg/ham_bands.c cfg/ham_bands.h \
-          control_owner.c control_owner.h wfview.c wfview.h wfview_config.c wf_proto.c wf_proto.h \
+          cfg/scope_zoom.h control_owner.c control_owner.h wfview.c wfview.h wfview_config.c wf_proto.c wf_proto.h \
           network_tx.c network_tx.h tx_player.h scheduler.h tci_server.h tci_ask.h cw_encoder.h cw_beacon.h \
           remote_sessions.h cw_decoder/morse_code.h cw_decoder/morse_code.c
 FLAGS := -I stub_include -I $(TCI)/stub_include -I build -pthread -O1 -g -Wall -DTCI_STUBS_NO_MAIN \

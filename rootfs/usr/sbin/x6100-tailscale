@@ -4,7 +4,8 @@
 # opened on the router. Tailscale's own build for 32-bit ARM, the version pinned below with its SHA-256,
 # is downloaded once (37 MB) when Tailscale is turned on. It runs in userspace mode: the kernel has no
 # TUN device, and tailscaled hands each incoming connection to the radio's own port on 127.0.0.1. Its log
-# upload to Tailscale is off (--no-logs-no-support), as is its DNS: the radio only answers.
+# upload to Tailscale is off (--no-logs-no-support), as is its DNS on the radio. Wavelog reaches
+# tailnet hosts through tailscaled's own HTTP proxy, on a separate loopback address.
 #
 #   x6100-tailscale            at boot (S97tailscale): start it when it is on
 #   x6100-tailscale on         turn it on: download once, start, ask for a login
@@ -16,7 +17,7 @@
 #                              back to a version without Funnel): "ok ..." when sure, an error when not
 #   x6100-tailscale restart    after a firmware update (x6100-update confirm): a supervisor of another
 #                              version hands over to this one (#416, below)
-#   x6100-tailscale status     the state as key=value lines: state, text, url, name, ip, version, update, and
+#   x6100-tailscale status     the state as key=value lines: state, text, url, name, ip, version, proxy, update, and
 #                              funnel (off, starting, enable, on, error), funnel_text, funnel_url, public
 #   x6100-tailscale run [wait] the supervisor itself, started by the commands above (wait: for the lock)
 #
@@ -101,6 +102,8 @@ LOCK = os.path.join(RUN, "lock")
 LOG = os.path.join(RUN, "tailscaled.log")
 LOG_MAX = 512 * 1024
 PORT = 41641                          # WireGuard's UDP port: a fixed one helps a router keep the path open
+# Incoming tailnet connections go to 127.0.0.1. Keep the outbound proxy off that address and off the LAN.
+HTTP_PROXY = "127.0.0.2:1055"
 POLL = 2                              # s between status reads
 RETRY = 60                            # s before a failed download or start is tried again
 UPDATE_RETRY = 900                    # s before the pinned version is downloaded again while an earlier one runs
@@ -187,7 +190,8 @@ def say(state, text, **kw):
     """The status file the GUI and the web page read: written when it changes (the file, not a copy
     in memory: a command may have written it meanwhile). version: the program the supervisor starts or
     runs, by its SHA-256; the pinned one while it has none"""
-    fields = {"state": state, "text": text, "version": _prog["version"] or VERSION, "update": _prog["update"], **kw}
+    fields = {"state": state, "text": text, "version": _prog["version"] or VERSION, "update": _prog["update"],
+              "proxy": HTTP_PROXY if state != "off" else None, **kw}
     body = "".join(f"{k}={str(v).replace(chr(10), ' ')}\n" for k, v in fields.items() if v is not None)
     try:
         with open(STATUS) as f:
@@ -366,7 +370,7 @@ def api(method, path, body=None):
 
 
 def set_prefs(hostname=None):
-    """Running, under the radio's name, no DNS and no routes of others: the radio only answers"""
+    """Running under the radio's name, without changing system DNS or accepting subnet routes"""
     prefs = {"WantRunning": True, "WantRunningSet": True, "CorpDNS": False, "CorpDNSSet": True,
              "RouteAll": False, "RouteAllSet": True}
     if hostname:
@@ -662,7 +666,7 @@ def start_daemon():
     log = open(LOG, "ab")
     try:
         return subprocess.Popen([BIN, "--tun=userspace-networking", f"--statedir={STATE}", f"--socket={SOCK}",
-                                 f"--port={PORT}", "--no-logs-no-support"],
+                                 f"--port={PORT}", f"--outbound-http-proxy-listen={HTTP_PROXY}", "--no-logs-no-support"],
                                 stdin=subprocess.DEVNULL, stdout=log, stderr=log, env=env,
                                 preexec_fn=lambda: os.nice(10))   # behind the GUI and the audio
     finally:
@@ -1010,7 +1014,8 @@ def cmd_restart():
     if not enabled():
         return 0
     pid = supervisor_pid()
-    if pid and status_field("version") == VERSION:
+    # A supervisor from before #433 can run this same binary without the outbound proxy.
+    if pid and status_field("version") == VERSION and status_field("proxy") == HTTP_PROXY:
         return 0
     if pid:
         try:

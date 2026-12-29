@@ -9,45 +9,17 @@ import time
 
 import bottle
 
-from . import apps, settings
+from . import apps, log_account, settings
 
 lock = threading.Lock()
 
 
 def read():
-    try:
-        with open(apps.field_path("eqsl.conf"), encoding="utf-8", errors="replace") as f:
-            return dict(line.rstrip("\n").split("=", 1) for line in f if "=" in line)
-    except OSError:
-        return {}
-
-
-def write(conf):
-    path = apps.field_path("eqsl.conf")
-    os.makedirs(settings.FIELD_DIR, exist_ok=True)
-    with os.fdopen(os.open(path + ".tmp", os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600), "w", encoding="utf-8") as f:
-        for key, value in conf.items():
-            f.write(f"{key}={value}\n")
-        f.flush()
-        os.fsync(f.fileno())
-    os.replace(path + ".tmp", path)
-
-
-def credentials(body, saved):
-    user = body.get("username", "")
-    password = body.get("password", "")
-    if not isinstance(user, str) or not re.fullmatch(r"[^\r\n\x00]{0,128}", user):
-        raise ValueError("Check the eQSL username")
-    if not isinstance(password, str) or not re.fullmatch(r"[^\r\n\x00]{0,256}", password):
-        raise ValueError("Check the eQSL password")
-    user = user.strip()
-    if not password and saved.get("password") and user != saved.get("username"):
-        raise ValueError("Enter the password for the new eQSL username")
-    return {"username": user, "password": password or saved.get("password", "")}
+    return log_account.read(apps.field_path("eqsl.conf"))
 
 
 def form(body, saved):
-    auth = credentials(body, saved)
+    auth = log_account.credentials(body, saved, "eQSL")
     enabled = body.get("enabled") is True
     auto = body.get("auto") is True
     if enabled and not (auth["username"] and auth["password"]):
@@ -124,7 +96,7 @@ def save():
             except ValueError as e:
                 return apps.api_error(400, str(e))
         try:
-            write(conf)
+            log_account.write(apps.field_path("eqsl.conf"), conf)
         except OSError:
             return apps.api_error(500, "Cannot save eQSL settings on the SD card")
     if conf["enabled"] == "1":
@@ -138,7 +110,7 @@ def test():
     if not isinstance(body, dict):
         return apps.api_error(400, "Invalid eQSL settings")
     try:
-        auth = credentials(body, read())
+        auth = log_account.credentials(body, read(), "eQSL")
     except ValueError as e:
         return apps.api_error(400, str(e))
     if not (auth["username"] and auth["password"]):

@@ -27,6 +27,7 @@
 #include "js8/js8_transmit.h"
 #include "js8/js8_logic.h"
 #include "js8/js8_submode.h"
+#include "js8/js8_tcp.h"
 #include "qth/qth.h"
 #include "station.h"
 #include "qso_log.h"
@@ -2074,6 +2075,10 @@ static void every_second(void)
     hb_main_follow();
 }
 
+static void tcp_poll(void) {
+    js8_tcp_poll(params.callsign.x, js8_speed_submode(cur_speed()), now_mono_ms(), now_wall_ms());
+}
+
 /* Every 250 ms while the app is open. */
 static void tx_timer_cb(lv_timer_t *timer)
 {
@@ -2082,6 +2087,7 @@ static void tx_timer_cb(lv_timer_t *timer)
     swr_guard_tick();
     update_tx_bar(); /* the countdown */
     rstat_update(); /* the browser's JS8 page */
+    tcp_poll();
     n++;
     if (n % 4 == 0) every_second();
     if (n % 20 == 0 && view_stations) rebuild_station_rows(); /* the ages move on */
@@ -3552,6 +3558,7 @@ static void construct_cb(lv_obj_t *screen) {
     hb_adjusting = pending_auto_valid = false;
     memset(&offer, 0, sizeof offer);
     tx_timer = lv_timer_create(tx_timer_cb, 250, NULL); /* the TX bar's countdown */
+    tcp_poll();
     update_tx_bar(); /* drawn once now, then by tx_timer */
 }
 
@@ -3559,6 +3566,7 @@ static void destruct_cb(void) { /* the app closes: the radio goes back to how it
     /* The transmitter first: its thread gives the VFO back and drops PTT, and has to be gone before
      * the memory slot is restored. */
     tx_stop_all(); /* waits for the TX thread */
+    js8_tcp_stop();
 
     lv_timer_t **timers[] = {&tx_timer, &wf_timer, &restore_view_timer};
     for (size_t i = 0; i < sizeof(timers) / sizeof(timers[0]); i++) {
@@ -7809,6 +7817,7 @@ static void remote_msg(const js8_rx_msg_t *msg) {
     if (!msg->tx && msg->from[0] && find_station(msg->from, &st)) snprintf(r.grid, sizeof(r.grid), "%s", st.grid);
     snprintf(r.text, sizeof(r.text), "%s", msg->text);
     remote_server_js8_msg(&r);
+    js8_tcp_message(msg, r.grid, cparam_i_get(cfg_fg_freq), now_wall_ms());
 }
 
 /* Every third row of the waterfall: five a second, enough for the page, a third of the bytes */

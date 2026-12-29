@@ -21,6 +21,7 @@ extern "C" {
     #include "scheduler.h"
     #include "radio.h"
     #include "params/params.h"
+    #include "cw_field.h"
     #include "cw_parse.h"
     #include "cw_tune_view.h"
     #include "freq_strip.h"
@@ -37,6 +38,7 @@ static char         buf[4096];      /* the text as decoded, '\n' between the lin
                                      * the whole screen (#352) has twenty and more of them */
 static char        *buf_write = buf;   /* its end, where the next text goes */
 static bool         own[sizeof(buf)];   /* buf's characters that were sent (RTTY's TX, #312), not received */
+static char         last_call[16];  /* last confirmed RX call in the text */
 static char         shown[24576];   /* buf with the words coloured (label recolour), up to 9 more chars a word */
 static uint8_t      max_line_count;
 static radio_mode_t prev_mode;      /* CW-R kept as CW: switching between them keeps the text */
@@ -201,6 +203,7 @@ static void show() {
     snprintf(abbr, sizeof(abbr), "%06X", (unsigned)(theme_hex(TC_text_dim) & 0xFFFFFF));
     snprintf(rst, sizeof(rst), "%06X", (unsigned)(theme_hex(TC_text_head) & 0xFFFFFF));
     snprintf(tx, sizeof(tx), "%06X", (unsigned)(theme_hex(TC_tx) & 0xFFFFFF));
+    last_call[0] = 0;
     for (const char *p = buf; *p && o < end; p += n) {
         n = strcspn(p, " \n");
         if (n == 0) {           /* a separator */
@@ -213,6 +216,7 @@ static void show() {
             color = tx;         /* ours, the word being sent too */
         } else if (p[n] && sent_call(p, n)) {
             color = call;
+            snprintf(last_call, sizeof(last_call), "%.*s", (int)n, p);
         } else if (p[n] && parse) {
             cwp_class_t c = cw_parse_class(p, n);
             color = c == CWP_ABBR ? abbr : c == CWP_RST ? rst : NULL;
@@ -225,6 +229,7 @@ static void show() {
     }
     *o = '\0';
     lv_label_set_text_static(obj, shown);
+    if (panel_shown() && prev_mode == radio_mode_cw) cw_field_dx_decoded(last_call);
 }
 
 /* CW with Parse: the words this text finished, split in place where they ran together
@@ -260,17 +265,7 @@ static void split_words(char *from) {
 }
 
 const char *panel_last_call(void) {
-    static char call[16];
-    const char *p = buf;
-    size_t      n;
-
-    call[0] = '\0';
-    for (; *p; p += n ? n : 1) {
-        n = strcspn(p, " \n");
-        /* the calls received: in RTTY's own text are the station's and the one it calls (#312) */
-        if (n && p[n] && !own[p - buf] && sent_call(p, n)) snprintf(call, sizeof(call), "%.*s", (int)n, p);
-    }
-    return call;
+    return last_call;
 }
 
 /* Settings > Display > Decoder text: Large (the stock sony_24) or Compact (sony_18, more lines).
@@ -485,13 +480,17 @@ bool panel_full(void) {
     return full;
 }
 
-/* A hidden panel keeps its text */
-void panel_clear(void) {
+/* A mode change discards even hidden text so a later CW decode cannot pick up an RTTY call. */
+static void clear_text() {
+    cw_field_dx_decoded(NULL);
     cw_parse_forget();      /* the calls the app confirmed: they go with the text */
-    if (lv_obj_has_flag(obj, LV_OBJ_FLAG_HIDDEN)) return;
     buf_write = buf;
-    *buf = '\0';
+    *buf = last_call[0] = '\0';
     lv_label_set_text_static(obj, buf);
+}
+
+void panel_clear(void) {
+    if (panel_shown()) clear_text();
 }
 
 /* CW with the decoder on, or SSB with RTTY (and NavTex) running; *rtty for the second */
@@ -557,7 +556,10 @@ void panel_update_visibility(bool clear) {
     } else if (!on) {
         panel_hide();
     }
-    if (clear) panel_clear();
+    /* Switching off the decoder drops its suggestion. MSG only hides the
+     * panel (panel_hide), so its macros keep the call the operator saw. */
+    if (clear) clear_text();
+    else if (!rtty) cw_field_dx_decoded(on ? last_call : "");
 }
 
 static radio_mode_t cw_as_one(radio_mode_t m) {

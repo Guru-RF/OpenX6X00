@@ -395,15 +395,11 @@ static button_data_t btn_ratio = knob([] { return text("Ratio:\n%0.1f", cfg_sm.p
 
 /* CW decoder */
 static button_data_t btn_cw_zap = {.type = BTN_TEXT, .label = "CW\nZAP", .press = controls_cw_zap};
-static button_data_t btn_cw_peak = knob_toggle([] { return text("CW peak:\n%s", on_off(cfg_sm.p_cw_peak_on.get())); },
-                                               controls_toggle_cw_peak, CTRL_CW_PEAK_ON, &cfg_sm.p_cw_peak_on);
-static button_data_t btn_cw_peak_q = knob(
-#ifdef BOARD_X6200      /* in tenths there (board.h) */
-    [] { return text("CW peak Q:\n%0.1f", cfg_sm.p_cw_peak_q.get() / (float)BOARD_CW_PEAK_Q_DIV); },
-#else
-    [] { return text("CW peak Q:\n%i", cfg_sm.p_cw_peak_q.get()); },
-#endif
-    CTRL_CW_PEAK_Q, &cfg_sm.p_cw_peak_q);
+/* Tap to toggle the peak, hold to put its Q on the MFK. */
+static button_data_t btn_cw_peak = {
+    .type = BTN_TEXT_FN, .label_fn = [] { return text("CW peak:\n%s", on_off(cfg_sm.p_cw_peak_on.get())); },
+    .press = controls_toggle_cw_peak, .hold = knob_press, .ctrl = CTRL_CW_PEAK_Q,
+    .encoder_allowed = true, .subj = &cfg_sm.p_cw_peak_on};
 static button_data_t btn_cw_log = {.type = BTN_TEXT, .label = "Log\nQSO",
                                    .press = [](button_data_t *) { cw_field_log_open(); }};
 static button_data_t btn_cw_decoder = knob_toggle(
@@ -563,7 +559,7 @@ static buttons_page_t page_app_8 = {{&btn_app_p8, &btn_flights, &btn_aero, &btn_
 
 static buttons_page_t page_key_1 = {{&btn_key_p1, &btn_key_speed, &btn_key_vol, &btn_key_train, &btn_key_tone}};
 static buttons_page_t page_key_2 = {{&btn_key_p2, &btn_key_mode, &btn_iambic, &btn_qsk, &btn_ratio}};
-static buttons_page_t page_cw_1 = {{&btn_cw_p1, &btn_cw_zap, &btn_cw_peak, &btn_cw_peak_q, &btn_cw_log}};
+static buttons_page_t page_cw_1 = {{&btn_cw_p1, &btn_cw_zap, &btn_cw_peak, &btn_cw_dx, &btn_cw_log}};
 static buttons_page_t page_cw_2 = {{&btn_cw_p2, &btn_cw_decoder, &btn_cw_tuner, &btn_cw_snr, &btn_cw_parse}};
 
 static buttons_page_t page_dfn_1 = {{&btn_dfn_p1, &btn_dnf, &btn_dnf_center, &btn_dnf_width, &btn_dnf_auto}};
@@ -849,13 +845,12 @@ static void apps_hidden_cb(Subject *subj, void *user_data) {
     if (at < APP_PAGES) buttons_load_page(buttons_group_app[at < n ? at : n - 1]);
 }
 
-/* The CW peak's two buttons, only where the base has it: not on an X6200 with Xiegu's base. Looked at each time the
+/* CW peak only where the base has it: not on an X6200 with Xiegu's base. Looked at each time the
  * page comes up: at the start of an X6200 its base may answer some seconds late (hw_x6200.c, ext_detect) */
 static void cw_page_fill() {
     bool has = (radio_caps() & HW_CAP_CW_PEAK) != 0;
 
     page_cw_1.items[2] = has ? &btn_cw_peak : NULL;
-    page_cw_1.items[3] = has ? &btn_cw_peak_q : NULL;
 }
 
 void buttons_init(lv_obj_t *parent) {

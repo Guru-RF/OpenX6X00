@@ -39,7 +39,7 @@
 #include "tx_info.h"
 #include "info.h"
 #include "dialog_swrscan.h"
-#include "swrscan.h"
+#include "swrscan_reading.h"
 #include "tx_player.h"
 #include "cw.h"
 #include "btaudio.h"
@@ -1157,25 +1157,16 @@ void radio_start_atu() {
 #ifdef BOARD_X6200
 #define SWRSCAN_TX      (atomic_load(&swrscan_quick) ? HW_SWRSCAN : HW_MODEM)
 #define SWRSCAN_MODE    (atomic_load(&swrscan_quick) ? radio_mode_am : radio_mode_nfm)
-#define SWRSCAN_MIN_MS  850    /* from a move: with the flat wait, reads as 1.2 s did on 40 and 80 m (SWR 1.1-2.5) */
-#define SWRSCAN_FLAT_MS 300     /* without the power going up: it is up */
-#define SWRSCAN_WAIT_MS 3000    /* a power that never settles is read anyway */
-#define SWRSCAN_READS   3       /* packets averaged once the power is up: a reading alone strays 0.1-0.2 (one decimal,
-                                 * a diode bridge), ~0.1 s more a point; on the same point, so a narrow dip stays */
-
-/* In ms, not packets: the X6200's come every ~35 ms (hw_x6200.c). The radio thread's own (radio_tick), but for
- * swrscan_quick and swrscan_fresh, which radio_start_swrscan sets for it */
-static atomic_bool swrscan_quick;       /* this scan's way, set as it starts: its Stop unkeys what it keyed */
-static atomic_bool swrscan_fresh;       /* a new scan: the wait starts afresh */
-static uint8_t     swrscan_peak;        /* the power's top since the move */
-static uint64_t    swrscan_move_ms;     /* the move, or the key */
-static uint64_t    swrscan_up_ms;       /* the power last went up */
-static int         swrscan_n;           /* readings summed at this point */
-static swr_sample_t swrscan_sum;        /* SWR and output power over the same packets */
+#define SWRSCAN_CARRIER (!atomic_load(&swrscan_quick))
+static atomic_bool swrscan_quick;       /* Stop unkeys what this scan keyed */
 #else
 #define SWRSCAN_TX      HW_SWRSCAN
 #define SWRSCAN_MODE    radio_mode_am
+#define SWRSCAN_CARRIER false
 #endif
+
+static atomic_bool swrscan_fresh;
+static swr_reading_t swrscan_point;     /* radio thread only */
 
 /* The scan's TX after its Stop, either way: the base still reports TX for a packet or two once the key is off, and the
  * RX case took that for the base keying by itself, as for a hand mic. RADIO_TX for ~60 ms: TCI and CAT said TX on and
@@ -1201,17 +1192,16 @@ static bool swrscan_tail(bool tx) {
 
 /* Nothing moves before the scan is known to start: the VFO that transmits goes to `from` only then */
 bool radio_start_swrscan(int32_t from) {
+    if (atomic_load(&state) == RADIO_SWRSCAN) return false;
 #ifdef BOARD_X6200
-    /* The way before the radio thread can see the scan. Only the GUI starts one: one under way keeps its own */
-    if (atomic_load(&state) == RADIO_SWRSCAN) {
-        return false;
-    }
     atomic_store(&swrscan_quick, param_i_get(cfg_swrscan_quick));
 #endif
     if (radio_sat(NULL)) {
         msg_schedule_text_fmt("No SWR scan on QO-100");     /* a carrier swept over the transponder */
         return false;
     }
+    /* Initialise the reading before the radio thread can see the new scan. */
+    atomic_store(&swrscan_fresh, true);
     if (tx_refused(TX_BY_GUI) || !state_move(RADIO_RX, RADIO_SWRSCAN)) {
         return false;
     }
@@ -1222,9 +1212,6 @@ bool radio_start_swrscan(int32_t from) {
     /* 1 W (or what radio_swrscan_power asked), held there by set_txpwr; less if PWR is set lower, or a
      * transverter's limit */
     set_txpwr(param_f_get(cfg_pwr));
-#ifdef BOARD_X6200
-    atomic_store(&swrscan_fresh, true);
-#endif
     open_tx_key();      /* the X6200's open TX still due goes first, on `from` */
     hw_set_i(SWRSCAN_TX, true);
     radio_unlock();
@@ -3647,47 +3634,13 @@ static bool radio_tick() {
 
             case RADIO_SWRSCAN: {
                 swr_sample_t sample;
-                bool powered = swr_sample(pack->tx, pack->vswr, pack->tx_power, &sample);
-#ifdef BOARD_X6200
-                if (atomic_load(&swrscan_quick)) {      /* the base's own sweep: a reading at each packet, as v0.3.8 */
-                    if (powered) dialog_swrscan_update(sample.vswr, sample.watts);
-                    break;
+
+                if (atomic_exchange(&swrscan_fresh, false))
+                    swrscan_point = (swr_reading_t){.move_ms = now_time};
+                if (swr_reading(&swrscan_point, now_time, SWRSCAN_CARRIER, pack->tx, pack->vswr, pack->tx_power, &sample)) {
+                    swrscan_point = (swr_reading_t){.move_ms = now_time};
+                    dialog_swrscan_update(sample.vswr, sample.watts);
                 }
-                /* The carrier. Not keyed yet, or the power still coming up: it starts from 0 at each move and comes up
-                 * in 0.1 W steps over ~1 s, and the SWR reads low meanwhile (1.0-1.1 at 0.2 W where 0.8 W reads
-                 * 1.5). Where it settles depends on the SWR (0.8 W at 1.5, 0.6 W at 3.4): read once the move is
-                 * SWRSCAN_MIN_MS old and the power has not gone up for SWRSCAN_FLAT_MS */
-                if (atomic_exchange(&swrscan_fresh, false) || !powered) {
-                    swrscan_peak    = 0;        /* a new scan, or not keyed (yet): the wait counts from the key */
-                    swrscan_move_ms = swrscan_up_ms = now_time;
-                    swrscan_n       = 0;
-                    swrscan_sum     = (swr_sample_t){0};
-                }
-                if (!powered)
-                    break;
-                if (swrscan_n == 0) {
-                    if (pack->tx_power > swrscan_peak || pack->tx_power + 1 < swrscan_peak) {
-                        swrscan_peak  = pack->tx_power;     /* going up, or a new ramp */
-                        swrscan_up_ms = now_time;
-                    }
-                    if ((now_time - swrscan_move_ms < SWRSCAN_MIN_MS || now_time - swrscan_up_ms < SWRSCAN_FLAT_MS) &&
-                        now_time - swrscan_move_ms < SWRSCAN_WAIT_MS)
-                        break;
-                }
-                swrscan_sum.vswr += sample.vswr;
-                swrscan_sum.watts += sample.watts;
-                if (++swrscan_n < SWRSCAN_READS)
-                    break;
-                sample.vswr = swrscan_sum.vswr / swrscan_n;
-                sample.watts = swrscan_sum.watts / swrscan_n;
-                swrscan_peak = 0;
-                swrscan_move_ms = swrscan_up_ms = now_time;
-                swrscan_n = 0;
-                swrscan_sum = (swr_sample_t){0};
-#else
-                if (!powered) break;
-#endif
-                dialog_swrscan_update(sample.vswr, sample.watts);
                 break;
             }
 

@@ -3,7 +3,7 @@
  *
  *  OpenX6X00 - host test of the waterfall without planes (src/waterfall_view.c's image path, #206): the PC build, a
  *  panel on fbdev, a single DRM plane. There the waterfall is an LVGL image scrolled as the planes' picture is: new
- *  lines move it down and only they are computed, a tune slides it by whole pixels and only the strip coming in is.
+ *  lines move it down and a tune slides it across.
  *  Its scroll has no timer: a step is taken each time the image is drawn (image_drawn_cb()).
  *
  *  The real waterfall_view.c, included whole, on the PC build's LVGL: an 800 x 480 display, the waterfall made by
@@ -12,6 +12,7 @@
  *  (the jobs, then LVGL's timers, the clock stepped by LVGL's refresh period). What the waterfall reaches of the rest
  *  of the GUI the test stands in for, and nothing is over the waterfall: band_info_init() makes no band-plan strip
  *  here. Checked, Centered mode, Smooth scroll on:
+ *  - a tune smaller than one pixel, also on the portrait buffer used by the planes, in both directions (#692)
  *  - a tune from rest: the picture slides to the new centre with no new line, to its end (the last steps are under a
  *    pixel). In the GUI the strip at the waterfall's top is drawn again at every VFO change, and the image under it
  *    with it, which took the slide's first step; image_redraw() did not draw it, and with nothing over the waterfall
@@ -535,6 +536,65 @@ static void tune(int32_t hz) {
     fg_later((Subject *)cfg_fg_freq, NULL);
 }
 
+/* X6200 at zoom 4. One input bin is 48000 / 512 = 93.75 Hz, one point
+ * of the saved row is 25000 / 1024 = 24.41 Hz and a pixel is 125 Hz (31.25 Hz with waterfall zoom on). Follow the slope
+ * of a signal in a saved row through a 100 Hz tune, without any new data. */
+static int draw_slope(bool planes) {
+    if (planes) {
+        direct_redraw(0);
+        return (wfp[(W - 1 - W / 2) * height + wfp_head] >> 16) & 255;
+    }
+    image_redraw(0);
+    return ((lv_color_t *)frame->data)[W / 2].ch.red;
+}
+
+static void subpixel_slide(bool planes, bool follow) {
+    static uint32_t portrait[W * WF_H];
+    const char *path = planes ? "planes" : "image";
+    float db[WATERFALL_NFFT] = {0};
+
+    printf("A 100 Hz tune at zoom 4, waterfall zoom %s\n", follow ? "on" : "off");
+    params.waterfall_zoom.x = follow;
+    cur_zoom = 4;
+    on_zoom_changed((Subject *)cfg_mode_zoom, NULL);
+    for (int i = -10; i <= 10; i++) db[WATERFALL_NFFT / 2 + i] = 128 + i * 10;
+    waterfall_data(db, WATERFALL_NFFT, false, fg_freq, zoom_span_hz(cur_zoom));
+    if (planes) wfp = portrait;
+    wfp_full = true;
+    int start = draw_slope(planes);
+    tune(100);
+    do_scroll_timer(NULL);
+    int first = draw_slope(planes);
+    check(wf_center_freq == FREQ + 20 && first > start && first < start + 10,
+          "%s: first 20 Hz moves the signal by less than one row point (level %d to %d)", path, start, first);
+    for (int i = 0; i < 20; i++) do_scroll_timer(NULL);
+    int end = draw_slope(planes);
+    check(wfp_center == FREQ + 100 && abs(end - start - 41) <= 2,
+          "%s: 100 Hz moves the signal by 4.096 row points (level %d to %d)", path, start, end);
+    tune(-100);
+    do_scroll_timer(NULL);
+    int back = draw_slope(planes);
+    check(back < end && back > start, "%s: the first reverse step moves it back (level %d)", path, back);
+    for (int i = 0; i < 20; i++) do_scroll_timer(NULL);
+    check(draw_slope(planes) == start && wfp_center == FREQ, "%s: back at the original level", path);
+
+    params.waterfall_smooth_scroll.x = false;
+    wfp_full = true;
+    start = draw_slope(planes);
+    tune(10);
+    do_scroll_timer(NULL);
+    check(draw_slope(planes) == start && wf_center_freq == FREQ + 10,
+          "%s: with Smooth scroll off, the bitmap still waits for a whole pixel", path);
+    tune(-10);
+    do_scroll_timer(NULL);
+    params.waterfall_smooth_scroll.x = true;
+    params.waterfall_zoom.x = false;
+    wfp = NULL;
+    cur_zoom = 1;
+    on_zoom_changed((Subject *)cfg_mode_zoom, NULL);
+    wfp_full = true;
+}
+
 /* A level's colour: the test's palette, 1bit ink or paper */
 static uint32_t colour(uint8_t v) {
     if (theme_shape.mono) {
@@ -566,12 +626,10 @@ static void picture_is_rows(const char *what) {
     picture_is(__atomic_load_n(&newest, __ATOMIC_ACQUIRE), what);
 }
 
-/* Till the picture's centre is on the VFO and the image within a pixel of it, no new line meanwhile: ms, -1 never */
+/* Till the image reaches the VFO with no new line meanwhile: ms, -1 never */
 static int32_t slide_ms(uint32_t limit) {
-    uint32_t span = shown_span();
-
     for (uint32_t t = 0; t <= limit; t += STEP) {
-        if (wf_center_freq == radio_center_freq && LV_ABS(wfp_center - wf_center_freq) * WIDTH < (int32_t)span) {
+        if (wf_center_freq == radio_center_freq && wfp_center == wf_center_freq) {
             return t;
         }
         loop(STEP);
@@ -797,6 +855,10 @@ int main(void) {
     waterfall_set_height(WF_H);
     check(!direct && img && height == WF_H, "no planes: the waterfall an image, %d lines", height);
 
+    subpixel_slide(false, false);
+    subpixel_slide(true, false);
+    subpixel_slide(false, true);
+    subpixel_slide(true, true);
     for (int i = 0; i < WF_H; i++) row();
     loop(300);
     picture_is_rows("at rest, the waterfall full");
@@ -1179,11 +1241,12 @@ int main(void) {
     lv_obj_set_y(obj, 0);
     for (int i = 0; i < WF_H; i++) row();
     loop(300);
-    for (int y = 0; y < WF_H; y++) had[y] = row_at(y)->values[DATA_AT];
+    for (int y = 0; y < WF_H; y++) had[y] = row_from(newest, y)->values[DATA_AT];
     waterfall_set_height(TALL);
     loop(300);
     for (int y = 0; y < TALL; y++) {
-        off += y < WF_H ? row_at(y)->width == 0 || row_at(y)->values[DATA_AT] != had[y] : row_at(y)->width != 0;
+        const wf_row_t *r = row_from(newest, y);
+        off += y < WF_H ? r->width == 0 || r->values[DATA_AT] != had[y] : r->width != 0;
     }
     check(height == TALL && !off, "taller: the %d rows it had, newest first, the rest empty", WF_H);
     check(history_is(had, WF_H), "the picture: those lines at the top, nothing under them");
@@ -1195,7 +1258,10 @@ int main(void) {
     waterfall_set_height(LOW);
     loop(300);
     off = 0;
-    for (int y = 0; y < LOW; y++) off += row_at(y)->width == 0 || row_at(y)->values[DATA_AT] != had[y];
+    for (int y = 0; y < LOW; y++) {
+        const wf_row_t *r = row_from(newest, y);
+        off += r->width == 0 || r->values[DATA_AT] != had[y];
+    }
     check(height == LOW && !off, "lower: its newest %d rows", LOW);
     check(history_is(had, LOW), "the picture: those lines");
     row();

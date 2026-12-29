@@ -12,6 +12,7 @@
 #include "../../src/adif.h"
 #include "cw_parse.h"
 #include "digi_qso.h"
+#include "feld_hell.h"
 #include "field/refs.h"
 #include "params/params.h"
 #include "psk_macro.h"

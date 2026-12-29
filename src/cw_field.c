@@ -12,6 +12,7 @@
 #include "cfg/cfg_api.h"
 #include "cw.h"
 #include "cw_encoder.h"
+#include "cw_macro.h"
 #include "dialog.h"
 #include "dialog_cluster.h"
 #include "dialog_field.h"
@@ -44,6 +45,7 @@ static cfg_ctrl_t prev_mfk;             /* the MFK's control before the field to
 static char      input[LINE_MAX + 1];  /* typed */
 static char      sending[512];         /* being keyed */
 static char      queue[512];           /* waiting */
+static char      queued_log[16];       /* {HIS} as it went into the queue */
 static char      done[LINE_MAX + 1];   /* Live: the line keyed so far, until Enter or Esc */
 
 /* CW / CW-R, VFO in a CW segment (or on QO-100, #394), no app open: what is queued goes on air */
@@ -131,7 +133,7 @@ static void timer_cb(lv_timer_t *t) {
         if (queue[0]) {
             snprintf(sending, sizeof(sending), "%s", queue);
             queue[0] = 0;
-            cw_encoder_send(sending, false);
+            if (cw_encoder_send(sending, false) && queued_log[0]) cw_field_log_qso(queued_log);
         }
     }
     update_view();
@@ -145,10 +147,17 @@ void cw_field_send_text(const char *text) {
 
 /* space: a word space after the text; without it the Link paddle sends letter by letter */
 static void add_text(const char *text, bool space) {
-    size_t q = strlen(queue);
+    size_t      q = strlen(queue);
+    const char *log_call;
 
+    if (q >= sizeof(queue) - 1) return;
+    text = cw_macro_expand(text, NULL, &log_call);
+    if (!q) queued_log[0] = 0;
+    if (log_call && !queued_log[0] && q + strlen(text) < sizeof(queue) - 1) {
+        snprintf(queued_log, sizeof(queued_log), "%s", log_call);
+    }
     /* '#' would break the colours */
-    for (text = cw_encoder_expand(text); *text && q < sizeof(queue) - 2; text++) {
+    for (; *text && q < sizeof(queue) - 2; text++) {
         if (*text != '#') {
             queue[q++] = toupper((unsigned char)*text);
         }
@@ -180,7 +189,8 @@ void cw_field_log_qso(const char *text) {
     dialog_field_qso_log_ref(line, ref);
 }
 
-static lv_obj_t *log_window;    /* the quick log's own text window; NULL once deleted, however it went */
+/* Quick Log and DX call share the same popup and front-key handling. */
+static lv_obj_t *log_window;
 
 static void log_deleted_cb(lv_event_t *e) {
     if (lv_event_get_target(e) == log_window) {
@@ -230,30 +240,95 @@ void cw_field_log_open(void) {
     cw_field_log_open_with(NULL);
 }
 
-void cw_field_log_open_with(const char *given) {
+static void open_box(textarea_window_cb_t ok, const char *label) {
     log_close();    /* never two: no key closed the first one any more (#381) */
     /* In xOTA Hunter the list has the knob. Leave only the keyboard
      * in the group until the operator saves or cancels. */
     lv_obj_t *app = dialog_obj();
     if (app) lv_group_remove_obj(app);
     else main_screen_keys_enable(false);
-    log_window = textarea_window_open_w_label(log_ok, log_done, "Call [sent [rcvd]]: ");
+    log_window = textarea_window_open_w_label(ok, log_done, label);
     lv_obj_add_event_cb(log_window, log_deleted_cb, LV_EVENT_DELETE, NULL);
+}
 
+/* The decoder keeps following the band while an operator's correction is in use.
+ * Saving an empty field or holding DX call returns to the decoder. */
+static char decoded[16], edited[16];
+
+const char *cw_field_dx_call(void) {
+    return edited[0] ? edited : decoded;
+}
+
+void cw_field_dx_decoded(const char *call) {
+    if (!call) {
+        edited[0] = decoded[0] = 0;
+    } else {
+        if (!strcmp(decoded, call)) return;
+        snprintf(decoded, sizeof(decoded), "%s", call);
+        if (edited[0]) return;
+    }
+    buttons_refresh(&btn_cw_dx);
+}
+
+static const char *dx_label(void) {
+    static char label[32];
+    const char *call = cw_field_dx_call();
+
+    snprintf(label, sizeof(label), "DX call\n%s", *call ? call : "---");
+    return label;
+}
+
+static bool dx_ok(void) {
+    const char *call = textarea_window_get();
+    size_t i;
+
+    for (i = 0; call[i] && i + 1 < sizeof(edited); i++) edited[i] = toupper((unsigned char)call[i]);
+    edited[i] = 0;
+    buttons_refresh(&btn_cw_dx);
+    return log_done();
+}
+
+static void dx_press(button_data_t *b) {
+    (void)b;
+    if (textarea_window_is_open()) return;
+    open_box(dx_ok, "DX call:");
+    lv_obj_t *text = textarea_window_text();
+    lv_textarea_set_max_length(text, sizeof(edited) - 1);
+    lv_textarea_set_accepted_chars(text, "0123456789/ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz");
+    textarea_window_set(cw_field_dx_call());
+}
+
+static void dx_hold(button_data_t *b) {
+    edited[0] = 0;
+    buttons_refresh(b);
+}
+
+button_data_t btn_cw_dx = {.type = BTN_TEXT_FN, .label_fn = dx_label, .press = dx_press, .hold = dx_hold};
+
+void cw_field_log_open_with(const char *given) {
     char spot[16], ref[16], line[24];
 
+    open_box(log_ok, "Call [sent [rcvd]]: ");
     if (given) {    /* the CW Console's: the station it works, the reports sent and heard */
         textarea_window_set(given);
         return;
     }
-    /* The spot the dial is on, tuned there with the MFK or the main knob (#245). Else the last call the decoder
-     * wrote, ready to log, while its text is on the screen: a hidden panel keeps its text, and in SSB after CW the
-     * box had the CW decoder's last call in it */
-    if (dialog_cluster_call_here(spot_dial(), spot, sizeof(spot), ref, sizeof(ref))) {
-        snprintf(line, sizeof(line), "%s ", spot);
-        textarea_window_set(line);
-    } else if (panel_shown() && *panel_last_call()) {
-        snprintf(line, sizeof(line), "%s ", panel_last_call());
+    /* On the main CW screen offer exactly what {HIS} uses. The cluster uses
+     * the frequency on the screen, so a QO-100 spot matches the satellite
+     * dial. Hunter still prefers the spot, and RTTY can still offer a received call. */
+    int32_t     mode = cparam_i_get(cfg_cur_mode);
+    bool        cw   = mode == radio_mode_cw || mode == radio_mode_cwr;
+    const char *call = cw && !dialog_obj() ? cw_field_dx_call() : "";
+
+    if (!*call) {
+        if (dialog_cluster_call_here(spot_dial(), spot, sizeof(spot), ref, sizeof(ref))) {
+            call = spot;
+        } else if (panel_shown() && *panel_last_call()) {
+            call = panel_last_call();
+        }
+    }
+    if (*call) {
+        snprintf(line, sizeof(line), "%s ", call);
         textarea_window_set(line);
     }
 }

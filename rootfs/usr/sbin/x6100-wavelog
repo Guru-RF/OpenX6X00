@@ -37,6 +37,7 @@
 import calendar
 import fcntl
 import hashlib
+import ipaddress
 import json
 import os
 import re
@@ -51,6 +52,9 @@ import urllib.request
 FIELD_DIR = os.environ.get("X6100_FIELD_DIR", "/mnt/field")
 LOGS_DIR = os.path.join(FIELD_DIR, "logs")
 CONF = os.path.join(FIELD_DIR, "wavelog.conf")
+TAILSCALE_CONF = "/mnt/tailscale.conf"
+TAILSCALE_STATUS = "/run/tailscale/status"
+TAILNET_IPS = (ipaddress.ip_network("100.64.0.0/10"), ipaddress.ip_network("fd7a:115c:a1e0::/48"))
 TIMEOUT = 20
 RUN_LIMIT = 300      # the GUI waits for one run at a time
 KEEP_REFUSED = 100   # the newest in the web page's list; wavelog.failed.adi keeps them all
@@ -85,10 +89,10 @@ def hidden(text, conf):
     return text
 
 
-def read_conf():
+def read_conf(path=None):
     conf = {}
     try:
-        with open(CONF, errors="replace") as f:
+        with open(path or CONF, errors="replace") as f:
             for line in f:
                 k, sep, v = line.strip().partition("=")
                 if sep:
@@ -122,6 +126,44 @@ def api_url(url, path):
     return f"{url}/api/{path}"
 
 
+def tailnet_host(host):
+    """Full MagicDNS names and Tailscale IPs only. Leave short names to the LAN resolver."""
+    host = host.lower().rstrip(".")
+    if host.endswith(".ts.net"):
+        return True
+    try:
+        ip = ipaddress.ip_address(host)
+    except ValueError:
+        return False
+    return any(ip in net for net in TAILNET_IPS)
+
+
+class NoRedirect(urllib.request.HTTPRedirectHandler):
+    def redirect_request(self, *args):
+        # A redirect would make a fresh request without the proxy. Some API paths include the key.
+        return None
+
+
+def open_request(req, timeout, ctx):
+    if not tailnet_host(urllib.parse.urlsplit(req.full_url).hostname or ""):
+        return urllib.request.urlopen(req, timeout=timeout, context=ctx)
+
+    # Off takes effect even while the supervisor is still stopping. Never try the LAN as a fallback.
+    if read_conf(TAILSCALE_CONF).get("enabled") != "1":
+        raise Retry("Tailscale is off")
+    status = read_conf(TAILSCALE_STATUS)
+    proxy = status.get("proxy", "")
+    if status.get("state") != "running" or not re.fullmatch(r"127\.0\.0\.2:[0-9]{1,5}", proxy):
+        raise Retry("Tailscale is not connected")
+
+    # Explicit even with NO_PROXY set. HTTPS uses CONNECT and checks the original server's certificate.
+    req.add_header("Host", req.host)
+    req.set_proxy(proxy, "http")
+    opener = urllib.request.build_opener(urllib.request.ProxyHandler({}), urllib.request.HTTPSHandler(context=ctx),
+                                         NoRedirect())
+    return opener.open(req, timeout=timeout)
+
+
 def request(url, body, verify, timeout=TIMEOUT):
     """(HTTP code, parsed JSON or None, text); Retry when the server can't be reached. Also the web server's live
     link to Wavelog (wavelog_live.py, #245), which loads this file as a module and waits less: a frequency is soon old"""
@@ -131,7 +173,7 @@ def request(url, body, verify, timeout=TIMEOUT):
                                           "Content-Type": "application/json"})
     ctx = None if verify else ssl._create_unverified_context()
     try:
-        with urllib.request.urlopen(req, timeout=timeout, context=ctx) as r:
+        with open_request(req, timeout, ctx) as r:
             code, text = r.status, r.read().decode("utf-8", "replace")
     except urllib.error.HTTPError as e:
         with e:   # closed: the live link meets these at every refused post
@@ -314,7 +356,7 @@ def mark_sent(state, q, once=False, accepted=True):
     """q sent (or refused): not sent again as it stands, nor as any log holds it now (two copies of the QSO that
     differ, in two logs, went as one)"""
     if once:
-        if accepted:   # eQSL: remember the whole QSO, keep revisions only for refusals
+        if accepted:   # eQSL and GMA: remember the whole QSO, keep revisions only for refusals
             state["sent"][q["key"]] = q["t"]
             state["revs"].pop(q["key"], None)
             return
@@ -339,11 +381,11 @@ def mark_refused(state, q, why):
         del refused[key]
 
 
-def collect(state, queue, since, once=False):
+def collect(state, queue, since, once=False, eligible=None):
     """The QSOs logged since `since` into the queue: a new one, or one changed since it was sent ("fix"). One that
     waits goes as it stands at the run, and not at all when no log holds it any more (deleted, or its call or time
     corrected meanwhile) or each log holds it as it was sent (an edit undone). The logs that did not change since
-    the last run are not read again. In once mode (eQSL), an accepted key stays sent even after an
+    the last run are not read again. In once mode (eQSL and GMA), an accepted key stays sent even after an
     edit. Only refused records need revision history, and there are no old Wavelog keys."""
     files = state.setdefault("files", {})
     sent = state.setdefault("sent", {})
@@ -376,6 +418,8 @@ def collect(state, queue, since, once=False):
         found, held = [], set()
         for rec in adif_records(data):
             f = adif_fields(rec)
+            if eligible and not eligible(f):
+                continue
             t, key, rev = qso_time(f), qso_key(f), qso_rev(f)
             held.add(key)
             if t < since or (once and key in sent):
@@ -485,8 +529,8 @@ def cmd_sync(conf):
     return sync_queue("Wavelog", conf, deliver)
 
 
-def sync_queue(service, conf, deliver, once=False):
-    """Shared by x6100-wavelog and x6100-eqsl. Only the transport and station selection differ.
+def sync_queue(service, conf, deliver, once=False, eligible=None):
+    """Shared by Wavelog, eQSL and GMA. An optional eligibility check filters records before queuing.
     deliver returns ok, dupe or reject, or raises Wait (one station), Retry or Fail (whole run)."""
     name = service.lower()
     state_file = os.path.join(FIELD_DIR, name + ".state")
@@ -498,7 +542,7 @@ def sync_queue(service, conf, deliver, once=False):
         state = load_json(state_file, {})
         queue = load_json(queue_file, [])
         since = int(conf.get("since") or 0) or int(time.time())
-        collect(state, queue, since, once)
+        collect(state, queue, since, once, eligible)
         save_json(queue_file, queue)
         save_json(state_file, state)
         ok, dupe, bad, last, nobody, kept = 0, 0, [], "", [], []

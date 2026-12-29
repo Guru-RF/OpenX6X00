@@ -13,6 +13,7 @@
 #include "hfdl.h"
 #include "hfdl_decoder.h"
 #include "keyboard.h"
+#include "live_map.h"
 #include "map_geo.h"
 #include "msg_box.h"
 #include "qth/qth.h"
@@ -36,11 +37,12 @@ enum view {
     STATIONS,
     LOG,
     SPLIT,
-    FULL
+    FULL,
+    WORLD
 };
 static enum view   view;
 static app_frame_t frame;
-static lv_obj_t   *table, *plot, *history, *legend;
+static lv_obj_t   *table, *plot, *history, *legend, *world_btn, *world;
 static lv_timer_t *timer;
 static int         sel, rows;
 static int         active   = -1;
@@ -70,11 +72,11 @@ static void log_cb(button_data_t *b) {
     show(LOG);
 }
 static void map_cb(button_data_t *b) {
-    show(view == SPLIT ? FULL : SPLIT);
+    show(view == SPLIT ? FULL : view == FULL ? WORLD : SPLIT);
 }
 static void range_cb(button_data_t *b) {
     range_i = (range_i + 1) % (sizeof(ranges) / sizeof(*ranges));
-    show(view < SPLIT ? SPLIT : view);
+    show(view == FULL ? FULL : SPLIT);
 }
 
 static void tune_cb(button_data_t *b) {
@@ -91,7 +93,7 @@ static const char *tune_label(void) {
 }
 
 static const char *map_label(void) {
-    return view == SPLIT ? "Full map" : "Split map";
+    return view == SPLIT ? "Full radar" : view == FULL ? "World map" : "Split radar";
 }
 
 static button_data_t  stations_btn = {.type = BTN_TEXT, .label = "Stations", .press = stations_cb};
@@ -103,6 +105,18 @@ static buttons_page_t page         = {
     {&stations_btn, &tune_btn, &log_btn, &map_btn, &range_btn}
 };
 
+static void draw_world(void) {
+    live_map_pt_t points[HFDL_TRACKS];
+    for (int i = 0; i < data.count; i++) {
+        const hfdl_track_t *t = &data.tracks[i];
+        points[i].lat         = t->lat;
+        points[i].lon         = t->lon;
+        points[i].kind        = LIVE_MAP_ACTIVE;
+        snprintf(points[i].label, sizeof(points[i].label), "%s", t->name);
+    }
+    live_map_draw(points, data.count, 0, 0, 0, NULL, NULL);
+}
+
 static void status(void) {
     hfdl_channel_t ch = hfdl_channel(active >= 0 ? active : sel);
     if (active >= 0)
@@ -110,7 +124,10 @@ static void status(void) {
     else
         lv_label_set_text(frame.head_left, "HFDL   Stopped");
     lv_label_set_text_fmt(frame.head_right, "%u frames   %u ACARS", data.frames, data.messages);
-    if (view >= SPLIT) {
+    if (view == WORLD) {
+        lv_label_set_text_fmt(frame.status, "World map   %d aircraft in last 30 min", data.count);
+        draw_world();
+    } else if (view == SPLIT || view == FULL) {
         const char *source;
         if (!station_position(&lat, &lon, &source)) {
             lat    = ch.station->lat;
@@ -167,14 +184,26 @@ static void visible(lv_obj_t *o, bool on) {
 }
 
 static void show(enum view v) {
-    if (view == FULL && v != FULL) {
-        lv_obj_set_parent(plot, dialog.obj);
-        visible(legend, false);
+    if (v == WORLD && !world) {
+        world = live_map_create(dialog.obj, APP_FRAME_W, APP_FRAME_BODY_H);
+        if (!world) {
+            msg_update_text_fmt("HFDL: not enough memory for world map");
+            v = SPLIT;
+        } else {
+            lv_obj_set_pos(world, APP_FRAME_X, APP_FRAME_BODY_Y);
+        }
+    } else if (v != WORLD && world) {
+        lv_obj_del(world);
+        world = NULL;
     }
+    if (view == FULL && v != FULL)
+        lv_obj_set_parent(plot, dialog.obj);
     view = v;
     visible(table, v == STATIONS);
     visible(history, v == LOG || v == SPLIT);
-    visible(plot, v >= SPLIT);
+    visible(plot, v == SPLIT || v == FULL);
+    visible(legend, v == FULL);
+    visible(world_btn, v == FULL);
     int offset = v == SPLIT ? APP_FRAME_BODY_H + 6 : 0;
     if (v == SPLIT || v == LOG) {
         lv_obj_set_x(history, APP_FRAME_X + offset);
@@ -186,7 +215,6 @@ static void show(enum view v) {
         lv_obj_set_parent(plot, lv_scr_act());
         lv_obj_set_pos(plot, 0, 0);
         lv_obj_set_size(plot, BOARD_DISP_W, BOARD_DISP_H);
-        visible(legend, true);
     } else if (v == SPLIT) {
         app_frame_body(plot);
         lv_obj_set_width(plot, APP_FRAME_BODY_H);
@@ -238,6 +266,8 @@ static void decoded(const char *line) {
 
 static void tick(lv_timer_t *t) {
     unsigned before = data.messages;
+    unsigned frames = data.frames;
+    int      tracks = data.count;
     hfdl_expire(&data, time(NULL));
     if (active >= 0) {
         if (cparam_i_get(cfg_fg_freq) != hfdl_channel(active).hz || cparam_i_get(cfg_cur_mode) != radio_mode_usb) {
@@ -252,6 +282,9 @@ static void tick(lv_timer_t *t) {
     }
     if (before != data.messages && (view == SPLIT || view == LOG))
         show_log();
+    /* A new frame can move an existing aircraft without adding an ACARS message. */
+    if (view == WORLD && frames == data.frames && tracks == data.count)
+        return;
     status();
 }
 
@@ -260,9 +293,9 @@ static void step(int32_t dir) {
         int n   = sizeof(ranges) / sizeof(*ranges);
         range_i = ((int)range_i + dir % n + n) % n;
         status();
-    } else if (view != STATIONS) {
+    } else if (view == LOG || view == SPLIT) {
         lv_obj_scroll_by(history, 0, -dir * 30, LV_ANIM_OFF);
-    } else {
+    } else if (view == STATIONS) {
         sel           = LV_CLAMP(0, sel + dir, rows - 1);
         lv_table_t *t = (lv_table_t *)table;
         int         y = t->row_h[sel] / 2 - lv_obj_get_content_height(table) / 2;
@@ -282,17 +315,21 @@ static void map_tap(lv_event_t *e) {
     show(view == FULL ? SPLIT : FULL);
 }
 
+static void world_tap(lv_event_t *e) {
+    show(WORLD);
+}
+
 static void enter(void) {
     if (view == STATIONS)
         tune();
     else
-        show(view == FULL ? SPLIT : STATIONS);
+        show(view == FULL || view == WORLD ? SPLIT : STATIONS);
 }
 
 static void key_cb(lv_event_t *e) {
     switch (*(uint32_t *)lv_event_get_param(e)) {
         case LV_KEY_ESC:
-            if (view == FULL)
+            if (view == FULL || view == WORLD)
                 show(SPLIT);
             else
                 dialog_destruct();
@@ -371,7 +408,17 @@ static void construct_cb(lv_obj_t *parent) {
     lv_obj_set_width(legend, 180);
     lv_obj_set_style_text_font(legend, &sony_18, 0);
     lv_obj_set_style_text_color(legend, TC(text), 0);
-    visible(legend, false);
+    /* Full radar covers the soft keys. Keep the next view reachable by touch. */
+    world_btn = lv_label_create(plot);
+    lv_label_set_text(world_btn, "World map");
+    lv_obj_set_style_text_font(world_btn, &sony_20, 0);
+    lv_obj_set_style_text_color(world_btn, TC(sel_text), 0);
+    lv_obj_set_style_bg_color(world_btn, TC(sel_bg), 0);
+    lv_obj_set_style_bg_opa(world_btn, LV_OPA_COVER, 0);
+    lv_obj_set_style_pad_all(world_btn, 12, 0);
+    lv_obj_align(world_btn, LV_ALIGN_TOP_RIGHT, -12, 12);
+    lv_obj_add_flag(world_btn, LV_OBJ_FLAG_CLICKABLE);
+    lv_obj_add_event_cb(world_btn, world_tap, LV_EVENT_CLICKED, NULL);
     app_frame_create(&frame, dialog.obj);
     history = make_table();
     lv_table_set_col_cnt(history, 1);
@@ -408,6 +455,7 @@ static void destruct_cb(void) {
     lv_timer_del(timer);
     if (view == FULL)
         lv_obj_del(plot); /* parented to the screen */
+    world = NULL; /* deleted with the dialog */
     view = STATIONS;
     stop();
     digi_textlog_end();

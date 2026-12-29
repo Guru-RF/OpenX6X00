@@ -101,7 +101,7 @@ int32_t cparam_i_get(const ComputedParamInt *p) {
 /* One MSG > CW message, with the keyer's own words */
 int params_msg_cw_list(char (*out)[PARAMS_MSG_CW_LEN], int max) {
     if (max > 0) {
-        snprintf(out[0], PARAMS_MSG_CW_LEN, "%s", "{HIS} de {CALL} tu");
+        snprintf(out[0], PARAMS_MSG_CW_LEN, "%s", "{HIS} de {CALL} tu {LOG}");
     }
     return max > 0 ? 1 : 0;
 }
@@ -214,22 +214,7 @@ unsigned cw_encoder_done(void) {
     return done_no;
 }
 
-/* As cw_encoder.c: {CALL} is our call when one is set, else left */
-const char *cw_encoder_expand(const char *text) {
-    static char buf[512];
-    size_t      n = 0;
-
-    for (; *text && n < sizeof(buf) - 16; text++) {
-        if (params.callsign.x[0] && !strncasecmp(text, "{CALL}", 6)) {
-            n += snprintf(buf + n, sizeof(buf) - n, "%s", params.callsign.x);
-            text += 5;
-        } else {
-            buf[n++] = *text;
-        }
-    }
-    buf[n] = 0;
-    return buf;
-}
+const char *panel_last_call(void) { return "OTHER"; }
 
 /* What reads the band (cw.cpp): the sinks the dialog registers; DeepCW, when chosen and there, while it reads for the
  * console */
@@ -293,7 +278,12 @@ bool scheduler_put(scheduler_fn_t fn, void *arg, size_t arg_size) {
 }
 
 static char log_line[64];
-static int  log_opened;
+static int  log_opened, logged;
+
+void cw_field_log_qso(const char *line) {
+    snprintf(log_line, sizeof(log_line), "%s", line);
+    logged++;
+}
 
 void cw_field_log_open_with(const char *line) {
     snprintf(log_line, sizeof(log_line), "%s", line);
@@ -543,6 +533,7 @@ static void dialog(void) {
     press(3, 1);
     check(sends == 4 && !strcmp(sent_log[3], "DL1ABC DE ON6URE TU "), "a MSG > CW message, {HIS} the DX: [%s]", sent_log[3]);
 
+    check(logged == 1 && !strcmp(log_line, "DL1ABC 589 599"), "{LOG} takes the console's Log QSO line [%s]", log_line);
     press(2, 2);
     check(log_opened == 1 && !strcmp(log_line, "DL1ABC 589 599"), "Log QSO: the box with [%s], nothing logged by itself", log_line);
 
@@ -551,6 +542,7 @@ static void dialog(void) {
     type("first line");
     key(LV_KEY_ENTER);
     pass(200);
+    press(3, 1);   /* a queued {LOG}, stopped before its send */
     type("second");
     key(LV_KEY_ENTER);
     key_at = 5;
@@ -563,14 +555,14 @@ static void dialog(void) {
     check(strstr(cwq_text(), "FIRST") && !strstr(cwq_text(), "FIRST LINE") && !strstr(cwq_text(), "SECOND"),
           "the text has what went out, no more");
     pass(3000);
-    check(sends == 5, "nothing is sent after the stop");
+    check(sends == 5 && logged == 1, "nothing sent or logged after the stop");
 
     type("again");
     key(LV_KEY_ENTER);
     pass(200);
     stops = 0;
     press(0, 2);
-    check(stops >= 1 && keyer == CW_ENCODER_IDLE, "Stop: the keyer stopped");
+    check(stops >= 1 && keyer == CW_ENCODER_IDLE && logged == 1, "Stop: the keyer stopped, no stale log");
     keying_on = false;
 
     press(0, 3);

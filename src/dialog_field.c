@@ -656,8 +656,8 @@ static bool job_start(job_done_t done, const char *fmt, ...) {
     return true;
 }
 
-/* Wavelog and eQSL read the day and activation logs. Each enabled service has its own worker
- * and retry timer so a slow server never holds up the other upload or the GUI. */
+/* Wavelog, eQSL and GMA read the day and activation logs. Each enabled service has its own worker
+ * and retry timer so a slow server never holds up another upload or the GUI. */
 typedef struct {
     const char *name, *conf, *cmd;
     unsigned    delay;
@@ -669,6 +669,13 @@ static log_upload_t wavelog = {.name = "Wavelog", .conf = FIELD_DIR "/wavelog.co
                                .cmd = "x6100-wavelog sync 2>/dev/null"};
 static log_upload_t eqsl = {.name = "eQSL", .conf = FIELD_DIR "/eqsl.conf",
                             .cmd = "x6100-eqsl sync 2>/dev/null", .delay = 3};
+#ifdef HOST_BUILD
+#define GMA_LIVE BOARD_DATA "/run/x6100-gma.live"
+#else
+#define GMA_LIVE "/run/x6100-gma.live"
+#endif
+static log_upload_t gma = {.name = "GMA", .conf = GMA_LIVE,
+                           .cmd = "x6100-gma sync 2>/dev/null", .delay = 3};
 
 typedef struct {
     log_upload_t *upload;
@@ -755,13 +762,30 @@ static void upload_kick(log_upload_t *upload, bool loud) {
 static void upload_logs(bool loud) {
     upload_kick(&wavelog, loud);
     upload_kick(&eqsl, loud);
+    upload_kick(&gma, loud);
 }
 
 static void uploads_start_cb(lv_timer_t *t) {
     upload_logs(false);    /* what waited at the last switch off */
 }
 
+/* Save atomically replaces the live switch in /run. Resume a paused queue even if
+ * the operator logs no more contacts. The normal worker owns subsequent retries. */
+static void gma_switch_cb(lv_timer_t *t) {
+    static ino_t seen;
+    struct stat  sb;
+
+    if (stat(GMA_LIVE, &sb) != 0) {
+        seen = 0;
+    } else if (seen != sb.st_ino) {
+        seen = sb.st_ino;
+        upload_kick(&gma, false);
+    }
+}
+
 void dialog_field_uploads_start(void) {
+    unlink(GMA_LIVE);   /* a GUI restart also ends live logging */
+    lv_timer_create(gma_switch_cb, 5000, NULL);
     lv_timer_set_repeat_count(lv_timer_create(uploads_start_cb, 60000, NULL), 1);
 }
 

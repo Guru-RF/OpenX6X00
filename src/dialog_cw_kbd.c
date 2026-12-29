@@ -14,6 +14,8 @@
 #include "cfg/cfg_api.h"
 #include "cw.h"
 #include "cw_encoder.h"
+#include "cw_macro.h"
+#include "cw_field.h"
 #include "cw_decoder/morse_code.h"
 #include "params/params.h"
 #include "events.h"
@@ -128,6 +130,7 @@ static bool        on_screen_kbd;
 static char history[HISTORY_MAX + 1]; /* sent */
 static char sending[512];             /* being keyed */
 static char queue[512];               /* waiting */
+static char queued_log[16];           /* {HIS} as it went into the queue */
 
 static bool cw_mode(void) {
     int32_t m = cparam_i_get(cfg_cur_mode);
@@ -227,7 +230,7 @@ static void timer_cb(lv_timer_t *t) {
         if (queue[0] && cw_mode()) {
             snprintf(sending, sizeof(sending), "%s", queue);
             queue[0] = 0;
-            cw_encoder_send(sending, false);
+            if (cw_encoder_send(sending, false) && queued_log[0]) cw_field_log_qso(queued_log);
         }
     }
     update_view();
@@ -241,13 +244,18 @@ static void enqueue(const char *text) {
 /* space: a word space after the text (a typed line); without it the Link paddle sends letter by letter.
  * False out of CW: nothing queued */
 static bool enqueue_raw(const char *text, bool space) {
-    size_t len = strlen(queue);
-
-    text = cw_encoder_expand(text);
+    size_t      len = strlen(queue);
+    const char *log_call;
 
     if (!cw_mode()) {
         msg_update_text_fmt("Set CW mode to transmit");
         return false;
+    }
+    if (len >= sizeof(queue) - 1) return false;
+    text = cw_macro_expand(text, NULL, &log_call);
+    if (!len) queued_log[0] = 0;
+    if (log_call && !queued_log[0] && len + strlen(text) < sizeof(queue) - 1) {
+        snprintf(queued_log, sizeof(queued_log), "%s", log_call);
     }
     for (; *text && len < sizeof(queue) - 2; text++) {
         if (*text != '#') {

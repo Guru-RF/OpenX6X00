@@ -1,0 +1,123 @@
+#!/usr/bin/python3 -IB
+# SPDX-License-Identifier: LGPL-2.1-or-later
+"""cqGMA live logging, using the same ADIF reader and once-only queue as eQSL.
+https://www.gma.rocks/doc/index.php?file=logging_api_documentation.md
+"""
+import http.client
+import importlib.machinery
+import importlib.util
+import json
+import os
+import signal
+import ssl
+import sys
+
+loader = importlib.machinery.SourceFileLoader("wavelog", os.path.join(os.path.dirname(__file__), "x6100-wavelog"))
+spec = importlib.util.spec_from_loader(loader.name, loader)
+logs = importlib.util.module_from_spec(spec)
+loader.exec_module(logs)
+CONF = os.path.join(logs.FIELD_DIR, "gma.conf")
+LIVE = "/run/x6100-gma.live"
+
+
+def read(path):
+    try:
+        with open(path, encoding="utf-8") as f:
+            return dict(line.rstrip("\n").split("=", 1) for line in f if "=" in line)
+    except FileNotFoundError:
+        return {}
+
+
+def reference(fields, prefix):
+    for name in ("sig_info", "sota_ref", "pota_ref"):
+        ref = fields.get(prefix + name, "").strip()
+        if ref:
+            return ref.upper()
+    return ""
+
+
+def eligible(fields):
+    # The API requires MAINREF for an activation or WKDREF for a chase.
+    return reference(fields, "my_") or reference(fields, "")
+
+
+def record(fields):
+    qso = {"ID": str(logs.qso_time(fields)), "ACTION": "A", "DATE": fields["qso_date"],
+           "UTC": fields["time_on"][:4], "WKDCALL": fields["call"],
+           "MYCALL": fields.get("station_callsign") or fields.get("operator"),
+           "MODE": fields.get("submode") or fields.get("mode"),
+           "RSTS": fields.get("rst_sent"), "RSTR": fields.get("rst_rcvd")}
+    if fields.get("band"):
+        qso["BAND"] = fields["band"].upper()
+    else:
+        qso["MHZ"] = fields.get("freq")
+    for key, value in qso.items():
+        if not value:
+            raise logs.Wait(f"missing {key}")
+    optional = {"MAINREF": reference(fields, "my_"), "WKDREF": reference(fields, ""),
+                "OPERATOR": fields.get("operator"), "MYLOC": fields.get("my_gridsquare")}
+    qso.update((k, v) for k, v in optional.items() if v)
+    return qso
+
+
+def post(auth, logc, qso):
+    body = json.dumps({"USER": auth["username"], "PSWD": auth["password"], "DUMP": 0,
+                       "LIVE": 1, "LOGC": logc, "QSO": [qso]}, ensure_ascii=False).encode("utf-8")
+    conn = http.client.HTTPSConnection("www.gma.rocks", timeout=logs.TIMEOUT, context=ssl.create_default_context())
+    try:
+        conn.request("POST", "/api/log/", body, {"Content-Type": "application/json", "User-Agent": logs.user_agent})
+        response = conn.getresponse()
+        if response.status in (401, 403):
+            raise logs.Fail("login refused")
+        if response.status != 200:
+            raise logs.Retry(f"server HTTP {response.status}")
+        reply = json.loads(response.read(65536))
+    except ssl.SSLCertVerificationError:
+        raise logs.Fail("certificate refused")
+    except (OSError, http.client.HTTPException, ValueError):
+        raise logs.Retry("no connection")
+    finally:
+        conn.close()
+    # Do not expose server text, even on a refusal. It may echo the request.
+    if not isinstance(reply, dict) or "EXIT_ERROR" not in reply:
+        raise logs.Retry("not GMA's answer")
+    if reply["EXIT_ERROR"] != "NONE" or reply.get("CHECKLOG") != "all fine":
+        raise logs.Fail("check account and QSO")
+    if not any(str(reply.get(k)) == "1" for k in ("ACTQSOINS", "ACTQSOUPD", "CHSQSOINS", "CHSQSOUPD")):
+        raise logs.Fail("no QSO confirmed")
+    return "ok"
+
+
+def sync():
+    live = read(LIVE)
+    if live.get("enabled") != "1" or not live.get("since", "").isdigit() or not int(live["since"]):
+        return "off"
+    auth = read(CONF)
+    if not auth.get("username") or not auth.get("password"):
+        return "off"
+    if not live.get("logc", "").isdigit():
+        raise logs.Fail("software ID needed")
+
+    def deliver(rec):
+        if read(LIVE) != live or read(CONF) != auth:
+            raise logs.Fail("settings changed")
+        return post(auth, int(live["logc"]), record(logs.adif_fields(rec)))
+
+    return logs.sync_queue("GMA", live, deliver, once=True, eligible=eligible)
+
+
+def main(argv):
+    signal.signal(signal.SIGALRM, lambda *_: (print("error GMA: timed out"), sys.exit(1)))
+    signal.alarm(logs.RUN_LIMIT)
+    try:
+        result = sync() if argv == ["sync"] else "error usage: x6100-gma sync"
+    except (logs.Fail, logs.Retry) as e:
+        result = f"error GMA: {e}"
+    except Exception:
+        result = "error GMA: check settings and SD card"
+    print(result)
+    return 0 if result.split()[0] in ("ok", "off") else 1
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

@@ -184,9 +184,9 @@ int cw_encoder_sent() {
     return keyer == CW_ENCODER_IDLE ? 0 : key_at;
 }
 
-const char *cw_encoder_expand(const char *text) {
-    return text;
-}
+params_t params;
+const char *panel_last_call(void) { return ""; }
+void cw_field_log_qso(const char *line) { (void)line; abort(); }
 
 /* font_select.c's question to the GUI's languages (src/i18n.cpp): no language font, English */
 const char *i18n_font(void) {

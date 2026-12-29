@@ -1,7 +1,7 @@
 /*
  *  SPDX-License-Identifier: LGPL-2.1-or-later
  *
- *  OpenX6X00 - a world map with points on it (live_map.h): the DMR app's Map. The land and the lines of a view are
+ *  OpenX6X00 - a world map with points on it (live_map.h). The land and the lines of a view are
  *  drawn once and kept under the canvas; each drawing copies them back and puts the points on top.
  *
  *  From condoruy's CX8ANM edition of OpenX6X00 (its live_map.c, 6b640aaf).
@@ -112,6 +112,27 @@ static bool on_map(lv_point_t p) {
     return p.x >= 0 && p.y >= 0 && p.x < m.w && p.y < m.h;
 }
 
+/* As on the FT8 map, omit overlapping labels. Draw the dots last so none are hidden. */
+static void active_labels(const live_map_pt_t *pts, int n) {
+    lv_area_t placed[n];
+    int       count = 0;
+    for (int i = 0; i < n; i++) {
+        if (pts[i].kind != LIVE_MAP_ACTIVE || !pts[i].label[0]) continue;
+        lv_point_t c = project(pts[i].lat, pts[i].lon);
+        if (!on_map(c)) continue;
+        lv_coord_t w = text_w(pts[i].label, &sony_16);
+        lv_coord_t h = lv_font_get_line_height(&sony_16);
+        lv_coord_t x = c.x + 6 + w < m.w ? c.x + 6 : c.x - 6 - w;
+        lv_coord_t y = LV_CLAMP(0, c.y - h / 2, m.h - h);
+        lv_area_t  a = {x - 2, y, x + w + 2, y + h};
+        bool       free_spot = true;
+        for (int j = 0; j < count && free_spot; j++) free_spot = !_lv_area_is_on(&a, &placed[j]);
+        if (!free_spot) continue;
+        placed[count++] = a;
+        text(x, y, &sony_16, TC(text), pts[i].label);
+    }
+}
+
 static void box_draw(const char *box, lv_point_t hl, bool has_hl) {
     char         lines[6][64];
     int          n = 0;
@@ -157,13 +178,22 @@ static void box_draw(const char *box, lv_point_t hl, bool has_hl) {
 void live_map_draw(const live_map_pt_t *pts, int n, int zoom, double clat, double clon, const char *box,
                    const char *footer) {
     if (!m.canvas) return;
-    int hl = -1;
-    for (int i = 0; i < n; i++)
+    int  hl = -1;
+    bool polar = false, labels = false;
+    for (int i = 0; i < n; i++) {
         if (pts[i].kind == LIVE_MAP_HIGHLIGHT) hl = i;
-    if (zoom <= 1)
+        if (pts[i].kind == LIVE_MAP_ACTIVE && pts[i].label[0]) labels = true;
+        if (pts[i].lat < MAP_LAT_BOT || pts[i].lat > MAP_LAT_TOP) polar = true;
+    }
+    if (zoom <= 1) {
         m.view = map_geo_world(m.w, m.h, hl >= 0 ? pts[hl].lon : clon);
-    else
+        if (zoom == 0 && polar) {
+            m.view.clat     = 0;
+            m.view.lat_span = 180;
+        }
+    } else {
         m.view = map_geo_zoom(m.w, m.h, zoom, hl >= 0 ? pts[hl].lat : clat, hl >= 0 ? pts[hl].lon : clon);
+    }
 
     size_t size = LV_CANVAS_BUF_SIZE_TRUE_COLOR(m.w, m.h);
     void  *buf  = (void *)lv_canvas_get_img(m.canvas)->data;
@@ -175,6 +205,7 @@ void live_map_draw(const live_map_pt_t *pts, int n, int zoom, double clat, doubl
         memcpy(buf, m.base, size);
     }
 
+    if (labels) active_labels(pts, n);
     for (int pass = 0; pass < 2; pass++)          /* the idle ones first, under the active ones */
         for (int i = 0; i < n; i++) {
             if (i == hl || (pts[i].kind == LIVE_MAP_ACTIVE) != pass) continue;

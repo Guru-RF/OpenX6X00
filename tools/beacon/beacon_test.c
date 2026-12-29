@@ -28,7 +28,7 @@
 #include "cw_encoder.h"
 #include "msg_box.h"
 #include "opera.h"
-#include "panel.h"
+#include "cw_field.h"
 #include "params/params.h"
 #include "radio.h"
 #include "util.h"
@@ -172,7 +172,7 @@ static void changed(void *subj) {
 
 params_t params = {.cw_encoder_period = 10, .callsign = {"ON6URE"}};
 
-const char *panel_last_call(void) {
+const char *cw_field_dx_call(void) {
     return "";
 }
 
