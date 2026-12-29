@@ -76,6 +76,8 @@ static vlink_out_t step(vlink_t *l, const vlink_cfg_t *c, const vlink_in_t *in) 
         case VLINK_RELAY:
         case VLINK_ID:
             if (!in->keyed) {
+                /* Its thread looks at the operator's key too and may be first: the rest of the message not sent */
+                l->cut = l->cut || (in->operator_key && l->state == VLINK_RELAY);
                 tx_over(l, c, in, &out);
                 break;
             }
