@@ -2,9 +2,9 @@
  *  SPDX-License-Identifier: LGPL-2.1-or-later
  *
  *  OpenX6X00 - Flights: the aircraft within a range of the radio, as ADS-B receivers of volunteers hear them (the
- *  x6100-flights helper asks airplanes.live, else adsb.lol). A plot with north up and the radio in the middle, and the
+ *  x6100-flights helper asks adsb.lol). A plot with north up and the radio in the middle, and the
  *  list, the nearest first, with distance and bearing; the MFK chooses one, the lines under the list say more of it.
- *  Asked when the app opens and then as the helper says (20 s, 60 s from adsb.lol), only while the app is open and
+ *  Asked when the app opens and then every 60 s, only while the app is open and
  *  the screen lit. The position: the radio's GPS, the phone's, else the QTH locator (station_position), sent rounded
  *  to 0.1 degree by the helper.
  *
@@ -444,7 +444,7 @@ static void show_status(void) {
     /* The data's source is always named, as its users are asked to */
     const char *credit = data ? str(data, "credit") : "";
 
-    if (!credit[0]) credit = "airplanes.live, adsb.lol (ODbL)";
+    if (!credit[0]) credit = "adsb.lol (ODbL)";
     if (!pos_src[0])
         lv_label_set_text_fmt(frame.status, "#%06x %s#", theme_hex(TC_warn),
                               _("No position: set the QTH locator in Settings > General, or plug in a GPS"));

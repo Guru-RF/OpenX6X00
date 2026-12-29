@@ -4834,7 +4834,7 @@ msgid "%d aircraft   %d km"
 msgstr ""
 
 #: src/dialog_flights.c
-msgid "airplanes.live, adsb.lol (ODbL)"
+msgid "adsb.lol (ODbL)"
 msgstr ""
 
 #: src/dialog_flights.c
