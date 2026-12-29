@@ -5711,6 +5711,7 @@ static void make_display_page() {
     card_end(row);
 
     row = card_begin("WATERFALL");
+    row = make_param_switch(row, "Waterfall", cfg_sm.p_wf_show);
     row = make_wf_mode(row);
     row = make_auto_offset(row);
     row = make_grid_min_max(row);

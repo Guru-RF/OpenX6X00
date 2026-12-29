@@ -391,6 +391,9 @@ class SettingsManager {
 #endif
     Parameter<int32_t> p_smeter_rfg{"smeter_rfg", 60, 0, 200,
         StorageType::GLOBAL, pending_writes_, &global_params_};
+    // Main screen only. Walkie has its own mini waterfall.
+    Parameter<int32_t> p_wf_show{"wf_show", true, 0, 1,
+        StorageType::GLOBAL, pending_writes_, &global_params_};
     // Waterfall lines/s: 1 = 5, 2 = 7.5 (frames averaged, less noisy),
     // 3 = 15 (default), 4 = 20, 5 = 30
     Parameter<int32_t> p_waterfall_speed{"waterfall_speed", 3, 1, 5,

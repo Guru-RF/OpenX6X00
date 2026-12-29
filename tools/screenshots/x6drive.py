@@ -13,6 +13,7 @@ devices; the events are written into their nodes as if pressed.
   inner N           the X6200's inner MFK ring, N detents
   sleep S           wait S seconds (floats allowed)
   shot NAME         the screen into /tmp/shots/NAME.raw (SIGUSR1 to the GUI)
+  display NAME N    host only: set a numeric Display option as the web page does
 
 The radio's model comes from the device tree: the X6200's keypad has other codes for APP, KEY,
 MSG, DFN, ATU and FST, no LOCK, PRE, VM or AGC key, and no POWER key device (its base reports
@@ -123,6 +124,20 @@ def shot(name):
     os.rename(dump(), os.path.join(SHOTS, name + ".raw"))
 
 
+def display(name, value):
+    import json
+    import socket
+
+    with socket.socket(socket.AF_UNIX) as sock:
+        sock.settimeout(5)
+        sock.connect(os.path.join(TMP, "x6100_cfg.sock"))
+        sock.sendall(json.dumps({"cmd": "disp_set", "text": name, "val": value}).encode() + b"\n")
+        with sock.makefile() as reply:
+            result = json.loads(reply.readline())
+        if result.get("t") != "ok":
+            sys.exit(f"display {name} {value}: {result}")
+
+
 def run(lines, take=shot):
     """The commands of a script; take(NAME) for each shot. On the radio whatever is still down at
     the end is let go, also when a line fails (a typo, a shot that never came): "down PTT" left
@@ -146,6 +161,8 @@ def run(lines, take=shot):
                 time.sleep(float(w[1]))
             elif cmd == "shot":
                 take(w[1])
+            elif cmd == "display" and DEV_DIR:
+                display(w[1], int(w[2]))
             else:
                 sys.exit(f"unknown command: {line.strip()}")
             time.sleep(0.35)   # the GUI redraws

@@ -105,6 +105,7 @@ static const struct {
     Parameter<int32_t> *p;
     int32_t             min, max;
 } disp_ints[] = {
+    {"wf_show", &cfg_sm.p_wf_show, 0, 1},
     {"wf_mode", &cfg_sm.p_wf_mode, 0, 1},
     {"wf_3d", &cfg_sm.p_wf_3d, 0, 1},             /* live, waterfall_view.c reads them at each draw */
     {"wf_3d_colors", &cfg_sm.p_wf_3d_colors, 0, 2},

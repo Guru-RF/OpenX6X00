@@ -96,6 +96,7 @@ ParamInt         *cfg_smeter_att          = nullptr;
 ParamInt         *cfg_smeter_att_bat      = nullptr;
 ParamInt         *cfg_smeter_rfg          = nullptr;
 ParamInt         *cfg_waterfall_speed     = nullptr;
+ParamInt         *cfg_wf_show             = nullptr;
 ParamInt         *cfg_wf_mode             = nullptr;
 ParamInt         *cfg_wf_3d               = nullptr;
 ParamInt         *cfg_wf_3d_colors        = nullptr;
@@ -392,6 +393,7 @@ void cfg_api_init(void (*on_db_error)(const char *)) {
 #endif
     cfg_smeter_rfg       = &cfg_sm.p_smeter_rfg;
     cfg_waterfall_speed  = &cfg_sm.p_waterfall_speed;
+    cfg_wf_show          = &cfg_sm.p_wf_show;
     cfg_wf_mode          = &cfg_sm.p_wf_mode;
     cfg_wf_3d            = &cfg_sm.p_wf_3d;
     cfg_wf_3d_colors     = &cfg_sm.p_wf_3d_colors;
