@@ -348,7 +348,7 @@ static void set_txpwr(float w) {
     if (atomic_load(&state) == RADIO_SWRSCAN && w > swrscan_pwr_w) w = swrscan_pwr_w;
 #endif
     /* An app open: its cap, but not over a TUNE's own power (#87), which holds the power to it instead */
-    if (digi_cap && tune_cap <= 0.0f && w > TX_PLAYER_MAX_PWR_W) w = TX_PLAYER_MAX_PWR_W;
+    if (digi_cap && tune_cap <= 0.0f) w = tx_digital_power(w);
     if (tune_cap > 0.0f && w > tune_cap) w = tune_cap;     /* PWR turned up, the battery's top, a restore */
     if (xvtr_cap > 0.0f && w > xvtr_cap) w = xvtr_cap;     /* whoever asks: PWR, an app's own, TUNE's, TCI, CAT */
     /* A TUNE keeps its own power: the base is in USB-D for it, and the user asked for that carrier */

@@ -190,7 +190,17 @@ callsign in FreeDV's own form (`src/freedv_text.c`) is ported from freedv/freedv
 voice decoder (vendored in `third-party/mbelib`, ISC, see its [UPSTREAM.md](third-party/mbelib/UPSTREAM.md)), is
 an independent decoder written from the published P25 half-rate vocoder standard (TIA-102.BABA-1) and the
 vocoder's patents, receive only; the AMBE+2 patents have expired in Europe, a US patent (US 8,359,197) may
-apply there until May 2028. RHVoice, the speech synthesizer of Settings > Voice, is not linked: the GUI opens the card
+apply there until May 2028.
+
+The Digital voice helper (`x6100-dv`, GPL-3.0-or-later) uses
+[mbelib-neo](https://github.com/arancormonk/mbelib-neo) and
+[pffft-neo](https://github.com/arancormonk/pffft-neo) by arancormonk.
+[The build](dv/CMakeLists.txt) pins the sources, excludes TETRA and installs
+the license and attribution files under `/usr/share/x6100/licenses/dv`.
+SmartSPOT served as the protocol reference for the DCS, Fusion DN and IAX2
+connections. Thanks to forshaws for proposing YSF.
+
+RHVoice, the speech synthesizer of Settings > Voice, is not linked: the GUI opens the card
 image's library when speech is turned on (LGPL-2.1-or-later, built without MAGE; its two C headers in
 `third-party/rhvoice`, see its [UPSTREAM.md](third-party/rhvoice/UPSTREAM.md)), with the voices SLT, Alan, BDL and CLB. The web server is LGPL-2.1
 ([webserver/LICENSE](webserver/LICENSE)). Every file keeps the copyright

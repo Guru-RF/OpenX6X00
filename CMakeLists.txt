@@ -100,6 +100,7 @@ else()
         add_subdirectory(tilemix)     # x6100-maps' pictures (the MAPS tile)
         if(NOT HOST_BUILD)
                 add_subdirectory(btcat)       # the radio's own programs
+                add_subdirectory(dv)          # Digital voice network and speech helper
                 add_subdirectory(svxnode)     # the SvxLink repeater's node on a reflector (src/node.c)
                 add_subdirectory(bootanim)
                 # The base firmware writer (tools/base_update/base_flash.c): on the X6200 Settings > Info > Base

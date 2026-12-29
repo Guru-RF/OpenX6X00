@@ -26,15 +26,15 @@
 
 #define BOX_W  796     /* the screen less the top bar's margins: nothing of the strip shows at the sides */
 #define COL_W  ((BOX_W - 4) / 2)
-#define ROW_H  34
+#define ROW_H  30
 #define HEAD_H 38
 #define HINT_H 28
 #define BOX_Y  (TOP_BAR_STD_H + 4)
 #define ROWS_N ((MODES_N + 1) / 2)    /* two columns, filled top to bottom, left first */
 #define BOX_H  (HEAD_H + ROWS_N * ROW_H + HINT_H + 8)
 
-/* The icon grid: five tiles to a row */
-#define T_COLS  5
+/* The icon grid: six tiles to a row */
+#define T_COLS  6
 #define T_GAP   4
 #define T_PAD   6
 #define T_W     ((BOX_W - 2 * T_PAD - (T_COLS - 1) * T_GAP) / T_COLS)
@@ -69,11 +69,12 @@ static const struct {
     {"NavTex", "", ACTION_APP_NAVTEX, -1, "navtex"},
     {"RADE", "FreeDV", ACTION_APP_FREEDV, -1, "text"},
     {"ALE", "HFLink", ACTION_APP_ALE, -1, "scan"},
+    {"DV", "Digital voice", ACTION_APP_DV, -1, "audio"},
 };
 
 #define MODES_N ((int)(sizeof(modes) / sizeof(modes[0])))
 
-/* Eight rows in the list, three in the grid, even with the tallest buttons. */
+/* Nine rows in the list, three in the grid, even with the tallest buttons. */
 _Static_assert(BOX_Y + BOX_H <= BOARD_DISP_H - BUTTONS_H_MAX, "Modes menu overlaps the buttons");
 _Static_assert(BOX_Y + T_BOX_H <= BOARD_DISP_H - BUTTONS_H_MAX, "Modes grid overlaps the buttons");
 

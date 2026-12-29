@@ -4161,7 +4161,7 @@ it, and the X6100 is not changed.
 ### Opening a mode
 
 APP (page 1) > Modes opens a menu: RTTY, PSK31, PSK63, Feld Hell, FT8, FT4, FT2, WSPR, Olivia
-(Contestia too, from the Olivia window's Mode), JTTY, JS8, SSTV, WeFax, NavTex, RADE, ALE. Turn the MFK to choose, press to open; the last used mode is marked.
+(Contestia too, from the Olivia window's Mode), JTTY, JS8, SSTV, WeFax, NavTex, RADE, ALE and [DV](#digital-voice). Turn the MFK to choose, press to open; the last used mode is marked.
 Pressing Modes again closes the menu.
 
 - Callsign and QTH: Settings > General > STATION.
@@ -4173,6 +4173,44 @@ Pressing Modes again closes the menu.
   subsequently tune a scheduled station.
 - Power is capped at 7 W while an app is open (see
   [Digital-mode TX level](#digital-mode-tx-level)).
+
+### Digital voice
+
+On the X6100 and X6200 open **APP > Modes > DV**. D-Star, AllStarLink and
+Fusion (YSF) all start **off**. This app talks over the internet. It never
+keys the RF transmitter or relays incoming audio to RF. While the page is
+open the radio uses the TX power setting capped at **7 W**. Leaving restores
+the usual limit.
+
+Set your callsign in **Settings > General > STATION**. Put one line for
+each network you use in `/mnt/digital-voice.conf` on the card. Replace the
+words in angle brackets with your own settings, without the brackets.
+Use the UDP port your peer specifies. The usual ports are shown below.
+
+```text
+dstar <host> 30051 <local-module> <reflector-ID> <target-module>
+allstar <host> 4569 <your-node-number> <target-node-number>
+ysf <host> 42000
+```
+
+- D-Star uses DCS, including DCS on XLX reflectors. Use single uppercase
+  letters for the modules and a base callsign of up to seven characters.
+- AllStarLink makes a direct IAX2 call using G.711 µ-law. Use a node that
+  accepts your node number and address on its `radio` account. This app
+  does not register a node or handle password challenges.
+- Fusion uses DN (V/D mode 2) on the reflector's default room, DG-ID 0.
+
+Choose **D-Star**, **AllStarLink** or **Fusion** with F1 through F3. Check
+the destination and press **On / Off** (F4). Press and release the radio's
+**PTT** once to connect. Nothing goes to the network before this press.
+When **Listening** appears, hold the radio's PTT to talk into the hand mic
+and release to listen. Leave the hand mic's own PTT alone, as it can key RF.
+Changing mode, pressing F4 again or leaving with **Back** (F5) disconnects
+and switches the mode off.
+
+D-Star uses AMBE and Fusion DN uses AMBE+2. The radio build supplies both
+through the mbelib-neo software vocoder in the digital voice helper. Neither
+needs a separate AMBE3000 or ThumbDV. AllStarLink uses no AMBE vocoder.
 
 ### FT8 and FT4
 

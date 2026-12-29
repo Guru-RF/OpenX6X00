@@ -125,6 +125,7 @@
 #include "dialog_meteo.h"
 #include "dialog_swl.h"
 #include "dialog_svx.h"
+#include "dialog_dv.h"
 #include "dialog_dmr.h"
 #include "voice_net.h"
 #include "first_start.h"
@@ -692,6 +693,7 @@ static const char *app_name(press_action_t a) {
         case ACTION_APP_JTTY:       return "JTTY";
         case ACTION_APP_HELL:       return "Feld Hell";
         case ACTION_APP_ALE:        return "ALE";
+        case ACTION_APP_DV:         return "Digital voice";
         case ACTION_APP_CHANNELS:   return "Channels";
         case ACTION_APP_BIRDIE:     return "Birdie Cal";
         case ACTION_APP_PROPAGATION: return "Propagation";
@@ -783,6 +785,7 @@ static void start_app(press_action_t app_action, int32_t rtty_freq, int32_t rtty
             radio_set_digi_cap(true);
             break;
         case ACTION_APP_RTTY:
+        case ACTION_APP_DV:
         case ACTION_APP_ALE:    /* it goes to the channel of its list nearest to the dial */
             radio_set_digi_cap(true);
             break;
@@ -817,6 +820,7 @@ static void start_app(press_action_t app_action, int32_t rtty_freq, int32_t rtty
         {ACTION_APP_JTTY, &dialog_jtty},
         {ACTION_APP_HELL, &dialog_hell},
         {ACTION_APP_ALE, &dialog_ale},
+        {ACTION_APP_DV, &dialog_dv},
         {ACTION_APP_WEFAX, &dialog_wefax},
         {ACTION_APP_NAVTEX, &dialog_navtex},
         {ACTION_APP_JS8, &dialog_js8},
@@ -922,7 +926,7 @@ void main_screen_action(press_action_t action) {
                 action == ACTION_APP_FLIGHTS || action == ACTION_APP_AERO || action == ACTION_APP_CB ||
                 action == ACTION_APP_METEO || action == ACTION_APP_MAIL || action == ACTION_APP_HFDL ||
                 action == ACTION_APP_XOTA || action == ACTION_APP_CW_CONSOLE || action == ACTION_APP_SWL ||
-                action == ACTION_APP_HELL || action == ACTION_APP_ALE ||
+                action == ACTION_APP_HELL || action == ACTION_APP_ALE || action == ACTION_APP_DV ||
                 action == ACTION_APP_FREEDV || action == ACTION_APP_SVX || action == ACTION_APP_DMR) {
                 main_screen_start_app(action);
             }

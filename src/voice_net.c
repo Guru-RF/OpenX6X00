@@ -448,7 +448,8 @@ static void ring_clear(void) {
     pthread_mutex_unlock(&ring_lock);
 }
 
-#define P(a, f) param_i_get(*(a)->f)
+/* A network-only app has no repeater settings or Bluetooth mic switch. */
+#define P(a, f) ((a)->f ? param_i_get(*(a)->f) : 0)
 
 /* The link as the app's settings, or the node's choice, have it */
 static void link_wanted(const vnet_app_t *a, vlink_cfg_t *c) {
@@ -1042,7 +1043,7 @@ static void play_ended(void *arg) {
     if (restart_pending && want) {
         restart_pending = false;
         if (!launch()) want = NULL;
-    } else if (want && !atomic_load(&helper_error) && relaunches < RELAUNCH_MAX) {
+    } else if (want && !want->ptt_setup && !atomic_load(&helper_error) && relaunches < RELAUNCH_MAX) {
         /* Gone by itself, not given up (it tries the network again itself): started again */
         relaunches++;
         lv_timer_t *t = lv_timer_create(relaunch_cb, RELAUNCH_MS, NULL);
@@ -1279,8 +1280,9 @@ bool vnet_ptt_key(int state) {
 
     if (state == KEYPAD_PRESS) {
         if (thread_live) atomic_store(&ptt_pressed, true);  /* the operator: the link's transmission ends */
+        if (a && a->ptt_setup && ptt.down) return ptt.owner == VPTT_APP;
         to = vptt_press(&ptt, a != NULL);
-        if (to == VPTT_APP) vnet_talk_start(a, true);
+        if (to == VPTT_APP && (!a->ptt_setup || !a->ptt_setup())) vnet_talk_start(a, true);
     } else if (state == KEYPAD_RELEASE || state == KEYPAD_LONG_RELEASE) {
         to = vptt_release(&ptt);
         /* After the app closed its message ended with it: the release has nothing left to do */

@@ -25,6 +25,10 @@ extern "C" {     /* the C++ apps include it too */
 #define TX_PLAYER_AUDIO_HZ      1325    /* audio frequency the apps synthesise on */
 #define TX_PLAYER_MAX_PWR_W     7.0f    /* power cap of the digital modes */
 
+static inline float tx_digital_power(float setting) {
+    return setting > TX_PLAYER_MAX_PWR_W ? TX_PLAYER_MAX_PWR_W : setting;
+}
+
 /* Polled once per audio block: true stops the transmission there */
 typedef bool (*tx_abort_fn_t)(void *arg);
 
