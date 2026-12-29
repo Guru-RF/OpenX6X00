@@ -28,9 +28,12 @@ WAVELOG.CONF or the short name WAVELO~1.CON).
    Test and its "On the air".
 5. The Backup download, which is the owner's own file: without its WiFi part no secret; with it the WiFi passwords,
    as before (said, not changed).
+6. WireGuard's private and preshared keys on the system partition, the interface switch and the boot path with
+   synthetic keys and stand-ins for ip and wg (make wireguard).
 
 WEBSERVER=<a webserver/src> tests another web server (make v0310: v0.3.10's, which has to fail).
 """
+import base64
 import gzip
 import http.server
 import inspect
@@ -96,8 +99,12 @@ SVX_KEY = "-----BEGIN RSA PRIVATE KEY-----\n" + "\n".join(SVX_KEY_LINES) + "\n--
 DMR_PW = "dmr-Hotspot-pw-42"
 NODE_PW = "Repeater-refl-pw-193"                 # the SvxLink repeater's (src/node_conf.h)
 NODE_KEY_LINE = "MIIEvQIBADANBgkqhkiG9w0svxNodeKeyLine1aaaabbbbccccddddeeeeffff193"
+WG_PRIVATE, WG_PUBLIC, WG_PSK = (base64.b64encode(bytes([n]) * 32).decode() for n in (1, 2, 3))
+WG_CONFIG = (f"[Interface]\nPrivateKey = {WG_PRIVATE}\nAddress = 10.77.0.2/32\n"
+             f"[Peer]\nPublicKey = {WG_PUBLIC}\nPresharedKey = {WG_PSK}\n"
+             "Endpoint = vpn.example.org:51820\nAllowedIPs = 10.77.0.0/24\nPersistentKeepalive = 25\n")
 SECRETS = (NODE_PW, NODE_KEY_LINE, EQSL_PW, WAVELOG_KEY, *QRZ_KEYS, HOTA_KEY, WWFF_KEY, WINLINK_PW, PAT_PW, *WIFI_PSKS, BT_KEY, TYPED_KEY, CAT_TOKEN,
-           ZELLO_USER, ZELLO_PW, ZELLO_ISSUER, *ZELLO_KEY_LINES, *SVX_KEY_LINES, DMR_PW)
+           ZELLO_USER, ZELLO_PW, ZELLO_ISSUER, *ZELLO_KEY_LINES, *SVX_KEY_LINES, DMR_PW, WG_PRIVATE, WG_PSK)
 HOST = "192.168.1.10"     # an address: one of the radio's own names, by which every page and answer is given
 # Field Ops (fieldops.py, #506): a place of our own with its photo, and a map tile, synthetic
 FIELD_PLACE = "XOTA-PZZ00001"
@@ -307,6 +314,9 @@ class Secrets(unittest.TestCase):
         write(node + "/repeater.conf", f"reflector=refl.example.org\ncallsign=\ntalkgroup=8\npassword={NODE_PW}\n", 0o600)
         write(node + "/pki/refl.example.org/ON6URE.key",
               f"-----BEGIN PRIVATE KEY-----\n{NODE_KEY_LINE}\n-----END PRIVATE KEY-----\n", 0o600)
+        if hasattr(settings, "WG_CONF"):
+            write(settings.WG_CONF, WG_CONFIG, 0o600)
+            stub(settings.WG_CMD, "exit 1\n")
         # the helper's state while the app listens, a master's words in it with the password
         write(getattr(settings, "DMR_STATUS", r + "/tmp/x6100-dmr.json"),
               json.dumps({"state": "retry", "why": f"the master said {DMR_PW}", "network": "FreeDMR",
@@ -813,6 +823,101 @@ class Secrets(unittest.TestCase):
         self.assertEqual(st, 200, data)
         self.assertNoSecret("DMR Test", data)
         self.assertEqual(json.loads(data), {"ok": False, "msg": "the master refused (hidden)"})
+
+    @unittest.skipUnless(hasattr(settings, "WG_CONF"), "older web server")
+    def test_wireguard(self):
+        """The page, boot and the exact commands they hand to fake ip and wg. No network or host keys."""
+        from x6100_webserver import wireguard
+
+        def post(action, code=200, **fields):
+            st, data = self.req("POST", "/api/wireguard", dict(action=action, **fields))
+            self.assertFalse(any(key.encode() in data for key in (WG_PRIVATE, WG_PSK)), "key in response")
+            self.assertEqual(st, code, action)
+            return json.loads(data)
+
+        calls, inputs = [], []
+        fail = False
+
+        def fake_run(args, **kw):
+            self.assertFalse(any(key in str(args) for key in (WG_PRIVATE, WG_PSK)), "key in argv")
+            self.assertEqual(kw["stderr"], subprocess.DEVNULL)
+            self.assertTrue(kw["check"])
+            calls.append(args)
+            out = ""
+            if args[:3] == ("ip", "link", "add"):
+                write(settings.WG_FLAGS, "0x0")
+            elif args[:3] == ("ip", "link", "set"):
+                write(settings.WG_FLAGS, "0x1")
+            elif args[:3] == ("ip", "link", "delete"):
+                os.remove(settings.WG_FLAGS)
+            elif args == (settings.WG_CMD, "setconf", "wg-radio", "/proc/self/fd/0"):
+                inputs.append(kw["input"])
+                if fail:
+                    raise subprocess.CalledProcessError(1, args, stderr=WG_PRIVATE)
+            elif args == (settings.WG_CMD, "show", "wg-radio", "latest-handshakes"):
+                out = f"{WG_PUBLIC}\t1234567890\n"
+            elif args == (settings.WG_CMD, "show", "wg-radio", "fwmark"):
+                out = "0xca6c" if (settings.WG_CMD, "set", "wg-radio", "fwmark", "51820") in calls else "off"
+            return subprocess.CompletedProcess(args, 0, stdout=out)
+
+        with mock.patch.object(subprocess, "run", fake_run):
+            self.get("/wireguard", 200)
+            self.assertFalse(self.json_get("/api/wireguard")["enabled"])
+            self.assertEqual(apps.hide_secrets(WG_PRIVATE + " " + WG_PSK), "(hidden) (hidden)")
+            post("forget")
+            post("on", 400)
+            wireguard.boot()
+            self.assertFalse(calls)
+            for bad, line, field in (
+                (WG_CONFIG.replace(f"PrivateKey = {WG_PRIVATE}", ""), 1, "PrivateKey"),
+                (WG_CONFIG.replace(f"PublicKey = {WG_PUBLIC}", ""), 4, "PublicKey"),
+                (WG_CONFIG.replace(WG_PRIVATE, ""), 2, "PrivateKey"),
+                (WG_CONFIG.replace(WG_PRIVATE, WG_PRIVATE[:-2]), 2, "PrivateKey"),
+                (WG_CONFIG.replace("Address", "PostUp"), 3, "unsupported"),
+            ):
+                msg = post("save", 400, config=bad)["msg"]
+                self.assertIn(f"Line {line} ", msg)
+                self.assertIn(field, msg)
+            self.assertFalse(os.path.exists(settings.WG_CONF))
+            self.assertFalse(post("save", config=WG_CONFIG)["enabled"])
+            self.assertEqual(os.stat(settings.WG_CONF).st_mode & 0o777, 0o600)
+            with mock.patch.object(settings, "WG_CMD", self.root + "/missing"):
+                post("on", 409)
+            post("save", 400, config="[Interface]\n")
+            wireguard.boot()
+            self.assertFalse(calls, "saving or booting while off ran a network command")
+
+            expected = WG_CONFIG.replace("Address = 10.77.0.2/32\n", "")
+            fail = True
+            post("on", 500)
+            self.assertFalse(os.path.exists(settings.WG_FLAGS))
+            self.assertFalse(os.path.exists(settings.WG_ENABLED))
+            fail = False
+            state = post("on")
+            self.assertTrue(state["enabled"] and state["up"])
+            self.assertEqual(state["handshake"], 1234567890)
+            self.assertTrue(inputs == [expected, expected], "setconf got the wrong configuration")
+            self.assertIn(("ip", "address", "add", "10.77.0.2/32", "dev", "wg-radio"), calls)
+            self.assertIn(("ip", "route", "add", "10.77.0.0/24", "dev", "wg-radio"), calls)
+            post("save", 409, config=WG_CONFIG)
+            os.remove(settings.WG_FLAGS)  # reboot, only the saved files survive
+            wireguard.boot()
+            self.assertTrue(len(inputs) == 3 and inputs[-1] == expected, "boot used the wrong configuration")
+            self.assertTrue(self.json_get("/api/wireguard")["up"])
+            self.assertFalse(post("off")["up"])
+            self.assertFalse(any(args[:2] == ("ip", "rule") for args in calls))
+            calls.clear()
+            wireguard.boot()
+            self.assertFalse(calls)
+
+            # Only a default route needs policy rules. Take those same rules back out on Off.
+            post("save", config=WG_CONFIG.replace("10.77.0.0/24", "0.0.0.0/0"))
+            self.assertTrue(post("on")["up"])
+            self.assertIn(("ip", "route", "add", "default", "dev", "wg-radio", "table", "51820"), calls)
+            post("off")
+            rules = [args[3:] for args in calls if args[:3] == ("ip", "rule", "add")]
+            self.assertEqual(len(rules), 2)
+            self.assertEqual(rules[::-1], [args[3:] for args in calls if args[:3] == ("ip", "rule", "del")])
 
     def test_backup_download(self):
         st, data = self.get("/api/backup/download?parts=settings,memories,cluster,tci,qso,cw,voice,bootpic,apps", 200)

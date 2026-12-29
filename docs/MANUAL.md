@@ -39,6 +39,7 @@ Settings. Button and option names are written as the radio shows them.
 - [Network name](#network-name): [the radio's own names](#the-radios-own-names)
 - [SSH](#ssh): [a key on Windows](#a-key-on-windows), [on a Mac or on Linux](#a-key-on-a-mac-or-on-linux), [in PuTTY](#a-key-in-putty), [on a security key](#a-key-on-a-security-key), [adding the key on the radio](#adding-the-key-on-the-radio), [the first login](#the-first-login), [after a new card image](#after-a-new-card-image), [when SSH does not let you in](#when-ssh-does-not-let-you-in)
 - [Tailscale](#tailscale): [Tailscale Funnel](#tailscale-funnel)
+- [WireGuard](#wireguard)
 - [Ethernet](#ethernet): [USB tethering](#usb-tethering)
 - [Troubleshooting and FAQ](#troubleshooting-and-faq)
 - [Reference](#reference): [Bluetooth CAT connection](#bluetooth-cat-connection), [CI-V commands](#supported-ci-v-commands), [btcat-ctl](#btcat-ctl), [btaudio-ctl](#btaudio-ctl), [files on /mnt](#files-on-mnt), [processor speed](#processor-speed), [processor temperature](#processor-temperature-x6200)
@@ -8840,6 +8841,7 @@ The menu has General and six groups:
 | Remote | Panel | the radio's own controls in the browser, for a touch screen (see [Browser panel](#browser-panel)) |
 | | Screen | the radio's screen live, its keys and knobs, the audio both ways (see [Browser remote](#browser-remote)) |
 | | Tailscale | Enabled, status, Log in to Tailscale, the radio on your tailnet, Log out, and Funnel (see [Tailscale](#tailscale) and [Tailscale Funnel](#tailscale-funnel)) |
+| | WireGuard | Save or remove a configuration, switch the tunnel on or off and check the last handshake (see [WireGuard](#wireguard)) |
 | Apps | FT8 | the radio's FT8 app: its own waterfall with the calls of each slot, the stations on a map, the band's decodes, the QSO under way, the app's buttons and its next message (see [FT8 in the browser](#ft8-in-the-browser)). Select **Open** to start FT8 (see [Browser apps](#browser-apps)) |
 | | JS8 | the radio's JS8 app: its own waterfall with the calls heard, the stations on a map, the band's messages or the stations heard, the conversation with a box to write, the app's buttons (see [JS8 in the browser](#js8-in-the-browser)) |
 | | WeFax | the radio's WeFax app: the chart live as it comes in, open and close, RX Auto or Cont, Auto Plan, Save now, Clear, the stations, the last charts (see [WeFax in the browser](#wefax-in-the-browser)) |
@@ -11892,6 +11894,32 @@ Good to know:
 - Over SSH, `x6100-tailscale status` prints `funnel=` (off, starting, enable,
   on, error) with `funnel_text=` and `public=`; `x6100-tailscale funnel on|off`
   is the switch. Its setting is `funnel=0|1` in `/mnt/tailscale.conf`.
+
+## WireGuard
+
+On an X6100 or X6200, use a card image that includes WireGuard. An in-radio
+update leaves the old kernel in place. WireGuard starts off. It works with
+Tailscale on or off.
+
+1. Open the radio's web configurator over HTTPS on a trusted network. Choose
+   **Remote > WireGuard**. Only give trusted peers access to the radio. Its
+   web pages have no login.
+2. Paste the radio's IPv4 WireGuard configuration and press **Save**.
+   Include `PrivateKey` and `Address` under `[Interface]`, then `PublicKey`
+   and `AllowedIPs` under each `[Peer]`. Add `Endpoint` (host and port) for
+   a peer the radio calls. The page also accepts `ListenPort`, `MTU`,
+   `PresharedKey` and `PersistentKeepalive`. Leave out DNS and script hooks.
+   Use the networks you want to reach for `AllowedIPs`. With `0.0.0.0/0`,
+   traffic without a more specific route goes through the peer.
+3. Switch **Enabled** on. The radio starts the tunnel now and at boot.
+   **Up** means the local interface is running. Ping the radio's tunnel
+   address from the peer and check **Last peer handshake** for a fresh time.
+
+Switch WireGuard off from the local network to replace the configuration or
+select **Forget configuration**. Off alone keeps the file. The radio stores
+it for root only on the system partition, outside Files and Backup. Keep your
+own copy to use after writing a new card image. The page never shows saved
+keys. Leave keys and configuration files out of test reports.
 
 ## Ethernet
 

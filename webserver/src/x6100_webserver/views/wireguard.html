@@ -1,0 +1,87 @@
+% rebase('base.html', title='WireGuard')
+<h2><svg class="i"><use href="#i-lock"/></svg>WireGuard</h2>
+<p class="sub">Use your own WireGuard peer to reach the radio. Tailscale has its own switch and can run alongside it. Give access only to trusted peers. The radio's web pages have no login.</p>
+
+<section class="dp-card">
+  <div class="dp-head"><span class="dp-ico"><svg class="i"><use href="#i-network"/></svg></span><div><h3>Tunnel</h3><p id="saved">Reading the radio…</p></div></div>
+  <div class="dp-row">
+    <div class="dp-lbl"><b>Enabled</b><span>Starts now and at each boot. Turning it off keeps the configuration.</span></div>
+    <div class="dp-ctl"><label class="sw"><input id="enabled" type="checkbox" role="switch" aria-label="Enable WireGuard" disabled><i></i></label></div>
+  </div>
+  <div class="dp-row"><div class="dp-lbl"><b>Interface</b><span id="hint"></span></div><div class="dp-ctl" id="state">—</div></div>
+  <div class="dp-row"><div class="dp-lbl"><b>Last peer handshake</b><span>Send traffic through the tunnel to test the connection.</span></div><div id="handshake">—</div></div>
+  <div class="dp-body"><div class="actions"><span id="status" role="status" class="status"></span></div></div>
+</section>
+
+<section class="dp-card">
+  <div class="dp-head"><span class="dp-ico"><svg class="i"><use href="#i-key"/></svg></span><div><h3>Configuration</h3><p>Paste a complete IPv4 configuration over HTTPS on a trusted network. Keep your own copy. The radio never displays the saved keys and a new card image removes them.</p></div></div>
+  <div class="dp-body">
+    <p class="sub">Use <code>[Interface]</code> with PrivateKey and Address, then <code>[Peer]</code> with PublicKey and AllowedIPs. Include Endpoint for a peer the radio calls. Leave out DNS and shell commands.</p>
+    <textarea id="config" rows="10" maxlength="32768" spellcheck="false" autocomplete="off" autocapitalize="off" aria-label="WireGuard configuration" disabled
+      placeholder="[Interface]&#10;PrivateKey = …&#10;Address = …&#10;&#10;[Peer]&#10;PublicKey = …&#10;AllowedIPs = …&#10;Endpoint = …"
+      style="width:100%;resize:vertical;background:#0b1422;color:var(--text);border:1px solid var(--line);border-radius:8px;padding:8px 11px;font:13px/1.4 ui-monospace,monospace"></textarea>
+    <div class="actions">
+      <button type="button" class="primary" id="save" disabled>Save</button>
+      <button type="button" id="forget" disabled>Forget configuration</button>
+      <span class="status" id="message" role="status"></span>
+    </div>
+  </div>
+</section>
+<script>
+let current, pending, busy = false;
+function render(s) {
+  current = s;
+  const locked = s.enabled || s.up || s.unknown;
+  $("#saved").text(!s.configured ? "Save a configuration to enable WireGuard." :
+    locked ? "Turn WireGuard off to replace the saved configuration." : "Configuration saved.");
+  $("#enabled").prop("checked", s.enabled).prop("disabled", !s.enabled && (!s.configured || !s.available));
+  $("#state").removeClass("error").text(s.unknown ? "Unknown" : s.up ? "Up" : "Down");
+  $("#hint").text(!s.available ? "Install a card image with WireGuard support. An in-radio update cannot add it." :
+    s.enabled && !s.up ? "Check the network and endpoint, then turn WireGuard off and on to retry." : "");
+  $("#handshake").text(s.handshake ? new Date(s.handshake * 1000).toLocaleString() : s.up ? "None yet" : "—");
+  $("#config, #save").prop("disabled", !!locked || !s.available);
+  $("#forget").prop("disabled", !!locked || !s.configured);
+}
+function refresh() {
+  if (busy || pending) return;
+  pending = $.ajax({url: "/api/wireguard", cache: false, timeout: X6100_WAIT_MS})
+    .done(render)
+    .fail(function(xhr, why) {
+      if (why !== "abort") $("#state").text("Unknown").addClass("error");
+    }).always(function() { pending = null; });
+}
+function change(action) {
+  const data = {action};
+  const result = $(action === "save" || action === "forget" ? "#message" : "#status");
+  if (action === "save") data.config = $("#config").val();
+  if (pending) pending.abort();
+  busy = true;
+  $("#enabled, #config, #save, #forget").prop("disabled", true);
+  $("#status, #message").text("").removeClass("error");
+  result.text("Working…");
+  $.ajax({url: "/api/wireguard", type: "POST", data: JSON.stringify(data), contentType: "application/json", timeout: 30000})
+    .done(function(s) {
+      $("#config").val("");
+      result.text(action === "save" ? "Saved. Switch on to start." : action === "forget" ? "Removed" : "");
+      render(s);
+    }).fail(function(xhr, why) {
+      if (action === "save" && xhr.status !== 400) $("#config").val("");
+      result.addClass("error").text(x6100FailText(xhr, why, 30000));
+      render(current);
+    }).always(function() { busy = false; });
+}
+$("#save").on("click", () => change("save"));
+$("#forget").on("click", function() {
+  if (confirm("Remove the saved configuration and keys from the radio?")) change("forget");
+});
+$("#enabled").on("change", function() {
+  if (!this.checked && !confirm("Turning off WireGuard disconnects anyone using the tunnel. Continue?")) {
+    render(current);
+    return;
+  }
+  change(this.checked ? "on" : "off");
+});
+window.addEventListener("pagehide", () => $("#config").val(""));
+refresh();
+setInterval(refresh, 5000);
+</script>

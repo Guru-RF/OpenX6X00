@@ -135,6 +135,8 @@ grep -q "boost fftw-single" $GUI_MK || sed -i "s,^${GUI_VAR}_DEPENDENCIES = \(.*
 grep -q "^BR2_PACKAGE_BOOST=y" $DEFCONFIG || echo "BR2_PACKAGE_BOOST=y" >> $DEFCONFIG
 grep -q "^BR2_PACKAGE_LIBDRM=y" $DEFCONFIG || echo "BR2_PACKAGE_LIBDRM=y" >> $DEFCONFIG
 grep -q "^BR2_PACKAGE_CA_CERTIFICATES=y" $DEFCONFIG || echo "BR2_PACKAGE_CA_CERTIFICATES=y" >> $DEFCONFIG
+# Plain WireGuard on both radios. BusyBox already provides ip link, addr, route and rule.
+grep -q "^BR2_PACKAGE_WIREGUARD_TOOLS=y" $DEFCONFIG || echo "BR2_PACKAGE_WIREGUARD_TOOLS=y" >> $DEFCONFIG
 # NetworkManager's hotspot uses the supplicant for AP mode and dnsmasq for DHCP.
 for o in WPA_SUPPLICANT_AP_SUPPORT DNSMASQ DNSMASQ_DHCP; do
     grep -q "^BR2_PACKAGE_${o}=y" $DEFCONFIG || echo "BR2_PACKAGE_${o}=y" >> $DEFCONFIG
@@ -297,7 +299,7 @@ grep -q "cpu-supply" $DTS || printf '\n&cpu0 {\n\tcpu-supply = <&reg_dcdc3>;\n};
 grep -A1 "^&cpu0" $DTS
 
 grep -q "^BR2_ROOTFS_DEVICE_TABLE=" $DEFCONFIG || echo "BR2_ROOTFS_DEVICE_TABLE=\"system/device_table.txt \$(BR2_EXTERNAL_${M}_PATH)/board/$M/linux/device_table.txt\"" >> $DEFCONFIG
-for o in CONFIG_USB_NET_RNDIS_HOST=m CONFIG_IP_ADVANCED_ROUTER=y CONFIG_IP_MULTIPLE_TABLES=y; do
+for o in CONFIG_USB_NET_RNDIS_HOST=m CONFIG_IP_ADVANCED_ROUTER=y CONFIG_IP_MULTIPLE_TABLES=y CONFIG_WIREGUARD=y; do
     grep -q "^$o" $KERNEL_DEFCONFIG || echo "$o" >> $KERNEL_DEFCONFIG
 done
 
@@ -427,10 +429,12 @@ if [ $MODEL = x6100 ]; then
     # A U-Boot configured here before its defconfig turned mkeficapsule off is configured again
     grep -qs "^CONFIG_TOOLS_MKEFICAPSULE=y" $BR/build/build/uboot-2026.07/.config && make uboot-dirclean
 fi
-# An X6200 kernel configured here before its defconfig had the temperature sensor's driver is configured again
-if [ $MODEL = x6200 ] && ls $BR/build/build/linux-[0-9]*/.config > /dev/null 2>&1 \
-        && ! grep -qs "^CONFIG_SUN4I_GPADC=y" $BR/build/build/linux-[0-9]*/.config; then
-    make linux-dirclean
+# A kernel configured here before WireGuard or the X6200's temperature sensor needs configuring again.
+if ls $BR/build/build/linux-[0-9]*/.config > /dev/null 2>&1; then
+    if ! grep -qs "^CONFIG_WIREGUARD=y" $BR/build/build/linux-[0-9]*/.config ||
+            { [ $MODEL = x6200 ] && ! grep -qs "^CONFIG_SUN4I_GPADC=y" $BR/build/build/linux-[0-9]*/.config; }; then
+        make linux-dirclean
+    fi
 fi
 # A kernel built here before its board's DTS named the processor's supply (cpu-supply, above) builds its device tree
 # again: buildroot copies the DTS into the kernel's tree at the kernel's build step only, so the card image kept the
@@ -583,6 +587,8 @@ rm -rf $BR/build/target/usr/sbin/x6200_gui $BR/build/target/usr/share/x6200
 # and the RS theme the GUI installed up to v0.3.5 (cut from an Icom RS-BA1 screenshot: not shipped any more)
 rm -rf $BR/build/target/usr/share/x6100/themes
 make
+grep -q '^CONFIG_WIREGUARD=y' $BR/build/build/linux-[0-9]*/.config
+test -x $BR/build/target/usr/bin/wg
 
 echo "== Update bundle (tools/update/mkbundle.py): what x6100-update installs on a running radio"
 # Signed with $UPDATE_KEY (default: $HOME/.config/openx6x00/update-key.pem, so inside the container

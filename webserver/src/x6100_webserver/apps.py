@@ -35,6 +35,7 @@ from . import ghostnet_web
 from . import settings
 from . import sites
 from . import smartcw
+from . import wireguard
 
 app = bottle.Bottle()   # the configurator pages and their API
 
@@ -1093,6 +1094,60 @@ def set_tailscale():
     return tailscale_status()
 
 
+@app.get('/wireguard')
+def wireguard_page():
+    return bottle.template('wireguard')
+
+
+@app.get('/api/wireguard')
+def get_wireguard():
+    with wireguard.LOCK:
+        return wireguard.status()
+
+
+@app.post('/api/wireguard')
+def set_wireguard():
+    body = bottle.request.json
+    action = body.get("action") if isinstance(body, dict) else None
+    with wireguard.LOCK:
+        try:
+            if action in ("save", "forget"):
+                if os.path.exists(settings.WG_ENABLED) or os.path.exists(settings.WG_FLAGS):
+                    return api_error(409, "Turn WireGuard off before changing the configuration")
+                if action == "save":
+                    text = body.get("config")
+                    wireguard.parse(text)
+                    os.makedirs(os.path.dirname(settings.WG_CONF), mode=0o700, exist_ok=True)
+                    replace_file(settings.WG_CONF, lambda f: f.write(text), mode=0o600, encoding="utf-8")
+                elif os.path.isfile(settings.WG_CONF):
+                    os.remove(settings.WG_CONF)
+            elif action == "on":
+                if not os.path.isfile(settings.WG_CONF):
+                    return api_error(400, "Save a WireGuard configuration first")
+                if not os.access(settings.WG_CMD, os.X_OK):
+                    return api_error(409, "Install a card image with WireGuard support")
+                if not os.path.exists(settings.WG_FLAGS):
+                    wireguard.up()
+                    try:
+                        replace_file(settings.WG_ENABLED, lambda f: f.write("on\n"), mode=0o600)
+                    except OSError:
+                        wireguard.down()
+                        raise
+            elif action == "off":
+                wireguard.down()
+                if os.path.isfile(settings.WG_ENABLED):
+                    os.remove(settings.WG_ENABLED)
+            else:
+                return api_error(400, "Choose save, on, off or forget")
+        except wireguard.ConfigError as e:
+            return api_error(400, str(e))
+        except subprocess.SubprocessError:
+            return api_error(500, "WireGuard could not change the tunnel. Check the endpoint, network and routes.")
+        except (OSError, UnicodeError):
+            return api_error(500, "Could not read or write the WireGuard settings or run the network tools")
+        return wireguard.status()
+
+
 # Winlink (rootfs/usr/sbin/x6100-winlink): Pat and the modem (ardopcf, Mercury's x6x00-mercury or XARA) under a
 # supervisor that keeps a status file. The page writes the settings (/mnt/winlink.conf), hands a new password to the
 # helper on stdin (it goes to the root filesystem, where these pages never read it back) and runs the helper to apply
@@ -1885,7 +1940,7 @@ def winlink_secrets():
 def stored_secrets():
     """Every secret the radio keeps: the Wavelog key and its live link's secret path, the QRZ, HOTA and WWFF keys, the
     Winlink passwords, the WiFi passwords, the Zello password and developer key, SVXConnect's private key, the SvxLink
-    repeater's password and private key, the DMR hotspot password"""
+    repeater's password and private key, the DMR hotspot password and WireGuard keys"""
     wl = wavelog_read()
     found = {wl.get("key", ""), wl.get("cat_token", ""), field_key("hota.conf"), field_key("wwff.conf")}
     found.add(eqsl.read().get("password", ""))
@@ -1897,6 +1952,7 @@ def stored_secrets():
     found.update(svx_secrets())
     found.update(node_secrets())
     found.update(dmr_secrets())
+    found.update(wireguard.secrets())
     return found
 
 
