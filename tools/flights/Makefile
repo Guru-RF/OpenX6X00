@@ -1,5 +1,5 @@
 # Host test of the Flights app's helper (rootfs/usr/sbin/x6100-flights) and the web Flights page's API: `make` runs
-# it against saved answers of the two services (samples/) served on 127.0.0.1; nothing goes to them. See
+# it against sample responses for adsb.lol (samples/) served only on 127.0.0.1. See
 # flights_test.py for the cases. BOTTLE: a folder with bottle.py, by default the radio's own from a buildroot tree
 # built next to this repository, as in tools/secrets; without it the web part is skipped.
 TOP    := ../..

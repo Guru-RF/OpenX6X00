@@ -6,19 +6,14 @@
 #                                           positive) into OUT (/tmp/x6100-flights.json); prints "ok N NEXT" (N
 #                                           aircraft, ask again in NEXT seconds) or "error <why>"
 #
-# airplanes.live first: one request a second at most, non-commercial use, no guarantee. adsb.lol when that one does
-# not answer: 500 requests a day from an address without a key, its data under the ODbL 1.0. Both are credited where
-# the aircraft are shown. Only aircraft some volunteer's receiver nearby picks up are there.
+# adsb.lol allows 500 requests a day from an address without a key. Its data are under the ODbL 1.0.
+# Only aircraft some volunteer's receiver nearby picks up are there.
 #
-# The position leaves the radio rounded to 0.1 degree (about 11 km): the radius asked is wider by what the rounding
-# moved the centre, and each aircraft's distance and bearing are worked out here from the position itself. The GUI
-# asks only while the app is open, the web server only while its page is open and seen, every NEXT seconds: 60 with
-# either service (at most 60 an hour of adsb.lol's 500 a day). One answer serves both for CACHE_S, a narrower range
-# too (no request when the range is turned down): it goes out with the time it was fetched at, and the next poll is
-# due 60 s after that, so the two end up asking together and showing the same. The requests of both are taken one
-# at a time (LOCK), each service not asked again before the time kept in STATE (a second after the last request; a
-# "429 too many" with its Retry-After; a "401" or "403 not allowed" for REFUSED_S, twice as long each time in a row,
-# a day at most: such a service is shown as "refused" with what it said, and the other one is used).
+# The position leaves the radio rounded to 0.1 degree (about 11 km). The radius asked is wider by what the rounding
+# moved the centre. Each aircraft's distance and bearing are worked out here from the position itself. The GUI
+# and the web page share one answer for a minute, including for narrower ranges. Both show the original fetch
+# time and poll a minute after it, only while visible. LOCK serializes requests and STATE keeps the next time
+# adsb.lol may be asked, including any Retry-After or refusal backoff.
 #
 # From condoruy's CX8ANM edition of OpenX6X00 (its Flights app), rewritten for the rules above.
 import fcntl
@@ -35,25 +30,22 @@ OUT = os.path.join(TMP, "x6100-flights.json")
 CACHE = os.path.join(TMP, "x6100-flights-cache.json")
 STATE = os.path.join(TMP, "x6100-flights-state.json")
 LOCK = os.path.join(TMP, "x6100-flights.lock")
-CACHE_S = 50            # under the 60 s poll: a poll that is due asks again, a narrower range or the other one doesn't
+POLL_S = 60             # cache lifetime and minimum interval between requests
 TIMEOUT_S = 10
 KM_PER_NM = 1.852
 FT_M = 0.3048
 ROUND_DEG = 0.1
 ROUND_KM = 8.0          # the furthest a 0.1 degree rounding moves a point: 0.05 degree each way, 5.6 km, diagonally
-MAX_NM = 250            # the services' widest
+MAX_NM = 250            # the widest radius adsb.lol accepts
 MAX_KM = 400
 MAX_AC = 200
 STALE_S = 60            # a position not heard for longer is left out
 
-# name, URL ({lat}, {lon}, {nm}), seconds between requests, seconds to the next poll, the credit shown
-SERVICES = [
-    ("airplanes.live", "https://api.airplanes.live/v2/point/{lat}/{lon}/{nm}", 1, 60, "airplanes.live"),
-    ("adsb.lol", "https://api.adsb.lol/v2/point/{lat}/{lon}/{nm}", 60, 60, "adsb.lol (ODbL)"),
-]
-RETRY_S = 60            # after an error: the GUI's and the page's next try
+SOURCE = "adsb.lol"
+CREDIT = "adsb.lol (ODbL)"
+URL = "https://api.adsb.lol/v2/point/{lat}/{lon}/{nm}"
+REFUSED = "refused:" + SOURCE
 BUSY_S = 900            # a 429 without a Retry-After
-DOWN_S = 30             # a service that answered with an error, not asked again before
 REFUSED_S = 3600        # a 401 or a 403 (not allowed): an hour, twice that each time in a row, DAY_S at most
 DAY_S = 86400
 SAID_N = 64             # of what a refusing service said, on the status line
@@ -71,19 +63,6 @@ def version():
 
 
 AGENT = f"OpenX6X00/{version()} (+https://github.com/Guru-RF/OpenX6X00)"
-
-
-def services():
-    """SERVICES, or X6100_FLIGHTS_URLS="name=url|name=url" in their place (the host test's stand-ins)"""
-    alt = os.environ.get("X6100_FLIGHTS_URLS")
-    if not alt:
-        return SERVICES
-    out = []
-    for part in alt.split("|"):
-        name, _, url = part.partition("=")
-        known = next((s for s in SERVICES if s[0] == name), None)
-        out.append((name, url) + (known[2:] if known else (1, 20, name)))
-    return out
 
 
 def rounded(lat, lon):
@@ -228,90 +207,82 @@ def said(body):
 
 
 def fetch(qlat, qlon, nm, now, state):
-    """(service, its aircraft) from the first service that answers; RuntimeError with the reasons. state: when each
-    may be asked again, and of a service that refused ("refused:<name>") how often in a row and what it said, updated"""
-    why = []
-    for name, url, gap, _, _ in services():
-        wait = state.get(name, 0) - now
-        refused = state.get("refused:" + name)
-        if not (isinstance(refused, list) and len(refused) == 2 and number(refused[0])):
-            refused = None
-        if wait > 2:
-            if refused:
-                why.append("%s: refused (%s)" % (name, str(refused[1])[:SAID_N]))
-            else:
-                why.append("%s: next try in %d s" % (name, math.ceil(wait)))
-            continue
-        if wait > 0:
-            time.sleep(wait)        # the other one of GUI and web page asked a moment ago
-            now += wait
-        state[name] = now + gap
-        req = urllib.request.Request(url.format(lat="%.1f" % qlat, lon="%.1f" % qlon, nm=nm),
-                                     headers={"User-Agent": AGENT, "Accept": "application/json"})
-        try:
-            with urllib.request.urlopen(req, timeout=TIMEOUT_S) as r:
-                body = r.read(4 * 1024 * 1024)
-            state.pop("refused:" + name, None)      # allowed again
-            return name, parse(body)
-        except urllib.error.HTTPError as e:
-            if e.code not in (401, 403):
-                state.pop("refused:" + name, None)
-            if e.code == 429:
-                try:
-                    after = int(e.headers.get("Retry-After", ""))
-                except ValueError:
-                    after = BUSY_S
-                state[name] = now + max(gap, min(after, DAY_S))
-                why.append("%s: busy" % name)
-            elif e.code in (401, 403):
+    """Fetch aircraft and record when adsb.lol may be asked again, including consecutive refusals and their reason."""
+    wait = state.get(SOURCE, 0) - now
+    refused = state.get(REFUSED)
+    if not (isinstance(refused, list) and len(refused) == 2 and number(refused[0])):
+        refused = None
+    if wait > 2:
+        if refused:
+            raise RuntimeError(f"{SOURCE}: refused ({str(refused[1])[:SAID_N]})")
+        raise RuntimeError(f"{SOURCE}: next try in {math.ceil(wait)} s")
+    if wait > 0:
+        time.sleep(wait)
+        now += wait
+    state[SOURCE] = now + POLL_S
+    # The host test supplies adsb.lol=http://127.0.0.1:... in X6100_FLIGHTS_URLS.
+    url = os.environ.get("X6100_FLIGHTS_URLS", URL).removeprefix(SOURCE + "=")
+    req = urllib.request.Request(url.format(lat="%.1f" % qlat, lon="%.1f" % qlon, nm=nm),
+                                 headers={"User-Agent": AGENT, "Accept": "application/json"})
+    try:
+        with urllib.request.urlopen(req, timeout=TIMEOUT_S) as r:
+            body = r.read(4 * 1024 * 1024)
+        state.pop(REFUSED, None)
+        return parse(body)
+    except urllib.error.HTTPError as e:
+        with e:
+            if e.code in (401, 403):
                 n = int(refused[0]) + 1 if refused else 1
                 try:
                     reason = said(e.read(4096))
                 except Exception:       # noqa: BLE001 (what it said is a nicety)
                     reason = ""
-                reason = reason or "HTTP %d" % e.code
-                state[name] = now + max(gap, min(REFUSED_S * 2 ** min(n - 1, 10), DAY_S))
-                state["refused:" + name] = [n, reason]
-                why.append("%s: refused (%s)" % (name, reason))
-            else:
-                state[name] = now + max(gap, DOWN_S)
-                why.append("%s: HTTP %d" % (name, e.code))
-        except ValueError as e:
-            state[name] = now + max(gap, DOWN_S)
-            why.append("%s: %s" % (name, e))
-        except Exception as e:      # noqa: BLE001 (the network, TLS: the next service is tried)
-            why.append("%s: %s" % (name, short(e)))
-    if why and all(w.endswith("no internet") for w in why):
-        raise RuntimeError("no internet (WiFi?)")
-    raise RuntimeError("; ".join(why) or "no service")
+                reason = reason or f"HTTP {e.code}"
+                state[SOURCE] = now + min(REFUSED_S * 2 ** min(n - 1, 10), DAY_S)
+                state[REFUSED] = [n, reason]
+                raise RuntimeError(f"{SOURCE}: refused ({reason})") from e
+            state.pop(REFUSED, None)
+            if e.code == 429:
+                try:
+                    after = int(e.headers.get("Retry-After", ""))
+                except ValueError:
+                    after = BUSY_S
+                state[SOURCE] = now + max(POLL_S, min(after, DAY_S))
+                raise RuntimeError(f"{SOURCE}: busy") from e
+            raise RuntimeError(f"{SOURCE}: HTTP {e.code}") from e
+    except Exception as e:      # noqa: BLE001 (invalid answer, network or TLS error)
+        msg = short(e)
+        if msg == "no internet":
+            raise RuntimeError("no internet (WiFi?)") from e
+        raise RuntimeError(f"{SOURCE}: {msg}") from e
 
 
 def update(lat, lon, km, out=OUT, now=None):
     """The aircraft around lat, lon into out; (how many, seconds to the next poll)"""
-    now = time.time() if now is None else now
     qlat, qlon = rounded(lat, lon)
     nm = radius_nm(km)
     with open(LOCK, "a") as lock:
         fcntl.flock(lock, fcntl.LOCK_EX)
+        now = time.time() if now is None else now
         cache = read_json(CACHE, {})
-        if (cache.get("at") == [qlat, qlon] and number(cache.get("nm")) and cache["nm"] >= nm and
-                number(cache.get("t")) and 0 <= now - cache["t"] < CACHE_S and isinstance(cache.get("ac"), list)):
-            src, aircraft, at = cache.get("src", ""), cache["ac"], cache["t"]
+        if (cache.get("src") == SOURCE and cache.get("at") == [qlat, qlon] and
+                number(cache.get("nm")) and cache["nm"] >= nm and
+                number(cache.get("t")) and 0 <= now - cache["t"] < POLL_S and isinstance(cache.get("ac"), list)):
+            aircraft, at = cache["ac"], cache["t"]
         else:
             state = read_json(STATE, {})
             try:
-                src, aircraft = fetch(qlat, qlon, nm, now, state)
+                aircraft = fetch(qlat, qlon, nm, now, state)
             finally:
                 write_json(STATE, state)
             at = now
-            write_json(CACHE, {"at": [qlat, qlon], "nm": nm, "t": now, "src": src, "ac": aircraft})
-        service = next((s for s in services() if s[0] == src), (src, "", 1, RETRY_S, src))
+            write_json(CACHE, {"at": [qlat, qlon], "nm": nm, "t": now, "src": SOURCE, "ac": aircraft})
         ac = place(aircraft, lat, lon, km)
         # The time is the answer's, a kept one's too, and the next poll a minute after it was fetched. Written
         # before the lock goes: of two runs for one file (the range changed while a request was out) the later wins
-        nxt = max(1, int(math.ceil(service[3] - (now - at))))
-        write_json(out, {"t": int(at), "time": time.strftime("%H:%M:%S", time.localtime(at)), "src": src,
-                         "credit": service[4], "km": km, "next": nxt, "ac": ac})
+        nxt = max(1, int(math.ceil(POLL_S - (now - at))))
+        write_json(out, {"t": int(at), "time": time.strftime("%H:%M:%S", time.localtime(at)), "src": SOURCE,
+                         "credit": CREDIT, "km": km, "next": nxt, "ac": ac})
     return len(ac), nxt
 
 

@@ -5041,8 +5041,8 @@ msgid "%d aircraft   %d km"
 msgstr "%d 架飞机   %d km"
 
 #: src/dialog_flights.c
-msgid "airplanes.live, adsb.lol (ODbL)"
-msgstr "airplanes.live、adsb.lol（ODbL）"
+msgid "adsb.lol (ODbL)"
+msgstr "adsb.lol（ODbL）"
 
 #: src/dialog_flights.c
 msgid "No position: set the QTH locator in Settings > General, or plug in a GPS"

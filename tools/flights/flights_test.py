@@ -1,7 +1,6 @@
 #!/usr/bin/env python3
 """The Flights app's helper (rootfs/usr/sbin/x6100-flights) and the web Flights page's API (webserver apps.py), with
-the services' answers saved in samples/ (made by hand in their readsb JSON) served by a stand-in on 127.0.0.1. Nothing
-here goes to airplanes.live or adsb.lol.
+handwritten readsb JSON samples served by a stand-in for adsb.lol on 127.0.0.1. No live service is contacted.
 
     python3 -I -B tools/flights/flights_test.py [-v]          (BOTTLE=<a folder with bottle.py> for the web part)
 
@@ -9,11 +8,9 @@ here goes to airplanes.live or adsb.lol.
    aircraft cleaned into the screen's units, the answers parsed (an empty area, an answer with no list, not JSON).
 2. The helper run as the GUI runs it, against the stand-in: what it sends (the rounded position, the radius, the
    User-Agent, nothing else), what it writes (the aircraft in range, from the position itself, the nearest first,
-   the credit and the next poll), the answer kept 50 s for the GUI and the web page alike, adsb.lol when
-   airplanes.live fails, a 429 and its Retry-After kept, a 403 or 401 (not allowed) not asked again for an hour,
-   then two, a day at most, with what the service said on the status line, a kept answer with the time it was
-   fetched at and its next poll a minute after that, a second between two requests to one service, no internet,
-   wrong arguments.
+   the credit and the next poll), the answer shared by the GUI and web page for a minute, a 429 and its Retry-After,
+   a 403 or 401 (not allowed) not asked again for an hour, then two, a day at most, with what the service said on the
+   status line, simultaneous requests, no internet, wrong arguments.
 3. With bottle: the web page's /api/flights by a locator typed, by the radio's position from the GUI's socket
    (pos_get, not the place of the radio's country it falls back to), by the QTH locator when the GUI does not answer,
    and its refusals.
@@ -34,8 +31,8 @@ import threading
 import time
 import types
 import unittest
-import urllib.parse
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from unittest.mock import patch
 from wsgiref.util import setup_testing_defaults
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -80,21 +77,20 @@ def cos_law_km(lat1, lon1, lat2, lon2):
     return 6371.0 * math.acos(min(1.0, math.sin(p1) * math.sin(p2) + math.cos(p1) * math.cos(p2) * math.cos(dl)))
 
 
-# ---- the stand-in services ----
+# ---- the stand-in for adsb.lol ----
 
 class Stand:
-    """What each service answers ("a" airplanes.live, "b" adsb.lol): (status, body, headers); and the requests seen"""
-    answers = {}
+    """The response (status, body, headers) and the requests seen."""
+    answer = None
     seen = []
     lock = threading.Lock()
 
 
 class Handler(BaseHTTPRequestHandler):
     def do_GET(self):
-        svc = self.path.split("/")[1]
         with Stand.lock:
-            Stand.seen.append({"svc": svc, "path": self.path, "headers": dict(self.headers), "t": time.time()})
-        status, body, headers = Stand.answers.get(svc, (404, b"not here", {}))
+            Stand.seen.append({"path": self.path, "headers": dict(self.headers)})
+        status, body, headers = Stand.answer
         self.send_response(status)
         self.send_header("Content-Type", "application/json" if body[:1] in (b"{", b"[") else "text/html")
         self.send_header("Content-Length", str(len(body)))
@@ -113,8 +109,7 @@ class HelperCase(unittest.TestCase):
         cls.server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
         threading.Thread(target=cls.server.serve_forever, daemon=True).start()
         port = cls.server.server_address[1]
-        cls.urls = (f"airplanes.live=http://127.0.0.1:{port}/a/{{lat}}/{{lon}}/{{nm}}|"
-                    f"adsb.lol=http://127.0.0.1:{port}/b/{{lat}}/{{lon}}/{{nm}}")
+        cls.urls = f"adsb.lol=http://127.0.0.1:{port}/v2/point/{{lat}}/{{lon}}/{{nm}}"
 
     @classmethod
     def tearDownClass(cls):
@@ -125,16 +120,17 @@ class HelperCase(unittest.TestCase):
         self.tmp = tempfile.mkdtemp(prefix="x6100-flights.")
         self.addCleanup(shutil.rmtree, self.tmp, ignore_errors=True)
         Stand.seen = []
-        Stand.answers = {"a": (200, sample("airplanes_live.json"), {}), "b": (200, sample("adsb_lol.json"), {})}
+        Stand.answer = (200, sample("aircraft.json"), {})
+        env = patch.dict(os.environ, X6100_FLIGHTS_TMP=self.tmp, X6100_FLIGHTS_URLS=self.urls,
+                         X6100_FW=VERSION, no_proxy="127.0.0.1")
+        env.start()
+        self.addCleanup(env.stop)
 
-    def env(self, **kw):
-        return dict(os.environ, X6100_FLIGHTS_TMP=self.tmp, X6100_FLIGHTS_URLS=kw.pop("urls", self.urls),
-                    X6100_FW=VERSION, **kw)
-
-    def run_helper(self, lat, lon, km, out=None, **kw):
+    def run_helper(self, lat, lon, km, out=None, urls=None):
         out = out or os.path.join(self.tmp, "out.json")
+        env = dict(os.environ, X6100_FLIGHTS_URLS=urls or self.urls)
         r = subprocess.run([sys.executable, "-I", HELPER, "update", str(lat), str(lon), str(km), out],
-                           capture_output=True, text=True, timeout=60, env=self.env(**kw))
+                           capture_output=True, text=True, timeout=60, env=env)
         return r.stdout.strip(), out
 
     def read(self, path):
@@ -147,6 +143,9 @@ class Functions(unittest.TestCase):
         self.tmp = tempfile.mkdtemp(prefix="x6100-flights.")
         self.addCleanup(shutil.rmtree, self.tmp, ignore_errors=True)
         self.h = load_helper(self.tmp)
+
+    def test_adsb_endpoint(self):
+        self.assertEqual(self.h.URL, "https://api.adsb.lol/v2/point/{lat}/{lon}/{nm}")
 
     def test_rounded(self):
         self.assertEqual(self.h.rounded(*HOME), SENT)
@@ -175,7 +174,7 @@ class Functions(unittest.TestCase):
             self.assertAlmostEqual(g, vector_bearing(*HOME, lat, lon), delta=0.01)
 
     def test_clean(self):
-        ac = json.loads(sample("airplanes_live.json"))["ac"]
+        ac = json.loads(sample("aircraft.json"))["ac"]
         c = self.h.clean(ac[0])
         self.assertEqual(c, {"hex": "4CA7B5", "call": "RYR4TP", "reg": "EI-EVJ", "type": "B738",
                              "desc": "BOEING 737-800", "lat": 51.10012, "lon": 4.90031, "alt_m": 11278,
@@ -196,7 +195,7 @@ class Functions(unittest.TestCase):
         self.assertIsNone(self.h.clean({"hex": "x", "lat": True, "lon": 0.0}))
 
     def test_parse(self):
-        self.assertEqual(len(self.h.parse(sample("airplanes_live.json"))), 6)
+        self.assertEqual(len(self.h.parse(sample("aircraft.json"))), 6)
         self.assertEqual(len(self.h.parse(sample("adsb_lol.json"))), 2)
         self.assertEqual(self.h.parse(sample("empty.json")), [])
         self.assertEqual(self.h.parse(sample("no_ac.json")), [], "nothing in the area: no list at all")
@@ -206,7 +205,7 @@ class Functions(unittest.TestCase):
                 self.h.parse(bad)
 
     def test_said(self):
-        self.assertEqual(self.h.said(sample("refused.json")), "Please contact us at contact@airplanes.live")
+        self.assertEqual(self.h.said(sample("refused.json")), "Access denied")
         self.assertEqual(self.h.said(b'{"message": "Forbidden"}'), "Forbidden")
         self.assertEqual(self.h.said(b'{"detail": "No!  Go\\naway"}'), "No!")
         self.assertEqual(self.h.said('{"msg": "#ff0000 caf\\u00e9 \\u0007x#"}'.encode()), "ff0000 caf x",
@@ -218,7 +217,7 @@ class Functions(unittest.TestCase):
             self.assertEqual(self.h.said(nothing), "", nothing)
 
     def test_place(self):
-        ac = self.h.parse(sample("airplanes_live.json"))
+        ac = self.h.parse(sample("aircraft.json"))
         near = self.h.place(ac, *HOME, 100)
         self.assertEqual([c["hex"] for c in near], ["2A1B3C", "44CDC6", "485A32", "4CA7B5"])
         self.assertEqual([c["hex"] for c in self.h.place(ac, *HOME, 200)][-1], "3C6DD5")
@@ -235,173 +234,121 @@ class Helper(HelperCase):
         self.assertEqual(line, "ok 4 60")
         self.assertEqual(len(Stand.seen), 1)
         r = Stand.seen[0]
-        self.assertEqual(r["path"], "/a/50.8/4.4/59", "the rounded position, the radius in NM, nothing else")
+        self.assertEqual(r["path"], "/v2/point/50.8/4.4/59", "the rounded position, the radius in NM, nothing else")
         self.assertEqual(r["headers"].get("User-Agent"), AGENT)
         d = self.read(out)
-        self.assertEqual((d["src"], d["credit"], d["km"], d["next"]), ("airplanes.live", "airplanes.live", 100, 60))
+        self.assertEqual((d["src"], d["credit"], d["km"], d["next"]), ("adsb.lol", "adsb.lol (ODbL)", 100, 60))
         self.assertEqual([a["hex"] for a in d["ac"]], ["2A1B3C", "44CDC6", "485A32", "4CA7B5"])
         self.assertEqual([a["call"] for a in d["ac"]], ["", "BEL7PC", "KLM29T", "RYR4TP"])
         self.assertAlmostEqual(d["ac"][3]["dist_km"], cos_law_km(*HOME, 51.10012, 4.90031), delta=0.1)
         self.assertRegex(d["time"], r"^\d\d:\d\d:\d\d$")
         self.assertNotIn("50.8467", json.dumps(d), "the exact position is in no file")
 
-    def test_one_answer_for_fifty_seconds(self):
-        self.run_helper(*HOME, 100)
-        line, out = self.run_helper(50.84, 4.36, 25, out=os.path.join(self.tmp, "web.json"))
-        self.assertEqual(line, "ok 3 60", "a smaller radius around the same 0.1 degree: the answer kept")
-        self.assertEqual(len(Stand.seen), 1)
-        self.assertEqual(self.read(out)["ac"][0]["dist_km"], round(cos_law_km(50.84, 4.36, 50.86, 4.37), 1))
-        line, _ = self.run_helper(*HOME, 200)
-        self.assertEqual(line, "ok 5 60", "a wider radius: asked again")
-        self.assertEqual([r["path"] for r in Stand.seen], ["/a/50.8/4.4/59", "/a/50.8/4.4/113"])
-        line, _ = self.run_helper(51.2, 4.4, 100)
-        self.assertEqual(len(Stand.seen), 3, "another 0.1 degree: asked again")
-        cache = os.path.join(self.tmp, "x6100-flights-cache.json")
-        with open(cache) as f:
-            c = json.load(f)
-        c["t"] -= 51
-        with open(cache, "w") as f:
-            json.dump(c, f)
-        self.run_helper(51.2, 4.4, 100)
-        self.assertEqual(len(Stand.seen), 4, "kept 50 s, no longer")
+    def test_one_answer_for_a_minute(self):
+        h = load_helper(self.tmp)
+        web = os.path.join(self.tmp, "web.json")
+        self.assertEqual(h.update(*HOME, 100, now=1000), (4, 60))
+        self.assertEqual(h.update(50.84, 4.36, 25, out=web, now=1059), (3, 1))
+        self.assertEqual(len(Stand.seen), 1, "same rounded position and smaller range")
+        d = self.read(web)
+        self.assertEqual(d["ac"][0]["dist_km"], round(cos_law_km(50.84, 4.36, 50.86, 4.37), 1))
+        self.assertEqual(d["t"], 1000)
+        self.assertEqual(d["time"], time.strftime("%H:%M:%S", time.localtime(1000)))
+        self.assertEqual(d["next"], 1)
+        self.assertEqual(h.update(*HOME, 100, now=1060), (4, 60))
+        self.assertEqual(len(Stand.seen), 2, "fresh answer at 60 seconds")
 
-    def test_a_kept_answer_has_its_own_time(self):
-        """An answer 20 s old for the other one of app and page, or a narrower range: the time it was fetched at on
-        it, and the next poll a minute after that, not a minute from now"""
-        self.run_helper(*HOME, 200)
-        cache = os.path.join(self.tmp, "x6100-flights-cache.json")
-        with open(cache) as f:
-            c = json.load(f)
-        c["t"] -= 20
-        with open(cache, "w") as f:
-            json.dump(c, f)
-        line, out = self.run_helper(*HOME, 100, out=os.path.join(self.tmp, "web.json"))
-        self.assertRegex(line, r"^ok 4 (40|39)$")
+    def test_range_and_position_changes_respect_the_request_interval(self):
+        h = load_helper(self.tmp)
+        h.update(*HOME, 100, now=1000)
+        for lat, lon, km in ((*HOME, 200), (51.2, 4.4, 100)):
+            with self.assertRaisesRegex(RuntimeError, r"^adsb\.lol: next try in 40 s$"):
+                h.update(lat, lon, km, now=1020)
         self.assertEqual(len(Stand.seen), 1)
-        d = self.read(out)
-        self.assertEqual(d["t"], int(c["t"]))
-        self.assertEqual(d["time"], time.strftime("%H:%M:%S", time.localtime(c["t"])))
-        self.assertIn(d["next"], (39, 40))
+        self.assertEqual(h.update(*HOME, 200, now=1060), (5, 60))
+        self.assertEqual(Stand.seen[1]["path"], "/v2/point/50.8/4.4/113")
 
-    def test_adsb_lol_when_airplanes_live_fails(self):
-        Stand.answers["a"] = (500, b"oops", {})
-        line, out = self.run_helper(*HOME, 100)
-        self.assertEqual(line, "ok 2 60")
-        d = self.read(out)
-        self.assertEqual((d["src"], d["credit"], d["next"]), ("adsb.lol", "adsb.lol (ODbL)", 60))
-        self.assertEqual([r["svc"] for r in Stand.seen], ["a", "b"])
-        self.assertEqual(Stand.seen[1]["path"], "/b/50.8/4.4/59")
-        self.assertEqual(Stand.seen[1]["headers"].get("User-Agent"), AGENT)
-        # A minute later the GUI asks again: airplanes.live has had its 30 s, adsb.lol not yet its 60
-        line, _ = self.run_helper(51.5, 4.4, 100)
-        self.assertEqual(line, "error airplanes.live: next try in 30 s; adsb.lol: next try in 60 s")
-        self.assertEqual(len(Stand.seen), 2, "nothing asked")
+    def test_invalid_answer(self):
+        Stand.answer = (200, sample("error.html"), {})
+        line, _ = self.run_helper(*HOME, 100)
+        self.assertEqual(line, "error adsb.lol: not an aircraft list")
+        self.assertEqual(len(Stand.seen), 1)
 
     def test_429_and_its_retry_after(self):
-        Stand.answers["a"] = (429, b'{"msg": "slow down"}', {"Retry-After": "120"})
-        Stand.answers["b"] = (200, sample("error.html"), {})
-        t = time.time()
-        line, _ = self.run_helper(*HOME, 100)
-        self.assertEqual(line, "error airplanes.live: busy; adsb.lol: not an aircraft list")
-        with open(os.path.join(self.tmp, "x6100-flights-state.json")) as f:
-            state = json.load(f)
-        self.assertAlmostEqual(state["airplanes.live"], t + 120, delta=5)
-        self.assertAlmostEqual(state["adsb.lol"], t + 60, delta=5)
-        line, _ = self.run_helper(51.5, 4.4, 100)
-        self.assertRegex(line, r"^error airplanes\.live: next try in 1[12]\d s; adsb\.lol: next try in [56]\d s$")
-        self.assertEqual(len(Stand.seen), 2)
+        Stand.answer = (429, b'{"msg": "slow down"}', {"Retry-After": "120"})
+        h = load_helper(self.tmp)
+        with self.assertRaisesRegex(RuntimeError, r"^adsb\.lol: busy$"):
+            h.update(*HOME, 100, now=1000)
+        self.assertEqual(self.read(h.STATE)["adsb.lol"], 1120)
+        with self.assertRaisesRegex(RuntimeError, r"^adsb\.lol: next try in 60 s$"):
+            h.update(*HOME, 100, now=1060)
+        self.assertEqual(len(Stand.seen), 1)
 
     def test_not_allowed_is_not_asked_again_for_long(self):
-        Stand.answers["a"] = (403, sample("refused.json"), {})
-        state_file = os.path.join(self.tmp, "x6100-flights-state.json")
-
-        def state(**change):
-            with open(state_file) as f:
-                s = json.load(f)
-            if change:
-                s.update(change)
-                with open(state_file, "w") as f:
-                    json.dump(s, f)
-            return s
-
-        t = time.time()
-        line, out = self.run_helper(*HOME, 100)
-        self.assertEqual(line, "ok 2 60", "adsb.lol in its place")
-        s = state()
-        self.assertAlmostEqual(s["airplanes.live"], t + 3600, delta=5)
-        self.assertEqual(s["refused:airplanes.live"], [1, "Please contact us at contact@airplanes.live"])
-        # The next polls, another place (nothing kept for it): airplanes.live is not asked, and what it said is shown
-        line, _ = self.run_helper(51.5, 4.4, 100)
-        self.assertEqual(line, "error airplanes.live: refused (Please contact us at contact@airplanes.live); "
-                               "adsb.lol: next try in 60 s")
-        state(**{"adsb.lol": 0})
-        self.assertRegex(self.run_helper(51.5, 4.4, 100)[0], r"^ok \d+ 60$")
-        self.assertEqual([r["svc"] for r in Stand.seen], ["a", "b", "b"], "airplanes.live once")
-        # Its hour over and refused again: two hours, then four ... and a day at most
-        for n, wait in ((2, 7200), (3, 14400)):
-            state(**{"airplanes.live": 0, "adsb.lol": 0})
-            t = time.time()
-            self.run_helper(52.5 + n, 4.4, 100)
-            s = state()
-            self.assertAlmostEqual(s["airplanes.live"], t + wait, delta=5)
-            self.assertEqual(s["refused:airplanes.live"][0], n)
-        state(**{"airplanes.live": 0, "adsb.lol": 0, "refused:airplanes.live": [30, "x"]})
-        t = time.time()
-        self.run_helper(60.5, 4.4, 100)
-        self.assertAlmostEqual(state()["airplanes.live"], t + 86400, delta=5)
-        # Allowed again: the row ends
-        Stand.answers["a"] = (200, sample("airplanes_live.json"), {})
-        state(**{"airplanes.live": 0, "adsb.lol": 0})
-        line, out = self.run_helper(*HOME, 100, out=os.path.join(self.tmp, "again.json"))
-        self.assertEqual((line, self.read(out)["src"]), ("ok 4 60", "airplanes.live"))
-        self.assertNotIn("refused:airplanes.live", state())
+        h = load_helper(self.tmp)
+        Stand.answer = (403, sample("refused.json"), {})
+        now = 1000
+        for n, hours in enumerate((1, 2, 4, 8, 16, 24, 24), 1):
+            with self.assertRaisesRegex(RuntimeError, r"^adsb\.lol: refused \(Access denied\)$"):
+                h.update(*HOME, 100, now=now)
+            now += hours * 3600
+            state = self.read(h.STATE)
+            self.assertEqual(state["adsb.lol"], now)
+            self.assertEqual(state["refused:adsb.lol"], [n, "Access denied"])
+            with self.assertRaisesRegex(RuntimeError, r"^adsb\.lol: refused \(Access denied\)$"):
+                h.update(51.5, 4.4, 100, now=now - 60)
+            self.assertEqual(len(Stand.seen), n, "no request during the wait, even for another position")
+        Stand.answer = (200, sample("adsb_lol.json"), {})
+        self.assertEqual(h.update(*HOME, 100, now=now), (2, 60))
+        self.assertNotIn("refused:adsb.lol", self.read(h.STATE))
 
     def test_not_allowed_without_a_message(self):
-        Stand.answers["a"] = (401, b"<html>no</html>", {})
-        Stand.answers["b"] = (403, b"", {})
-        t = time.time()
-        line, _ = self.run_helper(*HOME, 100)
-        self.assertEqual(line, "error airplanes.live: refused (HTTP 401); adsb.lol: refused (HTTP 403)")
-        line, _ = self.run_helper(*HOME, 100)
-        self.assertEqual(line, "error airplanes.live: refused (HTTP 401); adsb.lol: refused (HTTP 403)")
-        self.assertEqual(len(Stand.seen), 2, "neither asked again")
-        with open(os.path.join(self.tmp, "x6100-flights-state.json")) as f:
-            self.assertAlmostEqual(json.load(f)["adsb.lol"], t + 3600, delta=5)
+        for status, body in ((401, b"<html>no</html>"), (403, b"")):
+            with self.subTest(status=status):
+                Stand.answer = (status, body, {})
+                t = time.time()
+                for _ in range(2):
+                    line, _ = self.run_helper(*HOME, 100)
+                    self.assertEqual(line, f"error adsb.lol: refused (HTTP {status})")
+                state = os.path.join(self.tmp, "x6100-flights-state.json")
+                self.assertAlmostEqual(self.read(state)["adsb.lol"], t + 3600, delta=5)
+                os.remove(state)
+        self.assertEqual(len(Stand.seen), 2, "one request per refusal")
 
     def test_nothing_around(self):
-        Stand.answers["a"] = (200, sample("no_ac.json"), {})
+        Stand.answer = (200, sample("no_ac.json"), {})
         line, out = self.run_helper(*HOME, 50)
         self.assertEqual(line, "ok 0 60")
         self.assertEqual(self.read(out)["ac"], [])
 
-    def test_a_second_between_two_requests(self):
-        """The GUI and the web page at the same moment, around other points: one request after the other"""
+    def test_simultaneous_requests_share_one_answer(self):
         outs = [os.path.join(self.tmp, f"o{i}.json") for i in range(2)]
-        procs = [subprocess.Popen([sys.executable, "-I", HELPER, "update", str(lat), "4.35", "100", out],
-                                  stdout=subprocess.PIPE, text=True, env=self.env())
-                 for lat, out in ((50.85, outs[0]), (51.85, outs[1]))]
+        procs = [subprocess.Popen([sys.executable, "-I", HELPER, "update", *map(str, HOME), "100", out],
+                                  stdout=subprocess.PIPE, text=True) for out in outs]
         lines = [p.communicate(timeout=60)[0].strip() for p in procs]
-        self.assertEqual(sorted(lines), ["ok 2 60", "ok 4 60"])
-        self.assertEqual([r["svc"] for r in Stand.seen], ["a", "a"], "both from airplanes.live")
-        self.assertGreaterEqual(Stand.seen[1]["t"] - Stand.seen[0]["t"], 0.9)
+        self.assertEqual(lines, ["ok 4 60", "ok 4 60"])
+        self.assertEqual(len(Stand.seen), 1)
+        self.assertEqual(self.read(outs[0])["t"], self.read(outs[1])["t"])
 
     def test_no_internet(self):
         s = socket.socket()
         s.bind(("127.0.0.1", 0))
         port = s.getsockname()[1]
         s.close()           # nothing listens there
-        line, out = self.run_helper(*HOME, 100, urls=f"airplanes.live=http://127.0.0.1:{port}/a")
-        self.assertTrue(line.startswith("error airplanes.live: "), line)
+        line, out = self.run_helper(*HOME, 100, urls=f"adsb.lol=http://127.0.0.1:{port}/")
+        self.assertTrue(line.startswith("error adsb.lol: "), line)
         self.assertFalse(os.path.exists(out), "no answer file without an answer")
-        line, _ = self.run_helper(*HOME, 100, urls="airplanes.live=http://no-such-host.invalid/a")
-        self.assertEqual(line, "error no internet (WiFi?)")
+        h = load_helper(self.tmp)
+        with patch.object(h.urllib.request, "urlopen", side_effect=socket.gaierror("Name or service not known")):
+            with self.assertRaisesRegex(RuntimeError, r"^no internet \(WiFi\?\)$"):
+                h.update(*HOME, 100, now=time.time() + 120)
 
     def test_wrong_arguments(self):
         for args in (("95", "4", "100"), ("50", "181", "100"), ("50", "4", "401"), ("50", "4", "0"), ("x", "4", "1")):
             line, _ = self.run_helper(*args)
             self.assertTrue(line.startswith("error "), (args, line))
         self.assertEqual(self.run_helper(95, 4, 100)[0], "error position or range out of bounds")
-        r = subprocess.run([sys.executable, "-I", HELPER], capture_output=True, text=True, env=self.env())
+        r = subprocess.run([sys.executable, "-I", HELPER], capture_output=True, text=True)
         self.assertEqual(r.returncode, 1)
         self.assertEqual(Stand.seen, [])
 
@@ -443,10 +390,6 @@ class Web(HelperCase):
         with open(settings.APP_VERSION, "w") as f:
             f.write(VERSION + "\n")
         self.qth("JO20ft")
-        for k, v in self.env().items():
-            if k.startswith("X6100_"):
-                self.addCleanup(os.environ.pop, k, None)
-                os.environ[k] = v
         os.environ.pop("X6100_FW")      # the web server's own: from APP_VERSION
 
     def qth(self, grid):
@@ -511,9 +454,9 @@ class Web(HelperCase):
         self.assertEqual(st, 200, data)
         d = json.loads(data)
         self.assertEqual(asked, [{"cmd": "pos_get"}])
-        self.assertEqual((d["where"], d["credit"], d["next"]), ("GPS", "airplanes.live", 60))
+        self.assertEqual((d["where"], d["credit"], d["next"]), ("GPS", "adsb.lol (ODbL)", 60))
         self.assertEqual([a["hex"] for a in d["ac"]], ["2A1B3C", "44CDC6", "485A32", "4CA7B5"])
-        self.assertEqual(Stand.seen[0]["path"], "/a/50.8/4.4/59")
+        self.assertEqual(Stand.seen[0]["path"], "/v2/point/50.8/4.4/59")
         self.assertEqual(Stand.seen[0]["headers"].get("User-Agent"), AGENT, "the version from app-version")
 
     def test_the_locator_the_gui_says(self):
@@ -521,13 +464,13 @@ class Web(HelperCase):
         self.qth("JO20")
         st, data = self.get("/api/flights?km=25")
         self.assertEqual(json.loads(data)["where"], "Locator JO20")
-        self.assertEqual(Stand.seen[0]["path"], "/a/50.5/5.0/18")
+        self.assertEqual(Stand.seen[0]["path"], "/v2/point/50.5/5.0/18")
 
     def test_without_the_gui(self):
         st, data = self.get("/api/flights?km=50")
         self.assertEqual(st, 200, data)
         self.assertEqual(json.loads(data)["where"], "Locator JO20ft")
-        self.assertEqual(Stand.seen[0]["path"], "/a/50.8/4.5/32", "JO20ft: 50.81 N 4.46 E")
+        self.assertEqual(Stand.seen[0]["path"], "/v2/point/50.8/4.5/32", "JO20ft: 50.81 N 4.46 E")
 
     def test_not_the_countrys_place(self):
         """pos_get, shared with the Weather page, falls back to the country's capital: aircraft around it are not
@@ -544,7 +487,7 @@ class Web(HelperCase):
         st, data = self.get("/api/flights?km=200&grid=jo21")
         self.assertEqual(st, 200, data)
         self.assertEqual(json.loads(data)["where"], "JO21")
-        self.assertEqual(Stand.seen[0]["path"], "/a/51.5/5.0/113")
+        self.assertEqual(Stand.seen[0]["path"], "/v2/point/51.5/5.0/113")
 
     def test_refused(self):
         for q, st in (("km=30", 400), ("km=x", 400), ("km=100&grid=ZZ99", 400)):
@@ -561,11 +504,10 @@ class Web(HelperCase):
         self.assertEqual(Stand.seen, [])
 
     def test_the_helpers_error(self):
-        Stand.answers["a"] = (500, b"", {})
-        Stand.answers["b"] = (500, b"", {})
+        Stand.answer = (500, b"", {})
         got, data = self.get("/api/flights?km=100")
         self.assertEqual(got, 502)
-        self.assertEqual(json.loads(data)["msg"], "airplanes.live: HTTP 500; adsb.lol: HTTP 500")
+        self.assertEqual(json.loads(data)["msg"], "adsb.lol: HTTP 500")
 
 
 if __name__ == "__main__":

@@ -7797,30 +7797,25 @@ nothing retunes it; ESC closes.
   than 1 km), else *Locator* and your QTH locator (Settings > General). A
   GPS or phone position older than 10 minutes is not taken. With none of
   the three the app asks for a locator and fetches nothing.
-- The data: [airplanes.live](https://airplanes.live/) first, and
-  [adsb.lol](https://adsb.lol/) when that one does not answer. Both are free
-  for personal, non-commercial use, without a key; adsb.lol's data are under
-  the Open Database Licence (ODbL 1.0). The bottom line always names the
-  source of what is shown, and when it was fetched.
+- [adsb.lol](https://adsb.lol/) provides the data under the Open Database
+  Licence (ODbL 1.0). Personal, non-commercial use is free without a key.
+  The bottom line shows the source and when the radio fetched the data.
 - What is sent: your position rounded to 0.1 degree (about 11 km) and the
   range, with the firmware's name and version (`OpenX6X00/0.3.12`); never
   your callsign. The distances and bearings are worked out on the radio
   from your position itself.
-- How often: when the app opens, then every 60 s, only while the app is
-  open and the screen is lit; never in the background. airplanes.live
-  allows one request a second, adsb.lol 500 a day from an address without
-  a key and answers "too many" with a time to wait, which the radio keeps.
-  A service that answers "not allowed" (HTTP 401 or 403) is not asked
-  again for an hour, then two, four and so on up to a day, until the radio
-  is switched off; the other one is used meanwhile, and when neither has an
-  answer the bottom line says *refused* with what the service said
-  ("airplanes.live: refused (Please contact us at ...)").
-  The app and the web page (below) share an answer for 50 s, so having both
-  open costs no extra requests: the one that gets the other's answer shows
-  the time it was fetched at, and asks again a minute after that time.
-- Range: a narrower one is cut from the answer kept, with no request. A
-  wider one is asked for 2 s after the last press, so stepping through the
-  ranges asks once, for the one you stop at.
+- Flights asks for aircraft when the app opens, then every 60 s while the
+  app is open and the screen is lit. The app and the web page share the
+  answer for a minute. Both show the original fetch time and ask again
+  one minute after that time.
+- adsb.lol allows 500 requests a day from an address without a key. If it
+  replies "too many requests" (HTTP 429), the radio waits as long as
+  requested. If it refuses access (HTTP 401 or 403), the bottom line shows
+  *refused* and the reason. The radio waits an hour before trying again.
+  Each consecutive refusal doubles the wait, up to a day.
+- A narrower range uses the same answer. For a wider range, the app waits
+  2 s after the last press of Range. The radio asks adsb.lol at most once
+  a minute, even when the range or centre changes.
 - The web configurator has the same as Operating > Flights: the plot and
   the list in the browser, with Range and a **Centre** box for another
   place by its locator (empty: the radio's position, as above). It asks

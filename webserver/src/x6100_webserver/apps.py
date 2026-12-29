@@ -5781,7 +5781,7 @@ def restore_backup():
 
 
 # Flights: the aircraft around the radio, as APP > Flights shows them (src/dialog_flights.c), from the same helper
-# (rootfs/usr/sbin/x6100-flights: airplanes.live, else adsb.lol; the position sent rounded to 0.1 degree). Asked only
+# (rootfs/usr/sbin/x6100-flights). The helper sends the position rounded to 0.1 degree to adsb.lol. Asked only
 # while the page is open and seen: its script asks again when the helper says, nothing runs here between.
 
 FLIGHTS_RANGES = (25, 50, 100, 200, 400)
@@ -5850,7 +5850,7 @@ def flights_get():
         ver = ""
     env = dict(os.environ, X6100_FW=ver) if ver else dict(os.environ)
     try:
-        # the helper's two services at 10 s each, a wait for the GUI's request at most: a little longer here
+        # Allow time for the helper to wait for the GUI's request and then make its own.
         r = subprocess.run([settings.FLIGHTS_CMD, "update", "%.5f" % pos[0], "%.5f" % pos[1], str(km),
                             settings.FLIGHTS_FILE], capture_output=True, text=True, timeout=45, env=env)
         line = (r.stdout or "").strip().splitlines()[-1:] or [""]
