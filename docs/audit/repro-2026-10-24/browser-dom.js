@@ -373,7 +373,7 @@ function page(view, values) {
   const doc = new Document(), win = new Window(doc);
   doc.defaultView = win;
   const timers = [];
-  const ctx = {document: doc, console, JSON, Math, Date, Object, Array, String, Number, Boolean, RegExp, Error, Promise, Set, Map, WeakMap, Proxy,
+  const ctx = {document: doc, console, JSON, Math, Date, Object, Array, String, Number, Boolean, RegExp, Error, Promise, Set, Map, WeakMap, Proxy, File: class File {},
                parseInt, parseFloat, isNaN, encodeURIComponent, decodeURIComponent, URLSearchParams,
                setTimeout: (fn, ms) => { timers.push({fn, ms}); return timers.length; }, clearTimeout: () => {},
                setInterval: () => 0, clearInterval: () => {}, confirm: () => true, alert: () => {}, location: {protocol: 'http:', host: 'radio', hostname: 'radio', hash: '', pathname: '/'},

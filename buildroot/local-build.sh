@@ -240,6 +240,7 @@ fi
 # PulseAudio 16.1's hands-free fixes (buildroot/pulseaudio), next to the tree's own patches. 0100: each AT command of an
 # RFCOMM read in turn, as PulseAudio 17; a headset that sends two at once (F4OLI's Monster Blaster Micro) never got HFP.
 # 0101: a headset's call button is a D-Bus signal, the radio's PTT with its mic; its mic is not left at 0 once muted
+# 0102: a command that ends with two carriage returns; a BHM-79's button was lost, which could leave the radio on the air
 cp $GUI/buildroot/pulseaudio/*.patch $BR/buildroot/package/pulseaudio/
 grep -q "^default-sample-rate = 44100" $BOARD/rootfs-overlay/etc/pulse/daemon.conf
 rm -f $BOARD/rootfs-overlay/etc/init.d/S01create_data   # S00adata does it, with the repair

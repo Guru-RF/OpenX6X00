@@ -120,12 +120,35 @@ static int set_mode(const char *name, const char *width) {
     return -1;
 }
 
-/* Default protocol, exactly one command per line. */
+/* The extended protocol's first line, "get_freq:" or "set_mode: USB 0", as Hamlib 4.5.5's rigctld has it. Refused
+ * commands need it too: Ham2K PoLo tells by it which of its questions not to ask again (#497). */
+static int heading(char *out, size_t size, const char *cmd, const char *args) {
+    static const char *const names[] = {
+        ['F'] = "set_freq",      ['f'] = "get_freq",       ['M'] = "set_mode",   ['m'] = "get_mode",
+        ['V'] = "set_vfo",       ['v'] = "get_vfo",        ['T'] = "set_ptt",    ['t'] = "get_ptt",
+        ['S'] = "set_split_vfo", ['s'] = "get_split_vfo",  ['I'] = "set_split_freq", ['i'] = "get_split_freq",
+        ['J'] = "set_rit",       ['j'] = "get_rit",        ['Z'] = "set_xit",    ['z'] = "get_xit",
+        ['L'] = "set_level",     ['l'] = "get_level",      ['U'] = "set_func",   ['u'] = "get_func",
+        ['b'] = "send_morse",
+    };
+    const char *name = NULL;
+    if (*cmd == '\\')
+        name = strcmp(cmd, "\\chk_vfo") ? cmd + 1 : NULL;     /* its answer is one line, without a heading */
+    else if (!cmd[1] && (size_t)*cmd < sizeof(names) / sizeof(names[0]))
+        name = names[(size_t)*cmd];
+    return name ? snprintf(out, size, *args ? "%s: %s\n" : "%s:\n", name, args) : 0;
+}
+
+/* One command per line. With a + before it, Hamlib's extended protocol: the heading, a label on each value, RPRT last */
 static int answer(char *line, char *out, size_t size, bool *quit) {
+    bool ext = *line == '+';
     char *save;
-    char *cmd = strtok_r(line, " \t", &save);
+    char *cmd = strtok_r(line + ext, " \t", &save);
     if (!cmd)
         return 0;
+    int head = ext ? heading(out, size, cmd, save + strspn(save, " \t")) : 0;
+    out += head;    /* a line is at most 128 bytes: it fits */
+    size -= head;
     char *a = strtok_r(NULL, " \t", &save);
     char *b = strtok_r(NULL, " \t", &save);
     int rc = -1;    /* RIG_EINVAL */
@@ -138,14 +161,15 @@ static int answer(char *line, char *out, size_t size, bool *quit) {
             rc = set_mode(a, b);
     } else if (!strcmp(cmd, "f") || !strcmp(cmd, "\\get_freq")) {
         if (!a)
-            return snprintf(out, size, "%d\n", (int)cparam_i_get(cfg_fg_freq));
+            return head + snprintf(out, size, ext ? "Frequency: %d\nRPRT 0\n" : "%d\n", (int)cparam_i_get(cfg_fg_freq));
     } else if (!strcmp(cmd, "m") || !strcmp(cmd, "\\get_mode")) {
         int i = cparam_i_get(cfg_cur_mode);
         if (!a && i >= 0 && i <= last_mode())
-            return snprintf(out, size, "%s\n%d\n", modes[i].name, (int)cparam_i_get(cfg_cur_filter_bw));
+            return head + snprintf(out, size, ext ? "Mode: %s\nPassband: %d\nRPRT 0\n" : "%s\n%d\n", modes[i].name,
+                                   (int)cparam_i_get(cfg_cur_filter_bw));
     } else if (!strcmp(cmd, "\\chk_vfo") && !a) {
-        return snprintf(out, size, "0\n");
-    } else if (!strcmp(cmd, "\\dump_state") && !a) {
+        return snprintf(out, size, ext ? "ChkVFO: 0\n" : "0\n");
+    } else if (!strcmp(cmd, "\\dump_state") && !a && !ext) {
         return dump_state(out, size);
     } else if ((!strcmp(cmd, "q") || !strcmp(cmd, "Q") || !strcmp(cmd, "\\quit")) && !a) {
         *quit = true;   /* netrigctl_close waits for the acknowledgement */
@@ -153,7 +177,7 @@ static int answer(char *line, char *out, size_t size, bool *quit) {
     } else {
         rc = -11;   /* RIG_ENAVAIL, including t/T, split and all other controls */
     }
-    return snprintf(out, size, "RPRT %d\n", rc);
+    return head + snprintf(out, size, "RPRT %d\n", rc);
 }
 
 /* Nonblocking throughout. One command per client per timer tick keeps the GUI responsive even if a

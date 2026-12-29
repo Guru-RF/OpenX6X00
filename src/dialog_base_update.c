@@ -477,7 +477,11 @@ static bool copy_file(const char *from, const char *to) {
     close(in);
     close(out);
     if (ok) ok = rename(tmp, to) == 0;
-    if (!ok) unlink(tmp);
+    if (ok) {
+        sync();     /* FAT gives the new name its size later (some 30 s): a power cut before that left it at 0 bytes */
+    } else {
+        unlink(tmp);
+    }
     return ok;
 }
 

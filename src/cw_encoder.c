@@ -14,19 +14,16 @@
 #include "params/params.h"
 #include "cfg/cfg_api.h"
 #include "radio.h"
-#include "cw_field.h"
 #include "msg_box.h"
 #include "opera.h"
 #include "util.h"
 
 #include "lvgl/lvgl.h"
-#include <ctype.h>
 #include <unistd.h>
 #include <stdatomic.h>
 #include <stdint.h>
 #include <stdlib.h>
 #include <string.h>
-#include <strings.h>
 #include <pthread.h>
 #include <sched.h>
 #include <time.h>
@@ -469,31 +466,6 @@ void cw_encoder_ptt_pressed(void) {
     } else if (state == CW_ENCODER_BEACON || state == CW_ENCODER_BEACON_IDLE || state == CW_ENCODER_BEACON_WAIT) {
         cw_encoder_stop();
     }
-}
-
-/* {CALL} is my callsign, {HIS} the CW page's DX call (empty when unset). */
-const char *cw_encoder_expand(const char *text) {
-    static char buf[512];
-    const char *call = params.callsign.x;
-    size_t      n    = 0;
-
-    for (; *text && n < sizeof(buf) - 1; text++) {
-        if (call[0] && !strncasecmp(text, "{CALL}", 6)) {
-            for (const char *c = call; *c && n < sizeof(buf) - 1; c++) {
-                buf[n++] = toupper((unsigned char)*c);
-            }
-            text += 5;
-        } else if (!strncasecmp(text, "{HIS}", 5)) {
-            for (const char *c = cw_field_dx_call(); *c && n < sizeof(buf) - 1; c++) {
-                buf[n++] = toupper((unsigned char)*c);
-            }
-            text += 4;
-        } else {
-            buf[n++] = *text;
-        }
-    }
-    buf[n] = 0;
-    return buf;
 }
 
 /* The send's number (cw_encoder_sending), 0 not started. dot_s: in QRSS; op: in Opera; both 0: at the keyer's speed or

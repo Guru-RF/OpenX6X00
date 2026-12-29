@@ -21,7 +21,9 @@ make -C tools/hfdl
 
 The headless LVGL window runs with a stub VFO. The test checks the station
 rows, a TX refusal, two USB selections across bands, the actual child process
-and its audio and JSON paths, the log and shared plot, expiry and shutdown.
+and its audio and JSON paths, the log, both radar views and the world map.
+It checks the marker at AVA244's decoded coordinates on the map canvas,
+a polar report, track expiry and shutdown.
 
 ## Local capture
 

@@ -52,7 +52,7 @@ const char *cwq_sender(void);
 const char *cwq_report(void);
 
 /* A message with the console's own words filled in: {DX} (or {HIS}) the station's call, {RST} the report to send as sent in CW
- * (9 as N: "5NN"). {CALL}, our own call, is left for the keyer (cw_encoder_expand). False, and nothing in out: the
+ * (9 as N: "5NN"). {CALL}, our own call, is left for the keyer (cw_macro_expand). False, and nothing in out: the
  * message asks for {DX} and there is none, or it does not fit. In upper case */
 bool cwq_expand(const char *msg, const char *dx, const char *rst, char *out, size_t size);
 

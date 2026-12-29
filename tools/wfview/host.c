@@ -20,6 +20,9 @@ bool scheduler_call(scheduler_fn_t fn, void *arg) {
     fn(arg);
     return true;
 }
+void scheduler_call_urgent(scheduler_fn_t fn, void *arg) {
+    scheduler_call(fn, arg);
+}
 bool radio_get_ptt(void) {
     return false;
 }

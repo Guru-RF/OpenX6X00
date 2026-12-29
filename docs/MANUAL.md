@@ -3779,9 +3779,15 @@ At very low power the bridge can read low even with RF present.
   scan.
 
 - Run starts the sweep and the button turns into Stop. Stop, or closing the
-  window, ends it and puts the VFO and the mode back.
+  window, ends it and puts the VFO and the mode back. The band beside
+  SWR Scan follows the sweep. The large frequency digits stay on the VFO.
 - The scan ignores packets without TX or measured output power, even if the
-  base reports SWR 1.0. Stop saves the last complete VFO, Band or Segment
+  base reports SWR 1.0. If those packets keep coming for 3 seconds at one
+  point, All bands and Calibrate leave that reading blank and continue.
+  Only measured points count toward calibration. A band with no readings
+  keeps its previous calibration. VFO, Band and Segment stop if there is
+  no measured power for 3 seconds.
+- Stop saves the last complete VFO, Band or Segment
   sweep. All bands and Calibrate save at the end of the pass. CSV files in
   `/mnt/swr` include frequency in Hz, band, SWR and measured power in watts.
 - On the X6200 each reading waits until the power is up. On some radios the
@@ -3789,13 +3795,11 @@ At very low power the bridge can read low even with RF present.
   jumps far under the true SWR in USB, with the stock firmware too), so the
   radio keys a plain FM carrier, the way the digital apps key (the
   microphones stay out), and after each step the base brings the power up
-  from 0 in about a second; then it averages three readings. A sweep of 25
-  points takes about half a minute, one of 100 points (1000 kHz and up) about
-  two; it reads the ends and a few points first and then fills the gaps, so
-  the whole width shows within seconds. A thin line marks the point being
-  read. On the X6100 a sweep takes a few seconds. Up to v0.3.8 the X6200 used
-  the base's sweep, and on some radios the curve stayed at 1.0 whatever the
-  antenna.
+  from 0 in about a second. The scan averages three readings at each
+  point and uses the first settled average at the start of each band.
+  A thin line marks the point being read. On the X6100 a sweep takes a
+  few seconds. Up to v0.3.8 the X6200 used the base's sweep, and on some
+  radios the curve stayed at 1.0 whatever the antenna.
 - Sweep (X6200 only, not while scanning): Carrier, the plain FM carrier
   above (the default), or Quick, the base's own sweep as up to v0.3.8: in
   AM, a reading at each step, 50 points from the low edge up, a sweep in a
@@ -3827,9 +3831,10 @@ At very low power the bridge can read low even with RF present.
     `/mnt/swr_cal.tsv` and taken off the readings after (the reflection
     coefficient's), "cal" on the plot; a band that reads over 1.5 has no load
     on it (an antenna, an open socket) and keeps what it had.
-- The bands are the widest any licence has (`cfg/ham_bands.c`: 40 m to 7.3,
-  80 m to 4.0, 60 m 5.25 to 5.45, 6 m to 54 MHz), for the radio taken on
-  expeditions: what the licence of the day covers is the operator's to know.
+- With TX outside ham bands off, Band, All bands and Calibrate follow the
+  same band list edges as VFO. For example, the default 80 m sweep ends at
+  3.800 MHz in Region 1 and 4.000 MHz in Region 2. With the switch on,
+  these ranges use the full amateur bands. TX range limits still apply.
 - Between two bands the carrier stops, and comes back 0.4 s later on the next:
   the filter relays never switch under power.
 - The carrier steps over the NCDXF beacons, the WSPR windows and the 10 m and
@@ -4790,6 +4795,12 @@ What it does:
 - One-press messages (SNR?, GRID?, INFO?, STATUS?, HEARING?, AGN?, RR, 73),
   an Inbox for `MSG` messages, relays and store-and-forward like desktop
   JS8Call.
+- Saved messages (page 2, Query >, Saved messages >): ten texts of your own. The
+  MFK's press sends one, holding it edits it. They are separate from INFO and
+  STATUS: words typed into one stay as they are when you change INFO. Put
+  `<MYINFO>` or `<MYSTATUS>` in it instead and it sends the INFO or STATUS set
+  at that moment. The list shows these filled in, so hold the MFK on a message
+  to see which it has. They are edited on the radio only, not on the web pages.
 - Log: the Log popup (Settings..., Log QSO, or when a QSO ends with 73/SK) saves to
   `js8call_log.adi` in desktop JS8Call's ADIF format, with POTA/SOTA
   activation fields. FT8 keeps its own `ft_log.adi`.
@@ -6174,7 +6185,8 @@ The buttons:
   heard ("DL1ABC 599 579") to look over, change and save, as the [quick QSO log](#quick-qso-log)
   takes it; nothing is logged before you save.
 - The MSG > CW messages are keyed as typed lines; in them {HIS} is the
-  console's station.
+  console's station. `{LOG}` saves that station and the reports shown by
+  Log QSO without opening the box.
 - Clear empties the text, the station, the calls heard and the line.
 
 Limits, as of this version:
@@ -6345,6 +6357,11 @@ Opera its speed).
 - `{CALL}` is your callsign. In a message such as `{HIS} UR 599 599 BK`,
   `{HIS}` uses [DX call on CW 1:2](#cw-decoder). It expands to nothing
   when the button shows `---`.
+- `{LOG}` saves one QSO with `{HIS}` when the send starts, using the same
+  frequency, mode and reports as Log QSO. It sends no Morse. For example,
+  `{HIS} TU 73 {LOG} CQ POTA de {CALL} pse k` logs the contact and calls CQ.
+  An empty `{HIS}` skips logging. Repeating `{LOG}` in the same message or
+  repeating the message as a beacon adds no further entries.
 - The side panel shows how long the message takes as sent (`{CALL}` filled
   in), whether the beacon is on, and its start and end.
 
@@ -7767,13 +7784,18 @@ voice, open it to cover about 200 to 2700 Hz.
   knob to scroll. The frame count also includes other traffic such as
   ground station broadcasts. With Settings > General > TEXT LOG enabled,
   the radio also saves the messages to DATA in `digi_text/<UTC date>.txt`.
-- **Split map** shows the [Flights](#flights) plot beside the log. It uses
+- **Split radar** shows the [Flights](#flights) plot beside the log. It uses
   position reports heard over HF. The centre is the radio's position or,
   without a fix or locator, the selected ground station. North is up.
   **Range** changes the outer ring. The count includes aircraft outside
   the ring. Up to 64 aircraft are kept for 30 minutes from last reception.
-- Tap the plot or press **Full map** for the whole screen. Turn the knob
+- Tap the plot or press **Full radar** for the whole screen. Turn the knob
   for range and tap again to return. HF positions can be sparse or delayed.
+- On the full radar, tap **World map** or press **F4** to see aircraft
+  on the same offline map as FT8. Each dot marks the last position
+  reported by that aircraft, even outside the radar range. Flight IDs
+  appear where space allows. Press **Split radar** to return to the log
+  and radar.
 
 ### CB
 
@@ -9312,6 +9334,17 @@ In **Operating > eQSL**, enter your eQSL username and password. **Test connectio
 ## Wavelog
 
 Every QSO the radio logs goes to your [Wavelog](https://github.com/wavelog/wavelog) as well, a few seconds after it is logged: FT8, FT4, FT2, JS8, voice, CW and the keyboard modes (the phone's logger, the CW keyboard) and the Field Ops activations, all that the web Logs page lists. The radio's own logs stay as they are. Where: web configurator, Operating > Wavelog.
+
+If Wavelog is on your tailnet, turn on [Tailscale](#tailscale) on the radio
+under **Remote > Tailscale > Enabled** and wait for **Connected**. In
+**Operating > Wavelog**, enter the server's full Tailscale URL, for example
+`https://log.tail1234.ts.net`, or use its Tailscale IP address. Include any
+port and path you normally use. A short name such as `log` uses the ordinary
+network. Enter the API key for that address and press **Test connection**.
+For QSOs, load the station profiles, choose one and turn on **Upload to
+Wavelog**. For the [live link](#live-link), turn on **Show the radio in
+Wavelog**. Save each section. Saving Wavelog settings leaves Tailscale as it is.
+With Tailscale off, posts to the tailnet stop and unsent QSOs wait on the card.
 
 - Set up: the Wavelog URL (the address you open Wavelog with), a read & write API key (Wavelog: your account menu, API Keys, Create a read & write key; in Wavelog 3.1 and later under Legacy API Keys (API v1)), then Load, choose the station profile and switch Upload to Wavelog on. Test connection asks Wavelog for its version and the key's rights, with what is typed, before Save: a read-only key, with which every QSO would be refused, fails the test. Test connection, Load and Send now wait for Wavelog one at a time, their buttons off meanwhile. A Wavelog that doesn't answer gives "no connection" after 20 s; a name lookup the radio's network never answers holds the radio's side longer, and Test connection or Load then says, at 40 s, "no answer in 40 s: check the URL, and that the radio can reach that address". The API tokens of Wavelog's API v2 (wl2_...) don't work yet: the page says so at Test connection, Load and Save. The saved key goes only to the server it was saved with: with the URL of another server (your Wavelog moved), type the key again for Test connection, Load and Save.
 - Station profile Automatic: each QSO goes to the Wavelog profile with the callsign the radio logged it with (Settings > General > STATION). With a profile DF8MH and one DF8MH/P in Wavelog, changing the callsign on the radio is all it takes; when several profiles have the callsign, the one Wavelog marks active. A QSO whose callsign has no profile waits, "Wavelog: no station profile for DF8MH/M, 1 QSO waiting", and the others still go; make the profile in Wavelog, then Send now.
@@ -11158,7 +11191,17 @@ each. Clear a field and save to remove its value. **Reload** discards your
 edits and reads the radio's settings. Opening the page and saving settings
 do not queue a transmission or turn on automatic replies.
 
-After the first saved MSG, **Download js8_inbox.txt** gets a copy of
+For live directed messages in **JS8Spotter**, open JS8 on the radio. In
+JS8Spotter's settings, enter the radio's LAN IPv4 address and TCP port
+**2442**. Keep the computer on the same local network. The radio listens
+while JS8 is open and sends complete `RX.DIRECTED` messages, including
+traffic for other stations and groups. This receive-only subset of the
+JS8Call API answers callsign and speed queries. JS8Spotter cannot change
+the speed or transmit through it. Use a trusted network as there is no
+password.
+
+The inbox file is still available. After the first saved MSG,
+**Download js8_inbox.txt** gets a copy of
 `/mnt/js8_inbox.txt` without marking messages read. The inbox holds up to
 200 messages for you and your groups. For scripts, fetch
 `/files/js8_inbox.txt` again after changes. The radio replaces the file on
@@ -11169,8 +11212,7 @@ fields in order — ID, UTC time in milliseconds since the Unix epoch, `U`
 For live traffic beyond the inbox, the radio's existing remote WebSocket
 provides `js8r` messages with a `panel 1` subscription. For complete received
 messages with a destination, look for `tx` and `part` both zero and a
-nonempty `to`. This interface uses the radio's remote protocol. Clients
-expecting the JS8Call TCP API on port 2442 cannot connect directly.
+nonempty `to`. This interface uses the radio's remote protocol.
 
 The browser shows the radio's [JS8](#js8) app as four screens over its
 buttons, as on the FT8 page.
@@ -11278,6 +11320,9 @@ only on a trusted network.
 3. To check the connection from a terminal, substitute the radio's address
    in `rigctl -m 2 -r 192.168.1.42:4533 f m`. The three lines give the
    frequency in Hz, mode and filter width in Hz.
+
+The server also answers Hamlib's extended protocol (a `+` before the
+command), with which Ham2K PoLo reads the dial and mode.
 
 Use `F 14074000` to tune to 14.074 MHz and `M PKTUSB 0` to select USB-D.
 LSB-D is `PKTLSB`, CW-R is `CWR` and NFM is `FM`. The radio keeps its own
@@ -11996,10 +12041,12 @@ Good to know:
   added on System > SSH ([SSH](#ssh)). Share the radio's machine in Tailscale
   only with people you would let in at home. The Panel and Screen pages still
   ask for pairing before they operate.
-- Tailscale runs in userspace mode (the radio's kernel has no TUN device): it
-  hands each incoming connection to the radio's own port. The radio itself
-  cannot reach the other machines of the tailnet, and needs not.
-- It hands them to the radio's own address, 127.0.0.1, so what listens on
+- Tailscale runs in userspace mode because the radio's kernel has no TUN
+  device. The radio can reach [Wavelog](#wavelog) on your tailnet through
+  Tailscale's built-in proxy. Full `*.ts.net` names and Tailscale addresses
+  (`100.64.0.0/10` and `fd7a:115c:a1e0::/48`) select the proxy automatically.
+  This works without Funnel. Other apps keep their usual network routes.
+- Tailscale forwards incoming connections to 127.0.0.1, so what listens on
   this radio only is open to the tailnet too while Tailscale runs: the hamlib
   port of Winlink (4532, it tunes the radio), ardopcf's host ports (8515 and
   8516, which can make it transmit while Winlink is on) and gpsd (2947, the

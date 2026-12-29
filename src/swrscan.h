@@ -51,3 +51,17 @@ static inline bool swr_sample(bool tx, int vswr_tenths, int power_tenths, swr_sa
     *sample = (swr_sample_t){vswr_tenths * 0.1f, power_tenths * 0.1f};
     return true;
 }
+
+static inline int swr_band_of(const swr_band_t *bands, int count, int32_t freq) {
+    for (int i = 0; i < count; i++)
+        if (freq >= bands[i].lo && freq <= bands[i].hi) return i;
+    return -1;
+}
+
+/* The header follows the sweep point, including in split. Only an idle overview
+ * follows the MFK cursor. An empty label suppresses the dial band outside ham bands. */
+static inline const char *swr_header_band(const swr_band_t *bands, int count, int32_t freq,
+                                          int cursor, bool scanning) {
+    int band = !scanning && cursor >= 0 ? cursor : swr_band_of(bands, count, freq);
+    return band >= 0 && band < count ? bands[band].name : "";
+}

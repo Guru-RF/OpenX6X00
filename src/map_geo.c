@@ -17,19 +17,19 @@ double map_geo_dlon(double lon, double lon0) {
 }
 
 map_view_t map_geo_world(int w, int h, double lon0) {
-    return (map_view_t){(MAP_LAT_TOP + MAP_LAT_BOT) / 2, lon0, 1, w, h};
+    return (map_view_t){(MAP_LAT_TOP + MAP_LAT_BOT) / 2, lon0, 1, w, h, SPAN_LAT};
 }
 
 map_view_t map_geo_zoom(int w, int h, int z, double lat, double lon) {
     if (z <= 1) return map_geo_world(w, h, lon);
     double half = SPAN_LAT / z / 2;
     lat         = fmax(-90.0 + half, fmin(90.0 - half, lat));
-    return (map_view_t){lat, lon, z, w, h};
+    return (map_view_t){lat, lon, z, w, h, SPAN_LAT};
 }
 
 void map_geo_project(const map_view_t *v, double lat, double lon, double *x, double *y) {
     *x = (map_geo_dlon(lon, v->clon) * v->z / 360.0 + 0.5) * (v->w - 1);
-    *y = (0.5 - (lat - v->clat) * v->z / SPAN_LAT) * (v->h - 1);
+    *y = (0.5 - (lat - v->clat) * v->z / v->lat_span) * (v->h - 1);
 }
 
 map_view_t map_geo_fit(int w, int h, double lon0, const double *lat, const double *lon, int n) {

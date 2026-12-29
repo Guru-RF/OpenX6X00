@@ -31,6 +31,7 @@
 #include "cw_decoder.h"
 #include "cw_deep.h"
 #include "cw_encoder.h"
+#include "cw_macro.h"
 #include "cw_field.h"
 #include "cw_parse.h"
 #include "cw_tune_view.h"
@@ -184,6 +185,7 @@ static bool        dirty;
 /* Sending: the line on the key, and what waits behind it */
 static char     sending[512];
 static char     queue[512];
+static char     queued_log[48]; /* Log QSO line captured with the message */
 static unsigned send_no;        /* the keyer's number of the line on the key */
 static int      send_seen;      /* how far the keyer was seen to get with it */
 static int      shown_sent = -1;
@@ -510,6 +512,7 @@ static void timer_cb(lv_timer_t *t) {
             queue[0]  = 0;
             send_seen = 0;
             send_no   = cw_encoder_send(sending, false);
+            if (send_no && queued_log[0]) cw_field_log_qso(queued_log);
             if (!send_no) {         /* the keyer took nothing */
                 sending[0] = 0;
             }
@@ -527,11 +530,15 @@ static void timer_cb(lv_timer_t *t) {
     show_state();
 }
 
+static void log_line(char *line, size_t size) {
+    snprintf(line, size, "%s %s %s", dx, rst_sent, cwq_report());
+}
+
 /* A line for the keyer, behind what waits: {DX} and {RST} filled in, then {CALL}, in upper case. False: not in CW,
  * or it asks for a station and none is set: nothing is queued */
 static bool enqueue(const char *text) {
     char        line[256];
-    const char *t;
+    const char *t, *log_call;
     size_t      len = strlen(queue);
 
     if (!cw_mode()) {
@@ -542,10 +549,15 @@ static bool enqueue(const char *text) {
         msg_update_text_fmt("Set the DX call first");
         return false;
     }
-    t = cw_encoder_expand(line);
+    if (len >= sizeof(queue) - 1) return false;
+    t = cw_macro_expand(line, dx, &log_call);
     if (strstr(t, "{CALL}")) {      /* cwq_expand() left it in upper case; the keyer has no callsign for it */
         msg_update_text_fmt("No callsign: Settings > General > STATION");
         return false;
+    }
+    if (!len) queued_log[0] = 0;
+    if (log_call && !queued_log[0] && len + strlen(t) < sizeof(queue) - 1) {
+        log_line(queued_log, sizeof(queued_log));
     }
     for (; *t && len < sizeof(queue) - 2; t++) {
         if (*t != '#') {
@@ -764,7 +776,7 @@ static void log_btn_cb(button_data_t *btn) {
         msg_update_text_fmt("Set the DX call first");
         return;
     }
-    snprintf(line, sizeof(line), "%s %s %s", dx, rst_sent, cwq_report());
+    log_line(line, sizeof(line));
     cw_field_log_open_with(line);
 }
 

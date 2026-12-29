@@ -88,7 +88,3 @@ int cw_encoder_sent();
 
 /* Seconds left in a beacon pause */
 int cw_encoder_pause_left();
-
-/* {CALL} is the station callsign (left as is if unset), {HIS} the CW DX call (empty if unset).
- * Calls are expanded in upper case into a static buffer. */
-const char *cw_encoder_expand(const char *text);

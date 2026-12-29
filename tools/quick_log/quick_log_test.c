@@ -19,6 +19,7 @@
 #include "cfg/cfg_api.h"
 #include "button_bar.h"
 #include "cw_encoder.h"
+#include "cw_macro.h"
 #include "cw_field.h"
 #include "params/params.h"
 #include "dialog_cluster.h"
@@ -430,7 +431,7 @@ int main(void) {
           "saving the correction updates the button without logging [%s]", dx_label);
     cw_field_dx_decoded("DL1ABC");
     check(!strcmp(btn_cw_dx.label_fn(), "DX call\nEI5DZ"), "later decodes leave the edit in place");
-    check(!strcmp(cw_encoder_expand("{HIS} TU"), "EI5DZ TU"), "{HIS} uses the correction");
+    check(!strcmp(cw_macro_expand("{HIS} TU", NULL, NULL), "EI5DZ TU"), "{HIS} uses the correction");
     spot = "K1ABC";
     mode = radio_mode_cwr;
     tap(KEYPAD_F5);
@@ -440,12 +441,12 @@ int main(void) {
     btn_cw_dx.press(&btn_cw_dx);
     textarea_window_set("W1AW");
     tap(KEYPAD_GEN);
-    check(main_screen_back() && !strcmp(cw_encoder_expand("{HIS}"), "EI5DZ"), "cancel keeps the correction");
+    check(main_screen_back() && !strcmp(cw_macro_expand("{HIS}", NULL, NULL), "EI5DZ"), "cancel keeps the correction");
     btn_cw_dx.hold(&btn_cw_dx);
-    check(!strcmp(dx_label, "DX call\nDL1ABC") && !strcmp(cw_encoder_expand("{HIS}"), "DL1ABC"),
+    check(!strcmp(dx_label, "DX call\nDL1ABC") && !strcmp(cw_macro_expand("{HIS}", NULL, NULL), "DL1ABC"),
           "hold DX call to follow the decoder again");
     cw_field_dx_decoded("");
-    check(!strcmp(dx_label, "DX call\n---") && !*cw_encoder_expand("{HIS}"), "no decoded call");
+    check(!strcmp(dx_label, "DX call\n---") && !*cw_macro_expand("{HIS}", NULL, NULL), "no decoded call");
     tap(KEYPAD_F5);
     check(!strcmp(textarea_window_get(), "K1ABC "), "an empty DX call still offers a cluster spot");
     tap(KEYPAD_GEN);
@@ -455,7 +456,7 @@ int main(void) {
     check(knob_type(LV_SYMBOL_OK) && !strcmp(dx_label, "DX call\nEI5DS/P"), "manual entry from empty");
     cw_field_dx_decoded(NULL);
     mode = radio_mode_usb;
-    check(!*cw_encoder_expand("{HIS}"), "leaving CW forgets the correction");
+    check(!*cw_macro_expand("{HIS}", NULL, NULL), "leaving CW forgets the correction");
 
     /* In xOTA Hunter both the tick and cancel must return the knob to the list. */
     main_screen_keys_enable(false);
