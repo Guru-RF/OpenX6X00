@@ -114,7 +114,7 @@ static int32_t          wfp_center = 0;
 static uint32_t         wfp_bw = 0;
 static bool             wfp_full = true;
 static int              new_rows = 0;       /* rows from the DSP thread not drawn yet */
-static uint16_t         wfp_top;            /* no planes: the newest row in the image (image_redraw()) */
+static uint16_t         wfp_top;            /* the newest row in the 2D picture */
 
 /* Fixed mode: RF frequency at the display centre, valid while view_fixed */
 static int32_t          view_center = 0;
@@ -175,16 +175,8 @@ static void on_palette_change(Subject *subj, void *user_data) {
     scheduler_put_coalesced(refresh_waterfall);
 }
 
-/* The row age rows before the newest (0: the newest), age under height: never the one the DSP thread
- * is writing */
-static wf_row_t *row_at(int32_t age) {
-    int32_t ring = height + 1;
-
-    return &rows[(__atomic_load_n(&newest, __ATOMIC_ACQUIRE) - age + ring) % ring];
-}
-
-/* As row_at(), from the newest row of one moment: a picture drawn from many rows stays one picture
- * when the DSP thread writes a row meanwhile */
+/* The row age rows before top. Take top once for the whole picture, even when the DSP thread
+ * writes a row while it is being drawn. */
 static wf_row_t *row_from(uint16_t top, int32_t age) {
     int32_t ring = height + 1;
 
@@ -436,6 +428,35 @@ static void row_pixels(const wf_row_t *row, uint32_t center, uint32_t span, size
     }
 }
 
+/* A fractional slide samples every column of every saved row. Step through the row in
+ * fixed point (16 fractional bits) so there is no division per pixel. Keep the same
+ * pixel centres as row_pixels(), with enough precision for small moves at wide spans. */
+static void slide_row(const wf_row_t *row, uint32_t center, uint32_t span, size_t i0, size_t i1, uint8_t *out) {
+    uint32_t width = row->width;
+    if (!params.waterfall_smooth_scroll.x || !width) {
+        row_pixels(row, center, span, i0, i1, out);
+        return;
+    }
+    const int64_t scale = WATERFALL_NFFT * 65536;
+    int64_t left = (int64_t)center - row->center_freq - span / 2 + width;
+    int64_t step = (scale * span + width * WIDTH / 2) / (width * WIDTH);
+    int64_t pos = left * scale / width + step / 2 + (int64_t)i0 * step;
+    int32_t first = row->kept ? 0 : DATA_AT;
+    int32_t end = row->kept ? ROW_BINS : DATA_AT + WATERFALL_NFFT;
+
+    for (size_t i = i0; i < i1; i++, pos += step) {
+        int32_t k = pos >> 16;
+        if (k < first || k >= end - 2) {
+            out[i] = noise_at(row, i);
+        } else {
+            int a = row->values[k], b = row->values[k + 1];
+            int frac = (pos >> 8) & 255;
+
+            out[i] = a + (((b - a) * frac) >> 8);
+        }
+    }
+}
+
 /* The zoom the waterfall and its frequency scale share. */
 static uint8_t shown_zoom(void) {
     return waterfall_zoom(zoom, params.waterfall_zoom.x);
@@ -464,9 +485,9 @@ static inline uint32_t wf_pixel(uint8_t v, int x, const wf_row_t *row) {
  * of wfp, at the image's centre */
 static void direct_column(int32_t age, uint32_t span, size_t i0, size_t i1) {
     uint8_t         px[WIDTH];
-    const wf_row_t *row = row_at(age);
+    const wf_row_t *row = row_from(wfp_top, age);
 
-    row_pixels(row, wfp_center, span, i0, i1, px);
+    slide_row(row, wfp_center, span, i0, i1, px);
     for (size_t i = i0; i < i1; i++) {
         wfp[(WIDTH - 1 - i) * height + (wfp_head + age) % height] = wf_pixel(px[i], i + dither_x, row) | 0xff000000;
     }
@@ -503,6 +524,35 @@ static bool shown(lv_obj_t *o) {
     return true;
 }
 
+/* Return true to redraw all rows, false to slide the bitmap by px and add new rows.
+ * Count from the same top for both paths: a row may arrive after refresh_waterfall()
+ * counted the new ones, even in the middle of drawing the previous picture.
+ *
+ * Slide by copying pixels where possible. With smooth scroll a fraction of a pixel
+ * matters too: at 100 kHz one pixel is 125 Hz, wider than an X6200 bin at zoom 4
+ * with waterfall zoom off (93.75 Hz). Sample the original rows at the new centre
+ * then, so successive slides never interpolate an already interpolated image. */
+static bool needs_full_redraw(uint32_t span, int *new_row, int32_t *px) {
+    uint16_t top = __atomic_load_n(&newest, __ATOMIC_ACQUIRE);
+    bool full = wfp_full || *new_row >= height || wfp_bw != span;
+
+    if (!full) {
+        *new_row = (top - wfp_top + height + 1) % (height + 1);
+    }
+    wfp_top = top;
+    *px = 0;
+    if (full || wf_center_freq == wfp_center) return full;
+
+    int64_t delta = ((int64_t)wf_center_freq - wfp_center) * WIDTH;
+    *px = delta / span;
+    if (params.waterfall_smooth_scroll.x && delta % span) {
+        /* The 1bit dots still move by whole columns, including across several small moves. */
+        dither_x += (int64_t)wf_center_freq * WIDTH / span - (int64_t)wfp_center * WIDTH / span;
+        return true;
+    }
+    return LV_ABS(*px) >= WIDTH / 2;
+}
+
 static void direct_redraw(int new_row) {
     uint32_t    bandwidth = shown_span();
     lv_area_t   a;
@@ -511,19 +561,9 @@ static void direct_redraw(int new_row) {
         wfp_full = true;            /* not up to date when shown again (the screen dark, the screensaver over it) */
         return;
     }
-    /* Tuning moves the centre: the image slides by whole pixels and only the
-     * columns coming in are computed (it was all of it at each VFO step, which
-     * kept the GUI thread busy while tuning). Moves under a pixel wait. Rows
-     * that piled up while the thread was busy scroll in the same way: a full
-     * redraw for them made it slower still, and more rows piled up. */
-    bool    full = wfp_full || new_row >= height || wfp_bw != bandwidth;
-    int32_t px   = 0;
+    int32_t px;
 
-    if (!full && wfp_center != wf_center_freq) {
-        px   = ((int64_t) wf_center_freq - wfp_center) * WIDTH / (int64_t) bandwidth;
-        full = LV_ABS(px) >= WIDTH / 2;
-    }
-    if (full) {
+    if (needs_full_redraw(bandwidth, &new_row, &px)) {
         wfp_center = wf_center_freq;
         wfp_bw = bandwidth;
         for (int32_t col = 0; col < height; col++) {
@@ -1762,13 +1802,13 @@ static void d3_redraw(void) {
 
 /* ---- No planes: LVGL image, scrolled like the DRM path ---- */
 
-/* Pixels i0..i1-1 of landscape row age before top (0 = newest at the top); 1bit: dithered as direct_column() does */
-static void image_paint_line(uint16_t top, int32_t age, uint32_t center, uint32_t span, size_t i0, size_t i1) {
+/* Pixels i0..i1-1 of landscape row age before wfp_top (0 = newest at the top); 1bit: dithered as direct_column() does */
+static void image_paint_line(int32_t age, uint32_t span, size_t i0, size_t i1) {
     lv_color_t     *px = (lv_color_t *) frame->data + (size_t) age * WIDTH;
     uint8_t         c[WIDTH];
-    const wf_row_t *row = row_from(top, age);
+    const wf_row_t *row = row_from(wfp_top, age);
 
-    row_pixels(row, center, span, i0, i1, c);
+    slide_row(row, wfp_center, span, i0, i1, c);
     for (size_t i = i0; i < i1; i++) {
         px[i] = (lv_color_t) wf_pixel(c[i], i + dither_x, row);
     }
@@ -1776,9 +1816,7 @@ static void image_paint_line(uint16_t top, int32_t age, uint32_t center, uint32_
 
 static void image_redraw(int new_row) {
     uint32_t span = shown_span();
-    bool     full;
-    int32_t  px = 0;
-    uint16_t top;
+    int32_t  px;
 
     if (!frame || !shown(obj)) {
         wfp_full = true;            /* not up to date when shown again */
@@ -1788,28 +1826,11 @@ static void image_redraw(int new_row) {
         wfp_full = true;            /* all of it again from the next refresh seen */
         return;
     }
-    /* Same idea as direct_redraw(): new lines scroll the bitmap; tuning slides it
-     * by whole pixels and only the strip coming in is recomputed. A full rebuild
-     * every refresh was the cost on fbdev and the host build. */
-    full = wfp_full || new_row >= height || wfp_bw != span;
-    /* All of it from the rows of one moment, the lines that came in counted from them: the DSP thread may write a row
-     * after refresh_waterfall() counted the new ones. Taken again at each line, that row went in at the top over the
-     * one counted, which was never shown, and was shown twice after the next refresh; in a slide each line's strip
-     * came from the row beside it. All of it scrolled down with the picture till the next full redraw */
-    top = __atomic_load_n(&newest, __ATOMIC_ACQUIRE);
-    if (!full) {
-        new_row = (top - wfp_top + height + 1) % (height + 1);
-    }
-    wfp_top = top;
-    if (!full && wfp_center != wf_center_freq) {
-        px   = ((int64_t) wf_center_freq - wfp_center) * WIDTH / (int64_t) span;
-        full = LV_ABS(px) >= WIDTH / 2;
-    }
-    if (full) {
+    if (needs_full_redraw(span, &new_row, &px)) {
         wfp_center = wf_center_freq;
         wfp_bw = span;
         for (int32_t y = 0; y < height; y++) {
-            image_paint_line(top, y, wfp_center, span, 0, WIDTH);
+            image_paint_line(y, span, 0, WIDTH);
         }
         wfp_full = false;
     } else if (px || new_row) {
@@ -1822,7 +1843,7 @@ static void image_redraw(int new_row) {
                         (size_t) (height - new_row) * WIDTH * sizeof(lv_color_t));
             }
             for (int32_t y = 0; y < new_row; y++) {
-                image_paint_line(top, y, wfp_center, span, 0, WIDTH);
+                image_paint_line(y, span, 0, WIDTH);
             }
         }
         if (px) {
@@ -1851,17 +1872,14 @@ static void image_redraw(int new_row) {
                 i1 = (size_t) (-px);
             }
             for (int32_t y = 0; y < height; y++) {
-                image_paint_line(top, y, wfp_center, span, i0, i1);
+                image_paint_line(y, span, i0, i1);
             }
         }
     } else if (wfp_center == wf_center_freq && wf_center_freq == radio_center_freq - waterfall_view_shift()) {
         return;
     }
-    /* Also with only a move under a pixel to go, which waits as on the planes, and with a slide still to start: the
-     * image is drawn all the same, as its draw takes the next step of the scroll (do_scroll_timer() from
-     * image_drawn_cb(); direct mode has a timer for it). Not drawn, each of a smooth slide's last steps waited for the
-     * next line, and a tune from rest slid only from the next line on where nothing over the waterfall moved with it
-     * (the deck theme has no scale lines) */
+    /* Draw even if the slide has yet to start: image_drawn_cb() takes the next
+     * step, also on deck themes where no scale lines move over the waterfall. */
     lv_obj_invalidate(img);
 }
 
