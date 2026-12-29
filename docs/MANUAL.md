@@ -11268,6 +11268,9 @@ only on a trusted network.
    in `rigctl -m 2 -r 192.168.1.42:4533 f m`. The three lines give the
    frequency in Hz, mode and filter width in Hz.
 
+The server also answers Hamlib's extended protocol (a `+` before the
+command), with which Ham2K PoLo reads the dial and mode.
+
 Use `F 14074000` to tune to 14.074 MHz and `M PKTUSB 0` to select USB-D.
 LSB-D is `PKTLSB`, CW-R is `CWR` and NFM is `FM`. The radio keeps its own
 filter setting for each mode. Changes are refused during transmission,

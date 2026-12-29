@@ -79,9 +79,23 @@ def test(host):
                         "U TUNER 1", "B 1", "b CQ", r"\send_morse CQ", "w TX;", r"\set_powerstat 1"):
             expect(s, refused, "RPRT -11")
 
+        # The extended protocol, as Hamlib 4.5.5's rigctld answers it. The first two lines are what Ham2K PoLo asks as it
+        # connects and at every poll (#497): what is refused comes under its heading, or PoLo goes on asking
+        expect(s, "+\\chk_vfo", "ChkVFO: 0")
+        expect(s, "+f\n+m\n+l AF\n+s\n+t", "get_freq:", "Frequency: 7100501", "RPRT 0",
+               "get_mode:", "Mode: USB", "Passband: 2400", "RPRT 0", "get_level: AF", "RPRT -11",
+               "get_split_vfo:", "RPRT -11", "get_ptt:", "RPRT -11")
+        expect(s, "+\\get_freq", "get_freq:", "Frequency: 7100501", "RPRT 0")
+        expect(s, "+F 7100502\n+M CW 0", "set_freq: 7100502", "RPRT 0", "set_mode: CW 0", "RPRT 0")
+        expect(s, "+F 7100501\n+M USB 0", "set_freq: 7100501", "RPRT 0", "set_mode: USB 0", "RPRT 0")
+        expect(s, "+F nan\n+M USB", "set_freq: nan", "RPRT -1", "set_mode: USB", "RPRT -1")
+        expect(s, "+T 1\n+y\n+\\dump_state", "set_ptt: 1", "RPRT -11", "RPRT -11", "dump_state:", "RPRT -11")
+        expect(s, "+l " + "x" * 120, "get_level: " + "x" * 120, "RPRT -11")
+
         for hold in "tpadwc":  # TX, PTT, modem, player, Winlink, other remote
             control(host, hold)
             expect(s, "F 14200000\nM CW 0", "RPRT -9", "RPRT -9")
+            expect(s, "+F 14200000", "set_freq: 14200000", "RPRT -9")
         for hold in "fbm":
             control(host, hold)
             expect(s, "F 14200000", "RPRT -9")
