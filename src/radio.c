@@ -502,6 +502,7 @@ void radio_start() {
     subject_subscribe_and_notify((Subject*)cfg_rfgain, on_change_i, (void*)HW_RFG);
 
     subject_subscribe_and_notify((Subject*)cfg_band_if_shift, on_if_shift_change, NULL);
+    subject_subscribe((Subject*)cfg_wf_cursor, on_transverter_change, NULL);    /* both VFOs, less the shift there is now */
 
     subject_subscribe_and_notify((Subject*)cfg_band_tx_i_offset, on_change_i, (void*)HW_TX_I_OFFSET);
     subject_subscribe_and_notify((Subject*)cfg_band_tx_q_offset, on_change_i, (void*)HW_TX_Q_OFFSET);
@@ -851,8 +852,12 @@ void radio_set_tx_freq(int32_t freq) {
         WITH_RADIO_LOCK(hw_set_i(HW_SPLIT, false));
         on_train_hold_change(NULL, NULL);   /* this VFO transmits now: the other one's CW holds nothing */
     }
+    /* The base transmits its IF shift above the frequency it has. With Cursor (#243) that is the line's distance from
+     * the LO, up to 40 kHz: taken off, as vfo_send does on the dial */
+    int32_t shift = cfg_transverter_shift_for(freq) + (cfg_cursor_on() ? param_i_get(cfg_band_if_shift) : 0);
+
     radio_lock();
-    hw_vfo_set_freq(vfo, freq - cfg_transverter_shift_for(freq) + vfo_carrier(vfo));
+    hw_vfo_set_freq(vfo, freq - shift + vfo_carrier(vfo));
     atomic_store(&cur_on_tx, true);
     radio_unlock();
     if (held) {
@@ -2522,6 +2527,11 @@ static void on_if_shift_change(Subject *subj, void *user_data) {
     }
     radio_vfo_t vfo = param_i_get(cfg_band_current_vfo);
     on_vfo_freq_change(NULL, (void*)vfo);
+    if (cfg_cursor_on()) {
+        /* The shift goes with every step of the dial then (#243), and it is the base's for both VFOs: split transmits
+         * on the other one, and the VFO key goes there */
+        on_vfo_freq_change(NULL, (void *)(intptr_t)(vfo == RADIO_VFO_A ? RADIO_VFO_B : RADIO_VFO_A));
+    }
 }
 
 static void on_band_change(Subject *subj, void *user_data) {

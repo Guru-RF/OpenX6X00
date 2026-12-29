@@ -248,6 +248,7 @@ ParamInt         *cfg_units               = nullptr;
 ParamText        *cfg_kbd_dev_volume      = nullptr;
 ParamInt         *cfg_wf_fixed_jump       = nullptr;
 ParamInt         *cfg_wf_fixed_after      = nullptr;
+ParamInt         *cfg_wf_cursor           = nullptr;
 
 // BAND
 ParamInt         *cfg_band_current_vfo    = nullptr;
@@ -548,6 +549,7 @@ void cfg_api_init(void (*on_db_error)(const char *)) {
     cfg_kbd_dev_volume   = &cfg_sm.p_kbd_dev_volume;
     cfg_wf_fixed_jump    = &cfg_sm.p_wf_fixed_jump;
     cfg_wf_fixed_after   = &cfg_sm.p_wf_fixed_after;
+    cfg_wf_cursor        = &cfg_sm.p_wf_cursor;
 
     // BAND
     cfg_band_current_vfo = &cfg_sm.p_band_current_vfo;

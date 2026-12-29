@@ -1,5 +1,25 @@
 # To do
 
+## X6100: the waterfall's Cursor, on a radio (#243)
+
+With Settings > Display > WATERFALL > Cursor on, the main dial's steps go into the base's IF shift and the LO stays,
+until the line would be more than 40 % of the span from it (src/cfg/cursor_tune.h, `SettingsManager::cursor_move`).
+Host tests: tools/cursor_tune (the dial on the real settings) and tools/radio_wr12 (`cursor_x6100`, what radio.c sends
+the base); the PC build with `HOST_STUB_IF_SHIFT=1`. Nothing has run on a radio. The bench X6100 has V1.1.8, which has no
+IF shift: V1.1.9 or the patched base goes on it first. Before a release that has it, transmitting included:
+
+- **Cursor off, the default**: the dial, the waterfall in Centered and in Fixed, and an IF shift set with the MFK, all as
+  before. On V1.1.8 and on an X6200 the row is not there.
+- **Cursor on, an antenna, V1.1.9 and the patched base**: a carrier on a known frequency (a time station) in CW and USB,
+  tuned over the whole span in steps of 10, 100 and 500 Hz. Zero beat at the same reading as with Cursor off; no click
+  and no gap at a step, at every 100 Hz with steps of 10 Hz, and where the LO moves; the birdies stand still until then.
+  The patched base cuts the shift it receives with to 100 Hz, V1.1.9's own is not known.
+- **Transmitting into a dummy load, the line near each end of the span**: a second receiver hears USB, CW and FT8 on the
+  frequency shown, and split on the other VFO's. The power as with Cursor off, and after the over the same signal at
+  the same place.
+- **Around it**: A/B, a BAND key, the dial over 7.040 and 14.070 with the mode from the band plan, a zoom in and Cursor
+  off with the line far out, a restart. The frequency shown is the one heard, each time.
+
 ## X6200: the digital modes' level comes down on base 1.2.4-rfg8, on a radio
 
 1.2.4-rfg8 takes the host's audio 8 dB louder. One FT8 transmission on it at 1.0 W, from the default level (0 dB), read

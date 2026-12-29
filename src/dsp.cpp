@@ -16,6 +16,7 @@
 #include "remote_psd.h"
 #include "cat.h"
 
+#include "cfg/cursor_tune.h"
 #include "cfg/settings_manager.h"
 
 #include "cw.h"
@@ -753,15 +754,24 @@ static void on_mode_change(Subject *subj, void *user_data) {
     cur_mode = (radio_mode_t)cfg_sm.cp_cur_mode.get();
 }
 
-/* Where a base that does not say so in its data is tuned: the dial, and the carrier's distance from it (#495) */
+/* Where a base that does not say so in its data is tuned: the dial, and the carrier's distance from it (#495). With
+ * Cursor (#243) the LO, which the dial's line goes away from */
 static void tuned_freq() {
     if (base_ver.rev < 8)
-        cur_freq = cfg_sm.cp_fg_freq.get() + cfg_sm.cp_carrier_offset.get();
+        cur_freq = (cfg_sm.cursor_on() ? cfg_sm.cursor_lo() : cfg_sm.cp_fg_freq.get()) + cfg_sm.cp_carrier_offset.get();
 }
 
 static void on_freq_change(Subject *subj, void *user_data) {
     static uint64_t last_ms;
     uint64_t        now = get_time();
+
+    if (cfg_sm.cursor_on()) {
+        int64_t was = cur_freq;
+
+        tuned_freq();
+        if (llabs(cur_freq - was) < CURSOR_TUNE_STEP)
+            return;     /* the LO at its place: the base's next frames are of it as those before were */
+    }
 
     /* From rest the base's next frames may still be of the frequency before: dropped. With the dial
      * turning, each step renewed the drop and the waterfall stood still until it rested (#51): the
@@ -771,6 +781,12 @@ static void on_freq_change(Subject *subj, void *user_data) {
     settle = now - last_ms > TURNING_MS ? settle_frames() : 0;
     last_ms = now;
     tuned_freq();
+}
+
+/* Cursor: the IF shift goes with the dial, or moves the LO with the dial still (the MFK, a zoom in) */
+static void on_if_shift_change(Subject *subj, void *user_data) {
+    if (cfg_sm.cursor_on())
+        on_freq_change(subj, user_data);
 }
 
 /* RTTY with its dial on the mark (#495): the carrier moved, the dial did not. As a tune, but while a knob turns
@@ -833,6 +849,8 @@ void dsp_init() {
     cfg_sm.cp_cur_mode.subscribe_and_notify(on_filter_change);
     cfg_sm.cp_cur_mode.subscribe_and_notify(on_mode_change);
     cfg_sm.cp_fg_freq.subscribe(on_freq_change);
+    cfg_sm.p_band_if_shift.subscribe(on_if_shift_change);
+    cfg_sm.p_wf_cursor.subscribe(on_freq_change);
     cfg_sm.cp_carrier_offset.subscribe(on_carrier_change);
 #ifdef BOARD_X6200
     cfg_sm.p_key_vol.subscribe_and_notify(on_key_vol_change);

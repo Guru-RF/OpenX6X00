@@ -39,7 +39,9 @@ bool waterfall_mini_draw(lv_color_t *buf, lv_coord_t w, lv_coord_t h, uint32_t c
  * always 0 in Centered mode. Moves the view on when the VFO line leaves its room on the
  * spectrum's span, as Settings > Display > WATERFALL Jump at and Jump to
  * say (cfg_wf_fixed_jump, cfg_wf_fixed_after, #10): by default back onto the received data
- * once they or the VFO are 40% of the span from the centre. */
+ * once they or the VFO are 40% of the span from the centre.
+ * With Cursor (cfg_cursor_on, #243) in either mode: the display is centred on the LO's place, the received data there
+ * to within 50 Hz. */
 int32_t waterfall_view_shift(void);
 
 /* LV_EVENT_DRAW_MAIN_END of an object drawn on the DRM primary plane (waterfall,

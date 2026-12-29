@@ -13977,6 +13977,10 @@ msgid "WATERFALL"
 msgstr "CASCATA"
 
 #: src/settings_window.cpp
+msgid "Cursor"
+msgstr "Cursore"
+
+#: src/settings_window.cpp
 msgid "Smooth scroll"
 msgstr "Scorrimento fluido"
 

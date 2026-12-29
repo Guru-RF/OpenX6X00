@@ -333,7 +333,8 @@ bool controls_encoder_update(cfg_ctrl_t ctrl, int32_t diff, std::string &msg) {
 
         case CTRL_IF_SHIFT:
             if (if_shift_supported()) {
-                snprintf(buf, size, "IF shift: %i Hz", turn(cfg_sm.p_band_if_shift, diff, 100));
+                cfg_sm.if_shift_set(align(cfg_sm.p_band_if_shift.get() + diff * 100, 100));
+                snprintf(buf, size, "IF shift: %i Hz", cfg_sm.p_band_if_shift.get());
             } else {
                 msg_update_text_fmt("IF shift is not supported");
                 return false;

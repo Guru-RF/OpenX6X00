@@ -20,6 +20,7 @@
 #include "board.h"
 #include "band_names.h"
 #include "cfg/cfg_api.h"
+#include "cfg/cursor_tune.h"
 #include "cfg/scope_zoom.h"
 #include "dsp.h"
 #include "filter_shade.h"
@@ -2071,6 +2072,10 @@ static void line_room(int32_t half, int32_t shift, int32_t *lo, int32_t *hi) {
 int32_t waterfall_view_shift(void) {
     static int32_t last_vfo;   /* at the call before: still the same, the limits moved (zoom, filter, mode) */
 
+    if (cfg_cursor_on()) {
+        view_fixed = false;
+        return cfg_cursor_lo_off();
+    }
     if (!param_i_get(cfg_wf_mode)) {
         view_fixed = false;
         return 0;
@@ -2192,9 +2197,9 @@ static void update_middle_line(void) {
     lv_coord_t vfo_x = (if_shift + waterfall_view_shift()) * WIDTH / span;
 
     lv_obj_set_pos(vfo_line, vfo_x + width / 2, d3_strip);
-    /* 3D: towards the VFO line, straight through the stack; in Fixed mode the line moves across a still view, and
-     * the stack with it at every step: there the view's centre */
-    d3_vanish = param_i_get(cfg_wf_mode) ? WIDTH / 2 : LV_CLAMP(0, WIDTH / 2 + vfo_x, WIDTH - 1);
+    /* 3D: towards the VFO line, straight through the stack; in Fixed mode and with Cursor the line moves across a
+     * still view, and the stack with it at every step: there the view's centre */
+    d3_vanish = param_i_get(cfg_wf_mode) || cfg_cursor_on() ? WIDTH / 2 : LV_CLAMP(0, WIDTH / 2 + vfo_x, WIDTH - 1);
     lv_style_set_line_width(&vfo_line_style, width);
 
     /* The passband, same scale as the line */
@@ -2252,19 +2257,27 @@ static void on_view_changed(Subject *subj, void *user_data) {
     scheduler_put_coalesced(refresh_waterfall);
 }
 
-/* A new frequency: the next rows the base sends may still be of the old one */
+/* A new frequency: the next rows the base sends may still be of the old one. Not with Cursor (#243) and the LO at its
+ * place, only the line moved */
+static void base_tuned(int32_t hz) {
+    if (!cfg_cursor_on() || LV_ABS(hz - radio_center_freq) >= CURSOR_TUNE_STEP) {
+        skip_rows = 2;
+        retuned = true;
+    }
+    radio_center_freq = hz;
+}
+
 static void on_if_shift_changed(Subject *subj, void *user_data) {
-    skip_rows = 2;
-    retuned = true;
     if_shift = subject_i_get((SubjectInt *)subj);
-    radio_center_freq = cparam_i_get(cfg_fg_freq) - if_shift;
+    base_tuned(cparam_i_get(cfg_fg_freq) - if_shift);
     update_middle_line();
 }
 
 static void on_fg_freq_change(Subject *subj, void *user_data) {
-    skip_rows = 2;
-    retuned = true;
-    radio_center_freq = subject_i_get((SubjectInt *)subj) - if_shift;
+    if (cfg_cursor_on()) {
+        if_shift = param_i_get(cfg_band_if_shift);      /* the same step's: on_if_shift_changed comes after the rows */
+    }
+    base_tuned(subject_i_get((SubjectInt *)subj) - if_shift);
 }
 
 /* The carrier off the dial or back on it (RTTY with its dial on the mark, #495): the base is tuned elsewhere with the
@@ -2384,6 +2397,7 @@ lv_obj_t * waterfall_init(lv_obj_t * parent) {
     subject_subscribe_delayed((Subject *)cfg_carrier_offset, on_carrier_offset_change, NULL);
     subject_subscribe_delayed((Subject *)cfg_fg_freq, on_view_changed, NULL);
     subject_subscribe_delayed((Subject *)cfg_wf_mode, on_view_changed, NULL);
+    subject_subscribe_delayed((Subject *)cfg_wf_cursor, on_view_changed, NULL);
     subject_subscribe_delayed((Subject *)cfg_wf_3d, on_view_changed, NULL);
     subject_subscribe_delayed((Subject *)cfg_wf_3d_colors, on_view_changed, NULL);
     subject_subscribe_delayed((Subject *)cfg_wf_3d_depth, on_view_changed, NULL);

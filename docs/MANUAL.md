@@ -1635,6 +1635,7 @@ Where: Settings > Display > WATERFALL.
 | Waterfall | On by default. Turn it off to hide the main waterfall and skip it when you hold DFL. The spectrum keeps its own setting. The radio remembers your choice. Walkie’s mini waterfall has a separate switch. |
 | Mode | Centered keeps the VFO in the middle; Fixed keeps the span (below) |
 | Jump at, Jump to | shown with Fixed: when the view moves on, and where the VFO line goes then (below) |
+| Cursor | off by default; the dial moves the VFO line and where you listen, and the radio's oscillator stays where it is (below). Shown only on an X6100 whose base has an IF shift: 1.1.9 or later, or the patched base from r8 on |
 | Auto level, offset | the levels follow the noise floor; the offset makes it darker or brighter |
 | Min / max | the manual levels, used when auto level is off |
 | Line, zoom | The line marks the VFO. With zoom off, the waterfall stays at 100 kHz for narrower spectrum views. It follows 192 and 384 kHz on the X6200. |
@@ -1741,6 +1742,42 @@ A move of more than a screen past the edge (a frequency typed in, another
 band), or a new zoom or filter that leaves the line out, centres the view,
 whatever Jump to is. With Smooth scroll on, the
 picture slides to its new place; the line still moves a step at a time (#10).
+
+Cursor (X6100 with base 1.1.9 or later, or the patched base from r8 on; off
+by default) is what Center mode off is in Xiegu's 1.2.0 (#243). In Centered
+and in Fixed mode the radio's oscillator follows the dial at every step, and
+the radio's own carriers (birdies) go along with it. With Cursor on the
+oscillator stays where it is: the dial moves the VFO line and the frequency
+you listen on inside the span already received, and the picture stands still,
+birdies included.
+
+- The frequency shown is the one you listen on, and you transmit there.
+- The line goes up to 40% of the span from the centre: just under 40 kHz at
+  zoom 1, 10 kHz at zoom 4, 5 kHz at zoom 8. The base can listen no further
+  from its oscillator than 40 kHz. The step that would take the line further
+  moves the oscillator, once: the line is in the centre again, and you tune on
+  from there. A zoom in that would leave the line outside does the same.
+- The main knob tunes like this, and so do the hand mic's UP/DOWN on Tune and
+  a keyboard's - and =. Every other way to a frequency (a spot, a channel,
+  CAT, the browser Panel, a frequency typed in) moves the oscillator with it,
+  as without Cursor, and so does the dial while you transmit: the line stays
+  where it is on the picture. The BAND keys start with the line in the centre.
+- With steps under 100 Hz the oscillator moves by up to 50 Hz around its
+  place. The IF shift goes in steps of 100 Hz, and the oscillator makes up the
+  rest, so you listen on the frequency shown.
+- It works with the base's IF shift: the MFK 2:4 page shows how far the line
+  is from the oscillator. Turned there while Cursor is on, the oscillator moves
+  and the dial stays, and the value is not saved. An IF shift you had set for a
+  band is kept: the line then starts that far from the centre, and it is back
+  when you turn Cursor off.
+- Mode, Jump at and Jump to do nothing while Cursor is on.
+- At zoom 5 to 8, with the line near the end of its room, part of an SSB
+  passband lies outside the span the base sends. The S-meter is measured from
+  that span, so it reads a little low there.
+
+The X6200's base cannot listen away from its oscillator, nor can an X6100's
+base before 1.1.9: there the setting is not shown. It is set on the radio; the
+web Display page does not have it. Not yet run on a radio.
 
 Over the waterfall. Where: Settings > Display > MAIN SCREEN.
 
