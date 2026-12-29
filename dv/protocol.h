@@ -11,6 +11,8 @@ typedef struct {
     uint8_t out_seq, in_seq;
     unsigned frame, pending;
     uint32_t timestamp;
+    uint16_t echo_seq;
+    uint8_t gsm[4][33];
     char voice[5][49];                  // Fusion DN, five 20 ms frames
 } dv_link_t;
 
@@ -23,7 +25,15 @@ typedef struct {
     uint8_t dstar[9];
     char fusion[5][49];
     uint8_t ulaw[160];
+    uint8_t gsm[4][33];
 } dv_audio_t;
+
+static inline int dv_audio_rows(dv_mode_t mode) {
+    return mode == DV_FUSION ? 5 : mode == DV_ECHOLINK ? 4 : 1;
+}
+
+// EchoLink control comes on a separate socket from the voice packets.
+int echo_control(dv_link_t *l, const uint8_t *p, size_t n);
 
 dv_packet_t dv_connect(dv_link_t *l);
 dv_packet_t dv_keepalive(dv_link_t *l, uint32_t ms);

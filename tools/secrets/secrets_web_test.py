@@ -97,6 +97,7 @@ ZELLO_PEM = "-----BEGIN PRIVATE KEY-----\n" + "\n".join(ZELLO_KEY_LINES) + "\n--
 SVX_KEY_LINES = ("MIIEowIBAAKCAQEAsvxSVXconnectKEYline1aaaabbbbccccdddd", "SvXcOnNeCtPrIvAtEkEyLiNeTwOeeeeffff00001111")
 SVX_KEY = "-----BEGIN RSA PRIVATE KEY-----\n" + "\n".join(SVX_KEY_LINES) + "\n-----END RSA PRIVATE KEY-----\n"
 DMR_PW = "dmr-Hotspot-pw-42"
+ECHO_PW = "EchoLink-test-password"
 NODE_PW = "Repeater-refl-pw-193"                 # the SvxLink repeater's (src/node_conf.h)
 NODE_KEY_LINE = "MIIEvQIBADANBgkqhkiG9w0svxNodeKeyLine1aaaabbbbccccddddeeeeffff193"
 WG_PRIVATE, WG_PUBLIC, WG_PSK = (base64.b64encode(bytes([n]) * 32).decode() for n in (1, 2, 3))
@@ -104,7 +105,7 @@ WG_CONFIG = (f"[Interface]\nPrivateKey = {WG_PRIVATE}\nAddress = 10.77.0.2/32\n"
              f"[Peer]\nPublicKey = {WG_PUBLIC}\nPresharedKey = {WG_PSK}\n"
              "Endpoint = vpn.example.org:51820\nAllowedIPs = 10.77.0.0/24\nPersistentKeepalive = 25\n")
 SECRETS = (NODE_PW, NODE_KEY_LINE, EQSL_PW, WAVELOG_KEY, *QRZ_KEYS, HOTA_KEY, WWFF_KEY, WINLINK_PW, PAT_PW, *WIFI_PSKS, BT_KEY, TYPED_KEY, CAT_TOKEN,
-           ZELLO_USER, ZELLO_PW, ZELLO_ISSUER, *ZELLO_KEY_LINES, *SVX_KEY_LINES, DMR_PW, WG_PRIVATE, WG_PSK)
+           ZELLO_USER, ZELLO_PW, ZELLO_ISSUER, *ZELLO_KEY_LINES, *SVX_KEY_LINES, DMR_PW, ECHO_PW, WG_PRIVATE, WG_PSK)
 HOST = "192.168.1.10"     # an address: one of the radio's own names, by which every page and answer is given
 # Field Ops (fieldops.py, #506): a place of our own with its photo, and a map tile, synthetic
 FIELD_PLACE = "XOTA-PZZ00001"
@@ -310,6 +311,7 @@ class Secrets(unittest.TestCase):
         write(dmr + "/dmr.conf", "NETWORK=freedmr\nHOST=master.example.org\nPORT=62031\nDMR_ID=9990001\nSSID=01\n"
                                  "OPTIONS=\nTALKGROUPS=91 World|2062 Belgium\n")
         cls.write_dmr_password()
+        write(settings.FILEBROWSER_PATH + "/echolink/password", ECHO_PW + "\n", 0o600)
         node = getattr(settings, "NODE_DIR", r + "/mnt/repeater")
         write(node + "/repeater.conf", f"reflector=refl.example.org\ncallsign=\ntalkgroup=8\npassword={NODE_PW}\n", 0o600)
         write(node + "/pki/refl.example.org/ON6URE.key",
@@ -537,9 +539,10 @@ class Secrets(unittest.TestCase):
                      "/files/zello/private_key.pem", "/files/svxconnect/pki/ON6URE.key",
                      "/files/svxconnect/pki/ON6URE.csr", "/files/svxconnect/pki/ON6URE.crt",
                      "/files/svxconnect/pki/ca-bundle.crt", "/files/repeater/repeater.conf",
-                     "/files/repeater/pki/refl.example.org/ON6URE.key"):
+                     "/files/repeater/pki/refl.example.org/ON6URE.key", "/files/echolink/password"):
             self.assertNotIn(path, files)
             self.get(path, 403)              # asked for by name
+        self.assertNotIn(ECHO_PW, apps.hide_secrets(ECHO_PW))
         if hasattr(settings, "DMR_DIR"):
             self.assertIn("/files/dmr/dmr.conf", files)
             self.assertNotIn("/files/dmr/password", files)

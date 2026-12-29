@@ -21,7 +21,7 @@ Settings. Button and option names are written as the radio shows them.
 - [Transmitting](#transmitting): [amateur bands only](#amateur-bands-only), [no TX without data from the base](#no-tx-without-data-from-the-base), [TX shift](#tx-shift), [transverter TX power limit](#transverter-tx-power-limit), [SWR scan and the tuner](#swr-scan-and-the-tuner), [TUNE for an external tuner](#tune-for-an-external-tuner), [digital-mode TX level](#digital-mode-tx-level), [recording voice messages](#recording-voice-messages), [ALC in CW](#alc-in-cw), [PA bias](#pa-bias-x6200), [register 32](#register-32-x6200)
 - [Digital modes](#digital-modes): [opening a mode](#opening-a-mode), [FT8 and FT4](#ft8-and-ft4), [JS8](#js8) ([GhostNet](#ghostnet)), [WSPR](#wspr) ([band hopping](#band-hopping)), [SSTV, WeFax and NavTex](#sstv-wefax-and-navtex), [RADE (FreeDV)](#rade-freedv), [PSK31, PSK63 and Olivia](#psk31-psk63-and-olivia), [Feld Hell](#feld-hell), [JTTY](#jtty), [ALE](#ale), [frequencies of PSK, Olivia and JTTY](#frequencies-of-psk-olivia-and-jtty), [text log of the keyboard modes](#text-log-of-the-keyboard-modes), [RTTY](#rtty), [WeFax TX](#wefax-tx)
 - [CW](#cw): [CW decoder](#cw-decoder), [CW from the keyboard](#cw-from-the-keyboard), [CW Keyboard](#cw-keyboard), [CW Console](#cw-console), [USB paddle](#usb-paddle), [SmartCW](#smartcw), [CW messages](#cw-messages) ([beacon](#cw-beacon), [QRSS](#qrss), [Opera](#opera)), [CW Trainer](#cw-trainer)
-- [Apps](#apps): [DX Cluster](#dx-cluster), [xOTA Hunter](#xota-hunter), [Field Ops (SOTA / POTA)](#field-ops-sota--pota), [Bands](#bands), [Propagation](#propagation), [GPS / Clock](#gps--clock), [Channels](#channels), [SWL list](#swl-list), [Scanner](#scanner), [HF Air Band](#hf-air-band), [HFDL](#hfdl), [CB](#cb), [Flights](#flights), [Internet radio](#internet-radio), [Zello](#zello), [SVXConnect](#svxconnect), [DMR](#dmr), [Weather](#weather)
+- [Apps](#apps): [DX Cluster](#dx-cluster), [xOTA Hunter](#xota-hunter), [Field Ops (SOTA / POTA)](#field-ops-sota--pota), [Bands](#bands), [Propagation](#propagation), [GPS / Clock](#gps--clock), [Channels](#channels), [SWL list](#swl-list), [Scanner](#scanner), [HF Air Band](#hf-air-band), [HFDL](#hfdl), [CB](#cb), [Flights](#flights), [Internet radio](#internet-radio), [Zello](#zello), [SVXConnect](#svxconnect), [AllStarLink](#allstarlink), [EchoLink](#echolink), [D-Star/Fusion](#d-starfusion), [DMR](#dmr), [Weather](#weather)
 - [Bluetooth](#bluetooth): [headphones](#bluetooth-headphones), [CAT](#bluetooth-cat), [TCI over Bluetooth](#tci-over-bluetooth), [a PC on Bluetooth](#a-pc-on-bluetooth)
 - [Speech](#speech)
 - [Themes](#themes)
@@ -308,19 +308,20 @@ welcome (issue #157).
 
 ### Buttons and knobs
 
-With all apps visible, the APP button opens seven pages of apps and tools.
+With all apps visible, the APP button opens eight pages of apps and tools.
 
 | Page | Buttons |
 |---|---|
-| APP 1:7 | Modes, Cluster, Frequency, RX Recorder |
-| APP 2:7 | SWR Scan, Settings, CW Trainer, Field Ops |
-| APP 3:7 | Channels, Bands, GPS / Clock, Screen rec |
-| APP 4:7 | CW Keyboard, Propagation, Scanner, Internet radio |
-| APP 5:7 | Zello, SVXConnect, Flights, HF Air Band |
-| APP 6:7 | CB, Weather, Mail, DMR |
-| APP 7:7 | HFDL, xOTA Hunter, CW Console, SWL list |
+| APP 1:8 | Modes, Cluster, Frequency, RX Recorder |
+| APP 2:8 | SWR Scan, Settings, CW Trainer, Field Ops |
+| APP 3:8 | Channels, Bands, GPS / Clock, Screen rec |
+| APP 4:8 | CW Keyboard, Propagation, Scanner, Internet radio |
+| APP 5:8 | Zello, SVXConnect, AllStarLink, EchoLink |
+| APP 6:8 | CB, Weather, D-Star/Fusion, DMR |
+| APP 7:8 | HFDL, xOTA Hunter, CW Console, SWL list |
+| APP 8:8 | Flights, HF Air Band, Mail |
 
-**Frequency** (F4 on APP 1:7) opens the same MHz entry box as F-INP on the
+**Frequency** (F4 on APP 1:8) opens the same MHz entry box as F-INP on the
 hand mic or `f` on a keyboard when the frequency is unlocked. It stays on
 the button bar and has no tile in the APP grid.
 
@@ -329,7 +330,7 @@ opens the same apps as a grid of tiles over these pages, with Walkie and
 Birdie Cal besides: the MFK chooses a tile, a press opens it, APP or ESC
 closes the grid. Four rows are in sight; the grid scrolls to the rows below
 as the MFK goes there (or by a swipe on the touch screen). "APP > CW Keyboard" in this manual is the tile, or the
-button on APP 4:7.
+button on APP 4:8.
 
 Apps you do not use can be taken out of both (issue #351): Settings > Apps
 has a switch for each (see [Apps tab](#apps-tab)). The others close up: the
@@ -338,7 +339,7 @@ pages, named for what is left (`APP 1:4`). The page numbers in this manual
 are the ones with every app shown.
 
 - Each app has its own button pages, named like `(JS8 1:4)`, as the main
-  screen's buttons have theirs (`APP 3:7`, `KEY 1:2`). The first button, the
+  screen's buttons have theirs (`APP 3:8`, `KEY 1:2`). The first button, the
   page button, goes to the next page; held (1 s, half a second in JS8), it
   goes one page back, from the first page round to the last. The same on
   every bar of more than one page, in every app, and on the touch screen.
@@ -547,7 +548,7 @@ press time counted as held: a tap of F1 did its long action (#233).
 |---|---|
 | Quick | none, screenshot, RX recorder on/off, screen rec on/off, mute, speech mode, Charger Off/On/Shadow (the [Charger](#general-tab) setting to its next state, shown on the screen, #276), frequency lock on/off, step up, step down, WF mode, WF 3D on/off, WF full screen on/off (the waterfall over the whole screen, and back: see [Waterfall](#waterfall)), CW decoder on/off, CW ZAP (in CW and CW-R, the dial onto the signal the CW Tuner hears, as the CW 1:2 ZAP button; up to v0.3.9 neither was a key action, #196), SWL panel (as the X6100 hand mic's GENE: the broadcast stations on the air within 2 kHz, again the next one), SWL: save channel (as its NW: the station shown saved as a channel; up to v0.3.11 neither was a key action, so an X6200 could not open the panel, #155), ATT on/off, PRE on/off, tuner on/off, tuner tune (transmits a carrier), TUNE ext. tuner on/off (a carrier for a tuner at the antenna, see [TUNE for an external tuner](#tune-for-an-external-tuner)) |
 | Digital modes | RTTY, FT8, WSPR, JS8, SSTV, WeFax, NavTex, RADE |
-| Tools | Cluster, xOTA Hunter, CW Trainer, CW Keyboard, CW Console, Mail, Field Ops, Bands, Propagation, Channels, SWL list, Scanner, Internet radio, Zello, SVXConnect, DMR, HFDL, Flights, HF Air Band, CB, Weather, RX recorder, SWR Scan, GPS / Clock, QTH grid, Settings |
+| Tools | Cluster, xOTA Hunter, CW Trainer, CW Keyboard, CW Console, Mail, Field Ops, Bands, Propagation, Channels, SWL list, Scanner, Internet radio, Zello, SVXConnect, AllStarLink, EchoLink, DMR, D-Star/Fusion, HFDL, Flights, HF Air Band, CB, Weather, RX recorder, SWR Scan, GPS / Clock, QTH grid, Settings |
 
 The hand mic F1 and F2 keys (and the H-22's F3 on the X6200), short and long
 press, are set in the same tab, from the quick actions (all but the
@@ -2105,7 +2106,7 @@ iaru-r3.org), 47 CFR Part 97 of the FCC (ecfr.gov) and the ARRL band plan
 Records the screen and the audio to an AVI file (MJPEG video, 800x480,
 8 frames/s, mono audio).
 
-- Start and stop: APP 3:7 > Screen rec (the button reads Stop rec while
+- Start and stop: APP 3:8 > Screen rec (the button reads Stop rec while
   recording), or a long-press action (screen rec on/off).
 - Files: `/mnt/screenrec/screen-YYYYMMDD-HHMMSS.avi`. The web configurator's
   Gallery lists them and can convert them to MP4.
@@ -3204,13 +3205,13 @@ Which apps the APP key shows (issue #351). Every app of the APP grid and of
 the APP button pages has a switch, in the grid's order: Modes, Cluster, xOTA Hunter,
 Field Ops, Bands, Propagation, Channels, Scanner, SWR Scan, Recorder, CW Trainer,
 CW Console, CW Keyboard, Mail, GPS / Clock, Screen Rec, Walkie, Birdie Cal, Web radio
-(the Internet radio), Zello, SVXConnect, DMR, Flights, HF Air Band, HFDL, CB,
+(the Internet radio), Zello, SVXConnect, AllStarLink, EchoLink, DMR, D-Star/Fusion, Flights, HF Air Band, HFDL, CB,
 Weather and SWL list. All are on by default.
 
 - A switch off takes its app out of the APP grid and off the APP button
   pages, at once. The others close up, in the order they had: no empty tile
   and no empty button in between, and a page fewer when a page's worth is
-  hidden (25 apps on seven pages, 24 on six, 20 on five, `APP 1:5` to `APP 5:5`).
+  hidden (31 buttons on eight pages, 28 on seven, 24 on six, 20 on five, `APP 1:5` to `APP 5:5`).
 - Only the menus change. A key you gave to the app in Settings > Keys
   still opens it, and so does anything else that opens it directly. An app that is running goes on, and
   so does what it has under way: a recording, a screen recording, Winlink
@@ -3763,7 +3764,7 @@ Not tried on a radio with a transverter yet: checked on the PC build.
 
 ### SWR scan and the tuner
 
-SWR scan: APP 2:7 > SWR Scan. It transmits a carrier (AM on the X6100, FM on
+SWR scan: APP 2:8 > SWR Scan. It transmits a carrier (AM on the X6100, FM on
 the X6200) and sweeps it across the span around the frequency the radio
 transmits on (the other VFO in split), drawing the SWR as it goes. The scan
 opens at 1 W on both radios. A lower PWR setting still limits the carrier.
@@ -4201,9 +4202,11 @@ it, and the X6100 is not changed.
 
 ### Opening a mode
 
-APP (page 1) > Modes opens a menu: RTTY, PSK31, PSK63, Feld Hell, FT8, FT4, FT2, WSPR, Olivia
-(Contestia too, from the Olivia window's Mode), JTTY, JS8, SSTV, WeFax, NavTex, RADE, ALE and [DV](#digital-voice). Turn the MFK to choose, press to open; the last used mode is marked.
-Pressing Modes again closes the menu.
+**APP > Modes** (page 1) lists the radio's HF modes. Choose RTTY, JTTY,
+PSK31, PSK63, Feld Hell, FT8, FT4, FT2, WSPR, Olivia, JS8, SSTV, WeFax,
+NavTex, RADE or ALE. Olivia's Mode button also offers Contestia. Turn the
+MFK to choose and press to open. The menu marks the last mode used.
+Press Modes again to leave the menu.
 
 - Callsign and QTH: Settings > General > STATION.
 - The apps normally reopen on their last frequency and mode. To open RTTY,
@@ -4214,44 +4217,6 @@ Pressing Modes again closes the menu.
   subsequently tune a scheduled station.
 - Power is capped at 7 W while an app is open (see
   [Digital-mode TX level](#digital-mode-tx-level)).
-
-### Digital voice
-
-On the X6100 and X6200 open **APP > Modes > DV**. D-Star, AllStarLink and
-Fusion (YSF) all start **off**. This app talks over the internet. It never
-keys the RF transmitter or relays incoming audio to RF. While the page is
-open the radio uses the TX power setting capped at **7 W**. Leaving restores
-the usual limit.
-
-Set your callsign in **Settings > General > STATION**. Put one line for
-each network you use in `/mnt/digital-voice.conf` on the card. Replace the
-words in angle brackets with your own settings, without the brackets.
-Use the UDP port your peer specifies. The usual ports are shown below.
-
-```text
-dstar <host> 30051 <local-module> <reflector-ID> <target-module>
-allstar <host> 4569 <your-node-number> <target-node-number>
-ysf <host> 42000
-```
-
-- D-Star uses DCS, including DCS on XLX reflectors. Use single uppercase
-  letters for the modules and a base callsign of up to seven characters.
-- AllStarLink makes a direct IAX2 call using G.711 µ-law. Use a node that
-  accepts your node number and address on its `radio` account. This app
-  does not register a node or handle password challenges.
-- Fusion uses DN (V/D mode 2) on the reflector's default room, DG-ID 0.
-
-Choose **D-Star**, **AllStarLink** or **Fusion** with F1 through F3. Check
-the destination and press **On / Off** (F4). Press and release the radio's
-**PTT** once to connect. Nothing goes to the network before this press.
-When **Listening** appears, hold the radio's PTT to talk into the hand mic
-and release to listen. Leave the hand mic's own PTT alone, as it can key RF.
-Changing mode, pressing F4 again or leaving with **Back** (F5) disconnects
-and switches the mode off.
-
-D-Star uses AMBE and Fusion DN uses AMBE+2. The radio build supplies both
-through the mbelib-neo software vocoder in the digital voice helper. Neither
-needs a separate AMBE3000 or ThumbDV. AllStarLink uses no AMBE vocoder.
 
 ### FT8 and FT4
 
@@ -6098,7 +6063,7 @@ default. The same setting drives the CW line of the main screen (above).
 The CW Console is a CW QSO on one screen, the same on the X6100 and the
 X6200: what the station sends is read and shown as it comes, how well it is
 tuned and read stands over it, and what you send is typed or picked from
-ready messages and keyed. Where: APP > CW Console (APP 7:7 with all apps
+ready messages and keyed. Where: APP > CW Console (APP 7:8 with all apps
 visible); a long press can open it too (Settings > Keys > FRONT KEYS, LONG
 PRESS: APP CW Console). New: tried on an X6200, not yet on an X6100; see
 the limits at the end.
@@ -6822,7 +6787,7 @@ remove servers from the [web configurator](#web-configurator) or in the file
 
 ### xOTA Hunter
 
-Open **APP > xOTA Hunter** (APP 7:7 with all apps visible) on the X6100 or
+Open **APP > xOTA Hunter** (APP 7:8 with all apps visible) on the X6100 or
 X6200. The newest activations appear first, across all bands. Hunter uses
 the spots already in [DX Cluster](#dx-cluster), including the sites that
 feed it. The status line shows the shared connection. If the list is empty,
@@ -7320,7 +7285,7 @@ to the bands, and the beacons heard here, see [Propagation](#propagation).
 
 ### Propagation
 
-APP > Propagation (APP 4:7, or a long-press action): how the bands are doing,
+APP > Propagation (APP 4:8, or a long-press action): how the bands are doing,
 on a map of the world with your QTH in the middle, night shaded and the grey
 line (dawn and dusk, when 80 and 40 m reach furthest) lit. Two views, the
 second button changes between them; ESC closes, and the radio goes back to
@@ -7689,7 +7654,7 @@ list > Update**.
 
 ### Scanner
 
-APP > Scanner (APP 4:7, or a long-press action): through a list of
+APP > Scanner (APP 4:8, or a long-press action): through a list of
 frequencies, a short look at each, a stop on one where something is on the
 air, and on again when it has been quiet for the hang time, as a scanner
 does. The speaker is quiet while it looks, so there is no burst of noise at
@@ -7733,7 +7698,7 @@ frequency and mode: a band key goes where it went before the scan.
 
 ### HF Air Band
 
-APP > HF Air Band (APP 5:7, or a long-press action): the HF frequencies of
+APP > HF Air Band (APP 8:8, or a long-press action): the HF frequencies of
 aviation, to listen to. The VOLMET weather broadcasts, the air traffic of
 the oceanic and remote air routes (the ITU's Major World Air Route Areas,
 MWARA: NAT the North Atlantic, SAT the South Atlantic, CEP and CWP the
@@ -7775,7 +7740,7 @@ list (the carrier), as aircraft and ground stations use them.
 
 ### HFDL
 
-APP > HFDL (APP 7:7) receives HF Data Link transmissions on the X6100 and
+APP > HFDL (APP 7:8) receives HF Data Link transmissions on the X6100 and
 X6200. It runs dumphfdl on the radio. No PC, Internet connection or map
 download is needed.
 
@@ -7801,7 +7766,7 @@ voice, open it to cover about 200 to 2700 Hz.
 
 ### CB
 
-APP > CB (APP 6:7, or a long-press action): the 27 MHz Citizens Band
+APP > CB (APP 6:8, or a long-press action): the 27 MHz Citizens Band
 channels of a country's plan, each with its frequency, the mode it is
 tuned in and what the plan keeps it for (9 emergency, 19 the road in most
 countries).
@@ -7856,7 +7821,7 @@ as the plans number them.
 
 ### Flights
 
-APP > Flights (APP 5:7, or a long-press
+APP > Flights (APP 8:8, or a long-press
 action): the aircraft around you, from their ADS-B positions as networks of
 volunteers' receivers share them on the internet (WiFi or Ethernet). Only
 aircraft that some receiver near you picks up are there: far from one, the
@@ -7922,7 +7887,7 @@ nothing retunes it; ESC closes.
 
 ### Internet radio
 
-APP > Internet radio (APP 4:7, the Web radio tile of the APP grid,
+APP > Internet radio (APP 4:8, the Web radio tile of the APP grid,
 or a long-press action): Internet radio stations on the radio's speaker, at its VOL, or on
 Bluetooth headphones while they stand in for the speaker (Mute speaker on).
 Needs WiFi or Ethernet. The station lists come from
@@ -7996,7 +7961,7 @@ Internet radio stations, which anyone can add a station to.
 
 ### Zello
 
-APP > Zello (APP 5:7, or a long-press action) puts the radio on a channel of
+APP > Zello (APP 5:8, or a long-press action) puts the radio on a channel of
 Zello, the push-to-talk voice service on the internet (the free Zello, as in
 the app on a phone). It needs
 the network (WiFi, Ethernet or USB) and goes over the internet only: talking
@@ -8202,7 +8167,7 @@ it is off until you connect again.
 
 ### SVXConnect
 
-APP > SVXConnect (APP 5:7, the tile after Zello in the APP grid, or a
+APP > SVXConnect (APP 5:8, the tile after Zello in the APP grid, or a
 long-press action) puts the radio on the talkgroups of an SvxLink reflector,
 the servers that link repeaters and hotspots over the internet. The radio is
 a client of the reflector, as SVXConnect is on a computer: the same program
@@ -8323,9 +8288,73 @@ Connect with a direction on to start it. Closing the app then keeps the
 radio on the reflector ("SVXConnect link stays on"); open the app and press
 Disconnect to stop it. Nothing starts it at power on.
 
+### Network voice apps
+
+**AllStarLink**, **EchoLink** and **D-Star/Fusion** each open directly from
+APP on the X6100 and X6200. Each starts **off**. These apps use the internet
+and never key the HF transmitter or relay received audio to RF. While one
+is open the radio caps TX power at **7 W**. Leaving restores the usual limit.
+
+Set your callsign in **Settings > General > STATION**. Put one line for
+each network you use in `/mnt/digital-voice.conf` on the card. Replace the
+words in angle brackets with your own settings, without the brackets.
+Use the UDP port your peer specifies where shown.
+
+```text
+allstar <host> 4569 <your-node-number> <target-node-number>
+echolink <target-node-number>
+dstar <host> 30051 <local-module> <reflector-ID> <target-module>
+ysf <host> 42000
+```
+
+1. Open the app and check the destination. If **Voice session busy** appears,
+   disconnect the active link first, including any Zello or SVXConnect link
+   left running in the background.
+2. Press **On / Off** (F4). Press and release the **radio's PTT** once to
+   connect. Nothing goes to the network before this press. The first press
+   only connects, even if you hold it down.
+3. When **Listening** appears, hold the radio's PTT to talk into the hand mic
+   and release to listen. Leave the hand mic's own PTT alone, as it can key RF.
+4. Press F4 again or **Back** (F5) to disconnect and switch off.
+
+#### AllStarLink
+
+**APP > AllStarLink** (APP 5:8, F4) connects to an analog voice node
+through a direct IAX2 call using G.711 µ-law. Use a node that accepts your
+node number and address on its `radio` account. The app does not register
+a node or handle password challenges.
+
+#### EchoLink
+
+**APP > EchoLink** (APP 5:8, F5) calls one analog voice node by number.
+Use your validated EchoLink callsign and put your password on one line in
+`/mnt/echolink/password`. Create the `echolink` folder first. Keep the card
+private. The password is stored as plain text and the directory login is
+unencrypted. The web Files page blocks downloads from this folder.
+
+The first PTT logs in to the directory and looks up the node. The radio
+uses TCP 5200 for the directory and UDP 5198 and 5199 for GSM 06.10 voice
+and control. See [EchoLink's network setup](https://www.echolink.org/firewall_solutions.htm).
+The app accepts replies from the selected peer only. It does not answer
+incoming calls.
+
+#### D-Star/Fusion
+
+**APP > D-Star/Fusion** (APP 6:8, F4) opens the digital voice app. Choose
+**D-Star** (F1) or **Fusion** (F2) before switching on. Changing between
+them disconnects and returns the app to Off.
+
+- D-Star uses DCS, including DCS on XLX reflectors. Use single uppercase
+  letters for the modules and a base callsign of up to seven characters.
+- Fusion uses DN (V/D mode 2) on the reflector's default room, DG-ID 0.
+
+D-Star uses AMBE and Fusion DN uses AMBE+2. The radio build supplies both
+through the mbelib-neo software vocoder in the network voice helper. Neither
+needs a separate AMBE3000 or ThumbDV.
+
 ### DMR
 
-APP > DMR (APP 6:7, the tile after SVXConnect in the APP grid, or a
+APP > DMR (APP 6:8, the tile after EchoLink in the APP grid, or a
 long-press action) listens to the talkgroups of a DMR network over the
 internet. The radio logs in to one of the network's servers (its masters)
 as a hotspot does, with the MMDVM hotspot protocol, and plays what the
@@ -8474,7 +8503,8 @@ station when the pointer is on its dot.
 - The calls play on the speaker at the radio's volume (VOL), or on the
   Bluetooth headphones while they stand in for it, one call at a time: a
   second call while one is on is not heard. Between calls the speaker is the
-  receiver's. A Zello or SVXConnect message wins over a call.
+  receiver's. If **Voice session busy** appears, disconnect the active
+  voice link before starting DMR.
 - When the radio transmits (the PTT, the hand mic, VOX, the KEY jack, a
   digital mode), the call's audio stops at once; the next call plays once
   the radio has received for a second.
@@ -8486,7 +8516,7 @@ AMBE+2 voice, receive only (see [Licences](../CREDITS.md#licences)).
 
 ### Weather
 
-APP > Weather (APP 6:7, the tile before Settings in the APP grid, or a
+APP > Weather (APP 6:8, the tile before SWL list in the APP grid, or a
 long-press action): the weather where you are, five days of forecast and the warnings
 in force there, in the place's own time. It needs the internet (WiFi or
 Ethernet). Nothing is received by the radio itself, nothing retunes it and
@@ -9886,7 +9916,7 @@ before starting Pat. The supervisor leaves the profile intact for the operator.
 
 ### Mail on the radio
 
-Since v0.3.13 (#294). APP > Mail (the APP grid's Mail tile, APP 6:7, or a
+Since v0.3.13 (#294). APP > Mail (the APP grid's Mail tile, APP 8:8, or a
 key's long press given APP Mail in Settings > Keys) reads, writes and sends
 Winlink mail on the radio, with the touch screen, the
 MFK or a USB or Bluetooth keyboard: no phone, no laptop and no WiFi. It is

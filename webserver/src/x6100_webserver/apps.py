@@ -1940,7 +1940,7 @@ def winlink_secrets():
 def stored_secrets():
     """Every secret the radio keeps: the Wavelog key and its live link's secret path, the QRZ, HOTA and WWFF keys, the
     Winlink passwords, the WiFi passwords, the Zello password and developer key, SVXConnect's private key, the SvxLink
-    repeater's password and private key, the DMR hotspot password and WireGuard keys"""
+    repeater's password and private key, the DMR and EchoLink passwords and WireGuard keys"""
     wl = wavelog_read()
     found = {wl.get("key", ""), wl.get("cat_token", ""), field_key("hota.conf"), field_key("wwff.conf")}
     found.add(eqsl.read().get("password", ""))
@@ -1952,6 +1952,11 @@ def stored_secrets():
     found.update(svx_secrets())
     found.update(node_secrets())
     found.update(dmr_secrets())
+    try:
+        with open(os.path.join(settings.ECHOLINK_DIR, "password"), encoding="utf-8", errors="replace") as f:
+            found.add(f.readline(64).rstrip("\r\n"))
+    except OSError:
+        pass
     found.update(wireguard.secrets())
     return found
 

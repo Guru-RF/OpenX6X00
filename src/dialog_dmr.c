@@ -52,6 +52,7 @@
 #include "util.h"
 #include "voice.h"
 #include "voice_focus.h"
+#include "voice_net.h"
 
 #include <errno.h>
 #include <fcntl.h>
@@ -905,6 +906,10 @@ static void map_cb(button_data_t *b) {
 }
 
 static bool may_start(void) {
+    if (vnet_current()) {
+        msg_update_text_fmt("Voice session busy");
+        return false;
+    }
     read_conf();
     if (!set_up) {
         msg_update_text_fmt("DMR: %s", _("set it up on the radio's web page first (DMR)"));

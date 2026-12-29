@@ -463,6 +463,9 @@ static button_data_t btn_scan = app_btn("Scanner", ACTION_APP_SCAN);
 static button_data_t btn_iradio = app_btn("Internet\nradio", ACTION_APP_IRADIO);
 static button_data_t btn_zello = app_btn("Zello", ACTION_APP_ZELLO);
 static button_data_t btn_svx = app_btn("SVXConnect", ACTION_APP_SVX);
+static button_data_t btn_allstar = app_btn("AllStarLink", ACTION_APP_ALLSTAR);
+static button_data_t btn_echolink = app_btn("EchoLink", ACTION_APP_ECHOLINK);
+static button_data_t btn_dv = app_btn("D-Star/\nFusion", ACTION_APP_DV);
 static button_data_t btn_dmr = app_btn("DMR", ACTION_APP_DMR);
 static button_data_t btn_hfdl = app_btn("HFDL", ACTION_APP_HFDL);
 static button_data_t btn_flights = app_btn("Flights", ACTION_APP_FLIGHTS);
@@ -493,10 +496,10 @@ buttons_page_t buttons_page_rtty = {{&btn_rtty_p1, &btn_rtty_rate, &btn_rtty_shi
 static button_data_t btn_vol_p1 = page_btn("(VOL 1:2)"), btn_vol_p2 = page_btn("(VOL 2:2)");
 static button_data_t btn_mfk_p1 = page_btn("(MFK 1:4)"), btn_mfk_p2 = page_btn("(MFK 2:4)"),
                      btn_mfk_p3 = page_btn("(MFK 3:4)"), btn_mfk_p4 = page_btn("(MFK 4:4)");
-static button_data_t btn_app_p1 = page_btn("(APP 1:7)"), btn_app_p2 = page_btn("(APP 2:7)"),
-                     btn_app_p3 = page_btn("(APP 3:7)"), btn_app_p4 = page_btn("(APP 4:7)"),
-                     btn_app_p5 = page_btn("(APP 5:7)"), btn_app_p6 = page_btn("(APP 6:7)"),
-                     btn_app_p7 = page_btn("(APP 7:7)");
+static button_data_t btn_app_p1 = page_btn("(APP 1:8)"), btn_app_p2 = page_btn("(APP 2:8)"),
+                     btn_app_p3 = page_btn("(APP 3:8)"), btn_app_p4 = page_btn("(APP 4:8)"),
+                     btn_app_p5 = page_btn("(APP 5:8)"), btn_app_p6 = page_btn("(APP 6:8)"),
+                     btn_app_p7 = page_btn("(APP 7:8)"), btn_app_p8 = page_btn("(APP 8:8)");
 static button_data_t btn_key_p1 = page_btn("(KEY 1:2)"), btn_key_p2 = page_btn("(KEY 2:2)");
 static button_data_t btn_cw_p1 = page_btn("(CW 1:2)"), btn_cw_p2 = page_btn("(CW 2:2)");
 static button_data_t btn_dfn_p1 = page_btn("(DFN 1:3)"), btn_dfn_p2 = page_btn("(DFN 2:3)"),
@@ -553,9 +556,10 @@ static buttons_page_t page_app_2 = {{&btn_app_p2, &btn_swr, &btn_settings, &btn_
 static buttons_page_t page_app_3 = {{&btn_app_p3, &btn_chans, &btn_bands, &btn_gps, &btn_screen_rec}};
 static buttons_page_t page_app_4 = {{&btn_app_p4, &btn_cwkbd, &btn_prop, &btn_scan, &btn_iradio}};
 /* SVXConnect next to Zello, the voice links one after the other */
-static buttons_page_t page_app_5 = {{&btn_app_p5, &btn_zello, &btn_svx, &btn_flights, &btn_aero}};
-static buttons_page_t page_app_6 = {{&btn_app_p6, &btn_cb, &btn_meteo, &btn_mail, &btn_dmr}};
+static buttons_page_t page_app_5 = {{&btn_app_p5, &btn_zello, &btn_svx, &btn_allstar, &btn_echolink}};
+static buttons_page_t page_app_6 = {{&btn_app_p6, &btn_cb, &btn_meteo, &btn_dv, &btn_dmr}};
 static buttons_page_t page_app_7 = {{&btn_app_p7, &btn_hfdl, &btn_xota, &btn_cwconsole, &btn_swl}};
+static buttons_page_t page_app_8 = {{&btn_app_p8, &btn_flights, &btn_aero, &btn_mail}};
 
 static buttons_page_t page_key_1 = {{&btn_key_p1, &btn_key_speed, &btn_key_vol, &btn_key_train, &btn_key_tone}};
 static buttons_page_t page_key_2 = {{&btn_key_p2, &btn_key_mode, &btn_iambic, &btn_qsk, &btn_ratio}};
@@ -574,7 +578,7 @@ static buttons_page_t page_mem_2 = {{&btn_mem_p2, &btn_mem[4], &btn_mem[5], &btn
 
 buttons_group_t buttons_group_gen = {&buttons_page_vol_1, &page_vol_2,
                                      &page_mfk_1, &page_mfk_2, &page_mfk_3, &page_mfk_4};
-buttons_group_t buttons_group_app = {&page_app_1, &page_app_2, &page_app_3, &page_app_4, &page_app_5, &page_app_6, &page_app_7};
+buttons_group_t buttons_group_app = {&page_app_1, &page_app_2, &page_app_3, &page_app_4, &page_app_5, &page_app_6, &page_app_7, &page_app_8};
 buttons_group_t buttons_group_key = {&page_key_1, &page_key_2, &page_cw_1, &page_cw_2};
 buttons_group_t buttons_group_dfn = {&page_dfn_1, &page_dfn_2, &page_dfn_3};
 buttons_group_t buttons_group_dfl = {&page_dfl};
@@ -591,9 +595,10 @@ static const struct {
     {&btn_swr, APPID_SWRSCAN},      {&btn_settings, APPID_SETTINGS}, {&btn_cwt, APPID_CWTRAINER},        {&btn_field, APPID_FIELD},
     {&btn_chans, APPID_CHANNELS},   {&btn_bands, APPID_BANDS},       {&btn_gps, APPID_GPS},              {&btn_screen_rec, APPID_SCREEN_REC},
     {&btn_cwkbd, APPID_CW_KBD},     {&btn_prop, APPID_PROPAGATION},  {&btn_scan, APPID_SCAN},            {&btn_iradio, APPID_IRADIO},
-    {&btn_zello, APPID_ZELLO},      {&btn_svx, APPID_SVX},           {&btn_flights, APPID_FLIGHTS},      {&btn_aero, APPID_AERO},
-    {&btn_cb, APPID_CB},            {&btn_meteo, APPID_METEO},       {&btn_mail, APPID_MAIL},            {&btn_dmr, APPID_DMR},
+    {&btn_zello, APPID_ZELLO},      {&btn_svx, APPID_SVX},           {&btn_allstar, APPID_ALLSTAR},      {&btn_echolink, APPID_ECHOLINK},
+    {&btn_cb, APPID_CB},            {&btn_meteo, APPID_METEO},       {&btn_dv, APPID_DV},                {&btn_dmr, APPID_DMR},
     {&btn_hfdl, APPID_HFDL},        {&btn_xota, APPID_XOTA},         {&btn_cwconsole, APPID_CW_CONSOLE}, {&btn_swl, APPID_SWL},
+    {&btn_flights, APPID_FLIGHTS},  {&btn_aero, APPID_AERO},         {&btn_mail, APPID_MAIL},
 };
 
 #define APP_BTNS  ARRAY_SIZE(app_btns)

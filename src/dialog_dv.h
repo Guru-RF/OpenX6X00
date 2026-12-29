@@ -3,3 +3,5 @@
 #include "dialog.h"
 
 extern dialog_t *dialog_dv;
+extern dialog_t *dialog_allstar;
+extern dialog_t *dialog_echolink;

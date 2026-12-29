@@ -3,11 +3,12 @@
 
 #include <stdbool.h>
 
-typedef enum { DV_DSTAR, DV_ALLSTAR, DV_FUSION, DV_COUNT } dv_mode_t;
+typedef enum { DV_DSTAR, DV_ALLSTAR, DV_FUSION, DV_ECHOLINK, DV_COUNT } dv_mode_t;
 
 typedef struct {
     dv_mode_t mode;
     char call[11], host[128], port[6];
+    char echo_call[16]; // EchoLink callsign for the selected node, from the directory
     char local[11], remote[11], module;  // DCS modules and reflector or IAX node numbers
 } dv_peer_t;
 

@@ -71,7 +71,10 @@ static const struct {
     {"Web radio", "Internet stations", "iradio", OPEN_APP, ACTION_APP_IRADIO, APPID_IRADIO},   /* not "Internet radio": cut in 1bit */
     {"Zello", "Internet voice", "zello", OPEN_APP, ACTION_APP_ZELLO, APPID_ZELLO},
     {"SVXConnect", "Reflector talkgroups", "svx", OPEN_APP, ACTION_APP_SVX, APPID_SVX},
+    {"AllStarLink", "Analog node link", "svx", OPEN_APP, ACTION_APP_ALLSTAR, APPID_ALLSTAR},
+    {"EchoLink", "Analog node link", "audio", OPEN_APP, ACTION_APP_ECHOLINK, APPID_ECHOLINK},
     {"DMR", "Talkgroups, listen only", "dmr", OPEN_APP, ACTION_APP_DMR, APPID_DMR},
+    {"D-Star/Fusion", "Digital voice", "audio", OPEN_APP, ACTION_APP_DV, APPID_DV},
     {"Flights", "Aircraft around", "flights", OPEN_APP, ACTION_APP_FLIGHTS, APPID_FLIGHTS},
     {"HF Air Band", "Oceanic routes, VOLMET", "aero", OPEN_APP, ACTION_APP_AERO, APPID_AERO},
     {"HFDL", "HF aircraft data, ACARS", "flights", OPEN_APP, ACTION_APP_HFDL, APPID_HFDL},
