@@ -3723,11 +3723,9 @@ Not tried on a radio with a transverter yet: checked on the PC build.
 
 SWR scan: APP 1:7 > SWR Scan. It transmits a carrier (AM on the X6100, FM on
 the X6200) and sweeps it across the span around the frequency the radio
-transmits on (the other VFO in split), drawing the SWR as it goes. The carrier
-is 1 W: on the X6200 also when PWR is set lower, as the stock firmware does
-(PWR comes back when the scan ends); on the X6100 less when PWR is lower. Up to
-v0.3.9 the X6200 scanned at PWR when it was under 1 W, and at 0.1 W the curve
-lay flat at 1.0 on the green band, as if nothing had been drawn.
+transmits on (the other VFO in split), drawing the SWR as it goes. The scan
+opens at 1 W on both radios. A lower PWR setting still limits the carrier.
+At very low power the bridge can read low even with RF present.
 
 - The SWR it shows is a guide, not a measurement: the base's SWR bridge has
   diode detectors, which read low at 1 W. On an X6200, an antenna with SWR 4
@@ -3738,9 +3736,10 @@ lay flat at 1.0 on the green band, as if nothing had been drawn.
 
 - Run starts the sweep and the button turns into Stop. Stop, or closing the
   window, ends it and puts the VFO and the mode back.
-- The carrier stays at 1 W while the scan runs, also when PWR is changed
-  meanwhile (by a TCI program, the browser Panel, or the X6200 going onto its
-  battery).
+- The scan ignores packets without TX or measured output power, even if the
+  base reports SWR 1.0. Stop saves the last complete VFO, Band or Segment
+  sweep. All bands and Calibrate save at the end of the pass. CSV files in
+  `/mnt/swr` include frequency in Hz, band, SWR and measured power in watts.
 - On the X6200 each reading waits until the power is up. On some radios the
   base (1.0.8) reads no SWR in its own sweep mode (a flat 1.0 in FM and AM,
   jumps far under the true SWR in USB, with the stock firmware too), so the
@@ -3768,7 +3767,7 @@ lay flat at 1.0 on the green band, as if nothing had been drawn.
     7.200 MHz, 30 m 50 kHz at most; the frequencies on the plot show the
     sweep, the Span button the span asked. Up to v0.3.8 a wide span sent the
     carrier outside the band, as the stock firmware's sweep does.
-  - All bands: one pass at 1 W over every amateur band the radio may transmit
+  - All bands: one pass over every amateur band the radio may transmit
     on, 160 to 6 m, 32 readings each, drawn side by side with each band's
     best SWR and where. MFK moves the cursor over the bands; a press (or the
     Zoom button) opens the band chosen in the Band range, a second press goes
@@ -3795,10 +3794,10 @@ lay flat at 1.0 on the green band, as if nothing had been drawn.
   under the new one: an antenna trimmed shows at once. The plot gives the best
   SWR and its frequency (the middle of a flat bottom: the base reads in
   tenths) and how wide the antenna is under 2:1.
-- Power (VFO, Band, Segment): 1 W, or 2, 3 or 5 W for a closer look (PWR
-  lower still wins); All bands stays at 1 W, and the power is back to 1 W at
-  every opening. Over 1 W, three readings over 3 in a row bring the power back
-  to 1 W ("SWR over 3: power back to 1 W") and the sweep goes on there.
+- Power selects a ceiling of 1, 2, 3, 4 or 5 W for any range. The radio's
+  power limits still apply throughout the scan. Above 1 W, three consecutive
+  SWR readings over 3 reduce the ceiling to 1 W. During calibration they
+  stop the pass instead, leaving the previous calibration in place.
 - Scale: Log or Linear.
 - With Settings > TX Cal > TX outside ham bands on, the VFO range goes on
   across the bands, up to +/-5000 kHz. The plot says OUT OF BAND TX; outside
@@ -9534,8 +9533,8 @@ Connecting to a gateway:
   page's SWR hold row counts the minutes down and says where, and Pat's log
   says when it ends ("OpenX6X00: high SWR stopped a Winlink transmission on
   30m: no TX there for 5 minutes, until 14:32; another band transmits").
-  A tune or an SWR scan does not end the hold: the scan's carrier is 1 W,
-  and the SWR protection watches the transmissions themselves, at their
+  A tune or an SWR scan does not end the hold: the SWR
+  protection watches the transmissions themselves, at their
   power.
 - Close the radio's digital apps first. While one is open (FT8, FT4, JS8,
   WSPR, PSK, Olivia, JTTY, RTTY, SSTV, WeFax, NavTex) it holds the radio's
