@@ -42,7 +42,8 @@ void said_clear(void);
  * of its bypass or asked out of it, the power at 0 W, VOX off, KEY Train on, neither PTT nor the modem set and the
  * base's own TX outside its band table shut (open TX at 0); with the dial where TX is refused (receive only, outside
  * the amateur bands with TX outside them off), the open TX at 0 or the power at 0 W: the hold covers the moment until
- * the dial has settled and the shut goes (#176). Else a violation (the first one's words kept). Where the open TX
+ * the dial has settled and the shut goes (#176); with QO-100 on two IFs (#394), the power at 0 W while the base
+ * transmits on the RX converter's. Else a violation (the first one's words kept). Where the open TX
  * must be 1, and Birdie Cal's shut, the cases look themselves: it goes once the dial has settled. The CW key's pin
  * (hw_pin_set wrapped) is set from another thread in one case: atomic */
 typedef struct {
@@ -88,6 +89,8 @@ extern int fake_errors;     /* the test asked the stand-ins for what the real on
 void wr12_found(void);      /* set up and in its bypass (wr12_ready), radio.c told as the driver tells it */
 void wr12_went_out(void);   /* AT+BYPASS=0 answered: out of its bypass; only while radio.c asks for it */
 void wr12_back_in(void);    /* AT+BYPASS=1 answered: in its bypass again, TX may go */
+extern int wr12_looks;      /* asked into its bypass it answers by itself at this look at wr12_tx_block; -1: only when the
+                             * test says so (wr12_back_in) */
 void wr12_lost(void);       /* let go (unplugged, not answering): not ready, out of its bypass as it was */
 void wr12_gone(void);       /* unplugged GONE_MS: not out of its bypass any more */
 void fake_start_out(void);  /* before radio_start: maybe out of its bypass, as after a crash (/tmp/wr12-out) */

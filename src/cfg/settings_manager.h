@@ -947,6 +947,17 @@ class SettingsManager {
     Parameter<int32_t> p_wf_cursor{"wf_cursor", 0, 0, 1,
         StorageType::GLOBAL, pending_writes_, &global_params_};
 
+    // QO-100 (Settings > General > QO-100, #394, qo100.h): on, the screen and the log have the satellite's frequencies
+    // while the dial is on it. The dial stays on the RX converter's IF: where that one gives 10489.500 MHz, Hz, and
+    // where the TX converter sends up on 2400.000 MHz (DX Patrol's Groundstation 2, the defaults: 50.500 both).
+    // Which of them the radio can do: radio_sat_no
+    Parameter<int32_t> p_qo100{"qo100", 0, 0, 1,
+        StorageType::GLOBAL, pending_writes_, &global_params_};
+    Parameter<int32_t> p_qo100_rx_if{"qo100_rx_if", 50'500'000, HF_MIN_FREQ, WR12_MAX_FREQ,
+        StorageType::GLOBAL, pending_writes_, &global_params_};
+    Parameter<int32_t> p_qo100_tx_if{"qo100_tx_if", 50'500'000, HF_MIN_FREQ, WR12_MAX_FREQ,
+        StorageType::GLOBAL, pending_writes_, &global_params_};
+
     // --- BAND params (`band_params` table) ---
     // One bit per exact radio_mode_t, shared by both VFOs. An unvisited band starts unlocked.
     static_assert(radio_mode_last < 31);

@@ -11340,6 +11340,15 @@ msgid "TX power %0.0f W on battery"
 msgstr "TX-Leistung %0.0f W im Akkubetrieb"
 
 #: src/radio.c
+#, c-format
+msgid "%s: QO-100 with two IFs"
+msgstr "%s: QO-100 mit zwei ZF"
+
+#: src/radio.c
+msgid "Use the radio's PTT key"
+msgstr "PTT-Taste am Gerät benutzen"
+
+#: src/radio.c
 msgid "base: its pins or its line could not be opened"
 msgstr ""
 
@@ -11366,13 +11375,41 @@ msgid "base: TEST ONLY base, compressor and CESSB off, TX filter 300-3000 Hz"
 msgstr ""
 
 #: src/radio.c
+msgid "X6200: no reception on that IF"
+msgstr "X6200: kein Empfang auf der ZF"
+
+#: src/radio.c
+msgid "X6200 needs WR12 on HOST for it"
+msgstr "X6200 braucht dafür WR12 an HOST"
+
+#: src/radio.c
+msgid "X6100 receives only to 55 MHz"
+msgstr "X6100 empfängt nur bis 55 MHz"
+
+#: src/radio.c
+msgid "X6200 transmits only to 55 MHz"
+msgstr "X6200 sendet nur bis 55 MHz"
+
+#: src/radio.c
+msgid "X6100 transmits only to 55 MHz"
+msgstr "X6100 sendet nur bis 55 MHz"
+
+#: src/radio.c
 msgid "Speaker always off: Settings > Audio"
 msgstr "Lautsprecher immer aus: Einstellungen > Audio"
+
+#: src/radio.c
+msgid "No tuner on QO-100"
+msgstr "Kein Tuner auf QO-100"
 
 #: src/radio.c
 #, c-format
 msgid "No tuner: %.1f W transverter"
 msgstr "Kein Tuner: %.1f-W-Transverter"
+
+#: src/radio.c
+msgid "No SWR scan on QO-100"
+msgstr "Kein SWR-Scan auf QO-100"
 
 #: src/radio.c
 #, c-format
@@ -12581,6 +12618,27 @@ msgstr "%i: TX-Leistungsgrenze, W"
 #, c-format
 msgid "TX shift %s, kHz"
 msgstr "TX-Ablage %s, kHz"
+
+#: src/settings_window.cpp
+#, c-format
+msgid ""
+"Dial %d.%03d\n"
+"to %d.%03d MHz"
+msgstr ""
+"Skala %d.%03d\n"
+"bis %d.%03d MHz"
+
+#: src/settings_window.cpp
+msgid "RX IF of 10489.500, MHz"
+msgstr "RX-ZF von 10489.500, MHz"
+
+#: src/settings_window.cpp
+msgid "TX IF of 2400.000, MHz"
+msgstr "TX-ZF von 2400.000, MHz"
+
+#: src/settings_window.cpp
+msgid "Satellite frequencies"
+msgstr "Satellitenfrequenzen"
 
 #: src/settings_window.cpp
 msgid "Spectrum"

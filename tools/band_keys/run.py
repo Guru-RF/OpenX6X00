@@ -89,6 +89,8 @@ lv_res_t lv_async_call_cancel(lv_async_cb_t, void *);
         function(screen, "void main_screen_toggle_split(") +
         function(buttons, "static void agc_hold(") +
         function(radio, "static int32_t vfo_freq(bool in_use) {") +
+        function(radio, "static int32_t tx_vfo_freq(void) {") +
+        function(radio, "static qo100_t sat_conv(void) {") +
         function(radio, "int32_t radio_tx_freq(void) {"))
     (d / "group_picker.inc").write_text(
         section(settings, "static void band_key_group_cb(", "static uint8_t make_station("))
@@ -133,6 +135,7 @@ def compile_tests(d, board):
     objects = []
     for path in [d / "plan.c", "src/cfg/ham_bands.c", "src/cfg/tx_ranges.c", "src/cfg/smeter_att.c",
                  "src/cfg/lo_offset.c", "src/cfg/apps_list.c", "src/cfg/kbd_devices.c", "src/boot_cw.c", "src/cw_decoder/morse_code.c",
+                 "src/qo100.c",
                  "src/cfg/db.cpp", "src/cfg/storage_policy.cpp", "src/cfg/pending_writes.cpp",
                  "src/cfg/subject.cpp", "src/cfg/parameter_api.cpp", "src/cfg/settings_manager.cpp", "src/cfg/settings_manager_api.cpp"]:
         obj = d / (Path(path).stem + ".o")

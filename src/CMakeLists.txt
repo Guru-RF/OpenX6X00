@@ -75,7 +75,7 @@ target_sources(${PROJECT_NAME} PUBLIC
     cw_tune_view.c adif.c qso_log.c scheduler.cpp
     wifi_window.c wifi.cpp btaudio.cpp bt_dev.c radio_controls.cpp
     usb_devices.cpp knob_info.cpp
-    wr12.c pa_bias.c
+    wr12.c pa_bias.c qo100.c
     dialog_wspr.c app_frame.c
     dialog_field.c field/sotamat.c field_map.c field_maps.c field_zone.c
     dialog_bands.c

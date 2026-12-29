@@ -48,6 +48,10 @@ int digi_freqs_get(cfg_digital_type_t type, digi_freq_t *out, int max);
  * the last). -1 for an empty list */
 int digi_freqs_step(const digi_freq_t *list, int n, int32_t freq, int dir);
 
+/* The list made to be freq alone, under label: the app stays where the operator tuned, on QO-100 (#394), whose
+ * frequencies no list has. Its index, 0 */
+int digi_freqs_only(digi_freq_t *list, int32_t freq, const char *label);
+
 #ifdef __cplusplus
 }
 #endif

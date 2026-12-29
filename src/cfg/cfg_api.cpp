@@ -249,6 +249,9 @@ ParamText        *cfg_kbd_dev_volume      = nullptr;
 ParamInt         *cfg_wf_fixed_jump       = nullptr;
 ParamInt         *cfg_wf_fixed_after      = nullptr;
 ParamInt         *cfg_wf_cursor           = nullptr;
+ParamInt         *cfg_qo100               = nullptr;
+ParamInt         *cfg_qo100_rx_if         = nullptr;
+ParamInt         *cfg_qo100_tx_if         = nullptr;
 
 // BAND
 ParamInt         *cfg_band_current_vfo    = nullptr;
@@ -550,6 +553,9 @@ void cfg_api_init(void (*on_db_error)(const char *)) {
     cfg_wf_fixed_jump    = &cfg_sm.p_wf_fixed_jump;
     cfg_wf_fixed_after   = &cfg_sm.p_wf_fixed_after;
     cfg_wf_cursor        = &cfg_sm.p_wf_cursor;
+    cfg_qo100            = &cfg_sm.p_qo100;
+    cfg_qo100_rx_if      = &cfg_sm.p_qo100_rx_if;
+    cfg_qo100_tx_if      = &cfg_sm.p_qo100_tx_if;
 
     // BAND
     cfg_band_current_vfo = &cfg_sm.p_band_current_vfo;

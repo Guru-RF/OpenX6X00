@@ -288,6 +288,8 @@ typedef struct {
     char     rst_sent[8], rst_rcvd[8]; /* RST_SENT, RST_RCVD */
     int64_t  on_ms, off_ms;            /* QSO start and end, UTC */
     uint64_t freq_hz;                  /* dial frequency plus audio offset */
+    uint64_t freq_rx_hz;               /* FREQ_RX: a satellite's downlink, 0 = none */
+    char     sat[12];                  /* SAT_NAME, "" = none */
     char     my_call[JS8_RX_CALL_LEN]; /* STATION_CALLSIGN and OPERATOR */
     char     my_grid[12];              /* MY_GRIDSQUARE */
     float    tx_pwr_w;                 /* TX_PWR */

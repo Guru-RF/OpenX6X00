@@ -30,6 +30,7 @@
 #include "styles.h"
 #include "cfg/cfg_api.h"
 #include "voice_text.h"
+#include "qo100.h"
 #include "radio.h"
 #include "audio.h"
 #include "dsp.h"
@@ -497,6 +498,14 @@ static void apply_range(void)
 
 /* ---- Band and dial ----------------------------------------------------- */
 
+static void band_msg(int32_t hz)
+{
+    int64_t shown = radio_shown_hz(hz);
+
+    msg_update_text_fmt("JTTY %s  %u.%03u MHz", bands[cur_band].label, (unsigned)(shown / 1000000),
+                        (unsigned)(shown / 1000 % 1000));
+}
+
 /* dir 0: the entry closest to where the radio is (opening the window); +-1
  * steps through the list, read again each time so that a frequency changed
  * on the web configurator counts from the next band key */
@@ -504,7 +513,8 @@ static void load_band(int8_t dir)
 {
     int32_t from = dir == 0 || cur_band < 0 ? cparam_i_get(cfg_fg_freq) : bands[cur_band].freq;
     int     n = digi_freqs_get(CFG_DIG_TYPE_JTTY, bands, DIGI_FREQS_MAX);
-    int     idx = digi_freqs_step(bands, n, from, cur_band < 0 ? 0 : dir);
+    int     idx = dir == 0 && radio_sat(NULL) ? digi_freqs_only(bands, from, QO100_NAME)
+                                              : digi_freqs_step(bands, n, from, cur_band < 0 ? 0 : dir);
 
     if (idx < 0)
         return;     /* never: the built-in list is not empty */
@@ -513,8 +523,7 @@ static void load_band(int8_t dir)
     refresh_btn(&btn_dial);
     cparam_i_set(cfg_fg_freq, bands[idx].freq);
     cparam_i_set(cfg_cur_mode, radio_mode_usb_dig);
-    msg_update_text_fmt("JTTY %s  %u.%03u MHz", bands[idx].label, (unsigned)(bands[idx].freq / 1000000),
-                        (unsigned)((bands[idx].freq / 1000) % 1000));
+    band_msg(bands[idx].freq);
 }
 
 static void band_cb(lv_event_t *e)
@@ -542,8 +551,7 @@ static void dial_apply(void)
     cparam_i_set(cfg_fg_freq, (int32_t)f);
     lv_waterfall_clear_data(waterfall);
     jtty_rx_reset();
-    msg_update_text_fmt("JTTY %s  %u.%03u MHz", bands[cur_band].label, (unsigned)(f / 1000000u),
-                        (unsigned)((f / 1000u) % 1000u));
+    band_msg((int32_t)f);
     refresh_btn(&btn_dial);
 }
 

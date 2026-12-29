@@ -65,6 +65,7 @@
 #include "wifi.h"
 #include "settings_window.h"
 #include "wr12.h"
+#include "qo100.h"
 #include "pa_bias.h"
 #include "freq_strip.h"
 #include "smeter.h"
@@ -154,6 +155,16 @@ static void on_key_train_change(Subject *subj, void *user_data);
 static void on_volume_change(Subject *subj, void *user_data);
 static bool wr12_takes(int32_t freq);
 static void wr12_follow(bool rx, int32_t dial);
+static bool wr12_yield(void);
+static void wr12_yield_end(void);
+static bool wr12_yields(void);
+static void sat_follow(bool leave_tx);
+static void sat_route_hold(void);
+static void mode_send(radio_vfo_t vfo);
+static int32_t vfo_mode(radio_vfo_t vfo);
+static bool wr12_is_aside(void);
+static void on_sat_change(Subject *subj, void *user_data);
+static void on_split_bit_change(Subject *subj, void *user_data);
 static void open_tx_look(void);
 static void open_tx_key(void);
 static void open_tx_cw_down(void);
@@ -162,9 +173,12 @@ static void open_tx_tick(void);
 
 #ifndef BOARD_X6200
 static void recover_processing_audio_inputs();
+static void on_sat_swap(Subject *subj, void *user_data);
+static void on_sat_swapped(Subject *subj, void *user_data);
 #else
 static bool wr12_notify(void);
 static bool wr12_keyed(void);
+static const char *tx_block(void);
 static void on_wr12_change(Subject *subj, void *user_data);
 static void pa_bias_send(void);
 #endif
@@ -425,7 +439,7 @@ void radio_start() {
      * it is out of its bypass, or may be, nothing transmits anywhere (cfg_tx_refusal), from the first look at the
      * hold below on: one a GUI before this one left out of it too */
     wr12_init(wr12_notify, wr12_keyed);
-    cfg_tx_block_set(wr12_tx_block);
+    cfg_tx_block_set(tx_block);
     subject_subscribe_and_notify((Subject*)cfg_wr12, on_wr12_change, NULL);
 #endif
     /* What the digital TX level comes from, for a report of an app at 0 W (#16); the base version was nowhere */
@@ -449,7 +463,8 @@ void radio_start() {
         (Subject*)cfg_fg_freq, (Subject*)cfg_bg_freq, (Subject*)cfg_band_split, (Subject*)cfg_band_tx_shift,
         (Subject*)cfg_transverter_0_from, (Subject*)cfg_transverter_0_to, (Subject*)cfg_transverter_0_shift,
         (Subject*)cfg_transverter_0_pwr, (Subject*)cfg_transverter_1_from, (Subject*)cfg_transverter_1_to,
-        (Subject*)cfg_transverter_1_shift, (Subject*)cfg_transverter_1_pwr,
+        (Subject*)cfg_transverter_1_shift, (Subject*)cfg_transverter_1_pwr, (Subject*)cfg_qo100,
+        (Subject*)cfg_qo100_rx_if, (Subject*)cfg_qo100_tx_if,
     };
     for (size_t i = 0; i < sizeof(xvtr_by) / sizeof(xvtr_by[0]); i++) {
         subject_subscribe(xvtr_by[i], on_xvtr_pwr_change, NULL);
@@ -465,7 +480,8 @@ void radio_start() {
         (Subject*)cfg_band_current_vfo, (Subject*)cfg_transverter_0_from, (Subject*)cfg_transverter_0_to,
         (Subject*)cfg_transverter_0_shift, (Subject*)cfg_transverter_1_from, (Subject*)cfg_transverter_1_to,
         (Subject*)cfg_transverter_1_shift, (Subject*)cfg_wr12, (Subject*)cfg_tx_outside_bands,
-        (Subject*)cfg_tx_ranges, (Subject*)cfg_tx_ranges_read,
+        (Subject*)cfg_tx_ranges, (Subject*)cfg_tx_ranges_read, (Subject*)cfg_qo100, (Subject*)cfg_qo100_rx_if,
+        (Subject*)cfg_qo100_tx_if,
     };
     for (size_t i = 0; i < sizeof(band_by) / sizeof(band_by[0]); i++) {
         subject_subscribe(band_by[i], on_band_hold_change, NULL);
@@ -487,12 +503,20 @@ void radio_start() {
     subject_subscribe_and_notify((Subject*)cfg_band_vfoa_pre, on_vfo_pre_change, (void*)RADIO_VFO_A);
     subject_subscribe_and_notify((Subject*)cfg_band_vfob_pre, on_vfo_pre_change, (void*)RADIO_VFO_B);
 
+#ifndef BOARD_X6200
+    subject_subscribe((Subject*)cfg_band_current_vfo, on_sat_swap, NULL);
+#endif
     subject_subscribe_and_notify((Subject*)cfg_band_current_vfo, on_change_i, (void*)HW_VFO_CUR);
 #ifdef BOARD_X6200
     subject_subscribe((Subject*)cfg_band_current_vfo, on_wr12_change, NULL);  /* once the base has it: the WR12 follows */
+#else
+    subject_subscribe((Subject*)cfg_band_current_vfo, on_sat_swapped, NULL);
 #endif
-    subject_subscribe_and_notify((Subject*)cfg_band_split, on_change_i, (void*)HW_SPLIT);
+    subject_subscribe_and_notify((Subject*)cfg_band_split, on_split_bit_change, NULL);
     subject_subscribe((Subject*)cfg_band_split, on_split_change, NULL);
+    subject_subscribe((Subject*)cfg_qo100, on_sat_change, NULL);
+    subject_subscribe((Subject*)cfg_qo100_rx_if, on_sat_change, NULL);
+    subject_subscribe((Subject*)cfg_qo100_tx_if, on_sat_change, NULL);
     subject_subscribe_and_notify((Subject*)cfg_rfgain, on_change_i, (void*)HW_RFG);
 
     subject_subscribe_and_notify((Subject*)cfg_band_if_shift, on_if_shift_change, NULL);
@@ -731,7 +755,7 @@ void radio_set_carrier_offset(int32_t usb, int32_t lsb) {
 /* With a TX shift the frequency the shift asks for, not the other VFO's: that VFO is held to 100 kHz and up, so a
  * shift below 0 Hz left it at 100 kHz, which can transmit and keyed there. This one is refused (tx_refused) and red
  * on the screen instead */
-int32_t radio_tx_freq(void) {
+static int32_t tx_vfo_freq(void) {
     int32_t shift = param_i_get(cfg_band_tx_shift);
     int32_t fg = vfo_freq(true);
 
@@ -742,6 +766,137 @@ int32_t radio_tx_freq(void) {
         return param_i_get(cfg_band_current_vfo) == RADIO_VFO_A ? fg + shift : fg - shift;
     }
     return vfo_freq(false);
+}
+
+/* ---- QO-100 (qo100.h, #394) ----
+ * With the dial on the satellite the screen and the log have its frequencies (radio_sat), both VFOs and the base the
+ * RX converter's IF. One IF both ways (50.500 MHz): the radio transmits as on any band, on the transponder only. Two
+ * IFs (RX 739.500 MHz through the X6200's WR12, or 50.500, TX 51.000 or 28.500): it transmits elsewhere than on its
+ * dial, in split or not (tx_apart), and never on the dial, which goes into the RX converter (key_refused):
+ *  - the X6100's base transmits on the other VFO in split, what it keys by itself too: that VFO has the TX IF there
+ *    and the split bit is on (sat_base_tx, sat_route);
+ *  - the X6200's base keys the VFO in use (split_keys_dial). What the GUI keys moves that VFO to the TX IF, as in split
+ *    (ptt_moves, radio_set_modem), the WR12 into its bypass for it (wr12_yield). What the base keys by itself, the hand
+ *    mic's PTT, VOX and the KEY jack, stays held at 0 W: it would need another baseband */
+static qo100_t sat_conv(void) {
+    return (qo100_t){.on = param_i_get(cfg_qo100) != 0, .rx_if = param_i_get(cfg_qo100_rx_if),
+                     .tx_if = param_i_get(cfg_qo100_tx_if)};
+}
+
+static bool sat_two_ifs(void) {
+    qo100_t q = sat_conv();
+
+    return qo100_two_ifs(&q) && qo100_here(&q, vfo_freq(true));
+}
+
+/* The radio transmits elsewhere than on its dial */
+static bool tx_apart(void) {
+    return param_i_get(cfg_band_split) || sat_two_ifs();
+}
+
+/* The base's other VFO has QO-100's TX IF, not its own frequency: the X6100's */
+static bool sat_base_tx(void) {
+#ifdef BOARD_X6200
+    return false;
+#else
+    return sat_two_ifs();
+#endif
+}
+
+static bool split_bit(void) {
+    return param_i_get(cfg_band_split) || sat_base_tx();
+}
+
+int32_t radio_tx_freq(void) {
+    qo100_t q = sat_conv();
+    int32_t f = tx_vfo_freq();
+
+    if (qo100_here(&q, vfo_freq(true))) {
+        f = qo100_tx_if(&q, f);
+        if (!cfg_is_tx_freq(f)) {
+            f = 0;
+        }
+    }
+    return f;
+}
+
+bool radio_sat(radio_sat_t *s) {
+    qo100_t q  = sat_conv();
+    int32_t rx = vfo_freq(true);
+
+    if (!qo100_here(&q, rx)) {
+        return false;
+    }
+    if (s) {
+        s->down  = qo100_down(&q, rx);
+        s->up    = qo100_up(&q, tx_vfo_freq());
+        s->tx_if = radio_tx_freq();
+        s->tx_ok = !cfg_tx_refusal(s->tx_if);
+        s->tx_b  = (param_i_get(cfg_band_current_vfo) != RADIO_VFO_A) != (param_i_get(cfg_band_split) != 0);
+    }
+    return true;
+}
+
+#define QSO_TONE_HZ 10000   /* no app's tone is further from the dial */
+
+radio_qso_t radio_qso(int32_t tx_hz) {
+    qo100_t     q  = sat_conv();
+    int64_t     at = (int64_t)tx_hz - q.tx_if;     /* above the transponder's start */
+    radio_sat_t s;
+
+    if (!radio_sat(&s)) {
+        return (radio_qso_t){.tx_hz = tx_hz, .sat = ""};
+    }
+    int64_t up = at < -QSO_TONE_HZ || at > QO100_WIDTH_HZ + QSO_TONE_HZ ? s.up : QO100_UP_HZ + at;
+
+    return (radio_qso_t){.tx_hz = up, .rx_hz = up + (s.down - s.up), .sat = QO100_NAME};
+}
+
+int64_t radio_shown_hz(int32_t hz) {
+    qo100_t q = sat_conv();
+
+    return qo100_here(&q, hz) ? qo100_down(&q, hz) : hz;
+}
+
+int32_t radio_sat_dial(int64_t sat_hz) {
+    qo100_t q = sat_conv();
+
+    return q.on ? qo100_dial(&q, sat_hz) : 0;
+}
+
+int32_t radio_typed_dial(double v) {
+    double  hz = v < 100 ? v * 1e6 : v * 1e3;
+    int32_t sat;
+
+    if (!(v > 0 && v < 1e9)) {
+        return 0;
+    }
+    sat = radio_sat_dial(llround(v * 1e6));
+    if (!sat) {
+        sat = radio_sat_dial(llround(hz));
+    }
+    return sat ? sat : hz < INT32_MAX ? (int32_t)(hz + 0.5) : 0;
+}
+
+/* Each about 30 characters, what the message box shows whole */
+const char *radio_sat_no(void) {
+    qo100_t q = sat_conv();
+
+    if (!radio_check_freq(q.rx_if) || !radio_check_freq(q.rx_if + QO100_WIDTH_HZ)) {
+#ifdef BOARD_X6200
+        return param_i_get(cfg_wr12) ? "X6200: no reception on that IF" : "X6200 needs WR12 on HOST for it";
+#else
+        return "X6100 receives only to 55 MHz";
+#endif
+    }
+    if (!cfg_is_tx_freq(q.tx_if) || !cfg_is_tx_freq(q.tx_if + QO100_WIDTH_HZ)) {
+#ifdef BOARD_X6200
+        return "X6200 transmits only to 55 MHz";
+#else
+        return "X6100 transmits only to 55 MHz";
+#endif
+    }
+    return NULL;
 }
 
 /* The base's split bit off while the active VFO carries the TX frequency (radio_set_tx_freq). cur_on_tx: the base's
@@ -759,7 +914,7 @@ static atomic_bool ptt_moved;
  * base does while split is held off, unless radio_set_tx_freq has that VFO on the TX frequency. Otherwise the other
  * VFO keys (radio_tx_freq). Out of split the dial is radio_tx_freq */
 static bool split_keys_dial(void) {
-    if (!param_i_get(cfg_band_split)) {
+    if (!tx_apart()) {
         return false;
     }
     if (atomic_load(&split_held)) {
@@ -775,31 +930,32 @@ static bool split_keys_dial(void) {
 /* The X6200's PTT in split: the VFO in use goes to the TX frequency for it (radio_set_ptt), so the dial does not key */
 static bool ptt_moves(void) {
 #ifdef BOARD_X6200
-    return param_i_get(cfg_band_split);
+    return tx_apart();
 #else
     return false;
 #endif
 }
 
-static bool key_refused(int32_t *freq, bool keys_dial) {
-    int32_t f = radio_tx_freq();
-    bool    wr12 = wr12_takes(vfo_freq(true));  /* the base on the X6200's WR12's IF, or on its way: nothing keys (#134) */
+/* wr12: the base on the X6200's WR12's IF, or on its way: nothing keys (#134) */
+static bool key_refused(int32_t *freq, bool keys_dial, bool wr12) {
+    int32_t f    = radio_tx_freq();
+    bool    dial = wr12 || (keys_dial && sat_two_ifs());    /* QO-100's RX converter there: nothing keys that either */
 
-    if (wr12 || (!cfg_tx_refusal(f) && keys_dial)) {
+    if (dial || (!cfg_tx_refusal(f) && keys_dial)) {
         f = vfo_freq(true);
     }
     if (freq) {
         *freq = f;
     }
-    return wr12 || cfg_tx_refusal(f) != NULL;
+    return dial || cfg_tx_refusal(f) != NULL;
 }
 
 bool radio_key_refused(int32_t *freq) {
-    return key_refused(freq, split_keys_dial());
+    return key_refused(freq, split_keys_dial(), wr12_takes(vfo_freq(true)));
 }
 
 bool radio_ptt_refused(int32_t *freq) {
-    return key_refused(freq, split_keys_dial() && !ptt_moves());
+    return key_refused(freq, split_keys_dial() && !ptt_moves(), wr12_takes(vfo_freq(true)) && !wr12_yields());
 }
 
 int32_t radio_key_freq(void) {
@@ -821,6 +977,7 @@ void radio_set_tx_freq(int32_t freq) {
         }
     }
     if (freq == 0) {
+        wr12_yield_end();
         /* Both VFOs on their own frequency, transverter and IF shift as tuned: the one that transmits can have
          * changed since (split off during an SWR scan left B on a sweep point); one that did not move is not resent.
          * split_held until the bit is back: either base keys the VFO in use until then, and the dial it goes back to
@@ -829,7 +986,7 @@ void radio_set_tx_freq(int32_t freq) {
         on_vfo_freq_change(NULL, (void *)RADIO_VFO_B);
         if (atomic_exchange(&split_held, false)) {
             on_train_hold_change(NULL, NULL);   /* the other VFO transmits again: its CW held, before the bit */
-            WITH_RADIO_LOCK(hw_set_i(HW_SPLIT, param_i_get(cfg_band_split)));
+            WITH_RADIO_LOCK(hw_set_i(HW_SPLIT, split_bit()));
             split_held_look();  /* on the X6100 the other VFO keys again: the dial's hold goes */
         }
         return;
@@ -839,7 +996,7 @@ void radio_set_tx_freq(int32_t freq) {
         return;
     }
 
-    bool held = param_i_get(cfg_band_split) && !atomic_exchange(&split_held, true);
+    bool held = tx_apart() && !atomic_exchange(&split_held, true);
 
     if (held) {
         split_held_look();  /* from the bit on the base keys the VFO in use, still on the dial: held there first */
@@ -961,6 +1118,10 @@ void radio_start_atu() {
     float   xvtr;
     int32_t carrier;
 
+    if (radio_sat(NULL)) {
+        msg_schedule_text_fmt("No tuner on QO-100");    /* its carrier goes into the converter, and up */
+        return;
+    }
     if (tx_refused(TX_BY_GUI)) {
         return;
     }
@@ -1047,6 +1208,10 @@ bool radio_start_swrscan(int32_t from) {
     }
     atomic_store(&swrscan_quick, param_i_get(cfg_swrscan_quick));
 #endif
+    if (radio_sat(NULL)) {
+        msg_schedule_text_fmt("No SWR scan on QO-100");     /* a carrier swept over the transponder */
+        return false;
+    }
     if (tx_refused(TX_BY_GUI) || !state_move(RADIO_RX, RADIO_SWRSCAN)) {
         return false;
     }
@@ -1134,13 +1299,22 @@ static void apply_supply_cap(void) {
 }
 #endif
 
+/* The mode the base has a VFO in: its own, but for the X6100's TX VFO on QO-100 out of split (sat_base_tx), which
+ * transmits in the mode of the one in use */
+static int32_t vfo_mode(radio_vfo_t vfo) {
+    if (sat_base_tx() && !param_i_get(cfg_band_split)) {
+        vfo = param_i_get(cfg_band_current_vfo);
+    }
+    return param_i_get(vfo == RADIO_VFO_A ? cfg_band_vfoa_mode : cfg_band_vfob_mode);
+}
+
 /* The VFO that transmits is the active one: tx_player moves it to the TX frequency, split held off (radio_set_tx_freq) */
 void radio_set_tx_mode(int mode) {
     radio_lock();
     atomic_store(&tx_mode, mode);
     if (mode < 0) {
-        hw_vfo_set_mode(RADIO_VFO_A, param_i_get(cfg_band_vfoa_mode));
-        hw_vfo_set_mode(RADIO_VFO_B, param_i_get(cfg_band_vfob_mode));
+        hw_vfo_set_mode(RADIO_VFO_A, vfo_mode(RADIO_VFO_A));
+        hw_vfo_set_mode(RADIO_VFO_B, vfo_mode(RADIO_VFO_B));
     } else {
         hw_vfo_set_mode(param_i_get(cfg_band_current_vfo), mode);
     }
@@ -1229,6 +1403,16 @@ static bool practice(void) {
     return atomic_load(&train_hold) && cw_trainer_on();
 }
 
+/* "No TX on ...", once, not for every CW element nor each slot of a beacon */
+static void tx_refused_say(int32_t freq) {
+    static uint64_t said;
+
+    if (get_time() - said > 5000) {
+        said = get_time();
+        radio_say_no_tx("No TX", freq, false);
+    }
+}
+
 /* Keying from the GUI where the radio may not transmit is refused, with a word on the screen (cfg_tx_refusal): where
  * the hardware does not (the X6200's FM broadcast and airband, what the WR12 receives, above HF without a
  * transverter: "receive only"), and on HF outside the amateur bands with TX outside them off (#121). Where it
@@ -1240,17 +1424,56 @@ static bool practice(void) {
  * or the own list (cfg_tx_ranges_narrow, #247): a radio limited to them for its approval puts the base into TX
  * nowhere else, at 0 W neither; the trainer works inside them */
 static bool tx_refused_at(int32_t freq, tx_by_t by) {
-    static uint64_t said;
-
     if (!cfg_tx_refusal(freq)) {
         return false;
     }
     if (by != TX_BY_GUI && practice() && cfg_is_tx_freq(freq) && !cfg_tx_block() && !cfg_tx_ranges_narrow()) {
         return by == TX_BY_PTT;
     }
-    if (get_time() - said > 5000) {     /* once, not for every CW element nor each slot of a beacon */
-        said = get_time();
-        radio_say_no_tx("No TX", freq, false);
+    tx_refused_say(freq);
+    return true;
+}
+
+/* The base would key the dial (split_keys_dial): with QO-100's two IFs that is the RX converter's, the trainer's key
+ * too, elsewhere as any frequency */
+static bool tx_refused_dial(tx_by_t by) {
+    if (!sat_two_ifs()) {
+        return tx_refused_at(vfo_freq(true), by);
+    }
+    tx_refused_say(vfo_freq(true));
+    return true;
+}
+
+/* On QO-100: off the transponder there is no TX IF (radio_tx_freq 0), and with two IFs the dial is the RX converter's.
+ * What the X6200's base keys by itself it keys there, and the GUI's CW key with it: the PTT key goes out. False: neither,
+ * the TX IF's own reason (radio_say_no_tx) */
+static bool sat_say_no_tx(const char *what, int32_t freq, bool now) {
+    radio_sat_t s;
+    char        mhz[24];
+    const char *no = radio_sat_no();
+
+    if (!radio_sat(&s) || (freq && !(sat_two_ifs() && freq != s.tx_if && freq == vfo_freq(true)))) {
+        return false;
+    }
+    if (freq) {
+        if (now) {
+            msg_update_text_fmt("%s: QO-100 with two IFs", what);
+        } else {
+            msg_schedule_text_fmt("%s: QO-100 with two IFs", what);
+        }
+        msg_schedule_text_fmt("Use the radio's PTT key");
+        return true;
+    }
+    snprintf(mhz, sizeof(mhz), "%d.%03d MHz", (int)(s.up / 1000000), (int)(s.up / 1000 % 1000));
+    if (now) {
+        msg_update_text_fmt("%s on %s", what, mhz);
+    } else {
+        msg_schedule_text_fmt("%s on %s", what, mhz);
+    }
+    if (no) {
+        msg_schedule_text_fmt("%s", no);
+    } else {
+        msg_schedule_text_fmt("QO-100: 2400.000-2400.500 MHz");
     }
     return true;
 }
@@ -1259,6 +1482,9 @@ bool radio_say_no_tx(const char *what, int32_t freq, bool now) {
     char        mhz[24];
     const char *block = cfg_tx_block();
 
+    if (sat_say_no_tx(what, freq, now)) {
+        return true;
+    }
     if (!cfg_tx_refusal(freq)) {
         return false;
     }
@@ -1329,8 +1555,7 @@ static bool no_data_refused(tx_by_t by) {
  * back. Where it may, not without data from the base either */
 static bool tx_refused(tx_by_t by) {
     return tx_refused_at(radio_tx_freq(), by) ||
-           (by != TX_BY_GUI && !(by == TX_BY_PTT && ptt_moves()) && split_keys_dial() &&
-            tx_refused_at(vfo_freq(true), by)) ||
+           (by != TX_BY_GUI && !(by == TX_BY_PTT && ptt_moves()) && split_keys_dial() && tx_refused_dial(by)) ||
            no_data_refused(by);
 }
 
@@ -1363,7 +1588,12 @@ static pthread_mutex_t key_mux = PTHREAD_MUTEX_INITIALIZER;     /* PTT from CAT'
  * A with the screen on B). So on the TX frequency for the key, as the modem goes (radio_set_modem), with the mode of
  * the VFO in use. The hand mic, VOX and the KEY jack the base keys by itself: those stay on the dial */
 bool radio_set_ptt(bool tx) {
+    bool yields = tx && wr12_yield();
+
     if (tx && tx_refused(TX_BY_PTT)) {
+        if (yields) {
+            wr12_yield_end();
+        }
         return false;
     }
     if (tx) {
@@ -1420,16 +1650,23 @@ int radio_get_mic(void) {
  * the voice messages): the active VFO moved before keying and back after; an app that moved it for its tone keeps
  * its own */
 void radio_set_modem(bool tx) {
+    bool yields = tx && wr12_yield();
+
     if (tx && tx_refused(TX_BY_GUI)) {
+        if (yields) {
+            wr12_yield_end();
+        }
         return;
     }
     if (tx) {
         tx_prepare();
     }
     pthread_mutex_lock(&key_mux);
-    if (tx && param_i_get(cfg_band_split) && !atomic_load(&split_held)) {
+    if (tx && tx_apart() && !atomic_load(&split_held)) {
         radio_set_tx_freq(radio_tx_freq());
         modem_moved = true;
+    } else if (yields) {
+        split_held_look();  /* an app has the VFO in use on its tone: the WR12 in its bypass, its hold goes */
     }
     if (tx) {
         WITH_RADIO_LOCK(open_tx_key());     /* the X6200's open TX still due goes first, on the TX frequency */
@@ -1752,7 +1989,8 @@ static bool band_hold_early(radio_vfo_t vfo, int32_t freq) {
         return false;   /* not looked at yet (radio_start), or held already */
     }
     if ((keys && cfg_tx_refusal(freq)) ||
-        (cur && split && shift && cfg_tx_refusal(vfo == RADIO_VFO_A ? freq + shift : freq - shift))) {
+        (cur && split && shift && cfg_tx_refusal(vfo == RADIO_VFO_A ? freq + shift : freq - shift)) ||
+        (radio_sat(NULL) && radio_key_refused(NULL))) {     /* QO-100, off its transponder or on its RX converter */
         band_hold_set(true);
         return true;
     }
@@ -1776,7 +2014,7 @@ static bool atu_dial_refused(int32_t *freq) {
     int32_t       f = vfo_freq(true);
 
     if ((s != RADIO_ATU_START && s != RADIO_ATU_WAIT && s != RADIO_ATU_RUN) ||
-        (!(param_i_get(cfg_band_split) && cfg_tx_refusal(f)) && !atu_carrier_refused(&f))) {
+        (!radio_sat(NULL) && !(param_i_get(cfg_band_split) && cfg_tx_refusal(f)) && !atu_carrier_refused(&f))) {
         return false;
     }
     if (freq) {
@@ -1879,10 +2117,14 @@ unsigned radio_band_stops(void) {
 #ifdef BOARD_X6200
 /* ---- The WR12 on the HOST port (wr12.c, #134) ---- */
 
+/* QO-100 received through the WR12, transmitted on another IF (#394): the WR12 is in its bypass for what the GUI keys
+ * (wr12_yield), until the VFO in use goes back to the dial (radio_set_tx_freq(0)) */
+static atomic_bool wr12_aside;
+
 /* The base listens on the WR12's IF for the VFO in use at freq: where the WR12 receives (WR12 on HOST, 54 MHz-1 GHz
  * that no transverter covers: cfg_wr12_freq), once it is set up, and not while Birdie Cal has the base off the dial */
 static bool wr12_takes(int32_t freq) {
-    return cfg_wr12_freq(freq) && wr12_ready() && !atomic_load(&off_dial);
+    return cfg_wr12_freq(freq) && wr12_ready() && !atomic_load(&off_dial) && !atomic_load(&wr12_aside);
 }
 
 /* Under the lock, the VFO in use just sent to the base: the WR12 follows the dial. Out of its bypass on it where the
@@ -1909,6 +2151,49 @@ static void wr12_retune(void) {
         on_vfo_freq_change(NULL, (void *)RADIO_VFO_B);
     }
     freq_strip_set_wr12(param_i_get(cfg_wr12) && wr12_ready());
+}
+
+/* The WR12 receives QO-100 and gives way to a TX on the other IF: what the GUI keys asks it first (wr12_yield) */
+static bool wr12_yields(void) {
+    return sat_two_ifs() && wr12_takes(vfo_freq(true));
+}
+
+/* Why nothing may transmit anywhere (cfg_tx_block): the WR12 out of its bypass, or maybe. Not said of one that will
+ * give way when the GUI keys; asked to, it counts again until it is seen in its bypass */
+static const char *tx_block(void) {
+    return wr12_yields() ? NULL : wr12_tx_block();
+}
+
+/* The GUI is about to key (its PTT, the modem), on the thread that keys and with no lock held: a WR12 that receives
+ * QO-100 into its bypass, and this waits until it is seen there, 0.1 s or so (AT+BYPASS=1, its answer, the 50 ms its
+ * relay gets), WR12_YIELD_MS at most. The base stays held at 0 W on its IF meanwhile. One that is not back by then
+ * refuses the TX, by wr12_tx_block as anywhere. True: asked here, for the caller to take back if it does not key */
+#define WR12_YIELD_MS   700     /* over wr12.c's own wait for the answer */
+
+static bool wr12_yield(void) {
+    int32_t dial = vfo_freq(true);
+    bool    asked = wr12_yields() && !cfg_tx_refusal(radio_tx_freq()) && !radio_no_data();
+
+    if (asked) {
+        atomic_store(&wr12_aside, true);
+        WITH_RADIO_LOCK(wr12_follow(false, dial));
+    }
+    for (int i = 0; atomic_load(&wr12_aside) && wr12_tx_block() && i < WR12_YIELD_MS / 5; i++) {
+        usleep(5000);
+    }
+    return asked;
+}
+
+static bool wr12_is_aside(void) {
+    return atomic_load(&wr12_aside);
+}
+
+/* The TX over, or refused: the base onto the WR12's IF again, held first, and the WR12 out of its bypass once the
+ * radio is in RX (wr12_keyed) */
+static void wr12_yield_end(void) {
+    if (atomic_exchange(&wr12_aside, false)) {
+        on_vfo_freq_change(NULL, (void *)(intptr_t)param_i_get(cfg_band_current_vfo));
+    }
 }
 
 /* On the GUI thread: what the WR12's thread has to say (found, lost, an ERROR answer); the base onto its IF now that it
@@ -1994,11 +2279,20 @@ static bool open_tx_held(void) {
     return atomic_load(&open_tx_now) ? wr12_keyed() : open_tx_keyed() || !base_guard_log_free();
 }
 
+/* QO-100 on two IFs, the TX IF on 10 or 6 m (#394): the base's own table has it, Xiegu's app transmits there with the
+ * open TX shut. So it stays shut, over the TX too: the RX IF, where the base keys the hand mic's PTT, never sees it
+ * open, and no TX waits for the 0.2 s of a write */
+static bool sat_shut(void) {
+    int32_t f = radio_tx_freq();
+
+    return sat_two_ifs() && ((f >= 28000000 && f <= 29700000) || (f >= 50000000 && f <= 54000000));
+}
+
 /* What the base should have: 0 shut, 1 open (above) */
 static int8_t open_tx_want(void) {
     int32_t f;
 
-    if (atomic_load(&off_dial)) {
+    if (atomic_load(&off_dial) || sat_shut()) {
         return 0;
     }
     if (!radio_key_refused(&f)) {
@@ -2134,6 +2428,21 @@ static void wr12_follow(bool rx, int32_t dial) {
     (void)dial;
 }
 
+static bool wr12_yields(void) {
+    return false;
+}
+
+static bool wr12_yield(void) {
+    return false;
+}
+
+static bool wr12_is_aside(void) {
+    return false;
+}
+
+static void wr12_yield_end(void) {
+}
+
 static void open_tx_look(void) {
 }
 
@@ -2173,8 +2482,16 @@ static void on_vfo_freq_change(Subject *subj, void *user_data) {
     vfo_send((radio_vfo_t )user_data, false);
 }
 
+/* QO-100 on two IFs: the VFO in use belongs to what the GUI transmits, a knob or CAT does not take it back onto the RX
+ * IF: an app has it on its tone, or the WR12 is on its way into its bypass or back (wr12_aside). PTT moves it with the
+ * dial (vfo_send) */
+static bool sat_holds_vfo(void) {
+    return sat_two_ifs() && ((atomic_load(&modem_on) && atomic_load(&cur_on_tx)) || wr12_is_aside());
+}
+
 /* A VFO to the base on its own frequency. leave_tx: not the VFO in use while an app, a TUNE or PTT in split has it on
- * the TX frequency (cur_on_tx): it goes at the end of that (radio_set_tx_freq) */
+ * the TX frequency (cur_on_tx): it goes at the end of that (radio_set_tx_freq). The X6100's other VFO on QO-100 with
+ * two IFs: on the TX IF (sat_base_tx), off the transponder where it was, held at 0 W */
 static void vfo_send(radio_vfo_t vfo, bool leave_tx) {
     int32_t new_val;
     if (vfo == RADIO_VFO_A) {
@@ -2182,15 +2499,22 @@ static void vfo_send(radio_vfo_t vfo, bool leave_tx) {
     } else {
         new_val = param_i_get(cfg_band_vfob_freq);
     }
+    bool cur = vfo == param_i_get(cfg_band_current_vfo);
+    bool sat = !cur && sat_base_tx();
+    if (sat && !(new_val = radio_tx_freq())) {
+        return;
+    }
     int32_t shift = cfg_transverter_shift_for(new_val);
     shift += param_i_get(cfg_band_if_shift);
-    int32_t carrier = vfo_carrier(vfo);
+    int32_t carrier = vfo_carrier(sat && !param_i_get(cfg_band_split) ? (radio_vfo_t)!vfo : vfo);
     radio_lock();
-    bool cur = vfo == param_i_get(cfg_band_current_vfo);
     bool ptt = atomic_load(&ptt_moved);
-    if (cur && leave_tx && atomic_load(&cur_on_tx)) {
+    if (cur && ((leave_tx && atomic_load(&cur_on_tx)) || (!ptt && sat_holds_vfo()))) {
         radio_unlock();
         return;
+    }
+    if (cur) {
+        sat_route_hold();   /* onto QO-100 or off it on the X6100: 0 W before this VFO moves */
     }
     if (cur) {
         atomic_store(&cur_on_tx, ptt);      /* on the dial, not an app's TX frequency: it keys here (band_hold_early) */
@@ -2232,6 +2556,92 @@ static void vfo_send(radio_vfo_t vfo, bool leave_tx) {
     if (ptt && !cur && !leave_tx) {
         on_vfo_freq_change(NULL, (void *)(intptr_t)param_i_get(cfg_band_current_vfo));    /* the TX frequency moved */
     }
+    if (cur) {
+        sat_follow(leave_tx);
+    }
+}
+
+#ifndef BOARD_X6200
+/* QO-100 with two IFs on the X6100 (sat_base_tx): what the base has of it, sat_routed. Onto the satellite or off it,
+ * with the VFOs swapped, split or the settings changed, both VFOs, their modes and the split bit go to the base again,
+ * held at 0 W from before the first of them until the round is over (band_settle_cb): in between the hand mic's PTT
+ * keyed the RX IF. A turn of the knob on the satellite moves both VFOs, no hold. The split bit not while it is held off
+ * (an app's slot): it comes back at the end of that (radio_set_tx_freq) */
+static bool sat_routed;
+
+/* Under the lock */
+static void sat_route_hold(void) {
+    if (sat_base_tx() != sat_routed) {
+        band_hold_set(true);
+    }
+}
+
+static void sat_route(void) {
+    sat_routed = sat_base_tx();
+    WITH_RADIO_LOCK(band_hold_set(true));
+    for (int i = 0; i < 2; i++) {
+        vfo_send(i ? RADIO_VFO_B : RADIO_VFO_A, true);
+        mode_send(i ? RADIO_VFO_B : RADIO_VFO_A);
+    }
+    if (!atomic_load(&split_held)) {
+        WITH_RADIO_LOCK(hw_set_i(HW_SPLIT, split_bit()));
+    }
+    if (!scheduler_put_coalesced(band_settle_cb)) {
+        band_look(true);
+    }
+}
+
+/* The VFO in use went to the base */
+static void sat_follow(bool leave_tx) {
+    if (sat_base_tx() != sat_routed) {
+        sat_route();
+    } else if (sat_routed) {
+        vfo_send((radio_vfo_t)!param_i_get(cfg_band_current_vfo), leave_tx);
+    }
+}
+
+/* The VFOs swapped, before the base has it and after */
+static void on_sat_swap(Subject *subj, void *user_data) {
+    if (sat_routed || sat_base_tx()) {
+        WITH_RADIO_LOCK(band_hold_set(true));
+    }
+}
+
+static void on_sat_swapped(Subject *subj, void *user_data) {
+    if (sat_routed || sat_base_tx()) {
+        sat_route();
+    }
+}
+#else
+static void sat_route_hold(void) {
+}
+
+static void sat_follow(bool leave_tx) {
+    (void)leave_tx;
+}
+#endif
+
+/* Settings > General > QO-100: both VFOs as they are to be now, under PTT too */
+static void on_sat_change(Subject *subj, void *user_data) {
+#ifndef BOARD_X6200
+    if (sat_routed && sat_base_tx()) {
+        sat_route();
+        return;
+    }
+#endif
+    on_transverter_change(NULL, NULL);
+}
+
+/* Split to the base, with QO-100's two IFs on for the X6100 (split_bit). There the other VFO's TX IF and mode come and go
+ * with it (sat_route) */
+static void on_split_bit_change(Subject *subj, void *user_data) {
+#ifndef BOARD_X6200
+    if (sat_routed) {
+        sat_route();
+        return;
+    }
+#endif
+    WITH_RADIO_LOCK(hw_set_i(HW_SPLIT, split_bit()));
 }
 
 /* Split turned off under PTT: the VFO in use on what the radio transmits on now, the dial */
@@ -2331,14 +2741,23 @@ static void on_xvtr_pwr_change(Subject *subj, void *user_data) {
     xvtr_pwr_look(subj ? XVTR_NOTIFIED : XVTR_FIRST);
 }
 
-static void on_vfo_mode_change(Subject *subj, void *user_data) {
-    radio_vfo_t vfo = (radio_vfo_t )user_data;
-    int32_t new_val = subject_i_get((SubjectInt*)subj);
+/* A VFO's mode to the base (vfo_mode) */
+static void mode_send(radio_vfo_t vfo) {
+    int32_t mode = vfo_mode(vfo);
     radio_lock();
-    bool changed = hw_vfo_set_mode(vfo, new_val);
+    bool changed = hw_vfo_set_mode(vfo, mode);
     radio_unlock();
     if (changed) {
-        LV_LOG_USER("Radio set vfo %i mode=%i", vfo, new_val);
+        LV_LOG_USER("Radio set vfo %i mode=%i", vfo, mode);
+    }
+}
+
+static void on_vfo_mode_change(Subject *subj, void *user_data) {
+    radio_vfo_t vfo = (radio_vfo_t )user_data;
+
+    mode_send(vfo);
+    if (sat_base_tx()) {
+        mode_send((radio_vfo_t)!vfo);   /* QO-100's TX VFO, in the mode of the one in use */
     }
     /* RTTY with its dial on the mark (#495): the carrier the other side of the dial in the other sideband, on the dial
      * in any other mode */

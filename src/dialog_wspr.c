@@ -362,7 +362,8 @@ static void *decode_thread(void *arg) {
     current_grid(res.grid);
     scheduler_put(decoded_cb, &res, sizeof(res));
 
-    if (param_i_get(cfg_wspr_upload) && job->call[0] && res.grid[0]) {
+    /* None from QO-100 (#394): its dial is the converter's IF, a false spot on another band */
+    if (param_i_get(cfg_wspr_upload) && job->call[0] && res.grid[0] && radio_shown_hz(job->dial_hz) == job->dial_hz) {
         int ok = wsprnet_post(job->call, res.grid, job->dial_hz, job->cycle, res.spots, res.n);
 
         if (ok < (res.n ? res.n : 1)) {
@@ -874,7 +875,8 @@ static void timer_cb(lv_timer_t *t) {
     if (bands_shown && ++ticks % 4 == 0) {
         bands_fill();       /* once a second: the ATU on or off, a match just stored, the band after a hop */
     }
-    lv_label_set_text_fmt(frame.head_left, "%s   %.4f MHz%s", cfg_digital_label_get(), cparam_i_get(cfg_fg_freq) / 1e6,
+    lv_label_set_text_fmt(frame.head_left, "%s   %.4f MHz%s", cfg_digital_label_get(),
+                          radio_shown_hz(cparam_i_get(cfg_fg_freq)) / 1e6,
                           !hop ? "" : atomic_load(&band_tx_ok) ? "   Hop" : "   Hop, RX only");
 
     switch (st) {

@@ -22,17 +22,20 @@
 #include <unistd.h>
 
 static const struct {
-    int32_t     lo, hi;
+    int64_t     lo, hi;
     const char *name;
 } bands[] = {
     {1800000, 2000000, "160m"},   {3500000, 4000000, "80m"},    {5060000, 5450000, "60m"},
     {7000000, 7300000, "40m"},    {10100000, 10150000, "30m"},  {14000000, 14350000, "20m"},
     {18068000, 18168000, "17m"},  {21000000, 21450000, "15m"},  {24890000, 24990000, "12m"},
     {28000000, 29700000, "10m"},  {50000000, 54000000, "6m"},   {144000000, 148000000, "2m"},
-    {430000000, 440000000, "70cm"},
+    {430000000, 440000000, "70cm"}, {2300000000, 2450000000, "13cm"}, {10000000000, 10500000000, "3cm"},
 };
 
-const char *field_band(int32_t hz) {
+/* A record at its longest, each field_qso_t and field_station_t field full and a satellite's besides */
+#define REC_MAX 1024
+
+const char *field_band(int64_t hz) {
     for (size_t i = 0; i < sizeof(bands) / sizeof(bands[0]); i++)
         if (hz >= bands[i].lo && hz <= bands[i].hi)
             return bands[i].name;
@@ -109,7 +112,7 @@ const char *field_qso_mode(const char *app, int mode, int32_t hz) {
 }
 
 size_t field_adif_record(char *buf, size_t size, const field_qso_t *q, const field_station_t *st) {
-    char      date[16], tm_on[16], freq[16];
+    char      date[16], tm_on[16], freq[24];
     struct tm tm;
     size_t    n = 0;
 
@@ -123,6 +126,13 @@ size_t field_adif_record(char *buf, size_t size, const field_qso_t *q, const fie
     n = field(buf, size, n, "TIME_ON", tm_on);
     n = field(buf, size, n, "BAND", field_band(q->freq_hz));
     n = field(buf, size, n, "FREQ", freq);
+    if (q->freq_rx_hz) {
+        snprintf(freq, sizeof(freq), "%.6f", q->freq_rx_hz / 1e6);
+        n = field(buf, size, n, "BAND_RX", field_band(q->freq_rx_hz));
+        n = field(buf, size, n, "FREQ_RX", freq);
+    }
+    n = field(buf, size, n, "PROP_MODE", q->sat[0] ? "SAT" : "");
+    n = field(buf, size, n, "SAT_NAME", q->sat);
     /* ADIF has FT4, JS8, FT2 and JTTY as submodes of MFSK, PSK31 and PSK63 of PSK (FT8 is a mode of its own); a
      * mode not known goes as no MODE at all */
     const char *parent = adif_mode_of(q->mode);
@@ -220,11 +230,11 @@ static bool append_line(const char *path, const char *line, size_t len) {
  * its own, on the card before the QSO is. The line starts with a line break, so that a note cut short by a power
  * cut does not take the next one with it. false with errno when the card did not take it */
 static bool upload_note(const char *outbox, const char *gen, const char *path, const char *rec, const char *wrl_id) {
-    char          note[6 * 768 + 512], adif[6 * 768], g[200], log[400], id[40];
+    char          note[6 * REC_MAX + 512], adif[6 * REC_MAX], g[200], log[400], id[40];
     unsigned char rnd[8] = {0};
     const char   *base = strrchr(path, '/');
     size_t        len  = strlen(rec);
-    char          one[768];
+    char          one[REC_MAX];
 
     while (len && (rec[len - 1] == '\n' || rec[len - 1] == '\r'))   /* the record's own line end */
         len--;
@@ -342,7 +352,7 @@ bool field_log_append(const char *path, const char *title, const field_qso_t *q,
 
 static bool log_append(const char *path, const char *title, const field_qso_t *q, const field_station_t *st,
                        const char *outbox, const char *gen, const char *wrl_outbox, const char *wrl_gen, bool *receipted) {
-    char  rec[768], dir[256], wrl_id[33];
+    char  rec[REC_MAX], dir[256], wrl_id[33];
     bool  locked = false, wrl_noted = false;
     int   mk = 0, err = 0;
 
@@ -469,7 +479,7 @@ static void reverse(field_qso_t *a, int lo, int hi) {
 
 int field_log_read(const char *path, field_qso_t *out, int max) {
     FILE *f = fopen(path, "r");
-    char  line[1024];
+    char  line[REC_MAX];
     int   n = 0;
 
     if (!f)
@@ -494,7 +504,10 @@ int field_log_read(const char *path, field_qso_t *out, int max) {
         tm.tm_mon -= 1;
         q->t = timegm(&tm);
         get(line, "FREQ", v, sizeof(v));
-        q->freq_hz = (int32_t)(atof(v) * 1e6 + 0.5);
+        q->freq_hz = (int64_t)(atof(v) * 1e6 + 0.5);
+        get(line, "FREQ_RX", v, sizeof(v));
+        q->freq_rx_hz = (int64_t)(atof(v) * 1e6 + 0.5);
+        get(line, "SAT_NAME", q->sat, sizeof(q->sat));
         get(line, "TX_PWR", v, sizeof(v));
         q->tx_pwr = strtof(v, NULL);
         get(line, "MODE", q->mode, sizeof(q->mode));

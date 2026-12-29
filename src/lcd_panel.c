@@ -6,7 +6,8 @@
  *  segments under it, the VFO and mode icons on the right; what is lit shows, the unlit digit
  *  segments as a faint outline. The layout (drawn in 1248 x 313 units) is stretched a little to fill
  *  the top of the screen. Under it, a spectrum strip (the spectrum itself, screen_main.c; in CW the
- *  decoded text beside it), power, IF, the callsign (#292), the time and the voltage.
+ *  decoded text beside it), power, IF, the callsign (#292), the time and the voltage. On QO-100 (#394) the downlink
+ *  in seven segments and the uplink in fourteen, by the VFO that transmits, in ten places instead of eight.
  *
  *  Copyright (c) 2026 Pavol Calfa OM0WT
  */
@@ -21,6 +22,7 @@
 #include "info_bar.h"
 #include "main_call.h"
 #include "gui_styles.h"
+#include "qo100.h"
 #include "radio.h"
 #include "radio_types.h"
 #include "screen_main.h"
@@ -50,9 +52,10 @@ static lv_draw_ctx_t *ctx;
 
 /* What is on the glass: drawn again only when it changes */
 typedef struct {
-    int32_t fa, fb, lo, hi;
+    int64_t fa, fb;     /* on the big display and on the small one */
+    int32_t lo, hi;
     int8_t  mode, agc, bars, swr_bars, rf_bars;
-    uint8_t flags;      /* tx, split, lock */
+    uint8_t flags;      /* tx, split, lock, one point; on QO-100, VFO B transmits, the radio may */
     uint16_t icons;
     int16_t sdb, swr10, pwr10, volts10, minute;
     uint16_t cw_seq;
@@ -67,6 +70,7 @@ typedef struct {
 static lcd_state_t shown;
 
 enum { I_VOX, I_ATU, I_RIT, I_XIT, I_SPLT, I_ATT, I_PRE, I_NB, I_NR, I_NTCH };
+enum { FLAG_SAT = 16, FLAG_SAT_B = 32, FLAG_SAT_TX = 64 };
 
 /* Units to pixels: the layout's units for the segment LCD, 1:1 for what is under it */
 #define ART_W   1248
@@ -306,11 +310,13 @@ static void seg14(const lv_area_t *box, uint16_t lit) {
 }
 
 /* A frequency on 8 places, 10 Hz the last one: "  14.100.00", the points after places 2 and 5 */
-static void freq_cells(int32_t f, char cells[9]) {
-    char s[16];
+#define CELLS_MAX 10    /* on QO-100: "10489.745.00", elsewhere 8 */
+
+static void freq_cells(int64_t f, int n, char cells[CELLS_MAX + 1]) {
+    char s[24];
 
     snprintf(s, sizeof(s), "%d%03d%02d", (int)(f / 1000000), (int)(f / 1000 % 1000), (int)(f / 10 % 100));
-    snprintf(cells, 9, "%8.8s", s + LV_MAX(0, (int)strlen(s) - 8));
+    snprintf(cells, CELLS_MAX + 1, "%*s", n, s + LV_MAX(0, (int)strlen(s) - n));
 }
 
 static const seg_style_t plus_a = {80, 5, 12, true, false}, plus_b = {80, 8, 12, true, false};
@@ -329,14 +335,14 @@ static void point(lv_coord_t x, lv_coord_t y2, lv_coord_t t) {
     lv_draw_polygon(ctx, &dsc, p, 4);
 }
 
-/* The places of a display: x1..x2, y1..y2 in units, as st says */
-static void digits(int x1, int x2, int y1, int y2, const char cells[9], bool fourteen, const seg_style_t *st) {
+/* The n places of a display: x1..x2, y1..y2 in units, as st says */
+static void digits(int x1, int x2, int y1, int y2, const char *cells, int n, bool fourteen, const seg_style_t *st) {
     static const uint8_t seven[10] = {0x3f, 0x06, 0x5b, 0x4f, 0x66, 0x6d, 0x7d, 0x07, 0x7f, 0x6f};
-    int                  pitch = (x2 - x1) / 8, dw = pitch * st->dw_pct / 100;
+    int                  pitch = (x2 - x1) / n, dw = pitch * st->dw_pct / 100;
 
     style   = st;
     lean_y2 = oy + UY(y2);
-    for (int i = 0; i < 8; i++) {
+    for (int i = 0; i < n; i++) {
         lv_area_t box = {ox + UX(x1 + i * pitch), oy + UY(y1), ox + UX(x1 + i * pitch + dw), oy + UY(y2)};
         char      ch  = cells[i];
 
@@ -345,7 +351,7 @@ static void digits(int x1, int x2, int y1, int y2, const char cells[9], bool fou
         else
             seg7(&box, ch >= '0' && ch <= '9' ? seven[ch - '0'] : 0);
         /* the decimal point; or after the MHz and the kHz, after the MHz alone with Frequency 14.074000 (#344) */
-        bool pt = st->one_point ? i == 5 : i == 2 || (i == 5 && !param_i_get(cfg_freq_one_dot));
+        bool pt = st->one_point ? i == n - 3 : i == n - 6 || (i == n - 3 && !param_i_get(cfg_freq_one_dot));
 
         if (pt && ch != ' ') {
             lv_coord_t t = LV_MAX(UX(dw) / st->thick, fourteen ? 2 : 3);
@@ -462,18 +468,21 @@ static void icons(const lcd_state_t *st) {
     text(463, 268, "FL1", true, &sony_16);
 }
 
-/* The current VFO on the big display, the other on the small one; the TX arrow to the one that sends */
+/* The current VFO on the big display, the other on the small one; the TX arrow to the one that sends. On QO-100 the one
+ * that sends on the small one, with its uplink; no TX and no arrow where the radio may not */
 static void vfo_icons(const lcd_state_t *st) {
     bool split = st->flags & 2, b = param_i_get(cfg_band_current_vfo) == RADIO_VFO_B;
+    bool sat = st->flags & FLAG_SAT, tx = !sat || (st->flags & FLAG_SAT_TX);
+    bool low_b = sat ? (st->flags & FLAG_SAT_B) != 0 : !b;
 
     lock_icon(1140, 75, st->flags & 4);
     frame(1125, 100, 1155, 130, 15, true);
     text_c(1140, 115, b ? "B" : "A", true, &sony_18);
-    tri(1140, 146, 8, 0, !split);
-    text_c(1140, 168, "TX", true, &sony_20);
-    tri(1140, 190, 8, 1, split);
+    tri(1140, 146, 8, 0, !split && !sat);
+    text_c(1140, 168, "TX", tx, &sony_20);
+    tri(1140, 190, 8, 1, sat ? tx : split);
     frame(1125, 208, 1155, 238, 15, true);
-    text_c(1140, 223, b ? "A" : "B", true, &sony_18);
+    text_c(1140, 223, low_b ? "B" : "A", true, &sony_18);
 }
 
 static void mode_icons(const lcd_state_t *st) {
@@ -537,18 +546,19 @@ static void plus_cw(const lcd_state_t *st) {
 }
 
 static void draw_plus(void) {
-    char cells[9];
+    char cells[CELLS_MAX + 1];
+    int  n = shown.flags & FLAG_SAT ? CELLS_MAX : 8;
 
     sx = ART_SX;
     sy = ART_SY;
     oy += LCD_PLUS_LCD_Y;   /* the display down, near the spectrum */
     bar_graph(&shown);
     filter(&shown);
-    freq_cells(shown.fa, cells);
-    digits(418, 1110, 42, 150, cells, false, &plus_a);   /* a little bigger than the layout's 428..1078 x 37..133 */
+    freq_cells(shown.fa, n, cells);
+    digits(418, 1110, 42, 150, cells, n, false, &plus_a);   /* a little bigger than the layout's 428..1078 x 37..133 */
     icons(&shown);
-    freq_cells(shown.fb, cells);
-    digits(685, 1078, 203, 275, cells, true, &plus_b);
+    freq_cells(shown.fb, n, cells);
+    digits(685, 1078, 203, 275, cells, n, true, &plus_b);
     vfo_icons(&shown);
     mode_icons(&shown);
 
@@ -581,10 +591,12 @@ static void draw_cb(lv_event_t *e) {
 static void read_state(lcd_state_t *st) {
     bool  tx = radio_get_state() == RADIO_TX;
     float pwr = 0, swr = 1;
+    radio_sat_t sat;
+    bool        on_sat = radio_sat(&sat);
 
     memset(st, 0, sizeof(*st));
-    st->fa   = cparam_i_get(cfg_fg_freq);
-    st->fb   = cparam_i_get(cfg_bg_freq);
+    st->fa   = on_sat ? sat.down : cparam_i_get(cfg_fg_freq);
+    st->fb   = on_sat ? sat.up : cparam_i_get(cfg_bg_freq);
     st->lo   = cparam_i_get(cfg_cur_filter_low);
     st->hi   = cparam_i_get(cfg_cur_filter_high);
     st->mode = cparam_i_get(cfg_cur_mode);
@@ -612,6 +624,8 @@ static void read_state(lcd_state_t *st) {
     st->bw      = cparam_i_get(cfg_cur_filter_bw);
     const char *channel = channels_current_name();
     if (channel) snprintf(st->channel, sizeof(st->channel), "%s", channel);
+    else if (on_sat) snprintf(st->channel, sizeof(st->channel), "%s%s%s", QO100_NAME, sat.tx_ok ? "" : ": ",
+                              sat.tx_ok ? "" : _("No TX"));
     snprintf(st->call, sizeof(st->call), "%s", main_call());
     pthread_mutex_lock(&cw_mux);
     st->cw_seq = cw_seq;
@@ -623,7 +637,8 @@ static void read_state(lcd_state_t *st) {
     st->cwt_on = st->cwt && cw_tune_recent(&hz);
     st->cwt_hz = st->cwt_on ? LV_CLAMP(-99, hz, 99) : 0;
     st->flags = tx | (param_i_get(cfg_band_split) ? 2 : 0) | (main_screen_freq_locked() ? 4 : 0) |
-                (param_i_get(cfg_freq_one_dot) ? 8 : 0);    /* the points of the frequencies drawn again (#344) */
+                (param_i_get(cfg_freq_one_dot) ? 8 : 0) |   /* the points of the frequencies drawn again (#344) */
+                (on_sat ? FLAG_SAT | (sat.tx_b ? FLAG_SAT_B : 0) | (sat.tx_ok ? FLAG_SAT_TX : 0) : 0);
     st->icons = (param_i_get(cfg_vox_on) ? 1 << I_VOX : 0) | (param_i_get(cfg_atu_enabled) ? 1 << I_ATU : 0) |
                 (param_i_get(cfg_rit) ? 1 << I_RIT : 0) | (param_i_get(cfg_xit) ? 1 << I_XIT : 0) |
                 (param_i_get(cfg_band_split) ? 1 << I_SPLT : 0) | (cparam_i_get(cfg_cur_att) ? 1 << I_ATT : 0) |

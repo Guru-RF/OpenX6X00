@@ -61,7 +61,8 @@ field_qso_t adif_field_qso(const qso_log_record_t *r) {
         [MODE_FT4] = "FT4", [MODE_RTTY] = "RTTY", [MODE_JS8] = "JS8", [MODE_FT2] = "FT2",
         [MODE_PSK31] = "PSK31", [MODE_PSK63] = "PSK63",
     };
-    field_qso_t q = {.t = r->time, .freq_hz = (int32_t)(r->freq_mhz * 1e6 + 0.5), .tx_pwr = r->tx_pwr};
+    field_qso_t q = {.t = r->time, .freq_hz = (int64_t)(r->freq_mhz * 1e6 + 0.5),
+                     .freq_rx_hz = (int64_t)(r->freq_rx_mhz * 1e6 + 0.5), .tx_pwr = r->tx_pwr};
     /* The digital reports signed in two digits ("+01", "-05"), as in every logbook; the others as they are (599) */
     bool digi = r->mode == MODE_FT8 || r->mode == MODE_FT4 || r->mode == MODE_FT2 || r->mode == MODE_JS8;
 
@@ -73,6 +74,7 @@ field_qso_t adif_field_qso(const qso_log_record_t *r) {
     snprintf(q.name, sizeof(q.name), "%s", r->name);
     snprintf(q.qth, sizeof(q.qth), "%s", r->qth);
     snprintf(q.grid, sizeof(q.grid), "%s", r->remote_grid);
+    snprintf(q.sat, sizeof(q.sat), "%s", r->sat);
     return q;
 }
 

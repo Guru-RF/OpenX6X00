@@ -30,11 +30,14 @@ WRAPS  := -Wl,--wrap=hw_vfo_set_freq -Wl,--wrap=hw_set_i -Wl,--wrap=hw_set_f -Wl
 all: test
 
 # Exercise the same supply transitions (power_test.c), and RTTY's carrier off the dial (carrier_test.c, #495), through
-# radio.c on both boards; the waterfall's Cursor (cursor_test.c, #243) on the X6100, whose base has an IF shift.
-COMMON := fakes.c ../speech/silent.c $(SRC)/hw/stub/hw_stub.c $(SRC)/base_guard.c $(SRC)/pa_bias.c \
+# radio.c on both boards; the waterfall's Cursor (cursor_test.c, #243) on the X6100, whose base has an IF shift. QO-100
+# (qo100_test.c, #394) on both: the satellite's frequencies, the converters' IFs at the base and the line in the log,
+# through the real qo100.c, field/flog.c and adif.c.
+COMMON := fakes.c ../speech/silent.c $(SRC)/hw/stub/hw_stub.c $(SRC)/base_guard.c $(SRC)/pa_bias.c $(SRC)/qo100.c \
           $(SRC)/cfg/ham_bands.c $(SRC)/cfg/tx_ranges.c $(SRC)/bat_watch.c
+LOG    := $(SRC)/field/flog.c $(SRC)/adif.c
 
-build/radio.o radio_wr12_test build/power_x6200 build/carrier_x6200: private DEFS += -DBOARD_X6200=1
+build/radio.o radio_wr12_test build/power_x6200 build/carrier_x6200 build/qo100_x6200: private DEFS += -DBOARD_X6200=1
 build/radio.o build/radio_x6100.o: radio_thread.c $(SRC)/radio.c $(wildcard $(SRC)/*.h $(SRC)/hw/*.h $(SRC)/cfg/*.h)
 	mkdir -p build && $(CC) $(GUI) -c -o $@ radio_thread.c
 
@@ -44,18 +47,31 @@ build/power_x6100: power_test.c build/radio_x6100.o
 build/carrier_x6200: carrier_test.c build/radio.o
 build/carrier_x6100: carrier_test.c build/radio_x6100.o
 build/cursor_x6100: cursor_test.c build/radio_x6100.o
-radio_wr12_test build/power_x6200 build/power_x6100 build/carrier_x6200 build/carrier_x6100 build/cursor_x6100: $(COMMON) fakes.h
+build/qo100_x6200: qo100_test.c build/radio.o $(LOG)
+build/qo100_x6100: qo100_test.c build/radio_x6100.o $(LOG)
+# adif.c cuts a longer call or name to the day's log's fields and keeps an old helper, as tools/adif compiles it
+build/qo100_x6200 build/qo100_x6100: private CFLAGS += -Wno-format-truncation -Wno-unused-function
+radio_wr12_test build/power_x6200 build/power_x6100 build/carrier_x6200 build/carrier_x6100 build/cursor_x6100 \
+build/qo100_x6200 build/qo100_x6100: $(COMMON) fakes.h
 	$(CC) $(CFLAGS) -o $@ $(filter %.c %.o,$^) -lm $(WRAPS)
 
-test: radio_wr12_test build/power_x6100 build/power_x6200 build/carrier_x6100 build/carrier_x6200 build/cursor_x6100
+test: radio_wr12_test build/power_x6100 build/power_x6200 build/carrier_x6100 build/carrier_x6200 build/cursor_x6100 \
+      build/qo100_x6100 build/qo100_x6200
 	./radio_wr12_test
 	./build/power_x6100
 	./build/power_x6200
 	./build/carrier_x6100
 	./build/carrier_x6200
 	./build/cursor_x6100
+	./build/qo100_x6100
+	./build/qo100_x6200
+
+# QO-100 alone
+qo100: build/qo100_x6100 build/qo100_x6200
+	./build/qo100_x6100
+	./build/qo100_x6200
 
 clean:
 	rm -rf radio_wr12_test radio_wr12_test.log build
 
-.PHONY: all test clean
+.PHONY: all test qo100 clean

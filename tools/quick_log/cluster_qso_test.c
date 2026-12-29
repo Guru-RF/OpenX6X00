@@ -9,6 +9,7 @@
 #include "cw_field.h"
 #include "dialog_field.h"
 #include "field/flog.h"
+#include "radio.h"
 #include <assert.h>
 #include <stdio.h>
 #include <string.h>
@@ -20,6 +21,11 @@ ComputedParamInt *cfg_fg_freq = (ComputedParamInt *)&freq_param;
 ComputedParamInt *cfg_cur_mode;
 int32_t cparam_i_get(const ComputedParamInt *p) {
     return p == cfg_fg_freq ? dial_hz : radio_mode_usb;
+}
+
+bool radio_sat(radio_sat_t *s) {    /* not on QO-100 (#394) */
+    (void)s;
+    return false;
 }
 
 static char handoff[16], record[1024];

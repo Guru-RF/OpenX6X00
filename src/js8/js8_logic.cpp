@@ -486,6 +486,8 @@ bool js8_log_append(const char *path, const js8_log_entry_t *e, char *err, unsig
     rec.on_ms    = e->on_ms;
     rec.off_ms   = e->off_ms;
     rec.freq_hz  = e->freq_hz;
+    rec.freq_rx_hz = e->freq_rx_hz;
+    rec.sat      = e->sat;
     rec.my_call  = e->my_call;
     rec.op_call  = e->my_call; // the operator is the station owner
     rec.my_grid  = e->my_grid;

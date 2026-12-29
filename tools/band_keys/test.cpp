@@ -3,6 +3,7 @@
 #include "src/cfg/settings_manager.h"
 #include "src/cfg/parameter_api.h"
 #include "src/band_plan.h"
+#include "src/qo100.h"
 #include "src/scheduler.h"
 #include <cassert>
 #include <fstream>
@@ -391,6 +392,9 @@ static auto *cfg_band_tx_shift = &cfg_sm.p_band_tx_shift;
 static auto *cfg_band_current_vfo = &cfg_sm.p_band_current_vfo;
 static auto *cfg_band_vfoa_freq = &cfg_sm.p_band_vfoa_freq;
 static auto *cfg_band_vfob_freq = &cfg_sm.p_band_vfob_freq;
+static auto *cfg_qo100 = &cfg_sm.p_qo100;
+static auto *cfg_qo100_rx_if = &cfg_sm.p_qo100_rx_if;
+static auto *cfg_qo100_tx_if = &cfg_sm.p_qo100_tx_if;
 #include "tx_shift.inc"
 
 static void test() {

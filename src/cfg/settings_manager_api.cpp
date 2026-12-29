@@ -128,6 +128,10 @@ const char *cfg_tx_refusal_text(int32_t freq, char *buf, size_t size) {
     if (!why) {
         return NULL;
     }
+    if (freq == 0) {    /* radio_tx_freq off the transponder, or no TX on the IF set (#394) */
+        snprintf(buf, size, "QO-100: no uplink there");
+        return buf;
+    }
     snprintf(buf, size, "%s: %s", cfg_tx_mhz(freq, mhz, sizeof(mhz)), why);
     return buf;
 }

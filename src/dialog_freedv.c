@@ -172,7 +172,7 @@ static void set_text(lv_obj_t *l, const char *t, lv_color_t color)
 static void header_update(void)
 {
     char    l[64];
-    int32_t f = cparam_i_get(cfg_fg_freq);
+    int64_t f = radio_shown_hz(cparam_i_get(cfg_fg_freq));
 
     snprintf(l, sizeof(l), "RADE   %.1f kHz", f / 1000.0);
     if (strcmp(l, lv_label_get_text(frame.head_left)))
@@ -599,7 +599,8 @@ static void report_begin(void)
         return;
     }
     snprintf(version, sizeof(version), "OpenX6X00 %s", strrchr(VERSION, 'v') + 1);
-    if (!freedv_report_start(params.callsign.x, grid, !freedv_tx_available(), cparam_i_get(cfg_fg_freq), version)) {
+    if (!freedv_report_start(params.callsign.x, grid, !freedv_tx_available(), radio_shown_hz(cparam_i_get(cfg_fg_freq)),
+                             version)) {
         msg_schedule_text_fmt("FreeDV Reporter: could not start");
         return;
     }
@@ -658,7 +659,7 @@ static void report_tick(const freedv_rx_stats_t *s)
 
     if (!freedv_report_running())
         return;
-    freedv_report_freq(cparam_i_get(cfg_fg_freq));
+    freedv_report_freq(radio_shown_hz(cparam_i_get(cfg_fg_freq)));
     freedv_report_tx(atomic_load(&state) == ST_TX);
     freedv_report_rx_stats(s);
     for (int i = 0; i < 4 && freedv_report_poll(line, sizeof(line)); i++)

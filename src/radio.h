@@ -57,8 +57,38 @@ void radio_set_freq(int32_t freq);
 void radio_set_freq_dial(void);
 bool radio_check_freq(int32_t freq);
 /* The frequency the radio transmits on: the other VFO's in split; with a TX shift the active one's + the shift
- * (- on VFO B), also where the other VFO cannot follow (below 100 kHz), so that it is refused */
+ * (- on VFO B), also where the other VFO cannot follow (below 100 kHz), so that it is refused. With the dial on QO-100
+ * (radio_sat) the TX converter's IF for it; 0 where that is off the transponder or the radio does not transmit there,
+ * refused as well */
 int32_t radio_tx_freq(void);
+/* QO-100 (Settings > General > QO-100, #394, qo100.h). The dial, the VFOs, CAT, TCI and what the base gets stay on the
+ * converters' IFs; the screen and the log have the satellite's frequencies. Any thread */
+typedef struct {
+    int64_t down;       /* where the radio listens */
+    int64_t up;         /* where it transmits, also off the transponder */
+    int32_t tx_if;      /* what it transmits on for that, 0: off the transponder (radio_tx_freq) */
+    bool    tx_ok;      /* and it may */
+    bool    tx_b;       /* VFO B transmits, else A */
+} radio_sat_t;
+/* The dial is on the satellite; s (may be NULL) filled. False: QO-100 off, or the dial elsewhere, all as without it */
+bool radio_sat(radio_sat_t *s);
+/* What the log says of a QSO: where the radio transmitted, on QO-100 the satellite's frequencies instead. tx_hz:
+ * radio_tx_freq plus the tone's distance from it. Off the transponder, where that is 0, the dial's */
+typedef struct {
+    int64_t     tx_hz;      /* FREQ */
+    int64_t     rx_hz;      /* FREQ_RX, 0: none, not on the satellite */
+    const char *sat;        /* SAT_NAME, "" */
+} radio_qso_t;
+radio_qso_t radio_qso(int32_t tx_hz);
+/* A frequency of the dial as the operator reads it: on QO-100 the downlink, else as it is */
+int64_t radio_shown_hz(int32_t hz);
+/* Where a satellite frequency typed in, up or down, is on the dial; 0: QO-100 off, or it is not one */
+int32_t radio_sat_dial(int64_t sat_hz);
+/* The dial for what is typed in an app: kHz, or MHz under 100 or where QO-100 is (10489.54, 2400.04). 0: no number for
+ * a dial. The caller has the limits */
+int32_t radio_typed_dial(double v);
+/* Why this radio cannot do the IFs set, the radio by its name; NULL: it can */
+const char *radio_sat_no(void);
 /* Where the GUI's CW key and what the base keys by itself would go out and the radio may not transmit (#121,
  * cfg_tx_refusal): radio_tx_freq, and in split the dial too where the base keys it: always on the X6200, whose base keys it whatever split says; on
  * either radio while split is held off (an app, TCI's audio, a voice message, the SWR scan) and the VFO in use is back

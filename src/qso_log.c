@@ -59,7 +59,7 @@ static const struct { uint32_t lo, hi; qso_log_band_t band; } bands[] = {
     {1800, 2000, BAND_160M},    {3500, 4000, BAND_80M},     {5351, 5367, BAND_60M},
     {7000, 7300, BAND_40M},     {10100, 10150, BAND_30M},   {14000, 14350, BAND_20M},
     {18068, 18168, BAND_17M},   {21000, 21450, BAND_15M},   {24890, 24990, BAND_12M},
-    {28000, 29700, BAND_10M},   {50000, 54000, BAND_6M},
+    {28000, 29700, BAND_10M},   {50000, 54000, BAND_6M},    {2300000, 2450000, BAND_13CM},
 };
 
 bool qso_log_init() {

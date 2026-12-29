@@ -8,6 +8,7 @@
 
 #pragma once
 
+#include <stdio.h>
 #include <time.h>
 #include <stdint.h>
 #include <stdbool.h>
@@ -17,6 +18,7 @@ typedef enum {
     BAND_6M     = 6,
     BAND_10M    = 10,
     BAND_12M    = 12,
+    BAND_13CM   = 13,   /* QO-100's uplink (#394) */
     BAND_15M    = 15,
     BAND_17M    = 17,
     BAND_20M    = 20,
@@ -51,6 +53,8 @@ typedef struct {
     int rsts;
     int rstr;
     double freq_mhz;    /* retain individual Hz above 16 MHz */
+    double freq_rx_mhz; /* a satellite's downlink, 0 none; for the ADIF logs, not in the database */
+    char sat[12];       /* ADIF SAT_NAME, "" none; as freq_rx_mhz */
     float tx_pwr;       /* watts, 0 unknown */
     qso_log_band_t band;
     char name[64];
@@ -81,6 +85,12 @@ qso_log_record_t qso_log_record_create(const char *local_call, const char *remot
                                        time_t qso_time, qso_log_mode_t mode, int rsts, int rstr, uint64_t freq_hz,
                                        const char *name, const char *qth,
                                        const char *local_grid, const char *remote_grid);
+
+/* A QSO through a satellite: freq_hz given to qso_log_record_create is the uplink. rx_hz 0: none, as it is */
+static inline void qso_log_record_sat(qso_log_record_t *r, int64_t rx_hz, const char *sat) {
+    r->freq_rx_mhz = rx_hz / 1e6;
+    snprintf(r->sat, sizeof(r->sat), "%s", sat);
+}
 
 /**
  * Search callsign in log.

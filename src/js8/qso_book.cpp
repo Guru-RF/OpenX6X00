@@ -206,6 +206,8 @@ std::string adif_band(std::uint64_t hz) {
         {28'000'000, 29'700'000, "10m"},
         {50'000'000, 54'000'000, "6m"},
         {144'000'000, 148'000'000, "2m"},
+        {2'300'000'000, 2'450'000'000, "13cm"},  /* QO-100's uplink and downlink (#394) */
+        {10'000'000'000, 10'500'000'000, "3cm"},
     };
     for (const Band &b : table) {
         if (b.low <= hz && hz <= b.high) return b.name;
@@ -251,6 +253,13 @@ std::string adif_record(const LogEntry &entry) {
     add_field(rec, "time_off", utc_text(entry.off_ms, "%H%M%S"));
     add_field(rec, "band", adif_band(entry.freq_hz));
     add_field(rec, "freq", mhz);
+    if (!entry.sat.empty()) {
+        std::snprintf(mhz, sizeof mhz, "%.6f", entry.freq_rx_hz / 1e6);
+        add_field(rec, "band_rx", adif_band(entry.freq_rx_hz));
+        add_field(rec, "freq_rx", mhz);
+        add_field(rec, "prop_mode", "SAT");
+        add_field(rec, "sat_name", entry.sat);
+    }
     add_field(rec, "station_callsign", entry.my_call);
     add_field(rec, "my_gridsquare", entry.my_grid);
     add_field(rec, "comment", entry.comment);

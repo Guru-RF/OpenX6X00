@@ -13,6 +13,7 @@
 #include <cstdio>
 #include <string>
 
+#include "../qo100.h"
 #include "db.h"
 #include "settings_manager.h"
 
@@ -41,14 +42,28 @@ static bool apply(const DigitalModesTable::LoadResult &result) {
 }
 
 extern "C" bool cfg_digital_load(int8_t dir, cfg_digital_type_t type) {
-    int32_t cur_freq = cfg_sm.cp_fg_freq.get();
+    int32_t       cur_freq = cfg_sm.cp_fg_freq.get();
+    const qo100_t sat      = {cfg_sm.p_qo100.get() != 0, cfg_sm.p_qo100_rx_if.get(), cfg_sm.p_qo100_tx_if.get()};
 
-    if (dir > 0) {
-        return apply(DigitalModesTable::find_next(type, cur_freq));
-    } else if (dir == 0) {
-        return apply(DigitalModesTable::find_closest(type, cur_freq));
+    if (dir == 0) {
+        auto closest = DigitalModesTable::find_closest(type, cur_freq);
+
+        // On QO-100 (#394) the dial stays where the operator has it, in the preset's mode
+        if (closest.rc == SUCCESS && qo100_here(&sat, cur_freq)) {
+            closest.value.label = QO100_NAME;
+            closest.value.freq  = cur_freq;
+        }
+        return apply(closest);
     }
-    return apply(DigitalModesTable::find_prev(type, cur_freq));
+
+    auto step = dir > 0 ? DigitalModesTable::find_next : DigitalModesTable::find_prev;
+    auto next = step(type, cur_freq);
+
+    // Past the presets where QO-100's converter comes in (6 m's, for 50.500 MHz): the dial is on the satellite there
+    while (next.rc == SUCCESS && qo100_here(&sat, next.value.freq)) {
+        next = step(type, next.value.freq);
+    }
+    return apply(next);
 }
 
 extern "C" bool cfg_digital_load_at(int32_t freq, cfg_digital_type_t type) {

@@ -855,6 +855,10 @@ const char *cfg_tx_refusal_text(int32_t freq, char *buf, size_t size) {
     char        mhz[24];
 
     if (!why) return NULL;
+    if (freq == 0) {
+        snprintf(buf, size, "QO-100: no uplink there");
+        return buf;
+    }
     snprintf(buf, size, "%s: %s", cfg_tx_mhz(freq, mhz, sizeof(mhz)), why);
     return buf;
 }

@@ -54,6 +54,7 @@ static int            spots_n;
 static uint32_t       spots_gen;
 static uint16_t       last_min = 0xFFFF;
 static uint32_t       last_fgen;
+static bool           own_only;               /* spot_marks_own_only() */
 
 static int            last_calling_plan;
 static int            last_custom_region;
@@ -190,7 +191,7 @@ static void redraw(void) {
     int own = list ? (int)list->count : 0;
     last_custom_region = own ? band_plan_region() : 0;
     int memories = param_i_get(cfg_channel_marks) ? channels_count() : 0;
-    int other = calling ? CALLING_MARK_COUNT : (param_i_get(cfg_cluster_spots_wf) ? spots_n : 0);
+    int other = own_only ? 0 : calling ? CALLING_MARK_COUNT : (param_i_get(cfg_cluster_spots_wf) ? spots_n : 0);
     shown_n = 0;
     if (span_half > 0) {
         /* Custom markers and channels first. Only DX spots that survive
@@ -458,6 +459,12 @@ void spot_marks_update(int32_t center, int32_t half_width) {
     span_center = center;
     span_half   = half_width;
     redraw();
+}
+
+void spot_marks_own_only(bool on) {
+    if (on == own_only) return;
+    own_only = on;
+    if (ready) redraw();
 }
 
 void spot_marks_refresh(void) {

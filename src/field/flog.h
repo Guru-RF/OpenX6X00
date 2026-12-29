@@ -21,7 +21,9 @@ extern "C" {
 typedef struct {
     time_t  t;
     char    call[16];
-    int32_t freq_hz;
+    int64_t freq_hz;    /* 64 bits: a satellite's uplink (#394) */
+    int64_t freq_rx_hz; /* where the radio listened when that is another band, a satellite's downlink; 0: as freq_hz */
+    char    sat[12];    /* ADIF SAT_NAME, "QO-100"; "" none */
     float   tx_pwr;     /* watts, 0 unknown */
     char    mode[16];   /* CW, SSB, AM, FM, FT8, FT4, JS8, PSK31, OLIVIA, CONTESTI, JTTY, RTTY...; "" not known. One that
                          * ADIF has as a SUBMODE (FT4, PSK31, JTTY) goes in under its MODE (field_adif_record) */
@@ -75,8 +77,8 @@ const char *field_qso_tag(const field_qso_t *q);
  * not known */
 const char *field_qso_mode(const char *app, int mode, int32_t hz);
 
-/* ADIF band ("20m"), "" outside the amateur bands */
-const char *field_band(int32_t hz);
+/* ADIF band ("20m"; "13cm" and "3cm" for a satellite's), "" outside the amateur bands */
+const char *field_band(int64_t hz);
 
 /* One ADIF record (with <eor>) into buf; returns its length */
 size_t field_adif_record(char *buf, size_t size, const field_qso_t *q, const field_station_t *st);

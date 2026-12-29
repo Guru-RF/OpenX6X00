@@ -132,6 +132,7 @@ static void make_walkie_page();
 static void make_voice_page();
 static void make_apps_page();
 static lv_obj_t *wl_row_label(uint8_t row, const char *text);
+static lv_obj_t *wl_note(uint8_t row);
 static void nn_load(char *out, size_t size);     /* the network name (Wireless) */
 static void ts_update();                         /* Tailscale (Wireless) */
 static void ts_forget();
@@ -553,8 +554,8 @@ static lv_obj_t * row_spin(uint8_t row, uint8_t col, uint8_t span, lv_coord_t w,
     lv_obj_t *sb = lv_spinbox_create(grid);
 
     dialog_item(&dialog, sb);
+    lv_spinbox_set_range(sb, lo, hi);   /* first: LVGL's own stops a value at 99999 */
     lv_spinbox_set_value(sb, val);
-    lv_spinbox_set_range(sb, lo, hi);
     lv_spinbox_set_digit_format(sb, digits, 0);
     lv_spinbox_set_digit_step_direction(sb, LV_DIR_LEFT);
     lv_obj_set_size(sb, w, ROW_H);
@@ -1038,6 +1039,46 @@ static uint8_t make_tx_shift(uint8_t row) {
     observers.emplace_back(cfg_sm.p_band_tx_shift.subscribe_and_notify(tx_shift_switch_follow, sw));
     observers.emplace_back(cfg_sm.p_band_split.subscribe(tx_shift_switch_follow, sw));
     return row + 1;
+}
+
+/* QO-100 (qo100.h, #394): the satellite's frequencies on the screen and in the log while the dial is on the RX
+ * converter's IF. Each IF is where its converter has the start of the narrowband transponder, in steps of 10 Hz: what
+ * the LNB is off goes into the RX IF */
+static void qo100_if_cb(lv_event_t *e) {
+    ((ParamInt *)lv_event_get_user_data(e))->set(lv_spinbox_get_value(lv_event_get_target(e)) * 10);
+}
+
+/* Beside the switch: where the dial has the transponder, or why this radio cannot do these IFs */
+static void qo100_note_follow(Subject *, void *data) {
+    lv_obj_t   *note = (lv_obj_t *)data;
+    const char *no   = radio_sat_no();
+    int32_t     from = cfg_sm.p_qo100_rx_if.get(), to = from + 500000;
+
+    if (no) {
+        lv_label_set_text(note, no);
+    } else {
+        lv_label_set_text_fmt(note, "Dial %d.%03d\nto %d.%03d MHz", (int)(from / 1000000), (int)(from / 1000 % 1000),
+                              (int)(to / 1000000), (int)(to / 1000 % 1000));
+    }
+    lv_obj_set_style_text_color(note, no ? TC(action) : TC(text_dim), 0);
+}
+
+static uint8_t make_qo100(uint8_t row) {
+    static const char *const label[] = {"RX IF of 10489.500, MHz", "TX IF of 2400.000, MHz"};
+    ParamInt *const          p[]     = {&cfg_sm.p_qo100_rx_if, &cfg_sm.p_qo100_tx_if};
+
+    wl_row_label(row, "Satellite frequencies");
+    param_switch(row, 1, 3, SMALL_3, cfg_sm.p_qo100);
+    lv_obj_t *note = wl_note(row++);
+    for (int i = 0; i < 2; i++) {
+        wl_row_label(row, label[i]);
+        lv_obj_t *sb = row_spin(row++, 4, 3, SMALL_3, p[i]->get() / 10, 10000, 99999999, 8);
+        lv_spinbox_set_digit_format(sb, 8, 3);
+        lv_obj_add_event_cb(sb, qo100_if_cb, LV_EVENT_VALUE_CHANGED, p[i]);
+        observers.emplace_back(p[i]->subscribe(qo100_note_follow, note));
+    }
+    observers.emplace_back(cfg_sm.p_wr12.subscribe_and_notify(qo100_note_follow, note));
+    return row;
 }
 
 static void cw_position_follow(Subject *, void *data) {
@@ -4211,6 +4252,10 @@ static void make_general_page() {
 
     row = card_begin("TRANSVERTERS");
     row = make_transverters(row);
+    card_end(row);
+
+    row = card_begin("QO-100");
+    row = make_qo100(row);
     card_end(row);
 
 #ifdef BOARD_X6200

@@ -11680,6 +11680,15 @@ msgid "TX power %0.0f W on battery"
 msgstr "Puissance TX %0.0f W sur batterie"
 
 #: src/radio.c
+#, c-format
+msgid "%s: QO-100 with two IFs"
+msgstr "%s : QO-100 avec deux FI"
+
+#: src/radio.c
+msgid "Use the radio's PTT key"
+msgstr "Utilisez la touche PTT de la radio"
+
+#: src/radio.c
 msgid "base: its pins or its line could not be opened"
 msgstr ""
 
@@ -11706,13 +11715,41 @@ msgid "base: TEST ONLY base, compressor and CESSB off, TX filter 300-3000 Hz"
 msgstr ""
 
 #: src/radio.c
+msgid "X6200: no reception on that IF"
+msgstr "X6200 : pas de réception sur cette FI"
+
+#: src/radio.c
+msgid "X6200 needs WR12 on HOST for it"
+msgstr "X6200 : il faut WR12 sur HOST"
+
+#: src/radio.c
+msgid "X6100 receives only to 55 MHz"
+msgstr "X6100 ne reçoit que jusqu'à 55 MHz"
+
+#: src/radio.c
+msgid "X6200 transmits only to 55 MHz"
+msgstr "X6200 n'émet que jusqu'à 55 MHz"
+
+#: src/radio.c
+msgid "X6100 transmits only to 55 MHz"
+msgstr "X6100 n'émet que jusqu'à 55 MHz"
+
+#: src/radio.c
 msgid "Speaker always off: Settings > Audio"
 msgstr "Haut-parleur toujours coupé : Réglages > Audio"
+
+#: src/radio.c
+msgid "No tuner on QO-100"
+msgstr "Pas de coupleur sur QO-100"
 
 #: src/radio.c
 #, c-format
 msgid "No tuner: %.1f W transverter"
 msgstr "Pas de coupleur : transverter %.1f W"
+
+#: src/radio.c
+msgid "No SWR scan on QO-100"
+msgstr "Pas de balayage ROS sur QO-100"
 
 #: src/radio.c
 #, c-format
@@ -12940,6 +12977,27 @@ msgstr "%i : limite de puissance TX, W"
 #, c-format
 msgid "TX shift %s, kHz"
 msgstr "Décalage TX %s, kHz"
+
+#: src/settings_window.cpp
+#, c-format
+msgid ""
+"Dial %d.%03d\n"
+"to %d.%03d MHz"
+msgstr ""
+"Cadran %d.%03d\n"
+"à %d.%03d MHz"
+
+#: src/settings_window.cpp
+msgid "RX IF of 10489.500, MHz"
+msgstr "FI RX de 10489.500, MHz"
+
+#: src/settings_window.cpp
+msgid "TX IF of 2400.000, MHz"
+msgstr "FI TX de 2400.000, MHz"
+
+#: src/settings_window.cpp
+msgid "Satellite frequencies"
+msgstr "Fréquences du satellite"
 
 #: src/settings_window.cpp
 msgid "Spectrum"

@@ -8,7 +8,8 @@
  *  over the locator, as upstream v1.0.0's step marker and indicators row. LOCK in front of the frequency while
  *  the user's frequency lock is on. The callsign in front of the locator with Settings > Display > MAIN SCREEN >
  *  Callsign on (#292). In CW, with Settings > Display > MAIN SCREEN > CW tune and WPM > Frequency strip, the CW
- *  Tuner's bars and the decoder's speed between the band and the frequency (#308).
+ *  Tuner's bars and the decoder's speed between the band and the frequency (#308). On QO-100 (#394, radio_sat()) the
+ *  downlink as the frequency, the uplink with the VFO that transmits beside it, and the satellite as the band.
  */
 
 #include <stdbool.h>
@@ -53,6 +54,8 @@ int freq_strip_step_char(const char *text, int32_t step, bool *big) {
 #include "main_screen.h"
 #include "panel.h"
 #include "params/params.h"
+#include "qo100.h"
+#include "radio.h"
 #include "station.h"
 #include "styles.h"
 #include "theme.h"
@@ -73,6 +76,9 @@ static lv_obj_t *call_label;        /* the callsign, in front of the locator (ma
 static bool      wr12_shown;
 static lv_obj_t *freq_small, *other_label, *vfo_badge;   /* deck: the 10 Hz digits, the other VFO, A or B */
 static lv_obj_t *mid, *col;
+static lv_obj_t *freq_col;          /* the frequency, on QO-100 with the uplink beside it or (VISION) under it */
+static lv_obj_t *sat_label;         /* "TX A" and the uplink; the deck has them in other_label */
+static bool      sat_shown;         /* the dial is on QO-100 */
 static bool      bc_tagged;         /* VISION: the band label is the broadcast tag */
 static lv_obj_t *lock_tag;          /* LOCK: the user's frequency lock (an app's hold shows by the app's name) */
 static bool      user_locked;
@@ -240,12 +246,16 @@ static cw_strip_in_t cw_sizes(void) {
     return in;
 }
 
+static const char *band_name(void) {
+    return sat_shown ? QO100_NAME : cluster_band_name(cluster_band_of(cparam_i_get(cfg_fg_freq)));
+}
+
 /* What the band label keeps beside the CW group: the band's name ("160m") whole; a broadcast station's or a memory's
  * name is cut to what is left, a station down to its tag with "..." */
 static lv_coord_t band_min_w(void) {
     const lv_font_t *font = lv_obj_get_style_text_font(band_label, 0);
     lv_coord_t       ls = lv_obj_get_style_text_letter_space(band_label, 0);
-    const char      *name = cluster_band_name(cluster_band_of(cparam_i_get(cfg_fg_freq)));
+    const char      *name = band_name();
     lv_coord_t       w = lv_txt_get_width(name, strlen(name), font, ls, LV_TEXT_FLAG_NONE);
 
     if (bc_tagged) w = LV_MAX(w, lv_txt_get_width("BC  ...", 7, font, ls, LV_TEXT_FLAG_NONE) + 2 * 6 + 2);
@@ -388,9 +398,11 @@ static void band_fit(const char *band) {
 
 /* VISION's big type: the frequency and the mode move left of the column on the right when it
  * grows (NR NB DNF RIT XIT, the TX offset of the apps), a long note (NAVTEX, a memory) or
- * station ends in dots before them */
+ * station ends in dots before them. On QO-100 with an app's TX offset nothing but the dots would be left of its
+ * name: hidden */
 static void vision_fit(void) {
     if (!theme_shape.vision) return;
+    lv_obj_clear_flag(band_label, LV_OBJ_FLAG_HIDDEN);
     lv_obj_align(mid, LV_ALIGN_CENTER, 0, 0);
     lv_obj_update_layout(strip);
 
@@ -413,6 +425,7 @@ static void vision_fit(void) {
     lv_obj_update_layout(strip);
     if (lv_obj_get_width(band_label) > room) {
         lv_coord_t h = lv_font_get_line_height(lv_obj_get_style_text_font(band_label, 0));
+        if (sat_shown && room < 2 * h) lv_obj_add_flag(band_label, LV_OBJ_FLAG_HIDDEN);
         if (app[0]) h = 2 * h + lv_obj_get_style_text_line_space(band_label, 0);
         lv_label_set_long_mode(band_label, LV_LABEL_LONG_DOT);
         lv_obj_set_size(band_label, room, h);
@@ -469,17 +482,70 @@ static void call_cb(Subject *subj, void *user_data) {
     vision_fit();
 }
 
+/* The frequency's size: smaller where two of them share the row, and in the deck under an app window */
+static void freq_fonts(bool split) {
+    extern const lv_font_t rcond_freq_88, rcond_freq_54, pixel_freq_40;
+    bool                   tight = sat_shown && tx_offset >= 0;      /* an app's TX offset takes room on the right */
+    const lv_font_t       *font = theme_shape.mono ? (split || tight ? &sony_36 : &pixel_freq_40) : /* split: 23 cells */
+                                  !theme_shape.vision ? &sony_36 : tight ? &sony_32 : sat_shown ? &sony_40 : &sony_60;
+
+    if (theme_shape.deck) {
+        bool small = dialog_open || sat_shown;
+
+        lv_obj_set_style_text_font(freq_label, small ? &rcond_freq_54 : &rcond_freq_88, 0);
+        lv_obj_set_style_text_font(freq_small, small ? &sony_32 : &rcond_freq_54, 0);
+    } else if (lv_obj_get_style_text_font(freq_label, 0) != font) {
+        lv_obj_set_style_text_font(freq_label, font, 0);
+    }
+}
+
+/* On QO-100 (radio_sat()): where the radio listens as the frequency, and where it transmits with the VFO that does; "No
+ * TX" in the error colour where it may not: off the transponder, and as anywhere (cfg_tx_refusal()). The deck has those
+ * at the top right, where the other VFO is */
+static void sat_show(const radio_sat_t *s) {
+    const char *dot = freq_strip_dot();
+    const char *who = !s->tx_ok ? _("No TX") : s->tx_b ? "TX B" : "TX A";
+    char        down[24], up[24];
+
+    qo100_text(s->down, dot, down, sizeof(down));
+    qo100_text(s->up, dot, up, sizeof(up));
+    if (!theme_shape.deck) {
+        (lv_label_set_text)(freq_label, down);
+        (lv_label_set_text_fmt)(sat_label, "#%06x %s#%s%s", theme_hex(s->tx_ok ? TC_info : TC_err), who,
+                                theme_shape.vision ? "  " : "\n", up);
+        return;
+    }
+    down[strlen(down) - 1] = up[strlen(up) - 1] = '\0';      /* the units of the Hz are not shown */
+
+    size_t khz = strcspn(down, ".") + 4;
+
+    (lv_label_set_text_fmt)(freq_label, "%.*s", (int)khz, down);
+    (lv_label_set_text)(freq_small, down + khz);
+    (lv_label_set_text_fmt)(other_label, "#%06x %s#  #%06x %s#", theme_hex(s->tx_ok ? TC_text : TC_err), who,
+                            theme_hex(s->tx_ok ? TC_text_dim : TC_err), up);
+}
+
 static void update_cb(Subject *subj, void *user_data) {
     (void)subj;
     (void)user_data;
     uint16_t    mhz, khz, hz;
     int32_t     f = cparam_i_get(cfg_fg_freq);
     const char *dot = freq_strip_dot();
+    radio_sat_t sat;
 
-    bc_lookup(f);
+    sat_shown = radio_sat(&sat);
+    bc_lookup(sat_shown ? 0 : f);
 
+    if (sat_shown && !theme_shape.deck) lv_obj_clear_flag(sat_label, LV_OBJ_FLAG_HIDDEN);
+    else lv_obj_add_flag(sat_label, LV_OBJ_FLAG_HIDDEN);
+    freq_fonts(!sat_shown && param_i_get(cfg_band_split));
     split_freq(f, &mhz, &khz, &hz);
-    if (theme_shape.deck) {     /* the other VFO at the top right, the current one in the badge */
+    if (theme_shape.deck) {
+        lv_label_set_text(vfo_badge, param_i_get(cfg_band_current_vfo) == RADIO_VFO_B ? "B" : "A");
+    }
+    if (sat_shown) {
+        sat_show(&sat);
+    } else if (theme_shape.deck) {     /* the other VFO at the top right, the current one in the badge */
         bool        b = param_i_get(cfg_band_current_vfo) == RADIO_VFO_B;
         uint16_t    mhz2, khz2, hz2;
         /* a TX shift after it ("-600k", "REV"); in split, in the error colour where the radio cannot transmit */
@@ -493,27 +559,22 @@ static void update_cb(Subject *subj, void *user_data) {
         lv_label_set_text_fmt(freq_small, "%s%02i", dot, hz / 10);
         lv_label_set_text_fmt(other_label, "#%06x %s#  #%06x %i.%03i%s%02i#%s", theme_hex(TC_text), b ? "A" : "B",
                               theme_hex(blocked ? TC_err : TC_text_dim), mhz2, khz2, dot, hz2 / 10, tail);
-        lv_label_set_text(vfo_badge, b ? "B" : "A");
     } else if (param_i_get(cfg_band_split)) {
         uint16_t mhz2, khz2, hz2;
         split_freq(cparam_i_get(cfg_bg_freq), &mhz2, &khz2, &hz2);
-        if (theme_shape.mono) lv_obj_set_style_text_font(freq_label, &sony_36, 0);   /* both fit, 23 cells */
         lv_label_set_text_fmt(freq_label, "%i.%03i%s%03i / %i.%03i%s%03i", mhz, khz, dot, hz, mhz2, khz2, dot, hz2);
     } else {
-        extern const lv_font_t pixel_freq_40;
-
-        if (theme_shape.mono) lv_obj_set_style_text_font(freq_label, &pixel_freq_40, 0);
         lv_label_set_text_fmt(freq_label, "%i.%03i%s%03i", mhz, khz, dot, hz);
     }
     /* A saved channel takes the band's place only while all five settings match. */
     const char *channel = channels_current_name();
     const char *band = channel ? channel : note[0] && f == note_freq ? note :
-                       bc[0] && !app[0] ? bc : cluster_band_name(cluster_band_of(f));
+                       bc[0] && !app[0] ? bc : band_name();
 
     /* The open app in front of the band, so it's clear where the keys go */
     lv_label_set_recolor(band_label, !channel || app[0]);
     if (theme_shape.deck && !channel) {
-        lv_label_set_text_fmt(band_label, "#%06x %s#", theme_hex(TC_accent), app);
+        lv_label_set_text_fmt(band_label, "#%06x %s#", theme_hex(TC_accent), sat_shown && !app[0] ? QO100_NAME : app);
     } else if (app[0] && theme_shape.vision) {   /* big type: on two lines, or it ran into the frequency */
         lv_obj_set_style_text_font(band_label, &sony_24, 0);
         lv_label_set_text_fmt(band_label, "#%06x %s#\n%s", theme_hex(TC_accent), app, band);
@@ -662,8 +723,21 @@ lv_obj_t *freq_strip_init(lv_obj_t *parent) {
     lv_obj_align(mid, LV_ALIGN_CENTER, 0, 0);
     extern const lv_font_t pixel_freq_40;   /* 1bit: bold pixels doubled, as an LCD's big digits */
 
-    freq_label = make_label(mid, LV_ALIGN_DEFAULT, 0, theme_shape.mono ? &pixel_freq_40 : v ? &sony_60 : &sony_36,
-                            theme_hex(TC_text));
+    /* The frequency, on QO-100 with the uplink beside it in two lines, or in VISION's higher strip in one under it: up
+     * to the digits, whose line has room below them */
+    freq_col = lv_obj_create(mid);
+    lv_obj_remove_style_all(freq_col);
+    lv_obj_set_size(freq_col, LV_SIZE_CONTENT, LV_SIZE_CONTENT);
+    lv_obj_clear_flag(freq_col, LV_OBJ_FLAG_SCROLLABLE);
+    lv_obj_set_flex_flow(freq_col, v ? LV_FLEX_FLOW_COLUMN : LV_FLEX_FLOW_ROW);
+    lv_obj_set_flex_align(freq_col, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
+    lv_obj_set_style_pad_column(freq_col, 14, 0);
+    lv_obj_set_style_pad_row(freq_col, -6, 0);
+    freq_label = make_label(freq_col, LV_ALIGN_DEFAULT, 0,
+                            theme_shape.mono ? &pixel_freq_40 : v ? &sony_60 : &sony_36, theme_hex(TC_text));
+    sat_label = make_label(freq_col, LV_ALIGN_DEFAULT, 0, v ? &sony_24 : &sony_20, theme_hex(TC_text));
+    lv_label_set_recolor(sat_label, true);
+    lv_obj_add_flag(sat_label, LV_OBJ_FLAG_HIDDEN);
     mode_label = make_label(mid, LV_ALIGN_DEFAULT, 0, v ? &sony_36 : &sony_24, theme_hex(TC_mode_text));
     lv_obj_set_style_pad_bottom(mode_label, 3, 0);
     if (theme_shape.mode_box) {     /* in a box, as an indicator */
@@ -769,9 +843,12 @@ lv_obj_t *freq_strip_init(lv_obj_t *parent) {
         lv_obj_set_style_bg_opa(vfo_badge, LV_OPA_COVER, 0);
         lv_obj_set_style_pad_hor(vfo_badge, 5, 0);
         lv_obj_add_event_cb(freq_small, step_mark_draw_cb, LV_EVENT_DRAW_POST, NULL);
-        subject_subscribe_delayed((Subject *)cfg_band_current_vfo, update_cb, NULL);
     }
 
+    subject_subscribe_delayed((Subject *)cfg_band_current_vfo, update_cb, NULL);    /* deck: the badge; QO-100: "TX A" */
+    subject_subscribe_delayed((Subject *)cfg_qo100, update_cb, NULL);
+    subject_subscribe_delayed((Subject *)cfg_qo100_rx_if, update_cb, NULL);
+    subject_subscribe_delayed((Subject *)cfg_qo100_tx_if, update_cb, NULL);
     subject_subscribe_delayed((Subject *)cfg_fg_freq, update_cb, NULL);
     subject_subscribe_delayed((Subject *)cfg_bg_freq, update_cb, NULL);
     subject_subscribe_delayed((Subject *)cfg_band_split, update_cb, NULL);
@@ -827,17 +904,14 @@ void freq_strip_set_app(const char *name) {
 }
 
 void freq_strip_set_dialog(bool open) {
-    extern const lv_font_t rcond_freq_88, rcond_freq_54;
-
     if (open != window_open) {
         window_open = open;
         if (strip && param_i_get(cfg_cw_tune_place)) update_cb(NULL, NULL);    /* the CW group goes, or comes back */
     }
     if (!strip || !theme_shape.deck) return;
     dialog_open = open;
-    lv_obj_set_style_text_font(freq_label, open ? &rcond_freq_54 : &rcond_freq_88, 0);
-    lv_obj_set_style_text_font(freq_small, open ? &sony_32 : &rcond_freq_54, 0);
-    lv_obj_align(lv_obj_get_parent(freq_label), LV_ALIGN_CENTER, 100, open ? -14 : 10);
+    freq_fonts(false);
+    lv_obj_align(mid, LV_ALIGN_CENTER, 100, open ? -14 : 10);
     if (open) lv_obj_add_flag(vfo_badge, LV_OBJ_FLAG_HIDDEN);
     else lv_obj_clear_flag(vfo_badge, LV_OBJ_FLAG_HIDDEN);
     lock_place();

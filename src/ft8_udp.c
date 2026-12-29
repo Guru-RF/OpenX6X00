@@ -424,7 +424,7 @@ void ft8_udp_send_qso_logged(time_t when, const char *dx_call, const char *dx_gr
     qb_str(&b, my_grid ? my_grid : "");
     qb_str(&b, "");                         /* exchange sent */
     qb_str(&b, "");                         /* exchange rcvd */
-    qb_str(&b, "");                         /* ADIF propagation mode */
+    qb_str(&b, tx_freq_hz > 1000000000 ? "SAT" : "");  /* ADIF propagation mode: a TX in GHz is QO-100's uplink (#394) */
     qb_send(&b);
 }
 

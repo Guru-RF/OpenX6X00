@@ -1304,7 +1304,7 @@ static void rebuild_station_rows(void)
     if (!selected_station(keep, sizeof(keep), &unused_hz, &unused_db)) keep[0] = '\0';
 
     st_count = js8_stations_list(stations, now_wall_ms(), st_rows, MAX_ROWS);
-    int band = qso_log_freq_to_band(cparam_i_get(cfg_fg_freq));
+    int band = qso_log_freq_to_band(radio_qso(cparam_i_get(cfg_fg_freq)).tx_hz);
     int at   = 0;
 
     table_empty();
@@ -2699,9 +2699,9 @@ static bool compose_again(void)
 /* ---- Band and frequency ------------------------------------------------ */
 
 /* Hz as kHz with only the decimals it needs: 7107500 -> "7107.5". */
-static void format_khz(int32_t hz, char *out, size_t out_size)
+static void format_khz(int64_t hz, char *out, size_t out_size)
 {
-    snprintf(out, out_size, "%d.%03d", (int)hz / 1000, (int)hz % 1000);
+    snprintf(out, out_size, "%lld.%03d", (long long)(hz / 1000), (int)(hz % 1000));
     size_t len = strlen(out);
     while (len > 0 && out[len - 1] == '0') len--;
     if (len > 0 && out[len - 1] == '.') len--;
@@ -2715,7 +2715,7 @@ static const char *where_label(void)
     bool        custom = params.js8_custom_on.x;
     if (custom) {
         char kilo[16];
-        format_khz(params.js8_custom_hz.x, kilo, sizeof(kilo));
+        format_khz(radio_shown_hz(params.js8_custom_hz.x), kilo, sizeof(kilo));
         snprintf(name, sizeof(name), "JS8 %s kHz", kilo);
         return name;
     }
@@ -2743,14 +2743,22 @@ static bool load_band(int8_t dir)
     return found;
 }
 
-/* The band's JS8 frequency, or the custom one */
+/* A dial frequency for JS8: one of the radio's bands, or on QO-100 (#394) whatever its converter's IF is */
+static bool custom_ok(int32_t hz)
+{
+    return (hz >= CUSTOM_MIN_HZ && hz <= CUSTOM_MAX_HZ) || radio_shown_hz(hz) != hz;
+}
+
+/* The band's JS8 frequency, or the custom one. With the dial on QO-100 JS8 opens there: only a custom frequency on the
+ * satellite counts then */
 static void load_base(void)
 {
-    load_band(0); /* also sets the mode */
+    bool    sat = radio_sat(NULL);
     int32_t hz = params.js8_custom_hz.x;
-    bool    in_range = hz >= CUSTOM_MIN_HZ && hz <= CUSTOM_MAX_HZ;
-    if (params.js8_custom_on.x && in_range) cparam_i_set(cfg_fg_freq, hz);
-    else if (params.js8_custom_on.x) params_bool_set(&params.js8_custom_on, false); /* out of range: back to the preset */
+    bool    usable = custom_ok(hz) && (!sat || radio_shown_hz(hz) != hz);
+    load_band(0); /* also sets the mode */
+    if (params.js8_custom_on.x && usable) cparam_i_set(cfg_fg_freq, hz);
+    else if (params.js8_custom_on.x) params_bool_set(&params.js8_custom_on, false); /* back to the preset, or QO-100 */
     js8_usb_dig(); /* a custom frequency on another band loaded that band's mode */
 }
 
@@ -5971,12 +5979,12 @@ static bool p3_spot_typed(void) {
     return spot_use_typed && spot_typed_hz != 0;
 }
 
-static int32_t p3_spot_hz(void) {
-    return p3_spot_typed() ? spot_typed_hz : cparam_i_get(cfg_fg_freq);
+static int64_t p3_spot_hz(void) { /* on QO-100 (#394) the downlink, where the others listen */
+    return p3_spot_typed() ? spot_typed_hz : radio_shown_hz(cparam_i_get(cfg_fg_freq));
 }
 
 /* MHz, 3 decimals or as many more as it takes: "7.078", "7.1855". */
-static void p3_mhz(int32_t hz, char *text, size_t room) {
+static void p3_mhz(int64_t hz, char *text, size_t room) {
     int frac = (int)(hz % 1000000), digits = 6;
     while (digits > 3 && frac % 10 == 0) {
         frac /= 10;
@@ -6197,7 +6205,11 @@ static void p3_log_fill(const char *call) {
     p3_log_reports(in_qso ? &qso : NULL, in_list ? &heard : NULL);
     log_entry.on_ms   = in_qso ? qso.start_ms : t_now;
     log_entry.off_ms  = t_now;
-    log_entry.freq_hz = (uint64_t)cparam_i_get(cfg_fg_freq) + params.js8_tx_freq.x; /* dial + audio offset */
+    int32_t     dial = radio_sat(NULL) ? radio_tx_freq() : cparam_i_get(cfg_fg_freq);
+    radio_qso_t at   = radio_qso(dial + params.js8_tx_freq.x); /* dial + audio offset; on QO-100 its frequencies */
+    log_entry.freq_hz    = at.tx_hz;
+    log_entry.freq_rx_hz = at.rx_hz;
+    snprintf(log_entry.sat, sizeof(log_entry.sat), "%s", at.sat);
     snprintf(log_entry.my_call, sizeof log_entry.my_call, "%s", params.callsign.x);
     snprintf(log_entry.my_grid, sizeof(log_entry.my_grid), "%s", station_qth());
     pwr_w              = param_f_get(cfg_pwr);
@@ -6230,6 +6242,7 @@ static void p3_log_save(void) {
                                                   log_entry.name[0] ? log_entry.name : NULL, NULL, log_entry.my_grid,
                                                   log_entry.grid);
     free(call);
+    qso_log_record_sat(&rec, log_entry.freq_rx_hz, log_entry.sat);
     qso_log_record_save(rec); /* the radio's own log */
     dialog_field_day_log(&rec);
 
@@ -7177,7 +7190,7 @@ static void alert_check(js8_rx_msg_t *msg, bool first_heard) {
     } else if ((on & JS8_ALERT_CQ) && msg->cq) {
         beep = true;
     } else if ((on & JS8_ALERT_NEW) && first_heard && msg->from[0]) {
-        int band = qso_log_freq_to_band(cparam_i_get(cfg_fg_freq));
+        int band = qso_log_freq_to_band(radio_qso(cparam_i_get(cfg_fg_freq)).tx_hz);
         if (qso_log_search_worked(msg->from, MODE_JS8, band) <= 0) {
             msg_update_text_fmt("New station: %s", msg->from);
             beep = true;
@@ -7394,7 +7407,7 @@ static const char *freq_label_getter(void) { /* "Freq:\nJS8", "Freq:\nGhostNet" 
     static char text[32];
     char        khz[16];
     if (!params.js8_custom_on.x) return params.js8_ghostnet.x ? "Freq:\nGhostNet" : "Freq:\nJS8";
-    format_khz(params.js8_custom_hz.x, khz, sizeof khz);
+    format_khz(radio_shown_hz(params.js8_custom_hz.x), khz, sizeof khz);
     snprintf(text, sizeof(text), "Freq:\n%s", khz);
     return text;
 }
@@ -7579,9 +7592,8 @@ static bool parse_custom(const char *typed, int32_t *hz_out) {
     char  *rest;
     double num = strtod(typed, &rest);
     if (rest == typed || num <= 0) return p3_refuse("Type the dial frequency in kHz, e.g. 7107");
-    double  scale = num < 100 ? 1e6 : 1e3;
-    int32_t dial  = (int32_t)(num * scale + 0.5);
-    if (dial < CUSTOM_MIN_HZ || dial > CUSTOM_MAX_HZ) return p3_refuse("Out of range: 1800 - 54000 kHz");
+    int32_t dial = radio_typed_dial(num);
+    if (!custom_ok(dial)) return p3_refuse("Out of range: 1800 - 54000 kHz");
     if (!p3_tx_idle()) return false;
     if (hz_out) *hz_out = dial;
     return true;
@@ -7604,7 +7616,7 @@ static void p3_freq_item_cb(lv_event_t *ev) {
     if (item == FQ_CUSTOM) {
         /* Into the keyboard, the last one filled in. */
         p3_popup_drop(&freq_list);
-        if (params.js8_custom_hz.x != 0) format_khz(params.js8_custom_hz.x, last, sizeof last);
+        if (params.js8_custom_hz.x != 0) format_khz(radio_shown_hz(params.js8_custom_hz.x), last, sizeof last);
         edit_target = EDIT_FREQ; /* log_edit_done tunes it */
         p3_keyboard(last);
         p3_say("Dial frequency in kHz, then Enter");
@@ -7642,7 +7654,7 @@ static void freq_show(void) { /* the Freq popup */
     if (params.js8_custom_hz.x == 0) {
         snprintf(text, sizeof(text), "Custom kHz...");
     } else {
-        format_khz(params.js8_custom_hz.x, khz, sizeof khz);
+        format_khz(radio_shown_hz(params.js8_custom_hz.x), khz, sizeof khz);
         snprintf(text, sizeof(text), "Custom kHz... (last %s)", khz);
     }
     opt[FQ_CUSTOM] = p3_freq_add(FQ_CUSTOM, text);
