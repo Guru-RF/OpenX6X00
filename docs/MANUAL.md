@@ -4789,6 +4789,12 @@ What it does:
 - One-press messages (SNR?, GRID?, INFO?, STATUS?, HEARING?, AGN?, RR, 73),
   an Inbox for `MSG` messages, relays and store-and-forward like desktop
   JS8Call.
+- Saved messages (page 2, Query >, Saved messages >): ten texts of your own. The
+  MFK's press sends one, holding it edits it. They are separate from INFO and
+  STATUS: words typed into one stay as they are when you change INFO. Put
+  `<MYINFO>` or `<MYSTATUS>` in it instead and it sends the INFO or STATUS set
+  at that moment. The list shows these filled in, so hold the MFK on a message
+  to see which it has. They are edited on the radio only, not on the web pages.
 - Log: the Log popup (Settings..., Log QSO, or when a QSO ends with 73/SK) saves to
   `js8call_log.adi` in desktop JS8Call's ADIF format, with POTA/SOTA
   activation fields. FT8 keeps its own `ft_log.adi`.
