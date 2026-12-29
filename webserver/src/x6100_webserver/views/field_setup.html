@@ -7,7 +7,27 @@
     <button type="button" class="fo-btn go" id="update"><svg class="i"><use href="#i-sync"/></svg>Update the lists</button>
     <span class="status" id="ustatus"></span>
     <p class="fo-hint">The radio downloads them on its own WiFi: POTA, SOTA, WWBOTA, HOTA, WWFF, TOTA, WCA, MOTA, lighthouses, LLOTA and GMA.</p>
+    <p class="fo-hint">OKFF-0018 and OKFF-0038 come from the downloaded WWFF directory. Use Update the lists to refresh it.</p>
   </div>
+</details>
+
+<details class="fo-acc" id="gma">
+  <summary><svg class="i"><use href="#i-upload"/></svg><b>GMA live logging</b><span class="fo-pill" id="gma-pill"></span></summary>
+  <form class="fo-accb" id="gma-form">
+    <p class="fo-hint">Send new QSOs with an activation or worked reference to the GMA logbook. They may appear immediately on GMA spotting services. Offline QSOs wait on the SD card. After a restart, switch on again to resume.</p>
+    <input id="gma-user" type="text" autocomplete="off" maxlength="128" aria-label="GMA username" placeholder="GMA username" class="fo-in">
+    <div class="fo-keyrow">
+      <input id="gma-password" type="password" autocomplete="new-password" maxlength="256" aria-label="GMA password" placeholder="New password (empty = keep)" class="fo-in">
+      <button type="button" class="fo-btn red" id="gma-clear" disabled>Clear</button>
+    </div>
+    <small class="fo-hint" id="gma-stored"></small>
+    <label class="fo-radio"><input type="checkbox" role="switch" id="gma-enabled" disabled> <b>GMA live logging</b></label>
+    <p class="fo-hint" id="gma-id"></p>
+    <button type="submit" class="fo-btn go" id="gma-save" disabled>Save</button>
+    <span class="status" id="gma-status" role="status"></span>
+    <p class="fo-hint" id="gma-last"></p>
+    <a href="/uploads#gma">View automatic upload status by QSO</a>
+  </form>
 </details>
 
 <details class="fo-acc">
@@ -205,6 +225,56 @@
     if (!confirm("Clear the list of QSOs sent but not confirmed? Do this once you have looked them up at QRZ.com. Nothing is sent, and the QSOs stay in the radio's logs.")) return;
     post("/api/field/qrz-unconfirmed", {clear: true}, "Cleared", "#qunc-status");
   });
+
+  let gmaEnabled;
+  function gmaStatus(data) {
+    // A restart while this tab is open turns the switch off. Keep unsaved edits between polls.
+    if (gmaEnabled !== data.enabled) {
+      gmaEnabled = data.enabled;
+      $("#gma-enabled").prop("checked", data.enabled);
+    }
+    $("#gma-enabled").prop("disabled", !data.ready && !data.enabled);
+    $("#gma-id").text(data.ready ? "" : "Live logging needs the software ID assigned to OpenX6X00 by GMA.");
+    $("#gma-pill").text(data.enabled ? "On" : "Off").toggleClass("ok", data.enabled);
+    $("#gma-last").text(data.queue + (data.queue === 1 ? " QSO" : " QSOs") + " waiting. " +
+      (data.last ? "Last run " + data.last : ""));
+  }
+  function gmaSettings(data) {
+    gmaStatus(data);
+    $("#gma-user").val(data.username);
+    $("#gma-password").val("");
+    $("#gma-stored").text(data.password ? "Password set" : "Password not set");
+    $("#gma-enabled").prop("checked", data.enabled);
+    $("#gma-save").prop("disabled", false);
+    $("#gma-clear").prop("disabled", !data.password);
+  }
+  const gmaUrl = "/api/field/gma";
+  function saveGma(body) {
+    $("#gma-form :input").prop("disabled", true);
+    $("#gma-password").val("");
+    $.ajax({url: gmaUrl, type: "POST", data: JSON.stringify(body), contentType: "application/json", dataType: "json",
+      success: function(data) {
+        gmaSettings(data);
+        showStatus("#gma-status", body.remove ? "Password cleared" : "Saved");
+      },
+      error: function(xhr) {
+        showStatus("#gma-status", xhr.responseJSON ? xhr.responseJSON.msg : "Save failed", true);
+        $.get(gmaUrl, gmaSettings);
+      },
+      complete: function() { $("#gma-user,#gma-password").prop("disabled", false); }
+    });
+  }
+  $("#gma-form").on("submit", function(e) {
+    e.preventDefault();
+    saveGma({username: $("#gma-user").val(), password: $("#gma-password").val(), enabled: $("#gma-enabled").prop("checked")});
+  });
+  $("#gma-clear").on("click", function() {
+    if (confirm("Clear the GMA password and stop live logging?")) saveGma({remove: true});
+  });
+  $.get(gmaUrl, gmaSettings).fail(function() { showStatus("#gma-status", "Cannot read GMA settings", true); });
+  setInterval(function() {
+    if ($("#gma").prop("open") && !document.hidden && !$("#gma-save").prop("disabled")) $.get(gmaUrl, gmaStatus);
+  }, 5000);
 
   let wrlUid = "", wrlPage = 0, wrlEnabled = false, wrlKeySet = false, wrlBusy = false;
   function wrlBookId() {
