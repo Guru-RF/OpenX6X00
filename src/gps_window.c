@@ -13,7 +13,7 @@
 #include "gps_window.h"
 
 #include "gps.h"
-#include "gps_network.h"
+#include "bt_dev.h"
 #include "gui_styles.h"
 #include "gui_events.h"
 #include "radio.h"
@@ -63,8 +63,9 @@ static lv_obj_t *hist_box[TIME_STATION_HIST], *hist_t[TIME_STATION_HIST], *hist_
     *hist_db[TIME_STATION_HIST], *hist_ok[TIME_STATION_HIST];
 static float     tone_db;
 
-/* GPS, from gpsd's reports */
-static char gps_text[64] = "";
+static lv_obj_t *l_quality, *source_dd, *speed_dd, *peer_dd, *channel_dd, *l_port;
+static char peers[BT_DEV_MAX + 1][18];   /* first option disconnects */
+static char usb_detail[64];
 
 static void open_cb(lv_obj_t *parent);
 static void close_cb(void);
@@ -153,20 +154,125 @@ static void date_hhmm(char *buf, size_t size, time_t t) {
     strftime(buf, size, "%d/%m/%Y %H:%M", &tm);
 }
 
-/* One report from gpsd (gps.c): satellites, fix, grid */
+/* GPS / Clock uses the same position as the locator. Only USB's SKY details
+ * come separately, in the existing coalesced window events. */
 static void report_cb(lv_event_t *e) {
 #if HAVE_LIBGPS
-    struct gps_data_t *g   = lv_event_get_param(e);
-    const char        *fix = g->fix.mode == MODE_3D ? "3D" : g->fix.mode == MODE_2D ? "2D" : "no fix";
-    char               grid[16] = "";
+    struct gps_data_t *g = lv_event_get_param(e);
+    const char *fix = g->fix.mode == MODE_3D ? "3D" : g->fix.mode == MODE_2D ? "2D" : "no fix";
+    char sats[24] = "", dop[24] = "";
 
-    if (g->fix.mode >= MODE_2D)
-        qth_pos_to_str(g->fix.latitude, g->fix.longitude, grid);
-    snprintf(gps_text, sizeof(gps_text), "%s, %i/%i satellites%s%s", fix, g->satellites_used, g->satellites_visible,
-             grid[0] ? ", " : "", grid);
+    if (g->set & SATELLITE_SET)
+        snprintf(sats, sizeof(sats), "  %d/%d sat", g->satellites_used, g->satellites_visible);
+    if (isfinite(g->dop.hdop) && g->dop.hdop > 0)
+        snprintf(dop, sizeof(dop), "  HDOP %.2f", g->dop.hdop);
+    snprintf(usb_detail, sizeof(usb_detail), "%s%s%s", fix, sats, dop);
 #else
     (void)e;
 #endif
+}
+
+static void paired_list(lv_event_t *e);
+
+static void show_receiver(gps_config_t config) {
+    lv_dropdown_set_selected(source_dd, config.source - GPS_FIX_GPSD);
+    lv_obj_add_flag(speed_dd, LV_OBJ_FLAG_HIDDEN);
+    lv_obj_add_flag(peer_dd, LV_OBJ_FLAG_HIDDEN);
+    lv_obj_add_flag(channel_dd, LV_OBJ_FLAG_HIDDEN);
+    lv_obj_add_flag(l_port, LV_OBJ_FLAG_HIDDEN);
+    if (config.source == GPS_FIX_GPSD) {
+        lv_obj_clear_flag(speed_dd, LV_OBJ_FLAG_HIDDEN);
+    } else if (config.source == GPS_FIX_NETWORK) {
+        lv_label_set_text_fmt(l_port, "TCP %d   -   Settings > General > NETWORK GPS", config.port);
+        lv_obj_clear_flag(l_port, LV_OBJ_FLAG_HIDDEN);
+    } else {
+        bt_dev_refresh();
+        paired_list(NULL);
+        lv_obj_clear_flag(peer_dd, LV_OBJ_FLAG_HIDDEN);
+        lv_obj_clear_flag(channel_dd, LV_OBJ_FLAG_HIDDEN);
+    }
+}
+
+/* Rebuild when opened, keeping the address behind each name stable until
+ * the operator chooses. A rescan can change the order of the paired list. */
+static void paired_list(lv_event_t *e) {
+    (void)e;
+    gps_config_t config = gps_config();
+    char options[64 * (BT_DEV_MAX + 1)] = "Choose paired GPS";
+    int count = 0, selected = 0;
+    bt_dev_t dev;
+    for (int i = 0; count < BT_DEV_MAX && bt_dev_get(i, &dev); i++) {
+        if (!dev.paired)
+            continue;
+        strcpy(peers[++count], dev.addr);
+        if (!strcmp(config.peer, dev.addr))
+            selected = count;
+        dev.name[strcspn(dev.name, "\r\n")] = 0;
+        size_t n = strlen(options);
+        snprintf(options + n, sizeof(options) - n, "\n%s  %s", dev.addr + 9, dev.name);
+    }
+    (lv_dropdown_set_options)(peer_dd, count ? options : "Pair in Settings > Bluetooth");
+    lv_dropdown_set_selected(peer_dd, selected);
+}
+
+static void receiver_cb(lv_event_t *e) {
+    lv_obj_t *dd = lv_event_get_target(e);
+    int choice = lv_dropdown_get_selected(dd);
+    gps_config_t config = gps_config();
+    if (dd == source_dd)
+        config.source = GPS_FIX_GPSD + choice;
+    else if (dd == speed_dd)
+        config.baud = gps_baud_rates[choice];
+    else if (dd == peer_dd)
+        strcpy(config.peer, peers[choice]);
+    else
+        config.channel = choice + 1;
+    if (!gps_configure(config))
+        msg_update_text_fmt("Could not select GPS");
+    usb_detail[0] = 0;
+    show_receiver(gps_config());
+}
+
+static lv_obj_t *receiver_list(lv_obj_t *v, int x, int w, const char *options) {
+    lv_obj_t *dd = lv_dropdown_create(v);
+    lv_obj_add_style(dd, &dialog_item_style, 0);
+    lv_obj_set_style_bg_color(dd, TC(row), 0);
+    lv_obj_set_style_bg_opa(dd, LV_OPA_COVER, 0);
+    lv_obj_set_style_text_font(dd, &sony_20, 0);
+    lv_obj_set_style_pad_ver(dd, 7, 0);
+    lv_obj_set_pos(dd, x, 248);
+    lv_obj_set_size(dd, w, 40);
+    styles_dropdown_list(lv_dropdown_get_list(dd));
+    lv_obj_set_style_text_font(lv_dropdown_get_list(dd), &sony_22, 0);
+    lv_dropdown_set_options(dd, options);
+    lv_obj_add_event_cb(dd, receiver_cb, LV_EVENT_VALUE_CHANGED, NULL);
+    return dd;
+}
+
+static void build_receiver(lv_obj_t *v) {
+    gps_config_t config = gps_config();
+    char options[512] = "Baud: Auto";
+    int selected = 0;
+    for (unsigned i = 1; i < sizeof(gps_baud_rates) / sizeof(gps_baud_rates[0]); i++) {
+        size_t n = strlen(options);
+        snprintf(options + n, sizeof(options) - n, "\n%d baud", gps_baud_rates[i]);
+        if (gps_baud_rates[i] == config.baud)
+            selected = i;
+    }
+    source_dd = receiver_list(v, 16, 185, "USB\nNetwork\nBluetooth");
+    speed_dd = receiver_list(v, 215, 210, options);
+    lv_dropdown_set_selected(speed_dd, selected);
+    l_port = label(v, &sony_18, TC(text_mute), 220, 256);
+    peer_dd = receiver_list(v, 215, 370, "");
+    lv_obj_add_event_cb(peer_dd, paired_list, LV_EVENT_READY, NULL);
+    options[0] = 0;
+    for (int i = 1; i <= 30; i++) {
+        size_t n = strlen(options);
+        snprintf(options + n, sizeof(options) - n, "%sChannel %d", i == 1 ? "" : "\n", i);
+    }
+    channel_dd = receiver_list(v, 599, 165, options);
+    lv_dropdown_set_selected(channel_dd, config.channel - 1);
+    show_receiver(config);
 }
 
 /* ---- the clock: who keeps it ---- */
@@ -231,7 +337,7 @@ static void clock_view_update(void) {
     time_t      now = time(NULL), when = 0;
     struct tm   utc;
     char        name[32], a[24], t[8], text[96];
-    double      step = 0, lat, lon;
+    double      step = 0;
     int         age, err_ms, h = holder();
     clock_by_t  by, keeper = clock_sync_keeper(&err_ms);
     time_station_state_t st;
@@ -242,8 +348,11 @@ static void clock_view_update(void) {
     lv_label_set_text_fmt(l_date, "UTC  -  %s %02d/%02d/%04d", wd[utc.tm_wday], utc.tm_mday, utc.tm_mon + 1,
                           utc.tm_year + 1900);
 
-    gps_source_t source = gps_position(&lat, &lon, &age);
-    bool gps_fix = source == GPS_FIX_GPSD && age < GPS_FRESH_S;
+    gps_config_t config = gps_config();
+    gps_reading_t reading;
+    gps_source_t source = gps_reading(&reading, &age);
+    bool fresh = source != GPS_FIX_NONE && age < GPS_FRESH_S;
+    bool gps_fix = fresh && source != GPS_FIX_NETWORK;
     bool last    = clock_sync_last(&by, name, sizeof(name), &when, &step);
     bool station = last && by == CLOCK_BY_STATION;
     bool ft8     = ft8_text(text, sizeof(text));
@@ -287,17 +396,26 @@ static void clock_view_update(void) {
     lit(keep_box, h != SRC_CHIP);
     lv_obj_set_style_text_color(l_keep_name, h != SRC_CHIP ? TC(ok) : TC(warn), 0);
 
-    const char *usb = gps_status() == GPS_STATUS_WORKING ? (gps_text[0] ? gps_text : "no fix") : "none plugged in";
-    if (source == GPS_FIX_NETWORK) {
-        char grid[9], coords[24];
-
-        qth_pos_to_str(lat, lon, grid);
-        snprintf(coords, sizeof(coords), "%.4f %.4f", lat, lon);
-        lv_label_set_text_fmt(l_gps, "Net GPS %s %s", grid, coords);
-    } else if (!gps_fix && gps_network_enabled()) {
-        lv_label_set_text(l_gps, "Net GPS  waiting for position");
+    if (fresh) {
+        char grid[9];
+        qth_pos_to_str(reading.lat, reading.lon, grid);
+        lv_label_set_text_fmt(l_gps, "%s   %.5f  %.5f", grid, reading.lat, reading.lon);
     } else {
-        lv_label_set_text_fmt(l_gps, "GPS   %s", usb);
+        lv_label_set_text(l_gps, config.source == GPS_FIX_BLUETOOTH && !config.peer[0] ?
+                          "Choose a paired GPS below" : "Waiting for GPS position");
+    }
+    if (config.source == GPS_FIX_GPSD) {
+        lv_label_set_text(l_quality, gps_status() == GPS_STATUS_WORKING ? usb_detail : "Waiting for gpsd");
+    } else if (fresh) {
+        static const char *quality[] = {"Fix", "GPS", "DGPS", "PPS", "RTK fixed", "RTK float"};
+        char sats[24] = "", dop[24] = "";
+        if (reading.used >= 0)
+            snprintf(sats, sizeof(sats), "  %d sat", reading.used);
+        if (reading.hdop > 0)
+            snprintf(dop, sizeof(dop), "  HDOP %.2f", reading.hdop);
+        lv_label_set_text_fmt(l_quality, "%s%s%s", quality[reading.quality], sats, dop);
+    } else {
+        lv_label_set_text(l_quality, "No fix");
     }
     lv_label_set_text_fmt(l_ft8, "FT8   %s", text);
 
@@ -306,7 +424,8 @@ static void clock_view_update(void) {
     if (keeper == CLOCK_BY_GPS && !gps_fix)
         lv_label_set_text(src_detail[SRC_GPS], "Selected by ntpd");
     else
-        lv_label_set_text(src_detail[SRC_GPS], source == GPS_FIX_NETWORK ? "Network position only" : usb);
+        lv_label_set_text(src_detail[SRC_GPS], config.source == GPS_FIX_NETWORK ? "Network position only" :
+                          !gps_fix ? "No current fix" : source == GPS_FIX_BLUETOOTH ? "Bluetooth fix" : "USB fix");
     if (station) {
         hhmm(t, sizeof(t), when);
         if (fabs(step) < STEP_LONG_S)
@@ -627,24 +746,26 @@ static void build_clock_view(void) {
     l_time = label(v, &arial_60, TC(text), 12, 18);
     l_date = label(v, &sony_20, TC(text_mute), 16, 66);
 
-    keep_box      = box(v, 16, 100, 364, 96, TC(row));
-    cap           = label(keep_box, &sony_16, TC(text_mute), 14, 6);
+    keep_box      = box(v, 16, 92, 364, 76, TC(row));
+    cap           = label(keep_box, &sony_16, TC(text_mute), 14, 0);
     lv_label_set_text(cap, "kept by");
-    l_keep_name   = label(keep_box, &sony_30, TC(ok), 14, 24);
-    l_keep_detail = label(keep_box, &sony_18, TC(text), 14, 66);
+    l_keep_name   = label(keep_box, &sony_24, TC(ok), 14, 18);
+    l_keep_detail = label(keep_box, &sony_18, TC(text), 14, 48);
     lv_label_set_long_mode(l_keep_detail, LV_LABEL_LONG_DOT);
     lv_obj_set_width(l_keep_detail, 340);
-    l_gps         = label(v, &sony_20, TC(text_mute), 16, 212);
-    l_ft8         = label(v, &sony_20, TC(text_mute), 16, 242);
+    l_gps         = label(v, &sony_18, TC(text), 16, 172);
+    l_quality     = label(v, &sony_18, TC(text_mute), 16, 196);
+    l_ft8         = label(v, &sony_18, TC(text_mute), 16, 220);
     lv_label_set_long_mode(l_gps, LV_LABEL_LONG_DOT);
     lv_label_set_long_mode(l_ft8, LV_LABEL_LONG_DOT);
     lv_obj_set_width(l_gps, 370);
     lv_obj_set_width(l_ft8, 370);
+    build_receiver(v);
 
     cap = label(v, &sony_18, TC(text_mute), LADDER_X, 6);
     lv_label_set_text(cap, "Who sets the clock (first to last)");
     for (int i = 0; i < SRC_N; i++) {
-        lv_obj_t *b = src_box[i] = box(v, LADDER_X, 36 + i * 56, LADDER_W, 50, TC(row));
+        lv_obj_t *b = src_box[i] = box(v, LADDER_X, 34 + i * 53, LADDER_W, 50, TC(row));
         lv_obj_t *n = label(b, &sony_22, TC(text_mute), 10, 12);
 
         lv_label_set_text_fmt(n, "%d", i + 1);
@@ -866,7 +987,7 @@ static void open_cb(lv_obj_t *parent) {
     win        = dialog_init(parent);
     dialog.obj = win;
     tuned      = false;
-    gps_text[0] = '\0';
+    usb_detail[0] = '\0';
     lv_obj_clear_flag(win, LV_OBJ_FLAG_SCROLLABLE);
     lv_obj_set_scrollbar_mode(win, LV_SCROLLBAR_MODE_OFF);
     build_clock_view();

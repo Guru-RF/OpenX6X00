@@ -8,6 +8,7 @@ NAME=gpsd
 DAEMON=/usr/sbin/$NAME
 PIDFILE=/var/run/$NAME.pid
 STARTED=/var/run/$NAME.started
+SELECTION=/var/run/gpsd.source
 [ -r /etc/default/gpsd ] && . /etc/default/gpsd
 
 # The WR12 receiver on an X6200's HOST port is a USB serial port too (0483:5740, /dev/ttyACM0 when it is the only
@@ -50,24 +51,54 @@ devices() {
         done
 }
 
+# Session only. Without a selection the boot defaults are unchanged. Only USB
+# enables the hotplug helper. Bluetooth receives checked RMC from the GUI on
+# loopback for ntpd. The phone never reaches gpsd.
+receiver() {
+        case "$1" in
+                usb)
+                        case "$2" in
+                                0) ;;
+                                4800|9600|19200|38400|57600|115200|230400|460800|921600)
+                                        GPSD_OPTIONS="$GPSD_OPTIONS -s $2" ;;
+                                *) return 1 ;;
+                        esac
+                        ;;
+                bluetooth) DEVICES=udp://127.0.0.1:52948 ;;
+                network) DEVICES="" ;;
+                *) return 1 ;;
+        esac
+}
+
 start() {
+        mode=usb
+        baud=0
+        if [ -r "$SELECTION" ]; then
+                read -r mode baud < "$SELECTION" || return 1
+        fi
+        receiver "$mode" "$baud" || return 1
+        [ "$mode" = network ] && return 0
         printf "Starting $NAME: "
         # One gpsd. At boot, for a GPS udev knows, the hotplug script started one before this script (gpsdctl, no pid
         # file); this one then took its control socket over, found port 2947 taken and left, and from then on the
         # hotplug script, the WR12's let-go and stop here reached nobody (#237). The hotplug script waits for this
         # one now (STARTED, /etc/default/gpsd); one running all the same stays
-        touch $STARTED
+        if [ "$mode" = usb ]; then
+                touch $STARTED
+                devices
+        fi
         if pidof $NAME >/dev/null; then
                 echo "OK (running)"
                 return 0
         fi
-        devices
-        start-stop-daemon -S -q -p $PIDFILE --exec $DAEMON -- -P $PIDFILE -F $GPSD_SOCKET $GPSD_OPTIONS $DEVICES && echo "OK" || echo "Failed"
+        start-stop-daemon -S -q -p $PIDFILE --exec $DAEMON -- -P $PIDFILE -F $GPSD_SOCKET \
+                $GPSD_OPTIONS $DEVICES && echo "OK" || { echo "Failed"; return 1; }
 }
 stop() {
         printf "Stopping $NAME: "
         # Every gpsd, one the hotplug script started too, and gone before the next one starts: one on its way out
         # removes the control socket's name, the next one's by then (#237)
+        rm -f $STARTED
         start-stop-daemon -K -q -x $DAEMON
         n=0
         while pidof $NAME >/dev/null && [ $n -lt 30 ]; do
@@ -76,14 +107,38 @@ stop() {
         done
         pidof $NAME >/dev/null && start-stop-daemon -K -q -s KILL -x $DAEMON && sleep 0.2
         rm -f $PIDFILE $STARTED
-        pidof $NAME >/dev/null && echo "Failed" || echo "OK"
+        if pidof $NAME >/dev/null; then
+                echo "Failed"
+                return 1
+        fi
+        echo "OK"
 }
 restart() {
-        stop
+        stop && start
+}
+
+select_receiver() {
+        # Check before stopping a working receiver. Avoid restarting gpsd on
+        # normal GUI startup and when only the TCP port or BT peer changed.
+        (receiver "$1" "$2") || return 1
+        current="usb 0"
+        [ ! -r "$SELECTION" ] || current=$(cat "$SELECTION")
+        if [ "$current" = "$1 $2" ]; then
+                if [ "$1" = network ]; then
+                        pidof $NAME >/dev/null || return 0
+                else
+                        pidof $NAME >/dev/null && return 0
+                fi
+        fi
+        stop || return 1
+        echo "$1 $2" > "$SELECTION" || return 1
         start
 }
 
 case "$1" in
+  select)
+        select_receiver "$2" "$3"
+        ;;
   start)
         start
         ;;
@@ -94,7 +149,7 @@ case "$1" in
         restart
         ;;
   *)
-        echo "Usage: $0 {start|stop|restart}"
+        echo "Usage: $0 {start|stop|restart|select MODE BAUD}"
         exit 1
 esac
 

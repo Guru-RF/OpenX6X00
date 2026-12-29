@@ -26,6 +26,7 @@
 #include "build/src/gps_network.h"
 #include "build/src/pubsub_ids.h"
 #include "build/src/usb_devices.h"
+#include "../../src/bt_dev.h"
 #include "dialog_gps.h"
 #include "events.h"
 
@@ -47,6 +48,11 @@
 #define PORTFILE    "test.d/dev/ttyACM0"    /* the GPS's port, there or not; the TPVs come from it */
 #define RESTARTS    "test.d/restarts"       /* a line each time gps.c starts gpsd */
 #define FLOOD       5000
+
+/* USB only. */
+void bt_dev_refresh(void) { abort(); }
+void bt_dev_adapter(bt_adapter_t *a) { abort(); }
+bool bt_dev_get(int i, bt_dev_t *d) { abort(); }
 
 static int fails, checks;
 
@@ -417,10 +423,18 @@ int main(void) {
     check(gps_status() == GPS_STATUS_WORKING, "working");
     check(gps_last_fix(&lat, &lon, &age) && age == 0 && fabs(lon - 4.4) < 1e-9, "the fix fresh, its longitude");
 
-    gps_network_report(true, 12, 34);
-    check(gps_position(&lat, &lon, &age) == GPS_FIX_GPSD && fabs(lat - 50.1) < 1e-9,
-          "a fresh USB position takes priority over network NMEA");
-    gps_network_report(false, 0, 0);
+    /* The stand-in gpsd turns a GGA into the TPV libgps receives. */
+    gps_reading_t fix;
+    check(gps_parse_nmea("$GPGGA,123519,4807.038,N,01131.000,E,1,08,0.9,545.4,M,46.9,M,,*47", &fix)
+          == NMEA_POSITION, "USB GGA");
+    put("{\"class\":\"TPV\",\"device\":\"%s\",\"mode\":3,\"lat\":%.7f,\"lon\":%.7f}\r\n",
+        PORTFILE, fix.lat, fix.lon);
+    check(wait_fix(48.1173, 1000) >= 0, "GGA through the stand-in gpsd");
+    tpv_mode(1, 0);
+    sleep_ms(50);
+    gps_report(GPS_FIX_NETWORK, &fix);
+    check(gps_position(&lat, &lon, &age) == GPS_FIX_GPSD && fabs(lat - 48.1173) < 1e-8,
+          "no-fix TPV and an unselected source leave USB's last position alone");
 
     /* The GPS window: a TPV and its SKY in one copy, with both's flags */
     window.run = true;
@@ -630,6 +644,18 @@ int main(void) {
     tpv(55.0);
     check(wait_fix(55.0, 1000) >= 0 && gps_status() == GPS_STATUS_WORKING, "and reports");
     check(log_count("gpsd there again") == 1, "the log says gpsd is there again");
+
+    /* An explicit selection interrupts a live gpsd read, even while the
+     * new source has no route. Returning to USB requires a new fix. */
+    check(gps_network_set(true, 50000), "select Network with USB reporting");
+    struct pollfd old = {conn, POLLIN, 0};
+    char byte;
+    check(poll(&old, 1, 1000) > 0 && recv(conn, &byte, 1, 0) == 0, "USB client disconnected");
+    check(!gps_last_fix(&lat, &lon, &age), "no fallback to USB in Network mode");
+    check(gps_network_set(false, 50000) && take(1000), "switch off Network and reconnect to USB");
+    check(!gps_last_fix(&lat, &lon, &age), "no stale position on return");
+    tpv(56.0);
+    check(wait_fix(56.0, 1000) >= 0, "new USB position");
 
     printf("%d checks, %d failed\n", checks, fails);
     if (fails == 0 && system("rm -rf test.d") != 0) {

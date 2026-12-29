@@ -98,6 +98,41 @@ check "the hotplug script before S50gpsd's start: left out" "false" "$(. "$T/def
 : > "$T/run/gpsd.started"
 check "after it: let through" "" "$(. "$T/default-gpsd"; echo $USBAUTO)"
 
+# Exercise actual starts and switches, with the daemon and pid check replaced.
+# Even a /dev/gps* alias for the WR12 cannot get it onto the command line.
+radio x6200
+port ttyACM0 0483:5740 gps0
+port ttyACM1 1546:01a7 gps1
+select_gps() {
+        (
+                . "$T/S50gpsd"
+                pidof() { [ -f "$T/running" ]; }
+                mock_daemon() {
+                        if [ "$1" = -K ]; then
+                                rm -f "$T/running"
+                        else
+                                echo "$*" > "$T/running"
+                        fi
+                }
+                select_receiver "$@" >/dev/null || { echo invalid; exit; }
+                if [ -f "$T/running" ]; then
+                        sed -e 's/.* -n /-n /' -e "s#$T/dev/##g" "$T/running"
+                else
+                        echo off
+                fi
+        )
+}
+sed -i 's/start-stop-daemon/mock_daemon/g' "$T/S50gpsd"
+check "USB auto leaves speed detection to gpsd and excludes WR12" "-n ttyACM1" "$(select_gps usb 0)"
+check "USB fast receiver, still no WR12" "-n -s 921600 ttyACM1" "$(select_gps usb 921600)"
+check "unsupported speed rejected" "invalid" "$(select_gps usb 123)"
+check "network: gpsd stopped" "off" "$(select_gps network 0)"
+check "network: USB hotplug disabled" "false" "$(. "$T/default-gpsd"; echo $USBAUTO)"
+check "Bluetooth: loopback only" "-n udp://127.0.0.1:52948" "$(select_gps bluetooth 0)"
+check "Bluetooth: USB hotplug disabled" "false" "$(. "$T/default-gpsd"; echo $USBAUTO)"
+check "return to USB" "-n ttyACM1" "$(select_gps usb 0)"
+check "USB hotplug restored" "" "$(. "$T/default-gpsd"; echo $USBAUTO)"
+
 echo "$checks checks, $fails failed"
 [ $fails -eq 0 ] && rm -rf "$T"
 [ $fails -eq 0 ]
