@@ -36,6 +36,7 @@
 #include "jtty_tx.h"
 #include "olivia_tx.h"
 #include "psk_tx.h"
+#include "feld_hell.h"
 #include "rtty.h"
 #include "clock.h"
 #include "gps.h"
@@ -486,6 +487,7 @@ static int32_t log_frequency(void) {
     if (!strcmp(app, "PSK31") || !strcmp(app, "PSK63")) return dial + psk_tx_get_center();
     if (!strcmp(app, "Olivia") || !strcmp(app, "Contestia")) return dial + olivia_tx_get_center();
     if (!strcmp(app, "JTTY")) return dial + jtty_tx_get_freq();
+    if (!strcmp(app, "Feld Hell")) return dial + HELL_TONE_HZ;
     if (!strcmp(app, "FT8") || !strcmp(app, "FT4") || !strcmp(app, "FT2")) return dial + params.ft8_tx_freq.x;
     return cparam_i_get(cfg_fg_freq);
 }

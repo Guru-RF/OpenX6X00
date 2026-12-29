@@ -26,7 +26,7 @@
 
 #define BOX_W  796     /* the screen less the top bar's margins: nothing of the strip shows at the sides */
 #define COL_W  ((BOX_W - 4) / 2)
-#define ROW_H  37
+#define ROW_H  34
 #define HEAD_H 38
 #define HINT_H 28
 #define BOX_Y  (TOP_BAR_STD_H + 4)
@@ -57,6 +57,7 @@ static const struct {
     {"JTTY", "1.9 s", ACTION_APP_JTTY, -1, "text"},
     {"PSK31", "31 bd", ACTION_APP_PSK, 0, "text"},
     {"PSK63", "63 bd", ACTION_APP_PSK, 1, "text"},
+    {"Feld Hell", "122.5 bd", ACTION_APP_HELL, -1, "text"},
     {"FT8", "15 s", ACTION_APP_FT8, FTX_PROTOCOL_FT8, "ft"},
     {"FT4", "7.5 s", ACTION_APP_FT8, FTX_PROTOCOL_FT4, "ft"},
     {"FT2", "3.75 s", ACTION_APP_FT8, 2 /* FTX_PROTOCOL_FT2, ft8/ft2.h */, "ft"},
@@ -71,7 +72,7 @@ static const struct {
 
 #define MODES_N ((int)(sizeof(modes) / sizeof(modes[0])))
 
-/* 80 + 333 = 413 with 2 x 7 rows of 37: stays clear of the buttons (BOARD_DISP_H - BUTTONS_H_MAX = 418). */
+/* Eight rows in the list, three in the grid, even with the tallest buttons. */
 _Static_assert(BOX_Y + BOX_H <= BOARD_DISP_H - BUTTONS_H_MAX, "Modes menu overlaps the buttons");
 _Static_assert(BOX_Y + T_BOX_H <= BOARD_DISP_H - BUTTONS_H_MAX, "Modes grid overlaps the buttons");
 

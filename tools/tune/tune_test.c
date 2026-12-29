@@ -1167,6 +1167,15 @@ static void gui_side(void) {
     check(!no && seen.rf == 14075500 && said_is("TUNE stopped: mode changed") && as_set(),
           "the tone on 14.075.500, where FT8 transmits; \"%s\"", said);
 
+    puts("-- Feld Hell open in USB-D, its TX at 1500 Hz");
+    ui.app = ACTION_APP_HELL;
+    cfg = (typeof(cfg)){.freq = {14076000, 14076000}, .mode = {radio_mode_usb_dig, radio_mode_usb_dig}, .pwr = 5.0f};
+    reset();
+    sc.event_at_s = 1.0f;
+    sc.event      = key_again;
+    no = gui_tune(TUNE_BY_RADIO);
+    check(!no && seen.rf == 14077500 && as_set(), "the tone on 14.077.500, where Feld Hell transmits");
+
     puts("-- SSTV open in LSB on 7.171, its picture at 1900 Hz; the key again 1 s in");
     ui.app = ACTION_APP_SSTV;
     cfg = (typeof(cfg)){.freq = {7171000, 7171000}, .mode = {radio_mode_lsb, radio_mode_lsb}, .pwr = 5.0f};

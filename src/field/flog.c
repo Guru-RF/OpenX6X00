@@ -83,7 +83,7 @@ const char *field_qso_mode(const char *app, int mode, int32_t hz) {
     static const char *const apps[][2] = {
         {"FT8", "FT8"},     {"FT4", "FT4"},       {"FT2", "FT2"},   {"JS8", "JS8"},   {"PSK31", "PSK31"},
         {"PSK63", "PSK63"}, {"Olivia", "OLIVIA"}, {"JTTY", "JTTY"}, {"RTTY", "RTTY"}, {"SSTV", "SSTV"},
-        {"WSPR", "WSPR"},   {"Contestia", "CONTESTI"},
+        {"WSPR", "WSPR"},   {"Contestia", "CONTESTI"}, {"Feld Hell", "HELL"},
     };
     const char *ftx = ftx_by_freq(hz);
 

@@ -80,6 +80,7 @@
 #include "recorder_window.h"
 #include "wifi_window.h"
 #include "dialog_psk.h"
+#include "dialog_hell.h"
 #include "dialog_olivia.h"
 #include "dialog_jtty.h"
 #include "app_sstv.h"
@@ -688,6 +689,7 @@ static const char *app_name(press_action_t a) {
         case ACTION_APP_PSK:        return dialog_psk_is_63() ? "PSK63" : "PSK31";
         case ACTION_APP_OLIVIA:     return dialog_olivia_is_contestia() ? "Contestia" : "Olivia";
         case ACTION_APP_JTTY:       return "JTTY";
+        case ACTION_APP_HELL:       return "Feld Hell";
         case ACTION_APP_CHANNELS:   return "Channels";
         case ACTION_APP_BIRDIE:     return "Birdie Cal";
         case ACTION_APP_PROPAGATION: return "Propagation";
@@ -774,6 +776,10 @@ static void start_app(press_action_t app_action, int32_t rtty_freq, int32_t rtty
             dialog_app_memory("JTTY");
             radio_set_digi_cap(true);
             break;
+        case ACTION_APP_HELL:
+            dialog_app_memory("Hell");
+            radio_set_digi_cap(true);
+            break;
         case ACTION_APP_RTTY:
             radio_set_digi_cap(true);
             break;
@@ -806,6 +812,7 @@ static void start_app(press_action_t app_action, int32_t rtty_freq, int32_t rtty
         {ACTION_APP_PSK, &dialog_psk},
         {ACTION_APP_OLIVIA, &dialog_olivia},
         {ACTION_APP_JTTY, &dialog_jtty},
+        {ACTION_APP_HELL, &dialog_hell},
         {ACTION_APP_WEFAX, &dialog_wefax},
         {ACTION_APP_NAVTEX, &dialog_navtex},
         {ACTION_APP_JS8, &dialog_js8},
@@ -911,6 +918,7 @@ void main_screen_action(press_action_t action) {
                 action == ACTION_APP_FLIGHTS || action == ACTION_APP_AERO || action == ACTION_APP_CB ||
                 action == ACTION_APP_METEO || action == ACTION_APP_MAIL || action == ACTION_APP_HFDL ||
                 action == ACTION_APP_XOTA || action == ACTION_APP_CW_CONSOLE || action == ACTION_APP_SWL ||
+                action == ACTION_APP_HELL ||
                 action == ACTION_APP_FREEDV || action == ACTION_APP_SVX || action == ACTION_APP_DMR) {
                 main_screen_start_app(action);
             }
@@ -1913,7 +1921,7 @@ static void mic_key_cb(lv_event_t *e) {
         /* Hand mic V/M: the CHANNELS window, not over an app that has the screen */
         case HKEY_VM: {
             bool app_open = dialog_wefax->run || dialog_navtex->run || dialog_freedv->run || dialog_sstv->run || dialog_js8->run ||
-                            dialog_psk->run || dialog_olivia->run || dialog_jtty->run;
+                            dialog_psk->run || dialog_olivia->run || dialog_jtty->run || dialog_hell->run;
 
             if (!app_open && tap) dialog_construct(dialog_channels, obj);
             break;

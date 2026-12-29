@@ -20,6 +20,7 @@ target_sources(${PROJECT_NAME} PUBLIC
     dialog_olivia.c olivia.c olivia_app.c olivia_demod.c olivia_macro.c olivia_mod.c olivia_resamp.c
     olivia_rx.c olivia_tx.c
     dialog_jtty.c jtty.c jtty_rx.c jtty_tx.c
+    dialog_hell.c feld_hell.c
     digi_freqs.c
     digi_textlog.c digi_history.c
     tx_player.c tx_level.c voice_eq.c bt_micgain.c

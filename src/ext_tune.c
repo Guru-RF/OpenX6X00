@@ -22,6 +22,7 @@
 #include "olivia_tx.h"
 #include "params/params.h"
 #include "psk_tx.h"
+#include "feld_hell.h"
 #include "radio.h"
 #include "scheduler.h"
 #include "screen_main.h"
@@ -53,6 +54,7 @@ static int32_t app_offset(void) {
         case ACTION_APP_JS8:    return params.js8_tx_freq.x;
         case ACTION_APP_WSPR:   return param_i_get(cfg_wspr_tx_freq);
         case ACTION_APP_PSK:    return psk_tx_get_center();
+        case ACTION_APP_HELL:   return HELL_TONE_HZ;
         case ACTION_APP_OLIVIA: return olivia_tx_get_center();
         case ACTION_APP_JTTY:   return jtty_tx_get_freq();
         case ACTION_APP_RTTY:   return params.rtty_center;
