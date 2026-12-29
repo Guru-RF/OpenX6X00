@@ -24,7 +24,8 @@ TS_SCRIPT=<file> and TS_UPDATER=<file> run the cases on another x6100-tailscale 
 7. A program not known (no pin of it): never started, downloaded over; while the download fails nothing runs.
 8. Tailscale off: nothing started, nothing downloaded.
 9. restart, after a firmware update: a supervisor of the version before (as its status says) is stopped with SIGTERM,
-   the setting kept, and one that waits for its lock follows; nothing when the pinned version runs, or when off.
+   the setting kept, and one that waits for its lock follows. The same binary needs a restart too if it was
+   launched without the Wavelog proxy. Nothing when both match, or when off.
 10. run wait follows a supervisor that still holds the lock, once it lets go; run alone leaves at once.
 11. x6100-update confirm runs x6100-tailscale restart when it confirms a version, not when nothing is pending, and
     the confirm stands whatever the helper does.
@@ -60,6 +61,7 @@ import tempfile
 import threading
 import time
 import unittest
+from unittest import mock
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.join(HERE, "..", "..")
@@ -231,6 +233,8 @@ class Supervisor(unittest.TestCase):
         Server.waiting.clear()
         Server.release.clear()
         self.addCleanup(self.let_go)
+
+        self.start_daemon = g["start_daemon"]
 
         def start_daemon():
             with open(g["BIN"], "rb") as f:
@@ -501,6 +505,17 @@ class Supervisor(unittest.TestCase):
         self.supervise(2)
         self.assertEqual((self.started, Server.seen), ([VERSION], []))
         self.assertEqual(self.running()[-1]["version"], VERSION)
+        self.assertEqual(self.running()[-1]["proxy"], self.g["HTTP_PROXY"])
+
+    def test_proxy_listener(self):
+        # Inspect the real launch arguments without mounting anything or starting tailscaled.
+        self.g["drop_tmpfs"] = lambda: None
+        with mock.patch.object(subprocess, "Popen") as launch:
+            self.start_daemon()
+        args = launch.call_args.args[0]
+        self.assertIn("--tun=userspace-networking", args)
+        self.assertIn("--outbound-http-proxy-listen=" + self.g["HTTP_PROXY"], args)
+        self.assertRegex(self.g["HTTP_PROXY"], r"^127\.0\.0\.2:\d+$")
 
     def test_7_program_not_known(self):
         self.put(ODD)
@@ -532,10 +547,17 @@ class Supervisor(unittest.TestCase):
         self.assertEqual(self.spawned, [{"wait": True}])
         with open(self.g["CONF"]) as f:
             self.assertEqual(f.read(), "enabled=1\nfunnel=1\n")       # the setting kept, Funnel's too
-        # the pinned version runs already: left alone
+        # Same binary, supervisor from before the proxy: hand over too.
         self.spawned.clear()
         p, marker = self.holder(30)
         self.write_status(state="running", text="Connected", version=VERSION)
+        self.assertEqual(self.g["main"](["restart"]), 0)
+        p.wait(10)
+        self.assertEqual(self.spawned, [{"wait": True}])
+        # Both the version and the proxy match: left alone.
+        self.spawned.clear()
+        p, marker = self.holder(30)
+        self.write_status(state="running", text="Connected", version=VERSION, proxy=self.g["HTTP_PROXY"])
         self.assertEqual(self.g["main"](["restart"]), 0)
         time.sleep(0.3)
         self.assertEqual((p.poll(), os.path.exists(marker), self.spawned), (None, False, []))

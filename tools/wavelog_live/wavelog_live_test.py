@@ -16,6 +16,7 @@ Radio to Wavelog
 3. One post against the stand-in: the path (index.php/api/radio), the key in the body; success, 429 with its
    retry_after, a read-only key and a refused key (refused: no more until a Save), a page that is not Wavelog's, no
    server at all, an API v2 token (refused before anything is sent).
+   Over Tailscale (#433): a loopback proxy forwards live posts and queued QSOs to the stand-in. Off sends neither.
 4. The thread: it posts once the radio settled and again when it moves, says what went on the page, stops when the
    switch goes off; with no network it says it once (one log line, one line on the page) and tries again at longer and
    longer waits, not once a poll; with the GUI not answering it waits and posts nothing.
@@ -34,6 +35,7 @@ Wavelog to radio, /cat/<token>/<Hz>/<mode> through bottle's WSGI app
 9. The other routes as they were: no CORS header on them, the preflight not answered, a change from Wavelog's site
    refused.
 """
+import http.client
 import http.server
 import io
 import json
@@ -42,6 +44,8 @@ import os
 import shutil
 import socket
 import socketserver
+import ssl
+import subprocess
 import sys
 import tempfile
 import threading
@@ -415,6 +419,141 @@ class PostTest(Base):
         self.assertEqual(res[0], "refused")
         self.assertIn("wl2_", res[1])
         self.assertEqual(self.wavelog.posts, [], "nothing sent with an API v2 token")
+
+
+class TailnetTest(Base):
+    def setUp(self):
+        self.wavelog = Wavelog()
+        self.addCleanup(self.wavelog.close)
+        target = self.wavelog.server
+        self.requests = seen = []
+
+        class Proxy(http.server.BaseHTTPRequestHandler):
+            def do_POST(self):
+                seen.append((self.path, self.headers["Host"]))
+                body = self.rfile.read(int(self.headers["Content-Length"]))
+                if self.server.redirect:
+                    self.send_response(302)
+                    self.send_header("Location", self.server.redirect)
+                    self.end_headers()
+                    return
+                # Only ever forward to the local stand-in, regardless of the URL.
+                conn = http.client.HTTPConnection(*target.server_address, timeout=3)
+                try:
+                    conn.request("POST", urllib.parse.urlsplit(self.path).path, body, dict(self.headers))
+                    with conn.getresponse() as r:
+                        self.send_response(r.status)
+                        self.end_headers()
+                        self.wfile.write(r.read())
+                finally:
+                    conn.close()
+
+            def do_CONNECT(self):
+                seen.append(self.path)
+                self.send_response(200)
+                self.end_headers()
+                try:
+                    with self.server.tls.wrap_socket(self.connection, server_side=True) as s:
+                        target.finish_request(s, self.client_address)
+                except ssl.SSLError:   # the client refused the test certificate
+                    pass
+
+            def log_message(self, *args):
+                pass
+
+        self.proxy = http.server.ThreadingHTTPServer(("127.0.0.2", 0), Proxy)
+        self.proxy.redirect = None
+        threading.Thread(target=self.proxy.serve_forever, args=(0.02,), daemon=True).start()
+        self.addCleanup(self.proxy.server_close)
+        self.addCleanup(self.proxy.shutdown)
+        self.h = wl.helper()
+        self.enterContext(mock.patch.multiple(self.h, TAILSCALE_CONF=apps.TAILSCALE_CONF,
+                                              TAILSCALE_STATUS=apps.TAILSCALE_STATUS, FIELD_DIR=settings.FIELD_DIR,
+                                              LOGS_DIR=settings.FIELD_DIR))
+        self.enterContext(mock.patch.dict(os.environ, no_proxy="*"))
+        lookup = socket.getaddrinfo
+
+        def loopback(host, *args, **kwargs):
+            self.assertIn(host, ("127.0.0.1", "127.0.0.2"), "only the stand-ins may be contacted")
+            return lookup(host, *args, **kwargs)
+
+        self.enterContext(mock.patch.object(socket, "getaddrinfo", loopback))
+        self.conf = {"url": "http://log.example.ts.net:8080/wl", "key": KEY, "enabled": "1", "station_id": "1",
+                     "since": "1"}
+        self.body = {"radio": "X6100", "frequency": 7074000, "mode": "FT8", "power": 5.0}
+        self.switch(True)
+        self.status("running")
+
+    def status(self, state):
+        with open(apps.TAILSCALE_STATUS, "w") as f:
+            f.write(f"state={state}\nproxy=127.0.0.2:{self.proxy.server_port}\n")
+
+    def switch(self, on):
+        with open(apps.TAILSCALE_CONF, "w") as f:
+            f.write(f"enabled={int(on)}\n")
+
+    def test_hosts(self):
+        for host in ("Log.Example.TS.NET.", "100.64.0.1", "100.127.255.254", "fd7a:115c:a1e0::1234"):
+            self.assertTrue(self.h.tailnet_host(host), host)
+        for host in ("log", "log.ts.net.example.org", "notts.net", "100.63.255.255", "100.128.0.1", "fd00::1"):
+            self.assertFalse(self.h.tailnet_host(host), host)
+
+    def test_live_and_queue(self):
+        with open(os.path.join(settings.FIELD_DIR, "test.adi"), "w") as f:
+            f.write("<call:6>DL1ABC<qso_date:8>20261201<time_on:6>130000<mode:2>CW<eor>")
+        qso = dict(self.conf, url="http://100.64.1.2")
+        # The proxy is still listening, and status still says running while the supervisor stops.
+        self.switch(False)
+        with mock.patch.object(socket, "getaddrinfo", side_effect=AssertionError("unexpected network lookup")):
+            self.assertEqual(wl.post(self.conf, self.body)[0], "retry")
+            self.assertTrue(self.h.cmd_sync(qso).startswith("retry 1 "))
+        self.assertEqual((self.requests, self.wavelog.posts), ([], []))
+        self.switch(True)
+        self.assertEqual(wl.post(self.conf, self.body), ("ok", ""))
+        self.wavelog.answer = (201, {"status": "created"})
+        self.assertTrue(self.h.cmd_sync(qso).startswith("ok 1 "))
+        self.assertEqual(self.requests, [("http://log.example.ts.net:8080/wl/index.php/api/radio", "log.example.ts.net:8080"),
+                                         ("http://100.64.1.2/index.php/api/qso", "100.64.1.2")])
+        live, upload = self.wavelog.posts
+        self.assertEqual(live[:2], ("/wl/index.php/api/radio", dict(self.body, key=KEY)))
+        self.assertEqual(upload[0], "/index.php/api/qso")
+        self.assertIn("DL1ABC", upload[1]["string"])
+        self.assertEqual(self.h.load_json(os.path.join(settings.FIELD_DIR, "wavelog.queue"), None), [])
+
+    def test_direct_and_disconnected(self):
+        for enabled in (True, False):
+            self.switch(enabled)
+            self.assertEqual(wl.post(dict(self.conf, url=self.wavelog.url), self.body), ("ok", ""))
+        self.assertEqual(len(self.wavelog.posts), 2)
+        self.switch(True)
+        for state in ("login", "starting", "off"):
+            self.status(state)
+            self.assertEqual(wl.post(self.conf, self.body)[0], "retry")
+        self.tailscale("running")   # a supervisor without the proxy
+        self.assertEqual(wl.post(self.conf, self.body)[0], "retry")
+        self.assertEqual(self.requests, [])
+
+    def test_redirect_cannot_bypass_proxy(self):
+        self.proxy.redirect = self.wavelog.url
+        self.assertIn("HTTP 302", wl.post(self.conf, self.body)[1])
+        self.assertEqual(len(self.requests), 1)
+        self.assertEqual(self.wavelog.posts, [])
+
+    @unittest.skipUnless(shutil.which("openssl"), "openssl needed for a temporary certificate")
+    def test_https(self):
+        cert, key = self.root + "/cert.pem", self.root + "/key.pem"
+        subprocess.run(["openssl", "req", "-x509", "-newkey", "rsa:2048", "-nodes", "-days", "1",
+                        "-subj", "/CN=log.example.ts.net", "-addext", "subjectAltName=DNS:log.example.ts.net",
+                        "-out", cert, "-keyout", key], check=True, capture_output=True)
+        self.proxy.tls = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+        self.proxy.tls.load_cert_chain(cert, key)
+        conf = dict(self.conf, url="https://log.example.ts.net:8443")
+        self.assertEqual(wl.post(conf, self.body)[0], "refused")
+        self.assertEqual(self.wavelog.posts, [])
+        with mock.patch.dict(os.environ, SSL_CERT_FILE=cert):
+            self.assertEqual(wl.post(conf, self.body), ("ok", ""))
+        self.assertEqual(self.requests, ["log.example.ts.net:8443"] * 2)
+        self.assertEqual(self.wavelog.posts[0][0], "/index.php/api/radio")
 
 
 def wait_for(cond, timeout=10.0):
