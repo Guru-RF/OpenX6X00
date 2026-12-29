@@ -14027,6 +14027,20 @@ msgid ""
 msgstr ""
 
 #: src/settings_window.cpp
+msgid "CW bar position"
+msgstr "CW-Balkenposition"
+
+#: src/settings_window.cpp
+msgid ""
+" Top \n"
+" Middle \n"
+" Bottom "
+msgstr ""
+" Oben \n"
+" Mitte \n"
+" Unten "
+
+#: src/settings_window.cpp
 msgid "INTERFACE"
 msgstr "OBERFLÄCHE"
 

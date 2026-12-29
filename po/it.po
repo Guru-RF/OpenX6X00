@@ -13995,6 +13995,20 @@ msgid ""
 msgstr ""
 
 #: src/settings_window.cpp
+msgid "CW bar position"
+msgstr "Posizione barre CW"
+
+#: src/settings_window.cpp
+msgid ""
+" Top \n"
+" Middle \n"
+" Bottom "
+msgstr ""
+" Alto \n"
+" Centro \n"
+" Basso "
+
+#: src/settings_window.cpp
 msgid "INTERFACE"
 msgstr "INTERFACCIA"
 

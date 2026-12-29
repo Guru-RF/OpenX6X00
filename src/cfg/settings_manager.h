@@ -873,6 +873,9 @@ class SettingsManager {
     // freq_strip.c), back on the spectrum while the strip has no room for them
     Parameter<int32_t> p_cw_tune_place{"cw_tune_place", 0, 0, 1,
         StorageType::GLOBAL, pending_writes_, &global_params_};
+    // CW bar position on the spectrum (#606): Top, Middle, Bottom. The decoder's WPM stays put.
+    Parameter<int32_t> p_cw_tune_position{"cw_tune_position", 0, 0, 2,
+        StorageType::GLOBAL, pending_writes_, &global_params_};
 
     // Text log of the keyboard modes (digi_textlog.c, #55): on by default, and the most the folder keeps, MB
     Parameter<int32_t> p_textlog{"textlog", true, 0, 1,

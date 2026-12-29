@@ -14446,6 +14446,20 @@ msgstr ""
 " Franja de frecuencia "
 
 #: src/settings_window.cpp
+msgid "CW bar position"
+msgstr "Posición de barras CW"
+
+#: src/settings_window.cpp
+msgid ""
+" Top \n"
+" Middle \n"
+" Bottom "
+msgstr ""
+" Arriba \n"
+" Centro \n"
+" Abajo "
+
+#: src/settings_window.cpp
 msgid "INTERFACE"
 msgstr "INTERFAZ"
 
