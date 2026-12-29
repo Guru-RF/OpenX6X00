@@ -35,6 +35,7 @@ extern "C" {
 #include "walkie.h"
 #include "cw_field.h"
 #include "front_keys.h"
+#include "freq_entry.h"
 #include "control_owner.h"
 #include "screen_light.h"
 #include "rtty_send.h"
@@ -443,6 +444,10 @@ static button_data_t btn_mem[] = {mem_btn("Set 1", 1), mem_btn("Set 2", 2), mem_
 /* APP; the digital mode apps are in the Modes menu */
 static button_data_t btn_modes = app_btn("Modes", ACTION_APP_MODES);
 static button_data_t btn_cluster = app_btn("Cluster", ACTION_APP_CLUSTER);
+static button_data_t btn_freq = {.type = BTN_TEXT, .label = "Frequency",
+                                 .press = [](button_data_t *) {
+                                     if (!main_screen_freq_locked()) main_screen_open_dialog(dialog_freq);
+                                 }};
 static button_data_t btn_xota = app_btn("xOTA\nHunter", ACTION_APP_XOTA);
 static button_data_t btn_cwconsole = app_btn("CW\nConsole", ACTION_APP_CW_CONSOLE);
 static button_data_t btn_swr = app_btn("SWR\nScan", ACTION_APP_SWRSCAN);
@@ -542,15 +547,15 @@ static buttons_page_t page_mfk_2 = {{&btn_mfk_p2, &btn_agc, &btn_comp, &btn_if_s
 static buttons_page_t page_mfk_3 = {{&btn_mfk_p3, &btn_wf_mode, &btn_span_wider, &btn_span_narrower, &btn_screen_rec}};
 static buttons_page_t page_mfk_4 = {{&btn_mfk_p4, &btn_wf_3d, &btn_3d_depth, &btn_3d_tilt, &btn_3d_floor}};
 
-static buttons_page_t page_app_1 = {{&btn_app_p1, &btn_modes, &btn_cluster, &btn_swr, &btn_rec}};
-static buttons_page_t page_app_2 = {{&btn_app_p2, &btn_settings, &btn_cwt, &btn_field, &btn_chans}};
+static buttons_page_t page_app_1 = {{&btn_app_p1, &btn_modes, &btn_cluster, &btn_freq, &btn_rec}};
+static buttons_page_t page_app_2 = {{&btn_app_p2, &btn_swr, &btn_settings, &btn_cwt, &btn_field}};
 /* Screen rec: the MFK 3:4 one too */
-static buttons_page_t page_app_3 = {{&btn_app_p3, &btn_bands, &btn_gps, &btn_screen_rec, &btn_cwkbd}};
-static buttons_page_t page_app_4 = {{&btn_app_p4, &btn_prop, &btn_scan, &btn_iradio, &btn_zello}};
+static buttons_page_t page_app_3 = {{&btn_app_p3, &btn_chans, &btn_bands, &btn_gps, &btn_screen_rec}};
+static buttons_page_t page_app_4 = {{&btn_app_p4, &btn_cwkbd, &btn_prop, &btn_scan, &btn_iradio}};
 /* SVXConnect next to Zello, the voice links one after the other */
-static buttons_page_t page_app_5 = {{&btn_app_p5, &btn_svx, &btn_flights, &btn_aero, &btn_cb}};
-static buttons_page_t page_app_6 = {{&btn_app_p6, &btn_meteo, &btn_mail, &btn_dmr, &btn_hfdl}};
-static buttons_page_t page_app_7 = {{&btn_app_p7, &btn_xota, &btn_cwconsole}};
+static buttons_page_t page_app_5 = {{&btn_app_p5, &btn_zello, &btn_svx, &btn_flights, &btn_aero}};
+static buttons_page_t page_app_6 = {{&btn_app_p6, &btn_cb, &btn_meteo, &btn_mail, &btn_dmr}};
+static buttons_page_t page_app_7 = {{&btn_app_p7, &btn_hfdl, &btn_xota, &btn_cwconsole, &btn_swl}};
 
 static buttons_page_t page_key_1 = {{&btn_key_p1, &btn_key_speed, &btn_key_vol, &btn_key_train, &btn_key_tone}};
 static buttons_page_t page_key_2 = {{&btn_key_p2, &btn_key_mode, &btn_iambic, &btn_qsk, &btn_ratio}};
@@ -576,20 +581,19 @@ buttons_group_t buttons_group_dfl = {&page_dfl};
 buttons_group_t buttons_group_vm = {&page_mem_1, &page_mem_2};
 
 /* The APP pages as they come, four apps to a page in this order. Settings > Apps hides apps (cfg/apps_list.h, #351):
- * app_pages_fill() then puts the ones left on the pages in the same order, closed up, on as many pages as they need */
+ * app_pages_fill() then puts the ones left on the pages in the same order, closed up, on as many pages as they need.
+ * Frequency is a front-key shortcut only. APPID_COUNT is outside the grid's IDs, so apps_hidden_has leaves it visible. */
 static const struct {
     button_data_t *btn;
     app_id_t       id;
 } app_btns[] = {
-    {&btn_modes, APPID_MODES},       {&btn_cluster, APPID_CLUSTER},       {&btn_swr, APPID_SWRSCAN},
-    {&btn_rec, APPID_RECORDER},      {&btn_settings, APPID_SETTINGS},     {&btn_cwt, APPID_CWTRAINER},
-    {&btn_field, APPID_FIELD},       {&btn_chans, APPID_CHANNELS},        {&btn_bands, APPID_BANDS},
-    {&btn_gps, APPID_GPS},           {&btn_screen_rec, APPID_SCREEN_REC}, {&btn_cwkbd, APPID_CW_KBD},
-    {&btn_prop, APPID_PROPAGATION},  {&btn_scan, APPID_SCAN},             {&btn_iradio, APPID_IRADIO},
-    {&btn_zello, APPID_ZELLO},       {&btn_svx, APPID_SVX},               {&btn_flights, APPID_FLIGHTS},
-    {&btn_aero, APPID_AERO},         {&btn_cb, APPID_CB},                 {&btn_meteo, APPID_METEO},
-    {&btn_mail, APPID_MAIL},         {&btn_dmr, APPID_DMR},               {&btn_hfdl, APPID_HFDL},
-    {&btn_xota, APPID_XOTA},         {&btn_cwconsole, APPID_CW_CONSOLE}, {&btn_swl, APPID_SWL},
+    {&btn_modes, APPID_MODES},      {&btn_cluster, APPID_CLUSTER},   {&btn_freq, APPID_COUNT},           {&btn_rec, APPID_RECORDER},
+    {&btn_swr, APPID_SWRSCAN},      {&btn_settings, APPID_SETTINGS}, {&btn_cwt, APPID_CWTRAINER},        {&btn_field, APPID_FIELD},
+    {&btn_chans, APPID_CHANNELS},   {&btn_bands, APPID_BANDS},       {&btn_gps, APPID_GPS},              {&btn_screen_rec, APPID_SCREEN_REC},
+    {&btn_cwkbd, APPID_CW_KBD},     {&btn_prop, APPID_PROPAGATION},  {&btn_scan, APPID_SCAN},            {&btn_iradio, APPID_IRADIO},
+    {&btn_zello, APPID_ZELLO},      {&btn_svx, APPID_SVX},           {&btn_flights, APPID_FLIGHTS},      {&btn_aero, APPID_AERO},
+    {&btn_cb, APPID_CB},            {&btn_meteo, APPID_METEO},       {&btn_mail, APPID_MAIL},            {&btn_dmr, APPID_DMR},
+    {&btn_hfdl, APPID_HFDL},        {&btn_xota, APPID_XOTA},         {&btn_cwconsole, APPID_CW_CONSOLE}, {&btn_swl, APPID_SWL},
 };
 
 #define APP_BTNS  ARRAY_SIZE(app_btns)

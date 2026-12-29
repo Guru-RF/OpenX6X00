@@ -312,20 +312,24 @@ With all apps visible, the APP button opens seven pages of apps and tools.
 
 | Page | Buttons |
 |---|---|
-| APP 1:7 | Modes, Cluster, SWR Scan, RX Recorder |
-| APP 2:7 | Settings, CW Trainer, Field Ops, Channels |
-| APP 3:7 | Bands, GPS / Clock, Screen rec, CW Keyboard |
-| APP 4:7 | Propagation, Scanner, Internet radio, Zello |
-| APP 5:7 | SVXConnect, Flights, HF Air Band, CB |
-| APP 6:7 | Weather, Mail, DMR, HFDL |
-| APP 7:7 | xOTA Hunter, CW Console, SWL list |
+| APP 1:7 | Modes, Cluster, Frequency, RX Recorder |
+| APP 2:7 | SWR Scan, Settings, CW Trainer, Field Ops |
+| APP 3:7 | Channels, Bands, GPS / Clock, Screen rec |
+| APP 4:7 | CW Keyboard, Propagation, Scanner, Internet radio |
+| APP 5:7 | Zello, SVXConnect, Flights, HF Air Band |
+| APP 6:7 | CB, Weather, Mail, DMR |
+| APP 7:7 | HFDL, xOTA Hunter, CW Console, SWL list |
+
+**Frequency** (F4 on APP 1:7) opens the same MHz entry box as F-INP on the
+hand mic or `f` on a keyboard when the frequency is unlocked. It stays on
+the button bar and has no tile in the APP grid.
 
 With Icon menus on (Settings > Display > INTERFACE, on by default) APP also
 opens the same apps as a grid of tiles over these pages, with Walkie and
 Birdie Cal besides: the MFK chooses a tile, a press opens it, APP or ESC
 closes the grid. Four rows are in sight; the grid scrolls to the rows below
 as the MFK goes there (or by a swipe on the touch screen). "APP > CW Keyboard" in this manual is the tile, or the
-button on APP 3:7.
+button on APP 4:7.
 
 Apps you do not use can be taken out of both (issue #351): Settings > Apps
 has a switch for each (see [Apps tab](#apps-tab)). The others close up: the
@@ -3758,7 +3762,7 @@ Not tried on a radio with a transverter yet: checked on the PC build.
 
 ### SWR scan and the tuner
 
-SWR scan: APP 1:7 > SWR Scan. It transmits a carrier (AM on the X6100, FM on
+SWR scan: APP 2:7 > SWR Scan. It transmits a carrier (AM on the X6100, FM on
 the X6200) and sweeps it across the span around the frequency the radio
 transmits on (the other VFO in split), drawing the SWR as it goes. The scan
 opens at 1 W on both radios. A lower PWR setting still limits the carrier.
@@ -7753,7 +7757,7 @@ list (the carrier), as aircraft and ground stations use them.
 
 ### HFDL
 
-APP > HFDL (APP 6:7) receives HF Data Link transmissions on the X6100 and
+APP > HFDL (APP 7:7) receives HF Data Link transmissions on the X6100 and
 X6200. It runs dumphfdl on the radio. No PC, Internet connection or map
 download is needed.
 
@@ -7779,7 +7783,7 @@ voice, open it to cover about 200 to 2700 Hz.
 
 ### CB
 
-APP > CB (APP 5:7, or a long-press action): the 27 MHz Citizens Band
+APP > CB (APP 6:7, or a long-press action): the 27 MHz Citizens Band
 channels of a country's plan, each with its frequency, the mode it is
 tuned in and what the plan keeps it for (9 emergency, 19 the road in most
 countries).
@@ -7974,7 +7978,7 @@ Internet radio stations, which anyone can add a station to.
 
 ### Zello
 
-APP > Zello (APP 4:7, or a long-press action) puts the radio on a channel of
+APP > Zello (APP 5:7, or a long-press action) puts the radio on a channel of
 Zello, the push-to-talk voice service on the internet (the free Zello, as in
 the app on a phone). It needs
 the network (WiFi, Ethernet or USB) and goes over the internet only: talking
