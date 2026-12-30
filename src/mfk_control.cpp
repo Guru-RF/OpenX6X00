@@ -60,10 +60,10 @@ bool mfk_digital_power(int32_t steps) {
             return false;
     }
 
-    /* Step from the displayed power. A setting above 7 W comes back on exit if the operator
+    /* Step from the displayed power. A setting above the cap comes back on exit if the operator
      * only turns up against the stop. The setting rounds and applies the supply and transverter limits. */
     float watts = tx_player_power();
-    float next = std::clamp(watts + steps * BOARD_PWR_STEP, BOARD_PWR_MIN, TX_PLAYER_MAX_PWR_W);
+    float next = std::clamp(watts + steps * BOARD_PWR_STEP, BOARD_PWR_MIN, tx_digital_cap());
     if (next != watts) cfg_pwr_set(next);
     knobs_show_digital_power(tx_player_power());
     return true;

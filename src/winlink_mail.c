@@ -63,6 +63,7 @@
 #include <string.h>
 #include <strings.h>
 #include <sys/socket.h>
+#include <sys/stat.h>
 #include <sys/wait.h>
 #include <time.h>
 #include <unistd.h>
@@ -244,6 +245,8 @@ typedef struct {
 
 static void load_gateways(void);
 static void modem_followed(void);
+static void modem_done(int rc, cJSON *out);
+static void verityrf_page(unsigned visit, bool keep);
 
 /* A helper with its stdin on a socket (the GUI never dies of SIGPIPE writing to one that has gone: MSG_NOSIGNAL) and
  * its stdout on a pipe; its stderr to nowhere. -1: it did not start */
@@ -314,6 +317,9 @@ static void job_done_cb(void *arg) {
     cJSON     *out = NULL;
 
     if (r->gen != gen || !body) {
+        if (r->cb == modem_done) {
+            verityrf_page(r->gen, false);  /* left while the helper was still choosing */
+        }
         free(r->out);
         return;
     }
@@ -1709,7 +1715,6 @@ static void listen_view_cb(button_data_t *b);
 static void listen_onoff_cb(button_data_t *b);
 static void monitor_cb(button_data_t *b);
 static void modem_go_cb(button_data_t *b);
-static void modem_done(int rc, cJSON *out);
 
 static const char *box_label(void) {
     static char s[64];
@@ -1729,7 +1734,7 @@ static const char *modem_label(void) {
     return s;
 }
 
-/* The modem row (page 4): the modems by the names x6100-winlink uses, the chosen one marked now and the
+/* The modem keys (pages 3 and 4): the modems by the names x6100-winlink uses, the chosen one marked now and the
  * one being switched to next */
 static const char *modem_row_label(const char *id, const char *name) {
     static char s[32];
@@ -1748,6 +1753,7 @@ static const char *modem_ardop_label(void)   { return modem_row_label("ardop", "
 static const char *modem_mercury_label(void) { return modem_row_label("mercury", "Mercury"); }
 static const char *modem_xara_label(void)    { return modem_row_label("xara", "XARA"); }
 static const char *modem_data2g_label(void)  { return modem_row_label("data2g", "Data2G"); }
+static const char *modem_verityrf_label(void) { return modem_row_label("verityrf", "VerityRF"); }
 
 /* A modem the helper lists among this radio's: false when its program is not on this radio, and the row's button
  * for it is dark */
@@ -1833,12 +1839,13 @@ static button_data_t btn_mod_ardop   = {.type = BTN_TEXT_FN, .label_fn = modem_a
 static button_data_t btn_mod_mercury = {.type = BTN_TEXT_FN, .label_fn = modem_mercury_label, .press = modem_go_cb};
 static button_data_t btn_mod_xara    = {.type = BTN_TEXT_FN, .label_fn = modem_xara_label, .press = modem_go_cb};
 static button_data_t btn_mod_data2g  = {.type = BTN_TEXT_FN, .label_fn = modem_data2g_label, .press = modem_go_cb};
+static button_data_t btn_mod_verityrf = {.type = BTN_TEXT_FN, .label_fn = modem_verityrf_label, .press = modem_go_cb};
 
 static buttons_page_t page_list_1 = {{&btn_l1, &btn_box, &btn_new, &btn_conn, &btn_close}};
-/* Close is on pages 1 and 3 (and Esc) */
+/* Close is on pages 1 and 3 (and Esc): all four pages use all five buttons */
 static buttons_page_t page_list_2 = {{&btn_l2, &btn_onoff, &btn_modem, &btn_pass, &btn_refresh}};
-/* Listen and APRS on page 3, away from the buttons pressed every day. */
-static buttons_page_t page_list_3 = {{&btn_l3, &btn_listen, &btn_aprs, NULL, &btn_close3}};
+/* Listen, APRS and Data2G on page 3, away from the buttons pressed every day. */
+static buttons_page_t page_list_3 = {{&btn_l3, &btn_listen, &btn_aprs, &btn_mod_data2g, &btn_close3}};
 
 static button_data_t btn_aprs_title = {.type = BTN_TEXT, .label = "(APRS 1:1)"};
 static button_data_t btn_aprs_prev = {.type = BTN_TEXT, .label = "Previous", .press = aprs_step_cb};
@@ -1848,7 +1855,7 @@ static button_data_t btn_aprs_back = {.type = BTN_TEXT, .label = "Back", .press 
 static buttons_page_t page_aprs = {{&btn_aprs_title, &btn_aprs_prev, &btn_aprs_next, &btn_beacon, &btn_aprs_back}};
 /* The modem row: each modem of this radio chosen straight, beside the Modem button that goes through them
  * one by one (#322, #323) */
-static buttons_page_t page_list_4 = {{&btn_l4, &btn_mod_ardop, &btn_mod_mercury, &btn_mod_xara, &btn_mod_data2g}};
+static buttons_page_t page_list_4 = {{&btn_l4, &btn_mod_ardop, &btn_mod_mercury, &btn_mod_xara, &btn_mod_verityrf}};
 
 static button_data_t  btn_rd      = {.type = BTN_TEXT, .label = "(READ 1:1)"};
 static button_data_t  btn_reply   = {.type = BTN_TEXT, .label = "Reply", .press = reply_cb};
@@ -1927,9 +1934,11 @@ static void load_page(void) {
                 buttons_refresh(&btn_mod_mercury);
                 buttons_refresh(&btn_mod_xara);
                 buttons_refresh(&btn_mod_data2g);
+                buttons_refresh(&btn_mod_verityrf);
                 buttons_disabled(&btn_mod_ardop, !modem_listed("ardop"));
                 buttons_disabled(&btn_mod_mercury, !modem_listed("mercury"));
                 buttons_disabled(&btn_mod_xara, !modem_listed("xara"));
+                buttons_disabled(&btn_mod_verityrf, !modem_listed("verityrf"));
                 buttons_disabled(&btn_mod_data2g, !modem_listed("data2g"));
             }
             break;
@@ -2031,14 +2040,23 @@ static bool popup_first(void) {
     return true;
 }
 
+static bool modem_job(const char *id) {
+    char owner[48];
+
+    snprintf(owner, sizeof(owner), "mail-%d-%u", (int)getpid(), gen);
+    return job_start(modem_done, NULL, SUPERVISOR, "modem", id, !strcmp(id, "verityrf") ? owner : NULL);
+}
+
 /* The modem row: this button's modem becomes the chosen one, the Modem button's way with the step through them
  * left out: Pat restarts with it, the modem that runs stops and this one starts. Not during a connection (Pat
  * restarts for another modem), and one switch at a time */
 static void modem_go_cb(button_data_t *b) {
     const char *id   = b == &btn_mod_data2g ? "data2g" :
-                       b == &btn_mod_xara ? "xara" : b == &btn_mod_mercury ? "mercury" : "ardop";
+                       b == &btn_mod_verityrf ? "verityrf" : b == &btn_mod_xara ? "xara" :
+                       b == &btn_mod_mercury ? "mercury" : "ardop";
     const char *name = b == &btn_mod_data2g ? "Data2G" :
-                       b == &btn_mod_xara ? "XARA" : b == &btn_mod_mercury ? "Mercury" : "ARDOP";
+                       b == &btn_mod_verityrf ? "VerityRF" : b == &btn_mod_xara ? "XARA" :
+                       b == &btn_mod_mercury ? "Mercury" : "ARDOP";
 
     if (popup_first()) {
         return;
@@ -2061,7 +2079,7 @@ static void modem_go_cb(button_data_t *b) {
     }
     snprintf(modem_to, sizeof(modem_to), "%s", id);
     snprintf(modem_to_name, sizeof(modem_to_name), "%s", name);
-    if (!job_start(modem_done, NULL, SUPERVISOR, "modem", id, NULL)) {
+    if (!modem_job(id)) {
         say("Wait, still busy");
         return;
     }
@@ -2465,7 +2483,7 @@ static void modem_cb(button_data_t *b) {
     }
     snprintf(modem_to, sizeof(modem_to), "%s", jstr(next, "id"));
     snprintf(modem_to_name, sizeof(modem_to_name), "%s", jstr(next, "name"));
-    if (!job_start(modem_done, NULL, SUPERVISOR, "modem", modem_to, NULL)) {
+    if (!modem_job(modem_to)) {
         say("Wait, still busy");
         return;
     }
@@ -3504,10 +3522,26 @@ static void click_cb(lv_event_t *e) {
 
 /* ---- Open, close, the timer -------------------------------------------------------------------------------------- */
 
+/* Only renew our own choice. A browser tab can own a separate visit. */
+static void verityrf_page(unsigned visit, bool keep) {
+    FILE *f = fopen(WINLINK_VERITYRF_PAGE, "r");
+    if (f) {
+        char owner[64], expected[64];
+        const struct timespec expired[2] = {{0}, {0}};
+
+        snprintf(expected, sizeof(expected), "owner=mail-%d-%u\n", (int)getpid(), visit);
+        if (fgets(owner, sizeof(owner), f) && !strcmp(owner, expected)) {
+            futimens(fileno(f), keep ? NULL : expired);
+        }
+        fclose(f);
+    }
+}
+
 static void timer_cb(lv_timer_t *t) {
     time_t now = time(NULL);
 
     (void)t;
+    verityrf_page(gen, true);
     keep_editing();
     if (view == V_APRS) {
         uint8_t buf[1024];
@@ -3598,6 +3632,7 @@ static void construct_cb(lv_obj_t *parent) {
  * the jobs' come back to a newer gen and are dropped */
 static void destruct_cb(void) {
     winlink_mail_page(false);
+    verityrf_page(gen, false);
     voice_lines_clear();
     said_view_seq = ~0u;
     said_prompt[0] = '\0';

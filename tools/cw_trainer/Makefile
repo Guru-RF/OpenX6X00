@@ -24,6 +24,9 @@
 # Last the X6200's own keying (#198, #199): the base's sidetone at the KEY Volume's level with the receiver's audio cut,
 # after the band's noise: as it was the decoder reads nothing of it at Volume 10; raised as dsp.cpp does while the radio
 # is in TX (src/cw_own_tone.h) the whole message at Volumes 10-63, also with the TX seen 30 and 80 ms late.
+# Learn on the X6200 as its base does it (#718): back in receive after each character, the band's noise there. As it was,
+# raised by the TX state, most answers come out wrong; with cw_own_gate() (src/cw_own_tone.h) none, at 10-40 WPM, KEY
+# Volumes 10-63, band noise from -20 to -100 dBFS and QSK times from 5 ms.
 # DEPS: liquid-dsp (host/build.sh puts it in build-host/deps).
 SRC      := ../../src
 DEPS     ?= ../../build-host/deps

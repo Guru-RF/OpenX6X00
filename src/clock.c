@@ -448,32 +448,33 @@ static time_t get_last_sync_time() {
     return 0;
 }
 
-/* Time zone: POSIX TZ string kept in /mnt/tz.conf, the system clock stays UTC */
+/* Time zone: kept in /mnt/tz.conf (clock_zones.h), the system clock stays UTC */
 
 #define TZ_FILE BOARD_DATA "/tz.conf"
 
-void clock_tz_init() {
-    char  line[64] = "UTC0";
-    FILE *f = fopen(TZ_FILE, "r");
+static int zone_now = -1;       /* the zone in use in clock_zones, -1 none of them */
 
-    if (f) {
-        if (fgets(line, sizeof(line), f)) {
-            line[strcspn(line, "\r\n")] = 0;
-        }
-        fclose(f);
+void clock_tz_init() {
+    char tz[64];
+    bool stale;
+
+    zone_now = clock_zone_load(TZ_FILE, tz, sizeof(tz), &stale);
+    if (stale) {                /* its rule changed in the database, or kept without its name before */
+        clock_zone_save(TZ_FILE, zone_now);
     }
-    setenv("TZ", line[0] ? line : "UTC0", 1);
+    setenv("TZ", tz, 1);
     tzset();
 }
 
-void clock_tz_set(const char *posix) {
-    FILE *f = fopen(TZ_FILE, "w");
-
-    if (f) {
-        fprintf(f, "%s\n", posix);
-        fclose(f);
+void clock_tz_set(size_t zone) {
+    if (zone >= clock_zones_n) {
+        return;
     }
-    setenv("TZ", posix, 1);
+    if (!clock_zone_save(TZ_FILE, zone)) {
+        LV_LOG_ERROR("Can't keep the time zone: %s\n", strerror(errno));
+    }
+    zone_now = (int)zone;
+    setenv("TZ", clock_zones[zone].posix, 1);
     tzset();
     if (time_label) {
         show_time();
@@ -484,43 +485,8 @@ bool clock_tz_chosen(void) {
     return access(TZ_FILE, F_OK) == 0;
 }
 
-const clock_zone_t clock_zones[] = {
-    { "UTC",                              "UTC0" },
-    { "Pacific/Honolulu (HST)",           "HST10" },
-    { "America/Anchorage (AKST/AKDT)",    "AKST9AKDT,M3.2.0,M11.1.0" },
-    { "America/Los_Angeles (PST/PDT)",    "PST8PDT,M3.2.0,M11.1.0" },
-    { "America/Denver (MST/MDT)",         "MST7MDT,M3.2.0,M11.1.0" },
-    { "America/Chicago (CST/CDT)",        "CST6CDT,M3.2.0,M11.1.0" },
-    { "America/New_York (EST/EDT)",       "EST5EDT,M3.2.0,M11.1.0" },
-    { "America/Sao_Paulo (BRT)",          "BRT3" },
-    { "America/Buenos_Aires (ART)",       "ART3" },
-    { "Europe/London (GMT/BST)",          "GMT0BST,M3.5.0/1,M10.5.0" },
-    { "Europe/Lisbon, Canary (WET/WEST)", "WET0WEST,M3.5.0/1,M10.5.0" },
-    { "Europe/Rome (CET/CEST)",           "CET-1CEST,M3.5.0,M10.5.0/3" },
-    { "Europe/Athens (EET/EEST)",         "EET-2EEST,M3.5.0/3,M10.5.0/4" },
-    { "Africa/Johannesburg (SAST)",       "SAST-2" },
-    { "Europe/Moscow (MSK)",              "MSK-3" },
-    { "Asia/Kolkata (IST)",               "IST-5:30" },
-    { "Asia/Singapore (SGT)",             "SGT-8" },
-    { "Asia/Shanghai (CST)",              "CST-8" },
-    { "Australia/Perth (AWST)",           "AWST-8" },
-    { "Asia/Seoul (KST)",                 "KST-9" },
-    { "Asia/Tokyo (JST)",                 "JST-9" },
-    { "Australia/Brisbane (AEST)",        "AEST-10" },
-    { "Australia/Sydney (AEST/AEDT)",     "AEST-10AEDT,M10.1.0,M4.1.0/3" },
-    { "Pacific/Auckland (NZST/NZDT)",     "NZST-12NZDT,M9.5.0,M4.1.0/3" },
-};
-const size_t clock_zones_n = sizeof(clock_zones) / sizeof(clock_zones[0]);
-
 size_t clock_zone_now(void) {
-    const char *tz = getenv("TZ");
-
-    for (size_t i = 0; tz && i < clock_zones_n; i++) {
-        if (!strcmp(tz, clock_zones[i].posix)) {
-            return i;
-        }
-    }
-    return 0;
+    return zone_now < 0 ? 0 : (size_t)zone_now;
 }
 
 const clock_field_t clock_fields[6] = {

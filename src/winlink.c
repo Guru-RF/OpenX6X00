@@ -3,14 +3,14 @@
  *
  *  OpenX6X00 - Winlink: the radio's side of the Winlink modems and Pat (winlink.h)
  *
- *  The modem bridge. The modem, ardopcf, Mercury's bridge x6x00-mercury, XARA or x6x00-data2g,
+ *  The modem bridge. The modem, ardopcf, Mercury's bridge x6x00-mercury, XARA, VerityRF or x6x00-data2g,
  *  connects to WINLINK_ARDOP_SOCK (SOCK_SEQPACKET) and every packet is one message: a 4-byte header {type, arg,
  *  n} (host byte order), then n samples, mono, signed 16 bits, at the session's rate.
  *    H  modem -> GUI  hello on each connect, arg = the protocol version, the first message.
  *                     Version 1 (ardopcf): n = 0, 12000 Hz, a key of 30 s at most.
  *                     Version 2: n = 2, {the rate, 8000 or 12000 Hz; the longest key the modem
  *                     may need, in seconds}; the GUI keys for KEY_MAX_S at most. Mercury: 8000 Hz,
- *                     40 s; XARA: 12000 Hz, 30 s; Data2G: 8000 Hz, 30 s
+ *                     40 s; XARA and VerityRF: 12000 Hz, 30 s; Data2G: 8000 Hz, 30 s
  *    R  GUI -> modem  the receiver, 20 ms a message (240 samples at 12000 Hz, 160 at 8000); none
  *                     while the radio transmits, and dropped when the socket is full. For Mercury
  *                     only, arg = 0 (normal) or the current Mail Listen monitor id
@@ -1745,14 +1745,15 @@ static void radio_file_body(char *buf, size_t size, bool modem) {
     int32_t     shift = param_i_get(cfg_band_tx_shift);
     const char *app   = main_screen_digital_app();
     bool        txf   = radio_caps() & HW_CAP_TX_FILTER;  /* 0-0: the base has none (an X6200 with Xiegu's) */
-    /* The most a key gets: PWR, at most TX_PLAYER_MAX_PWR_W (tx_player), and PWR no higher than its top, which the
+    /* The most a key gets: PWR, at most the digital cap, and PWR no higher than its top, which the
      * battery lowers (BOARD_PWR_MAX_BAT, radio.c) and a transverter's TX power limit (#104): cap_battery or
      * cap_transverter when that is what holds Winlink */
     float       top   = cfg_pwr_max_get();
     float       xv    = cfg_pwr_xvtr_get();
-    float       cap   = LV_MIN(top, TX_PLAYER_MAX_PWR_W);
-    bool        xvtr  = xv > 0.0f && xv <= top && top < TX_PLAYER_MAX_PWR_W;
-    bool        bat   = !xvtr && top < BOARD_PWR_MAX && top < TX_PLAYER_MAX_PWR_W;
+    float       digi  = tx_digital_cap();
+    float       cap   = LV_MIN(top, digi);
+    bool        xvtr  = xv > 0.0f && xv <= top && top < digi;
+    bool        bat   = !xvtr && top < BOARD_PWR_MAX && top < digi;
     char        simplex[96];
     /* The hold after an SWR trip: its seconds left, wherever it is; where it is, and whether the radio is there */
     int         hold  = swr_hold_left_s();

@@ -29,7 +29,7 @@ Settings. Button and option names are written as the radio shows them.
 - [eQSL](#eqsl)
 - [GMA live logging](#gma-live-logging)
 - [Wavelog](#wavelog): [live link](#live-link)
-- [Winlink](#winlink): [Mail on the radio](#mail-on-the-radio), [Listening for P2P calls](#listening-for-p2p-calls), [HF APRS](#hf-aprs), [Mercury](#mercury-experimental), [XARA](#xara-experimental), [Data2G](#data2g-experimental)
+- [Winlink](#winlink): [Mail on the radio](#mail-on-the-radio), [Listening for P2P calls](#listening-for-p2p-calls), [HF APRS](#hf-aprs), [Mercury](#mercury-experimental), [XARA](#xara-experimental), [VerityRF](#verityrf-experimental), [Data2G](#data2g-experimental)
 - [Browser panel](#browser-panel)
 - [Browser remote](#browser-remote)
 - [Browser apps](#browser-apps): [FT8](#ft8-in-the-browser), [JS8](#js8-in-the-browser), [WeFax](#wefax-in-the-browser)
@@ -96,7 +96,7 @@ Where: Settings > General > STATION > First-start guide (Start runs it again).
    from the GPS, the locator or the callsign (see [Band plan](#band-plan)).
    A country chosen here also sets the clock's time zone to the country's
    (the capital's or the largest city's, as the time zone database has it;
-   one of the same time when the list has not that one), but only while no
+   the nearest one of the same time when the list has not that one), but only while no
    time zone was ever chosen (a new card, a factory reset), or the guide set
    it from a country before.
 6. Clock and time zone. The clock with the date and UTC, and what set it:
@@ -2316,16 +2316,13 @@ sign and a time to full for its first minute on the supply, then the plug,
 issue #108.)
 
 Zone. Where: Settings > General > DATE / TIME > Zone. The change applies at
-once; summer time follows by itself where the zone has it. 24 zones, UTC then
-west to east: UTC, Pacific/Honolulu (HST), America/Anchorage (AKST/AKDT),
-America/Los_Angeles (PST/PDT), America/Denver (MST/MDT), America/Chicago
-(CST/CDT), America/New_York (EST/EDT), America/Sao_Paulo (BRT),
-America/Buenos_Aires (ART), Europe/London (GMT/BST), Europe/Lisbon, Canary
-(WET/WEST), Europe/Rome (CET/CEST), Europe/Athens (EET/EEST),
-Africa/Johannesburg (SAST), Europe/Moscow (MSK), Asia/Kolkata (IST),
-Asia/Singapore (SGT), Asia/Shanghai (CST), Australia/Perth (AWST), Asia/Seoul
-(KST), Asia/Tokyo (JST), Australia/Brisbane (AEST), Australia/Sydney
-(AEST/AEDT), Pacific/Auckland (NZST/NZDT).
+once; summer time follows by itself where the zone has it. The list has a zone
+for every clock in use, UTC then west to east, each by a city and its letters,
+or its hours from UTC where it has none: America/Denver (MST/MDT),
+America/Phoenix (MST, Arizona: no summer time), Asia/Dubai (UTC+4). Not your
+city in it? Take one that keeps the same time. The list comes from the time
+zone database; when a country changes its rules, the zone you chose follows
+with the update that has them.
 
 Per band S-meter cal: see [S-meter](#s-meter). TCI SERVER: see
 [TCI server](#tci-server).
@@ -2886,7 +2883,7 @@ What they do: see [DX Cluster](#dx-cluster).
 |---|---|
 | TX CALIBRATION | IQ offsets, band output gain, codec gain |
 | CESSB | on, level |
-| TX PROTECTION | SWR protection, TX ranges (Ham bands, South Korea, Own list), Own list file (Read again), TX outside ham bands (see [Amateur bands only](#amateur-bands-only)) |
+| TX PROTECTION | SWR protection, [Digital power cap](#digital-mode-tx-level), TX ranges (Ham bands, South Korea, Own list), Own list file (Read again), TX outside ham bands (see [Amateur bands only](#amateur-bands-only)) |
 | EXTERNAL TUNER | TUNE power, W; TUNE time limit, s (see [TUNE for an external tuner](#tune-for-an-external-tuner)) |
 | S-METER | Preamp, Attenuator (X6200: on supply, on battery), RF gain a step, Measure |
 
@@ -3412,7 +3409,7 @@ bands (Settings > TX Cal)". What is refused:
   remote sessions (the page shows the reason, see
   [Transmitting from the browser](#transmitting-from-the-browser)).
 - The digital apps (FT8, FT4, FT2, JS8, WSPR, PSK, Olivia, JTTY, RTTY, SSTV,
-  WeFax), the voice messages, Winlink with ARDOP, Mercury or XARA (its page
+  WeFax), the voice messages, Winlink with ARDOP, Mercury, XARA or VerityRF (its page
   says why, see [Winlink](#winlink)).
 - CW: the CW messages and beacons (not started there; one moved out stops),
   QRSS, Opera, the CW keyboard, the USB paddle, the PTT key in CW, Field
@@ -3583,7 +3580,7 @@ the [amateur bands](#amateur-bands-only) refuse outside them:
   remote sessions (the page shows the reason, "no data from the base", see
   [Transmitting from the browser](#transmitting-from-the-browser)).
 - The digital apps (FT8, FT4, FT2, JS8, WSPR, PSK, Olivia, JTTY, RTTY, SSTV,
-  WeFax), the voice messages, Winlink with ARDOP, Mercury or XARA.
+  WeFax), the voice messages, Winlink with ARDOP, Mercury, XARA or VerityRF.
 - CW: the CW messages and beacons, QRSS, Opera, the CW keyboard, the USB
   paddle, the PTT key in CW, Field Ops' test beacon. A message, a beacon,
   QRSS and Opera are not started. The test beacon says "Test beacon on 20m:
@@ -4093,10 +4090,9 @@ What goes on the air:
   lower; while it tunes the power never goes above it, PWR turned up
   meanwhile included. Where: Settings > TX Cal > EXTERNAL TUNER > TUNE power,
   W, from 0.1 W up to the radio's PWR top, for a tuner that needs about
-  9 W to match (#87). The apps' 7 W cap applies only to their own
-  transmissions. A tune already under way follows the
-  [supply limit](#transmitting) once the supply has been steady for
-  5 seconds. On a transverter's band its
+  9 W to match (#87). The digital power cap leaves TUNE power unchanged.
+  A tune already under way follows the [supply limit](#transmitting)
+  once the supply has been steady for 5 seconds. On a transverter's band its
   [TX power limit](#transverter-tx-power-limit) also applies.
 - Above 1 W the radio's own ATU goes off first, on both radios, so the tuner
   at the antenna matches alone. The screen says so ("TUNE 5.0 W, 15 s, ATU
@@ -4242,19 +4238,27 @@ the X6100 a screen recording still takes them.
 
 TX power while a digital app is open:
 
-- The power is capped at 7 W. With a higher setting the app says so
-  ("Power is limited to 7W"), and the setting comes back when you close it.
-  A TUNE in the app (its Ext tune button, the key) is not held to it: it
-  goes at its own TUNE power, up to the radio's PWR top (see
+- In **Settings > TX Cal > TX PROTECTION > Digital power cap**, choose
+  **5 W**, **7 W** (the default on both radios) or **10 W**. This ceiling
+  applies to Winlink too. Choosing 5 W or 7 W takes effect immediately.
+- **10 W exceeds the usual digital cap and the radio can overheat.** The
+  first time you select it, choose **Enable 10 W** to accept the warning.
+  **Cancel** keeps your previous choice. The radio remembers both your
+  choice and your confirmation across restarts.
+- Raising the ceiling leaves PWR unchanged. The radio still uses the
+  lowest of PWR, the digital cap and the supply and transverter limits.
+  For example, the X6200 on external power still stops at 8 W.
+  When you leave the app, the digital cap no longer applies.
+- A TUNE in the app uses its own TUNE power, up to the radio's PWR top (see
   [TUNE for an external tuner](#tune-for-an-external-tuner)).
 - On the X6200 in FT8 (including FT4 and FT2), JS8, RTTY, SSTV and WeFax,
   turn the inner MFK ring (outer with MFK rings set to Swapped) on any page.
-  Each click changes TX power by 0.1 W, from 0.1 W up to 7 W or the lower
-  battery or transverter limit. The knob line at lower left shows the power
+  Each click changes TX power by 0.1 W, from 0.1 W up to the digital cap
+  or the lower supply or transverter limit. The knob line at lower left shows the power
   as you turn, or the message line with Knob info off. The Power button
   only shows the value. A change stays when you leave the app.
 - On the X6100 the Power button in those apps still steps through 0.1, 0.2,
-  0.5, 1, 2, 3, 5 and 7 W, then back to 0.1 W.
+  0.5, 1, 2, 3, 5, 7 and 10 W up to the applicable limit, then back to 0.1 W.
 - [WSPR](#wspr) has its own Power button and leaves the radio's power alone.
 - Digital apps normally reopen on their last frequency and mode (see [Opening a mode](#opening-a-mode)).
 
@@ -4356,7 +4360,7 @@ Press Modes again to leave the menu.
   mode when you open one of the three. A channel recall and the GhostNet
   RTTY shortcut still tune their chosen frequency. WeFax Auto Plan can
   subsequently tune a scheduled station.
-- Power is capped at 7 W while an app is open (see
+- The digital power cap applies while an app is open (see
   [Digital-mode TX level](#digital-mode-tx-level)).
 
 ### FT8 and FT4
@@ -4721,6 +4725,13 @@ where it would cover another. A band change empties it. Your own position is
 the centre of your 4-character square, the red dot. ESC or Live Map closes it;
 the map is a snapshot, open it again to refresh.
 
+For finer coastlines and lake outlines from 4× zoom, copy
+[`coast50.bin`](../tools/coast/coast50.bin) (314 KiB) to the top level
+of the DATA partition (`/mnt/coast50.bin`). Reopen Live Map, Log Map,
+JS8 or the DMR map to see the change. The world view, including
+Propagation, and 2× keep the built-in coastline. Without the file the
+built-in coastline works at every zoom.
+
 PSK Reporter. Settings > Cluster > PSK REPORTER > Report decodes (on by default)
 sends what you decode in FT8, FT4, FT2 and JS8 to pskreporter.info, the way
 WSJT-X does: UDP to report.pskreporter.info:4739, batched about every 5 minutes
@@ -4807,7 +4818,7 @@ First steps:
 3. APP > Modes > JS8. The radio tunes the nearest JS8 frequency; the band
    keys step through JS8Call's (or GhostNet's) frequencies, or type your own
    (Settings..., Freq). While JS8 is open the RX filter is 200-3000 Hz, noise
-   reduction, noise blanker and notch are off, and power is capped at 7 W;
+   reduction, noise blanker and notch are off, and the digital power cap applies;
    all go back when you leave.
 4. The board shows the stations of the band as cards. Heartbeat (page 1)
    tells them you are here; those that hear you answer and come first,
@@ -5421,7 +5432,7 @@ and its colours; the next press transmits.
   leave the frequency, band and mode as they are, as in FT8. Freq. (page 2)
   is off from TX setup to the end of TX: choose the calling frequency
   before TX.
-- TX goes through the same player as FT8 and WSPR: power at most 7 W, level
+- TX goes through the same player as FT8 and WSPR: the digital power cap, level
   set from the ALC and the power.
 - Pictures are in `/mnt/sstv/tx_pics`, text templates in
   `/mnt/sstv/tx_text`; the default ones are copied there at the first start.
@@ -5580,7 +5591,7 @@ Frequency and mode come back when the app closes.
   text deletes). Page 6: Ext tune, a carrier at the TX frequency for an
   external tuner. Tokens `<MYCALL>`, `<CALL>`, `<RST>`, `<RSTR>`. Stop TX ends
   with a short carrier tail (PSK) or after the current block (Olivia, Contestia). Nothing is sent on
-  opening. TX goes through the same path as FT8: power capped at 7 W, ALC
+  opening. TX goes through the same path as FT8: the digital power cap, ALC
   levelling, SWR protection, the TX strip.
 - In PSK macros, `<QTH>` inserts the QTH locator saved in Settings >
   General > STATION. A macro that uses it needs a saved locator.
@@ -5639,7 +5650,7 @@ By default they are the WSJT-X contest keys. In the text, `%M` is your call,
 `%H` the DX call, `%E` "599" and the serial number, sent as one frame. Up to
 80 characters, kept in `/mnt/jtty_macros.txt`, also on the web configurator's
 Macros page. Page 5: Ext tune, a carrier at the TX frequency for an external
-tuner. Decoded stations go to PSK Reporter when it is on. TX goes through the same path as FT8 (7 W cap, ALC, SWR
+tuner. Decoded stations go to PSK Reporter when it is on. TX goes through the same path as FT8 (digital power cap, ALC, SWR
 protection). I haven't made a QSO with it yet, so reports are welcome. A
 QSO logged from the browser panel's Log tab while JTTY is open goes into the
 log as JTTY (ADIF 3.1.8: mode MFSK, submode JTTY).
@@ -5680,7 +5691,7 @@ a turn of the main knob, ends a call and the scan.
 - Page 5: Reports asks how the other station hears you (HFLink does not use
   it). Their tuner is the time it may need to tune before it answers.
 
-Split and XIT have to be off. The 7 W cap holds for your voice in a link too.
+Split and XIT have to be off. The digital power cap holds for your voice in a link too.
 
 ### Frequencies of PSK, Olivia and JTTY
 
@@ -5864,7 +5875,7 @@ had six, logging on page 6.
   then press Log QSO. Both your station callsign and DX call are
   required. The contact goes into the active Field Ops log or the day's
   log, and the worked list.
-- TX goes through the same path as FT8 and PSK: power capped at 7 W (Power,
+- TX goes through the same path as FT8 and PSK: the digital power cap (Power,
   page 5), the ALC levelling (see
   [Digital-mode TX level](#digital-mode-tx-level)), the SWR protection,
   in LSB-D or USB-D for the transmission and back to LSB or USB after. Outside the amateur bands it is refused as any TX (see
@@ -6026,7 +6037,10 @@ The classic decoder:
   -66 at 40 and -48 at 63, the Moni level not counting (measured on base
   1.0.8). While the X6200 keys in CW the decoder's audio is raised to make
   up for it. Up to v0.3.9 its decoder read nothing of your keying at the
-  usual Volumes, and the trainer missed dits (#198, #199).
+  usual Volumes, and the trainer missed dits (#198, #199). While the CW
+  Trainer is open it lets only that sidetone through: up to v0.3.17 the
+  band's noise between your characters came in too, and good answers were
+  read as T or E (#718).
 - Your speed: the first key-down of a transmission, after 2 s or more
   without one, sets the decoder to the KEY Speed (KEY > Speed), on both
   radios. Before that it went on at the band's speed, or at whatever speed
@@ -7116,8 +7130,8 @@ the start and the last call.
   spot frequency is in the message and can be on a different band.
   Check the clock first, using GPS or Time Sync in the FT8 app if needed.
 - Only **Send 3x** starts transmission. The radio switches to USB-D, sends
-  the text in three 15-second FT8 slots at the TX power setting (7 W at
-  most), then returns to the activation frequency and mode. **Stop** or
+  the text in three 15-second FT8 slots at the TX power setting up to the
+  digital power cap, then returns to the activation frequency and mode. **Stop** or
   leaving page 3 cancels the send and returns to the activation. The count
   shows transmissions. A monitoring station still has to hear the message
   for the spot to appear.
@@ -8308,8 +8322,8 @@ It keeps every TX rule of the radio:
   says (above).
 - One link at a time: while SVXConnect's Simplex repeater is on, Zello's
   switches say so and stay off (and the other way round).
-- The power is your TX power setting, at most 7 W (the cap the apps
-  transmit with) and at most what the radio allows there.
+- The digital power cap and the radio's supply and transverter limits
+  apply to your TX power setting.
 - Never over anyone: it does not key while the squelch is open, while the
   radio transmits for anything else (your PTT, an app, CAT, TCI, the
   browser's PTT, the keyer or a beacon), while you talk on Zello, or in the
@@ -8462,7 +8476,7 @@ Disconnect to stop it. Nothing starts it at power on.
 **AllStarLink**, **EchoLink** and **D-Star/Fusion** each open directly from
 APP on the X6100 and X6200. Each starts **off**. These apps use the internet
 and never key the HF transmitter or relay received audio to RF. While one
-is open the radio caps TX power at **7 W**. Leaving restores the usual limit.
+is open the digital power cap applies. Leaving restores the usual limit.
 
 Set your callsign in **Settings > General > STATION**. Put one line for
 each network you use in `/mnt/digital-voice.conf` on the card. Replace the
@@ -9254,7 +9268,7 @@ The menu has General and six groups:
 | | Field Ops | [GMA live logging](#gma-live-logging), QRZ Logbook profiles (three callsigns with their API keys, the active one), Upload every QSO ([QRZ Logbook](#qrz-logbook)), [World Radio League](#world-radio-league) automatic upload and history, HOTA key, WWFF key, update the reference lists, download the activation logs |
 | | [eQSL](#eqsl) | Direct upload to eQSL.cc, credentials, QTH nickname by station callsign, Test connection and Send now |
 | | Wavelog | every logged QSO to your Wavelog: URL, API key, station profile (one, or Automatic by the radio's callsign), connection test, Send now; the live link: Show the radio in Wavelog, Radio name, Tune from Wavelog, the radio's address for Wavelog, Wavelog in the browser (writes `/mnt/field/wavelog.conf`, see [Wavelog](#wavelog) and [live link](#live-link)) |
-| | Winlink | Winlink email over HF with Pat and ARDOP, or Mercury or XARA (both experimental): Enabled, callsign, locator, the Winlink password (write only, and where Pat's is set), the modem, ARDOP's, Mercury's or XARA's bandwidth, Mercury's version (Legacy 1.9.25 or Current 1.9.27), the VARA HF licence tick box (XARA's full speed; the radio does not check it), the status and Open the mailbox (Pat's page on port 8080), the radio before a connection, the last connection with what to do next, and the logs as a download (writes `/mnt/winlink.conf`, see [Winlink](#winlink)) |
+| | Winlink | Winlink email over HF with Pat and ARDOP, or Mercury, XARA or VerityRF (experimental): Enabled, callsign, locator, the Winlink password (write only, and where Pat's is set), the modem, ARDOP's, Mercury's or XARA's bandwidth, Mercury's version (Legacy 1.9.25 or Current 1.9.27), the VARA HF licence tick box (XARA's full speed; the radio does not check it), the status and Open the mailbox (Pat's page on port 8080), the radio before a connection, the last connection with what to do next, and the logs as a download (writes `/mnt/winlink.conf`, see [Winlink](#winlink)) |
 | | GhostNet | GhostNet's nets of the next 7 days in UTC and the radio's own time, the reminder and the nets it is for, the own net, the regional group, the two translation switches, the messages JS8 heard and sent there with their translations, the stations heard, a short guide (writes `/mnt/ghostnet.conf`, see [GhostNet](#ghostnet)) |
 | | CW messages | the MSG > CW messages: add, edit, delete (1-64 characters) |
 | | Macros | the PSK31, Olivia and JTTY macros (add, edit, move up, delete) and the JS8 INFO and STATUS answers (see below) |
@@ -9527,7 +9541,7 @@ Wavelog follows the radio, and the radio follows a click in Wavelog: two switche
 
 - Show the radio in Wavelog: the frequency, the mode and the power go to Wavelog (its `api/radio`) as you tune, so Wavelog's QSO form and band map follow the radio. In Wavelog, choose the radio in the radio list of the QSO page or of the band map. The web server sends it, not the screen program: it asks the radio what it is on twice a second, and a post that waits for Wavelog never holds up the radio.
 - When it goes: once the value has stayed the same for 1.5 s (the knob stopped), at most one post every 4 s, and the same again once a minute while nothing changes, so that Wavelog doesn't take the radio for gone (its Radio Timeout Warning, 30 minutes unless changed). That is 15 posts a minute at most while you tune, and one a minute otherwise. Wavelog limits nothing unless its admin set a rate limit (`api_rate_limits` in its `config.php`, counted per API key; its example allows 60 a minute for `api/radio` and 30 for the others), and when Wavelog answers "too many" (HTTP 429), the radio waits as long as Wavelog says, up to 5 minutes.
-- What goes: the radio's name (the model, X6100 or X6200, unless Radio name says another; Wavelog keeps a radio by its name, so two radios with one Wavelog need two names), the frequency in Hz where the radio transmits, in split the receive frequency too, the power in W as set (at most the 7 W the radio holds itself to while a digital app is open), and the mode the quick QSO log would log now: FT8, FT4 or another app's mode, CW, AM, FM, voice as USB or LSB, a data mode with no app open as USB-D or LSB-D (Wavelog shows those as USB and LSB).
+- What goes: the radio's name (the model, X6100 or X6200, unless Radio name says another; Wavelog keeps a radio by its name, so two radios with one Wavelog need two names), the frequency in Hz where the radio transmits, in split the receive frequency too, the power in W as set (up to the digital power cap while a digital app is open), and the mode the quick QSO log would log now: FT8, FT4 or another app's mode, CW, AM, FM, voice as USB or LSB, a data mode with no app open as USB-D or LSB-D (Wavelog shows those as USB and LSB).
 - The line under the switches says what was sent last: "14.074.000 MHz FT8, 5 W, sent 14:03:12". With no network, Wavelog down or a WiFi login page in the way, each post gives up after 6 s, the line says "Not sent since 14:02: no connection (...). The radio tries again", the system log gets one line (not one a post), and the radio tries again after 10, 20, 40 and 80 s, then every 2 minutes. A key Wavelog refuses, or a certificate that fails the check: "Wavelog refused it: ... Fix it, then Save"; it is tried again after a Save, or after 10 minutes.
 - Tune from Wavelog: a click on a spot in Wavelog's DX cluster or band map (with the band map's CAT connection on) tunes the radio, frequency and mode, nothing else. It never transmits. It is refused while the radio transmits, while the frequency is locked (the lock, or an app that holds the frequency) and where the radio doesn't receive now (a transverter's band with the transverter off); while an app holds the mode, only the frequency changes. The display says "Wavelog: 14.074.0 USB-D" ("- RX only" where the radio may not transmit), control comes back to you at the radio, as with a turn of the knob, from a browser remote or a TCI program, and the page shows the last tune. Tune from Wavelog needs Show the radio in Wavelog: Wavelog learns the radio's address from its posts.
 - How it works: with Tune from Wavelog on, each post carries the radio's address for Wavelog (Wavelog's `cat_url`), `<address>/cat/<secret path>`, and on a click Wavelog's page calls `<address>/cat/<secret path>/<Hz>/<mode>`. It is the browser you use Wavelog in that calls the radio, not the Wavelog server: that browser has to reach the radio, on the radio's own network, or from anywhere over Tailscale with Tailscale on that computer too.
@@ -9684,8 +9698,10 @@ radio alone, with no computer and no internet: [Pat](https://getpat.io) is the
 mail program, and its mailbox is a web page you open on a phone, a tablet or a
 laptop on the radio's network; ARDOP is the HF modem
 ([ardopcf](https://github.com/pflarue/ardop)), working through the radio's own
-audio, or [Mercury](#mercury-experimental) or [XARA](#xara-experimental), which
-speaks VARA HF (both experimental), in its place. Pat
+audio. [Mercury](#mercury-experimental), [XARA](#xara-experimental) and
+[VerityRF](#verityrf-experimental) are experimental modem choices.
+[Data2G](#data2g-experimental) is available in Mail for testing only.
+Receive does not work yet with Data2G. Pat
 calls a Winlink RMS gateway, the radio tunes there and transmits, and your
 mail goes out while the new mail comes in. Where: web configurator,
 Operating > Winlink. Off by default; when it is off, Pat and the modem do not
@@ -9713,8 +9729,8 @@ Setting it up:
      first connection over the air needs none.
    - Modem: ARDOP (the default), Mercury (experimental, see
      [Mercury](#mercury-experimental) below) or XARA (experimental,
-     VARA-compatible, see [XARA](#xara-experimental) below). One runs at a
-     time.
+     VARA-compatible, see [XARA](#xara-experimental) below). For a temporary
+     choice, select [VerityRF](#verityrf-experimental). One runs at a time.
    - ARDOP bandwidth: the widest ARDOP may use, 200, 500 (the default), 1000
      or 2000 Hz. It counts for every connection, also with a gateway that
      Pat's gateway list shows wider: see "The ARDOP bandwidth" below. With
@@ -9749,9 +9765,9 @@ Setting it up:
      carriers: 350-2650 Hz at 2300 Hz, 120-2880 Hz at 2750 Hz, 1240-1760 Hz
      at 500 Hz. For 2750 Hz set the TX filter's low edge to 120 Hz or lower
      (Settings > Audio > TX AUDIO): its default is 160 Hz, 180 Hz on the X6200.
-   - Power: the radio's PWR, at most 7 W for Winlink; 5 W with the X6200 on
-     its battery, or a transverter's TX power limit, which the row says (see
-     [Transmitting](#transmitting)).
+   - Power shows the radio's PWR up to the [digital power cap](#digital-mode-tx-level)
+     (7 W by default). It also shows when the battery or a transverter
+     limits Winlink further (see [Transmitting](#transmitting)).
    - Apps: a digital app open (red: close it), or LOCK on (Pat's QSY is not
      made).
    - SWR hold: after high SWR stopped a Winlink transmission, the minutes
@@ -9875,10 +9891,11 @@ Connecting to a gateway:
   could still go out once the frequency cleared.
 - Pat gives the radio the gateway's dial frequency: the radio tunes there,
   switches to USB-D (unless it is in USB or USB-D already), and tunes back
-  after the session. The power is the radio's setting, at most 7 W, as for
-  the radio's other digital modes. To tune the antenna on the gateway's
-  frequency before the call, connect from [APP > Mail](#mail-on-the-radio):
-  its first press puts the radio there and transmits nothing.
+  after the session. Winlink uses the radio's PWR up to the same
+  [digital power cap](#digital-mode-tx-level) as the other digital modes.
+  To tune the antenna on the gateway's frequency before the call, connect
+  from [APP > Mail](#mail-on-the-radio). The first press puts the radio
+  there and transmits nothing.
 - A second or two after the connection the mode from before is back: LSB
   where the radio was in LSB, on the gateway's band and on the one Pat tunes
   back to, however the connection began or ended. USB-D stays only where it
@@ -10152,7 +10169,7 @@ web mailbox.
   New.
 - Connect: Pat's gateway list for the modem chosen (the modem row on page
   4, the Modem button on page 2, or the
-  Winlink page: ARDOP, or the VARA HF gateways for Mercury and XARA), the
+  Winlink page: ARDOP, or the VARA HF gateways for Mercury, XARA and VerityRF), the
   nearest first, the ones called from the radio lately on top (`+`, on the
   band chosen). The rows read the distance (km, or mi with US units,
   Settings > Units), the predicted link quality of the radio's own path as
@@ -10232,20 +10249,22 @@ web mailbox.
   modem start with the radio from then on), Modem, the Winlink password
   (kept on the radio and never shown, as the Winlink page keeps it; Pat
   starts again with it) and Refresh. Close is on pages 1 and 3. Page 3
-  has Listen and HF APRS (below), page 4 the modem row. The callsign is the
+  has Listen, HF APRS and Data2G. Page 4 has the other modem keys. The callsign is the
   radio's (Settings > General) unless the Winlink page sets another; the
   bandwidths and the VARA HF licence tick are set on the Winlink page.
 - Modem (from v0.3.14; issues #322, #323) goes through the modems on the
-  radio, including [Data2G](#data2g-experimental) for a temporary test.
-  A press chooses the next one. Pat stops, the modem that runs stops, the new one
+  radio, starting with ARDOP, Mercury and XARA, then [VerityRF](#verityrf-experimental)
+  and [Data2G](#data2g-experimental). A press chooses the next one.
+  Pat stops, the modem that runs stops, the new one
   starts and Pat starts again, which takes a while. The status line
   follows it ("Modem: switching to XARA... Restarting Pat with the new
   settings...") and ends with "Modem: XARA is ready", or with why it is not
   ("Modem: XARA did not start: ...", or "XARA needs your callsign: ..."
   when XARA cannot take the one set). The gateway list is then that
   modem's. The Winlink page saves ARDOP, Mercury or XARA even with
-  Winlink off. Data2G lasts only for this visit to Mail. Changing modems
-  restarts Pat, so a change must wait until the connection ends.
+  Winlink off. VerityRF and Data2G last only for this visit to Mail.
+  Leaving Mail restores the saved modem after any active call.
+  Changing modems restarts Pat, so a change must wait until the connection ends.
   The radio checks that itself as the press comes, so it
   also holds for a connection the app has not shown yet: one begun from
   the web mailbox or a call that came in a moment before, or one still
@@ -10255,7 +10274,8 @@ web mailbox.
   changes, Pat begins no connection: a Connect then (from the web mailbox,
   say) does not call, and Pat's log says "no connection: the radio's modem
   is being changed"; connect again once the modem is ready.
-- Page 4 has a key each for ARDOP, Mercury, XARA and Data2G,
+- Page 4 has a key each for ARDOP, Mercury, XARA and VerityRF.
+  The Data2G key is on page 3. Each key shows its modem name,
   with `now` beside the current choice and `next` beside the new one
   during a switch. A missing modem is dark, and pressing the chosen one
   again changes nothing. A press there chooses that one the Modem button's
@@ -10289,7 +10309,7 @@ on**, as you would during a connection you made.
 - Listen: Off/On turns it on. The radio stays where the dial is, in USB-D
   unless it is in USB already (as for a connection; the mode from before is
   back once Listen is off and no call is under way), and Pat listens with
-  the modem chosen (Modem, page 2): ARDOP, or VARA HF with Mercury or XARA.
+  the modem chosen (Modem, page 2): ARDOP, or VARA HF with Mercury, XARA or VerityRF.
   The page says "Listening for calls to N0BBB on 7101.5 kHz, ARDOP", the top
   right of every page of the app "Listening 7101.5", and the Winlink page's
   Session row "Listening for P2P calls on 7.101.500 (APP > Mail)".
@@ -10455,7 +10475,7 @@ The bandwidth field may stay empty: Mercury then takes the Winlink page's.
 - Mercury's keys are longer than ARDOP's: a call on its MFSK floor took 27 s
   on the PC, and a round in a session is up to 30 s on the air plus its head
   and tail. The radio stops a Mercury key after 40 s ("Winlink: TX stopped
-  after 40 s"), an ARDOP one after 30 s. The power is the same, at most 7 W,
+  after 40 s"), an ARDOP one after 30 s. The same digital power cap applies,
   and everything above holds for Mercury too: simplex, the apps, the SWR hold,
   a QSY asked during a key.
 - Mercury sends no CW ID (it takes Pat's CWID ON and sends none): the
@@ -10511,6 +10531,28 @@ changes: its TNC and broadcast ports listen on 127.0.0.1 only, and it answers
 Pat's VERSION with a VERSION line, so Pat never hangs starting it
 (`third-party/mercury/UPSTREAM.md`).
 
+### VerityRF (experimental)
+
+Choose **VerityRF** under **Operating > Winlink > Modem** and press **Save**.
+Keep that tab open and open the mailbox in a second tab. On the radio, use
+**APP > Mail** and the VerityRF key on page 4 instead. With Winlink enabled,
+wait for the modem to be ready. Choosing the modem sends nothing.
+
+Start a call in the mailbox with **Connect > VARA HF**, or use the gateway
+list in Mail. The default bandwidth is 2300 Hz unless the connection asks
+for another. XARA's licence and bandwidth controls apply only to XARA.
+The radio uses its usual Winlink power limit.
+
+Leaving the Winlink tab or exiting Mail restores your saved modem, initially
+ARDOP. An active call finishes first. If the browser stops responding, the
+temporary choice expires after 90 seconds without an update. Choosing
+VerityRF never changes which modem Pat remembers for VARA HF.
+
+[VerityRF](https://verityrf.com/) runs as a separate program. Its audio and
+keying use the same radio controls as the other Winlink modems. Testing so
+far covers host operation without RF. Radio performance and gateway
+interoperability remain unverified.
+
 ### Data2G (experimental)
 
 **Transmit may work. Receive does not work yet.** The X6200 test of
@@ -10518,7 +10560,7 @@ upstream Data2G exhausted one CPU core and lost receiver audio. The
 firmware build has only been tested on a PC, including under ARM
 emulation. Do not rely on it for mail delivery.
 
-1. Open **APP > Mail** on the radio. Choose **Data2G** on page 4 or
+1. Open **APP > Mail** on the radio. Choose **Data2G** on page 3 or
    cycle through **Modem** on page 2. Turn Winlink on if needed.
    Selecting it alone sends nothing.
 2. Keep Mail open. In Pat's mailbox, use **Connect > VARA HF** for a
@@ -10548,7 +10590,7 @@ ours: the radio's GUI is its sound card and PTT, as for ardopcf and Mercury,
 it identifies in CW with any callsign, a call you cancel ends at once, and
 its busy detector reads the noise of the radio's passband as a clear channel
 (below). Every transmission goes through the radio's own TX path, as for the
-other digital modes: the amateur bands only, simplex, at most 7 W, the SWR
+other digital modes: the amateur bands only, simplex, the digital power cap, the SWR
 hold, no TX while a digital app is open.
 
 It is experimental. Up to v0.3.9 the firmware had x0rro's 0.1.3: two
@@ -11614,7 +11656,7 @@ What it keeps to:
   these bands while it is on, it unkeys, turns itself off, and Status keeps
   the reason.
 - **The radio's own TX rules**: the TX ranges, the transverter's power limit
-  and the SWR protection. The power is your TX power setting, at most 7 W.
+  and the SWR protection. Your TX power setting and the digital power cap apply.
   When the radio stops a transmission, the repeater turns itself off and says
   so.
 - **You come first**: your PTT unkeys the repeater at once, and the rest of
@@ -12756,8 +12798,9 @@ The radio's baseband records only from the hand mic: plug it in to record. See
 
 #### The power drops to 7 W when I open a digital app
 
-That is the cap for the digital apps. Your setting comes back when you close
-the app.
+Both radios default to 7 W for digital apps. You can change the
+[digital power cap](#digital-mode-tx-level) in Settings > TX Cal > TX PROTECTION.
+Your PWR setting comes back when you leave the app.
 
 #### FT8 or another digital app transmits at 0 W
 

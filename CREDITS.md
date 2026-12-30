@@ -187,6 +187,9 @@ Andrew Rodland's Data2G (Artistic License 2.0) is built as the separate
 `x6x00-data2g` modem. Thanks to swissalpsboy for the X6200 test report.
 See [tools/data2g/UPSTREAM.md](tools/data2g/UPSTREAM.md) and
 `/usr/share/x6100/licenses/data2g` for the sources and notices.
+[VerityRF](https://verityrf.com/) 0.1.28 is a separate GPL-3.0-or-later
+Winlink modem. Its licence and notices are in
+`/usr/share/x6100/licenses/verityrf`. See [source and build notes](tools/verityrf/UPSTREAM.md).
 RADE, the RADE app's modem (`tools/rade/build.sh`), is
 freedv/rade_c (BSD-2-Clause, with its kiss_fft, BSD-3-Clause) and the Opus fork that has
 the FARGAN vocoder (BSD-3-Clause), linked statically into the GUI; its reader of the

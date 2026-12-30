@@ -92,6 +92,7 @@ host/                    the GUI on a PC (SDL, stub radio)
 tools/                   screenshots/ (drive.py, grab.py, pull.py), update/ (the bundle), pat/ and
                          xara/ (the Winlink client and the VARA-compatible modem, built from Pat's
                          pinned release and XARA's pinned commit with our patches),
+                         verityrf/ (the separate VerityRF modem and its Winlink socket adapter),
                          tci/ and winlink/ (the TCI server's and the Winlink modem socket's host
                          tests), itu_region/ (the band plan's Auto region, a host test),
                          data_partition/ (S00adata on fake cards, a host test), channels/ (the
@@ -104,6 +105,8 @@ docs/                    MANUAL.md, THEMES.md, MENUS.md, UPSTREAM_README.md, aud
 
 ## Host tests
 
+- Run `make -C tools/coast` to check the [optional coastlines and lakes](../tools/coast/README.md)
+  and the built-in map offline.
 - For [WireGuard](../tools/secrets/Makefile), run `make -C tools/secrets wireguard`
   with `BOTTLE` pointing to the directory containing `bottle.py`. The test uses
   synthetic keys, the web app in memory and stand-ins for every network command.
@@ -115,6 +118,17 @@ docs/                    MANUAL.md, THEMES.md, MENUS.md, UPSTREAM_README.md, aud
   [web Backup page's WiFi restore](../tools/wifi_restore/Makefile) and [memory slots](../tools/backup_restore/Makefile), the
   [battery readings'](../tools/battery/bat_watch_test.c), [QO-100's](../tools/radio_wr12/qo100_test.c)
   (`make -C tools/radio_wr12 qo100`) and the [PC build](../host/README.md).
+
+## Time zones
+
+The list on the radio is made from the time zone database (tzdata), never by
+hand. With tzdata up to date on your PC, before a release:
+
+    python3 -I tools/clock_zones/zones.py            # makes src/clock_zones.inc again
+    python3 -I tools/clock_zones/zones.py --check    # only says what would change
+
+No change printed, nothing to commit. A radio keeps its zone by name, so a
+changed rule reaches everyone who chose that zone with the next update.
 
 ## What changed from the fork
 

@@ -12,6 +12,7 @@
  *    WL_AIR_IN    a UNIX datagram socket this station hears the other on; without it, a tone of WL_TONE Hz
  *                 (default 1000)
  *    WL_AIR_OUT   the other station's WL_AIR_IN: what this one transmits goes there, as the radio sends it
+ *    WL_DIGI_CAP  digital ceiling in W, default 7
  *    WL_PWR_MAX   the top of PWR in W, default BOARD_PWR_MAX (the X6200's 8 W); 5 is the X6200 on its battery
  *    WL_PWR_XVTR  a transverter's TX power limit in force, W (#104), default none; give WL_PWR_MAX the same
  *    WL_NO_DATA   set: the base sends no data (#152, radio_no_data), the radio's TX refused
@@ -179,6 +180,7 @@ bool cfg_band_dial_put(const cfg_band_dial_t *d) {
 bool    cfg_is_valid_hw_freq(int32_t f) { return f >= 100000 && f <= 55000000; }
 /* Why the radio may not transmit (#121): WL_TX_NO's words anywhere, none without it */
 const char *cfg_tx_refusal(int32_t f) { (void)f; return getenv("WL_TX_NO"); }
+float   tx_digital_cap(void) { return getenv("WL_DIGI_CAP") ? (float)atof(getenv("WL_DIGI_CAP")) : 7.0f; }
 float   cfg_pwr_max_get(void) { return getenv("WL_PWR_MAX") ? (float)atof(getenv("WL_PWR_MAX")) : BOARD_PWR_MAX; }
 float   cfg_pwr_xvtr_get(void) { return getenv("WL_PWR_XVTR") ? (float)atof(getenv("WL_PWR_XVTR")) : 0.0f; }
 

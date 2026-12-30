@@ -168,10 +168,11 @@ def password_where():
     return "pat" if isinstance(pw, str) and pw else "none"
 
 
-MODEM_NAMES = {"ardop": "ARDOP", "mercury": "Mercury", "xara": "XARA", "data2g": "Data2G"}   # x6100-winlink's modem= choices
+MODEM_NAMES = {"ardop": "ARDOP", "mercury": "Mercury", "xara": "XARA", "verityrf": "VerityRF", "data2g": "Data2G"}   # as in x6100-winlink
 # ... and their programs, as x6100-winlink's: a modem that is not on this radio is not offered (the app's Modem)
 MODEM_PROGRAMS = {"ardop": ROOT + "/usr/bin/ardopcf", "mercury": ROOT + "/usr/bin/x6x00-mercury",
-                  "xara": ROOT + "/usr/bin/xara", "data2g": ROOT + "/usr/bin/x6x00-data2g"}
+                  "xara": ROOT + "/usr/bin/xara", "verityrf": ROOT + "/usr/bin/verityrf",
+                  "data2g": ROOT + "/usr/bin/x6x00-data2g"}
 
 
 def modem():
@@ -185,12 +186,17 @@ def modem():
                     return "data2g"
     except FileNotFoundError:
         pass
+    try:
+        if abs(time.time() - os.stat(ROOT + "/run/winlink/verityrf.page").st_mtime) < 90:
+            return "verityrf"
+    except FileNotFoundError:
+        pass
     m = read_kv(CONF).get("modem")
-    return m if m in MODEM_NAMES and m != "data2g" else "ardop"
+    return m if m in ("ardop", "mercury", "xara") else "ardop"
 
 
 def transport(choice):
-    """Pat's transport for the chosen modem: ARDOP's, or VARA HF's for Mercury, XARA and Data2G"""
+    """Pat's transport for the chosen modem: ARDOP's, or VARA HF's for Mercury, XARA, VerityRF and Data2G"""
     return "ardop" if choice == "ardop" else "varahf"
 
 

@@ -40,8 +40,7 @@ int wavelog_cat_state(char *buf, size_t size) {
 
     if (mode < radio_mode_lsb || mode > radio_mode_last)
         mode = radio_mode_usb;
-    if (radio_digi_cap() && pwr > TX_PLAYER_MAX_PWR_W)   /* as radio.c holds the radio to it */
-        pwr = TX_PLAYER_MAX_PWR_W;
+    if (radio_digi_cap()) pwr = tx_digital_power(pwr);
     return snprintf(buf, size,
                     "{\"t\":\"radio\",\"hz\":%d,\"tx_hz\":%d,\"mode\":\"%s\",\"log_mode\":\"%s\",\"app\":\"%s\","
                     "\"pwr\":%.1f,\"tx\":%d}\n",

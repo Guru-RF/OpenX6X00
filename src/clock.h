@@ -9,6 +9,7 @@
 #pragma once
 
 #include "lvgl/lvgl.h"
+#include "clock_zones.h"
 
 #include <stdbool.h>
 #include <stddef.h>
@@ -40,22 +41,13 @@ const char *clock_hm(const struct tm *tm, char *buf, size_t size);
 const char *clock_hms(time_t when, char *buf, size_t size);
 
 void clock_tz_init();
-void clock_tz_set(const char *posix);
+/* The zone's place in clock_zones: used from now on and kept */
+void clock_tz_set(size_t zone);
 /* A time zone was chosen once (Settings, the first-start guide): its file is there. A new card and a factory reset
  * have none, the clock then on UTC */
 bool clock_tz_chosen(void);
 
-/* The time zones offered (Settings > General > DATE / TIME, the first-start guide): a name and its POSIX TZ string for
- * clock_tz_set(). UTC first, then west to east; the strings differ, as the zone in use is found by its string */
-typedef struct {
-    const char *label;
-    const char *posix;
-} clock_zone_t;
-
-extern const clock_zone_t clock_zones[];
-extern const size_t       clock_zones_n;
-
-/* The zone in use (TZ) in clock_zones, 0 (UTC) when it is none of them */
+/* The zone in use, its place in clock_zones; 0 (UTC) when it is none of them */
 size_t clock_zone_now(void);
 
 /* The date and time fields (Settings > General > DATE / TIME, the first-start guide): day, month, year, hour, minute,

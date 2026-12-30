@@ -8,10 +8,9 @@
  */
 #include "live_map.h"
 
-#include "map_geo.h"
+#include "map_draw.h"
 #include "styles.h"
 #include "theme.h"
-#include "world_map.h"
 
 #include <math.h>
 #include <stdio.h>
@@ -26,19 +25,7 @@ static struct {
 } m;
 
 static lv_point_t project(double lat, double lon) {
-    double x, y;
-    map_geo_project(&m.view, lat, lon, &x, &y);
-    return (lv_point_t){(lv_coord_t)fmax(-30000, fmin(30000, x)), (lv_coord_t)fmax(-30000, fmin(30000, y))};
-}
-
-static void draw_path(lv_point_t *p, int n, const lv_draw_line_dsc_t *dsc) {
-    int start = 0;
-    for (int i = 1; i <= n; i++) {
-        if (i == n || abs(p[i].x - p[i - 1].x) > m.view.w * m.view.z / 2) {
-            if (i - start >= 2) lv_canvas_draw_line(m.canvas, p + start, (uint32_t)(i - start), dsc);
-            start = i;
-        }
-    }
+    return map_draw_project(&m.view, lat, lon);
 }
 
 static void base_layer(void) {
@@ -66,15 +53,7 @@ static void base_layer(void) {
     lv_draw_line_dsc_init(&dsc);
     dsc.color = TC(text_dim);
     dsc.width = 1;
-    for (int k = 0; k < WORLD_MAP_RINGS; k++) {
-        int        a = world_map_rings[k], n = world_map_rings[k + 1] - a;
-        lv_point_t p[n + 1];
-        for (int i = 0; i <= n; i++) {
-            const int16_t *v = world_map_pts[a + (i % n)];
-            p[i]             = project(v[1] / 10.0, v[0] / 10.0);
-        }
-        draw_path(p, n + 1, &dsc);
-    }
+    map_draw_coast(m.canvas, &m.view, &dsc);
 }
 
 static void dot(lv_point_t c, lv_coord_t r, lv_color_t color, lv_opa_t opa) {

@@ -847,28 +847,19 @@ static const char *suggestion(void) {
     return "";
 }
 
-/* The clock's zone from the country: the zone of the list with its time (the same string, else the same offsets and
- * rules), when no zone was ever chosen (a new card, a factory reset) or this guide set it from a country before. The
+/* The clock's zone from the country: the nearest zone of the list with its time (the same string, else the same offsets
+ * and rules), when no zone was ever chosen (a new card, a factory reset) or this guide set it from a country before. The
  * clock step shows it, to be changed there */
 static void zone_from_country(void) {
     const country_t *c = country_now();
-    int              z = -1;
+    int              z;
 
     if (!c || (clock_tz_chosen() && !zone_by_country)) {
         return;
     }
-    for (size_t i = 0; i < clock_zones_n && z < 0; i++) {
-        if (!strcmp(clock_zones[i].posix, c->tz)) {
-            z = i;
-        }
-    }
-    for (size_t i = 0; i < clock_zones_n && z < 0; i++) {
-        if (tz_alike(clock_zones[i].posix, c->tz)) {
-            z = i;
-        }
-    }
+    z = clock_zone_find(c->tz, c->lat, c->lon);
     if (z >= 0) {
-        clock_tz_set(clock_zones[z].posix);
+        clock_tz_set(z);
         zone_by_country = true;
     }
 }
@@ -1014,7 +1005,7 @@ static void dt_rtc_cb(lv_event_t *e) {
 
 static void zone_cb(lv_event_t *e) {
     zone_by_country = false;    /* chosen here: a country chosen again leaves it */
-    clock_tz_set(clock_zones[lv_dropdown_get_selected(lv_event_get_target(e))].posix);
+    clock_tz_set(lv_dropdown_get_selected(lv_event_get_target(e)));
     clock_show();
     dt_show();
 }
@@ -1044,7 +1035,7 @@ static void dt_fields(lv_obj_t *r, int first) {
 }
 
 static void build_time(void) {
-    static char options[1024];
+    static char options[8192];     /* clock_zones_test: the zones fit */
     char        line[96];
     lv_obj_t   *r;
     size_t      n = 0;

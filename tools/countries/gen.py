@@ -33,6 +33,9 @@ ROOT = pathlib.Path(__file__).resolve().parents[2]
 ZI = pathlib.Path('/usr/share/zoneinfo')
 OUT = ROOT / 'src' / 'countries_data.inc'
 
+sys.path.insert(0, str(ROOT / 'tools' / 'clock_zones'))
+from zones import posix_tz  # noqa: E402  the same strings as the zones the radio offers
+
 # The languages: English first, then each po/<code>.po; the BCP 47 tag CLDR knows it by
 LANGS = [''] + sorted(p.stem for p in (ROOT / 'po').glob('*.po'))
 TAG = {'': 'en', 'zh_CN': 'zh-Hans-CN'}
@@ -110,11 +113,6 @@ def gb2312_safe(s):
         return True
     except UnicodeEncodeError:
         return False
-
-
-def posix_tz(zone):
-    """The POSIX TZ string at the end of a zone file (TZif v2+): the rule from the last transition on"""
-    return (ZI / zone).read_bytes().rstrip(b'\n').rsplit(b'\n', 1)[-1].decode()
 
 
 def coord(s):

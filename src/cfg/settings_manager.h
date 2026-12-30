@@ -695,6 +695,12 @@ class SettingsManager {
     // SWR protection: the most SWR a transmission keeps, in tenths (10 = off)
     Parameter<int32_t> p_swr_protect{"swr_protect", 20, 10, 50,
         StorageType::GLOBAL, pending_writes_, &global_params_};
+    // Load the acknowledgement first. A missing or invalid one must never enable a saved 10 W.
+    Parameter<int32_t> p_digi_10w_confirmed{"digi_10w_confirmed", 0, [](int32_t v) { return v == 1; },
+        StorageType::GLOBAL, pending_writes_, {}, &global_params_};
+    Parameter<int32_t> p_digi_cap{"digi_cap", 7, [this](int32_t v) {
+        return v == 5 || (v == 10 && p_digi_10w_confirmed.get()) ? v : 7;
+    }, StorageType::GLOBAL, pending_writes_, {}, &global_params_};
     // TX outside the amateur bands (#121): off, only the amateur bands (ham_bands.c) and a transverter's range
     // transmit; on, wherever the hardware does, for operators licensed there (MARS, CAP...). Receive-only stays so
     Parameter<int32_t> p_tx_outside_bands{"tx_outside_bands", false, 0, 1,

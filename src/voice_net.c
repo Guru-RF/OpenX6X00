@@ -15,7 +15,7 @@
  *  not transmit (TX ranges, the amateur bands, TX outside them, the WR12, no data from the base); on top of those only
  *  inside the amateur bands or a transverter's range, whatever TX outside them says (the CB and HF Air Band apps tune
  *  outside); the SWR protection and a band stop end it and stop network to RF; the radio's power setting at most the
- *  apps' cap (tx_player's 7 W) and the radio's top; never while anyone else transmits; the operator's PTT ends it at
+ *  apps' cap and the radio's top; never while anyone else transmits; the operator's PTT ends it at
  *  once; a time limit and a pause between transmissions; the CW ID. Its RF to the network: what is received inside
  *  the amateur bands or a transverter's range goes to the network; the CB, airband or broadcast frequencies the radio
  *  may listen to only with TX outside ham bands on (MARS, CAP), and then with a word of warning. Everything else is
@@ -580,7 +580,7 @@ static void *tx_fn(void *arg) {
     if (!in_ham_band(tx_app)) goto out; /* looked at again under the claim: nothing keyed */
 
     float set = param_f_get(cfg_pwr);
-    float w   = LV_MIN(LV_MIN(set, TX_PLAYER_MAX_PWR_W), cfg_pwr_max_get());
+    float w   = fminf(tx_digital_power(set), cfg_pwr_max_get());
 
     pwr_set = w != set;
     if (pwr_set) radio_set_pwr(w);
