@@ -8,6 +8,17 @@ writes what it played to `WL_PLAYED` (the variables are at the top of `stubs.c`)
 band table the SWR hold goes by is the real one (`src/cluster/spots.c`, copied beside it).
 liquid-dsp comes from `build-host/deps` (`host/build.sh`), or `make DEPS=...`.
 
+`make test` exercises the Mail page lifetime with the real supervisor
+commands, including choosing Data2G and returning to ARDOP. With a PC
+build of this tree's patched Pat, also run
+
+    make -C tools/winlink data2g PAT=/absolute/path/to/pat
+
+This builds [Data2G](../data2g/UPSTREAM.md) on the PC and uses a loopback-only
+network namespace. The test checks silent setup, rejected commands without
+a session and one outgoing call from Pat through the GUI's player. There
+is no receiving station.
+
 `make aprs` (also in `make test`) checks the KISS and AX.25 bytes, position
 formats, stream boundaries, malformed packets and bounded heard list.
 For the audio path, build the host GUI and run

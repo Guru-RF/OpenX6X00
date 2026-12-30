@@ -1172,7 +1172,7 @@ WINLINK_CALL_RE = re.compile(r"[A-Z0-9]{3,12}(-[0-9]{1,2})?")   # as x6100-winli
 WINLINK_LOCATOR_RE = re.compile(r"[A-Ra-r]{2}[0-9]{2}[A-Xa-x]{2}")
 WINLINK_BANDWIDTHS = (200, 500, 1000, 2000)           # ARDOP's, the widest Pat may use (as x6100-winlink's)
 WINLINK_SAVED_MODEMS = ("ardop", "mercury", "xara")         # the modem= choice (as x6100-winlink's), ardop the default
-WINLINK_MODEMS = (*WINLINK_SAVED_MODEMS, "verityrf")
+WINLINK_MODEMS = (*WINLINK_SAVED_MODEMS, "verityrf", "data2g")
 WINLINK_VARA_MODEMS = ("mercury", "xara")             # remembered VARA HF choices (varahf_modem=)
 WINLINK_MERCURY_BANDWIDTHS = (500, 2300, 2750)        # Mercury's, VARA's three (as x6100-winlink's), 2300 the default
 WINLINK_XARA_BANDWIDTHS = (500, 2300, 2750)           # XARA's, VARA HF's own three, 2300 the default
@@ -1217,7 +1217,7 @@ def winlink_state():
     page (password_set), in Pat's own Settings (the supervisor's password=pat, #80) or nowhere. The modem chosen is
     modem_choice: the status's modem is how the one that runs is doing. vara_licence: the user's own word that they
     hold a VARA HF licence (XARA's full speed), which nothing checks"""
-    st = {"state": "off", "text": "Off", "pat": "off", "ardop": "off", "mercury": "off", "xara": "off", "verityrf": "off"}
+    st = {"state": "off", "text": "Off", "pat": "off", **{m: "off" for m in WINLINK_MODEMS}}
     try:
         with open(WINLINK_STATUS) as f:
             for line in f:
@@ -3576,6 +3576,8 @@ def display_set():
 
 def winlink_readiness(call, app, storage_ok):
     st = winlink_state()
+    if st.get("data2g") == "running":
+        return "Data2G · experimental in APP > Mail, receive unavailable"
     m, radio = st["modem_choice"], st["radio"]
     names = {"ardop": "ARDOP", "mercury": "Mercury", "xara": "XARA", "verityrf": "VerityRF"}
     account = st["mycall"] or max(call.upper().split("/"), key=len)

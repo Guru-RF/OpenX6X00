@@ -166,6 +166,12 @@ endif()
                 install(FILES ${XARA_DIR}/doc/LICENSE ${XARA_DIR}/doc/THIRD-PARTY
                         ${XARA_DIR}/doc/rust-std-COPYRIGHT.html.gz DESTINATION share/x6100/licenses/xara)
         endif()
+        set(DATA2G_BINARY "" CACHE FILEPATH "Data2G for the radio (tools/data2g/build.sh)")
+        if(DATA2G_BINARY)
+                get_filename_component(DATA2G_DIR "${DATA2G_BINARY}" DIRECTORY)
+                install(PROGRAMS "${DATA2G_BINARY}" DESTINATION bin RENAME x6x00-data2g)
+                install(DIRECTORY "${DATA2G_DIR}/doc/" DESTINATION share/x6100/licenses/data2g)
+        endif()
         # GPL-3.0-or-later, a separate process on the Winlink socket.
         set(VERITYRF_BINARY "" CACHE FILEPATH "Headless VerityRF (tools/verityrf/build.sh)")
         if(VERITYRF_BINARY)

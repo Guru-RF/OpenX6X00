@@ -22,6 +22,7 @@ Run from `make` (make test).
 
 import array
 import atexit
+import json
 import os
 import socket
 import struct
@@ -505,6 +506,28 @@ def mode_steps(p, chosen):
     at("chosen-over", 3598500, "LSB", "none began: 80 m's LSB")
 
 
+def mail_modem(tmp):
+    """The actual page lifetime and supervisor, with Winlink off and no radio."""
+    supervisor = os.path.join(HERE, "../../rootfs/usr/sbin/x6100-winlink")
+    env = dict(os.environ, X6100_WINLINK_ROOT=tmp, WL_MAIL_PAGE=os.path.join(tmp, "run/winlink/mail-modem"))
+    for sub in ("run", "usr/bin", "mnt"):
+        os.makedirs(os.path.join(tmp, sub), exist_ok=True)
+    os.symlink("/bin/false", os.path.join(tmp, "usr/bin/x6x00-data2g"))
+
+    def choice(*args):
+        return json.loads(subprocess.check_output([supervisor, "modem", *args], env=env))["modem"]
+
+    with subprocess.Popen([os.path.join(HERE, "winlink_host")], env=env, stdin=subprocess.PIPE,
+                          stdout=subprocess.PIPE) as page:
+        check(page.stdout.readline() == b"open\n" and choice() == "ardop", "Mail defaults to ARDOP")
+        check(choice("data2g") == "data2g" and choice() == "data2g", "Mail selected Data2G")
+        status = json.loads(subprocess.check_output([supervisor + "-mail", "status"], env=env))
+        check(status["modem_name"] == "Data2G" and status["transport"] == "varahf", "Pat uses VARA HF")
+        page.communicate(b"leave\n", timeout=5)
+    check(choice() == "ardop" and not os.path.exists(env["WL_MAIL_PAGE"]), "leaving Mail restores ARDOP")
+    check(not os.path.exists(os.path.join(tmp, "mnt/winlink.conf")), "no persistent choice")
+
+
 def main():
     with tempfile.TemporaryDirectory(prefix="winlink-test-") as tmp, \
          tempfile.TemporaryDirectory(prefix="winlink-test-", dir="/dev/shm") as shm:
@@ -878,6 +901,8 @@ def main():
 
         print("the mode from before Winlink, once a connection is over (#466)")
         mode_steps(modes, chosen)
+    with tempfile.TemporaryDirectory() as tmp:
+        mail_modem(tmp)
     print("PROTO OK")
 
 

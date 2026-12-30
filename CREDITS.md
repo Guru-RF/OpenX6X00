@@ -183,6 +183,10 @@ are the Rust crates in it as used here (some also Apache-2.0, Zlib or 0BSD),
 with the Rust standard library Apache-2.0 or MIT; their texts are in the image
 (`/usr/share/x6100/licenses/xara`), see
 [tools/xara/UPSTREAM.md](tools/xara/UPSTREAM.md).
+Andrew Rodland's Data2G (Artistic License 2.0) is built as the separate
+`x6x00-data2g` modem. Thanks to swissalpsboy for the X6200 test report.
+See [tools/data2g/UPSTREAM.md](tools/data2g/UPSTREAM.md) and
+`/usr/share/x6100/licenses/data2g` for the sources and notices.
 [VerityRF](https://verityrf.com/) 0.1.28 is a separate GPL-3.0-or-later
 Winlink modem. Its licence and notices are in
 `/usr/share/x6100/licenses/verityrf`. See [source and build notes](tools/verityrf/UPSTREAM.md).

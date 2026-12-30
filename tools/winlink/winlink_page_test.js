@@ -103,6 +103,8 @@ function modemRow(st) {
   p.eval('renderConnections(st)');
   return p.$('#c-modem').text() + ', ' + p.$('#c-modem-n').text();
 }
+row = modemRow({modem_choice: 'ardop', data2g: 'running'});
+check('temporary Data2G overrides the saved modem in status', row === "Ready, Data2G on the radio's audio", row);
 row = modemRow({modem_choice: 'xara'});
 check("XARA ready, its REGISTERED line not read yet", row === "Ready, XARA on the radio's audio", row);
 row = modemRow({modem_choice: 'xara', speed: 'free'});

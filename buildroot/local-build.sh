@@ -356,6 +356,14 @@ sed -i "/_CONF_OPTS += -DXARA_BINARY=/d" $GUI_MK
 sed -i "s|^\$(eval \$(cmake-package))|${GUI_VAR}_CONF_OPTS += -DXARA_BINARY=$XARA_BIN\n&|" $GUI_MK
 grep -q "^${GUI_VAR}_CONF_OPTS += -DXARA_BINARY=$XARA_BIN" $GUI_MK
 
+echo "== Data2G, the experimental Winlink modem (tools/data2g/build.sh)"
+(cd $BR/build && make zlib)
+DATA2G_BIN=$(CXX=$BR/build/host/bin/arm-buildroot-linux-gnueabihf-g++ bash $GUI/tools/data2g/build.sh)
+[ -x "$DATA2G_BIN" ]
+sed -i "/_CONF_OPTS += -DDATA2G_BINARY=/d" $GUI_MK
+sed -i "s|^\$(eval \$(cmake-package))|${GUI_VAR}_CONF_OPTS += -DDATA2G_BINARY=$DATA2G_BIN\n&|" $GUI_MK
+grep -q "^${GUI_VAR}_CONF_OPTS += -DDATA2G_BINARY=$DATA2G_BIN" $GUI_MK
+
 # Headless VerityRF uses the pinned Rust toolchain installed above.
 VERITYRF_BIN=$(CC=$XARA_CC bash $GUI/tools/verityrf/build.sh)
 [ -x "$VERITYRF_BIN" ]

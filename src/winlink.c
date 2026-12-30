@@ -3,14 +3,14 @@
  *
  *  OpenX6X00 - Winlink: the radio's side of the Winlink modems and Pat (winlink.h)
  *
- *  The modem bridge. The modem, ardopcf, Mercury's bridge x6x00-mercury, XARA or VerityRF,
+ *  The modem bridge. The modem, ardopcf, Mercury's bridge x6x00-mercury, XARA, VerityRF or x6x00-data2g,
  *  connects to WINLINK_ARDOP_SOCK (SOCK_SEQPACKET) and every packet is one message: a 4-byte header {type, arg,
  *  n} (host byte order), then n samples, mono, signed 16 bits, at the session's rate.
  *    H  modem -> GUI  hello on each connect, arg = the protocol version, the first message.
  *                     Version 1 (ardopcf): n = 0, 12000 Hz, a key of 30 s at most.
  *                     Version 2: n = 2, {the rate, 8000 or 12000 Hz; the longest key the modem
  *                     may need, in seconds}; the GUI keys for KEY_MAX_S at most. Mercury: 8000 Hz,
- *                     40 s; XARA and VerityRF: 12000 Hz, 30 s
+ *                     40 s; XARA and VerityRF: 12000 Hz, 30 s; Data2G: 8000 Hz, 30 s
  *    R  GUI -> modem  the receiver, 20 ms a message (240 samples at 12000 Hz, 160 at 8000); none
  *                     while the radio transmits, and dropped when the socket is full. For Mercury
  *                     only, arg = 0 (normal) or the current Mail Listen monitor id
@@ -1799,6 +1799,24 @@ static bool file_write(const char *path, const char *body) {
     if (fclose(f) != 0)
         return false;
     return rename(tmp, path) == 0;
+}
+
+/* A fresh inode for every visit. A delayed write to an earlier one has no effect. */
+void winlink_mail_page(bool active) {
+    static int fd = -1;
+
+    if (fd >= 0) {
+        unlink(WINLINK_MAIL_MODEM);
+        close(fd);
+        fd = -1;
+    }
+    if (active && file_write(WINLINK_MAIL_MODEM, "")) {
+        fd = open(WINLINK_MAIL_MODEM, O_RDONLY | O_CLOEXEC);
+        if (fd >= 0 && flock(fd, LOCK_EX | LOCK_NB) < 0) {
+            close(fd);
+            fd = -1;
+        }
+    }
 }
 
 static bool radio_file_write(const char *body) {

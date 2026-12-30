@@ -68,7 +68,7 @@
     <div class="dp-ctl"><input id="password" type="password" autocomplete="new-password" maxlength="64" placeholder="New password (empty = keep)"> <button type="button" id="pw-clear">Clear</button></div>
   </div>
   <div class="dp-row">
-    <div class="dp-lbl"><label for="modem"><b>Modem</b></label><span>ARDOP: the gateways in Pat's list. Mercury: faster on a good path, but only with a station that runs a Mercury of the version chosen below (station to station, or one of the few gateways that run it), dialled by hand in Pat as VARA HF. XARA: speaks VARA HF, so the VARA HF gateways in Pat's list answer it (Connect, VARA HF), at VARA's free speed unless you tick your VARA HF licence below. Mercury and XARA cost the radio more processor and heat. One runs at a time: a connection in Pat through the other transport switches to it (VARA HF: the last of Mercury and XARA chosen, XARA at first), and this row follows. VerityRF uses VARA HF at 2300 Hz unless the connection specifies another bandwidth. Save to use it while this page stays open. Leaving restores the saved modem after any active call.</span></div>
+    <div class="dp-lbl"><label for="modem"><b>Modem</b></label><span>ARDOP: the gateways in Pat's list. Mercury: faster on a good path, but only with a station that runs a Mercury of the version chosen below (station to station, or one of the few gateways that run it), dialled by hand in Pat as VARA HF. XARA: speaks VARA HF, so the VARA HF gateways in Pat's list answer it (Connect, VARA HF), at VARA's free speed unless you tick your VARA HF licence below. Mercury and XARA cost the radio more processor and heat. One runs at a time: a connection in Pat through the other transport switches to it (VARA HF: the last of Mercury and XARA chosen, XARA at first), and this row follows. VerityRF uses VARA HF at 2300 Hz unless the connection specifies another bandwidth. Save to use it while this page stays open. Leaving restores the saved modem after any active call. For a temporary Data2G test, select Data2G in APP &gt; Mail on the radio. This row keeps your saved modem.</span></div>
     <div class="dp-ctl"><select id="modem"><option value="ardop">ARDOP</option><option value="mercury">Mercury (experimental)</option><option value="xara">XARA (experimental, VARA-compatible)</option><option value="verityrf">VerityRF (experimental, this page only)</option></select></div>
   </div>
   <div class="dp-row" id="row-bandwidth">
@@ -155,6 +155,7 @@ var radioRow = function(id, value, note, bad) {
 // XARA: VARA HF's OFDM carriers, its widest (xara-phy hf/level.rs, bins of 46.875 Hz): 1242-1758 Hz at 500,
 // 352-2648 at 2300, 117-2883 at 2750
 var modemSpan = function(st) {
+  if (st.data2g === "running") return {name: "Data2G", bw: 2300, span: 2300};
   if (st.modem_choice === "verityrf") return {name: "VerityRF", bw: 2300, span: 2300};
   if (st.modem_choice === "xara")
     return {name: "XARA", bw: st.xara_bandwidth, span: {500: 520, 2750: 2760}[st.xara_bandwidth] || 2300};
@@ -211,10 +212,11 @@ var renderConnections = function(st) {
   const on = st.state !== "off";
   $("#c-service").text(on && SERVICE[st.service] || "Off");
   // XARA's speed as it says it runs, after Pat's MYCALL: the free levels unless the licence is ticked
-  const speed = on && st.modem_choice === "xara" && MODEM[st.modem] && SPEED[st.speed];
+  const data2g = st.data2g === "running";
+  const speed = on && !data2g && st.modem_choice === "xara" && MODEM[st.modem] && SPEED[st.speed];
   $("#c-modem").text((on && MODEM[st.modem] || "Off") + (speed ? ", " + speed : ""))
     .css("color", on && st.modem === "behind" ? "var(--err)" : "");
-  $("#c-modem-n").text((MODEM_NAME[st.modem_choice] || "ARDOP") + " on the radio's audio");
+  $("#c-modem-n").text((data2g ? "Data2G" : MODEM_NAME[st.modem_choice] || "ARDOP") + " on the radio's audio");
   // APP > Mail's Listen on (#357): Pat answers P2P calls, the radio transmits when one comes
   const listening = on && st.session === "idle" && st.listening;
   $("#c-session").text(listening ? "Listening for P2P calls" + (st.listen_hz ? " on " + mhz(st.listen_hz) : "") +
@@ -265,6 +267,7 @@ var renderState = function(st) {
   $("#open").toggle(up);
   $("#nomailbox").toggle(!up).text(st.enabled ? "Once Pat runs" : "When Winlink is on");
   const notes = [];
+  if (st.data2g === "running") notes.push("Data2G is active in APP > Mail. Use a Data2G peer for tests. Receive does not work yet. Leaving Mail restores the saved modem after any active session.");
   if (!st.installed) notes.push("Pat and ARDOP are not on this radio yet: they come with the update that brings Winlink.");
   else if (st.modem_choice === "xara" && !st.xara_installed) notes.push("XARA is not on this radio yet: it comes with the update that brings it. Choose ARDOP or Mercury meanwhile.");
   if (!st.host_ok) notes.push(st.name_refused ? st.name_refused + "." : "This page was opened by a name the radio does not know as its own. Open it by the radio's address or its .local name to change Winlink; the mailbox only opens by those names too.");

@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 # OpenX6X00 - Winlink: email over HF from the radio alone. Pat (getpat.io) is the client: its web mailbox on
 # port 8080 is used from a phone or a laptop. The modem is ARDOP (ardopcf), Mercury (x6x00-mercury, experimental),
-# XARA or VerityRF (experimental, VARA-compatible), one at a time: its audio and PTT go through the GUI (the socket
+# XARA (xara), VerityRF (experimental, VARA-compatible) or Data2G (x6x00-data2g, outbound only while APP > Mail is open).
+# One at a time: its audio and PTT go through the GUI (the socket
 # /run/ardop.sock, which takes one modem), which owns the radio's audio and keys it as for its other digital modes,
 # and tunes the radio for Pat as a rigctld on 127.0.0.1:4532. The programs come with the firmware (/usr/bin). Off by
 # default; when off, nothing runs.
@@ -13,7 +14,7 @@
 #                               the modem when another one was chosen (XARA also when its own settings changed)
 #   x6100-winlink set-password  the Winlink password, read from stdin (the web page): never on a command line
 #   x6100-winlink clear-password  the Winlink password gone: the page's, and the one typed in Pat's own Settings
-#   x6100-winlink status        the state as key=value lines: state, text, pat, ardop, mercury, xara, verityrf, password,
+#   x6100-winlink status        the state as key=value lines: state, text, pat, ardop, mercury, xara, verityrf, data2g, password,
 #                               call (the callsign Pat runs as), and the outcomes kept apart: service, modem,
 #                               speed (XARA's), session, browsers, listening and listen_hz (APP > Mail's P2P
 #                               listening), last_* (the last connection: result, gateway, freq, bandwidths, speed,
@@ -25,11 +26,13 @@
 #                               our Pat, before it dials through that transport (tools/pat, 0008): the modem for
 #                               it running and ready, switched to when the other one ran; bw=<Hz> on stdout for
 #                               VARA HF. Exit status 1, the reason in Pat's log, when it could not
-#   x6100-winlink modem [ardop|mercury|xara|verityrf]
+#   x6100-winlink modem [ardop|mercury|xara|verityrf|data2g]
 #                               APP > Mail's Modem (#322, #323): the modem chosen, as the web page's Modem and Save
 #                               (Pat restarts, the modem that runs stops, that one starts), not while a connection
 #                               is under way (below); without a name, the choice. One JSON object on stdout,
 #                               {"error": ...} and exit status 1 when it is not
+#                               VerityRF and Data2G never replace modem= or varahf_modem=.
+#                               Only the live Mail page can select Data2G.
 #   x6100-winlink after [back|stay]
 #                               APP > Mail's After call (#336): what the radio does after a connection from its
 #                               gateway list, after_call= in the settings (back when it is not there: to where the
@@ -138,6 +141,9 @@ PAT_OWN_LOG = os.path.join(RUN, "pat-own.log")   # Pat's --log: the mailbox's lo
 ARDOP_LOG = os.path.join(RUN, "ardopcf.log")
 MERCURY_LOG = os.path.join(RUN, "mercury.log")
 MERCURY_INI = os.path.join(RUN, "mercury.ini")   # Mercury's settings, written at each start of it
+MAIL_MODEM = os.path.join(RUN, "mail-modem")  # held exclusively by APP > Mail (winlink_mail_page)
+DATA2G_LOG = os.path.join(RUN, "data2g.log")
+DATA2G = ROOT + "/usr/bin/x6x00-data2g"
 VERITYRF_LOG = os.path.join(RUN, "verityrf.log")
 VERITYRF_PAGE = os.path.join(RUN, "verityrf.page")
 XARA_LOG = os.path.join(RUN, "xara.log")
@@ -167,7 +173,7 @@ MERCURY_WANT = ("mercury_chosen", "mercury_version")   # wanted()'s keys that Pa
 HFCAST = ROOT + "/usr/bin/hfcast-predict"   # Pat's voacap-api engine, answered on the radio (issue #153)
 ARDOP_SOCK = ROOT + "/run/ardop.sock"  # the GUI's audio and PTT bridge (src/winlink.c), for either modem
 ARDOP_PORT = 8515                      # ardopcf's host port on 127.0.0.1 (data on 8516)
-MERCURY_PORT = 8300                    # Mercury's TNC port on 127.0.0.1, Pat's varahf (data on 8301), also XARA and VerityRF
+MERCURY_PORT = 8300                    # Mercury's TNC port on 127.0.0.1, Pat's varahf (data on 8301), also XARA, VerityRF and Data2G
 MERCURY_BROADCAST_PORT = 8100          # its broadcast port, on 127.0.0.1 for APP > Mail > APRS
 PREDICTIONS = ROOT + "/tmp/pat-prediction-cache"   # Pat's files of the gateway list's predictions, in RAM
 PREDICTIONS_MAX = 96 << 20             # bytes; the longest list (VARA HF) takes about 61 MB an hour
@@ -200,10 +206,11 @@ BANDWIDTHS = (200, 500, 1000, 2000)   # Hz, ARDOP's ARQ bandwidths (all as MAX)
 SAVED_MODEMS = ("ardop", "mercury", "xara")  # the modem= choice, ardop the default
 MERCURY_BANDWIDTHS = (500, 2300, 2750)  # Hz, VARA's BW500, BW2300 and BW2750, which Mercury takes; 2300 the default
 XARA_BANDWIDTHS = (500, 2300, 2750)     # Hz, VARA HF's own three, XARA's --hf; 2300 the default
-MODEMS = (*SAVED_MODEMS, "verityrf")
-MODEM_NAMES = {"ardop": "ARDOP", "mercury": "Mercury", "xara": "XARA", "verityrf": "VerityRF"}
-MODEM_PROGRAMS = {"ardop": ARDOPCF, "mercury": MERCURY, "xara": XARA, "verityrf": VERITYRF}
-TRANSPORTS = {"ardop": "ardop", "mercury": "varahf", "xara": "varahf", "verityrf": "varahf"}   # Pat's transport for each modem
+TEMP_MODEMS = ("verityrf", "data2g")
+MODEMS = (*SAVED_MODEMS, *TEMP_MODEMS)
+MODEM_NAMES = {"ardop": "ARDOP", "mercury": "Mercury", "xara": "XARA", "verityrf": "VerityRF", "data2g": "Data2G"}
+MODEM_PROGRAMS = {"ardop": ARDOPCF, "mercury": MERCURY, "xara": XARA, "verityrf": VERITYRF, "data2g": DATA2G}
+TRANSPORTS = {"ardop": "ardop", "mercury": "varahf", "xara": "varahf", "verityrf": "varahf", "data2g": "varahf"}   # Pat's transport for each modem
 TRANSPORT_NAMES = {"ardop": "ARDOP", "varahf": "VARA HF"}   # as Pat's Connect dialog names them
 VARA_MODEMS = ("mercury", "xara")      # remembered choices for a switch to VARA HF
 # Winlink's service codes (Pat's service_codes), which its gateway list is asked with: sysops register an ARDOP
@@ -211,7 +218,7 @@ VARA_MODEMS = ("mercury", "xara")      # remembered choices for a switch to VARA
 # always, whichever modem is chosen, so the list shows every gateway the radio has a modem for
 SERVICE_CODE = "PUBLIC"
 MODEM_SERVICE_CODES = {"xara": "XARA", "mercury": "MERCURY"}
-TNC_PORTS = {"ardop": ARDOP_PORT, "mercury": MERCURY_PORT, "xara": MERCURY_PORT, "verityrf": MERCURY_PORT}   # where Pat reaches each
+TNC_PORTS = {m: ARDOP_PORT if m == "ardop" else MERCURY_PORT for m in MODEMS}   # where Pat reaches each
 SWITCH_ENV = "OPENX6X00_MODEM_SWITCH"  # in Pat's environment: this file, its modem switch (tools/pat, 0008)
 SESSION_ENV = "OPENX6X00_SESSION_LOCK"  # in Pat's environment: SESSION_LOCK (tools/pat, 0013)
 SWITCH_SETTLE = 20                     # s for a change the Winlink page made just before to be done
@@ -449,8 +456,8 @@ def wanted():
 
 
 def vara_bandwidth(want, kind):
-    if kind == "verityrf":
-        return 2300
+    if kind in TEMP_MODEMS:
+        return 2300  # Pat may override it for one call
     return want.get("xara_bandwidth", 2300) if kind == "xara" else want["mercury_bandwidth"]
 
 
@@ -521,7 +528,7 @@ def write_config(want, password):
         sub("ardop").update({"addr": f"127.0.0.1:{ARDOP_PORT}", "rig": RIG, "ptt_ctrl": False,
                              "beacon_interval": 0, "cwid_enabled": True,
                              "arq_bandwidth": {"Forced": False, "Max": want["bandwidth"]}})
-        # Mercury, XARA and VerityRF speak VARA's TCP protocol: Pat tunes through the GUI and keys nothing, the modem
+        # Mercury, XARA, VerityRF and Data2G speak VARA's TCP protocol: Pat tunes through the GUI and keys nothing, the modem
         # keys through the GUI's socket as ardopcf does. The bandwidth is the chosen one's
         vbw = vara_bandwidth(want, want.get("modem"))
         sub("varahf").update({"addr": f"127.0.0.1:{MERCURY_PORT}", "bandwidth": vbw, "rig": RIG, "ptt_ctrl": False})
@@ -569,7 +576,7 @@ def say(state, text, pat="off", ardop="off", mercury="off", xara="off", **more):
     program's last log line; where it is set (password_where) is. more: the outcome keys (Watch)"""
     pw = read_password()
     fields = {"state": state, "text": text, "pat": pat, "ardop": ardop, "mercury": mercury, "xara": xara,
-              "verityrf": "off", "password": password_where(), **more}
+              "verityrf": "off", "data2g": "off", "password": password_where(), **more}
     if pw:
         for k in ("text", "last_text", "last_next"):     # the free text: a program's or the gateway's words
             if k in fields:
@@ -775,6 +782,10 @@ def mercury_state(mercury, kind):
     return mercury.version or "starting"
 
 
+def start_data2g(modem, want):
+    modem.start([DATA2G, ARDOP_SOCK, SESSION_LOCK])
+
+
 def xara_refused(want):
     """Why XARA cannot start with these settings, "" when it can: it refuses to start without a callsign of
     its own kind (N0CALL neither)"""
@@ -894,7 +905,7 @@ def trim_predictions(everything=False):
 
 
 def trim_logs():
-    for path in (PAT_LOG, PAT_OWN_LOG, ARDOP_LOG, MERCURY_LOG, XARA_LOG, VERITYRF_LOG, HFCAST_LOG, EVENT_LOG):
+    for path in (PAT_LOG, PAT_OWN_LOG, ARDOP_LOG, MERCURY_LOG, XARA_LOG, VERITYRF_LOG, DATA2G_LOG, HFCAST_LOG, EVENT_LOG):
         try:
             if os.path.getsize(path) > LOG_MAX:
                 os.truncate(path, 0)               # opened for appending: the program goes on from 0
@@ -939,7 +950,7 @@ def nap(seconds):
 
 # ---- what a connection came to ---------------------------------------------------------------
 #
-# Kept apart in the status file: the service (Pat and the modem run), the modem (ardopcf, x6x00-mercury, xara or verityrf on
+# Kept apart in the status file: the service (Pat and the modem run), the modem (ardopcf, x6x00-mercury, xara, verityrf or x6x00-data2g on
 # the GUI's audio socket), the session (Pat dialing or connected, its /api/status) and the last connection: dialing,
 # connected to the gateway, mail delivered, or failed, with what to do next, which also goes into Pat's log. Read
 # from five logs, each followed from where it was last read: Pat's own (its lines, and the session's text),
@@ -948,7 +959,7 @@ def nap(seconds):
 # REGISTERED, which says its speed, and CONNECTED with the bandwidth) and Pat's event log (a JSON "exchange" a
 # connection, app/exchange.go: a message is in its "sent" only once the gateway confirmed it). ardopcf's and XARA's
 # lines have no time of day: those read in a poll count for the connection Pat's lines of that poll leave under
-# way. With Mercury, XARA and VerityRF, Pat's transport is varahf: its lines say so ("Connecting to N0BBB (varahf)...", "vara
+# way. With Mercury, XARA, VerityRF and Data2G, Pat's transport is varahf: its lines say so ("Connecting to N0BBB (varahf)...", "vara
 # initialization failed: ...", Pat-Vara's errors).
 
 PAT_TIME_RE = re.compile(r"^(\d{4}/\d\d/\d\d \d\d:\d\d:\d\d)(?:\.\d+)? (.*)$")
@@ -1289,7 +1300,7 @@ def judge(c, chosen="ardop"):
             "The radio's screen says why (an app open, LOCK, on the air): fix that, then connect again")
     if low.startswith(("ardop tnc initialization failed", "vara initialization failed")):
         if c.transport != TRANSPORTS[chosen]:
-            others = " or ".join(MODEM_NAMES[m] for m in MODEMS if TRANSPORTS[m] == c.transport)
+            others = " or ".join(MODEM_NAMES[m] for m in MODEMS if m != "data2g" and TRANSPORTS[m] == c.transport)
             speaks = f" ({MODEM_NAMES[chosen]} speaks it)" if TRANSPORTS[chosen] == "varahf" else ""
             return "failed", (f"Pat called through {TRANSPORT_NAMES[c.transport]}, but the radio runs "
                               f"{MODEM_NAMES[chosen]}"), (
@@ -1480,6 +1491,7 @@ class Watch:
         self.ardop_log = Tail(ARDOP_LOG)
         self.mercury_log = Tail(MERCURY_LOG)
         self.xara_log = Tail(XARA_LOG)
+        self.data2g_log = Tail(DATA2G_LOG)
         self.events = Tail(EVENT_LOG)
         self.outcome = Outcome()
         self.modem = False                         # the modem on the GUI's audio socket, as its log says
@@ -1605,6 +1617,12 @@ class Watch:
         for line in self.xara_log.lines():
             if kind == "xara":
                 self.xara_line(line)
+        for line in self.data2g_log.lines():
+            if kind == "data2g":
+                if line.startswith("x6x00-data2g: connected to GUI"):
+                    self.modem = True
+                elif line.startswith("x6x00-data2g: RX behind"):
+                    self.behind = time.time()
         for line in self.events.lines():
             o.event(line)
         radio = read_radio()
@@ -1615,7 +1633,7 @@ class Watch:
                 self.modem = radio.get("modem") == "connected"
             self.radio_said(radio)
         up = pat.alive() and pat.answered
-        behind = kind in ("mercury", "xara") and time.time() - self.behind < MERCURY_BEHIND
+        behind = kind in ("mercury", "xara", "data2g") and time.time() - self.behind < MERCURY_BEHIND
         keys = {"service": "running" if up and modem.alive() else "starting" if pat.alive() or modem.alive() else
                 "stopped",
                 "modem": ("behind" if behind else "ready") if modem.alive() and self.modem else
@@ -1702,9 +1720,11 @@ def run():
     modems = {"ardop": Program("ARDOP (ardopcf)", ARDOP_LOG),
               "mercury": Program("Mercury (x6x00-mercury)", MERCURY_LOG, MERCURY_TERM_WAIT),
               "xara": Program("XARA (xara)", XARA_LOG),
-              "verityrf": Program("VerityRF", VERITYRF_LOG)}
+              "verityrf": Program("VerityRF", VERITYRF_LOG),
+              "data2g": Program("Data2G (x6x00-data2g)", DATA2G_LOG)}
     hfcast = Program("Predictions (hfcast-predict)", HFCAST_LOG)
-    starts = {"ardop": start_ardop, "mercury": start_mercury, "xara": start_xara, "verityrf": start_verityrf}
+    starts = {"ardop": start_ardop, "mercury": start_mercury, "xara": start_xara,
+              "verityrf": start_verityrf, "data2g": start_data2g}
     watch = Watch()
     kind = "ardop"
     trim_next = 0                                  # when trim_predictions() is due
@@ -1713,9 +1733,10 @@ def run():
         while not stopping():
             _poke.clear()
             want = wanted()
-            # Expiry must not interrupt a call. Pat holds the session lock from
-            # before dialing. Keep it out during the return to the saved modem.
-            if kind == "verityrf" and want["modem"] != kind and os.path.exists(VERITYRF_PAGE):
+            # Expiry must not interrupt a call. A deliberate switch away from
+            # VerityRF removes its page and already holds the session lock.
+            if want["modem"] != kind and (kind == "data2g" or
+                                          (kind == "verityrf" and os.path.exists(VERITYRF_PAGE))):
                 try:
                     quiet = no_session()
                 except (Fail, OSError):
@@ -1725,6 +1746,9 @@ def run():
             program = MERCURY_VERSIONS[want["mercury_version"]][1] if kind == "mercury" else MODEM_PROGRAMS[kind]
             missing = [p for p in (PAT, program) if not os.access(p, os.X_OK)]
             if missing:
+                if quiet:
+                    quiet.close()
+                    quiet = None
                 say("error", f"{os.path.basename(missing[0])} is not on this radio: it comes with the update "
                              f"that brings {'XARA' if missing[0] == XARA else 'Winlink'}")
                 nap(RETRY_MAX)
@@ -1824,7 +1848,7 @@ def run():
                 pat.answered = answers(HTTP_PORT)
                 if pat.answered:
                     pat_up(want)
-            note = ""
+            note = "Data2G in Mail, experimental. Receive does not work yet" if kind == "data2g" else ""
             if kind == "mercury" and want["mercury_chosen"] != want["mercury_version"]:
                 note = (f"Mercury {MERCURY_VERSIONS[want['mercury_chosen']][0]} is not on this radio: Mercury "
                         f"{MERCURY_VERSIONS[want['mercury_version']][0]} runs")
@@ -2017,7 +2041,7 @@ def cmd_status():
         with open(STATUS) as f:
             sys.stdout.write(f.read())
     except OSError:
-        sys.stdout.write(f"state=off\ntext=Off\npat=off\nardop=off\nmercury=off\nxara=off\nverityrf=off\n"
+        sys.stdout.write(f"state=off\ntext=Off\npat=off\nardop=off\nmercury=off\nxara=off\nverityrf=off\ndata2g=off\n"
                          f"password={password_where()}\n")
     return 0
 
@@ -2067,7 +2091,7 @@ def cmd_logs():
                         ("Pat's log", PAT_OWN_LOG),
                         ("Pat's output", PAT_LOG), ("ardopcf", ARDOP_LOG), ("Mercury (x6x00-mercury)", MERCURY_LOG),
                         ("XARA's settings", XARA_CONF), ("XARA (xara)", XARA_LOG), ("VerityRF", VERITYRF_LOG),
-                        ("Pat's event log", EVENT_LOG)):
+                        ("Data2G (x6x00-data2g)", DATA2G_LOG), ("Pat's event log", EVENT_LOG)):
         try:
             with open(path, "rb") as f:
                 f.seek(max(0, os.fstat(f.fileno()).st_size - LOG_MAX))
@@ -2121,10 +2145,30 @@ def listening(port):
     return False
 
 
+def mail_modem(select=None):
+    """Only the live GUI's Mail page may override the saved modem. Its exclusive
+    lock disappears on exit, including if the GUI dies without removing the file."""
+    try:
+        with open(MAIL_MODEM, "r+") as page:
+            try:
+                fcntl.flock(page, fcntl.LOCK_SH | fcntl.LOCK_NB)
+            except BlockingIOError:
+                if select is None:
+                    return page.read() == "data2g"
+                page.write("data2g" if select else "")
+                page.truncate()
+                return True
+    except FileNotFoundError:
+        pass
+    return False
+
+
 def conf_modem(conf):
-    """VerityRF belongs to one open page. Its file is touched by APP > Mail
+    """Data2G requires the live Mail page lock. VerityRF belongs to one open page. Its file is touched by APP > Mail
     or that browser tab and expired on exit. Allow for background tab timers.
     Neither modem= nor varahf_modem= can select it on a later boot or dial."""
+    if mail_modem():
+        return "data2g"
     try:
         if abs(time.time() - os.stat(VERITYRF_PAGE).st_mtime) < 90:
             return "verityrf"
@@ -2181,8 +2225,14 @@ def switch_modem(via):
 
     conf = read_conf()
     kind = conf_modem(conf)
-    if kind != "verityrf" and read_kv(STATUS).get("verityrf") == "running":
-        return fail("VerityRF is stopping", "Wait for the saved modem to be ready and connect again")
+    # All VARA HF transports share the same ports. A new call must wait
+    # until the supervisor has finished changing the temporary modem.
+    st = read_kv(STATUS)
+    for m in TEMP_MODEMS:
+        if kind != m and st.get(m) == "running":
+            return fail(f"{MODEM_NAMES[m]} is stopping", "Wait for the saved modem to be ready and connect again")
+        if kind == m and st.get(m) != "running":
+            return fail(f"waiting for {MODEM_NAMES[m]} to start")
     if TRANSPORTS[kind] == via:
         return True, bw(kind)
     # A change the page made just before (apply) is the supervisor's to finish first: it may restart Pat
@@ -2190,6 +2240,8 @@ def switch_modem(via):
     while True:
         conf, st = read_conf(), read_kv(STATUS)
         kind = conf_modem(conf)
+        if kind == "data2g" and via != "varahf":
+            return fail("choose ARDOP or leave Data2G in APP > Mail first")
         if TRANSPORTS[kind] == via:
             return True, bw(kind)                  # the page chose one for it meanwhile
         if conf.get("enabled") != "1":
@@ -2357,7 +2409,7 @@ def until_gone(pid, seconds):
 
 
 def choose_modem(target, page="mail"):
-    """VerityRF overrides the saved modem for this page only. For the other choices the setting is written (and
+    """VerityRF and Data2G override the saved modem for this visit only. For the other choices the setting is written (and
     which of Mercury and XARA was the last). The supervisor restarts Pat and changes the modem.
     Fail with the reason when it is not chosen. The caller sees it come up in the status.
     With Winlink on, not while a connection is under way, whenever it began: the restart would end it. The session
@@ -2400,14 +2452,23 @@ def choose_modem(target, page="mail"):
                     os.remove(SWITCH)
                 except OSError:
                     pass
-                if target == "verityrf":
+                if target == "data2g":
+                    if not mail_modem(True):
+                        raise Fail("Choose Data2G while APP > Mail is open")
+                elif target == "verityrf":
                     write_kv(VERITYRF_PAGE, {"owner": page})
                 else:
                     write_conf(new)
+                # Replacing a temporary choice must not leave it active underneath.
+                if target != "verityrf":
                     forget_verityrf()
+                if kind == "data2g":
+                    mail_modem(False)
         if enabled():
             cmd_apply()
-            if quiet:
+            # Leaving Data2G hands the lock to run(), which also handles a
+            # page exit with no command. A session in between delays the change.
+            if quiet and kind != "data2g":
                 until_gone(pat, CHANGE_HOLD)
     finally:
         if quiet:
@@ -2425,7 +2486,7 @@ def cmd_modem(args):
         elif len(args) <= 1:
             changed = choose_modem(args[0]) if args else False
         else:
-            raise Fail("usage: x6100-winlink modem [ardop|mercury|xara|verityrf]")
+            raise Fail("usage: x6100-winlink modem [ardop|mercury|xara|verityrf|data2g]")
     except (Fail, OSError) as e:
         print(json.dumps({"error": str(e)}))
         return 1

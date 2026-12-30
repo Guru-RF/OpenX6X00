@@ -1248,6 +1248,14 @@ int main(void) {
     setvbuf(stderr, NULL, _IOLBF, 0);
     /* the dial's mode as it starts, radio_mode_t; USB-D otherwise. On every band */
     modes_all(getenv("WL_MODE") ? atoi(getenv("WL_MODE")) : radio_mode_usb_dig);
+    if (getenv("WL_MAIL_PAGE")) {
+        winlink_mail_page(true);
+        puts("open");
+        fflush(stdout);
+        getchar();
+        winlink_mail_page(false);
+        return 0;
+    }
     air_init();
     winlink_init();
     if (getenv("WL_APRS_PORT"))
