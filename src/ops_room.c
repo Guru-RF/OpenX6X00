@@ -7,6 +7,7 @@
 
 #include "app_window.h"
 #include "board.h"
+#include "clock.h"
 #include "gui_styles.h"
 #include "gui_events.h"
 #include "smeter.h"
@@ -109,6 +110,7 @@ void ops_room_clock_draw(lv_obj_t *o, lv_draw_ctx_t *dc, const ops_room_clock_t 
     if (c->known && !c->battery) {
         text(dc, &sony_14, dim, x1 + 12, y1 + 46, LV_TEXT_ALIGN_LEFT, "SUPPLY");
         snprintf(buf, sizeof(buf), "%.1f V", c->v_ext);
+        low = clock_ext_low(c->v_ext);
     } else {
         text(dc, &sony_14, dim, x1 + 12, y1 + 46, LV_TEXT_ALIGN_LEFT, c->known && c->ext ? "TO FULL" : "LIMIT");
         if (c->known && c->est_min >= 0)

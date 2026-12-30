@@ -14568,6 +14568,10 @@ msgid ""
 msgstr ""
 
 #: src/settings_window.cpp
+msgid "Low external voltage"
+msgstr "Tension externe basse"
+
+#: src/settings_window.cpp
 msgid "Frequency"
 msgstr "Fréquence"
 

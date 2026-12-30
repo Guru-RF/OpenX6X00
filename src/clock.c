@@ -19,6 +19,7 @@
 #include "params/params.h"
 
 #include <time.h>
+#include <math.h>
 #include <stdarg.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -190,6 +191,11 @@ static void label_color(lv_obj_t *label, lv_color_t color) {
     }
 }
 
+bool clock_ext_low(float ext) {
+    /* Compare in the base's 0.1 V steps. Under 3 V the clock has no supply reading. */
+    return ext >= 3.0f && lroundf(ext * 10) < param_i_get(cfg_ext_volt_warn);
+}
+
 static void show_time() {
     time_t      now;
     struct tm   *t;
@@ -245,27 +251,18 @@ static void show_time() {
     /* The % and the time left or to full (bat_est.c), the voltages, the two in turn, or the % and the
      * supply's voltage: Settings > Display > MAIN SCREEN > Power display. Without a battery the supply's
      * voltage, whatever it says */
-    if (v_bat < 3.0f && v_ext < 3.0f) {    /* no reading yet: radio.c gives the first some seconds after start */
-        for (int i = 0; i < 4; i++)
+    power_t pw = power_get();
+    bool    show_ext = pw.known && pw.ext && (!pw.battery || volts || pct_v);
+
+    if (!pw.known) {
+        for (int i = 0; i < 3; i++)
             label_text(power_labels[i], "");
-    } else if (no_battery) {        /* a red cross in place of the battery, as Xiegu's app shows it, and
-                                     * the plug: nothing to charge, whatever the charging flag says */
-        label_text(power_labels[0], LV_SYMBOL_CLOSE);
+    } else if (!pw.battery) {       /* a red cross when the base explicitly reports no battery */
+        label_text(power_labels[0], no_battery ? LV_SYMBOL_CLOSE : "");
         label_text(power_labels[1], "");
         label_text(power_labels[2], SYMBOL_PLUG);
-        label_fmt(power_labels[3], "%.1fv", v_ext);
-        for (int i = 0; i < 4; i++)
-            label_color(power_labels[i], i == 0 ? TC(tx)
-                                        : (theme_shape.deck && i % 2) ? TC(text_mute) : TC(text_soft));
-    } else if (v_bat < 3.0f) {      /* external power, no battery */
-        label_text(power_labels[0], "");
-        label_text(power_labels[1], "");
-        label_text(power_labels[2], SYMBOL_PLUG);
-        label_fmt(power_labels[3], "%.1fv", v_ext);
     } else {
-        power_t pw  = power_get();
         bool    ext = pw.ext;
-        int     est = pw.est;
 
         /* The symbol before the %: the bolt while charging, the plug on external power without
          * charging (full, or the charger set off), the battery level on battery (power_get) */
@@ -276,36 +273,33 @@ static void show_time() {
             label_text(power_labels[0], bat_sym);
             label_fmt(power_labels[1], "%.1fv", v_bat);
             label_text(power_labels[2], !ext ? "" : chg ? LV_SYMBOL_CHARGE : SYMBOL_PLUG);
-            if (ext) {
-                label_fmt(power_labels[3], "%.1fv", v_ext);
-            } else {
-                label_text(power_labels[3], "");
-            }
         } else if (pct_v && ext) {
             /* % + V on a supply (#119): the battery's level and %, then the supply's sign and its voltage
              * as Volts has them. No time to full: no room for it. On battery as % + time, below */
             label_text(power_labels[0], bat_sym);
             label_fmt(power_labels[1], "%i%%", cap_bat);
             label_text(power_labels[2], chg ? LV_SYMBOL_CHARGE : SYMBOL_PLUG);
-            label_fmt(power_labels[3], "%.1fv", v_ext);
             fit = true;
         } else {
             label_text(power_labels[0], !ext ? bat_sym : chg ? LV_SYMBOL_CHARGE : SYMBOL_PLUG);
             label_fmt(power_labels[1], "%i%%", cap_bat);
             label_text(power_labels[2], "");
-            if (est >= 0) {
-                label_fmt(power_labels[3], "%s%ih%02i", est_approx ? "~" : "", est / 60, est % 60);
-            } else {
-                label_text(power_labels[3], "");
-            }
         }
+    }
 
-        /* On battery below the guard level (20% or under half an hour left): red */
-        bool low = pw.low;
-
-        for (int i = 0; i < 4; i++)
-            label_color(power_labels[i], low ? TC(tx)
-                                        : (theme_shape.deck && i % 2) ? TC(text_mute) : TC(text_soft));
+    /* The last label is shared with the estimate. Only warn while it shows the supply's voltage. */
+    if (show_ext) {
+        label_fmt(power_labels[3], "%.1fv", v_ext);
+    } else if (!volts && pw.est >= 0) {
+        label_fmt(power_labels[3], "%s%ih%02i", est_approx ? "~" : "", pw.est / 60, pw.est % 60);
+    } else {
+        label_text(power_labels[3], "");
+    }
+    bool low_ext = show_ext && clock_ext_low(v_ext);
+    for (int i = 0; i < 4; i++) {
+        bool red = pw.low || (i == 0 && no_battery) || (i == 3 && low_ext);
+        label_color(power_labels[i], red ? TC(tx)
+                                    : (theme_shape.deck && i % 2) ? TC(text_mute) : TC(text_soft));
     }
     power_gaps(fit);
 

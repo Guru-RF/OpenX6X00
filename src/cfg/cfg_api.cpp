@@ -109,6 +109,7 @@ ParamInt         *cfg_wf_3d_range         = nullptr;
 ParamInt         *cfg_wf_closeup          = nullptr;
 ParamText        *cfg_encoder_bind        = nullptr;
 ParamInt         *cfg_power_display       = nullptr;
+ParamInt         *cfg_ext_volt_warn       = nullptr;
 ParamInt         *cfg_callsign_show       = nullptr;
 ParamInt         *cfg_freq_one_dot        = nullptr;
 ParamInt         *cfg_vox_on              = nullptr;
@@ -410,6 +411,7 @@ void cfg_api_init(void (*on_db_error)(const char *)) {
     cfg_wf_closeup       = &cfg_sm.p_wf_closeup;
     cfg_encoder_bind     = &cfg_sm.p_encoder_bind;
     cfg_power_display    = &cfg_sm.p_power_display;
+    cfg_ext_volt_warn    = &cfg_sm.p_ext_volt_warn;
     cfg_callsign_show    = &cfg_sm.p_callsign_show;
     cfg_freq_one_dot     = &cfg_sm.p_freq_one_dot;
     cfg_vox_on           = &cfg_sm.p_vox_en;

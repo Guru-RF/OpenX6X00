@@ -142,6 +142,7 @@ extern ParamInt         *cfg_wf_closeup;         // p_wf_closeup
 uint32_t wf_closeup_span_hz(int32_t v);
 extern ParamText        *cfg_encoder_bind;       // p_encoder_bind
 extern ParamInt         *cfg_power_display;      // p_power_display
+extern ParamInt         *cfg_ext_volt_warn;      // tenths of a volt, 0 off
 extern ParamInt         *cfg_callsign_show;      // p_callsign_show: the callsign on the main screen (#292)
 extern ParamInt         *cfg_freq_one_dot;       // p_freq_one_dot: 14.074000 on the main screen (#344)
 
