@@ -14,11 +14,10 @@
 
 #include "dxcc.h"
 #include "i18n.h"
-#include "map_geo.h"
+#include "map_draw.h"
 #include "qth/qth.h"
 #include "styles.h"
 #include "theme.h"
-#include "world_map.h"
 #include "units.h"
 
 #include <ctype.h>
@@ -78,20 +77,7 @@ static struct {
 } m;
 
 static lv_point_t project(double lat, double lon) {
-    double x, y;
-    map_geo_project(&view, lat, lon, &x, &y);
-    return (lv_point_t){(lv_coord_t)fmax(-30000, fmin(30000, x)), (lv_coord_t)fmax(-30000, fmin(30000, y))};
-}
-
-/* A polyline, broken where it goes over the edge (a jump of half the world) */
-static void draw_path(lv_obj_t *canvas, lv_point_t *p, int n, const lv_draw_line_dsc_t *dsc) {
-    int start = 0;
-    for (int i = 1; i <= n; i++) {
-        if (i == n || abs(p[i].x - p[i - 1].x) > view.w * view.z / 2) {
-            if (i - start >= 2) lv_canvas_draw_line(canvas, p + start, (uint32_t)(i - start), dsc);
-            start = i;
-        }
-    }
+    return map_draw_project(&view, lat, lon);
 }
 
 static void coastlines(lv_obj_t *canvas) {
@@ -100,15 +86,7 @@ static void coastlines(lv_obj_t *canvas) {
     dsc.color = TC(text_dim);
     dsc.width = 1;
 
-    for (int k = 0; k < WORLD_MAP_RINGS; k++) {
-        int        a = world_map_rings[k], n = world_map_rings[k + 1] - a;
-        lv_point_t p[n + 1];
-        for (int i = 0; i <= n; i++) {  /* closed: back to the first point */
-            const int16_t *v = world_map_pts[a + (i % n)];
-            p[i]             = project(v[1] / 10.0, v[0] / 10.0);
-        }
-        draw_path(canvas, p, n + 1, &dsc);
-    }
+    map_draw_coast(canvas, &view, &dsc);
 }
 
 /* Every 30 degrees on the world, closer when zoomed in */
@@ -204,7 +182,7 @@ static void gc_path(lv_obj_t *canvas, double lat1, double lon1, double lat2, dou
         double x = ka * a[0] + kb * b[0], y = ka * a[1] + kb * b[1], z = ka * a[2] + kb * b[2];
         p[i]     = project(atan2(z, sqrt(x * x + y * y)) / r, atan2(y, x) / r);
     }
-    draw_path(canvas, p, GC_STEPS + 1, dsc);
+    map_draw_path(canvas, &view, p, GC_STEPS + 1, dsc);
 }
 
 /* A square, filled or only its outline */
