@@ -31,6 +31,7 @@ static struct { struct { int x; } freq_accel; } params;
 #define dialog_cb_knob(h,d) captured
 #define dialog_is_run() app
 #define dialog_rotary(d) ((void)0)
+#define sdr_ui_turn(diff) false
 #define walkie_on() walkie
 #define rtty_get_state() rtty
 #define voice_say_freq(hz) ((void)0)

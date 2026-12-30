@@ -1462,7 +1462,7 @@ std::string SettingsManager::encoder_bind_validate(const std::string &val) {
 // Same grammar as the web Bands editor. Names go into an LVGL dropdown and
 // start with a letter so SQLite does not interpret them as numbers.
 std::string SettingsManager::band_key_group_validate(const std::string &s) {
-    if (s.empty() || s == "-") return s;
+    if (s.empty() || s == BandParamsTable::GROUP_NONE || s == BandParamsTable::GROUP_ALL) return s;
     constexpr const char *letters = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz";
     if (s.size() > 16 || !strchr(letters, s.front()) || s.back() == ' ' ||
         s.find_first_not_of("ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789 _-") != std::string::npos)

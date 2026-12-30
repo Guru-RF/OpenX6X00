@@ -1981,7 +1981,7 @@ msgid "Cluster %s - %s"
 msgstr "Cluster %s - %s"
 
 #: src/cluster_column.c src/dialog_cluster.c src/ft8_window.c src/knob_info.cpp
-#: src/radio_controls.cpp src/winlink_mail.c
+#: src/radio_controls.cpp src/settings_window.cpp src/winlink_mail.c
 msgid "All"
 msgstr "Tutte"
 
@@ -6571,7 +6571,7 @@ msgstr ""
 msgid "None: RX only"
 msgstr ""
 
-#: src/dialog_wspr.c
+#: src/dialog_wspr.c src/settings_window.cpp
 msgid "None"
 msgstr "Nessuno"
 
@@ -13148,9 +13148,7 @@ msgid ""
 msgstr ""
 
 #: src/settings_window.cpp
-msgid ""
-"All\n"
-"None"
+msgid "Default (no filter)"
 msgstr ""
 
 #: src/settings_window.cpp

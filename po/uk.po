@@ -2075,7 +2075,7 @@ msgid "Cluster %s - %s"
 msgstr "Кластер %s — %s"
 
 #: src/cluster_column.c src/dialog_cluster.c src/ft8_window.c src/knob_info.cpp
-#: src/radio_controls.cpp src/winlink_mail.c
+#: src/radio_controls.cpp src/settings_window.cpp src/winlink_mail.c
 msgid "All"
 msgstr "Усі"
 
@@ -6860,7 +6860,7 @@ msgstr "Збережено"
 msgid "None: RX only"
 msgstr "Немає: лише RX"
 
-#: src/dialog_wspr.c
+#: src/dialog_wspr.c src/settings_window.cpp
 msgid "None"
 msgstr "Немає"
 
@@ -13637,12 +13637,8 @@ msgstr ""
 " США "
 
 #: src/settings_window.cpp
-msgid ""
-"All\n"
-"None"
+msgid "Default (no filter)"
 msgstr ""
-"Усі\n"
-"Жодного"
 
 #: src/settings_window.cpp
 msgid "Band group"
@@ -18190,4 +18186,11 @@ msgstr "ЗВ’ЯЗОК ZELLO"
 #: src/zello.c
 msgid "not on a channel yet"
 msgstr "ще не на каналі"
+
+#~ msgid ""
+#~ "All\n"
+#~ "None"
+#~ msgstr ""
+#~ "Усі\n"
+#~ "Жодного"
 
