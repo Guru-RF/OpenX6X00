@@ -166,6 +166,13 @@ endif()
                 install(FILES ${XARA_DIR}/doc/LICENSE ${XARA_DIR}/doc/THIRD-PARTY
                         ${XARA_DIR}/doc/rust-std-COPYRIGHT.html.gz DESTINATION share/x6100/licenses/xara)
         endif()
+        # GPL-3.0-or-later, a separate process on the Winlink socket.
+        set(VERITYRF_BINARY "" CACHE FILEPATH "Headless VerityRF (tools/verityrf/build.sh)")
+        if(VERITYRF_BINARY)
+                get_filename_component(VERITYRF_DIR ${VERITYRF_BINARY} DIRECTORY)
+                install(PROGRAMS ${VERITYRF_BINARY} DESTINATION bin RENAME verityrf)
+                install(DIRECTORY ${VERITYRF_DIR}/doc/ DESTINATION share/x6100/licenses/verityrf)
+        endif()
         # SVXConnect, the SVXConnect app's reflector client: built outside too, by tools/svxconnect/build.sh, and
         # installed as /usr/bin/svxconnect. Its licence and notices (the doc/ beside the binary) go to
         # /usr/share/x6100/licenses/svxconnect

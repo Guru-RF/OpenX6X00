@@ -1159,6 +1159,7 @@ WINLINK_RADIO_FRESH = 15                              # s: older is from a GUI t
 WINLINK_CONF = "/mnt/winlink.conf"
 WINLINK_PASSWORD = "/var/lib/winlink/password"
 WINLINK_PROGRAMS = ("/usr/bin/pat", "/usr/bin/ardopcf")
+WINLINK_VERITYRF = "/usr/bin/verityrf"
 WINLINK_XARA = "/usr/bin/xara"                        # not on a radio updated from before it
 WINLINK_MERCURY_CURRENT = "/usr/bin/x6x00-mercury-current"   # Mercury Current (#432): not on a radio without it
 # mercury_version= (#432, as x6100-winlink's MERCURY_VERSIONS): Legacy, the one the releases had and the default, or
@@ -1170,8 +1171,9 @@ WINLINK_PORT = 8080                                   # Pat's mailbox
 WINLINK_CALL_RE = re.compile(r"[A-Z0-9]{3,12}(-[0-9]{1,2})?")   # as x6100-winlink checks them
 WINLINK_LOCATOR_RE = re.compile(r"[A-Ra-r]{2}[0-9]{2}[A-Xa-x]{2}")
 WINLINK_BANDWIDTHS = (200, 500, 1000, 2000)           # ARDOP's, the widest Pat may use (as x6100-winlink's)
-WINLINK_MODEMS = ("ardop", "mercury", "xara")         # the modem= choice (as x6100-winlink's), ardop the default
-WINLINK_VARA_MODEMS = ("mercury", "xara")             # the ones Pat reaches as VARA HF (varahf_modem=, the last)
+WINLINK_SAVED_MODEMS = ("ardop", "mercury", "xara")         # the modem= choice (as x6100-winlink's), ardop the default
+WINLINK_MODEMS = (*WINLINK_SAVED_MODEMS, "verityrf")
+WINLINK_VARA_MODEMS = ("mercury", "xara")             # remembered VARA HF choices (varahf_modem=)
 WINLINK_MERCURY_BANDWIDTHS = (500, 2300, 2750)        # Mercury's, VARA's three (as x6100-winlink's), 2300 the default
 WINLINK_XARA_BANDWIDTHS = (500, 2300, 2750)           # XARA's, VARA HF's own three, 2300 the default
 # after_call= (#336): the radio after a connection from APP > Mail's gateway list, back where it was (the default, also
@@ -1194,12 +1196,28 @@ def winlink_conf():
     return conf
 
 
+def verityrf_page(owner=None, leave=False):
+    """Only the page that selected VerityRF may renew or end its choice.
+    Touch the open file so a later choice in another tab cannot be overwritten."""
+    try:
+        with open(os.path.join(os.path.dirname(WINLINK_STATUS), "verityrf.page")) as f:
+            if abs(time.time() - os.fstat(f.fileno()).st_mtime) >= 90:
+                return False
+            if owner is not None:
+                if f.readline().strip() != "owner=" + owner:
+                    return False
+                os.utime(f.fileno(), (0, 0) if leave else None)
+            return True
+    except FileNotFoundError:
+        return False
+
+
 def winlink_state():
     """The settings, the supervisor's status and the defaults; where a password is set, never the password: on this
     page (password_set), in Pat's own Settings (the supervisor's password=pat, #80) or nowhere. The modem chosen is
     modem_choice: the status's modem is how the one that runs is doing. vara_licence: the user's own word that they
     hold a VARA HF licence (XARA's full speed), which nothing checks"""
-    st = {"state": "off", "text": "Off", "pat": "off", "ardop": "off", "mercury": "off", "xara": "off"}
+    st = {"state": "off", "text": "Off", "pat": "off", "ardop": "off", "mercury": "off", "xara": "off", "verityrf": "off"}
     try:
         with open(WINLINK_STATUS) as f:
             for line in f:
@@ -1209,7 +1227,7 @@ def winlink_state():
     except OSError:
         pass
     hide = secret_hider()       # the supervisor masks the page's password; a program's words could hold Pat's own
-    st.update({k: hide(v) for k, v in st.items() if k not in ("state", "pat", "ardop", "mercury", "xara", "password")})
+    st.update({k: hide(v) for k, v in st.items() if k not in ("state", "pat", *WINLINK_MODEMS, "password")})
     conf = winlink_conf()
     try:
         password_set = os.path.getsize(WINLINK_PASSWORD) > 0
@@ -1217,7 +1235,9 @@ def winlink_state():
         password_set = False
     st.update(enabled=conf["enabled"] == "1", mycall=conf["mycall"], locator=conf["locator"],
               bandwidth=int(conf["bandwidth"]) if conf["bandwidth"] in [str(b) for b in WINLINK_BANDWIDTHS] else 500,
-              modem_choice=conf["modem"] if conf["modem"] in WINLINK_MODEMS else "ardop",
+              modem_choice="verityrf" if verityrf_page() else
+              conf["modem"] if conf["modem"] in WINLINK_SAVED_MODEMS else "ardop",
+              verityrf_installed=os.access(WINLINK_VERITYRF, os.X_OK),
               mercury_bandwidth=int(conf["mercury_bandwidth"])
               if conf["mercury_bandwidth"] in [str(b) for b in WINLINK_MERCURY_BANDWIDTHS] else 2300,
               xara_bandwidth=int(conf["xara_bandwidth"])
@@ -1313,7 +1333,7 @@ def winlink_logs():
 
 @app.post('/api/winlink')
 def set_winlink():
-    """Any of enabled, mycall, locator, bandwidth, modem_choice (ardop, mercury or xara), mercury_bandwidth,
+    """Any of enabled, mycall, locator, bandwidth, modem_choice (ardop, mercury, xara or temporary verityrf), mercury_bandwidth,
     xara_bandwidth, vara_licence, after_call (back or stay: saved, nothing restarts for it), mercury_version (legacy or
     current: changed by the helper, before the rest is saved) and password; what is not sent stays. An empty callsign or locator is the radio's own,
     an empty password keeps the one set. clear_password: true takes the password away, the page's and the one typed
@@ -1325,6 +1345,13 @@ def set_winlink():
     if not isinstance(data, dict):
         return api_error(400, "Invalid request")
     with winlink_lock:
+        page = data.get("verityrf_page")
+        if page is not None and (not isinstance(page, str) or not re.fullmatch("web-[a-z0-9]{1,48}", page)):
+            return api_error(400, "Invalid Winlink page")
+        if "verityrf_keep" in data:
+            if not page or not isinstance(data["verityrf_keep"], bool):
+                return api_error(400, "Invalid Winlink page")
+            return {"active": verityrf_page(page, leave=not data["verityrf_keep"])}
         conf = winlink_conf()
         new = dict(conf)
         if "enabled" in data:
@@ -1350,9 +1377,13 @@ def set_winlink():
             if data["bandwidth"] not in WINLINK_BANDWIDTHS or isinstance(data["bandwidth"], bool):
                 return api_error(400, "Bandwidth: 200, 500, 1000 or 2000")
             new["bandwidth"] = str(data["bandwidth"])
-        if "modem_choice" in data:
-            if data["modem_choice"] not in WINLINK_MODEMS:
-                return api_error(400, "Modem: ARDOP, Mercury or XARA")
+        choice = data.get("modem_choice")
+        if choice == "verityrf":
+            if not os.access(WINLINK_VERITYRF, os.X_OK):
+                return api_error(409, "VerityRF is not installed on this radio")
+        elif "modem_choice" in data:
+            if choice not in WINLINK_SAVED_MODEMS:
+                return api_error(400, "Modem: ARDOP, Mercury, XARA or VerityRF")
             new["modem"] = data["modem_choice"]
             # The last of Mercury and XARA chosen: the one a VARA HF connection in Pat switches to from ARDOP (#296)
             for m in (new["modem"], conf["modem"]):
@@ -1394,7 +1425,7 @@ def set_winlink():
             # for a connection begun meanwhile, and would be saved or fail apart from the version. Refused whole,
             # nothing saved (varahf_modem follows the modem; after_call without its line is back)
             same = {**conf, "after_call": conf.get("after_call", "back")}
-            if password or clear or locator_error or any(v != same.get(k) for k, v in new.items()
+            if password or clear or locator_error or choice == "verityrf" or any(v != same.get(k) for k, v in new.items()
                                         if k not in ("mercury_version", "varahf_modem")):
                 return api_error(409, "The Mercury version is saved on its own: put it back and Save the other "
                                       "changes first, then choose the version and Save again. Nothing was saved")
@@ -1405,6 +1436,14 @@ def set_winlink():
             new = dict(conf)
         if locator_error:
             return api_error(400, locator_error)
+        if choice == "verityrf" or (choice and verityrf_page()):
+            # The supervisor checks the session lock and keeps temporary choices off /mnt.
+            args = ["modem", choice]
+            if choice == "verityrf":
+                args.append(page or "web-" + secrets.token_hex(12))
+            err = winlink_run(args)
+            if err:
+                return api_error(409, "Winlink: " + err)
         if password:
             err = winlink_run(["set-password"], password)
             if err:
@@ -3538,7 +3577,7 @@ def display_set():
 def winlink_readiness(call, app, storage_ok):
     st = winlink_state()
     m, radio = st["modem_choice"], st["radio"]
-    names = {"ardop": "ARDOP", "mercury": "Mercury", "xara": "XARA"}
+    names = {"ardop": "ARDOP", "mercury": "Mercury", "xara": "XARA", "verityrf": "VerityRF"}
     account = st["mycall"] or max(call.upper().split("/"), key=len)
     checks = [account or "set a callsign"]
     for other in WINLINK_MODEMS:

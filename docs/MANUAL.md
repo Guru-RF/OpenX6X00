@@ -29,7 +29,7 @@ Settings. Button and option names are written as the radio shows them.
 - [eQSL](#eqsl)
 - [GMA live logging](#gma-live-logging)
 - [Wavelog](#wavelog): [live link](#live-link)
-- [Winlink](#winlink): [Mail on the radio](#mail-on-the-radio), [Listening for P2P calls](#listening-for-p2p-calls), [HF APRS](#hf-aprs), [Mercury](#mercury-experimental), [XARA](#xara-experimental)
+- [Winlink](#winlink): [Mail on the radio](#mail-on-the-radio), [Listening for P2P calls](#listening-for-p2p-calls), [HF APRS](#hf-aprs), [Mercury](#mercury-experimental), [XARA](#xara-experimental), [VerityRF](#verityrf-experimental)
 - [Browser panel](#browser-panel)
 - [Browser remote](#browser-remote)
 - [Browser apps](#browser-apps): [FT8](#ft8-in-the-browser), [JS8](#js8-in-the-browser), [WeFax](#wefax-in-the-browser)
@@ -3409,7 +3409,7 @@ bands (Settings > TX Cal)". What is refused:
   remote sessions (the page shows the reason, see
   [Transmitting from the browser](#transmitting-from-the-browser)).
 - The digital apps (FT8, FT4, FT2, JS8, WSPR, PSK, Olivia, JTTY, RTTY, SSTV,
-  WeFax), the voice messages, Winlink with ARDOP, Mercury or XARA (its page
+  WeFax), the voice messages, Winlink with ARDOP, Mercury, XARA or VerityRF (its page
   says why, see [Winlink](#winlink)).
 - CW: the CW messages and beacons (not started there; one moved out stops),
   QRSS, Opera, the CW keyboard, the USB paddle, the PTT key in CW, Field
@@ -3580,7 +3580,7 @@ the [amateur bands](#amateur-bands-only) refuse outside them:
   remote sessions (the page shows the reason, "no data from the base", see
   [Transmitting from the browser](#transmitting-from-the-browser)).
 - The digital apps (FT8, FT4, FT2, JS8, WSPR, PSK, Olivia, JTTY, RTTY, SSTV,
-  WeFax), the voice messages, Winlink with ARDOP, Mercury or XARA.
+  WeFax), the voice messages, Winlink with ARDOP, Mercury, XARA or VerityRF.
 - CW: the CW messages and beacons, QRSS, Opera, the CW keyboard, the USB
   paddle, the PTT key in CW, Field Ops' test beacon. A message, a beacon,
   QRSS and Opera are not started. The test beacon says "Test beacon on 20m:
@@ -9268,7 +9268,7 @@ The menu has General and six groups:
 | | Field Ops | [GMA live logging](#gma-live-logging), QRZ Logbook profiles (three callsigns with their API keys, the active one), Upload every QSO ([QRZ Logbook](#qrz-logbook)), [World Radio League](#world-radio-league) automatic upload and history, HOTA key, WWFF key, update the reference lists, download the activation logs |
 | | [eQSL](#eqsl) | Direct upload to eQSL.cc, credentials, QTH nickname by station callsign, Test connection and Send now |
 | | Wavelog | every logged QSO to your Wavelog: URL, API key, station profile (one, or Automatic by the radio's callsign), connection test, Send now; the live link: Show the radio in Wavelog, Radio name, Tune from Wavelog, the radio's address for Wavelog, Wavelog in the browser (writes `/mnt/field/wavelog.conf`, see [Wavelog](#wavelog) and [live link](#live-link)) |
-| | Winlink | Winlink email over HF with Pat and ARDOP, or Mercury or XARA (both experimental): Enabled, callsign, locator, the Winlink password (write only, and where Pat's is set), the modem, ARDOP's, Mercury's or XARA's bandwidth, Mercury's version (Legacy 1.9.25 or Current 1.9.27), the VARA HF licence tick box (XARA's full speed; the radio does not check it), the status and Open the mailbox (Pat's page on port 8080), the radio before a connection, the last connection with what to do next, and the logs as a download (writes `/mnt/winlink.conf`, see [Winlink](#winlink)) |
+| | Winlink | Winlink email over HF with Pat and ARDOP, or Mercury, XARA or VerityRF (experimental): Enabled, callsign, locator, the Winlink password (write only, and where Pat's is set), the modem, ARDOP's, Mercury's or XARA's bandwidth, Mercury's version (Legacy 1.9.25 or Current 1.9.27), the VARA HF licence tick box (XARA's full speed; the radio does not check it), the status and Open the mailbox (Pat's page on port 8080), the radio before a connection, the last connection with what to do next, and the logs as a download (writes `/mnt/winlink.conf`, see [Winlink](#winlink)) |
 | | GhostNet | GhostNet's nets of the next 7 days in UTC and the radio's own time, the reminder and the nets it is for, the own net, the regional group, the two translation switches, the messages JS8 heard and sent there with their translations, the stations heard, a short guide (writes `/mnt/ghostnet.conf`, see [GhostNet](#ghostnet)) |
 | | CW messages | the MSG > CW messages: add, edit, delete (1-64 characters) |
 | | Macros | the PSK31, Olivia and JTTY macros (add, edit, move up, delete) and the JS8 INFO and STATUS answers (see below) |
@@ -9698,8 +9698,8 @@ radio alone, with no computer and no internet: [Pat](https://getpat.io) is the
 mail program, and its mailbox is a web page you open on a phone, a tablet or a
 laptop on the radio's network; ARDOP is the HF modem
 ([ardopcf](https://github.com/pflarue/ardop)), working through the radio's own
-audio, or [Mercury](#mercury-experimental) or [XARA](#xara-experimental), which
-speaks VARA HF (both experimental), in its place. Pat
+audio. [Mercury](#mercury-experimental), [XARA](#xara-experimental) and
+[VerityRF](#verityrf-experimental) are experimental modem choices. Pat
 calls a Winlink RMS gateway, the radio tunes there and transmits, and your
 mail goes out while the new mail comes in. Where: web configurator,
 Operating > Winlink. Off by default; when it is off, Pat and the modem do not
@@ -9727,8 +9727,8 @@ Setting it up:
      first connection over the air needs none.
    - Modem: ARDOP (the default), Mercury (experimental, see
      [Mercury](#mercury-experimental) below) or XARA (experimental,
-     VARA-compatible, see [XARA](#xara-experimental) below). One runs at a
-     time.
+     VARA-compatible, see [XARA](#xara-experimental) below). For a temporary
+     choice, select [VerityRF](#verityrf-experimental). One runs at a time.
    - ARDOP bandwidth: the widest ARDOP may use, 200, 500 (the default), 1000
      or 2000 Hz. It counts for every connection, also with a gateway that
      Pat's gateway list shows wider: see "The ARDOP bandwidth" below. With
@@ -10167,7 +10167,7 @@ web mailbox.
   New.
 - Connect: Pat's gateway list for the modem chosen (the modem row on page
   4, the Modem button on page 2, or the
-  Winlink page: ARDOP, or the VARA HF gateways for Mercury and XARA), the
+  Winlink page: ARDOP, or the VARA HF gateways for Mercury, XARA and VerityRF), the
   nearest first, the ones called from the radio lately on top (`+`, on the
   band chosen). The rows read the distance (km, or mi with US units,
   Settings > Units), the predicted link quality of the radio's own path as
@@ -10246,12 +10246,12 @@ web mailbox.
 - Page 2: Winlink On or Off (as the Winlink page's Enabled; Pat and the
   modem start with the radio from then on), Modem, the Winlink password
   (kept on the radio and never shown, as the Winlink page keeps it; Pat
-  starts again with it) and Refresh. Close is on pages 1, 3 and 4; page 3
+  starts again with it) and Refresh. Close is on pages 1 and 3. Page 3
   has Listen and HF APRS (below), page 4 the modem row. The callsign is the
   radio's (Settings > General) unless the Winlink page sets another; the
   bandwidths and the VARA HF licence tick are set on the Winlink page.
 - Modem (from v0.3.14; issues #322, #323) goes through the modems on the
-  radio: ARDOP, Mercury, XARA. A press chooses the next one, as the Winlink
+  radio: ARDOP, Mercury, XARA and VerityRF. A press chooses the next one, as the Winlink
   page's Modem and Save: Pat stops, the modem that runs stops, the new one
   starts and Pat starts again, which takes a while. The status line
   follows it ("Modem: switching to XARA... Restarting Pat with the new
@@ -10259,7 +10259,8 @@ web mailbox.
   ("Modem: XARA did not start: ...", or "XARA needs your callsign: ..."
   when XARA cannot take the one set). The gateway list is then that
   modem's, and the Winlink page shows the same choice. With Winlink off the
-  choice is kept for when it is turned on. Not during a connection: Pat
+  choice is kept for when it is turned on. VerityRF lasts only for this visit
+  to Mail. Not during a connection: Pat
   restarts for it. The radio checks that itself as the press comes, so it
   also holds for a connection the app has not shown yet: one begun from
   the web mailbox or a call that came in a moment before, or one still
@@ -10269,7 +10270,7 @@ web mailbox.
   changes, Pat begins no connection: a Connect then (from the web mailbox,
   say) does not call, and Pat's log says "no connection: the radio's modem
   is being changed"; connect again once the modem is ready.
-- Page 4, the modem row: ARDOP, Mercury and XARA each with its own key,
+- Page 4, the modem row: ARDOP, Mercury, XARA and VerityRF each have a key,
   the choice marked `now` when settled, or the target marked `next` during a switch; a
   modem that is not on this radio is dark, and pressing the chosen one
   again changes nothing. A press there chooses that one the Modem button's
@@ -10303,7 +10304,7 @@ on**, as you would during a connection you made.
 - Listen: Off/On turns it on. The radio stays where the dial is, in USB-D
   unless it is in USB already (as for a connection; the mode from before is
   back once Listen is off and no call is under way), and Pat listens with
-  the modem chosen (Modem, page 2): ARDOP, or VARA HF with Mercury or XARA.
+  the modem chosen (Modem, page 2): ARDOP, or VARA HF with Mercury, XARA or VerityRF.
   The page says "Listening for calls to N0BBB on 7101.5 kHz, ARDOP", the top
   right of every page of the app "Listening 7101.5", and the Winlink page's
   Session row "Listening for P2P calls on 7.101.500 (APP > Mail)".
@@ -10524,6 +10525,28 @@ and oblas MIT) comes with the firmware as upstream has it, with two small
 changes: its TNC and broadcast ports listen on 127.0.0.1 only, and it answers
 Pat's VERSION with a VERSION line, so Pat never hangs starting it
 (`third-party/mercury/UPSTREAM.md`).
+
+### VerityRF (experimental)
+
+Choose **VerityRF** under **Operating > Winlink > Modem** and press **Save**.
+Keep that tab open and open the mailbox in a second tab. On the radio, use
+**APP > Mail** and the VerityRF key on page 4 instead. With Winlink enabled,
+wait for the modem to be ready. Choosing the modem sends nothing.
+
+Start a call in the mailbox with **Connect > VARA HF**, or use the gateway
+list in Mail. The default bandwidth is 2300 Hz unless the connection asks
+for another. XARA's licence and bandwidth controls apply only to XARA.
+The radio uses its usual Winlink power limit.
+
+Leaving the Winlink tab or exiting Mail restores your saved modem, initially
+ARDOP. An active call finishes first. If the browser stops responding, the
+temporary choice expires after 90 seconds without an update. Choosing
+VerityRF never changes which modem Pat remembers for VARA HF.
+
+[VerityRF](https://verityrf.com/) runs as a separate program. Its audio and
+keying use the same radio controls as the other Winlink modems. Testing so
+far covers host operation without RF. Radio performance and gateway
+interoperability remain unverified.
 
 ### XARA (experimental)
 

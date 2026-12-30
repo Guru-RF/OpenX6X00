@@ -164,10 +164,10 @@ class Modem(Web):
         self.assertEqual(self.conf()["mercury_bandwidth"], "500")
 
     def test_refused(self):
-        for body, msg in (({"modem_choice": "vara"}, "Modem: ARDOP, Mercury or XARA"),
-                          ({"modem_choice": "Mercury"}, "Modem: ARDOP, Mercury or XARA"),
-                          ({"modem_choice": 1}, "Modem: ARDOP, Mercury or XARA"),
-                          ({"modem_choice": None}, "Modem: ARDOP, Mercury or XARA"),
+        for body, msg in (({"modem_choice": "vara"}, "Modem: ARDOP, Mercury, XARA or VerityRF"),
+                          ({"modem_choice": "Mercury"}, "Modem: ARDOP, Mercury, XARA or VerityRF"),
+                          ({"modem_choice": 1}, "Modem: ARDOP, Mercury, XARA or VerityRF"),
+                          ({"modem_choice": None}, "Modem: ARDOP, Mercury, XARA or VerityRF"),
                           ({"mercury_bandwidth": 2000}, "Mercury bandwidth: 500, 2300 or 2750"),
                           ({"mercury_bandwidth": "2300"}, "Mercury bandwidth: 500, 2300 or 2750"),
                           ({"mercury_bandwidth": True}, "Mercury bandwidth: 500, 2300 or 2750"),
@@ -182,11 +182,50 @@ class Modem(Web):
         self.assertEqual(code, 200)
         self.assertIn('<select id="modem"><option value="ardop">ARDOP</option>'
                       '<option value="mercury">Mercury (experimental)</option>'
-                      '<option value="xara">XARA (experimental, VARA-compatible)</option></select>', page)
+                      '<option value="xara">XARA (experimental, VARA-compatible)</option>'
+                      '<option value="verityrf">VerityRF (experimental, this page only)</option></select>', page)
         self.assertIn('<select id="mercury_bandwidth"><option value="500">500 Hz</option>'
                       '<option value="2300">2300 Hz</option><option value="2750">2750 Hz</option></select>', page)
         self.assertIn('id="row-mercury-bandwidth"', page)
         self.assertIn("modem_choice: $(\"#modem\").val()", page)
+
+
+class VerityRF(Web):
+    def test_temporary_choice(self):
+        # Exercise the real supervisor's modem command. Winlink stays off throughout.
+        self.addCleanup(setattr, apps, "WINLINK_VERITYRF", apps.WINLINK_VERITYRF)
+        apps.WINLINK_STATUS = os.path.join(self.root, "run/winlink/status")
+        apps.WINLINK_CONF = os.path.join(self.root, "mnt/winlink.conf")
+        apps.WINLINK_VERITYRF = os.path.join(self.root, "usr/bin/verityrf")
+        os.makedirs(os.path.dirname(apps.WINLINK_CONF))
+        os.makedirs(os.path.dirname(apps.WINLINK_VERITYRF))
+        cmd = os.path.join(HERE, "../../rootfs/usr/sbin/x6100-winlink")
+
+        def run(args):
+            self.assertEqual(args[0], "modem")
+            r = subprocess.run([sys.executable, "-I", cmd, *args], capture_output=True,
+                               env=dict(os.environ, X6100_WINLINK_ROOT=self.root))
+            self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+
+        apps.winlink_run = run
+        url = "/api/winlink"
+        self.assertEqual(self.req("GET", url)[1]["modem_choice"], "ardop")
+        choice = {"modem_choice": "verityrf", "verityrf_page": "web-one"}
+        self.assertEqual(self.req("POST", url, choice)[0], 409)
+        os.symlink("/bin/false", apps.WINLINK_VERITYRF)
+        for saved in ("ardop", "mercury", "xara"):
+            with open(apps.WINLINK_CONF, "w") as f:
+                f.write(f"modem={saved}\nvarahf_modem=mercury\n")
+            code, st = self.req("POST", url, choice)
+            self.assertEqual((code, st["modem_choice"], st["enabled"]), (200, "verityrf", False))
+            self.assertEqual(self.conf(), {"modem": saved, "varahf_modem": "mercury"})
+            leave = {"verityrf_page": "web-one", "verityrf_keep": False}
+            self.req("POST", url, dict(leave, verityrf_page="web-other"))
+            self.assertEqual(self.req("GET", url)[1]["modem_choice"], "verityrf")
+            self.req("POST", url, dict(leave, verityrf_keep=True))
+            self.req("POST", url, leave)
+            self.req("POST", url, dict(leave, verityrf_keep=True))  # late request
+            self.assertEqual(self.req("GET", url)[1]["modem_choice"], saved)
 
 
 class Xara(Web):

@@ -92,6 +92,7 @@ host/                    the GUI on a PC (SDL, stub radio)
 tools/                   screenshots/ (drive.py, grab.py, pull.py), update/ (the bundle), pat/ and
                          xara/ (the Winlink client and the VARA-compatible modem, built from Pat's
                          pinned release and XARA's pinned commit with our patches),
+                         verityrf/ (the separate VerityRF modem and its Winlink socket adapter),
                          tci/ and winlink/ (the TCI server's and the Winlink modem socket's host
                          tests), itu_region/ (the band plan's Auto region, a host test),
                          data_partition/ (S00adata on fake cards, a host test), channels/ (the

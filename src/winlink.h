@@ -3,7 +3,7 @@
  *
  *  OpenX6X00 - Winlink: the radio's side of the Winlink modems and Pat (winlink.c)
  *
- *  The modem, ardopcf (ARDOP), x6x00-mercury (Mercury) or xara (XARA), has no sound card here: it connects
+ *  The modem, ardopcf (ARDOP), x6x00-mercury (Mercury), xara (XARA) or VerityRF, has no sound card here: it connects
  *  to the GUI on a UNIX socket, hears the receiver through it and sends its audio and its PTT back, and the
  *  GUI keys the transmitter as for its own digital modes. Pat, the mail client, tunes the radio
  *  through a rigctld of the GUI's own on 127.0.0.1. Both listen from the start and do nothing until
@@ -33,6 +33,13 @@ extern "C" {
 #else
 #define WINLINK_ARDOP_SOCK  "/run/ardop.sock"
 #endif
+#endif
+
+/* Temporary modem choice made in APP > Mail or a Winlink browser tab. */
+#ifdef HOST_BUILD
+#define WINLINK_VERITYRF_PAGE BOARD_DATA "/run/winlink/verityrf.page"
+#else
+#define WINLINK_VERITYRF_PAGE "/run/winlink/verityrf.page"
 #endif
 
 /* The radio's state for the Winlink web page and the supervisor, key=value lines, while a modem is connected */

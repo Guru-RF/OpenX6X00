@@ -171,6 +171,19 @@ function refreshed(st) {
 answer({});
 row = station();
 check('the first answer: ARDOP', row === 'ardop (#row-bandwidth)', row);
+q.$('#modem').val('verityrf').trigger('change');
+q.$('#conf').trigger('submit');
+const selection = q.$.requests.pop();
+check('Save chooses VerityRF', selection.body.modem_choice === 'verityrf');
+selection.ok(Object.assign({}, ST, {modem_choice: 'verityrf'}));
+check('no XARA licence or other modem settings', station() === 'verityrf ()', station());
+let leave;
+q.ctx.fetch = (url, opts) => { leave = JSON.parse(opts.body); return Promise.resolve(); };
+q.win.dispatchEvent(new q.Event('pagehide'));
+check('leaving releases this visit', leave && leave.verityrf_keep === false &&
+      leave.verityrf_page === selection.body.verityrf_page);
+row = refreshed({});
+check('back to ARDOP', row === 'ardop (#row-bandwidth)', row);
 row = refreshed({modem_choice: 'xara'});
 check("Pat's VARA HF connection switched to XARA: the row follows, nothing to save",
       row === 'xara (#row-xara-bandwidth #row-vara-licence)', row);
