@@ -29,7 +29,7 @@ Settings. Button and option names are written as the radio shows them.
 - [eQSL](#eqsl)
 - [GMA live logging](#gma-live-logging)
 - [Wavelog](#wavelog): [live link](#live-link)
-- [Winlink](#winlink): [Mail on the radio](#mail-on-the-radio), [Listening for P2P calls](#listening-for-p2p-calls), [HF APRS](#hf-aprs), [Mercury](#mercury-experimental), [XARA](#xara-experimental)
+- [Winlink](#winlink): [Mail on the radio](#mail-on-the-radio), [Listening for P2P calls](#listening-for-p2p-calls), [HF APRS](#hf-aprs), [Mercury](#mercury-experimental), [XARA](#xara-experimental), [Data2G](#data2g-experimental)
 - [Browser panel](#browser-panel)
 - [Browser remote](#browser-remote)
 - [Browser apps](#browser-apps): [FT8](#ft8-in-the-browser), [JS8](#js8-in-the-browser), [WeFax](#wefax-in-the-browser)
@@ -10231,21 +10231,22 @@ web mailbox.
 - Page 2: Winlink On or Off (as the Winlink page's Enabled; Pat and the
   modem start with the radio from then on), Modem, the Winlink password
   (kept on the radio and never shown, as the Winlink page keeps it; Pat
-  starts again with it) and Refresh. Close is on pages 1, 3 and 4; page 3
+  starts again with it) and Refresh. Close is on pages 1 and 3. Page 3
   has Listen and HF APRS (below), page 4 the modem row. The callsign is the
   radio's (Settings > General) unless the Winlink page sets another; the
   bandwidths and the VARA HF licence tick are set on the Winlink page.
 - Modem (from v0.3.14; issues #322, #323) goes through the modems on the
-  radio: ARDOP, Mercury, XARA. A press chooses the next one, as the Winlink
-  page's Modem and Save: Pat stops, the modem that runs stops, the new one
+  radio, including [Data2G](#data2g-experimental) for a temporary test.
+  A press chooses the next one. Pat stops, the modem that runs stops, the new one
   starts and Pat starts again, which takes a while. The status line
   follows it ("Modem: switching to XARA... Restarting Pat with the new
   settings...") and ends with "Modem: XARA is ready", or with why it is not
   ("Modem: XARA did not start: ...", or "XARA needs your callsign: ..."
   when XARA cannot take the one set). The gateway list is then that
-  modem's, and the Winlink page shows the same choice. With Winlink off the
-  choice is kept for when it is turned on. Not during a connection: Pat
-  restarts for it. The radio checks that itself as the press comes, so it
+  modem's. The Winlink page saves ARDOP, Mercury or XARA even with
+  Winlink off. Data2G lasts only for this visit to Mail. Changing modems
+  restarts Pat, so a change must wait until the connection ends.
+  The radio checks that itself as the press comes, so it
   also holds for a connection the app has not shown yet: one begun from
   the web mailbox or a call that came in a moment before, or one still
   getting ready (Pat checks the Winlink account, switches the modem and
@@ -10254,9 +10255,9 @@ web mailbox.
   changes, Pat begins no connection: a Connect then (from the web mailbox,
   say) does not call, and Pat's log says "no connection: the radio's modem
   is being changed"; connect again once the modem is ready.
-- Page 4, the modem row: ARDOP, Mercury and XARA each with its own key,
-  the choice marked `now` when settled, or the target marked `next` during a switch; a
-  modem that is not on this radio is dark, and pressing the chosen one
+- Page 4 has a key each for ARDOP, Mercury, XARA and Data2G,
+  with `now` beside the current choice and `next` beside the new one
+  during a switch. A missing modem is dark, and pressing the chosen one
   again changes nothing. A press there chooses that one the Modem button's
   way, with the step through them left out: the same checks, the same
   status line.
@@ -10509,6 +10510,29 @@ and oblas MIT) comes with the firmware as upstream has it, with two small
 changes: its TNC and broadcast ports listen on 127.0.0.1 only, and it answers
 Pat's VERSION with a VERSION line, so Pat never hangs starting it
 (`third-party/mercury/UPSTREAM.md`).
+
+### Data2G (experimental)
+
+**Transmit may work. Receive does not work yet.** The X6200 test of
+upstream Data2G exhausted one CPU core and lost receiver audio. The
+firmware build has only been tested on a PC, including under ARM
+emulation. Do not rely on it for mail delivery.
+
+1. Open **APP > Mail** on the radio. Choose **Data2G** on page 4 or
+   cycle through **Modem** on page 2. Turn Winlink on if needed.
+   Selecting it alone sends nothing.
+2. Keep Mail open. In Pat's mailbox, use **Connect > VARA HF** for a
+   test call to a known Data2G station. The two programs use the same
+   command protocol. An ordinary VARA HF gateway cannot decode Data2G.
+   The default bandwidth request is 2300 Hz. Incoming calls, Monitor
+   and HF APRS are unavailable with this modem.
+3. Leaving Mail restores the saved modem (ARDOP by default) once any
+   connection ends. The Winlink web page shows Data2G while it runs.
+   Its Modem setting still shows what will run afterwards.
+
+Data2G uses the same audio socket, PTT checks and digital power limit
+as XARA. The log download includes `/run/winlink/data2g.log`. See
+[the build and licence notes](../tools/data2g/UPSTREAM.md).
 
 ### XARA (experimental)
 

@@ -1199,7 +1199,8 @@ def winlink_state():
     page (password_set), in Pat's own Settings (the supervisor's password=pat, #80) or nowhere. The modem chosen is
     modem_choice: the status's modem is how the one that runs is doing. vara_licence: the user's own word that they
     hold a VARA HF licence (XARA's full speed), which nothing checks"""
-    st = {"state": "off", "text": "Off", "pat": "off", "ardop": "off", "mercury": "off", "xara": "off"}
+    st = {"state": "off", "text": "Off", "pat": "off", "ardop": "off", "mercury": "off", "xara": "off",
+          "data2g": "off"}
     try:
         with open(WINLINK_STATUS) as f:
             for line in f:
@@ -1209,7 +1210,7 @@ def winlink_state():
     except OSError:
         pass
     hide = secret_hider()       # the supervisor masks the page's password; a program's words could hold Pat's own
-    st.update({k: hide(v) for k, v in st.items() if k not in ("state", "pat", "ardop", "mercury", "xara", "password")})
+    st.update({k: hide(v) for k, v in st.items() if k not in ("state", "pat", "ardop", "mercury", "xara", "data2g", "password")})
     conf = winlink_conf()
     try:
         password_set = os.path.getsize(WINLINK_PASSWORD) > 0
@@ -3537,6 +3538,8 @@ def display_set():
 
 def winlink_readiness(call, app, storage_ok):
     st = winlink_state()
+    if st.get("data2g") == "running":
+        return "Data2G · experimental in APP > Mail, receive unavailable"
     m, radio = st["modem_choice"], st["radio"]
     names = {"ardop": "ARDOP", "mercury": "Mercury", "xara": "XARA"}
     account = st["mycall"] or max(call.upper().split("/"), key=len)

@@ -3,7 +3,7 @@
  *
  *  OpenX6X00 - Winlink: the radio's side of the Winlink modems and Pat (winlink.c)
  *
- *  The modem, ardopcf (ARDOP), x6x00-mercury (Mercury) or xara (XARA), has no sound card here: it connects
+ *  The modem, ardopcf (ARDOP), x6x00-mercury (Mercury), xara (XARA) or x6x00-data2g, has no sound card here: it connects
  *  to the GUI on a UNIX socket, hears the receiver through it and sends its audio and its PTT back, and the
  *  GUI keys the transmitter as for its own digital modes. Pat, the mail client, tunes the radio
  *  through a rigctld of the GUI's own on 127.0.0.1. Both listen from the start and do nothing until
@@ -26,7 +26,7 @@ extern "C" {
 #endif
 
 /* The modem's audio and PTT: SOCK_SEQPACKET, 0600 (ardopcf ... SOCK:/run/ardop.sock, x6x00-mercury
- * SOCK:/run/ardop.sock, xara --audio x6x00 --capture /run/ardop.sock) */
+ * SOCK:/run/ardop.sock, xara --audio x6x00 --capture /run/ardop.sock, x6x00-data2g /run/ardop.sock ...) */
 #ifndef WINLINK_ARDOP_SOCK
 #ifdef HOST_BUILD
 #define WINLINK_ARDOP_SOCK  BOARD_DATA "/run/ardop.sock"
@@ -53,6 +53,17 @@ extern "C" {
 #define WINLINK_LISTEN_FILE "/run/winlink/listen"
 #endif
 #endif
+
+/* The Mail page owns the temporary Data2G choice. The supervisor checks this lock
+ * so even a GUI exit without a destruct callback releases the choice. */
+#ifndef WINLINK_MAIL_MODEM
+#ifdef HOST_BUILD
+#define WINLINK_MAIL_MODEM BOARD_DATA "/run/winlink/mail-modem"
+#else
+#define WINLINK_MAIL_MODEM "/run/winlink/mail-modem"
+#endif
+#endif
+void winlink_mail_page(bool active);
 
 /* Held shared (flock) by Pat while a connection is under way (tools/pat, 0013; x6100-winlink's SESSION_LOCK) */
 #ifndef WINLINK_SESSION_LOCK

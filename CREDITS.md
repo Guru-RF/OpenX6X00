@@ -182,7 +182,12 @@ from NR5P's source by `tools/xara/build.sh`, with our patches), is MIT, and so
 are the Rust crates in it as used here (some also Apache-2.0, Zlib or 0BSD),
 with the Rust standard library Apache-2.0 or MIT; their texts are in the image
 (`/usr/share/x6100/licenses/xara`), see
-[tools/xara/UPSTREAM.md](tools/xara/UPSTREAM.md). RADE, the RADE app's modem (`tools/rade/build.sh`), is
+[tools/xara/UPSTREAM.md](tools/xara/UPSTREAM.md).
+Andrew Rodland's Data2G (Artistic License 2.0) is built as the separate
+`x6x00-data2g` modem. Thanks to swissalpsboy for the X6200 test report.
+See [tools/data2g/UPSTREAM.md](tools/data2g/UPSTREAM.md) and
+`/usr/share/x6100/licenses/data2g` for the sources and notices.
+RADE, the RADE app's modem (`tools/rade/build.sh`), is
 freedv/rade_c (BSD-2-Clause, with its kiss_fft, BSD-3-Clause) and the Opus fork that has
 the FARGAN vocoder (BSD-3-Clause), linked statically into the GUI; its reader of the
 callsign in FreeDV's own form (`src/freedv_text.c`) is ported from freedv/freedv-backend

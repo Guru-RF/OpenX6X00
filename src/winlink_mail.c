@@ -562,6 +562,10 @@ static const char *modem_name(void) {
     return status && jstr(status, "modem_name")[0] ? jstr(status, "modem_name") : "ARDOP";
 }
 
+static bool data2g_selected(void) {
+    return status && !strcmp(jstr(status, "modem_choice"), "data2g");
+}
+
 /* XARA shares Pat's varahf transport but has neither Mercury MONITOR nor its broadcast port. */
 static bool mercury_selected(void) {
     return status && !strcmp(jstr(status, "modem_choice"), "mercury");
@@ -592,7 +596,10 @@ static void modem_followed(void) {
     } else if (pat_up() && !strcmp(jstr(status, "modem_state"), "running") &&
                (!strcmp(jstr(status, "modem"), "ready") || !strcmp(jstr(status, "modem"), "behind"))) {
         modem_moving = false;
-        say("#%06x Modem: %s is ready#", theme_hex(TC_ok), modem_to_name);
+        if (data2g_selected())
+            say("#%06x Data2G test only. RX does not work yet. Leave Mail to restore the saved modem.#", theme_hex(TC_warn));
+        else
+            say("#%06x Modem: %s is ready#", theme_hex(TC_ok), modem_to_name);
     } else if (!strcmp(jstr(status, "state"), "error") && !strcmp(jstr(status, "modem_state"), "stopped")) {
         modem_moving = false;
         say("#%06x Modem: %s did not start:# %s", theme_hex(TC_err), modem_to_name, t);
@@ -1722,7 +1729,7 @@ static const char *modem_label(void) {
     return s;
 }
 
-/* The modem row (page 4): the three modems by the names x6100-winlink uses, the chosen one marked now and the
+/* The modem row (page 4): the modems by the names x6100-winlink uses, the chosen one marked now and the
  * one being switched to next */
 static const char *modem_row_label(const char *id, const char *name) {
     static char s[32];
@@ -1740,6 +1747,7 @@ static const char *modem_row_label(const char *id, const char *name) {
 static const char *modem_ardop_label(void)   { return modem_row_label("ardop", "ARDOP"); }
 static const char *modem_mercury_label(void) { return modem_row_label("mercury", "Mercury"); }
 static const char *modem_xara_label(void)    { return modem_row_label("xara", "XARA"); }
+static const char *modem_data2g_label(void)  { return modem_row_label("data2g", "Data2G"); }
 
 /* A modem the helper lists among this radio's: false when its program is not on this radio, and the row's button
  * for it is dark */
@@ -1824,10 +1832,10 @@ static button_data_t btn_l4        = {.type = BTN_TEXT, .label = "(MAIL 4:4)", .
 static button_data_t btn_mod_ardop   = {.type = BTN_TEXT_FN, .label_fn = modem_ardop_label, .press = modem_go_cb};
 static button_data_t btn_mod_mercury = {.type = BTN_TEXT_FN, .label_fn = modem_mercury_label, .press = modem_go_cb};
 static button_data_t btn_mod_xara    = {.type = BTN_TEXT_FN, .label_fn = modem_xara_label, .press = modem_go_cb};
-static button_data_t btn_close4  = {.type = BTN_TEXT, .label = "Close", .press = close_cb};
+static button_data_t btn_mod_data2g  = {.type = BTN_TEXT_FN, .label_fn = modem_data2g_label, .press = modem_go_cb};
 
 static buttons_page_t page_list_1 = {{&btn_l1, &btn_box, &btn_new, &btn_conn, &btn_close}};
-/* Close is on pages 1, 3 and 4 (and Esc): the five buttons of page 2 are taken */
+/* Close is on pages 1 and 3 (and Esc) */
 static buttons_page_t page_list_2 = {{&btn_l2, &btn_onoff, &btn_modem, &btn_pass, &btn_refresh}};
 /* Listen and APRS on page 3, away from the buttons pressed every day. */
 static buttons_page_t page_list_3 = {{&btn_l3, &btn_listen, &btn_aprs, NULL, &btn_close3}};
@@ -1840,7 +1848,7 @@ static button_data_t btn_aprs_back = {.type = BTN_TEXT, .label = "Back", .press 
 static buttons_page_t page_aprs = {{&btn_aprs_title, &btn_aprs_prev, &btn_aprs_next, &btn_beacon, &btn_aprs_back}};
 /* The modem row: each modem of this radio chosen straight, beside the Modem button that goes through them
  * one by one (#322, #323) */
-static buttons_page_t page_list_4 = {{&btn_l4, &btn_mod_ardop, &btn_mod_mercury, &btn_mod_xara, &btn_close4}};
+static buttons_page_t page_list_4 = {{&btn_l4, &btn_mod_ardop, &btn_mod_mercury, &btn_mod_xara, &btn_mod_data2g}};
 
 static button_data_t  btn_rd      = {.type = BTN_TEXT, .label = "(READ 1:1)"};
 static button_data_t  btn_reply   = {.type = BTN_TEXT, .label = "Reply", .press = reply_cb};
@@ -1918,9 +1926,11 @@ static void load_page(void) {
                 buttons_refresh(&btn_mod_ardop);
                 buttons_refresh(&btn_mod_mercury);
                 buttons_refresh(&btn_mod_xara);
+                buttons_refresh(&btn_mod_data2g);
                 buttons_disabled(&btn_mod_ardop, !modem_listed("ardop"));
                 buttons_disabled(&btn_mod_mercury, !modem_listed("mercury"));
                 buttons_disabled(&btn_mod_xara, !modem_listed("xara"));
+                buttons_disabled(&btn_mod_data2g, !modem_listed("data2g"));
             }
             break;
         case V_READ:
@@ -2025,8 +2035,10 @@ static bool popup_first(void) {
  * left out: Pat restarts with it, the modem that runs stops and this one starts. Not during a connection (Pat
  * restarts for another modem), and one switch at a time */
 static void modem_go_cb(button_data_t *b) {
-    const char *id   = b == &btn_mod_xara ? "xara" : b == &btn_mod_mercury ? "mercury" : "ardop";
-    const char *name = b == &btn_mod_xara ? "XARA" : b == &btn_mod_mercury ? "Mercury" : "ARDOP";
+    const char *id   = b == &btn_mod_data2g ? "data2g" :
+                       b == &btn_mod_xara ? "xara" : b == &btn_mod_mercury ? "mercury" : "ardop";
+    const char *name = b == &btn_mod_data2g ? "Data2G" :
+                       b == &btn_mod_xara ? "XARA" : b == &btn_mod_mercury ? "Mercury" : "ARDOP";
 
     if (popup_first()) {
         return;
@@ -3205,7 +3217,7 @@ static void listen_onoff_cb(button_data_t *b) {
         say("#%06x Not listening:# Pat and the modem are starting, try again in a moment", theme_hex(TC_warn));
     } else if (pat_busy()) {
         say("#%06x Not listening:# a connection is under way", theme_hex(TC_warn));
-    } else if (strcmp(transport, "ardop") && strcmp(transport, "varahf")) {
+    } else if (data2g_selected() || (strcmp(transport, "ardop") && strcmp(transport, "varahf"))) {
         say("#%06x Not listening:# %s cannot answer calls on this radio", theme_hex(TC_warn), modem_name());
     } else if (strcmp(jstr(status, "modem_state"), "running")) {
         /* Pat's listener would wait for a modem that is not there */
@@ -3547,6 +3559,7 @@ static void timer_cb(lv_timer_t *t) {
 
 static void construct_cb(lv_obj_t *parent) {
     dialog.obj = dialog_init(parent);
+    winlink_mail_page(true);
     gen++;
     job_busy       = false;
     refresh_wanted = false;
@@ -3584,6 +3597,7 @@ static void construct_cb(lv_obj_t *parent) {
 /* Closed: a connection under way goes on (Pat's, as one from the web mailbox), followed no more; its answers and
  * the jobs' come back to a newer gen and are dropped */
 static void destruct_cb(void) {
+    winlink_mail_page(false);
     voice_lines_clear();
     said_view_seq = ~0u;
     said_prompt[0] = '\0';

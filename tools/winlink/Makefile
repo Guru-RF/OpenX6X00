@@ -60,3 +60,8 @@ clean:
 	rm -rf winlink_host clockskip.so build
 
 .PHONY: all test modems aprs aprs-modem mail clean
+
+.PHONY: data2g
+data2g: winlink_host
+	DATA2G=$$(bash ../data2g/build.sh --host) && \
+	    unshare -rn sh -c 'ip link set lo up && python3 -B data2g_test.py "$$1" "$$2"' sh "$$DATA2G" "$(PAT)"

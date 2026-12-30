@@ -14,5 +14,6 @@ const char *stub_lock(void);
 #define WINLINK_RIG_PORT   stub_rig_port()
 #define WINLINK_RADIO_FILE "build/radio"
 #define WINLINK_LISTEN_FILE "build/listen"
+#define WINLINK_MAIL_MODEM getenv("WL_MAIL_PAGE")
 #define WINLINK_SESSION_LOCK stub_lock()
 #define MERCURY_KISS_PORT stub_kiss_port()

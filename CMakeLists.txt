@@ -166,6 +166,12 @@ endif()
                 install(FILES ${XARA_DIR}/doc/LICENSE ${XARA_DIR}/doc/THIRD-PARTY
                         ${XARA_DIR}/doc/rust-std-COPYRIGHT.html.gz DESTINATION share/x6100/licenses/xara)
         endif()
+        set(DATA2G_BINARY "" CACHE FILEPATH "Data2G for the radio (tools/data2g/build.sh)")
+        if(DATA2G_BINARY)
+                get_filename_component(DATA2G_DIR "${DATA2G_BINARY}" DIRECTORY)
+                install(PROGRAMS "${DATA2G_BINARY}" DESTINATION bin RENAME x6x00-data2g)
+                install(DIRECTORY "${DATA2G_DIR}/doc/" DESTINATION share/x6100/licenses/data2g)
+        endif()
         # SVXConnect, the SVXConnect app's reflector client: built outside too, by tools/svxconnect/build.sh, and
         # installed as /usr/bin/svxconnect. Its licence and notices (the doc/ beside the binary) go to
         # /usr/share/x6100/licenses/svxconnect
