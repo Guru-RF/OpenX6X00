@@ -2886,7 +2886,7 @@ What they do: see [DX Cluster](#dx-cluster).
 |---|---|
 | TX CALIBRATION | IQ offsets, band output gain, codec gain |
 | CESSB | on, level |
-| TX PROTECTION | SWR protection, TX ranges (Ham bands, South Korea, Own list), Own list file (Read again), TX outside ham bands (see [Amateur bands only](#amateur-bands-only)) |
+| TX PROTECTION | SWR protection, [Digital power cap](#digital-mode-tx-level), TX ranges (Ham bands, South Korea, Own list), Own list file (Read again), TX outside ham bands (see [Amateur bands only](#amateur-bands-only)) |
 | EXTERNAL TUNER | TUNE power, W; TUNE time limit, s (see [TUNE for an external tuner](#tune-for-an-external-tuner)) |
 | S-METER | Preamp, Attenuator (X6200: on supply, on battery), RF gain a step, Measure |
 
@@ -4093,10 +4093,9 @@ What goes on the air:
   lower; while it tunes the power never goes above it, PWR turned up
   meanwhile included. Where: Settings > TX Cal > EXTERNAL TUNER > TUNE power,
   W, from 0.1 W up to the radio's PWR top, for a tuner that needs about
-  9 W to match (#87). The apps' 7 W cap applies only to their own
-  transmissions. A tune already under way follows the
-  [supply limit](#transmitting) once the supply has been steady for
-  5 seconds. On a transverter's band its
+  9 W to match (#87). The digital power cap leaves TUNE power unchanged.
+  A tune already under way follows the [supply limit](#transmitting)
+  once the supply has been steady for 5 seconds. On a transverter's band its
   [TX power limit](#transverter-tx-power-limit) also applies.
 - Above 1 W the radio's own ATU goes off first, on both radios, so the tuner
   at the antenna matches alone. The screen says so ("TUNE 5.0 W, 15 s, ATU
@@ -4242,19 +4241,27 @@ the X6100 a screen recording still takes them.
 
 TX power while a digital app is open:
 
-- The power is capped at 7 W. With a higher setting the app says so
-  ("Power is limited to 7W"), and the setting comes back when you close it.
-  A TUNE in the app (its Ext tune button, the key) is not held to it: it
-  goes at its own TUNE power, up to the radio's PWR top (see
+- In **Settings > TX Cal > TX PROTECTION > Digital power cap**, choose
+  **5 W**, **7 W** (the default on both radios) or **10 W**. This ceiling
+  applies to Winlink too. Choosing 5 W or 7 W takes effect immediately.
+- **10 W exceeds the usual digital cap and the radio can overheat.** The
+  first time you select it, choose **Enable 10 W** to accept the warning.
+  **Cancel** keeps your previous choice. The radio remembers both your
+  choice and your confirmation across restarts.
+- Raising the ceiling leaves PWR unchanged. The radio still uses the
+  lowest of PWR, the digital cap and the supply and transverter limits.
+  For example, the X6200 on external power still stops at 8 W.
+  When you leave the app, the digital cap no longer applies.
+- A TUNE in the app uses its own TUNE power, up to the radio's PWR top (see
   [TUNE for an external tuner](#tune-for-an-external-tuner)).
 - On the X6200 in FT8 (including FT4 and FT2), JS8, RTTY, SSTV and WeFax,
   turn the inner MFK ring (outer with MFK rings set to Swapped) on any page.
-  Each click changes TX power by 0.1 W, from 0.1 W up to 7 W or the lower
-  battery or transverter limit. The knob line at lower left shows the power
+  Each click changes TX power by 0.1 W, from 0.1 W up to the digital cap
+  or the lower supply or transverter limit. The knob line at lower left shows the power
   as you turn, or the message line with Knob info off. The Power button
   only shows the value. A change stays when you leave the app.
 - On the X6100 the Power button in those apps still steps through 0.1, 0.2,
-  0.5, 1, 2, 3, 5 and 7 W, then back to 0.1 W.
+  0.5, 1, 2, 3, 5, 7 and 10 W up to the applicable limit, then back to 0.1 W.
 - [WSPR](#wspr) has its own Power button and leaves the radio's power alone.
 - Digital apps normally reopen on their last frequency and mode (see [Opening a mode](#opening-a-mode)).
 
@@ -4356,7 +4363,7 @@ Press Modes again to leave the menu.
   mode when you open one of the three. A channel recall and the GhostNet
   RTTY shortcut still tune their chosen frequency. WeFax Auto Plan can
   subsequently tune a scheduled station.
-- Power is capped at 7 W while an app is open (see
+- The digital power cap applies while an app is open (see
   [Digital-mode TX level](#digital-mode-tx-level)).
 
 ### FT8 and FT4
@@ -4807,7 +4814,7 @@ First steps:
 3. APP > Modes > JS8. The radio tunes the nearest JS8 frequency; the band
    keys step through JS8Call's (or GhostNet's) frequencies, or type your own
    (Settings..., Freq). While JS8 is open the RX filter is 200-3000 Hz, noise
-   reduction, noise blanker and notch are off, and power is capped at 7 W;
+   reduction, noise blanker and notch are off, and the digital power cap applies;
    all go back when you leave.
 4. The board shows the stations of the band as cards. Heartbeat (page 1)
    tells them you are here; those that hear you answer and come first,
@@ -5421,7 +5428,7 @@ and its colours; the next press transmits.
   leave the frequency, band and mode as they are, as in FT8. Freq. (page 2)
   is off from TX setup to the end of TX: choose the calling frequency
   before TX.
-- TX goes through the same player as FT8 and WSPR: power at most 7 W, level
+- TX goes through the same player as FT8 and WSPR: the digital power cap, level
   set from the ALC and the power.
 - Pictures are in `/mnt/sstv/tx_pics`, text templates in
   `/mnt/sstv/tx_text`; the default ones are copied there at the first start.
@@ -5580,7 +5587,7 @@ Frequency and mode come back when the app closes.
   text deletes). Page 6: Ext tune, a carrier at the TX frequency for an
   external tuner. Tokens `<MYCALL>`, `<CALL>`, `<RST>`, `<RSTR>`. Stop TX ends
   with a short carrier tail (PSK) or after the current block (Olivia, Contestia). Nothing is sent on
-  opening. TX goes through the same path as FT8: power capped at 7 W, ALC
+  opening. TX goes through the same path as FT8: the digital power cap, ALC
   levelling, SWR protection, the TX strip.
 - In PSK macros, `<QTH>` inserts the QTH locator saved in Settings >
   General > STATION. A macro that uses it needs a saved locator.
@@ -5639,7 +5646,7 @@ By default they are the WSJT-X contest keys. In the text, `%M` is your call,
 `%H` the DX call, `%E` "599" and the serial number, sent as one frame. Up to
 80 characters, kept in `/mnt/jtty_macros.txt`, also on the web configurator's
 Macros page. Page 5: Ext tune, a carrier at the TX frequency for an external
-tuner. Decoded stations go to PSK Reporter when it is on. TX goes through the same path as FT8 (7 W cap, ALC, SWR
+tuner. Decoded stations go to PSK Reporter when it is on. TX goes through the same path as FT8 (digital power cap, ALC, SWR
 protection). I haven't made a QSO with it yet, so reports are welcome. A
 QSO logged from the browser panel's Log tab while JTTY is open goes into the
 log as JTTY (ADIF 3.1.8: mode MFSK, submode JTTY).
@@ -5680,7 +5687,7 @@ a turn of the main knob, ends a call and the scan.
 - Page 5: Reports asks how the other station hears you (HFLink does not use
   it). Their tuner is the time it may need to tune before it answers.
 
-Split and XIT have to be off. The 7 W cap holds for your voice in a link too.
+Split and XIT have to be off. The digital power cap holds for your voice in a link too.
 
 ### Frequencies of PSK, Olivia and JTTY
 
@@ -5864,7 +5871,7 @@ had six, logging on page 6.
   then press Log QSO. Both your station callsign and DX call are
   required. The contact goes into the active Field Ops log or the day's
   log, and the worked list.
-- TX goes through the same path as FT8 and PSK: power capped at 7 W (Power,
+- TX goes through the same path as FT8 and PSK: the digital power cap (Power,
   page 5), the ALC levelling (see
   [Digital-mode TX level](#digital-mode-tx-level)), the SWR protection,
   in LSB-D or USB-D for the transmission and back to LSB or USB after. Outside the amateur bands it is refused as any TX (see
@@ -7116,8 +7123,8 @@ the start and the last call.
   spot frequency is in the message and can be on a different band.
   Check the clock first, using GPS or Time Sync in the FT8 app if needed.
 - Only **Send 3x** starts transmission. The radio switches to USB-D, sends
-  the text in three 15-second FT8 slots at the TX power setting (7 W at
-  most), then returns to the activation frequency and mode. **Stop** or
+  the text in three 15-second FT8 slots at the TX power setting up to the
+  digital power cap, then returns to the activation frequency and mode. **Stop** or
   leaving page 3 cancels the send and returns to the activation. The count
   shows transmissions. A monitoring station still has to hear the message
   for the spot to appear.
@@ -8308,8 +8315,8 @@ It keeps every TX rule of the radio:
   says (above).
 - One link at a time: while SVXConnect's Simplex repeater is on, Zello's
   switches say so and stay off (and the other way round).
-- The power is your TX power setting, at most 7 W (the cap the apps
-  transmit with) and at most what the radio allows there.
+- The digital power cap and the radio's supply and transverter limits
+  apply to your TX power setting.
 - Never over anyone: it does not key while the squelch is open, while the
   radio transmits for anything else (your PTT, an app, CAT, TCI, the
   browser's PTT, the keyer or a beacon), while you talk on Zello, or in the
@@ -8462,7 +8469,7 @@ Disconnect to stop it. Nothing starts it at power on.
 **AllStarLink**, **EchoLink** and **D-Star/Fusion** each open directly from
 APP on the X6100 and X6200. Each starts **off**. These apps use the internet
 and never key the HF transmitter or relay received audio to RF. While one
-is open the radio caps TX power at **7 W**. Leaving restores the usual limit.
+is open the digital power cap applies. Leaving restores the usual limit.
 
 Set your callsign in **Settings > General > STATION**. Put one line for
 each network you use in `/mnt/digital-voice.conf` on the card. Replace the
@@ -9527,7 +9534,7 @@ Wavelog follows the radio, and the radio follows a click in Wavelog: two switche
 
 - Show the radio in Wavelog: the frequency, the mode and the power go to Wavelog (its `api/radio`) as you tune, so Wavelog's QSO form and band map follow the radio. In Wavelog, choose the radio in the radio list of the QSO page or of the band map. The web server sends it, not the screen program: it asks the radio what it is on twice a second, and a post that waits for Wavelog never holds up the radio.
 - When it goes: once the value has stayed the same for 1.5 s (the knob stopped), at most one post every 4 s, and the same again once a minute while nothing changes, so that Wavelog doesn't take the radio for gone (its Radio Timeout Warning, 30 minutes unless changed). That is 15 posts a minute at most while you tune, and one a minute otherwise. Wavelog limits nothing unless its admin set a rate limit (`api_rate_limits` in its `config.php`, counted per API key; its example allows 60 a minute for `api/radio` and 30 for the others), and when Wavelog answers "too many" (HTTP 429), the radio waits as long as Wavelog says, up to 5 minutes.
-- What goes: the radio's name (the model, X6100 or X6200, unless Radio name says another; Wavelog keeps a radio by its name, so two radios with one Wavelog need two names), the frequency in Hz where the radio transmits, in split the receive frequency too, the power in W as set (at most the 7 W the radio holds itself to while a digital app is open), and the mode the quick QSO log would log now: FT8, FT4 or another app's mode, CW, AM, FM, voice as USB or LSB, a data mode with no app open as USB-D or LSB-D (Wavelog shows those as USB and LSB).
+- What goes: the radio's name (the model, X6100 or X6200, unless Radio name says another; Wavelog keeps a radio by its name, so two radios with one Wavelog need two names), the frequency in Hz where the radio transmits, in split the receive frequency too, the power in W as set (up to the digital power cap while a digital app is open), and the mode the quick QSO log would log now: FT8, FT4 or another app's mode, CW, AM, FM, voice as USB or LSB, a data mode with no app open as USB-D or LSB-D (Wavelog shows those as USB and LSB).
 - The line under the switches says what was sent last: "14.074.000 MHz FT8, 5 W, sent 14:03:12". With no network, Wavelog down or a WiFi login page in the way, each post gives up after 6 s, the line says "Not sent since 14:02: no connection (...). The radio tries again", the system log gets one line (not one a post), and the radio tries again after 10, 20, 40 and 80 s, then every 2 minutes. A key Wavelog refuses, or a certificate that fails the check: "Wavelog refused it: ... Fix it, then Save"; it is tried again after a Save, or after 10 minutes.
 - Tune from Wavelog: a click on a spot in Wavelog's DX cluster or band map (with the band map's CAT connection on) tunes the radio, frequency and mode, nothing else. It never transmits. It is refused while the radio transmits, while the frequency is locked (the lock, or an app that holds the frequency) and where the radio doesn't receive now (a transverter's band with the transverter off); while an app holds the mode, only the frequency changes. The display says "Wavelog: 14.074.0 USB-D" ("- RX only" where the radio may not transmit), control comes back to you at the radio, as with a turn of the knob, from a browser remote or a TCI program, and the page shows the last tune. Tune from Wavelog needs Show the radio in Wavelog: Wavelog learns the radio's address from its posts.
 - How it works: with Tune from Wavelog on, each post carries the radio's address for Wavelog (Wavelog's `cat_url`), `<address>/cat/<secret path>`, and on a click Wavelog's page calls `<address>/cat/<secret path>/<Hz>/<mode>`. It is the browser you use Wavelog in that calls the radio, not the Wavelog server: that browser has to reach the radio, on the radio's own network, or from anywhere over Tailscale with Tailscale on that computer too.
@@ -9749,9 +9756,9 @@ Setting it up:
      carriers: 350-2650 Hz at 2300 Hz, 120-2880 Hz at 2750 Hz, 1240-1760 Hz
      at 500 Hz. For 2750 Hz set the TX filter's low edge to 120 Hz or lower
      (Settings > Audio > TX AUDIO): its default is 160 Hz, 180 Hz on the X6200.
-   - Power: the radio's PWR, at most 7 W for Winlink; 5 W with the X6200 on
-     its battery, or a transverter's TX power limit, which the row says (see
-     [Transmitting](#transmitting)).
+   - Power shows the radio's PWR up to the [digital power cap](#digital-mode-tx-level)
+     (7 W by default). It also shows when the battery or a transverter
+     limits Winlink further (see [Transmitting](#transmitting)).
    - Apps: a digital app open (red: close it), or LOCK on (Pat's QSY is not
      made).
    - SWR hold: after high SWR stopped a Winlink transmission, the minutes
@@ -9875,10 +9882,11 @@ Connecting to a gateway:
   could still go out once the frequency cleared.
 - Pat gives the radio the gateway's dial frequency: the radio tunes there,
   switches to USB-D (unless it is in USB or USB-D already), and tunes back
-  after the session. The power is the radio's setting, at most 7 W, as for
-  the radio's other digital modes. To tune the antenna on the gateway's
-  frequency before the call, connect from [APP > Mail](#mail-on-the-radio):
-  its first press puts the radio there and transmits nothing.
+  after the session. Winlink uses the radio's PWR up to the same
+  [digital power cap](#digital-mode-tx-level) as the other digital modes.
+  To tune the antenna on the gateway's frequency before the call, connect
+  from [APP > Mail](#mail-on-the-radio). The first press puts the radio
+  there and transmits nothing.
 - A second or two after the connection the mode from before is back: LSB
   where the radio was in LSB, on the gateway's band and on the one Pat tunes
   back to, however the connection began or ended. USB-D stays only where it
@@ -10454,7 +10462,7 @@ The bandwidth field may stay empty: Mercury then takes the Winlink page's.
 - Mercury's keys are longer than ARDOP's: a call on its MFSK floor took 27 s
   on the PC, and a round in a session is up to 30 s on the air plus its head
   and tail. The radio stops a Mercury key after 40 s ("Winlink: TX stopped
-  after 40 s"), an ARDOP one after 30 s. The power is the same, at most 7 W,
+  after 40 s"), an ARDOP one after 30 s. The same digital power cap applies,
   and everything above holds for Mercury too: simplex, the apps, the SWR hold,
   a QSY asked during a key.
 - Mercury sends no CW ID (it takes Pat's CWID ON and sends none): the
@@ -10524,7 +10532,7 @@ ours: the radio's GUI is its sound card and PTT, as for ardopcf and Mercury,
 it identifies in CW with any callsign, a call you cancel ends at once, and
 its busy detector reads the noise of the radio's passband as a clear channel
 (below). Every transmission goes through the radio's own TX path, as for the
-other digital modes: the amateur bands only, simplex, at most 7 W, the SWR
+other digital modes: the amateur bands only, simplex, the digital power cap, the SWR
 hold, no TX while a digital app is open.
 
 It is experimental. Up to v0.3.9 the firmware had x0rro's 0.1.3: two
@@ -11590,7 +11598,7 @@ What it keeps to:
   these bands while it is on, it unkeys, turns itself off, and Status keeps
   the reason.
 - **The radio's own TX rules**: the TX ranges, the transverter's power limit
-  and the SWR protection. The power is your TX power setting, at most 7 W.
+  and the SWR protection. Your TX power setting and the digital power cap apply.
   When the radio stops a transmission, the repeater turns itself off and says
   so.
 - **You come first**: your PTT unkeys the repeater at once, and the rest of
@@ -12732,8 +12740,9 @@ The radio's baseband records only from the hand mic: plug it in to record. See
 
 #### The power drops to 7 W when I open a digital app
 
-That is the cap for the digital apps. Your setting comes back when you close
-the app.
+Both radios default to 7 W for digital apps. You can change the
+[digital power cap](#digital-mode-tx-level) in Settings > TX Cal > TX PROTECTION.
+Your PWR setting comes back when you leave the app.
 
 #### FT8 or another digital app transmits at 0 W
 

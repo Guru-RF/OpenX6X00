@@ -82,6 +82,8 @@ float param_f_get(const ParamFloat *p) {
     return *(const float *)p;
 }
 
+float tx_digital_cap(void) { return 7.0f; }
+
 float cfg_pwr_max_get(void) {
     return 8.0f;    /* the X6200 on an external supply */
 }

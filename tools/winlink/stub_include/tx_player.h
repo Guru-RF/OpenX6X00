@@ -4,7 +4,7 @@
 #include <stddef.h>
 #include <stdint.h>
 #define TX_PLAYER_AUDIO_HZ 1325
-#define TX_PLAYER_MAX_PWR_W 7.0f
+float tx_digital_cap(void);
 typedef bool (*tx_abort_fn_t)(void *arg);
 typedef size_t (*tx_fill_fn_t)(int16_t *buf, size_t n, void *ctx);
 float tx_player_base_gain_offset(void);

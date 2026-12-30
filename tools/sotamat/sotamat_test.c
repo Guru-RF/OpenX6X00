@@ -55,6 +55,8 @@ bool radio_no_data(void) { return false; }
 uint32_t radio_caps(void) { return 0; }
 int32_t radio_tx_freq(void) { return freq + (split ? 5000 : 0); }
 void radio_set_digi_cap(bool on) { capped = on; }
+float tx_digital_cap(void) { return 7.0f; }
+
 float cfg_pwr_max_get(void) { return BOARD_PWR_MAX; }
 float param_f_get(const ParamFloat *p) { assert(p == cfg_pwr); return power; }
 void tx_info_set_length(float seconds) { assert(seconds == 15); }

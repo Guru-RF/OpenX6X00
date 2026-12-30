@@ -2997,9 +2997,10 @@ static void construct_cb(lv_obj_t *parent) {
     udp_status();
     udp_check_timer = lv_timer_create(udp_check_cb, UDP_CHECK_MS, NULL);
 
-    if (param_f_get(cfg_pwr) > TX_PLAYER_MAX_PWR_W) {
-        radio_set_pwr(TX_PLAYER_MAX_PWR_W);
-        msg_schedule_text_fmt("Power is limited to %0.0fW", TX_PLAYER_MAX_PWR_W);
+    const float max_w = tx_digital_cap();
+    if (param_f_get(cfg_pwr) > max_w) {
+        radio_set_pwr(max_w);
+        msg_schedule_text_fmt("Power is limited to %0.0fW", max_w);
     }
     /* TX gain to start from, for this base firmware and power */
     base_gain_offset = tx_player_base_gain_offset();   /* tx_player.c */

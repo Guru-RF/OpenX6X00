@@ -6,6 +6,8 @@
 #include <stdio.h>
 #include <string.h>
 
+float tx_digital_cap(void) { return 7.0f; }
+
 static void switches(void) {
     dv_page_t p = {0};
     for (dv_mode_t mode = DV_DSTAR; mode < DV_COUNT; mode++) {

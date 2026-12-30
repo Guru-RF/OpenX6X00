@@ -104,6 +104,8 @@ int32_t param_i_get(const ParamInt *p) { return atomic_load(&p->v); }
 void    param_i_set(ParamInt *p, int32_t v) { atomic_store(&p->v, v); }
 float   param_f_get(const ParamFloat *p) { return p->v; }
 int32_t cparam_i_get(const ComputedParamInt *p) { (void)p; return atomic_load(&table[P_MODE].v); }
+float tx_digital_cap(void) { return 7.0f; }
+
 float   cfg_pwr_max_get(void) { return 10.0f; }
 
 int32_t cfg_transverter_shift_for(int32_t f) {
@@ -154,7 +156,7 @@ void radio_set_modem(bool on) {
 
     if (on && prepare_fn) prepare_fn();
     if (atomic_exchange(&modem, on) == on) return;
-    if (on && atomic_load(&set_w) > TX_PLAYER_MAX_PWR_W) event("too much power");
+    if (on && atomic_load(&set_w) > tx_digital_cap()) event("too much power");
     pthread_mutex_lock(&air_lock);
     if (on) {
         snprintf(name, sizeof(name), "air-%d.s16", air_n++);

@@ -2096,7 +2096,9 @@ static void wl_menu_click_cb(lv_event_t *e) {
 }
 
 static void wl_menu_open(const std::string &title, std::vector<wl_item_t> items) {
-    const lv_coord_t w = theme_shape.vision ? 480 : 420, head_h = 36, item_h = 40, hint_h = 30;
+    const lv_coord_t w = theme_shape.vision ? 480 : 420, item_h = 40, hint_h = 30;
+    const bool two_lines = title.find('\n') != std::string::npos;
+    const lv_coord_t head_h = two_lines ? 68 : 36;
 
     wl_menu_close();
     wl_items = std::move(items);
@@ -2111,7 +2113,7 @@ static void wl_menu_open(const std::string &title, std::vector<wl_item_t> items)
 
     lv_obj_t *obj = wl_label(wl_menu, SF(18), theme_hex(TC_text_head), 16);
     lv_obj_set_width(obj, w - 32);
-    lv_label_set_long_mode(obj, LV_LABEL_LONG_DOT);
+    if (!two_lines) lv_label_set_long_mode(obj, LV_LABEL_LONG_DOT);
     lv_label_set_text(obj, title.c_str());
     lv_obj_align(obj, LV_ALIGN_TOP_LEFT, 16, 8);
 
@@ -5222,6 +5224,38 @@ static uint8_t make_tx_bands(uint8_t row) {
     return row + 1;
 }
 
+static uint16_t digital_cap_index() {
+    int watts = cfg_sm.p_digi_cap.get();
+    return watts == 5 ? 0 : watts == 10 ? 2 : 1;
+}
+
+static void digital_cap_cb(lv_event_t *e) {
+    lv_obj_t *dd = lv_event_get_target(e);
+    static constexpr int watts[] = {5, 7, 10};
+    uint16_t index = lv_dropdown_get_selected(dd);
+    if (index >= std::size(watts)) return;
+    int choice = watts[index];
+
+    wl_menu_close();
+    if (choice != 10 || cfg_sm.p_digi_10w_confirmed.get()) {
+        cfg_sm.p_digi_cap.set(choice);
+        cfg_api_flush_all();
+        return;
+    }
+    // Leave the previous ceiling in effect and on screen until the operator accepts.
+    lv_dropdown_set_selected(dd, digital_cap_index());
+    wl_tab = "TX Cal";
+    wl_menu_open("Above the usual 7 W digital cap\nThe radio can overheat", {
+        {"Cancel", "", nullptr},
+        {"Enable 10 W", "", [dd] {
+            cfg_sm.p_digi_10w_confirmed.set(1);
+            cfg_sm.p_digi_cap.set(10);
+            cfg_api_flush_all();
+            lv_dropdown_set_selected(dd, digital_cap_index());
+        }},
+    });
+}
+
 /* TX CAL: the transmitter's calibration and CESSB, per band where the base keeps them per band */
 static void make_txcal_page() {
     uint32_t caps = radio_caps();
@@ -5259,6 +5293,8 @@ static void make_txcal_page() {
 
     row = card_begin("TX PROTECTION");
     row = make_swr_protect(row);
+    wl_row_label(row, "Digital power cap");
+    row_choice(row++, 1, 3, SMALL_3, "5 W\n7 W\n10 W", digital_cap_index(), digital_cap_cb, NULL);
     row = make_tx_bands(row);
     card_end(row);
 

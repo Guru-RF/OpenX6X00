@@ -11,7 +11,7 @@ in 10 ms T messages on the wall clock, none ahead of it, the first right after P
 tail, then P 0: played whole. A digital app opened during a key: stopped, the next key
 refused. An SWR trip during a key: the hold on that band and near its frequency, another band keys (#147); one
 counted as a key ends is that key's, one counted seconds later another transmission's, no hold. And the radio
-file the Winlink page reads: Winlink's cap of 7 W, 5 W with the X6200 on its battery. APP > Mail's Connect, step
+file the Winlink page reads: the digital cap and the supply and transverter limits. APP > Mail's Connect, step
 by step (#322), and its Listen (#357): the listen file Pat reads, kept fresh while the app looks each second, gone
 when listening ends, what ends it and what refuses it, a call answered only where it listens, none as it ends, and
 a file a GUI before left behind gone as the GUI starts. And the mode a connection leaves the radio in (#466): the one
@@ -760,6 +760,17 @@ def main():
             m.close()
         finally:
             host.stop()
+
+        for digi, top, expected in (("5", "10", "5.0"), ("10", "10", "10.0"), ("10", "8", "8.0")):
+            host = Host(tmp, f"cap-{digi}-{top}", rig_port=14533, env={"WL_DIGI_CAP": digi, "WL_PWR_MAX": top})
+            try:
+                m = Modem(host.sock)
+                m.send("H", 1)
+                ok, radio = host.wait_radio({"modem": "connected", "cap": expected, "cap_battery": "0"})
+                check(ok, f"Winlink with a {digi} W digital cap on a {top} W supply ({radio})")
+                m.close()
+            finally:
+                host.stop()
 
         print("the X6200 on its battery: PWR no higher than 5 W")
         host = Host(tmp, "b", rig_port=14533, env={"WL_PWR_MAX": "5"})

@@ -78,6 +78,8 @@ int32_t radio_tx_freq(void) {
     return r.tx_freq ? r.tx_freq : r.freq;
 }
 
+float tx_digital_cap(void) { return 7.0f; }
+
 bool radio_digi_cap(void) {
     return r.digi;
 }

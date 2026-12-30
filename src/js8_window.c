@@ -3525,8 +3525,8 @@ static void construct_cb(lv_obj_t *screen) {
     rx_start(); /* decoding from here on */
     update_status(); /* speed, decodes, drift */
 
-    /* Sending: the same 7 W limit and starting gain as the FT8 app */
-    const float max_w = TX_PLAYER_MAX_PWR_W;
+    /* Sending: the same digital limit and starting gain as the FT8 app */
+    const float max_w = tx_digital_cap();
     if (param_f_get(cfg_pwr) > max_w) {
         radio_set_pwr(max_w);
         msg_schedule_text_fmt("Power is limited to %0.0fW", max_w);
@@ -3588,7 +3588,7 @@ static void destruct_cb(void) { /* the app closes: the radio goes back to how it
         *popups[i] = NULL;
     }
     hb_adjusting = false; /* no knob setting outlives the app */
-    radio_set_pwr(param_f_get(cfg_pwr)); /* the 7 W limit ends */
+    radio_set_pwr(param_f_get(cfg_pwr)); /* the digital limit ends */
 
     rx_stop(); /* no more decodes */
     wf_queue_clear(); /* rows that were still waiting */
@@ -6221,7 +6221,7 @@ static void p3_log_fill(const char *call) {
     snprintf(log_entry.my_call, sizeof log_entry.my_call, "%s", params.callsign.x);
     snprintf(log_entry.my_grid, sizeof(log_entry.my_grid), "%s", station_qth());
     pwr_w              = param_f_get(cfg_pwr);
-    log_entry.tx_pwr_w = pwr_w > TX_PLAYER_MAX_PWR_W ? TX_PLAYER_MAX_PWR_W : pwr_w;
+    log_entry.tx_pwr_w = tx_digital_power(pwr_w);
     if (params.js8_log_activation.x == 1)
         snprintf(log_entry.pota_ref, sizeof(log_entry.pota_ref), "%s", last_pota); /* MY_SIG POTA */
     else if (params.js8_log_activation.x == 2)

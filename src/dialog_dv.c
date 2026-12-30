@@ -131,7 +131,8 @@ static void refresh(lv_timer_t *t) {
                       page.state == DV_JOINING ? "Waiting for a reply" :
                       "Hold the radio PTT to talk into the hand mic");
     char text[80];
-    snprintf(text, sizeof(text), "Network only     |     TX power %.1f W (7 W max)", tx_digital_power(param_f_get(cfg_pwr)));
+    snprintf(text, sizeof(text), "Network only     |     TX power %.1f W (%g W cap)",
+             tx_digital_power(param_f_get(cfg_pwr)), tx_digital_cap());
     lv_label_set_text(power, text);
 }
 
