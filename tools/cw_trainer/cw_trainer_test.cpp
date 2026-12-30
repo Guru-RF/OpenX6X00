@@ -434,6 +434,12 @@ struct Scenario {
     double      pause    = 0;       /* dots the user waits after the answer's first character, past its gap */
     int         tx_wpm   = 0;       /* Calls with TX speed Fixed (#270): the KEY Speed, the user's keyer, the calls
                                      * at their own speed; 0 Follows, the KEY Speed set to each call's */
+    int         x6200    = 0;       /* the X6200's audio (#718): 1 raised by the TX state, 2 by cw_own_gate() */
+    int         key_vol  = 40;
+    double      band_db  = -42;     /* the band's noise in receive, dBFS */
+    double      band_hz  = 500;     /* ... and its width, around the KEY Tone */
+    double      qsk      = 100;     /* QSK time, ms: how long the base stays in TX after a key-up */
+    double      tone_db  = 10;      /* the sidetone over cw_own_tone_db(), 10 on the recording in #718 */
 };
 
 struct Result {
@@ -547,6 +553,21 @@ static Result learn(const Scenario &sc, unsigned seed) {
         return a;
     };
 
+    /* The X6200's base: in TX from a key-down to QSK time after the key-up, in the sound's time */
+    auto tx_at = [&](double ms) {
+        for (size_t i = marks.size(); i-- > 0 && marks.size() - i <= 64;)
+            if (ms >= marks[i].on - 8.0 && ms < marks[i].off + sc.qsk) return true;
+        return false;
+    };
+    /* the band's noise through the CW filter: a resonator, its power 1 */
+    const double pole = exp(-M_PI * sc.band_hz / RATE), turn = 2.0 * pole * cos(2.0 * M_PI * TONE / RATE);
+    double       y1 = 0, y2 = 0;
+    const double unit = sqrt((1 - pole * pole) * (1 + pole * pole * pole * pole - 2 * pole * pole * cos(4.0 * M_PI * TONE / RATE)) /
+                             (1 + pole * pole));
+    const double side = sqrt(2.0) * pow(10.0, (cw_own_tone_db(sc.key_vol) + sc.tone_db) / 20.0);
+    cw_own_gate_t gate;
+    cw_own_gate_init(&gate, TONE, RATE);
+
     std::vector<float> buf(FRAG);
     long               n = 0;
     double             tick = 1000.0;
@@ -607,8 +628,27 @@ static Result learn(const Scenario &sc, unsigned seed) {
         }
         for (int i = 0; i < FRAG; i++, n++) {
             double ms = 1000.0 * n / RATE;
+            if (sc.x6200) {
+                double y = unit * gauss(rng) + turn * y1 - pole * pole * y2;
+
+                y2 = y1;
+                y1 = y;
+                bool   tx = tx_at(ms);
+                double s  = 0;
+                for (int k = 0; k < 4; k++) {   /* the codec's 16 bits, at its 44.1 kHz */
+                    double v = tx ? side * sound(ms) * sin(2.0 * M_PI * TONE * (n + k / 4.0) / RATE) + 4e-6 * gauss(rng)
+                                  : pow(10.0, sc.band_db / 20.0) * y;
+                    s += std::round(v * 32768.0) / 32768.0 / 4.0;
+                }
+                buf[i] = (float)s;
+                if (sc.x6200 == 2)
+                    buf[i] = cw_own_gate(&gate, buf[i], cw_own_tone_gain(sc.key_vol), cw_own_gate_limit(sc.key_vol));
+                continue;
+            }
             buf[i]    = (float)(SIDE * sound(ms) * sin(2.0 * M_PI * TONE * n / RATE) + NOISE * gauss(rng));
         }
+        if (sc.x6200 == 1 && tx_at(t1 + sc.delay))   /* the state as the block comes: the sound's is sc.delay later */
+            for (float &x : buf) x = cw_own_tone_apply(x, cw_own_tone_gain(sc.key_vol));
         size_t seen = texts.size();
         rs.process(buf.size(), buf.data(), rx);
 
@@ -914,6 +954,49 @@ static void own_keying_x6200(void) {
     }
 }
 
+/* Learn on the X6200 (#718): the base back in receive after each character, the band's noise between them */
+static void trainer_x6200(void) {
+    printf("Learn on the X6200, the band's noise between the characters (#718)\n");
+    auto run = [](int how, int wpm, int vol, double band, double over, double width, double delay,
+                  double qsk = 100) {
+        Scenario sc{"X6200", wpm, delay, 2, 1, 15, 600, 1400};
+
+        sc.x6200   = how;
+        sc.key_vol = vol;
+        sc.band_db = band;
+        sc.tone_db = over;
+        sc.band_hz = width;
+        sc.qsk     = qsk;
+        return learn(sc, 11);
+    };
+    Result was = run(1, 13, 40, -42, 10, 500, 80);
+    check(!was.finished || was.wrong > was.rounds / 2, "as it was, raised by the TX state: %d of %d wrong%s", was.wrong,
+          was.rounds, was.finished ? "" : ", then nothing heard");
+    static const struct {
+        int    wpm, vol;
+        double band, over, width, delay;
+    } t[] = {
+        {13, 40, -42, 10, 500, 80},  {20, 40, -42, 10, 500, 80},  {30, 40, -42, 10, 500, 30},  {10, 40, -42, 10, 500, 150},
+        {13, 10, -42, 0, 500, 80},   {13, 10, -90, 0, 500, 80},   {20, 63, -42, 10, 500, 80},  {20, 63, -42, 0, 500, 80},
+        {13, 40, -60, 10, 500, 80},  {13, 40, -75, 0, 500, 80},   {13, 63, -60, 10, 500, 80},  {13, 40, -42, 10, 2400, 80},
+        {13, 40, -42, 10, 250, 80},  {13, 40, -60, 10, 250, 80},  {13, 10, -100, 0, 500, 80}, {13, 10, -94, 0, 500, 80},  {13, 10, -30, 0, 500, 80}, {25, 10, -42, 0, 500, 80},
+        {30, 10, -42, 0, 500, 80},   {20, 15, -80, 0, 500, 80},  {20, 25, -20, 5, 500, 80},   {40, 40, -42, 10, 500, 80},
+    };
+    for (const auto &c : t) {
+        Result r = run(2, c.wpm, c.vol, c.band, c.over, c.width, c.delay);
+        check(r.finished && r.wrong == 0 && r.own_answers == 0, "%d WPM, Volume %d (sidetone %.0f dBFS), band %.0f dBFS, "
+              "%.0f Hz wide: %d of %d wrong", c.wpm, c.vol, cw_own_tone_db(c.vol) + c.over, c.band, c.width, r.wrong, r.rounds);
+    }
+    /* Short QSK times: the band comes back between the dits and dahs of a character too */
+    for (double qsk : {5.0, 40.0})
+        for (int wpm : {13, 25})
+            for (int vol : {10, 40}) {
+                Result r = run(2, wpm, vol, -42, 0, 500, 80, qsk);
+                check(r.finished && r.wrong == 0 && r.own_answers == 0, "QSK time %.0f ms, %d WPM, Volume %d: %d of %d wrong",
+                      qsk, wpm, vol, r.wrong, r.rounds);
+            }
+}
+
 int main(void) {
     setvbuf(stdout, NULL, _IOLBF, 0);
     morse_text_rules();
@@ -922,6 +1005,7 @@ int main(void) {
     rx_timing_rules();
     answer_rules();
     end_to_end();
+    trainer_x6200();
     no_character();
     call_pauses();
     first_groups();

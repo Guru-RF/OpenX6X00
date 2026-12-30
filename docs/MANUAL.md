@@ -6026,7 +6026,10 @@ The classic decoder:
   -66 at 40 and -48 at 63, the Moni level not counting (measured on base
   1.0.8). While the X6200 keys in CW the decoder's audio is raised to make
   up for it. Up to v0.3.9 its decoder read nothing of your keying at the
-  usual Volumes, and the trainer missed dits (#198, #199).
+  usual Volumes, and the trainer missed dits (#198, #199). While the CW
+  Trainer is open it lets only that sidetone through: up to v0.3.17 the
+  band's noise between your characters came in too, and good answers were
+  read as T or E (#718).
 - Your speed: the first key-down of a transmission, after 2 s or more
   without one, sets the decoder to the KEY Speed (KEY > Speed), on both
   radios. Before that it went on at the band's speed, or at whatever speed
