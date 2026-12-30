@@ -1,0 +1,257 @@
+#!/usr/bin/env python3
+# SPDX-License-Identifier: LGPL-2.1-or-later
+"""One web receiver, audio only. stdin is the GUI's private SOCK_SEQPACKET socket.
+No URLs, credentials or server replies in arguments, diagnostics or status messages.
+"""
+import array
+import http.client
+import json
+import os
+import re
+import select
+import socket
+import struct
+import time
+import uuid
+from urllib.parse import quote, urlencode, urlsplit
+
+from x6100_ws import AGENT, open_websocket
+from x6100_sdr_audio import Ima, Opus, WebAudio
+
+FILTER = {"USB": (300, 2700), "LSB": (-2700, -300), "AM": (-4000, 4000), "FM": (-5000, 5000)}
+
+
+class Outside(Exception):
+    pass
+
+
+class Receiver:
+    def __init__(self, gui, url, password, call, hz, mode):
+        self.gui = gui
+        self.url = urlsplit(url)
+        self.base = self.url.path.rstrip("/") + "/"
+        self.origin = self.url.scheme + "://" + self.url.netloc
+        self.password = password
+        self.call = call or "OpenX6X00"
+        self.hz, self.mode = int(hz), mode
+        self.last = time.monotonic()
+
+    def request(self, path, body=None):
+        cls = http.client.HTTPSConnection if self.url.scheme == "https" else http.client.HTTPConnection
+        conn = cls(self.url.hostname, self.url.port, timeout=8)
+        try:
+            conn.request("POST" if body else "GET", self.base + path, body,
+                         {"Content-Type": "application/json", "User-Agent": AGENT, "Origin": self.origin})
+            reply = conn.getresponse()
+            if reply.status in (401, 403, 429):
+                raise PermissionError()
+            if reply.status != 200:
+                raise ValueError()
+            return reply.read(1024 * 1024)
+        finally:
+            conn.close()
+
+    def connect(self, path):
+        scheme = "wss" if self.url.scheme == "https" else "ws"
+        self.ws = open_websocket(f"{scheme}://{self.url.netloc}{self.base}{path}", 8, self.origin)
+
+    def send(self, message):
+        self.ws.send_text(message if isinstance(message, str) else json.dumps(message))
+
+    def audio(self, rate, samples):
+        if not 4000 <= rate <= 50000 or len(samples) % 2:
+            raise ValueError()
+        for i in range(0, len(samples), 8192):
+            self.gui.sendall(struct.pack("=H", rate) + samples[i:i+8192])
+            self.last = time.monotonic()
+
+    def ping(self):
+        pass
+
+    def run(self):
+        self.start()
+        self.last = ping = time.monotonic()
+        dirty, next_tune = False, 0
+        # The upgrade reply may already have the first receiver message attached.
+        for op, data in self.ws.parse():
+            self.receive(op, data)
+        while time.monotonic() - self.last < 15:
+            ready, _, _ = select.select([self.gui, self.ws], [], [], 0 if self.ws.pending() else .05)
+            if self.gui in ready:
+                command = self.gui.recv(64)
+                if not command:
+                    return
+                hz, self.mode = command.decode().split()
+                self.hz, dirty = int(hz), True
+            now = time.monotonic()
+            if dirty and now >= next_tune:
+                self.tune()
+                next_tune = now + (.25 if isinstance(self, WebSDR) else .08)
+                dirty = False
+            if now - ping >= 5:
+                self.ping()
+                ping = now
+            if self.ws in ready or self.ws.pending():
+                for op, data in self.ws.read():
+                    self.receive(op, data)
+
+
+class Kiwi(Receiver):
+    def start(self):
+        self.rate = 12000
+        self.offset = 0
+        self.ready = False
+        self.ima = Ima()
+        self.connect(f"{time.time_ns() & 0xffffffff}/SND")
+        # A protected channel uses the listener's password, never the admin login.
+        kind = "prot" if self.password else "kiwi"
+        self.send(f"SET auth t={kind} p={quote(self.password, safe='')}")
+
+    def tune(self):
+        if self.ready:
+            low, high = FILTER[self.mode]
+            mode = "nbfm" if self.mode == "FM" else self.mode.lower()
+            self.send(f"SET mod={mode} low_cut={low} high_cut={high} freq={self.hz/1000-self.offset:.3f}")
+
+    def ping(self):
+        if self.ready:
+            self.send("SET keepalive")
+
+    def receive(self, op, data):
+        if data.startswith(b"MSG"):
+            fields = dict(item.split("=", 1) for item in data[4:].decode().split() if "=" in item)
+            if fields.get("badp", "0") != "0" or fields.keys() & {"too_busy", "ip_limit", "down", "redirect"}:
+                raise PermissionError()
+            if "sample_rate" in fields:
+                self.rate = round(float(fields["sample_rate"]))
+            if "freq_offset" in fields:
+                self.offset = float(fields["freq_offset"])
+            if "badp" in fields and not self.ready:
+                self.ready = True
+                self.send("SET ident_user=" + quote(self.call, safe=""))
+                self.send("SET compression=0")
+                self.send("SET squelch=0 param=0")
+                self.send("SET agc=1 hang=0 thresh=-100 slope=6 decay=1000 manGain=50")
+            if "audio_rate" in fields:
+                self.send(f'SET AR OK in={int(fields["audio_rate"])} out=44100')
+            if fields.keys() & {"badp", "freq_offset", "sample_rate"}:
+                self.tune()
+        elif self.ready and data.startswith(b"SND") and len(data) > 10:
+            if data[3] & 8:   # stereo / IQ
+                return
+            if data[3] & 16:
+                pcm = self.ima.decode(data[10:])
+            else:
+                pcm = array.array("h", data[10:])
+                if not data[3] & 128:
+                    pcm.byteswap()
+                pcm = pcm.tobytes()
+            self.audio(self.rate, pcm)
+
+
+class Uber(Receiver):
+    def settings(self):
+        return dict(frequency=self.hz, mode="nfm" if self.mode == "FM" else self.mode.lower())
+
+    def start(self):
+        self.opus = Opus()
+        session = dict(user_session_id=str(uuid.uuid4()))
+        if self.password:
+            session["password"] = self.password
+        if not json.loads(self.request("connection", json.dumps(session))).get("allowed"):
+            raise PermissionError()
+        self.connect("ws?" + urlencode(dict(session, **self.settings(), format="opus", version=1)))
+
+    def tune(self):
+        self.send(dict(type="tune", **self.settings()))
+
+    def ping(self):
+        self.send({"type": "ping"})
+
+    def receive(self, op, data):
+        if op == 2:
+            self.audio(24000, self.opus.packet(data))
+        elif json.loads(data).get("type") == "error":
+            raise PermissionError()
+
+
+class OpenWebRX(Receiver):
+    def start(self):
+        self.config = {}
+        self.ima = Ima()
+        self.connect("ws/")
+        self.send("SERVER DE CLIENT client=OpenX6X00 type=receiver")
+        self.send(dict(type="connectionproperties", params=dict(output_rate=12000, hd_output_rate=48000)))
+
+    def tune(self):
+        if self.config.get("center_freq") is None or not self.config.get("samp_rate"):
+            return
+        offset = self.hz - int(self.config["center_freq"])
+        if abs(offset) * 2 > self.config["samp_rate"]:
+            raise Outside()
+        low, high = FILTER[self.mode]
+        mode = "nfm" if self.mode == "FM" else self.mode.lower()
+        params = dict(offset_freq=offset, mod=mode, low_cut=low, high_cut=high, squelch_level=-150, secondary_mod=False)
+        self.send(dict(type="dspcontrol", params=params))
+
+    def receive(self, op, data):
+        if op == 1 and data.startswith(b"{"):
+            message = json.loads(data)
+            if message["type"] in ("backoff", "sdr_error", "demodulator_error"):
+                raise PermissionError()
+            if message["type"] == "config":
+                change = message["value"]
+                self.config.update(change)
+                if change.keys() & {"center_freq", "samp_rate"} and self.config.get("samp_rate") and "center_freq" in self.config:
+                    self.tune()
+                    self.send(dict(type="dspcontrol", action="start"))
+        elif op == 2 and data and data[0] in (2, 4):
+            rate = 12000 if data[0] == 2 else 48000
+            if self.config.get("audio_compression") == "none":
+                self.audio(rate, data[1:])
+            else:
+                for pcm in self.ima.synced(data[1:]):
+                    self.audio(rate, pcm)
+
+
+class WebSDR(Receiver):
+    def start(self):
+        self.decoder = WebAudio()
+        # Read only numeric band limits. Never execute the site's JavaScript.
+        info = self.request("tmp/bandinfo.js")
+        self.bands = [(float(c), float(w)) for c, w in re.findall(
+            rb'centerfreq\s*:\s*([.\d]+)[^}]*?samplerate\s*:\s*([.\d]+)', info)]
+        self.connect("~~stream?v=11")
+        self.tune()
+        self.send("GET /~~param?mute=0&squelch=0")
+
+    def tune(self):
+        freq = self.hz / 1000
+        band = next((i for i, (c, w) in enumerate(self.bands) if abs(c - freq) <= w / 2), None)
+        if band is None:
+            raise Outside()
+        low, high = FILTER[self.mode]
+        mode = {"AM": 1, "FM": 4}.get(self.mode, 0)
+        self.send("GET /~~param?" + urlencode(dict(f=f"{freq:.3f}", band=band, lo=low/1000,
+                                                   hi=high/1000, mode=mode, name=self.call)))
+
+    def receive(self, op, data):
+        if op == 2:
+            for rate, pcm in self.decoder.blocks(data):
+                self.audio(rate, pcm)
+
+
+if __name__ == "__main__":
+    os.closerange(3, 1024)
+    gui = socket.socket(fileno=0)
+    kinds = {"KiwiSDR": Kiwi, "Web-888": Kiwi, "UberSDR": Uber, "OpenWebRX": OpenWebRX, "WebSDR": WebSDR}
+    try:
+        kind, *args = gui.recv(512).decode().split("\t")
+        kinds[kind](gui, *args).run()
+    except PermissionError:
+        gui.send(b"P")
+    except Outside:
+        gui.send(b"B")
+    except Exception:
+        # Even an HTTP error may echo a credential. EOF tells the GUI the connection failed.
+        pass

@@ -98,6 +98,7 @@ ZELLO_PEM = "-----BEGIN PRIVATE KEY-----\n" + "\n".join(ZELLO_KEY_LINES) + "\n--
 SVX_KEY_LINES = ("MIIEowIBAAKCAQEAsvxSVXconnectKEYline1aaaabbbbccccdddd", "SvXcOnNeCtPrIvAtEkEyLiNeTwOeeeeffff00001111")
 SVX_KEY = "-----BEGIN RSA PRIVATE KEY-----\n" + "\n".join(SVX_KEY_LINES) + "\n-----END RSA PRIVATE KEY-----\n"
 DMR_PW = "dmr-Hotspot-pw-42"
+SDR_PW = "Receiver-test-password"
 ECHO_PW = "EchoLink-test-password"
 NODE_PW = "Repeater-refl-pw-193"                 # the SvxLink repeater's (src/node_conf.h)
 NODE_KEY_LINE = "MIIEvQIBADANBgkqhkiG9w0svxNodeKeyLine1aaaabbbbccccddddeeeeffff193"
@@ -105,7 +106,7 @@ WG_PRIVATE, WG_PUBLIC, WG_PSK = (base64.b64encode(bytes([n]) * 32).decode() for 
 WG_CONFIG = (f"[Interface]\nPrivateKey = {WG_PRIVATE}\nAddress = 10.77.0.2/32\n"
              f"[Peer]\nPublicKey = {WG_PUBLIC}\nPresharedKey = {WG_PSK}\n"
              "Endpoint = vpn.example.org:51820\nAllowedIPs = 10.77.0.0/24\nPersistentKeepalive = 25\n")
-SECRETS = (NODE_PW, NODE_KEY_LINE, EQSL_PW, GMA_PW, WAVELOG_KEY, *QRZ_KEYS, HOTA_KEY, WWFF_KEY, WINLINK_PW, PAT_PW, *WIFI_PSKS, BT_KEY, TYPED_KEY, CAT_TOKEN,
+SECRETS = (SDR_PW, NODE_PW, NODE_KEY_LINE, EQSL_PW, GMA_PW, WAVELOG_KEY, *QRZ_KEYS, HOTA_KEY, WWFF_KEY, WINLINK_PW, PAT_PW, *WIFI_PSKS, BT_KEY, TYPED_KEY, CAT_TOKEN,
            ZELLO_USER, ZELLO_PW, ZELLO_ISSUER, *ZELLO_KEY_LINES, *SVX_KEY_LINES, DMR_PW, ECHO_PW, WG_PRIVATE, WG_PSK)
 HOST = "192.168.1.10"     # an address: one of the radio's own names, by which every page and answer is given
 # Field Ops (fieldops.py, #506): a place of our own with its photo, and a map tile, synthetic
@@ -297,6 +298,7 @@ class Secrets(unittest.TestCase):
         write(settings.WIFI_DIR + "/Home.nmconnection", profile("Home", WIFI_PSKS[0]), 0o600)
         write(settings.WIFI_DIR + "/Club.nmconnection", profile("Club", WIFI_PSKS[1]), 0o600)
         m = settings.FILEBROWSER_PATH
+        write(m + "/sdr/receivers.conf", f"KiwiSDR\tClub\thttp://club.invalid/\t{SDR_PW}\tON6URE\n", 0o600)
         write(m + "/backups/backup.tgz", tgz({"etc/NetworkManager/system-connections/Home.nmconnection":
                                               profile("Home", WIFI_PSKS[0])}))
         write(m + "/backups/bluetooth.tgz", tgz({"var/lib/bluetooth/00:11:22:33:44:55/66:77:88:99:AA:BB/info":
@@ -547,6 +549,7 @@ class Secrets(unittest.TestCase):
                      "/files/repeater/pki/refl.example.org/ON6URE.key", "/files/echolink/password"):
             self.assertNotIn(path, files)
             self.get(path, 403)              # asked for by name
+        self.assertNotIn(SDR_PW, apps.hide_secrets(SDR_PW))
         self.assertNotIn(ECHO_PW, apps.hide_secrets(ECHO_PW))
         if hasattr(settings, "DMR_DIR"):
             self.assertIn("/files/dmr/dmr.conf", files)

@@ -10,6 +10,8 @@
  */
 
 #include "screen_main.h"
+#include "sdr.h"
+#include "sdr_ui.h"
 #include "board.h"
 #include "voice.h"
 #include "voice_focus.h"
@@ -1669,6 +1671,9 @@ static void front_key_cb(lv_event_t *e) {
     bool            woke;
     bool            step;
 
+    if (sdr_ui_open() && ev->key != KEYPAD_POWER && ev->key != KEYPAD_LOCK &&
+        !(ev->key == KEYPAD_PTT && !sdr_selected())) return;
+
     /* The full-screen waterfall (#302): F1-F5 bring the normal screen back on the press, which does nothing more,
      * as with the buttons hidden; a key of the buttons on its tap, as its long press may be the one that goes back
      * (over a page of its own group that page stays, as with the buttons hidden). The other keys do their work
@@ -1847,7 +1852,7 @@ static hkey_t      mic_vol_key;
 static void rx_vol_step(int16_t df) {
     uint16_t vol = radio_change_vol(df);
 
-    if (!knobs_visible() || vol_get_ctrl() != CTRL_VOL) {
+    if (sdr_ui_open() || !knobs_visible() || vol_get_ctrl() != CTRL_VOL) {
         msg_update_text_fmt("Volume: %i", vol);
     }
 }
@@ -1888,6 +1893,7 @@ static void mic_key_cb(lv_event_t *e) {
     bool            updown = ev->key == HKEY_UP || ev->key == HKEY_DOWN;
     bool            tune   = updown && param_i_get(cfg_mic_updown) == MIC_UPDOWN_TUNE;
 
+    if (sdr_ui_open()) return;
     /* A key: the buttons back (Hide buttons). Not UP/DOWN on Tune, the main knob's detents, which leave them as the
      * knob does; held, the band, they come back */
     if (!tune || hold) {
@@ -2186,6 +2192,7 @@ static void plan_mode(int32_t old, int32_t freq) {
 /* diff detents of the main knob, dt ms each (0: a key, one step a detent): the frequency, and the open app's own use
  * of the knob (FT8's TX offset). The hand mic's UP/DOWN on Tune come here too */
 static void knob_turn(int16_t diff, uint16_t dt, bool main_dial) {
+    if (sdr_ui_turn(diff)) return;
     freq_shift(diff, dt, main_dial);
     dialog_rotary(diff);
 }
@@ -2350,6 +2357,7 @@ void main_screen_mfk(int dir) {
 static void spectrum_key_cb(lv_event_t *e) {
     uint32_t key = *(uint32_t *)lv_event_get_param(e);
 
+    if (sdr_ui_key(key)) return;
     voice_trace("spectrum key %u", key);
     bool from_vol = key == KEY_VOL_PRESS;
     if (from_vol) {
@@ -2419,6 +2427,7 @@ static void spectrum_key_cb(lv_event_t *e) {
 
 /* MFK press (the spectrum is pressed): edit or choose */
 static void spectrum_pressed_cb(lv_event_t *e) {
+    if (sdr_ui_open()) return;
     lv_indev_t *indev = lv_indev_get_act();
 
     /* The keyboard Enter that sent the CW field line */
@@ -2432,6 +2441,7 @@ static void spectrum_pressed_cb(lv_event_t *e) {
  * The press already toggled the MFK state; toggle it back to keep browsing.
  * With Knob press: next control the press is watched instead (mfk_held()) */
 static void spectrum_long_pressed_cb(lv_event_t *e) {
+    if (sdr_ui_open()) return;
     if (knob_press_next()) return;
     if (mfk_ctrl == CTRL_CLUSTER) {
         cluster_column_tune();
@@ -2467,7 +2477,7 @@ void main_screen_keys_enable(bool value) {
 /* No app, dialog, list or text box took the keyboard, and the main screen is the one shown: the walkie screen leaves
  * the spectrum focused, and a window opened from there (Settings, the frequency box, the quick log) went unseen */
 bool main_screen_has_keys(void) {
-    return spectrum && lv_group_get_focused(keyboard_group) == spectrum && !dialog_is_run() && !walkie_on();
+    return !sdr_ui_open() && spectrum && lv_group_get_focused(keyboard_group) == spectrum && !dialog_is_run() && !walkie_on();
 }
 
 /* CapsLock+Space (kbd_ptt.h): PTT on the way the PTT key keys it (ptt_key: its refusals, the hold outside the bands,
@@ -3065,6 +3075,7 @@ static void build(void);
 
 lv_obj_t * main_screen() {
     broadcast_db_init();      /* SWL list for the GENE key, copied to /mnt the first time */
+    sdr_load();
     channels_load();    /* creates channels.json with the defaults when missing */
     lv_timer_create(channels_poll_cb, 2000, NULL);
     lv_timer_create(btn_poll_cb, BTN_POLL_MS, NULL);     /* the headset's buttons, Settings > Bluetooth > BUTTON PTT */
@@ -3215,6 +3226,8 @@ static void build(void) {
 
     subject_subscribe_delayed((Subject*)cfg_band_if_shift, on_if_shift_zoom, NULL);
     subject_subscribe_delayed((Subject*)cfg_mode_zoom, on_if_shift_zoom, NULL);
+
+    sdr_ui_init(obj);
 
     /* the new buttons counted from now (a theme change) */
     subject_subscribe_delayed_and_notify((Subject*)cfg_buttons_hide, on_buttons_hide_change, NULL);

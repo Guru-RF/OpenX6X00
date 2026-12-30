@@ -75,3 +75,18 @@ clean:
 	rm -rf radio_wr12_test radio_wr12_test.log build
 
 .PHONY: all test qo100 clean
+
+# Main screen web SDRs, with both radios' PTT paths and no outside connections.
+build/sdr_x6200: private DEFS += -DBOARD_X6200=1
+build/sdr_x6200: build/radio.o
+build/sdr_x6100: build/radio_x6100.o
+build/sdr_x6100 build/sdr_x6200: sdr_test.c $(SRC)/sdr.c $(COMMON) fakes.h
+	$(CC) $(CFLAGS) -o $@ $(filter %.c %.o,$^) -lm $(WRAPS)
+
+.PHONY: sdr
+sdr: build/sdr_x6100 build/sdr_x6200
+	./build/sdr_x6100
+	./build/sdr_x6200
+	python3 -I -B sdr_protocol_test.py
+
+test: sdr

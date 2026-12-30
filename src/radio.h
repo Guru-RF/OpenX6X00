@@ -97,6 +97,9 @@ bool radio_key_refused(int32_t *freq);
 /* The same for PTT: on the X6200 it moves the VFO in use to the TX frequency (radio_set_ptt), so in split the dial does
  * not count unless split is held off already. Any thread */
 bool radio_ptt_refused(int32_t *freq);
+/* Web SDR selected. Refused during TX. */
+bool radio_listen_only(bool on);
+bool radio_is_listen_only(void);
 /* The frequency the base keys now: the dial where it keys that (the X6200 in split, for what does not move the VFO in
  * use), else radio_tx_freq. For the words on the screen. Any thread */
 int32_t radio_key_freq(void);

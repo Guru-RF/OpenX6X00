@@ -310,6 +310,7 @@ static float            txpwr_asked;
  * KEY jack keyed the X6200 at PWR, Train or not. Written under the lock (on_train_hold_change), read by the radio
  * thread too; train_said: its note on the screen, once while it holds (train_note) */
 static atomic_bool      train_hold;
+static atomic_bool      listen_only;    /* web SDR selected, even while connecting or offline */
 static atomic_bool      train_said;
 /* Where the radio may not transmit (#121: cfg_tx_refusal of radio_tx_freq; Birdie Cal off the dial): the power at the
  * base held at 0 W, its VOX off and its KEY Train on, for what the base keys by itself (the hand mic's PTT, VOX, the
@@ -947,7 +948,7 @@ static bool key_refused(int32_t *freq, bool keys_dial, bool wr12) {
     if (freq) {
         *freq = f;
     }
-    return dial || cfg_tx_refusal(f) != NULL;
+    return atomic_load(&listen_only) || dial || cfg_tx_refusal(f) != NULL;
 }
 
 bool radio_key_refused(int32_t *freq) {
@@ -1466,6 +1467,11 @@ static bool sat_say_no_tx(const char *what, int32_t freq, bool now) {
 }
 
 bool radio_say_no_tx(const char *what, int32_t freq, bool now) {
+    if (radio_is_listen_only()) {
+        if (now) msg_update_text_fmt("%s: web SDR selected", what);
+        else msg_schedule_text_fmt("%s: web SDR selected", what);
+        return true;
+    }
     char        mhz[24];
     const char *block = cfg_tx_block();
 
@@ -1541,7 +1547,7 @@ static bool no_data_refused(tx_by_t by) {
  * (ptt_moves); the GUI's CW key in split on the dial too (split_keys_dial), and PTT with split held off and the dial
  * back. Where it may, not without data from the base either */
 static bool tx_refused(tx_by_t by) {
-    return tx_refused_at(radio_tx_freq(), by) ||
+    return atomic_load(&listen_only) || tx_refused_at(radio_tx_freq(), by) ||
            (by != TX_BY_GUI && !(by == TX_BY_PTT && ptt_moves()) && split_keys_dial() && tx_refused_dial(by)) ||
            no_data_refused(by);
 }
@@ -1575,6 +1581,7 @@ static pthread_mutex_t key_mux = PTHREAD_MUTEX_INITIALIZER;     /* PTT from CAT'
  * A with the screen on B). So on the TX frequency for the key, as the modem goes (radio_set_modem), with the mode of
  * the VFO in use. The hand mic, VOX and the KEY jack the base keys by itself: those stay on the dial */
 bool radio_set_ptt(bool tx) {
+    if (tx && atomic_load(&listen_only)) return false;
     bool yields = tx && wr12_yield();
 
     if (tx && tx_refused(TX_BY_PTT)) {
@@ -1587,6 +1594,11 @@ bool radio_set_ptt(bool tx) {
         tx_prepare();
     }
     pthread_mutex_lock(&key_mux);
+    if (tx && atomic_load(&listen_only)) {     /* selected during tx_prepare */
+        pthread_mutex_unlock(&key_mux);
+        if (yields) wr12_yield_end();
+        return false;
+    }
     if (tx && ptt_moves()) {
         atomic_store(&ptt_moved, true);
         if (!atomic_load(&cur_on_tx)) {     /* else an app or the modem has it there, PTT keeps it there from now on */
@@ -1618,6 +1630,10 @@ bool radio_set_ptt(bool tx) {
     return true;
 }
 
+bool radio_is_listen_only(void) {
+    return atomic_load(&listen_only);
+}
+
 bool radio_get_ptt(void) {
     return atomic_load(&ptt_on);
 }
@@ -1637,6 +1653,7 @@ int radio_get_mic(void) {
  * the voice messages): the active VFO moved before keying and back after; an app that moved it for its tone keeps
  * its own */
 void radio_set_modem(bool tx) {
+    if (tx && atomic_load(&listen_only)) return;
     bool yields = tx && wr12_yield();
 
     if (tx && tx_refused(TX_BY_GUI)) {
@@ -1649,6 +1666,11 @@ void radio_set_modem(bool tx) {
         tx_prepare();
     }
     pthread_mutex_lock(&key_mux);
+    if (tx && atomic_load(&listen_only)) {     /* selected during tx_prepare */
+        pthread_mutex_unlock(&key_mux);
+        if (yields) wr12_yield_end();
+        return;
+    }
     if (tx && tx_apart() && !atomic_load(&split_held)) {
         radio_set_tx_freq(radio_tx_freq());
         modem_moved = true;
@@ -2060,6 +2082,19 @@ static void band_look(bool settled) {
     }
 }
 
+/* Keep the base's own keys under the same 0 W, VOX off, KEY Train hold as outside the bands.
+ * Never take the speaker from a transmission. Lift the hold only after the listener has stopped. */
+bool radio_listen_only(bool on) {
+    pthread_mutex_lock(&key_mux);
+    bool ok = !on || (atomic_load(&state) == RADIO_RX && !gui_keys() && !morse_on);
+    if (ok) {
+        atomic_store(&listen_only, on);
+        split_held_look();
+    }
+    pthread_mutex_unlock(&key_mux);
+    return ok;
+}
+
 static void band_settle_cb(void *arg) {
     (void)arg;
     band_look(true);
@@ -2279,7 +2314,7 @@ static bool sat_shut(void) {
 static int8_t open_tx_want(void) {
     int32_t f;
 
-    if (atomic_load(&off_dial) || sat_shut()) {
+    if (atomic_load(&listen_only) || atomic_load(&off_dial) || sat_shut()) {
         return 0;
     }
     if (!radio_key_refused(&f)) {

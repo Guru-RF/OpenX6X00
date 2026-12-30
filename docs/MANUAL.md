@@ -16,7 +16,7 @@ Settings. Button and option names are written as the radio shows them.
 
 - [Getting started](#getting-started): [first-start guide](#first-start-guide), [first steps](#first-steps), [setting up the transmitter](#setting-up-the-transmitter), [buttons and knobs](#buttons-and-knobs), [hand mic](#hand-mic), [keyboard](#keyboard) ([quick QSO log](#quick-qso-log))
 - [Updating the firmware](#updating-the-firmware): [the X6200's base firmware](#the-x6200s-base-firmware), [the X6100's base firmware](#the-x6100s-base-firmware)
-- [Main screen](#main-screen): [band keys](#band-keys), [receiving outside the ham bands](#receiving-outside-the-ham-bands), [WR12 receiver](#wr12-receiver-x6200), [low battery](#low-battery), [battery time](#battery-time), [status bar](#status-bar), [S-meter](#s-meter), [waterfall](#waterfall), [band plan](#band-plan), [screen recording](#screen-recording), [Walkie Talkie](#walkie-talkie-mode)
+- [Main screen](#main-screen): [web SDRs](#web-sdrs), [band keys](#band-keys), [receiving outside the ham bands](#receiving-outside-the-ham-bands), [WR12 receiver](#wr12-receiver-x6200), [low battery](#low-battery), [battery time](#battery-time), [status bar](#status-bar), [S-meter](#s-meter), [waterfall](#waterfall), [band plan](#band-plan), [screen recording](#screen-recording), [Walkie Talkie](#walkie-talkie-mode)
 - [Settings](#settings): [General](#general-tab), [Display](#display-tab) ([screensaver](#screensaver), [panel stripes fix](#panel-stripes-fix)), [Audio](#audio-tab), [Wireless](#wireless-tab), [Bluetooth](#bluetooth-tab), [Keys](#keys-tab), [Cluster](#cluster-tab), [TX Cal](#tx-cal-tab), [Info](#info-tab), [Walkie](#walkie-tab), [Voice](#voice-tab)
 - [Transmitting](#transmitting): [amateur bands only](#amateur-bands-only), [no TX without data from the base](#no-tx-without-data-from-the-base), [TX shift](#tx-shift), [QO-100](#qo-100), [transverter TX power limit](#transverter-tx-power-limit), [SWR scan and the tuner](#swr-scan-and-the-tuner), [TUNE for an external tuner](#tune-for-an-external-tuner), [digital-mode TX level](#digital-mode-tx-level), [recording voice messages](#recording-voice-messages), [ALC in CW](#alc-in-cw), [PA bias](#pa-bias-x6200), [register 32](#register-32-x6200)
 - [Digital modes](#digital-modes): [opening a mode](#opening-a-mode), [FT8 and FT4](#ft8-and-ft4), [JS8](#js8) ([GhostNet](#ghostnet)), [WSPR](#wspr) ([band hopping](#band-hopping)), [SSTV, WeFax and NavTex](#sstv-wefax-and-navtex), [RADE (FreeDV)](#rade-freedv), [PSK31, PSK63 and Olivia](#psk31-psk63-and-olivia), [Feld Hell](#feld-hell), [JTTY](#jtty), [ALE](#ale), [frequencies of PSK, Olivia and JTTY](#frequencies-of-psk-olivia-and-jtty), [text log of the keyboard modes](#text-log-of-the-keyboard-modes), [RTTY](#rtty), [WeFax TX](#wefax-tx)
@@ -1067,6 +1067,43 @@ low while the base is reset, as Xiegu's own X6100 updater does. More in
   Xiegu's V1.1.8 back, the base's calibration the same after each.
 
 ## Main screen
+
+### Web SDRs
+
+Tap **RX / SDR** above the bottom buttons on the right. **Radio** is first
+and is selected every time the radio starts. Connect to WiFi or Ethernet
+to listen to a web receiver. Two UberSDRs are already in the list.
+
+| Name | Receiver URL |
+|---|---|
+| TEL | https://on6ure-tel.tunnel.ubersdr.org/ |
+| BTL | https://on6ure-btl.tunnel.ubersdr.org/ |
+
+Tap a name to listen on the speaker. The remote dial starts at the local
+frequency. Turn the main knob to tune, or tap the frequency to enter Hz.
+Tap **Step** to change the step and the mode button to cycle through USB,
+LSB, AM and FM. VOL sets the volume. Tap **Receiver** to compare another
+receiver at the same frequency. The local VFO stays where you left it.
+
+**PTT is disabled while a web receiver is selected**, including while
+connecting or disconnected. Tap **Reconnect** to try again, or **Radio**
+to stop listening and return to local audio and the local VFO. On OpenWebRX
+the frequency must be within the current receiver profile. On WebSDR it
+must be in one of the bands the site offers. If the screen says **Outside
+receiver band**, change the frequency and tap **Reconnect**.
+
+To program a receiver, tap **Add SDR**. Tap **Kind** to cycle through
+KiwiSDR, Web-888, UberSDR, OpenWebRX and WebSDR. Enter a **Name** and the
+receiver's base **URL** including `http://` or `https://` and any port or
+path. Tap **Save**. The list holds up to 32 receivers. **Delete** followed
+by **Confirm?** removes an entry, including TEL or BTL.
+
+**Callsign** and **Password** are optional. For a private KiwiSDR or
+Web-888 channel enter the listener password and, if required, your callsign.
+UberSDR accepts a bypass password. WebSDR uses the callsign as the listener
+name. Use HTTPS where available. HTTP sends credentials in clear text.
+The list is a private file on the card, excluded from the web Files page.
+Anyone with the card can read it.
 
 ### Band keys
 

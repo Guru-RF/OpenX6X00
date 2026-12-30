@@ -775,6 +775,7 @@ static void readiness_cb(void *arg) {
     const char *no = NULL;
     if (radio_no_data()) no = "no data from the base";
     else if (ctl_transmitting()) no = "radio transmitting";
+    else if (radio_is_listen_only()) no = "web SDR selected";
     else if (radio_key_refused(&hz)) {
         no = cfg_tx_refusal_text(hz, why, sizeof(why));
         if (!no) no = "QO-100 with two IFs";    /* the X6200's base would key the dial, allowed or not (#394) */
