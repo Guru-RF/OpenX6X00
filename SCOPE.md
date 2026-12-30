@@ -19,6 +19,9 @@ in the field.
 - Copying every amateur radio program. Linking to an existing one is often
   better.
 - Needing an internet service for basic radio use.
+- Shipping closed-source programs. A program in the firmware needs its source
+  and a licence that lets us share it. Working with a closed program on another
+  device is fine, and so is the firmware that a chip in the radio needs.
 
 ## New features
 
