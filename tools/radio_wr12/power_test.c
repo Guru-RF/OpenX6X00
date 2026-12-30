@@ -11,6 +11,7 @@
 #include "fakes.h"
 #include "radio.h"
 #include "scheduler.h"
+#include "screen_light.h"
 
 #ifdef BOARD_X6200
 #define EXTERNAL_W 8.0f
@@ -191,5 +192,17 @@ int main(void) {
     low_battery();
     assert(!fake_errors);
     puts("Low battery on TX and receive OK");
+
+    radio_poweroff();
+    assert(radio_get_state() == RADIO_POWEROFF);
+#ifdef BOARD_X6200
+    assert(backlight_level() == -1);
+#else
+    assert(backlight_level() >= 0);
+#endif
+    assert(!fake_errors);
+    base_packet();
+    assert(radio_get_state() == RADIO_OFF);
+    puts("Backlight at power-off OK");
     return 0;
 }

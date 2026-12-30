@@ -35,6 +35,7 @@
 #include "screen_light.h"
 #include "theme.h"
 
+#include <fcntl.h>
 #include <stdarg.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -66,6 +67,15 @@ static int           wf_redraws, sp_redraws;
 static int           stripes_again;         /* the panel stripes fix put on again (panel_stripes.c, #239) */
 static bool          keys_lit;              /* the front keys' light as last set */
 static int32_t       told = -100;           /* the brightness the knob line and its button were told */
+
+/* Collect the driver's power writes in a temporary file. Never touch the host's backlight. */
+static FILE *bl_power;
+
+int __wrap_open(const char *path, int flags, ...) {
+    if (bl_power && !strcmp(path, "/sys/class/backlight/backlight/bl_power") && flags == O_WRONLY)
+        return fileno(bl_power);
+    return -1;
+}
 
 SubjectInt *cfg_brightness;
 
@@ -494,6 +504,28 @@ static void dims_run(int k, bool transp, bool mono) {
     dims();
 }
 
+static void poweroff_run(int k, bool transp, bool mono) {
+    const char *from[] = {"lit", "dark by POWER", "dark by timeout"};
+    char writes[8] = {0};
+
+    display(transp, mono);
+    settings(SCREEN_SAVER_NONE, 5, 1);
+    params.brightness_timeout = 90;   /* dim due after the screen goes dark */
+    params.brightness_buttons = BUTTONS_LIGHT;
+    bl_power = tmpfile();
+    if (!bl_power) _exit(2);
+    backlight_init();
+    if (k == 1) backlight_switch();
+    if (k == 2) run(61 * SEC);
+    backlight_poweroff();
+    check(backlight_is_dark() && !keys_lit, "power-off from %s: panel and keys dark", from[k]);
+    backlight_tick();              /* release of POWER */
+    run(91 * SEC);                 /* past the dim timer */
+    check(pread(fileno(bl_power), writes, sizeof(writes), 0) == 4 && !memcmp(writes, "0\n1\n", 4) && !keys_lit,
+          "bl_power from %s: on at start, off once and stays off", from[k]);
+    fclose(bl_power);
+}
+
 /* Each in a process of its own */
 static void in_child(void (*fn)(int, bool, bool), int k, bool transp, bool mono) {
     fflush(stdout);
@@ -532,6 +564,9 @@ int main(void) {
     in_child(stages_run, 0, false, false);
     in_child(stages_run, 0, true, false);
     in_child(dims_run, 0, false, false);
+    in_child(poweroff_run, 0, true, false);
+    in_child(poweroff_run, 1, true, false);
+    in_child(poweroff_run, 2, true, false);
 
     printf("%d of %d cases ok\n", out->good, out->cases);
     return out->good == out->cases ? 0 : 1;

@@ -2627,8 +2627,10 @@ minutes, the screen dark after 30).
   radio either. In CW a keyboard's paddle keys (`[`, `]`) key as always:
   the TX then ends the screensaver. On a screen dark by Screen off the
   first key only lights it, as before; a knob turned lights it and turns.
-- The POWER key on the screensaver brings the screen back, as any key; on
-  the lit screen it turns it dark, as before.
+- A tap on POWER brings the screen back from the screensaver. On a lit
+  screen it turns the screen off and the radio keeps running. Hold POWER
+  to switch the radio off. On the X6200 the GUI turns the backlight off
+  before it asks the base to shut down.
 - APP > Mail's Listen (Winlink P2P calls answered) goes on under the
   screensaver, and ends when the screen goes dark (see
   [Listening for P2P calls](#listening-for-p2p-calls)).

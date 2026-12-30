@@ -1416,6 +1416,10 @@ void radio_poweroff() {
      * FAT keeps its table and folder changes in memory, and the kernel writes them out some 30 s later. Cut before,
      * params.db and its WAL can be left half written on the card, and the files written last lost */
     sync();
+#ifdef BOARD_X6200
+    /* With USB connected the panel can stay lit. Turn it off before the base gets the power-off request (#648). */
+    backlight_poweroff();
+#endif
     state = RADIO_POWEROFF;
 }
 

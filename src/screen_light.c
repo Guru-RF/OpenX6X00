@@ -358,6 +358,16 @@ void backlight_switch() {
     stage_show();
 }
 
+void backlight_poweroff(void) {
+    if (idle_timer) {
+        lv_timer_del(idle_timer);   /* the dim timer could turn the key lights back on */
+        idle_timer = NULL;
+    }
+    idle.stage     = SCREEN_DARK;
+    idle.power_off = true;          /* the release of POWER calls backlight_tick() */
+    stage_show();
+}
+
 /* The screen off and screensaver settings changed (Settings, the web configurator): the minutes again */
 void backlight_settings_changed() {
     idle_settings();

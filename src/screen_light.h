@@ -46,6 +46,8 @@ void backlight_set_buttons(buttons_light_t mode);
 
 /* POWER key: the screen off, or back on */
 void backlight_switch();
+/* GUI thread, before the base switches off. Leave the panel dark through the key release. */
+void backlight_poweroff(void);
 
 /* The level shown now (0-9 as the settings), -1 when the screen is off */
 int16_t backlight_level();
