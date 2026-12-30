@@ -2,7 +2,9 @@
 
 #include "smeter_att.h"
 #include "cursor_tune.h"
+#include "fm_shift.h"
 #include "lo_offset.h"
+#include "../qo100.h"
 #include "../wfm_filter.h"
 #include "../boot_cw.h"
 #include "kbd_devices.h"
@@ -152,6 +154,11 @@ void SettingsManager::init_load(void (*on_db_error)(const char *msg)) {
     band_id_obs_ = Subscription(p_band_id.subscribe(switch_band_observer_cb, this));
 
     cursor_obs_ = Subscription(p_wf_cursor.subscribe(cursor_cb, this));
+
+    // NFM's IF shift, before the radio hears of split or the other VFO: its VFOs are on their frequencies by then
+    Subject *fm_subj[] = {&p_band_current_vfo, &p_band_split, &p_qo100, &p_qo100_rx_if, &p_qo100_tx_if};
+    for (size_t i = 0; i < std::size(fm_obs_); i++)
+        fm_obs_[i] = Subscription(fm_subj[i]->subscribe(fm_cb, this));
 
     // Bind the computed fg_freq to its sources (VFO frequency params +
     // current_vfo) so it recomputes automatically when they change.
@@ -470,7 +477,7 @@ void SettingsManager::switch_band(int new_band_id, bool implicit, int32_t key_hz
 
         set_band_context(band_id_);
 
-        // A band with no IF shift saved keeps the last one's: the band's own, not where Cursor had it
+        // A band with no IF shift saved keeps the last one's: the band's own, not where Cursor or NFM had it
         cursor_end();
 
         load_band_switch(band_id_, implicit);
@@ -484,6 +491,7 @@ void SettingsManager::switch_band(int new_band_id, bool implicit, int32_t key_hz
 
         // Cursor, the main dial over this band's edge: the LO stays where the span received takes in both sides
         if (turn_lo_) cursor_move(*turn_lo_);
+        fm_look(true);
 
         cp_fg_freq.recompute();
         cp_cur_mode.recompute();
@@ -1013,6 +1021,7 @@ void SettingsManager::switch_mode_observer_cb(Subject * /*subj*/, void *user_dat
     SettingsManager *mgr = static_cast<SettingsManager *>(user_data);
     auto group = mode_group((radio_mode_t)mgr->cp_cur_mode.get());
     mgr->switch_mode(group);
+    mgr->fm_look(false);
 }
 
 void SettingsManager::vfo_freq_change_cb(Subject *subj, void *user_data) {
@@ -1044,8 +1053,9 @@ void SettingsManager::band_follow(int32_t freq) {
     BandInfoLoadResult result = BandsTable::get_by_freq(static_cast<uint32_t>(freq));
     if (result.rc == SUCCESS && result.value.id != band_id_) {
         switch_band(result.value.id, true);
-    } else if (turn_lo_) {
-        cursor_move(*turn_lo_);
+    } else {
+        if (turn_lo_) cursor_move(*turn_lo_);
+        fm_look(false);     // the dial onto QO-100 or off it
     }
 }
 
@@ -1057,14 +1067,19 @@ void SettingsManager::dial_turn(bool on) {
     if (on && cursor_on()) turn_lo_ = cursor_tune_grid(cursor_lo());
 }
 
+void SettingsManager::shift_lend(int32_t hz) {
+    if (hz != p_band_if_shift.get()) {
+        if (!if_shift_own_) if_shift_own_ = p_band_if_shift.get();
+        p_band_if_shift.set_quiet(hz);
+    }
+}
+
 void SettingsManager::cursor_move(int32_t lo) {
     const int32_t own = if_shift_own_.value_or(p_band_if_shift.get());
     const int32_t hz  = cursor_tune_shift(lo, fg_freq_get(), p_mode_zoom.get(), own);
 
-    if (hz != p_band_if_shift.get()) {
-        if_shift_own_ = own;
-        p_band_if_shift.set_quiet(hz);
-    }
+    // NFM: never nearer the LO than its shift, on the side of it the dial is on
+    shift_lend(!fm_lo_apart() || fm_shift_clear(hz) ? hz : fg_freq_get() < lo ? -FM_SHIFT : FM_SHIFT);
 }
 
 void SettingsManager::cursor_fit() {
@@ -1080,19 +1095,40 @@ void SettingsManager::cursor_end() {
 
 void SettingsManager::cursor_look() {
     if (!cursor_on()) cursor_end();
+    fm_look(true);
 }
 
 void SettingsManager::cursor_cb(Subject * /*subj*/, void *user_data) {
     static_cast<SettingsManager *>(user_data)->cursor_look();
 }
 
+// Not where the radio transmits on the base's other VFO, in split (a repeater's shift is one) or on QO-100 with two
+// IFs. The base transmits its IF shift above the frequency of the VFO in use, as one on 1.1.9 was measured to (#191).
+// Whether it does on the other VFO nobody knows: Xiegu's app sends it that one without its shift taken off
+bool SettingsManager::fm_lo_apart() {
+    const qo100_t sat = {p_qo100.get() != 0, p_qo100_rx_if.get(), p_qo100_tx_if.get()};
+
+    return (hw_caps_ & HW_CAP_FM_ZERO_HZ) && cur_mode_get() == radio_mode_nfm && !p_band_split.get() &&
+           !(qo100_two_ifs(&sat) && qo100_here(&sat, fg_freq_get()));
+}
+
+// Only when that changes, so that a shift set by hand in NFM stays where it is while the dial turns
+void SettingsManager::fm_look(bool again) {
+    const bool on = fm_lo_apart();
+
+    if (on == fm_apart_ && !again) return;
+    fm_apart_ = on;
+    if (on) shift_lend(fm_shift(p_band_if_shift.get()));
+    else if (!cursor_on()) cursor_end();
+}
+
+void SettingsManager::fm_cb(Subject * /*subj*/, void *user_data) {
+    static_cast<SettingsManager *>(user_data)->fm_look(false);
+}
+
 void SettingsManager::if_shift_set(int32_t hz) {
-    if (cursor_on()) {
-        if (!if_shift_own_) if_shift_own_ = p_band_if_shift.get();
-        p_band_if_shift.set_quiet(hz);
-    } else {
-        p_band_if_shift.set(hz);
-    }
+    if (cursor_on() || fm_apart_) shift_lend(hz);
+    else p_band_if_shift.set(hz);
 }
 
 void SettingsManager::switch_band_observer_cb(Subject * /*subj*/, void *user_data) {

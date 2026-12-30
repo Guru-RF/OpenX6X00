@@ -1,6 +1,8 @@
 /* SPDX-License-Identifier: LGPL-2.1-or-later
  * The span buttons on real settings, the X6200's 512 bins through dsp_psd(),
  * and the labels and reference lines of the main screen's frequency scale.
+ * The receiver's IQ through dsp_samples(), the same code on the X6100: which
+ * S-meter readings FM's squelch gets there (#727).
  */
 #include "cfg/settings_manager.h"
 #include "dsp.h"
@@ -18,6 +20,7 @@
 
 extern "C" {
 #include "radio.h"
+#include "closeup_view.h"
 #include "scheduler.h"
 #include "spectrum_view.h"
 #include "waterfall_view.h"
@@ -34,8 +37,27 @@ bool scheduler_on_gui_thread() { return true; }
 uint32_t radio_caps() { return HW_CAP_PSD | HW_CAP_ZOOM; }
 radio_base_ver_t radio_base_ver() { return {}; }
 msg_voice_state_t dialog_msg_voice_get_state() { return MSG_VOICE_OFF; }
-void meter_update(float, float) {}
+/* smeter.c's: no reading while it knows of a TX, the last one kept */
+static float    meter_db = -121.0f;
+static uint32_t meter_n;
+static bool     meter_in_tx;
+void meter_update(float db, float) {
+    if (meter_in_tx)
+        return;
+    meter_db = db;
+    meter_n++;
+}
 void meter_set_noise(float) {}
+float meter_get_db(void) { return meter_db; }
+uint32_t meter_seq(void) { return meter_n; }
+uint32_t closeup_span(void) { return 0; }
+void closeup_data(const float *, uint16_t, uint32_t, int64_t, int32_t, int32_t, int) {}
+static float fm_db;
+static int   fm_n;
+void radio_fm_squelch(float db) {
+    fm_db = db;
+    fm_n++;
+}
 void spectrum_update_min(float) {}
 void spectrum_update_max(float) {}
 void waterfall_update_min(float) {}
@@ -95,6 +117,50 @@ static void check_span(int hz, int dec, const char *left, const char *right) {
     assert(width == row_width && std::max_element(snap, snap + WATERFALL_NFFT) - snap == row_peak);
     printf("%d Hz, %s to %s MHz, %d Hz packet, trace %d, waterfall %d\n",
            hz, left, right, packet_hz, trace_peak, row_peak);
+}
+
+/* FM's squelch hears of what the receiver gives, never of a transmission: the first frames of one come before the
+ * S-meter knows of it, the first after it while the meter takes none yet and still has the reading those left. It
+ * opened on them, a burst of noise after every over */
+static void check_fm_squelch() {
+    static cfloat weak[RADIO_SAMPLES], strong[RADIO_SAMPLES];
+    uint32_t      noise = 1;
+    for (int i = 0; i < RADIO_SAMPLES; i++) {
+        float iq[2];
+        for (float &v : iq) {
+            noise = noise * 1664525 + 1013904223;
+            v = (noise >> 16) / 65536.0f - 0.5f;
+        }
+        weak[i] = cfloat(iq[0], iq[1]) * 1e-4f;
+        strong[i] = cfloat(iq[0], iq[1]) * 1e-1f;
+    }
+    auto frames = [](cfloat *iq, bool tx, int ms) {
+        for (int at = 0; at < ms; at += 5) {
+            lv_tick_mono_now += 5;
+            dsp_samples(iq, RADIO_SAMPLES, tx, 0, false, 0);
+        }
+    };
+
+    assert(fm_n == 0);      /* the base's own spectrum: that base mutes FM itself */
+
+    frames(weak, false, 1000);
+    float received = fm_db;
+    assert(fm_n >= 10 && fm_db == meter_db);
+
+    int      heard = fm_n;
+    uint32_t readings = meter_n;
+    frames(strong, true, 300);
+    assert(meter_n > readings && meter_db > received + 40);     /* the meter took the transmission for a station */
+    assert(fm_n == heard);
+    meter_in_tx = true;
+    frames(strong, true, 1000);
+    frames(weak, false, 300);
+    assert(fm_n == heard);
+    meter_in_tx = false;
+    while (fm_n == heard)
+        frames(weak, false, 5);
+    assert(fabsf(fm_db - received) < 6);
+    printf("FM's squelch: %d readings of %.0f dB received, none of a TX at %d dB more\n", heard, received, 60);
 }
 
 int main(int argc, char **argv) {
@@ -157,4 +223,5 @@ int main(int argc, char **argv) {
     controls_span_narrower(nullptr);
     check_span(50000, 2, "14.175", "14.225");
     assert(zoom_step(8, -5) == ZOOM_384_KHZ && zoom_step(ZOOM_384_KHZ, 5) == 8);
+    check_fm_squelch();
 }

@@ -123,7 +123,9 @@ docs/                    MANUAL.md, THEMES.md, MENUS.md, UPSTREAM_README.md, aud
   [web Backup page's WiFi restore](../tools/wifi_restore/Makefile) and [memory slots](../tools/backup_restore/Makefile), the
   [battery readings'](../tools/battery/bat_watch_test.c), the [power display](../tools/power_display/Makefile)
   (`make -C tools/power_display test` after the PC build), [QO-100's](../tools/radio_wr12/qo100_test.c)
-  (`make -C tools/radio_wr12 qo100`) and the [PC build](../host/README.md).
+  (`make -C tools/radio_wr12 qo100`), [FM's on the X6100](../tools/radio_wr12/fm_test.c)
+  (`make -C tools/radio_wr12 fm`, the settings' part `make -C tools/cursor_tune`, the base's registers
+  [`make -C tools/hw_x6100`](../tools/hw_x6100/Makefile)) and the [PC build](../host/README.md).
 
 ## Time zones
 

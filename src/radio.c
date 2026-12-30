@@ -70,6 +70,7 @@
 #include "freq_strip.h"
 #include "smeter.h"
 #include "spectrum_view.h"
+#include "fm_squelch.h"
 
 /*********************
  *      DEFINES
@@ -153,6 +154,7 @@ static void split_held_look(void);
 static void on_vox_change(Subject *subj, void *user_data);
 static void on_key_train_change(Subject *subj, void *user_data);
 static void on_volume_change(Subject *subj, void *user_data);
+static void on_fm_sql_change(Subject *subj, void *user_data);
 static bool wr12_takes(int32_t freq);
 static void wr12_follow(bool rx, int32_t dial);
 static bool wr12_yield(void);
@@ -539,6 +541,8 @@ void radio_start() {
     subject_subscribe_and_notify((Subject*)cfg_volume, on_volume_change, NULL);
     subject_subscribe((Subject*)cfg_speaker_off, on_volume_change, NULL);   /* Speaker always off */
     subject_subscribe_and_notify((Subject*)cfg_squelch, on_change_i, (void*)HW_SQL);
+    subject_subscribe((Subject*)cfg_squelch, on_fm_sql_change, NULL);
+    subject_subscribe((Subject*)cfg_cur_mode, on_fm_sql_change, NULL);
     subject_subscribe_and_notify((Subject*)cfg_pwr, on_pwr_change, NULL);
 #ifdef BOARD_PWR_MAX_BAT
     subject_subscribe((Subject*)cfg_bat_10w, on_bat_10w_change, NULL);
@@ -1004,9 +1008,11 @@ void radio_set_tx_freq(int32_t freq) {
         WITH_RADIO_LOCK(hw_set_i(HW_SPLIT, false));
         on_train_hold_change(NULL, NULL);   /* this VFO transmits now: the other one's CW holds nothing */
     }
-    /* The base transmits its IF shift above the frequency it has. With Cursor (#243) that is the line's distance from
-     * the LO, up to 40 kHz: taken off, as vfo_send does on the dial */
-    int32_t shift = cfg_transverter_shift_for(freq) + (cfg_cursor_on() ? param_i_get(cfg_band_if_shift) : 0);
+    /* The base transmits its IF shift above the frequency it has: taken off, as vfo_send does on the dial. With Cursor
+     * (#243) it is the line's distance from the LO, up to 40 kHz, in NFM 12.5 kHz (cfg/fm_shift.h). Not on a base
+     * without one, whatever the band has saved from another base */
+    int32_t shift = cfg_transverter_shift_for(freq) +
+                    (radio_caps() & HW_CAP_IF_SHIFT ? param_i_get(cfg_band_if_shift) : 0);
 
     radio_lock();
     hw_vfo_set_freq(vfo, freq - shift + vfo_carrier(vfo));
@@ -1045,11 +1051,43 @@ void radio_change_mute() {
     radio_vol_refresh();
 }
 
+/* ---- FM's squelch where the base has none (fm_squelch.h, #727) ----
+ * SQL goes to the base (HW_SQL), and Xiegu's X6100 bases mute every mode with it but FM. There the GUI does it, from the
+ * S-meter's readings in NFM: the receiver's volume at the base, so the speaker and the wired headphones. What the GUI
+ * gets of the audio (a browser, Bluetooth, recordings, the decoders) goes on, and so does the TX monitor */
+static atomic_bool fm_closed;       /* the last reading's word, radio_fm_squelch */
+static bool        gui_plays;       /* the base plays the GUI's own audio, not the receiver (play_mode_apply): under the lock */
+
+/* SQL where the GUI has to do it, else 0 */
+static int32_t fm_sql(void) {
+    return cparam_i_get(cfg_cur_mode) == radio_mode_nfm && !(radio_caps() & HW_CAP_FM_SQL) ? param_i_get(cfg_squelch) : 0;
+}
+
+/* An S-meter reading, dBm, on the radio thread */
+void radio_fm_squelch(float dbm) {
+    static fm_squelch_t squelch;
+    bool                closed = fm_squelch_step(&squelch, fm_sql(), dbm, get_time());
+
+    if (closed != atomic_exchange(&fm_closed, closed)) {
+        radio_vol_refresh();
+    }
+}
+
+/* SQL or the mode changed: out of FM or at SQL 0 the receiver is back at once, not at the next reading */
+static void on_fm_sql_change(Subject *subj, void *user_data) {
+    if (atomic_load(&fm_closed)) {
+        radio_vol_refresh();
+    }
+}
+
 /* Speaker AF and TX monitor together: both 0 when muted, with Speaker always off (a remote station), when btaudio
  * silences the speaker (headphones connected) or while a TCI client transmits; the monitor 0 at AF 0 too, which otherwise still played FT8's
- * tones (issue #1). A screen recording keeps the monitor at 30 at least on the X6100, but not under a TCI client's PTT */
-void radio_vol_refresh() {
+ * tones (issue #1). A screen recording keeps the monitor at 30 at least on the X6100, but not under a TCI client's PTT.
+ * FM's squelch, closed, takes the receiver alone. Under the lock, all of it: the radio thread's squelch and a turn of
+ * VOL on the GUI's, each with what it read before, left the older volume at the base */
+static void vol_send(void) {
     bool    muted = mute || tci_mute || scan_mute || btaudio_speaker_muted() || param_i_get(cfg_speaker_off);
+    bool    quiet = atomic_load(&fm_closed) && !gui_plays && fm_sql() > 0;
     int32_t vol   = param_i_get(cfg_volume);
     int32_t moni  = param_i_get(cfg_moni);
 #ifdef BOARD_X6200
@@ -1062,10 +1100,12 @@ void radio_vol_refresh() {
 
     if (rec_raise) moni = LV_MAX(moni, 30);
     else if (muted || vol == 0) moni = 0;
-    radio_lock();
-    hw_set_i(HW_RXVOL, muted ? 0 : vol);
+    hw_set_i(HW_RXVOL, muted || quiet ? 0 : vol);
     hw_set_i(HW_MONI, moni);
-    radio_unlock();
+}
+
+void radio_vol_refresh() {
+    WITH_RADIO_LOCK(vol_send());
 }
 
 /* A TCI client keyed the radio: the operator is at the other end, so the speaker and the TX
@@ -1207,8 +1247,9 @@ bool radio_start_swrscan(int32_t from) {
         return false;
     }
 
-    radio_set_tx_freq(from);
+    /* The mode first: out of NFM its IF shift goes (cfg/fm_shift.h), and that puts the VFOs on the dial again */
     cparam_i_set(cfg_cur_mode, SWRSCAN_MODE);
+    radio_set_tx_freq(from);
     radio_lock();
     /* 1 W (or what radio_swrscan_power asked), held there by set_txpwr; less if PWR is set lower, or a
      * transverter's limit */
@@ -1713,6 +1754,10 @@ static void play_mode_apply(audio_play_mode_t mode) {
 
     default:
         break;
+    }
+    gui_plays = mode != AUDIO_PLAY_OFF;
+    if (atomic_load(&fm_closed)) {
+        vol_send();     /* a spoken line, a recording: heard with FM's squelch closed too */
     }
 }
 
@@ -2960,13 +3005,11 @@ static void on_if_shift_change(Subject *subj, void *user_data) {
     } else {
         WITH_RADIO_LOCK(hw_set_i(HW_IF_SHIFT_ON, false));
     }
+    /* It is the base's for both VFOs: split transmits on the other one, and the VFO key goes there. With Cursor it goes
+     * with every step of the dial (#243), in NFM it comes and goes with the mode and split (#734) */
     radio_vfo_t vfo = param_i_get(cfg_band_current_vfo);
     on_vfo_freq_change(NULL, (void*)vfo);
-    if (cfg_cursor_on()) {
-        /* The shift goes with every step of the dial then (#243), and it is the base's for both VFOs: split transmits
-         * on the other one, and the VFO key goes there */
-        on_vfo_freq_change(NULL, (void *)(intptr_t)(vfo == RADIO_VFO_A ? RADIO_VFO_B : RADIO_VFO_A));
-    }
+    on_vfo_freq_change(NULL, (void *)(intptr_t)(vfo == RADIO_VFO_A ? RADIO_VFO_B : RADIO_VFO_A));
 }
 
 static void on_band_change(Subject *subj, void *user_data) {

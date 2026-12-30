@@ -2,8 +2,9 @@
  * SPDX-License-Identifier: LGPL-2.1-or-later
  * The waterfall's Cursor (#243) as radio.c gives it to the base, on the X6100: the settings move the IF shift with the
  * dial (tools/cursor_tune), and the base listens and transmits at its VFO's frequency plus that shift.
- * - Off: a step of the dial goes to the VFO in use alone, with an IF shift set by hand as without; an app's TX frequency
- *   goes to the base as it is
+ * - Off: a step of the dial goes to the VFO in use alone, with an IF shift set by hand as without. The shift is the
+ *   base's for both VFOs: the other one is on its own frequency too, and an app's TX frequency less the shift, from the
+ *   moment it is set
  * - On, a step inside the span: the IF shift alone, the VFO in use not written again; a step out of it: the VFO once
  * - The other VFO, in split the one that transmits, on its own frequency at every step, and after the VFO key
  * - An app's TX frequency at any distance of the line from the LO, in split too, and the LO as it was after it
@@ -84,15 +85,14 @@ static void off(void) {
         gui_run();
         sent("off, the knob", f, OTHER, 0);
     }
-    /* as it is today: the VFO in use less an IF shift set by hand, the other one with its next change */
     set_i(cfg_band_if_shift, 1500);
     gui_run();
-    sent("off, an IF shift", DIAL + 1000 - 1500, OTHER, 1500);
+    sent("off, an IF shift", DIAL + 1000 - 1500, OTHER - 1500, 1500);
     knob(DIAL);
     gui_run();
-    sent("off, an IF shift and the knob", DIAL - 1500, OTHER, 1500);
+    sent("off, an IF shift and the knob", DIAL - 1500, OTHER - 1500, 1500);
     radio_set_tx_freq(DIAL + 300);
-    sent("off, an IF shift and an app's TX frequency", DIAL + 300, OTHER, 1500);
+    sent("off, an IF shift and an app's TX frequency", DIAL + 300 - 1500, OTHER - 1500, 1500);
     radio_set_tx_freq(0);
     sent("off, and its end", DIAL - 1500, OTHER - 1500, 1500);
 }

@@ -1,4 +1,5 @@
-# Host test of the X6200 span buttons, PSD packets, Panel snapshot and LVGL scale.
+# Host test of the X6200 span buttons, PSD packets, Panel snapshot and LVGL scale, and of the S-meter readings that
+# FM's squelch gets from the receiver's IQ (#727).
 # Run after host/build.sh build for LVGL, liquid-dsp and ft8_lib's headers.
 TOP      := ../..
 SRC      := $(TOP)/src

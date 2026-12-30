@@ -55,6 +55,8 @@ typedef struct {
     int32_t rit;
     int32_t if_shift;       /* HW_IF_SHIFT_HZ while HW_IF_SHIFT_ON is on, else 0: listens and transmits this far above
                              * the VFO's frequency (the X6100's base from 1.1.9 on) */
+    int32_t sql, rxvol, moni;   /* HW_SQL, HW_RXVOL, HW_MONI */
+    int     vol_writes;     /* HW_RXVOL, the same again too */
     int     vfo_writes;     /* to either VFO */
     int     vfo_writes_keyed;   /* with PTT set */
     float   pwr_at_ptt;     /* the power when PTT last went down */

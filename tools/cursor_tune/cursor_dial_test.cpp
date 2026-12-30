@@ -12,6 +12,14 @@
  *  - On, but a base without an IF shift: as off
  *  - The band's own IF shift is not written over, and comes back with Cursor off, a band key and a restart
  *  - A band's edge inside the span (7.040): the LO stays, each band keeps its own frequency and IF shift
+ *  And of the IF shift NFM has on a base that leaves the receiver's 0 Hz in the channel (#727, #734, src/cfg/fm_shift.h):
+ *  - The LO 12.5 kHz below the dial in NFM and on it in every other mode, on such a base alone, also when the radio
+ *    starts in NFM and when the base says what it is only later. The LO goes with the dial
+ *  - The band's own IF shift: kept in NFM where it is 12 kHz or more, else its side of the LO; back, and never written
+ *    over, with the mode, a band key, the VFO key and a restart
+ *  - One set by hand in NFM stays while the dial turns, until the mode or the band changes; not saved
+ *  - In split, with a repeater's shift and on QO-100 with two IFs the LO is on the dial, before radio.c hears of it
+ *  - With Cursor the line never comes nearer the LO than 12 kHz, whatever the step and the zoom
  *  See the Makefile.
  *
  *  Copyright (c) 2026 Joeri Van Dooren ON6URE / Guru-RF
@@ -20,6 +28,7 @@
 #include "cfg/cfg_api.h"
 #include "cfg/cursor_tune.h"
 #include "cfg/db.h"
+#include "cfg/fm_shift.h"
 #include "cfg/settings_manager.h"
 #include "cfg/settings_manager_api.h"
 #include "radio_types.h"
@@ -343,6 +352,280 @@ static void main_dial_follows_mode() {
     cfg_sm.p_dial_follow_mode.set(0);
 }
 
+/* ---- NFM on a base that leaves the receiver's 0 Hz in what it demodulates ---------------------------------------- */
+
+#define V119 (HW_CAP_ZOOM | HW_CAP_IF_SHIFT | HW_CAP_FM_ZERO_HZ)     /* Xiegu's X6100 base from 1.1.9 on */
+#define CB   204                                                       /* 27.415-27.645 MHz, #734's */
+
+/* The shift there is, the LO with it, and the band's own as saved: 0 is not until there was another one */
+static void nfm(const char *what, int32_t want, int own) {
+    const int saved = row(cfg_sm.current_band_id(), "if_shift");
+
+    check(shift() == want && lo() == dial() - want, what, shift(), want);
+    check(saved == own || (saved == NONE && own == 0), "the band's own as saved", saved, own);
+}
+
+/* A band key and the band's own IF shift, set by hand in USB; then NFM */
+static void nfm_start(int band, int32_t freq, int32_t own) {
+    cfg_sm.p_wf_cursor.set(0);
+    cfg_sm.p_band_id.set(band);
+    cfg_sm.cp_cur_mode.set(radio_mode_usb);
+    start(band, freq, false, own);
+    cfg_sm.cp_cur_mode.set(radio_mode_nfm);
+}
+
+static void nfm_values() {
+    for (int32_t s = -40000; s <= 40000; s += 100) {
+        const int32_t to = fm_shift(s);
+
+        check(abs(to) >= FM_SHIFT_MIN && (s < 0) == (to < 0), "the shift: far enough, on its side", s, to);
+        check(to == s || (abs(s) < FM_SHIFT_MIN && abs(to) == FM_SHIFT), "the shift: that one if it will do", s, to);
+    }
+    /* #734's radio: the rattle went at 7600 Hz with the 4 kHz filter. As far off for the widest one, 6 kHz */
+    check(FM_SHIFT_MIN >= 7600 * 6000 / 4000, "the shift: past the widest filter's rattle", FM_SHIFT_MIN, 11400);
+    /* The line and that filter on the screen at zoom 2, 25 kHz either side */
+    check(FM_SHIFT + 6000 < 25000 && FM_SHIFT <= cursor_tune_room(2), "the shift: on the screen at zoom 2", FM_SHIFT, 0);
+}
+
+static void nfm_modes() {
+    static const radio_mode_t modes[] = {radio_mode_lsb, radio_mode_lsb_dig, radio_mode_usb, radio_mode_usb_dig,
+                                         radio_mode_cw,  radio_mode_cwr,     radio_mode_am};
+
+    for (int32_t own : {0, 1500, -300, 11900, -12000, 15000}) {
+        const int32_t in_fm = fm_shift(own);
+
+        nfm_start(CB, 27500000, own);
+        for (radio_mode_t mode : modes) {
+            cfg_sm.cp_cur_mode.set(mode);
+            nfm("not NFM: the band's own", own, own);
+            sent = {lo()};
+            cfg_sm.cp_cur_mode.set(radio_mode_nfm);
+            nfm("NFM: off the dial", in_fm, own);
+            check(sent.size() == (in_fm == own ? 1u : 2u), "NFM: the LO moved once", (long)sent.size(), in_fm);
+        }
+
+        /* the LO goes with the dial, a channel of any raster at a time */
+        for (int32_t hz : {10, 500, 5000, 12500, 25000, -25000, -12500, -5000, -500, -10}) {
+            const int32_t was = lo();
+
+            check(step(hz) == 1 && lo() == was + hz && shift() == in_fm, "NFM: the LO by the step", lo() - was, hz);
+        }
+        cfg_sm.cp_cur_mode.set(radio_mode_usb);
+        nfm("out of NFM: back", own, own);
+    }
+
+    /* the patched base and the X6200: as it was */
+    for (uint32_t caps : {(uint32_t)(HW_CAP_ZOOM | HW_CAP_IF_SHIFT), (uint32_t)HW_CAP_ZOOM}) {
+        cfg_hw_caps_set(caps);
+        nfm_start(CB, 27500000, 0);
+        nfm("another base: on the dial", 0, 0);
+        cfg_sm.if_shift_set(1500);
+        nfm("another base: a shift by hand, saved", 1500, 1500);
+        cfg_sm.if_shift_set(0);
+        cfg_sm.cp_cur_mode.set(radio_mode_usb);
+    }
+    cfg_hw_caps_set(V119);
+}
+
+static void nfm_bands_and_vfos() {
+    /* 10 m in NFM with a shift of its own, CB in NFM with none, 20 m in USB */
+    nfm_start(7, 14200000, 700);
+    cfg_sm.cp_cur_mode.set(radio_mode_usb);
+    nfm_start(11, 29600000, -300);
+    nfm_start(CB, 27500000, 0);
+
+    cfg_sm.p_band_id.set(11);
+    nfm("band key: 10 m, its side of the LO", -FM_SHIFT, -300);
+    cfg_sm.p_band_id.set(7);
+    check(cfg_sm.cp_cur_mode.get() != radio_mode_nfm, "band key: 20 m not in NFM", cfg_sm.cp_cur_mode.get(), 0);
+    nfm("band key: 20 m, its own", 700, 700);
+    cfg_sm.p_band_id.set(CB);
+    nfm("band key: CB", FM_SHIFT, 0);
+
+    /* a band with none saved: the last band's own, not NFM's */
+    sqlite3_exec(db, "DELETE FROM band_params WHERE bands_id = 9 AND name = 'if_shift'", nullptr, nullptr, nullptr);
+    cfg_sm.p_band_id.set(11);
+    cfg_sm.p_band_id.set(9);
+    cfg_sm.cp_cur_mode.set(radio_mode_usb);
+    check(shift() == -300 && row(9, "if_shift") == NONE, "band key, none saved: the last band's own", shift(), -300);
+
+    /* the dial over a band's edge in NFM, 29.700 */
+    cfg_sm.p_band_id.set(11);
+    cfg_sm.cp_fg_freq.set(29695000);
+    nfm("the band's edge: before it", -FM_SHIFT, -300);
+    step(12500);
+    check(lo() == dial() - shift() && (cfg_sm.cp_cur_mode.get() == radio_mode_nfm ? abs(shift()) == FM_SHIFT
+                                                                                  : shift() == -300),
+          "the band's edge: over it", shift(), cfg_sm.cp_cur_mode.get());
+
+    /* VFO A in NFM, B in USB: the shift with the VFO in use */
+    cfg_sm.p_band_id.set(CB);
+    cfg_sm.cp_fg_freq.set(27500000);
+    cfg_sm.vfo_toggle();
+    cfg_sm.cp_fg_freq.set(27600000);
+    cfg_sm.cp_cur_mode.set(radio_mode_usb);
+    nfm("the VFO key: B in USB", 0, 0);
+    cfg_sm.vfo_toggle();
+    check(cfg_sm.cp_cur_mode.get() == radio_mode_nfm && dial() == 27500000, "the VFO key: A", dial(), 27500000);
+    nfm("the VFO key: A in NFM", FM_SHIFT, 0);
+    cfg_sm.vfo_toggle();
+    nfm("the VFO key: B again", 0, 0);
+    cfg_sm.vfo_toggle();
+
+    /* one of 700 on 20 m and the restart in NFM: the base says what it is a while after the settings are read */
+    cfg_sm.p_band_id.set(7);
+    cfg_sm.cp_cur_mode.set(radio_mode_nfm);
+    nfm("20 m in NFM", FM_SHIFT, 700);
+    cfg_sm.flush_all();
+
+    auto sm = std::make_unique<SettingsManager>();
+
+    sm->init_load(nullptr);
+    check(sm->cp_cur_mode.get() == radio_mode_nfm && sm->p_band_if_shift.get() == 700, "restart: the band's own first",
+          sm->p_band_if_shift.get(), 700);
+    cfg_hw_caps_set(HW_CAP_ZOOM);
+    nfm("the base not known yet", 700, 700);
+    cfg_hw_caps_set(V119);
+    nfm("and known", FM_SHIFT, 700);
+    cfg_sm.cp_cur_mode.set(radio_mode_usb);
+    nfm("20 m out of NFM", 700, 700);
+    cfg_sm.if_shift_set(0);
+}
+
+static void nfm_by_hand() {
+    nfm_start(CB, 27500000, 1500);
+    for (int32_t hand : {20000, 0, -13000, 5000}) {
+        cfg_sm.if_shift_set(hand);
+        nfm("NFM, by hand", hand, 1500);
+        step(12500);
+        step(-12500);
+        nfm("NFM, by hand: the dial turned", hand, 1500);
+        cfg_sm.cp_cur_mode.set(radio_mode_am);
+        nfm("NFM, by hand: another mode", 1500, 1500);
+        cfg_sm.cp_cur_mode.set(radio_mode_nfm);
+        nfm("NFM, by hand: and back", FM_SHIFT, 1500);
+    }
+    cfg_sm.if_shift_set(20000);
+    cfg_sm.p_band_id.set(11);
+    cfg_sm.p_band_id.set(CB);
+    nfm("NFM, by hand: a band key and back", FM_SHIFT, 1500);
+    cfg_sm.cp_cur_mode.set(radio_mode_usb);
+    cfg_sm.if_shift_set(0);
+}
+
+/* As radio.c hears of split: the shift has to be gone by then, or the base would transmit on the other VFO with it */
+static int32_t shift_at_split;
+
+static void hear_split(Subject *, void *) {
+    shift_at_split = shift();
+}
+
+static void nfm_split() {
+    const Subscription split(cfg_sm.p_band_split.subscribe(hear_split, nullptr));
+
+    nfm_start(CB, 27500000, 0);
+    nfm("before split", FM_SHIFT, 0);
+    shift_at_split = NONE;
+    cfg_sm.p_band_split.set(1);
+    nfm("split", 0, 0);
+    check(shift_at_split == 0, "split: the shift gone when radio.c hears of it", shift_at_split, 0);
+    step(12500);
+    nfm("split: the dial turned", 0, 0);
+    cfg_sm.if_shift_set(1500);
+    nfm("split: a shift by hand, the band's", 1500, 1500);
+    cfg_sm.if_shift_set(0);
+    cfg_sm.p_band_split.set(0);
+    nfm("split off", FM_SHIFT, 0);
+
+    /* a repeater, 100 kHz down on 10 m */
+    nfm_start(11, 29660000, 0);
+    nfm("before a repeater's shift", FM_SHIFT, 0);
+    shift_at_split = NONE;
+    cfg_sm.tx_shift_set(-100000);
+    nfm("a repeater's shift", 0, 0);
+    check(shift_at_split == 0 && cfg_sm.p_band_vfob_freq.get() == 29560000, "a repeater's shift: radio.c",
+          shift_at_split, cfg_sm.p_band_vfob_freq.get());
+    step(-10000);
+    nfm("a repeater's shift: the next one", 0, 0);
+    cfg_sm.tx_shift_set(0);
+    nfm("no repeater's shift", FM_SHIFT, 0);
+    cfg_sm.cp_cur_mode.set(radio_mode_usb);
+}
+
+/* QO-100, NFM on its dial (the beacons are not, but a net may try): the RX converter on 28.5 MHz, the TX one on 6 m */
+static void nfm_qo100() {
+    nfm_start(11, 28700000, 0);
+    cfg_sm.p_qo100_rx_if.set(28500000);
+    cfg_sm.p_qo100_tx_if.set(28500000);
+    cfg_sm.p_qo100.set(1);
+    nfm("QO-100, one IF: transmits on the dial", FM_SHIFT, 0);
+    cfg_sm.p_qo100_tx_if.set(50500000);
+    nfm("QO-100, two IFs", 0, 0);
+    step(500);
+    nfm("QO-100, two IFs: the dial turned", 0, 0);
+    cfg_sm.p_qo100.set(0);
+    nfm("QO-100 off", FM_SHIFT, 0);
+    cfg_sm.p_qo100.set(1);
+    nfm("QO-100 on", 0, 0);
+    cfg_sm.p_band_id.set(CB);
+    cfg_sm.cp_fg_freq.set(27420000);
+    cfg_sm.cp_cur_mode.set(radio_mode_nfm);
+    nfm("QO-100, a dial off the satellite", FM_SHIFT, 0);
+    step(150000);       /* 27.570 MHz: within 1 MHz of the transponder */
+    nfm("QO-100, onto it", 0, 0);
+    step(-150000);
+    nfm("QO-100, off it again", FM_SHIFT, 0);
+    cfg_sm.cp_cur_mode.set(radio_mode_usb);
+    cfg_sm.p_qo100.set(0);
+}
+
+static void nfm_cursor() {
+    for (int32_t own : {0, -2000}) {
+        for (int32_t zoom : {1, 2, 4, 8}) {
+            nfm_start(CB, 27500000, own);
+            cfg_sm.p_mode_zoom.set(zoom);
+            cfg_sm.p_wf_cursor.set(1);
+            nfm("Cursor on in NFM", fm_shift(own), own);
+            for (int32_t hz : {100, -100, 500, -500, 2500, -2500, 12500, -12500, 30000, -30000, 10, -10}) {
+                cfg_sm.cp_fg_freq.set(27530000);
+                cfg_cursor_fit();
+                for (int i = 0; i < 80 && dial() + hz > 27415000 && dial() + hz < 27645000; i++) {
+                    const int32_t was = lo();
+                    const int     n   = step(hz);
+
+                    check(fm_shift_clear(shift()), "Cursor in NFM: never near the LO", shift(), hz);
+                    check(abs(shift()) <= std::max(cursor_tune_room(zoom), (int32_t)FM_SHIFT), "Cursor in NFM: inside",
+                          shift(), zoom);
+                    check(n <= 1, "Cursor in NFM: the LO moved once at most", n, lo() - was);
+                }
+            }
+            check(row(CB, "if_shift") == own, "Cursor in NFM: not saved", row(CB, "if_shift"), own);
+            cfg_sm.p_wf_cursor.set(0);
+            nfm("Cursor off in NFM: NFM's", fm_shift(own), own);
+            cfg_sm.cp_cur_mode.set(radio_mode_usb);
+            nfm("and out of it: the band's own", own, own);
+        }
+    }
+
+    /* Into NFM with Cursor on: off the LO at once, and stays when it is far enough. Out of it: the cursor's */
+    start(CB, 27500000, true);
+    cfg_sm.p_mode_zoom.set(1);
+    step(5000);
+    cfg_sm.cp_cur_mode.set(radio_mode_nfm);
+    nfm("Cursor, into NFM: 5 kHz off", FM_SHIFT, 0);
+    cfg_sm.cp_cur_mode.set(radio_mode_usb);
+    step(20000 - shift());
+
+    const int32_t at = lo();
+
+    cfg_sm.cp_cur_mode.set(radio_mode_nfm);
+    check(shift() == 20000 && lo() == at, "Cursor, into NFM: 20 kHz off, as it is", shift(), 20000);
+    cfg_sm.p_wf_cursor.set(0);
+    nfm("Cursor off", FM_SHIFT, 0);
+    cfg_sm.cp_cur_mode.set(radio_mode_usb);
+    nfm("the band's own", 0, 0);
+}
+
 int main(int argc, char **argv) {
     if (argc != 2) {
         fprintf(stderr, "usage: cursor_dial_test <params.sql>\n");
@@ -377,7 +660,18 @@ int main(int argc, char **argv) {
     not_the_dial();
     zoom_in();
     main_dial_follows_mode();
-
     printf("cursor_dial: %d checks, %d failed\n", checks, fails);
+
+    const int cursor = checks, cursor_fails = fails;
+
+    cfg_hw_caps_set(V119);
+    nfm_values();
+    nfm_modes();
+    nfm_bands_and_vfos();
+    nfm_by_hand();
+    nfm_split();
+    nfm_qo100();
+    nfm_cursor();
+    printf("NFM's IF shift: %d checks, %d failed\n", checks - cursor, fails - cursor_fails);
     return fails ? EXIT_FAILURE : EXIT_SUCCESS;
 }

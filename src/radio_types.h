@@ -68,6 +68,13 @@ typedef enum {
     HW_CAP_CW_PEAK             = 1 << 20,
     /* Ultimatic keying: gdyuldin's base firmware has it from 1.1.0 on; Xiegu's bases know A and B */
     HW_CAP_ULTIMATIC           = 1 << 21,
+    /* The receiver's own 0 Hz stays in what the base demodulates: with the LO on the dial it is in the middle of an FM
+     * channel, a loud rattle (#734). NFM needs the LO off the dial, by an IF shift (cfg/fm_shift.h): Xiegu's X6100 base
+     * from 1.1.9 on. The older ones have no IF shift to do it with; gdyuldin's takes that 0 Hz out itself */
+    HW_CAP_FM_ZERO_HZ          = 1 << 22,
+    /* HW_SQL mutes FM too: the X6200's, gdyuldin's on the X6100. Xiegu's X6100 bases have a squelch for the other modes
+     * only (#727), so there radio.c does FM's (fm_squelch.h) */
+    HW_CAP_FM_SQL              = 1 << 23,
 } hw_cap_t;
 
 /* The hand mic's keys as the base reports them (mic_keys.c): the X6100 mic's codes. The X6200's library has the

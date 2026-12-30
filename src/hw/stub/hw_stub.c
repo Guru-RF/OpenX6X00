@@ -143,7 +143,7 @@ const char *hw_base_ver_str(void) {
  * place in the stream, 1 kHz off the dial in SSB, in every mode (the S-meter from the stream still takes the X6100's
  * CW band). HOST_STUB_IF_SHIFT=1: an IF shift, as the X6100's base has from 1.1.9 on: the stream is centred on the VFO's
  * frequency, which is the dial less the shift then. The 1 kHz carrier goes along with that, as a birdie does, and
- * HOST_STUB_CARRIERS' stay on theirs, to see the waterfall's Cursor on a PC (#243) */
+ * HOST_STUB_CARRIERS' stay on theirs, to see the waterfall's Cursor on a PC (#243), and NFM's shift (#734) */
 uint32_t hw_caps(void) {
     static int cw = -1, shift;
 
@@ -153,7 +153,7 @@ uint32_t hw_caps(void) {
         shift = getenv("HOST_STUB_IF_SHIFT") != NULL;
     }
     return HW_CAP_CW_PEAK | (cw ? HW_CAP_CW_SPECTRUM_ON_DIAL | HW_CAP_CW_TONE_RISES : 0) |
-           (shift ? HW_CAP_IF_SHIFT : 0);
+           (shift ? HW_CAP_IF_SHIFT | HW_CAP_FM_ZERO_HZ : 0);
 }
 
 /* ---- Settings ------------------------------------------------------------------------- */

@@ -138,6 +138,8 @@ void radio_set_tci_mute(bool on);
 /* The scanner looking from one frequency to the next: the speaker quiet until it stops */
 void radio_set_scan_mute(bool on);
 void radio_vol_refresh();
+/* An S-meter reading, dBm, for FM's squelch where the base has none (fm_squelch.h): the radio thread, at each one */
+void radio_fm_squelch(float dbm);
 
 void radio_set_pwr(float d);
 /* While a digital app is open the radio never goes above tx_digital_cap() */
