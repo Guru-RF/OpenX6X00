@@ -173,15 +173,19 @@ void textarea_window_initial_capital(void) {
 }
 
 void textarea_window_digits(void) {
+    textarea_window_number(false);
+}
+
+void textarea_window_number(bool decimal) {
     if (!window) return;
-    lv_textarea_set_accepted_chars(field, "0123456789");
+    lv_textarea_set_accepted_chars(field, decimal ? "0123456789." : "0123456789");
     if (!kbd) return;
     lv_keyboard_set_mode(kbd, LV_KEYBOARD_MODE_NUMBER);
-    /* Keep the shared LVGL maps untouched. Neither sign nor decimal belongs in Hz. */
+    /* Keep the shared LVGL maps untouched. */
     for (uint16_t i = 0; ; ++i) {
         const char *key = lv_btnmatrix_get_btn_text(kbd, i);
         if (!key || !*key) break;
-        if (!strcmp(key, "+/-") || !strcmp(key, ".")) {
+        if (!strcmp(key, "+/-") || (!decimal && !strcmp(key, "."))) {
             lv_btnmatrix_set_btn_ctrl(kbd, i, LV_BTNMATRIX_CTRL_HIDDEN | LV_BTNMATRIX_CTRL_DISABLED);
         }
     }

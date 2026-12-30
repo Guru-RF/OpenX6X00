@@ -31,6 +31,10 @@ void msg_update_text_fmt(const char *fmt, ...) {
 
 static const char *station_qth(void) { return "JO31JG"; }
 #define cparam_i_get(p) 14085330 /* RX VFO in split */
+#define radio_digi_cap() (active_app != NULL)
+#define param_f_get(p) 4.0f
+#define tx_player_power() 2.5f
+#define log_power(watts) (watts)
 #define radio_tx_freq() 14087330
 /* Not on QO-100 (#394): tools/radio_wr12/qo100_test.c has its log lines */
 typedef struct { int64_t tx_hz, rx_hz; const char *sat; } radio_qso_t;
@@ -270,6 +274,7 @@ static bool logging(void) {
     int skipped;
     CHECK(adif_read("build/day.adi", &r, &skipped) == 1);
     CHECK(!strcmp(r->remote_call, "G4ABC/P") && !strcmp(r->local_call, "DL1EJD"));
+    CHECK(r->tx_pwr == 2.5f);
     CHECK(r->mode == MODE_RTTY && r->rsts == 579 && r->rstr == 459);
     CHECK(r->freq_mhz == 14086130 / 1e6 && !strcmp(r->local_grid, "JO31JG"));
     free(r);

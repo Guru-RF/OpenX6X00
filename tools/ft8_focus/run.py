@@ -41,18 +41,23 @@ with tempfile.TemporaryDirectory(dir=build, prefix="ft8-focus-") as tmp:
     # Ninja surrounds the single compiler-driver link command with shell no-ops.
     link = shlex.split(rules["src/x6100_gui"]["command"].removeprefix(": && ").removesuffix(" && :"))
     link = [arg for arg in link if not arg.startswith("-Wl,--dependency-file=")]
-    for original, fixture in [("ft8_window", "ft8_focus_test.c"), ("screen_main", "screen.c"),
-                              ("dialog_wspr", "wspr.c"), ("dialog_cluster", "cluster.c"),
-                              ("wefax_bulletin", "wefax.c"), ("remote_server", "remote.c"),
-                              ("radio", "swr.c")]:
+    if sys.argv[2:] == ["log_power"]:
+        fixtures = [("ft8_window", "log_power.c"), ("js8_window", "log_js8.c"), ("screen_main", "screen.c")]
+        wraps = ["main", "ft8_udp_log_record", "ft8_udp_log_qso"]
+    else:
+        fixtures = [("ft8_window", "ft8_focus_test.c"), ("screen_main", "screen.c"),
+                    ("dialog_wspr", "wspr.c"), ("dialog_cluster", "cluster.c"),
+                    ("wefax_bulletin", "wefax.c"), ("remote_server", "remote.c"),
+                    ("radio", "swr.c")]
+        wraps = ("main panel_update_visibility radio_set_digi_cap radio_set_ptt mem_save mem_load "
+                 "main_screen_lock_mode ft8_udp_init radio_set_modem radio_set_pwr "
+                 "tx_player_base_gain_offset audio_worker_create tx_player_stream dialog_field_day_log clock_gettime "
+                 "wspr_decode_iq wsprnet_post").split()
+    for original, fixture in fixtures:
         obj, replacement = compile_fixture(original, fixture, work)
         link[link.index(obj)] = replacement
     exe = work / "ft8_focus_test"
     link[link.index("-o") + 1] = str(exe)
-    wraps = ("main panel_update_visibility radio_set_digi_cap radio_set_ptt mem_save mem_load "
-             "main_screen_lock_mode ft8_udp_init radio_set_modem radio_set_pwr "
-             "tx_player_base_gain_offset audio_worker_create tx_player_stream dialog_field_day_log clock_gettime "
-             "wspr_decode_iq wsprnet_post").split()
     subprocess.run(link + ["-Wl,--wrap=" + name for name in wraps], cwd=build, check=True)
 
     # Show the program only packaged assets, a fresh factory DB and its own FIFOs.

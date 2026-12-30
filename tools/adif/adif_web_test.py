@@ -39,7 +39,8 @@ from x6100_webserver import apps, settings  # noqa: E402
 
 # #174's QSO as the radio writes it into the day's log (src/field/flog.c field_adif_record)
 REC = (b"<CALL:6>EA5KDD <QSO_DATE:8>20261104 <TIME_ON:6>180259 <BAND:3>40m <FREQ:8>7.074000 <MODE:3>FT8 "
-       b"<RST_SENT:3>+02 <RST_RCVD:3>-06 <GRIDSQUARE:4>IN81 <STATION_CALLSIGN:6>EA5JTT <OPERATOR:6>EA5JTT "
+       b"<RST_SENT:3>+02 <RST_RCVD:3>-06 <TX_PWR:3>100 <GRIDSQUARE:4>IN81 "
+       b"<STATION_CALLSIGN:6>EA5JTT <OPERATOR:6>EA5JTT "
        b"<MY_GRIDSQUARE:6>IM99TL <eor>\n")
 DAY = b"X6200 Field Ops log\n<ADIF_VER:5>3.1.8 <PROGRAMID:9>OpenX6X00 <PROGRAMVERSION:5>0.3.8 <eoh>\n" + REC
 

@@ -36,6 +36,7 @@ lv_obj_t *textarea_window_open_w_label(textarea_window_cb_t ok_cb, textarea_wind
 void textarea_window_initial_capital(void);
 /* A whole number, with a digits-only keypad when using the touch screen. */
 void textarea_window_digits(void);
+void textarea_window_number(bool decimal);
 void textarea_window_close();
 /* Closes it as ESC does: its cancel callback, nothing taken. For the button that opened it, pressed again */
 void textarea_window_cancel(void);

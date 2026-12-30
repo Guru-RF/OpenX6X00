@@ -77,6 +77,7 @@
 #include "psk_tx.h"
 #include "psk_spec.h"
 #include "psk_macro.h"
+#include "log_power.h"
 #include "digi_qso.h"           /* shared QSO state: DX call and RST */
 #include "digi_textlog.h"       /* the text on the card (#55) */
 
@@ -1124,6 +1125,7 @@ void dialog_psk_set_mode(bool psk63)
 
     if (psk_tx_is_on())
         return;
+    if (psk63 != dialog_psk_is_63()) log_power_clear();
     psk_tx_set_baud(bd);
     psk_rx_set_baud(bd);
     if (!alive)

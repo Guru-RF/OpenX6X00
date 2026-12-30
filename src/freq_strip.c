@@ -51,6 +51,7 @@ int freq_strip_step_char(const char *text, int32_t step, bool *big) {
 #include "cw_tune_view.h"
 #include "info.h"
 #include "main_call.h"
+#include "log_power.h"
 #include "main_screen.h"
 #include "panel.h"
 #include "params/params.h"
@@ -73,6 +74,7 @@ static const char *app_band;
 static lv_obj_t *strip, *band_label, *freq_label, *mode_label, *qth_dot, *qth_label, *tx_label;
 static lv_obj_t *nr_label, *nb_label, *dnf_label, *rit_label, *xit_label;
 static lv_obj_t *wr12_label;        /* WR12 while the X6200's WR12 is in use, kept over a new strip */
+static lv_obj_t *log_label;
 static lv_obj_t *call_label;        /* the callsign, in front of the locator (main_call.h) */
 static bool      wr12_shown;
 static lv_obj_t *freq_small, *other_label, *vfo_badge;   /* deck: the 10 Hz digits, the other VFO, A or B */
@@ -695,6 +697,22 @@ static lv_obj_t *make_label(lv_obj_t *parent, lv_align_t align, lv_coord_t x, co
     return l;
 }
 
+/* Visible also on pages without the Power button. The callsign yields space as for a split. */
+void freq_strip_log_power(void) {
+    if (!log_label) return;
+    float w = log_power(0);
+    if (w) {
+        char label[24];
+        snprintf(label, sizeof(label), "LOG %g W", w);
+        lv_label_set_text(log_label, label);
+        lv_obj_clear_flag(log_label, LV_OBJ_FLAG_HIDDEN);
+    } else {
+        lv_obj_add_flag(log_label, LV_OBJ_FLAG_HIDDEN);
+    }
+    call_fit();
+    vision_fit();
+}
+
 lv_obj_t *freq_strip_init(lv_obj_t *parent) {
     bool again = strip != NULL;   /* a theme change: the timer stays */
 
@@ -804,6 +822,9 @@ lv_obj_t *freq_strip_init(lv_obj_t *parent) {
      * locator's "pg") sat on it in DejaVu and Roboto, on Outdoor's 2 px border */
     if (!v) lv_obj_set_style_translate_y(right, 2, 0);
 
+    log_label = make_label(theme_shape.deck ? top : right, LV_ALIGN_DEFAULT, 0, &sony_18, theme_hex(TC_accent));
+    lv_obj_add_flag(log_label, LV_OBJ_FLAG_HIDDEN);
+
     /* The callsign (#292): smaller than the locator, in the colour of the theme for what is secondary */
     call_label = make_label(right, LV_ALIGN_DEFAULT, 0, v ? &sony_24 : &sony_20, theme_hex(TC_text_dim));
     lv_obj_set_style_pad_right(call_label, 4, 0);
@@ -885,6 +906,7 @@ lv_obj_t *freq_strip_init(lv_obj_t *parent) {
     subject_subscribe_delayed((Subject *)cfg_cw_decoder, update_cb, NULL);
     update_cb(NULL, NULL);
     qth_update_cb(NULL);
+    if (log_power(0)) freq_strip_log_power();
     if (!again) lv_timer_create(qth_update_cb, QTH_POLL_MS, NULL);
     return strip;
 }

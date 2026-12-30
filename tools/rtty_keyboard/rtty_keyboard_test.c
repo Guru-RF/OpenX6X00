@@ -150,6 +150,9 @@ void rtty_mark_dial_set(bool on) {
 }
 
 /* The log */
+float log_power(float watts) { return watts; }
+float tx_player_power(void) { return 2.5f; }
+
 ComputedParamInt *cfg_fg_freq;
 
 int32_t cparam_i_get(const ComputedParamInt *p) {
