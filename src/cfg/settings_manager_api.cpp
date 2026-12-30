@@ -552,6 +552,16 @@ int32_t cfg_default_mode(int32_t freq) {
     return cfg_sm.default_mode(freq);
 }
 
+bool cfg_band_name_at(int32_t freq, char *buf, size_t size) {
+    const auto name = BandsTable::name_at(freq);
+    if (!size) return false;
+    size_t n = std::min(size - 1, name.size());
+    while (n && (name[n] & 0xc0) == 0x80) --n;   // keep whole UTF-8 characters
+    name.copy(buf, n);
+    buf[n] = '\0';
+    return n != 0;
+}
+
 int cfg_bands_active(int32_t *start, int32_t *stop, char (*names)[16], int max) {
     return cfg_bands_active_ids(NULL, start, stop, names, max);
 }

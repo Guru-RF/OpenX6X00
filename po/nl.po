@@ -14551,6 +14551,10 @@ msgid "Broadcast names"
 msgstr "Omroepnamen"
 
 #: src/settings_window.cpp
+msgid "Band name from list"
+msgstr ""
+
+#: src/settings_window.cpp
 msgid "S-meter type"
 msgstr "S-metertype"
 

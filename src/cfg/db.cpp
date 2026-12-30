@@ -161,10 +161,22 @@ bool BandsTable::Init(sqlite3 *database) {
         db_                    = nullptr;
         return false;
     }
+    // The web Bands page orders by start frequency and skips broken edges. For the label,
+    // an unticked row has the same priority as a ticked one, unlike get_by_freq().
+    rc = sqlite3_prepare_v2(db_, "SELECT name FROM bands WHERE start_freq < stop_freq "
+                                 "AND ?1 BETWEEN start_freq AND stop_freq ORDER BY start_freq, id LIMIT 1",
+                            -1, &name_at_stmt_, nullptr);
+    if (rc != SQLITE_OK) {
+        LV_LOG_ERROR("Failed prepare band name statement: %s", sqlite3_errmsg(db_));
+        Shutdown();
+        return false;
+    }
     return true;
 }
 
 void BandsTable::Shutdown() {
+    sqlite3_finalize(name_at_stmt_);
+    name_at_stmt_ = nullptr;
     if (get_band_by_id_stmt_) {
         sqlite3_finalize(get_band_by_id_stmt_);
         get_band_by_id_stmt_ = nullptr;
@@ -393,6 +405,14 @@ BandInfoLoadResult BandsTable::next(int32_t cur_band_id, uint32_t cur_freq, bool
     }
     LV_LOG_INFO("No next band info for freq: %u, cur_id: %i and direction: %i", cur_freq, cur_band_id, up);
     return {BandInfo{}, NOT_FOUND};
+}
+
+std::string BandsTable::name_at(int32_t freq) {
+    StmtResetGuard guard(name_at_mutex_, name_at_stmt_);
+    if (sqlite3_bind_int(name_at_stmt_, 1, freq) != SQLITE_OK || sqlite3_step(name_at_stmt_) != SQLITE_ROW)
+        return {};
+    const unsigned char *name = sqlite3_column_text(name_at_stmt_, 0);
+    return name ? reinterpret_cast<const char *>(name) : "";
 }
 
 std::vector<BandInfo> BandsTable::all_bands() {

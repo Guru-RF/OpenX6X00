@@ -14610,6 +14610,10 @@ msgid "Broadcast names"
 msgstr "广播电台名称"
 
 #: src/settings_window.cpp
+msgid "Band name from list"
+msgstr ""
+
+#: src/settings_window.cpp
 msgid "S-meter type"
 msgstr "S 表类型"
 

@@ -3,6 +3,7 @@
 #include "src/cfg/settings_manager.h"
 #include "src/cfg/parameter_api.h"
 #include "src/band_plan.h"
+#include "src/cluster/spots.h"
 #include "src/qo100.h"
 #include "src/scheduler.h"
 #include <cassert>
@@ -82,6 +83,41 @@ static void expect(int id, int hz, int mode) {
 static void panel(bool up) {
     pcmd_t cmd{P_BAND, up ? 1 : -1, 0};
     panel_band(&cmd);
+}
+
+namespace strip {
+static auto *cfg_band_list_name = &cfg_sm.p_band_list_name;
+static bool sat_shown;
+static char listed_band[260];
+#include "band_name.inc"
+
+static void test() {
+    sql("UPDATE bands SET name='Local 80m' WHERE id=2");
+    assert(!param_i_get(cfg_band_list_name));
+    assert(!strcmp(band_name(3600000), "80m"));
+    param_i_set(cfg_band_list_name, 1);
+    assert(!strcmp(band_name(3600000), "Local 80m"));
+    // The earlier start wins even with a higher ID and the Active box unticked.
+    sql("INSERT INTO bands VALUES (400,'Air',4200000,4400000,1), (401,'Maritime',4100000,4300000,0)");
+    assert(!strcmp(band_name(4100000), "Maritime"));
+    assert(!strcmp(band_name(4250000), "Maritime"));
+    assert(!strcmp(band_name(4300000), "Maritime"));
+    assert(!strcmp(band_name(4300001), "Air"));
+    sql("UPDATE bands SET name='Aéronautique' WHERE id=400");
+    assert(!strcmp(band_name(4300001), "Aéronautique"));
+    char short_name[3];
+    assert(cfg_band_name_at(4300001, short_name, sizeof(short_name)) && !strcmp(short_name, "A"));
+    assert(!strcmp(band_name(4400001), ""));
+    assert(!strcmp(band_name(7040000), "40m CW"));
+    assert(cfg_band_of(7040000) == 4);   // tuning still picks 40m SSB
+    param_i_set(cfg_band_list_name, 0);
+    assert(!strcmp(band_name(3600000), "80m"));
+    param_i_set(cfg_band_list_name, 1);
+    sql("UPDATE bands SET start_freq=3700000 WHERE id=2");
+    assert(!strcmp(band_name(3600000), "80m"));
+    sat_shown = true;
+    assert(!strcmp(band_name(4250000), QO100_NAME));
+}
 }
 
 static void walk() {
@@ -1020,7 +1056,8 @@ int main(int argc, char **argv) {
     auto &s = cfg_sm;
     if (which == "save") sql("INSERT OR REPLACE INTO params VALUES ('dial_lock',1)");
     s.init_load(nullptr);
-    if (which == "walk") walk();
+    if (which == "name") strip::test();
+    else if (which == "walk") walk();
     else if (which == "groups") groups();
     else if (which == "picker") picker_test();
     else if (which == "vfo") vfo();

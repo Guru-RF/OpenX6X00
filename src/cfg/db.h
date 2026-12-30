@@ -200,6 +200,7 @@ class BandsTable {
     static BandInfoLoadResult    get_by_freq(uint32_t freq);
     static BandInfoLoadResult    next(int32_t cur_band_id, uint32_t cur_freq, bool up);
     static std::vector<BandInfo> all_bands();
+    static std::string           name_at(int32_t freq);
     // The rows whose default edges differ by IARU region still on region from's: to region to's. The count changed
     static int                   follow_region(int from, int to);
 
@@ -232,6 +233,9 @@ class BandsTable {
     // read_all_bands: dump every band row.
     inline static sqlite3_stmt *read_all_bands_stmt_ = nullptr;
     inline static std::mutex    read_all_bands_mutex_;
+
+    inline static sqlite3_stmt *name_at_stmt_ = nullptr;
+    inline static std::mutex    name_at_mutex_;
 
     // Cache for last loaded band info, protected by its own mutex (the cache
     // is read/written outside the statement guard). A frequency result is
