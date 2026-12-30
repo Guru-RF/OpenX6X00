@@ -35,7 +35,7 @@ target_sources(${PROJECT_NAME} PUBLIC
     ft8_udp.c
     pskreporter.c
     freedv_report.c
-    dxcc.c countries.c
+    dxcc.c countries.c clock_zones.c
     dialog_modes.c
     apps_menu.c
     birdie.c dialog_birdie.c dialog_flights.c dialog_hfdl.c hfdl.c hfdl_decoder.c

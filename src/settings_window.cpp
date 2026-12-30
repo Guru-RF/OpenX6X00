@@ -4100,12 +4100,12 @@ static uint8_t make_mic(uint8_t row, const char *label, ParamInt &param) {
     return row + 1;
 }
 
-/* Time zone: POSIX TZ strings, applied at once (clock_tz_set, clock_zones) */
+/* Time zone: applied at once (clock_tz_set, clock_zones) */
 
 static void zone_update_cb(lv_event_t *e) {
     time_t now = time(NULL);
 
-    clock_tz_set(clock_zones[lv_dropdown_get_selected(lv_event_get_target(e))].posix);
+    clock_tz_set(lv_dropdown_get_selected(lv_event_get_target(e)));
     localtime_r(&now, &dt_tm);
     dt_show();
 }

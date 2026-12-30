@@ -58,7 +58,7 @@ def _seconds(text, default=0):
 
 class Zone:
     """A POSIX TZ string ("UTC0", "IST-5:30", "CET-1CEST,M3.5.0,M10.5.0/3") as the C library reads it, for the
-    zones of the GUI's list (src/clock.c clock_zones): offsets east of UTC in seconds, summer time by M rules"""
+    zones of the GUI's list (src/clock_zones.inc): offsets east of UTC in seconds, summer time by M rules"""
 
     def __init__(self, posix):
         m = TZ_RE.match((posix or "").strip())

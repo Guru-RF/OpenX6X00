@@ -116,6 +116,17 @@ docs/                    MANUAL.md, THEMES.md, MENUS.md, UPSTREAM_README.md, aud
   [battery readings'](../tools/battery/bat_watch_test.c), [QO-100's](../tools/radio_wr12/qo100_test.c)
   (`make -C tools/radio_wr12 qo100`) and the [PC build](../host/README.md).
 
+## Time zones
+
+The list on the radio is made from the time zone database (tzdata), never by
+hand. With tzdata up to date on your PC, before a release:
+
+    python3 -I tools/clock_zones/zones.py            # makes src/clock_zones.inc again
+    python3 -I tools/clock_zones/zones.py --check    # only says what would change
+
+No change printed, nothing to commit. A radio keeps its zone by name, so a
+changed rule reaches everyone who chose that zone with the next update.
+
 ## What changed from the fork
 
 Removed, so that nothing on the radio talks to a server of its own:

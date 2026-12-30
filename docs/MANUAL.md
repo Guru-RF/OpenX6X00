@@ -96,7 +96,7 @@ Where: Settings > General > STATION > First-start guide (Start runs it again).
    from the GPS, the locator or the callsign (see [Band plan](#band-plan)).
    A country chosen here also sets the clock's time zone to the country's
    (the capital's or the largest city's, as the time zone database has it;
-   one of the same time when the list has not that one), but only while no
+   the nearest one of the same time when the list has not that one), but only while no
    time zone was ever chosen (a new card, a factory reset), or the guide set
    it from a country before.
 6. Clock and time zone. The clock with the date and UTC, and what set it:
@@ -2316,16 +2316,13 @@ sign and a time to full for its first minute on the supply, then the plug,
 issue #108.)
 
 Zone. Where: Settings > General > DATE / TIME > Zone. The change applies at
-once; summer time follows by itself where the zone has it. 24 zones, UTC then
-west to east: UTC, Pacific/Honolulu (HST), America/Anchorage (AKST/AKDT),
-America/Los_Angeles (PST/PDT), America/Denver (MST/MDT), America/Chicago
-(CST/CDT), America/New_York (EST/EDT), America/Sao_Paulo (BRT),
-America/Buenos_Aires (ART), Europe/London (GMT/BST), Europe/Lisbon, Canary
-(WET/WEST), Europe/Rome (CET/CEST), Europe/Athens (EET/EEST),
-Africa/Johannesburg (SAST), Europe/Moscow (MSK), Asia/Kolkata (IST),
-Asia/Singapore (SGT), Asia/Shanghai (CST), Australia/Perth (AWST), Asia/Seoul
-(KST), Asia/Tokyo (JST), Australia/Brisbane (AEST), Australia/Sydney
-(AEST/AEDT), Pacific/Auckland (NZST/NZDT).
+once; summer time follows by itself where the zone has it. The list has a zone
+for every clock in use, UTC then west to east, each by a city and its letters,
+or its hours from UTC where it has none: America/Denver (MST/MDT),
+America/Phoenix (MST, Arizona: no summer time), Asia/Dubai (UTC+4). Not your
+city in it? Take one that keeps the same time. The list comes from the time
+zone database; when a country changes its rules, the zone you chose follows
+with the update that has them.
 
 Per band S-meter cal: see [S-meter](#s-meter). TCI SERVER: see
 [TCI server](#tci-server).

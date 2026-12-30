@@ -12,15 +12,21 @@
  *    changed, the band plan told each time;
  *  - a callsign's country by its DXCC entity (Northern Ireland is GB, the UN's 4U1I none);
  *  - tz_alike: the same offsets and rules whatever the zone names.
+ *  - the time zones (src/clock_zones.c): the list whole and in order, Arizona on one time all year, every country's
+ *    zone found, the zone of an older version's file found, and a zone's changed rule taken by its name.
  */
 
+#include "clock_zones.h"
 #include "countries.h"
 
 #include "cfg/parameter_api.h"
 #include "itu_region.h"
 
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
+#include <time.h>
+#include <unistd.h>
 
 static int fails, checks;
 
@@ -245,12 +251,114 @@ static void zones(void) {
     check(tz_alike(country_find("US")->tz, "EST5EDT,M3.2.0,M11.1.0"), "the US: New York's", country_find("US")->tz);
 }
 
+/* The TZ strings up to v0.3.17, as an older version's tz.conf has them */
+static const char *const old_zones[][2] = {
+    { "UTC0", "UTC" }, { "HST10", "Pacific/Honolulu" }, { "AKST9AKDT,M3.2.0,M11.1.0", "America/Anchorage" },
+    { "PST8PDT,M3.2.0,M11.1.0", "America/Los_Angeles" }, { "MST7MDT,M3.2.0,M11.1.0", "America/Denver" },
+    { "CST6CDT,M3.2.0,M11.1.0", "America/Chicago" }, { "EST5EDT,M3.2.0,M11.1.0", "America/New_York" },
+    { "GMT0BST,M3.5.0/1,M10.5.0", "Europe/London" }, { "WET0WEST,M3.5.0/1,M10.5.0", "Europe/Lisbon" },
+    { "CET-1CEST,M3.5.0,M10.5.0/3", "Europe/Rome" }, { "EET-2EEST,M3.5.0/3,M10.5.0/4", "Europe/Athens" },
+    { "SAST-2", "Africa/Johannesburg" }, { "MSK-3", "Europe/Moscow" }, { "IST-5:30", "Asia/Kolkata" },
+    { "SGT-8", "Asia/Singapore" }, { "CST-8", "Asia/Shanghai" }, { "AWST-8", "Australia/Perth" },
+    { "KST-9", "Asia/Seoul" }, { "JST-9", "Asia/Tokyo" }, { "AEST-10", "Australia/Brisbane" },
+    { "AEST-10AEDT,M10.1.0,M4.1.0/3", "Australia/Sydney" }, { "NZST-12NZDT,M9.5.0,M4.1.0/3", "Pacific/Auckland" },
+    /* one string in the database now: the first of the two */
+    { "BRT3", "America/Buenos_Aires" }, { "ART3", "America/Buenos_Aires" },
+};
+
+#define ZONE_FILE "tz_test.conf"
+
+static int load(const char *text, char *tz, bool *stale) {
+    FILE *f = fopen(ZONE_FILE, "w");
+
+    fputs(text, f);
+    fclose(f);
+    return clock_zone_load(ZONE_FILE, tz, 64, stale);
+}
+
+static const char *zone_name(int z) {
+    return z < 0 ? "none" : clock_zones[z].name;
+}
+
+static long minutes_east(const char *posix, int month) {
+    struct tm at = { .tm_year = 127, .tm_mon = month - 1, .tm_mday = 15, .tm_hour = 12 }, l;
+    time_t    t  = timegm(&at);
+
+    setenv("TZ", posix, 1);
+    tzset();
+    localtime_r(&t, &l);
+    return l.tm_gmtoff / 60;
+}
+
+static void zone_list(void) {
+    size_t options = 0;
+    char   tz[64], text[128];
+    bool   stale;
+    int    z, phoenix = -1;
+
+    check(!strcmp(clock_zones[0].posix, "UTC0"), "UTC first", NULL);
+    for (size_t i = 0; i < clock_zones_n; i++) {
+        const clock_zone_t *c = &clock_zones[i];
+
+        options += strlen(c->label) + 1;
+        check(strlen(c->posix) < 64 && strlen(c->name) < 64, "fits the file's lines", c->name);
+        check(strlen(c->label) < 40, "a label short enough for the list", c->label);
+        check(!strncmp(c->label, c->name, strlen(c->name)), "the label is the name's", c->name);
+        check(i < 2 || minutes_east(c->posix, 1) - minutes_east(clock_zones[i - 1].posix, 1) > -121, "west to east",
+              c->name);
+        for (size_t k = 0; k < i; k++) check(strcmp(c->name, clock_zones[k].name), "a zone once", c->name);
+        if (!strcmp(c->name, "America/Phoenix")) phoenix = i;
+        /* kept and read back */
+        check(clock_zone_save(ZONE_FILE, i) && clock_zone_load(ZONE_FILE, tz, sizeof(tz), &stale) == (int)i && !stale
+              && !strcmp(tz, c->posix), "kept and read back", c->name);
+    }
+    check(options < 8192 - 64, "first_start.c's options hold them all", NULL);
+    check(phoenix > 0 && minutes_east(clock_zones[phoenix].posix, 1) == -420
+          && minutes_east(clock_zones[phoenix].posix, 7) == -420, "Arizona: UTC-7 in January and July (#724)", NULL);
+
+    for (int i = 0; i < countries_n(); i++) {
+        const country_t *c = country_sorted(i);
+
+        check(clock_zone_find(c->tz, c->lat, c->lon) >= 0, "a zone for the country", c->cc);
+    }
+    const country_t *mx = country_find("MX");
+    check(!strcmp(zone_name(clock_zone_find(mx->tz, mx->lat, mx->lon)), "America/Mexico_City"), "Mexico: its own", NULL);
+
+    for (size_t i = 0; i < sizeof(old_zones) / sizeof(old_zones[0]); i++) {
+        snprintf(text, sizeof(text), "%s\n", old_zones[i][0]);
+        z = load(text, tz, &stale);
+        check(!strcmp(zone_name(z), old_zones[i][1]), "an older version's file", old_zones[i][0]);
+        check(stale == (strcmp(old_zones[i][0], "") != 0), "its name to be added", old_zones[i][0]);
+        for (int m = 1; m <= 12; m++) {
+            check(minutes_east(old_zones[i][0], m) == minutes_east(tz, m), "the same time as before", old_zones[i][0]);
+        }
+    }
+
+    /* The database changed the zone's rule since it was kept: the new one, by its name */
+    z = load("PST8PDT,M3.2.0,M11.1.0\nAmerica/Vancouver\n", tz, &stale);
+    check(!strcmp(zone_name(z), "America/Vancouver") && !strcmp(tz, clock_zones[z].posix) && stale, "a changed rule", tz);
+    /* A name no longer in the list: by its string */
+    z = load("JST-9\nAsia/Nowhere\n", tz, &stale);
+    check(!strcmp(zone_name(z), "Asia/Tokyo") && stale, "a name gone", tz);
+    /* A string of no zone, put there by hand: used as it is, the file left alone */
+    z = load("ABC-7:20\n", tz, &stale);
+    check(z == -1 && !strcmp(tz, "ABC-7:20") && !stale, "a string of one's own", tz);
+    z = load("", tz, &stale);
+    check(z == -1 && !strcmp(tz, "UTC0") && !stale, "an empty file: UTC", tz);
+    unlink(ZONE_FILE);
+    z = clock_zone_load(ZONE_FILE, tz, sizeof(tz), &stale);
+    check(z == -1 && !strcmp(tz, "UTC0") && !stale, "no file: UTC", tz);
+    check(!clock_zone_save(ZONE_FILE, clock_zones_n) && access(ZONE_FILE, F_OK), "no such zone: nothing kept", NULL);
+    check(!clock_zone_save("no_such_folder/tz.conf", 0), "nowhere to keep it: says so", NULL);
+}
+
 int main(void) {
     list();
     names();
     setting();
     calls();
     zones();
+    zone_list();
     printf("countries: %d checks, %d failed\n", checks, fails);
     return fails != 0;
 }
