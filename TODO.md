@@ -1,5 +1,32 @@
 # To do
 
+## X6100: NFM without the rattle in its middle, and its squelch, on a radio (#734, #727)
+
+On Xiegu's base 1.1.9 the LO is kept 12.5 kHz under the dial in NFM, by the base's IF shift (src/cfg/fm_shift.h,
+`SettingsManager::fm_look`): the receiver's own 0 Hz was in the middle of the FM channel. On every base of Xiegu's for
+the X6100 the GUI mutes FM at SQL's level, from its S-meter (src/fm_squelch.h, `radio_fm_squelch`). Host tests:
+tools/cursor_tune (the shift, on the real settings), tools/radio_wr12 (`make fm`, what radio.c sends), tools/hw_x6100
+(the base's registers), tools/scope_span (no reading of a TX for the squelch); the PC build with
+`HOST_STUB_IF_SHIFT=1`. Nothing has run on a radio. That the base leaves FM open is from #727 and from Xiegu's app,
+which has no register for an FM squelch either, not from the base itself. The bench X6100 has V1.1.8, which has no IF
+shift: V1.1.9 goes on it first. Before a release that has it:
+
+- **Transmitting first, V1.1.9, a dummy load, the lowest power, a second receiver**: NFM on 29.600 with the hand mic,
+  the PTT key and CAT, on VFO A and on B: on the frequency shown, not 12.5 kHz beside it, and nothing else there. Then
+  split, and a TX shift of -100 kHz: on the TX frequency shown.
+- **Receiving, V1.1.9, no antenna**: 27.415, 27.060 and 29.600 in NFM: noise alone, the S-meter at rest. The IF shift
+  turned to 0 there (MFK 2:4): the rattle is back. Xiegu's own system with its Center mode ON: the same rattle, OFF:
+  none. With an antenna: a station on the frequency shown, the line on it on the waterfall.
+- **The squelch, V1.1.8 and V1.1.9**: without an antenna SQL turned up until it is quiet, and the SQL at which that is.
+  A station opens it at once, its flutter does not chop it. No burst of noise after an over. VOL turned, the spoken
+  menus and a voice message played back with it closed; SQL 0 and a change to USB: heard at once.
+- **Where V1.1.9 transmits in split with an IF shift**: USB, a shift of 1 kHz set by hand, VFO B 5 kHz up: on the TX
+  frequency shown, or 1 kHz off. On it, NFM can have its shift in split and with a repeater's TX shift too
+  (`fm_lo_apart`).
+- **Around it**: USB, NFM and back, a BAND key, the VFO key, a zoom in, an SWR scan started in NFM, a restart: the
+  frequency shown is the one heard, no loud click, and an IF shift set in USB is back there.
+- **The patched base from r8 on, and an X6200**: NFM as before, the line in the middle, the squelch the base's.
+
 ## QO-100: the satellite's frequencies on the screen, the converters' IF at the base, on a radio (#394)
 
 With Settings > General > QO-100 on and the dial on the RX converter's IF, the screen and the log have the satellite's

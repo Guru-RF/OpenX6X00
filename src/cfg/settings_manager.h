@@ -1260,9 +1260,10 @@ class SettingsManager {
     void dial_turn(bool on);
     // The span got narrower: the LO under the line, if that is out of it now
     void cursor_fit();
-    // Cursor is off, or gone with the base: the band's own IF shift back
+    // Cursor is off, or gone with the base: the band's own IF shift back, or NFM's
     void cursor_look();
-    // The IF shift chosen by hand: the band's, saved. With Cursor the one in use only, which the dial moves on from
+    // The IF shift chosen by hand: the band's, saved. With Cursor the one in use only, which the dial moves on from; in
+    // NFM on a base that needs one there (fm_look) too, until the mode or the band changes
     void if_shift_set(int32_t hz);
     // The LO, Hz: the dial less the IF shift, both as they are now (cp_fg_freq has a new dial only once every
     // observer of the VFO heard of it)
@@ -1425,10 +1426,20 @@ class SettingsManager {
     // switch (the frequency that caused the switch is preserved).
     static void vfo_freq_change_cb(Subject *subj, void *user_data);
 
+    // An IF shift in use for now, never saved (Cursor's, NFM's), and the band's own kept for cursor_end() to put back
+    void shift_lend(int32_t hz);
+
     // Cursor: the IF shift for the VFO in use with the LO at its place `lo`; the band's own back in its stead
     void cursor_move(int32_t lo);
     void cursor_end();
     static void cursor_cb(Subject *subj, void *user_data);
+
+    // NFM's IF shift (fm_shift.h, #734): whether the LO has to be off the dial now, and the shift as that has it. Looked
+    // at on each change of the mode, the VFO in use, split and the QO-100 settings, and with the dial (band_follow).
+    // again: the shift there is may be another band's or Cursor's, not only when that changed
+    bool fm_lo_apart();
+    void fm_look(bool again);
+    static void fm_cb(Subject *subj, void *user_data);
 
     // Trampoline for the p_band_id observer: an explicit band switch is triggered
     // by setting p_band_id; the observer runs switch_band with implicit=false.
@@ -1603,10 +1614,12 @@ class SettingsManager {
     bool         tx_shift_busy_ = false;
 
     // Cursor: the LO's place while the main dial sets a frequency (dial_turn), and the band's own IF shift while
-    // p_band_if_shift holds the cursor's, which is never saved
+    // p_band_if_shift holds the cursor's or NFM's, which is never saved
     std::optional<int32_t> turn_lo_;
     std::optional<int32_t> if_shift_own_;
     Subscription           cursor_obs_;
+    bool                   fm_apart_ = false;   // fm_lo_apart() as fm_look() saw it last
+    Subscription           fm_obs_[5];
 
     // Background flush thread control.
     bool                    flush_thread_running_ = false;

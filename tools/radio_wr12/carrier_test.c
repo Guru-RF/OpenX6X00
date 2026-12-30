@@ -102,7 +102,7 @@ static void by_mode(void) {
     check(base.vfo_writes == writes, "the same again: written");
     set_i(cfg_band_if_shift, 1500);
     gui_run();
-    tuned("an IF shift, for the VFO in use", 7080000 - 1500 + USB, 14080000 + USB);
+    tuned("an IF shift, the base's for both VFOs", 7080000 - 1500 + USB, 14080000 - 1500 + USB);
     set_i(cfg_band_if_shift, 0);
     gui_run();
     tuned("and none", 7080000 + USB, 14080000 + USB);

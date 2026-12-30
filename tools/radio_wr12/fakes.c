@@ -744,6 +744,9 @@ bool __wrap_hw_set_i(hw_param_t p, int32_t v) {
         case HW_IF_SHIFT_HZ: if_shift_hz = v; base.if_shift = if_shift_on ? v : 0; break;
         case HW_IF_SHIFT_ON: if_shift_on = v; base.if_shift = v ? if_shift_hz : 0; break;
         case HW_SPLIT:      base.split = v; break;
+        case HW_SQL:        base.sql = v; break;
+        case HW_RXVOL:      base.rxvol = v; base.vol_writes++; break;
+        case HW_MONI:       base.moni = v; break;
         case HW_PTT:
             base.open_tx_at_key = v ? base.open_tx : base.open_tx_at_key;
             base.pwr_at_ptt = v ? base.pwr : base.pwr_at_ptt;

@@ -16,7 +16,7 @@ Settings. Button and option names are written as the radio shows them.
 
 - [Getting started](#getting-started): [first-start guide](#first-start-guide), [first steps](#first-steps), [setting up the transmitter](#setting-up-the-transmitter), [buttons and knobs](#buttons-and-knobs), [hand mic](#hand-mic), [keyboard](#keyboard) ([quick QSO log](#quick-qso-log))
 - [Updating the firmware](#updating-the-firmware): [the X6200's base firmware](#the-x6200s-base-firmware), [the X6100's base firmware](#the-x6100s-base-firmware)
-- [Main screen](#main-screen): [web SDRs](#web-sdrs), [band keys](#band-keys), [receiving outside the ham bands](#receiving-outside-the-ham-bands), [WR12 receiver](#wr12-receiver-x6200), [low battery](#low-battery), [battery time](#battery-time), [status bar](#status-bar), [S-meter](#s-meter), [waterfall](#waterfall), [band plan](#band-plan), [screen recording](#screen-recording), [Walkie Talkie](#walkie-talkie-mode)
+- [Main screen](#main-screen): [web SDRs](#web-sdrs), [band keys](#band-keys), [receiving outside the ham bands](#receiving-outside-the-ham-bands), [WR12 receiver](#wr12-receiver-x6200), [low battery](#low-battery), [battery time](#battery-time), [status bar](#status-bar), [S-meter](#s-meter), [FM on the X6100](#fm-on-the-x6100), [waterfall](#waterfall), [band plan](#band-plan), [screen recording](#screen-recording), [Walkie Talkie](#walkie-talkie-mode)
 - [Settings](#settings): [General](#general-tab), [Display](#display-tab) ([screensaver](#screensaver), [panel stripes fix](#panel-stripes-fix)), [Audio](#audio-tab), [Wireless](#wireless-tab), [Bluetooth](#bluetooth-tab), [Keys](#keys-tab), [Cluster](#cluster-tab), [TX Cal](#tx-cal-tab), [Info](#info-tab), [Walkie](#walkie-tab), [Voice](#voice-tab)
 - [Transmitting](#transmitting): [amateur bands only](#amateur-bands-only), [no TX without data from the base](#no-tx-without-data-from-the-base), [TX shift](#tx-shift), [QO-100](#qo-100), [transverter TX power limit](#transverter-tx-power-limit), [SWR scan and the tuner](#swr-scan-and-the-tuner), [TUNE for an external tuner](#tune-for-an-external-tuner), [digital-mode TX level](#digital-mode-tx-level), [recording voice messages](#recording-voice-messages), [ALC in CW](#alc-in-cw), [PA bias](#pa-bias-x6200), [register 32](#register-32-x6200)
 - [Digital modes](#digital-modes): [opening a mode](#opening-a-mode), [FT8 and FT4](#ft8-and-ft4), [JS8](#js8) ([GhostNet](#ghostnet)), [WSPR](#wspr) ([band hopping](#band-hopping)), [SSTV, WeFax and NavTex](#sstv-wefax-and-navtex), [RADE (FreeDV)](#rade-freedv), [PSK31, PSK63 and Olivia](#psk31-psk63-and-olivia), [Feld Hell](#feld-hell), [JTTY](#jtty), [ALE](#ale), [frequencies of PSK, Olivia and JTTY](#frequencies-of-psk-olivia-and-jtty), [text log of the keyboard modes](#text-log-of-the-keyboard-modes), [RTTY](#rtty), [WeFax TX](#wefax-tx)
@@ -1681,6 +1681,51 @@ Where: Settings > General > CONTROLS > Per band S-meter cal.
   version, each keeps its own until you set one of them: then both take
   that one.
 
+### FM on the X6100
+
+Two things about NFM depend on the X6100's [base](BASEBAND.md#x6100). Both
+were tested on a PC, not yet on a radio.
+
+**The line beside the middle of the waterfall** (Xiegu's base 1.1.9 or
+later). Up to v0.3.17 NFM had a loud, fast rattle there on any frequency,
+with or without an antenna, and the S-meter jumped with it (#734, #727). A
+receiver like this one hears itself where its oscillator is, that base leaves
+it in, and the oscillator was on the dial: in the middle of the FM channel.
+Now it is 12.5 kHz below the dial in NFM, outside the widest filter, by the
+base's IF shift. Xiegu's own system for that base (1.2.0) does the same with
+its Center mode off, which is how it comes. In the other modes nothing
+changes.
+
+- The VFO line and the filter are 12.5 kHz to the right of the middle. The
+  frequency shown is the one you listen on, and you transmit there.
+- NFM has zoom 1 and 2: closer in, the line would be off the picture. With
+  Zoom and step per mode off, the zoom stays at 2 after NFM.
+- An IF shift you had set for the band (the MFK 2:4 page) is kept, and back
+  when you leave NFM. One of 12 kHz or more is used in NFM as it is, a smaller
+  one to the left puts the line on the left. Turned in NFM, it holds until the
+  mode or the band changes and is not saved; near 0 the rattle is back.
+- In split, with a [TX shift](#tx-shift) (a repeater) and on
+  [QO-100](#qo-100) with two IFs, the oscillator stays on the dial and the
+  rattle can still be there: where that base transmits in split with an IF
+  shift has not been measured.
+- Older bases of Xiegu's have no IF shift for this. The patched base (r8 on)
+  takes the oscillator's own signal out itself.
+
+**The squelch** (every base of Xiegu's for the X6100). SQL goes to the base,
+which mutes the other modes with it but not FM, so in NFM it did nothing
+(#727). There OpenX6X00 now does it, from the S-meter: NFM is heard from S1
+plus 1 dB for each step of SQL.
+
+| SQL | 0 | 12 | 24 | 36 | 48 | 88 |
+|---|---|---|---|---|---|---|
+| Opens at | always open | S3 | S5 | S7 | S9 | S9+40 |
+
+It opens at once, and closes when the signal has been 2 dB under that for
+0.2 s. It mutes the speaker and wired headphones. What the radio gives
+elsewhere goes on: Bluetooth headphones, the browser Panel, TCI, recordings,
+the decoders and the voice links. The X6200 and the patched base (from r2 on)
+mute FM in the base, as before.
+
 ### Waterfall
 
 On the X6200, press **Span +** at zoom 1 (100 kHz) for 192 kHz and
@@ -1831,6 +1876,9 @@ birdies included.
   and the dial stays, and the value is not saved. An IF shift you had set for a
   band is kept: the line then starts that far from the centre, and it is back
   when you turn Cursor off.
+- In NFM with Xiegu's base the line stays 12 kHz or more from the oscillator
+  ([why](#fm-on-the-x6100)): the step that would bring it nearer moves the
+  oscillator, and so does a BAND key.
 - Mode, Jump at and Jump to do nothing while Cursor is on.
 - At zoom 5 to 8, with the line near the end of its room, part of an SSB
   passband lies outside the span the base sends. The S-meter is measured from
@@ -6198,7 +6246,12 @@ while the spectrum had it on the line (#191; not run on a 1.1.9 base
 either). The faint
 stripe of the radio's own noise is where the base is tuned: on the line in
 USB and LSB, a key tone below it in CW and above it in CW-R; an IF shift
-moves it as far the other way (+1000 Hz: 1 kHz lower).
+moves it as far the other way (+1000 Hz: 1 kHz lower). Up to v0.3.17, with
+an IF shift you had set, the digital apps (FT8 and the others that send
+audio) transmitted that far above the frequency they showed, and after the
+VFO key you listened that far above the other VFO until you turned the dial.
+Both are on it now. That comes from the code and from that base transmitting
+its IF shift above what it is sent (#191), not from a radio of ours.
 
 Parse. Where: CW 2:2 > Parse (on by default). The decoder often runs words
 together when the spacing is tight: "CQCQDEON6UREK". With Parse on, each
@@ -8315,7 +8368,9 @@ Its switches are on pages 2 and 3 of the app and are kept:
   and opens on a station (neither can be turned on with SQL at 0, and with
   SQL turned to 0 later they pause: the main screen says "(no SQL)"). The
   radio sees the squelch in its audio, which the baseband mutes while the
-  squelch is closed.
+  squelch is closed. Xiegu's bases for the X6100 do not in FM
+  ([FM on the X6100](#fm-on-the-x6100)): there the link takes the squelch for
+  open all the time.
 - **CW ID** (page 2): your callsign in Morse, as a tone (800 Hz, 20 WPM)
   sent the way the messages are. It goes at the end of the link's first
   transmission, then at least once each interval while the link transmits:

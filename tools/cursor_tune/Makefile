@@ -3,8 +3,9 @@
 # transmitted. cursor_tune_test: the arithmetic (src/cfg/cursor_tune.h, the header alone), plain C. cursor_dial_test:
 # the dial on the real src/cfg (the settings, their pending writes, the database code) with a database made in memory
 # from sql/params.sql, with stand-ins for LVGL's log and async calls and for the GUI thread's check (stubs.cpp). The
-# X6100's build: the X6200's base has no IF shift. src/cfg's headers want LVGL beside src/ (LVGL) and ft8_lib's
-# headers (DEPS, as host/build.sh puts them in build-host/deps). What radio.c sends: tools/radio_wr12, cursor_test.c.
+# X6100's build: the X6200's base has no IF shift. NFM's own shift (#734, src/cfg/fm_shift.h) there too: its size, when
+# it comes and goes, never saved. src/cfg's headers want LVGL beside src/ (LVGL) and ft8_lib's headers (DEPS, as
+# host/build.sh puts them in build-host/deps). What radio.c sends: tools/radio_wr12, cursor_test.c and fm_test.c.
 TOP      := ../..
 SRC      := $(TOP)/src
 DEPS     ?= $(TOP)/build-host/deps

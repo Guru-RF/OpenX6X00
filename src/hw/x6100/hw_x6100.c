@@ -212,7 +212,9 @@ const char *hw_base_ver_str(void) {
  * rev 8, the TX filter with rev 9, CESSB with rev 12. Xiegu's own base from 1.1.9 on sends its TX
  * frames as if unzoomed, and no frequency to say where they are: at zoom 8 the carrier was drawn
  * an eighth of the key tone off the line (cfg/lo_offset.h). Its 1.1.8 keeps them on the oscillator
- * then, as in receive, and the patched bases say in each packet where they are (#191) */
+ * then, as in receive, and the patched bases say in each packet where they are (#191). The same base of
+ * Xiegu's needs its LO kept off an FM channel (#734); the patched ones take the receiver's 0 Hz out of
+ * their samples themselves, and mute FM at the squelch's level from rev 2 on, which Xiegu's never do (#727) */
 uint32_t hw_caps(void) {
     x6100_base_ver_t v    = x6100_control_get_base_ver();
     uint32_t         caps = HW_CAP_TX_IQ_OFFSET | HW_CAP_CW_PEAK;   /* on every base, Xiegu's too */
@@ -221,7 +223,10 @@ uint32_t hw_caps(void) {
         caps |= HW_CAP_ZOOM | HW_CAP_IF_SHIFT;
     }
     if (ver_cmp(v, (x6100_base_ver_t){1, 1, 9, 0}) >= 0 && v.rev < 8) {
-        caps |= HW_CAP_TX_SPECTRUM_ON_DIAL;
+        caps |= HW_CAP_TX_SPECTRUM_ON_DIAL | HW_CAP_FM_ZERO_HZ;
+    }
+    if (v.rev >= 2) {
+        caps |= HW_CAP_FM_SQL;
     }
     if (v.rev >= 3) {
         caps |= HW_CAP_DNF_AUTO | HW_CAP_COMP | HW_CAP_COMP_SHAPE | HW_CAP_CODEC_GAIN | HW_CAP_TX_LEVEL;

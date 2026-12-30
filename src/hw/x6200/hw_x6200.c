@@ -858,7 +858,7 @@ radio_base_kind_t hw_base_kind(void) {
  * ran; a page found only later (ext_detect) adds them then */
 uint32_t hw_caps(void) {
     return HW_CAP_ZOOM | HW_CAP_DNF_AUTO | HW_CAP_PSD | HW_CAP_COMP | HW_CAP_TX_LEVEL | HW_CAP_SAM_WFM | HW_CAP_KEEPALIVE
-         | HW_CAP_TX_NO_ALC | HW_CAP_CW_SPECTRUM_ON_DIAL
+         | HW_CAP_TX_NO_ALC | HW_CAP_CW_SPECTRUM_ON_DIAL | HW_CAP_FM_SQL
          | (ext.present ? HW_CAP_CESSB | HW_CAP_TX_FILTER | HW_CAP_CW_PEAK : HW_CAP_CW_TONE_RISES)
          | (atomic_load(&ultimatic) ? HW_CAP_ULTIMATIC : 0);
 }

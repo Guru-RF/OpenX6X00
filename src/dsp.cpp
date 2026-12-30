@@ -460,14 +460,19 @@ static bool waterfall_frame(Panorama *wf, uint64_t now) {
 
 /* * S-meter and colours * */
 
-static void s_meter() {
+static void s_meter(bool tx) {
     if (dialog_msg_voice_get_state() == MSG_VOICE_RECORD)
         return;
 
-    float bin_hz = (float)wf_span() / WATERFALL_NFFT;
-    float p      = dsp_band_power(wf_lin, WATERFALL_NFFT, bin_hz, filter_from, filter_to);
+    float    bin_hz = (float)wf_span() / WATERFALL_NFFT;
+    float    p      = dsp_band_power(wf_lin, WATERFALL_NFFT, bin_hz, filter_from, filter_to);
+    uint32_t was    = meter_seq();
 
     meter_update(10.0f * log10f(p) + SMETER_DB, params.spectrum_beta.x * 0.01f);
+    /* Not the first frames of a TX, nor the reading they left when the meter takes none yet after it: FM's squelch
+     * opened on them at the end of every over */
+    if (!tx && meter_seq() != was)
+        radio_fm_squelch(meter_get_db());
 }
 
 static void auto_levels(uint64_t now) {
@@ -579,7 +584,7 @@ void dsp_samples(cfloat *buf_samples, uint16_t size, bool tx, uint32_t base_freq
                                raw_info.seq + 1, RPSD_KIND_IQ_DB, 0, zoom};
         pthread_mutex_unlock(&snap_mux);
     }
-    s_meter();   /* on every frame, also with the waterfall hidden */
+    s_meter(tx);    /* on every frame, also with the waterfall hidden */
     frame_out(now, tx, base_freq);
     if (cu_span && closeup->ready()) {
         int sideband = cur_mode == radio_mode_usb ? 1 : cur_mode == radio_mode_lsb ? -1 : 0;
@@ -756,11 +761,11 @@ static void on_mode_change(Subject *subj, void *user_data) {
     cur_mode = (radio_mode_t)cfg_sm.cp_cur_mode.get();
 }
 
-/* Where a base that does not say so in its data is tuned: the dial, and the carrier's distance from it (#495). With
- * Cursor (#243) the LO, which the dial's line goes away from */
+/* Where a base that does not say so in its data is tuned: the LO, the dial less the IF shift (Cursor's #243, NFM's
+ * #734, one set by hand), and the carrier's distance from it (#495) */
 static void tuned_freq() {
     if (base_ver.rev < 8)
-        cur_freq = (cfg_sm.cursor_on() ? cfg_sm.cursor_lo() : cfg_sm.cp_fg_freq.get()) + cfg_sm.cp_carrier_offset.get();
+        cur_freq = cfg_sm.cursor_lo() + cfg_sm.cp_carrier_offset.get();
 }
 
 static void on_freq_change(Subject *subj, void *user_data) {
@@ -785,14 +790,9 @@ static void on_freq_change(Subject *subj, void *user_data) {
     tuned_freq();
 }
 
-/* Cursor: the IF shift goes with the dial, or moves the LO with the dial still (the MFK, a zoom in) */
-static void on_if_shift_change(Subject *subj, void *user_data) {
-    if (cfg_sm.cursor_on())
-        on_freq_change(subj, user_data);
-}
-
-/* RTTY with its dial on the mark (#495): the carrier moved, the dial did not. As a tune, but while a knob turns
- * (Center) what is left of the first step's drop stays, neither renewed nor cut short */
+/* RTTY with its dial on the mark (#495), an IF shift set by hand, NFM's (#734): the carrier or the LO moved, the dial
+ * did not. As a tune, but while a knob turns (Center, the MFK) what is left of the first step's drop stays, neither
+ * renewed nor cut short */
 static void on_carrier_change(Subject *subj, void *user_data) {
     static uint64_t last_ms;
     uint64_t        now = get_time();
@@ -802,6 +802,14 @@ static void on_carrier_change(Subject *subj, void *user_data) {
         settle = settle_frames();
     last_ms = now;
     tuned_freq();
+}
+
+/* Cursor: the IF shift goes with the dial, or moves the LO with the dial still (the MFK, a zoom in) */
+static void on_if_shift_change(Subject *subj, void *user_data) {
+    if (cfg_sm.cursor_on())
+        on_freq_change(subj, user_data);
+    else
+        on_carrier_change(subj, user_data);
 }
 
 #ifdef BOARD_X6200
