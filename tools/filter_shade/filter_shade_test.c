@@ -8,7 +8,7 @@
  *  choice says, the spans inside the view, none empty or overlapping, Passband and Outside together the whole view;
  *  and for a move from one to the other, every column whose Outside shade changed among those filter_shade_moved()
  *  gives, which the waterfall draws again (all of the shade at each move was most of its width at every tuning step
- *  in Fixed mode). See the Makefile.
+ *  in Fixed mode). And which side of the dial a passband is on, its edge at 0 Hz too (#364). See the Makefile.
  *
  *  Copyright (c) 2026 Joeri Van Dooren ON6URE / Guru-RF
  */
@@ -65,8 +65,21 @@ static bool in_spans(const filter_shade_span_t *s, int n, int32_t x) {
     return false;
 }
 
+/* The passband's side, for the tone lines of RTTY, NavTex and WeFax: a filter from 0 Hz had one line on each side of
+ * the dial (#364) */
+static void sides(void) {
+    check(filter_side(50, 2950) == 1, "USB: above the dial");
+    check(filter_side(-2950, -50) == -1, "LSB: below it");
+    check(filter_side(0, 1720) == 1, "USB from 0 Hz: above");
+    check(filter_side(-1720, 0) == -1, "LSB from 0 Hz: below");
+    check(filter_side(-100, 1500) == 1, "an edge past the dial: by the middle");
+    check(filter_side(-4000, 4000) == 1, "AM: evenly around it");
+}
+
 int main(void) {
     const int P = FILTER_SHADE_PASSBAND, O = FILTER_SHADE_OUTSIDE;
+
+    sides();
 
     /* An 800 px view, columns 0-799 */
     case_is("middle, Passband", P, 400, 421, "400-421");

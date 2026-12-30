@@ -293,8 +293,10 @@ static void shade(lv_draw_ctx_t *ctx, const lv_draw_rect_dsc_t *dsc, lv_coord_t 
 /* Two decoder tones (audio Hz) as lines, on the passband's side */
 static void tone_lines(lv_draw_ctx_t *ctx, const lv_draw_line_dsc_t *dsc, lv_coord_t vfo_x, lv_coord_t top, lv_coord_t h,
                        lv_coord_t w, int32_t span, int32_t lo, int32_t hi) {
-    vline(ctx, dsc, vfo_x + w * (pass_lo > 0 ? lo : -lo) / span, top, h);
-    vline(ctx, dsc, vfo_x + w * (pass_hi > 0 ? hi : -hi) / span, top, h);
+    int side = filter_side(pass_lo, pass_hi);
+
+    vline(ctx, dsc, vfo_x + side * w * lo / span, top, h);
+    vline(ctx, dsc, vfo_x + side * w * hi / span, top, h);
 }
 
 /* The fill by level of the LVGL drawing: the columns written into the draw buffer, as direct_hole_cb writes its hole
