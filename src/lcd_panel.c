@@ -58,6 +58,7 @@ typedef struct {
     uint8_t flags;      /* tx, split, lock, one point; on QO-100, VFO B transmits, the radio may */
     uint16_t icons;
     int16_t sdb, swr10, pwr10, volts10, minute;
+    bool    low_ext;
     uint16_t cw_seq;
     bool    cw;
     bool    cwt, cwt_on;    /* CW with the tuning aid on; a tone locked in the last second */
@@ -92,13 +93,13 @@ static lv_color_t ink(bool lit) {
 }
 
 /* Text with its left edge at x and its middle at y (units); returns the x after it */
-static int text(int x, int y, const char *s, bool lit, const lv_font_t *font) {
+static int text_color(int x, int y, const char *s, bool lit, const lv_font_t *font, lv_color_t color) {
     lv_draw_label_dsc_t dsc;
     lv_point_t          size;
 
     lv_draw_label_dsc_init(&dsc);
     dsc.font  = font;
-    dsc.color = ink(lit);
+    dsc.color = color;
     lv_txt_get_size(&size, s, font, 0, 0, LV_COORD_MAX, LV_TEXT_FLAG_NONE);
     if (!lit) return x + lroundf(size.x / sx);
     lv_area_t a = {.x1 = ox + UX(x), .y1 = oy + UY(y) - size.y / 2};
@@ -106,6 +107,10 @@ static int text(int x, int y, const char *s, bool lit, const lv_font_t *font) {
     a.y2 = a.y1 + size.y;
     lv_draw_label(ctx, &dsc, &a, s, NULL);
     return x + lroundf(size.x / sx);
+}
+
+static int text(int x, int y, const char *s, bool lit, const lv_font_t *font) {
+    return text_color(x, y, s, lit, font, ink(lit));
 }
 
 /* Centred on x */
@@ -117,12 +122,12 @@ static void text_c(int x, int y, const char *s, bool lit, const lv_font_t *font)
 }
 
 /* Ending at x */
-static int text_r(int x, int y, const char *s, bool lit, const lv_font_t *font) {
+static int text_r(int x, int y, const char *s, lv_color_t color, const lv_font_t *font) {
     lv_point_t size;
 
     lv_txt_get_size(&size, s, font, 0, 0, LV_COORD_MAX, LV_TEXT_FLAG_NONE);
     x -= lroundf(size.x / sx);
-    text(x, y, s, lit, font);
+    text_color(x, y, s, true, font, color);
     return x;
 }
 
@@ -509,9 +514,9 @@ static void plus_info(const lcd_state_t *st) {
     text(x + 22, 427, s, true, &sony_24);
     /* the volts after the time, on the right */
     snprintf(s, sizeof(s), "%d.%dV", st->volts10 / 10, st->volts10 % 10);
-    x = text_r(770, 427, s, true, &sony_24);
+    x = text_r(770, 427, s, st->low_ext ? TC(tx) : ink(true), &sony_24);
     snprintf(s, sizeof(s), "%02d:%02dZ", st->minute / 60, st->minute % 60);
-    text_r(x - 22, 427, s, true, &sony_24);
+    text_r(x - 22, 427, s, ink(true), &sony_24);
     /* the callsign between them, in the middle */
     if (st->call[0]) text_c(400, 427, st->call, true, &sony_24);
 }
@@ -620,6 +625,7 @@ static void read_state(lcd_state_t *st) {
     st->swr10   = swr * 10 + 0.5f;
     st->pwr10   = (tx ? pwr : param_f_get(cfg_pwr)) * 10 + 0.5f;
     st->volts10 = (ext >= 3.0f ? ext : bat) * 10 + 0.5f;
+    st->low_ext = clock_ext_low(ext);
     st->minute  = t.tm_hour * 60 + t.tm_min;
     st->bw      = cparam_i_get(cfg_cur_filter_bw);
     const char *channel = channels_current_name();

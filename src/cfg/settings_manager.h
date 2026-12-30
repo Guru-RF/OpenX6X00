@@ -876,6 +876,9 @@ class SettingsManager {
     // charge and, on a supply, the supply's voltage, on battery as 0 (#119) (clock.c)
     Parameter<int32_t> p_power_display{"power_display", 0, 0, 3,
         StorageType::GLOBAL, pending_writes_, &global_params_};
+    // Low external voltage (#655): tenths of a volt like hw_pack_t.vext, 0 off. Display only.
+    Parameter<int32_t> p_ext_volt_warn{"ext_volt_warn", 0, 0, 255,
+        StorageType::GLOBAL, pending_writes_, &global_params_};
     // Callsign (Settings > Display > MAIN SCREEN, live, #292): the callsign of Settings > General > STATION small on
     // the main screen (main_call.c), and on the boot logo from the next start (bootanim/bootanim.c reads it)
     Parameter<int32_t> p_callsign_show{"callsign_show", 0, 0, 1,

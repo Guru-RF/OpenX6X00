@@ -14622,6 +14622,10 @@ msgstr ""
 " % + V "
 
 #: src/settings_window.cpp
+msgid "Low external voltage"
+msgstr "Lage externe spanning"
+
+#: src/settings_window.cpp
 msgid "Frequency"
 msgstr "Frequentie"
 

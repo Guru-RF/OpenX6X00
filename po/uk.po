@@ -14676,6 +14676,10 @@ msgstr ""
 " % + В "
 
 #: src/settings_window.cpp
+msgid "Low external voltage"
+msgstr "Низька зовнішня напруга"
+
+#: src/settings_window.cpp
 msgid "Frequency"
 msgstr "Частота"
 

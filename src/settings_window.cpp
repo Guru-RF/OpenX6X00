@@ -5766,6 +5766,14 @@ void settings_window_marker(lv_obj_t *parent) {
     if (marker_editor.selected && !cfg_sm.p_custom_marks.get()) msg_update_text_fmt("Custom markers hidden");
 }
 
+static void ext_volt_warn_cb(lv_event_t *e) {
+    lv_obj_t *s = lv_event_get_target(e);
+    int       v = lv_slider_get_value(s);
+
+    slider_text(s, v ? "%.1f V" : "Off", v / 10.0);
+    cfg_sm.p_ext_volt_warn.set(v);
+}
+
 static void make_display_page() {
     uint8_t row;
 
@@ -5836,6 +5844,10 @@ static void make_display_page() {
     /* The box at the top right: the charge and the time left or to full, the voltages, the two in turn, or
      * the charge and the supply's voltage */
     row = make_param_choice(row, "Power display", " % + time \n Volts \n Alternate \n % + V ", cfg_sm.p_power_display);
+    wl_row_label(row, "Low external voltage");
+    int warn = cfg_sm.p_ext_volt_warn.get();
+    row_slider(row_cell(row++, 3, 4, SMALL_4), warn, 0, 255, SMALL_4 - 115, ext_volt_warn_cb, nullptr,
+               warn ? "%.1f V" : "Off", warn / 10.0);
     /* The callsign of General > STATION small on the main screen (main_call.h) and on the boot logo (#292) */
     row = make_param_switch(row, "Callsign", cfg_sm.p_callsign_show);
     /* The frequency on the main screen with a point after the kHz too, or as one decimal number (#344) */
