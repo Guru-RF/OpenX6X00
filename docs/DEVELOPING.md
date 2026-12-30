@@ -105,6 +105,11 @@ docs/                    MANUAL.md, THEMES.md, MENUS.md, UPSTREAM_README.md, aud
 
 ## Host tests
 
+- Run `make -C tools/radio_wr12 sdr` for the main screen's web receivers
+  (#459). Both boards use the stub base and a stand-in listener. The real
+  helper then connects to loopback servers for all five receiver kinds
+  (Python 3 and libopus). The tunnels need not be reachable.
+
 - Run `make -C tools/coast` to check the [optional coastlines and lakes](../tools/coast/README.md)
   and the built-in map offline.
 - For [WireGuard](../tools/secrets/Makefile), run `make -C tools/secrets wireguard`

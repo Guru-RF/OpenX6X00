@@ -228,7 +228,7 @@ def secret_places():
     files += [os.path.join(settings.DMR_DIR, "password" + tmp) for tmp in ("", ".tmp")]
     folders = [os.path.dirname(settings.WRL_KEY), os.path.join(settings.FIELD_DIR, "wrl-private"),
                os.path.join(settings.FILEBROWSER_PATH, "backups"), settings.BACKUP_WORK,
-               os.path.join(settings.BACKUP_SAFETY, "wifi"), os.path.join(settings.SVX_DIR, "pki"), settings.NODE_DIR,
+               os.path.join(settings.BACKUP_SAFETY, "wifi"), os.path.join(settings.SVX_DIR, "pki"), settings.NODE_DIR, os.path.join(settings.FILEBROWSER_PATH, "sdr"),
                settings.ECHOLINK_DIR]
     return files, folders
 

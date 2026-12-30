@@ -1991,6 +1991,14 @@ def stored_secrets():
     found.update(zello_secrets())
     found.update(svx_secrets())
     found.update(node_secrets())
+    try:
+        with open(os.path.join(settings.FILEBROWSER_PATH, "sdr", "receivers.conf"), encoding="utf-8", errors="replace") as f:
+            for line in f.read(16384).splitlines():
+                fields = line.split("\t")
+                if len(fields) == 5:
+                    found.add(fields[3])
+    except OSError:
+        pass
     found.update(dmr_secrets())
     try:
         with open(os.path.join(settings.ECHOLINK_DIR, "password"), encoding="utf-8", errors="replace") as f:
