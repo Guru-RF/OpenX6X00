@@ -882,8 +882,15 @@ void fake_start_out(void) {
 
 /* ---- The rest, as an idle radio: nothing on the air, nothing open --------------------------------------------- */
 
+static bool panel_off;
+
+void backlight_poweroff(void) {
+    if (radio_get_state() == RADIO_POWEROFF || radio_get_state() == RADIO_OFF) fake_errors++;
+    panel_off = true;
+}
+
 int16_t backlight_level() {
-    return 50;
+    return panel_off ? -1 : 50;
 }
 
 void bat_est_feed(const bat_sample_t *s) {
