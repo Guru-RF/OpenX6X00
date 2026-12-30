@@ -410,8 +410,8 @@ Apps and the cluster column can take a knob temporarily.
   arrows turn the MFK and Enter is its press (while the CW line is open,
   Enter sends it); { and } choose VOL's control, [ and ] turn it (in CW
   they are the paddle).
-- What is on each list is yours to choose. Hold a value button (TX power, RF
-  gain, Squelch, the filter edges, RIT, XIT, Spectrum Zoom, WF ref, AGC,
+- What is on each list is yours to choose. Hold a value button (RF gain,
+  Squelch, the filter edges, RIT, XIT, Spectrum Zoom, WF ref, AGC,
   Comp, IF shift, VOX, PRE, ATT, ATU, Step, Brightness, NB, NR, DNF, the KEY
   and CW values...): each hold steps it from no knob to VOL ("Added to VOL
   encoder"), then to the MFK ("Moved to MFK encoder"), then off again
@@ -423,6 +423,7 @@ Apps and the cluster column can take a knob temporarily.
   control, brighter on the knob's list and brightest on the control the knob
   turns now. Most other themes mark the current control in red. In 1bit it
   has a solid bar twice as wide (see [Themes](#themes)).
+- Holding **TX power** sets or clears the [power to log for an amplifier](#logged-power-with-an-amplifier).
 - A press of a value button puts it on a knob at once: VOL for Volume,
   Squelch, RF gain, TX power, Brightness and the filter, the MFK for the
   others. A press of an on/off button (NB, NR, DNF, VOX, PRE, ATT, ATU)
@@ -3259,6 +3260,19 @@ it off. Turning it off on battery brings PWR above 5 W back to 5 W with
 the same message. External limits stay the same. If PWR is above 8 W
 when you plug in the X6200, it comes down to 8 W.
 
+### Logged power with an amplifier
+
+The radio cannot read the amplifier's output. Hold **TX power** on VOL 1:2
+or **Power** in a digital app, enter the amplifier's output in watts and
+press the tick or Enter. For example, with 2.5 W driving the amplifier and
+100 W out, enter **100**. The button shows **LOG 100 W** above **2.5 W**.
+**LOG 100 W** stays beside the frequency even on pages without the button.
+
+Every new contact uses that power in the log and in ADIF `TX_PWR`. The
+radio's output, power limits, ALC and amplifier controls stay as they were.
+Hold the button again to clear it. An empty entry also clears it. Changing
+band or mode or restarting the radio clears it automatically.
+
 ### Amateur bands only
 
 By default the radio transmits only inside the amateur bands and on the range
@@ -4255,10 +4269,11 @@ TX power while a digital app is open:
   turn the inner MFK ring (outer with MFK rings set to Swapped) on any page.
   Each click changes TX power by 0.1 W, from 0.1 W up to the digital cap
   or the lower supply or transverter limit. The knob line at lower left shows the power
-  as you turn, or the message line with Knob info off. The Power button
-  only shows the value. A change stays when you leave the app.
+  as you turn, or the message line with Knob info off. A tap on Power leaves
+  the value alone. A change stays when you leave the app.
 - On the X6100 the Power button in those apps still steps through 0.1, 0.2,
   0.5, 1, 2, 3, 5, 7 and 10 W up to the applicable limit, then back to 0.1 W.
+- On either radio, hold Power in those apps to [log an amplifier's output](#logged-power-with-an-amplifier).
 - [WSPR](#wspr) has its own Power button and leaves the radio's power alone.
 - Digital apps normally reopen on their last frequency and mode (see [Opening a mode](#opening-a-mode)).
 
@@ -12998,6 +13013,12 @@ FT8/FT4/FT2 in `/mnt/ft_log.adi`, JS8 in `/mnt/js8call_log.adi`, Field Ops in
 `/mnt/field/logs/`, the QSOs logged outside an activation in the day's log. The web configurator's
 Logs page shows them all. What PSK, Olivia, Contestia, JTTY and RTTY received and sent is in
 `/mnt/digi_text/`, a file a UTC day, on the Logs page too ([Text log of the keyboard modes](#text-log-of-the-keyboard-modes)).
+
+The log and its ADIF export keep the power in watts (`TX_PWR`). FT8, FT4
+and FT2 use the radio power at the time of the report, even if you turn it
+up or down before the contact is logged. With [logged power](#logged-power-with-an-amplifier)
+set, every app uses the watts you entered. Clearing it leaves earlier
+contacts alone.
 
 To start a fresh FT8 file, open **Operating > Logs > FT8 log file** in the
 web configurator. Choose **Download ft_log.adi** and import it into your

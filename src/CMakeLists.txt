@@ -72,7 +72,7 @@ target_sources(${PROJECT_NAME} PUBLIC
     text_popup.c cw_encoder.c cw_macro.c image_level.c start_trace.c card_space.c card_space_notice.c
     cw_beacon.c opera.c
     button_bar.cpp button_page.c key_bindings.c vol_control.cpp recorder.c
-    cw_tune_view.c adif.c qso_log.c scheduler.cpp
+    cw_tune_view.c adif.c qso_log.c log_power.c scheduler.cpp
     wifi_window.c wifi.cpp btaudio.cpp bt_dev.c radio_controls.cpp
     usb_devices.cpp knob_info.cpp
     wr12.c pa_bias.c qo100.c

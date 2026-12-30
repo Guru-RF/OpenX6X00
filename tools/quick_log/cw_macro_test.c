@@ -62,6 +62,13 @@ static bool day_log_add(const field_qso_t *q, const char *me, bool udp) {
     return field_log_add(LOG_PATH, q, &station);
 }
 
+/* The CW macro runs on the dial, with a 2.5 W setting and no amplifier. */
+bool radio_sat(radio_sat_t *s) { return false; }
+radio_qso_t radio_qso(int32_t hz) { return (radio_qso_t){.tx_hz = hz, .sat = ""}; }
+#define radio_digi_cap() false
+#define tx_player_power() 0
+#define param_f_get(p) 2.5f
+#define log_power(watts) (watts)
 #include "build/cw_macro.inc"
 
 int main(void) {
@@ -74,6 +81,7 @@ int main(void) {
     assert(field_log_read(LOG_PATH, &q, 1) == 0);
     cw_macro_send(message, false, 0);
     assert(field_log_read(LOG_PATH, &q, 1) == 1);
+    assert(q.tx_pwr == 2.5f);
     assert(!strcmp(q.call, "DL1ABC") && q.freq_hz == 14061000 && !strcmp(q.mode, "CW"));
     assert(!strcmp(q.rst_s, "599") && !strcmp(q.rst_r, "599"));
     assert(!strcmp(sent, "DL1ABC TU 73 CQ POTA de ON6URE pse k"));

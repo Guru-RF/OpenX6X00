@@ -65,6 +65,7 @@
 #include "olivia_tx.h"
 #include "olivia_macro.h"
 #include "psk_spec.h"           /* waterfall spectrum (also used by PSK31) */
+#include "log_power.h"
 #include "digi_qso.h"           /* shared QSO state: DX call and RST */
 
 #include <math.h>
@@ -1095,6 +1096,7 @@ static void mode_press_cb(button_data_t *b)
     }
 
     m = (olivia_mode_t)((olivia_tx_get_mode() + 1) % OLIVIA_MODE_COUNT);
+    log_power_clear();
     olivia_tx_set_mode(m);
 
     /* A wider variant may no longer fit around the old centre. */

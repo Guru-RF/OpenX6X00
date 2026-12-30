@@ -56,11 +56,11 @@ build/cluster_qso_test: cluster_qso_test.c $(QSO_SRC) $(HDRS) $(wildcard $(SRC)/
 	  -o $@ cluster_qso_test.c $(QSO_SRC) -Wl,--gc-sections -lm
 
 # The Quick Log parser, without the window or the upload workers.
-build/cw_macro.inc: $(SRC)/dialog_field.c
+build/cw_macro.inc: $(SRC)/dialog_field.c Makefile
 	mkdir -p build
 	awk '/^static bool (ref_ok|is_cw)\(/,/^}$$/; \
-	  /^static const char \*adif_mode\(/,/^}$$/; /^static void parse_log_text\(/,/^}$$/; \
-	  /^bool dialog_field_qso_log_ref\(/,/^}$$/' $^ > $@
+	  /^static const char \*adif_mode\(/,/^}$$/; /^static void (log_where|parse_log_text)\(/,/^}$$/; \
+	  /^bool dialog_field_qso_log_ref\(/,/^}$$/' $< > $@
 
 MACRO_SRC := $(SRC)/cw_macro.c $(SRC)/cw_field.c $(SRC)/field/flog.c
 build/cw_macro_test: cw_macro_test.c build/cw_macro.inc $(MACRO_SRC) $(HDRS) $(SRC)/field/flog.h

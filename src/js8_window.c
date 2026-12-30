@@ -40,6 +40,7 @@
 #include "cfg/digital_modes.h"
 #include "dialog.h"
 #include "dialog_field.h"
+#include "log_power.h"
 #include "dsp.h"
 #include "events.h"
 #include "keyboard.h"
@@ -6237,7 +6238,9 @@ static void p3_log_save(void) {
         return;
     }
     log_entry.off_ms = now_wall_ms(); /* the QSO ends when it's saved */
-    if (!js8_log_append(JS8_LOG_PATH, &log_entry, why, sizeof(why))) {
+    js8_log_entry_t saved = log_entry;
+    saved.tx_pwr_w = log_power(log_entry.tx_pwr_w);
+    if (!js8_log_append(JS8_LOG_PATH, &saved, why, sizeof(why))) {
         msg_update_text_fmt("Not logged: %s", why);
         return;
     }
@@ -6251,6 +6254,7 @@ static void p3_log_save(void) {
                                                   log_entry.grid);
     free(call);
     qso_log_record_sat(&rec, log_entry.freq_rx_hz, log_entry.sat);
+    rec.tx_pwr = saved.tx_pwr_w;
     qso_log_record_save(rec); /* the radio's own log */
     dialog_field_day_log(&rec);
 
@@ -6303,7 +6307,8 @@ static lv_obj_t *p3_log_item(log_item_t item, const char *text) {
 static void p3_log_reports_text(char *text, size_t room) {
     const char *sent = log_entry.rst_sent[0] ? log_entry.rst_sent : "-";
     const char *rcvd = log_entry.rst_rcvd[0] ? log_entry.rst_rcvd : "-";
-    snprintf(text, room, "Sent %s  Rcvd %s  %.3f MHz  %.0f W", sent, rcvd, log_entry.freq_hz / 1e6, log_entry.tx_pwr_w);
+    snprintf(text, room, "Sent %s  Rcvd %s  %.3f MHz  %g W", sent, rcvd, log_entry.freq_hz / 1e6,
+             log_power(log_entry.tx_pwr_w));
 }
 
 /* Something came from them while the popup is open, often their 73 after

@@ -13,6 +13,7 @@
  */
 
 #include "dialog_field.h"
+#include "log_power.h"
 #include "voice.h"
 #include "adif.h"
 #include "band_plan.h"
@@ -504,6 +505,7 @@ static int32_t log_frequency(void) {
 static void log_where(field_qso_t *q) {
     radio_qso_t at = radio_qso(log_frequency());
 
+    q->tx_pwr     = log_power(radio_digi_cap() ? tx_player_power() : param_f_get(cfg_pwr));
     q->freq_hz    = at.tx_hz;
     q->freq_rx_hz = at.rx_hz;
     snprintf(q->sat, sizeof(q->sat), "%s", at.sat);
@@ -3380,7 +3382,7 @@ static void udp_log(const field_qso_t *q, const field_station_t *sta) {
     char rec[1024], pwr[16];
 
     field_adif_record(rec, sizeof(rec), q, sta);
-    snprintf(pwr, sizeof(pwr), "%g", param_f_get(cfg_pwr));
+    snprintf(pwr, sizeof(pwr), "%g", q->tx_pwr);
     ft8_udp_log_record(q->t, q->call, q->grid, (uint64_t)q->freq_hz, q->mode, q->rst_s, q->rst_r, pwr, q->name,
                        sta->call, sta->grid, rec);
 }

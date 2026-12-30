@@ -17,6 +17,7 @@
 #include "radio.h"
 #include "tx_player.h"
 #include "knob_info.h"
+#include "log_power.h"
 #include "cfg/settings_manager.h"
 #include "cfg/encoder_defaults.h"
 #include "cfg/apps_list.h"
@@ -182,6 +183,8 @@ static const char *span_narrower_label() {
 
 /* TX power in the digital apps, after the app and radio limits */
 static const char *dig_pwr_label() {
+    float w = log_power(0);
+    if (w) return text("LOG %g W:\n%g W", w, tx_player_power());
     static char buf[20];
     snprintf(buf, sizeof(buf), "Power\n%g W", tx_player_power());
     return buf;
@@ -262,9 +265,20 @@ static button_data_t btn_sql = knob([] { return text("Squelch:\n%i", cfg_sm.p_sq
                                     CTRL_SQL, &cfg_sm.p_squelch);
 static button_data_t btn_rfg = knob([] { return text("RF gain:\n%i", cfg_sm.p_rfgain.get()); },
                                     CTRL_RFG, &cfg_sm.p_rfgain);
-button_data_t btn_tx_pwr = knob([] { return text("TX power:\n%0.1f W", cfg_sm.p_pwr.get()); },
-                                CTRL_PWR, &cfg_sm.p_pwr);
-button_data_t btn_dig_pwr = fn_btn(dig_pwr_label, dig_pwr_cb, &cfg_sm.p_pwr);
+
+static const char *tx_pwr_label() {
+    float w = log_power(0);
+    return w ? text("LOG %g W:\n%0.1f W", w, cfg_sm.p_pwr.get()) : text("TX power:\n%0.1f W", cfg_sm.p_pwr.get());
+}
+
+static void power_hold(button_data_t *) {
+    log_power_hold();
+}
+
+button_data_t btn_tx_pwr = {.type = BTN_TEXT_FN, .label_fn = tx_pwr_label, .press = knob_press, .hold = power_hold,
+                            .ctrl = CTRL_PWR, .encoder_allowed = true, .subj = &cfg_sm.p_pwr};
+button_data_t btn_dig_pwr = {.type = BTN_TEXT_FN, .label_fn = dig_pwr_label, .press = dig_pwr_cb, .hold = power_hold,
+                             .subj = &cfg_sm.p_pwr};
 button_data_t btn_ext_tune = fn_btn(ext_tune_label, [](button_data_t *) { ext_tune_toggle(); }, &cfg_sm.p_tune_pwr);
 /* The screen's brightness, as Settings > Display sets it: a press puts it on VOL (#271). It took Moni level's
  * place on VOL 2:2; Moni level is in Settings > Audio, and a knob bound to it keeps it (CTRL_MONI) */
@@ -873,10 +887,13 @@ void buttons_init(lv_obj_t *parent) {
     for (int i = 0; i < BUTTONS; i++) make_slot(&slots[i], parent, i * BTN_WIDTH, (uint8_t)i);
     hidden = false;     /* made shown (a theme change), the knob lines too (knobs_init()) */
     cfg_sm.p_encoder_bind.subscribe_delayed_and_notify(knob_binds_cb, NULL);
-    static bool apps_followed;      /* once: this runs again at a theme change */
+    static bool subscribed;      /* once: this runs again at a theme change */
 
-    if (!apps_followed) cfg_sm.p_apps_hidden.subscribe_delayed(apps_hidden_cb, NULL);
-    apps_followed = true;
+    if (!subscribed) {
+        log_power_init();
+        cfg_sm.p_apps_hidden.subscribe_delayed(apps_hidden_cb, NULL);
+        subscribed = true;
+    }
 }
 
 void buttons_hide(bool hide) {
@@ -1126,6 +1143,7 @@ void buttons_load_page(buttons_page_t *page) {
 }
 
 void buttons_unload_page() {
+    log_power_cancel_entry();
     cur_page = NULL;
     for (disp_btn_t &s : slots) slot_clear(&s);
 }
@@ -1142,6 +1160,7 @@ void button_prev_page_cb(button_data_t *data) {
 }
 
 void buttons_press(uint8_t n, bool hold) {
+    if (log_power_cancel_entry()) return;   /* the keys under the keypad */
     button_data_t *d = slots[n].data;
 
     if (!d) {

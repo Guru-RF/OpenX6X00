@@ -33,6 +33,7 @@
 #include "cluster/client.h"
 #include "app_window.h"
 #include "dialog_field.h"
+#include "log_power.h"
 #include "dsp.h"
 #include "dxcc.h"
 #include "gui_events.h"
@@ -849,7 +850,7 @@ static void save_qso(const done_qso_t *d) {
 
     qso_log_record_t rec = qso_log_record_create(params.callsign.x, canon, now, proto_of(d->proto)->log_mode, sent,
                                                  rcvd, d->at.tx_hz, NULL, NULL, station_qth(), grid);
-    rec.tx_pwr = d->tx.watts;
+    rec.tx_pwr = log_power(d->tx.watts);
     qso_log_record_sat(&rec, d->at.rx_hz, d->at.sat);
     free(canon);
 

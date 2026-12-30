@@ -22,6 +22,7 @@ lv_obj_t *freq_strip_init(lv_obj_t *parent);
 const char *freq_strip_dot(void);
 
 void freq_strip_channels_changed(void);
+void freq_strip_log_power(void);
 
 /* Shows text instead of the band while the VFO stays on freq_hz. */
 void      freq_strip_set_label(const char *text, int32_t freq_hz);
