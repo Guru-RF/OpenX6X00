@@ -71,10 +71,20 @@ cfg_ctrl_t vol_get_ctrl() {
     return vol_ctrl;
 }
 
-void vol_set_ctrl(cfg_ctrl_t ctrl) {
+static void select_for_edit(cfg_ctrl_t ctrl) {
     vol_ctrl   = ctrl;
     vol->state = VOL_STATE_EDIT;
     knobs_set_vol_param(vol_ctrl);
     knobs_set_vol_state(true);
+}
+
+void vol_return_to_volume() {
+    if (vol_ctrl != CTRL_VOL || vol->state != VOL_STATE_EDIT) {
+        select_for_edit(CTRL_VOL);
+    }
+}
+
+void vol_set_ctrl(cfg_ctrl_t ctrl) {
+    select_for_edit(ctrl);
     vol_update(0);
 }

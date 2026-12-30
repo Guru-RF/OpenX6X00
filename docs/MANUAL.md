@@ -483,6 +483,9 @@ without a key, and the waterfall shows down to the bottom of the screen.
   on the X6100 and the X6200, from the radio or from a browser. Up to
   v0.3.12 the page key also went to its next page at once (KEY on a hidden
   KEY 1:2 showed KEY 2:2; issue #128).
+- When the buttons hide automatically, VOL goes back to adjusting volume
+  unless you are still pressing it. You can choose another control with
+  VOL while the buttons stay hidden.
 - The main knob tunes and the buttons stay hidden. VOL and the MFK, turned
   or pressed, leave them hidden too: their control and value show on the
   message line, as with Knob info off.
