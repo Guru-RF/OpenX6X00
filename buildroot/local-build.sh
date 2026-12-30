@@ -356,6 +356,13 @@ sed -i "/_CONF_OPTS += -DXARA_BINARY=/d" $GUI_MK
 sed -i "s|^\$(eval \$(cmake-package))|${GUI_VAR}_CONF_OPTS += -DXARA_BINARY=$XARA_BIN\n&|" $GUI_MK
 grep -q "^${GUI_VAR}_CONF_OPTS += -DXARA_BINARY=$XARA_BIN" $GUI_MK
 
+# Headless VerityRF uses the pinned Rust toolchain installed above.
+VERITYRF_BIN=$(CC=$XARA_CC bash $GUI/tools/verityrf/build.sh)
+[ -x "$VERITYRF_BIN" ]
+sed -i "/_CONF_OPTS += -DVERITYRF_BINARY=/d" $GUI_MK
+sed -i "s|^\$(eval \$(cmake-package))|${GUI_VAR}_CONF_OPTS += -DVERITYRF_BINARY=$VERITYRF_BIN\n&|" $GUI_MK
+grep -q "^${GUI_VAR}_CONF_OPTS += -DVERITYRF_BINARY=$VERITYRF_BIN" $GUI_MK
+
 echo "== Mercury Current, the opt-in Mercury 1.9.27 (third-party/mercury-current/source.py): its pinned source"
 # Upstream's tarball, kept in $HOME/.cache/openx6x00 with its SHA-256, unpacked and patched there; the GUI's CMake
 # builds it beside Mercury Legacy as /usr/bin/x6x00-mercury-current (#432)

@@ -1,0 +1,50 @@
+--- a/crates/verityrf-audio/src/lib.rs
++++ b/crates/verityrf-audio/src/lib.rs
+@@ -26,2 +26,3 @@
+ pub mod usb;
++pub mod x6x00;
+ pub mod watchdog;
+--- a/crates/verityrf-host/src/config.rs
++++ b/crates/verityrf-host/src/config.rs
+@@ -892,6 +892,9 @@
+         }
+-        if !["pulse", "cpal", "trusdx", "null"].contains(&self.audio.backend.as_str()) {
++        if (self.audio.backend == "x6x00") != (self.ptt.method == "x6x00") {
++            return Err("x6x00 audio and PTT must be used together".into());
++        }
++        if !["pulse", "cpal", "trusdx", "null", "x6x00"].contains(&self.audio.backend.as_str()) {
+             return Err(format!("audio.backend {:?} (pulse, cpal, trusdx, null)", self.audio.backend));
+         }
+-        if !["host", "vox", "rigctld", "serial", "cm108", "trusdx", "hamlib"].contains(&self.ptt.method.as_str()) {
++        if !["host", "vox", "rigctld", "serial", "cm108", "trusdx", "hamlib", "x6x00"].contains(&self.ptt.method.as_str()) {
+             return Err(format!("ptt.method {:?} (host, vox, rigctld, serial, cm108, trusdx, hamlib)", self.ptt.method));
+--- a/crates/verityrf/src/lib.rs
++++ b/crates/verityrf/src/lib.rs
+@@ -126,2 +126,6 @@
+     match c.ptt.method.as_str() {
++        "x6x00" => match streams {
++            Streams::X6x00(bridge) => Ok(Some(Box::new(bridge.clone()))),
++            _ => Err("x6x00 needs the Winlink socket".into()),
++        },
+         "host" | "vox" => Ok(None),
+@@ -204,2 +208,3 @@
+ enum Streams {
++    X6x00(verityrf_audio::x6x00::Bridge),
+     None,
+@@ -237,2 +242,6 @@
+     match c.audio.backend.as_str() {
++        "x6x00" => {
++            let (sh, bridge) = verityrf_audio::x6x00::start(&c.audio.input, input);
++            Ok((sh, Streams::X6x00(bridge)))
++        }
+         #[cfg(all(feature = "pulse", target_os = "linux"))]
+@@ -606,3 +615,3 @@
+         // the PTT or CAT port before the sound card (the (tr)uSDX's PTT is its audio stream's)
+-        if c.ptt.method != "trusdx" {
++        if !matches!(c.ptt.method.as_str(), "trusdx" | "x6x00") {
+             match make_ptt(&c, &Streams::None, Box::new(on_trip.clone())) {
+@@ -619,3 +628,3 @@
+     }
+-    if faults.is_empty() && c.ptt.method == "trusdx" {
++    if faults.is_empty() && matches!(c.ptt.method.as_str(), "trusdx" | "x6x00") {
+         if let Some((_, streams)) = &opened {

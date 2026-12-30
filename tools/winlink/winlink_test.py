@@ -617,7 +617,7 @@ class Xara(Root):
     def test_status_without_a_supervisor(self):
         with contextlib.redirect_stdout(io.StringIO()) as out:
             self.wl.cmd_status()
-        self.assertIn("mercury=off\nxara=off\npassword=none\n", out.getvalue())
+        self.assertIn("mercury=off\nxara=off\nverityrf=off\npassword=none\n", out.getvalue())
 
     def test_logs_have_xaras(self):
         with open(self.wl.XARA_LOG, "w") as f:
@@ -729,7 +729,7 @@ class Password(Root):
         self.assertEqual(self.pat_config()["mycall"], "ON6URE")
         self.assertEqual(self.wl.password_where(), "none")
         self.assertEqual(self.status(), {"state": "off", "text": "Off", "pat": "off", "ardop": "off",
-                                         "mercury": "off", "xara": "off", "password": "none"})
+                                         "mercury": "off", "xara": "off", "verityrf": "off", "password": "none"})
         self.assertEqual(self.wl.cmd_clear_password(), 0)     # again, with nothing to clear
         os.remove(self.wl.STATUS)
         self.assertEqual(self.wl.cmd_clear_password(), 0)     # no status file: none made
@@ -1121,7 +1121,7 @@ class MercuryOutcomes(Logs):
         k = self.poll(pat="2026/10/29 20:11:00 vara initialization failed: couldn't connect to VARA command port: "
                           "dial tcp 127.0.0.1:8300: connect: connection refused")
         self.assertEqual(k["last_text"], "Pat called through VARA HF, but the radio runs ARDOP")
-        self.assertEqual(k["last_next"], "Choose ARDOP in Pat's Connect dialog, or Mercury or XARA as the modem on "
+        self.assertEqual(k["last_next"], "Choose ARDOP in Pat's Connect dialog, or Mercury or XARA or VerityRF as the modem on "
                                          "the Winlink page")
 
     def test_not_ready(self):
@@ -1582,7 +1582,7 @@ class Tails(Root):
 
 def status_of(kind, state="running", modem="ready", pat="running", text="Running as N0AAA"):
     """A status file as the supervisor's report() writes it with that modem chosen"""
-    st = {"state": state, "text": text, "pat": pat, **{m: "off" for m in ("ardop", "mercury", "xara")},
+    st = {"state": state, "text": text, "pat": pat, **{m: "off" for m in ("ardop", "mercury", "xara", "verityrf")},
           kind: "running" if state == "running" else "stopped", "modem": modem}
     return "".join(f"{k}={v}\n" for k, v in st.items())
 
@@ -2244,6 +2244,26 @@ class MailBusy(Root):
         st = self.mail.cmd_status()
         self.assertEqual((st["listening"], st["remote"]), ([], ""))
 
+    def test_verityrf_only_during_mail_visit(self):
+        wl = self.wl
+        os.makedirs(os.path.dirname(wl.VERITYRF), exist_ok=True)
+        os.symlink("/bin/false", wl.VERITYRF)
+        self.assertEqual(self.mail.cmd_status()["modem_choice"], "ardop")
+        with contextlib.redirect_stdout(io.StringIO()):
+            self.assertEqual(wl.cmd_modem(["verityrf", "mail-123-1"]), 0)
+        self.assertEqual(wl.read_kv(wl.VERITYRF_PAGE), {"owner": "mail-123-1"})
+        st = self.mail.cmd_status()
+        self.assertEqual((st["modem_choice"], st["modem_name"], st["transport"]),
+                         ("verityrf", "VerityRF", "varahf"))
+        self.assertIn({"id": "verityrf", "name": "VerityRF"}, st["modems"])
+        self.assertFalse(os.path.exists(wl.CONF))
+        os.utime(wl.VERITYRF_PAGE, (0, 0))
+        self.assertEqual(self.mail.cmd_status()["modem_choice"], "ardop")
+        self.assertEqual(wl.wanted()["modem"], "ardop")
+        self.conf(modem="verityrf", varahf_modem="verityrf")
+        self.assertEqual(wl.wanted()["modem"], "ardop")
+        self.assertEqual(wl.wanted()["varahf_modem"], "xara")
+
     def test_after_call_in_the_status(self):
         """The app's After call (#336) reads it here: back for no setting and for any other word"""
         for line, want in (("", "back"), ("after_call=stay\n", "stay"), ("after_call=back\n", "back"),
@@ -2509,6 +2529,31 @@ class SupervisorRuns(Root):
 
     def starts(self):
         return read(os.path.join(self.wl.RUN, "pat-starts")).split()
+
+
+class TemporaryModem(SupervisorRuns):
+    def test_leave_during_session(self):
+        wl = self.wl
+        with open(wl.VERITYRF, "w") as f:
+            f.write(FAKE_MODEM.format(py=sys.executable, port=8300, said="VerityRF"))
+        os.chmod(wl.VERITYRF, 0o755)
+        self.until("ARDOP ready", lambda: wl.modem_ready(wl.read_kv(wl.STATUS), "ardop"))
+        self.assertEqual(wl.read_kv(wl.STATUS)["verityrf"], "off")
+        self.assertTrue(wl.choose_modem("verityrf"))
+        self.until("VerityRF running", lambda: wl.read_kv(wl.STATUS).get("verityrf") == "running")
+        self.assertEqual(wl.wanted()["modem"], "verityrf")
+        self.assertEqual(wl.switch_modem("varahf"), (True, "2300"))
+        self.assertEqual(wl.read_conf()["modem"], "ardop")
+        self.assertNotIn("varahf_modem", wl.read_conf())
+        with open(wl.SESSION_LOCK, "a") as lock:
+            fcntl.flock(lock, fcntl.LOCK_SH)
+            os.utime(wl.VERITYRF_PAGE, (0, 0))
+            wl.poke()
+            time.sleep(wl.POLL + 0.5)
+            self.assertEqual(wl.read_kv(wl.STATUS)["verityrf"], "running")
+        self.until("ARDOP restored", lambda: wl.modem_ready(wl.read_kv(wl.STATUS), "ardop"))
+        self.assertEqual(wl.wanted()["modem"], "ardop")
+        self.assertEqual(wl.varahf_modem(wl.read_conf()), "xara")
 
 
 class SwitchWithTheSupervisor(SupervisorRuns):

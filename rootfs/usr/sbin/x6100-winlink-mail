@@ -168,19 +168,24 @@ def password_where():
     return "pat" if isinstance(pw, str) and pw else "none"
 
 
-MODEM_NAMES = {"ardop": "ARDOP", "mercury": "Mercury", "xara": "XARA"}   # x6100-winlink's modem= choices
+MODEM_NAMES = {"ardop": "ARDOP", "mercury": "Mercury", "xara": "XARA", "verityrf": "VerityRF"}   # x6100-winlink's modem= choices
 # ... and their programs, as x6100-winlink's: a modem that is not on this radio is not offered (the app's Modem)
 MODEM_PROGRAMS = {"ardop": ROOT + "/usr/bin/ardopcf", "mercury": ROOT + "/usr/bin/x6x00-mercury",
-                  "xara": ROOT + "/usr/bin/xara"}
+                  "xara": ROOT + "/usr/bin/xara", "verityrf": ROOT + "/usr/bin/verityrf"}
 
 
 def modem():
+    try:
+        if abs(time.time() - os.stat(ROOT + "/run/winlink/verityrf.page").st_mtime) < 90:
+            return "verityrf"
+    except FileNotFoundError:
+        pass
     m = read_kv(CONF).get("modem")
-    return m if m in MODEM_NAMES else "ardop"
+    return m if m in MODEM_NAMES and m != "verityrf" else "ardop"
 
 
 def transport():
-    """Pat's transport for the chosen modem: ARDOP's, or VARA HF's for Mercury and XARA"""
+    """Pat's transport for the chosen modem: ARDOP's, or VARA HF's for Mercury, XARA and VerityRF"""
     return "ardop" if modem() == "ardop" else "varahf"
 
 
@@ -688,14 +693,16 @@ def cmd_status(boxes=None):
     """boxes: the inbox's and the outbox's messages as Pat gave them, for view to use again"""
     sup = read_kv(STATUS)
     conf = read_kv(CONF)
+    chosen = modem()
     out = {"enabled": conf.get("enabled") == "1", "state": sup.get("state", "off"), "text": sup.get("text", "Off"),
            "password": password_where(), "modem": sup.get("modem", "off"), "mycall": conf.get("mycall", ""),
-           "transport": transport(), "modem_name": MODEM_NAMES[modem()], "modem_choice": modem(),
+           "transport": "ardop" if chosen == "ardop" else "varahf",
+           "modem_name": MODEM_NAMES[chosen], "modem_choice": chosen,
            # the app's Modem (#322, #323): the ones on this radio, in the order it goes through them, and whether
-           # the one chosen runs (the supervisor's ardop=, mercury= or xara=: running, stopped, or off while the
+           # the one chosen runs (the supervisor reports running, stopped, or off while the
            # supervisor has not come to it yet)
            "modems": [{"id": m, "name": MODEM_NAMES[m]} for m in MODEM_NAMES if os.access(MODEM_PROGRAMS[m], os.X_OK)],
-           "modem_state": sup.get(modem(), "off"),
+           "modem_state": sup.get(chosen, "off"),
            "mercury_running": sup.get("mercury_running", "off"),
            # the app's After call (#336): the radio back where it was after a connection from the gateway list
            # (back, also for no setting), or left on the gateway's frequency (stay)

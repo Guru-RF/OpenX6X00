@@ -182,7 +182,11 @@ from NR5P's source by `tools/xara/build.sh`, with our patches), is MIT, and so
 are the Rust crates in it as used here (some also Apache-2.0, Zlib or 0BSD),
 with the Rust standard library Apache-2.0 or MIT; their texts are in the image
 (`/usr/share/x6100/licenses/xara`), see
-[tools/xara/UPSTREAM.md](tools/xara/UPSTREAM.md). RADE, the RADE app's modem (`tools/rade/build.sh`), is
+[tools/xara/UPSTREAM.md](tools/xara/UPSTREAM.md).
+[VerityRF](https://verityrf.com/) 0.1.28 is a separate GPL-3.0-or-later
+Winlink modem. Its licence and notices are in
+`/usr/share/x6100/licenses/verityrf`. See [source and build notes](tools/verityrf/UPSTREAM.md).
+RADE, the RADE app's modem (`tools/rade/build.sh`), is
 freedv/rade_c (BSD-2-Clause, with its kiss_fft, BSD-3-Clause) and the Opus fork that has
 the FARGAN vocoder (BSD-3-Clause), linked statically into the GUI; its reader of the
 callsign in FreeDV's own form (`src/freedv_text.c`) is ported from freedv/freedv-backend
