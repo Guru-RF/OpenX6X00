@@ -1,7 +1,7 @@
 /*
  *  SPDX-License-Identifier: LGPL-2.1-or-later
  *
- *  OpenX6X00 - a world map for DMR stations and HFDL aircraft. The coastlines of world_map.h and the projection
+ *  OpenX6X00 - a world map for DMR stations and HFDL aircraft. The coastlines of map_draw.c and the projection
  *  of map_geo.c, as js8_map.c draws them; one map at a time.
  *
  *  From condoruy's CX8ANM edition of OpenX6X00 (its live_map.h, 6b640aaf).

@@ -4718,6 +4718,13 @@ where it would cover another. A band change empties it. Your own position is
 the centre of your 4-character square, the red dot. ESC or Live Map closes it;
 the map is a snapshot, open it again to refresh.
 
+For finer coastlines and lake outlines from 4× zoom, copy
+[`coast50.bin`](../tools/coast/coast50.bin) (314 KiB) to the top level
+of the DATA partition (`/mnt/coast50.bin`). Reopen Live Map, Log Map,
+JS8 or the DMR map to see the change. The world view, including
+Propagation, and 2× keep the built-in coastline. Without the file the
+built-in coastline works at every zoom.
+
 PSK Reporter. Settings > Cluster > PSK REPORTER > Report decodes (on by default)
 sends what you decode in FT8, FT4, FT2 and JS8 to pskreporter.info, the way
 WSJT-X does: UDP to report.pskreporter.info:4739, batched about every 5 minutes

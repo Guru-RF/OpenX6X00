@@ -7,10 +7,9 @@
 #include "prop_map.h"
 
 #include "board.h"
-#include "map_geo.h"
+#include "map_draw.h"
 #include "sun.h"
 #include "theme.h"
-#include "world_map.h"
 
 #include <math.h>
 #include <stdlib.h>
@@ -26,22 +25,7 @@ static struct {
 } m;
 
 lv_point_t prop_map_xy(double lat, double lon) {
-    double x, y;
-
-    map_geo_project(&m.view, lat, lon, &x, &y);
-    return (lv_point_t){(lv_coord_t)fmax(-30000, fmin(30000, x)), (lv_coord_t)fmax(-30000, fmin(30000, y))};
-}
-
-/* A polyline, broken where it crosses the edge (a jump of half the map) */
-static void polyline(lv_point_t *p, int n, const lv_draw_line_dsc_t *dsc) {
-    int start = 0;
-
-    for (int i = 1; i <= n; i++) {
-        if (i == n || abs(p[i].x - p[i - 1].x) > m.view.w / 2) {
-            if (i - start >= 2) lv_canvas_draw_line(m.canvas, p + start, (uint32_t)(i - start), dsc);
-            start = i;
-        }
-    }
+    return map_draw_project(&m.view, lat, lon);
 }
 
 static void draw_base(void) {
@@ -65,16 +49,7 @@ static void draw_base(void) {
 
     dsc.color = TC(text_dim);
     dsc.opa   = LV_OPA_COVER;
-    for (int k = 0; k < WORLD_MAP_RINGS; k++) {
-        int        a = world_map_rings[k], n = world_map_rings[k + 1] - a;
-        lv_point_t p[n + 1];
-
-        for (int i = 0; i <= n; i++) {   /* closed: back to the first point */
-            const int16_t *v = world_map_pts[a + (i % n)];
-            p[i]             = prop_map_xy(v[1] / 10.0, v[0] / 10.0);
-        }
-        polyline(p, n + 1, &dsc);
-    }
+    map_draw_coast(m.canvas, &m.view, &dsc);
     memcpy(m.base, m.buf, sizeof(lv_color_t) * m.view.w * m.view.h);
 }
 
@@ -175,7 +150,7 @@ void prop_map_path(double lat1, double lon1, double lat2, double lon2, lv_color_
     lv_draw_line_dsc_init(&dsc);
     dsc.color = color;
     dsc.width = width;
-    polyline(p, GC_STEPS + 1, &dsc);
+    map_draw_path(m.canvas, &m.view, p, GC_STEPS + 1, &dsc);
 }
 
 void prop_map_text(lv_coord_t x, lv_coord_t y, const lv_font_t *font, lv_color_t color, const char *text) {

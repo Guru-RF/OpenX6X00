@@ -104,6 +104,8 @@ docs/                    MANUAL.md, THEMES.md, MENUS.md, UPSTREAM_README.md, aud
 
 ## Host tests
 
+- Run `make -C tools/coast` to check the [optional coastlines and lakes](../tools/coast/README.md)
+  and the built-in map offline.
 - For [WireGuard](../tools/secrets/Makefile), run `make -C tools/secrets wireguard`
   with `BOTTLE` pointing to the directory containing `bottle.py`. The test uses
   synthetic keys, the web app in memory and stand-ins for every network command.
