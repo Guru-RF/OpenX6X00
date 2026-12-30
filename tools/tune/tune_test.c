@@ -211,7 +211,7 @@ static void *tune_thread(void *arg) {
 }
 
 static void set_txpwr(float w) {
-    if (digi_cap && tune_cap <= 0.0f && w > TX_PLAYER_MAX_PWR_W) w = TX_PLAYER_MAX_PWR_W;
+    if (digi_cap && tune_cap <= 0.0f) w = tx_digital_power(w);
     if (tune_cap > 0.0f && w > tune_cap) w = tune_cap;
     if (xvtr_w > 0.0f && w > xvtr_w) w = xvtr_w;
     pwr_changes += base.pwr != w;
@@ -681,10 +681,10 @@ static void transmissions(void) {
     sc.stop_at_s = 1.0f;
     e = run(1500, 1.0f, 15);
     check(e == TUNE_END_STOP && seen.max_pwr == 1.0f, "PWR 10 W, a 1 W tune: 1.0 W (%.1f W)", seen.max_pwr);
-    check(base.pwr == TX_PLAYER_MAX_PWR_W, "after it the base back at the apps' 7 W, not PWR's 10 W (%.1f W)", base.pwr);
+    check(base.pwr == tx_digital_cap(), "after it the base back at the apps' 7 W, not PWR's 10 W (%.1f W)", base.pwr);
     reset();
     bool sent = app_slot() == 1;
-    check(sent && seen.max_pwr == TX_PLAYER_MAX_PWR_W, "an FT8 slot then, PWR 10 W: %.1f W, the cap as before",
+    check(sent && seen.max_pwr == tx_digital_cap(), "an FT8 slot then, PWR 10 W: %.1f W, the cap as before",
           seen.max_pwr);
     cfg.pwr = 5.0f;
     digi_cap = false;
@@ -862,6 +862,8 @@ const char *cfg_tx_refusal_text(int32_t freq, char *buf, size_t size) {
     snprintf(buf, size, "%s: %s", cfg_tx_mhz(freq, mhz, sizeof(mhz)), why);
     return buf;
 }
+
+float tx_digital_cap(void) { return 7.0f; }
 
 float cfg_pwr_max_get(void) {
     return xvtr_w > 0.0f ? xvtr_w : BOARD_PWR_MAX;

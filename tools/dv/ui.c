@@ -25,6 +25,8 @@ void vnet_talk_event(vnet_talk_t what, const char *why) { assert(false); }
 void vnet_gave_up(void) { assert(false); }
 void vnet_notice(const char *text) { assert(false); }
 void vnet_send(const char *line) { assert(false); }
+float tx_digital_cap(void) { return 7.0f; }
+
 void radio_set_digi_cap(bool on) { assert(!on); releases++; }
 float param_f_get(const ParamFloat *p) { return 10; }
 void buttons_mark(button_data_t *b, bool on) { b->mark = on; }

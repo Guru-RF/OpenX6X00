@@ -137,7 +137,7 @@ void radio_set_scan_mute(bool on);
 void radio_vol_refresh();
 
 void radio_set_pwr(float d);
-/* While a digital app is open the radio never goes above TX_PLAYER_MAX_PWR_W */
+/* While a digital app is open the radio never goes above tx_digital_cap() */
 void radio_set_digi_cap(bool on);
 /* A digital app is open (radio_set_digi_cap) */
 bool radio_digi_cap(void);

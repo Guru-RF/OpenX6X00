@@ -6,6 +6,7 @@
 #include "freq_steps.h"
 #include "settings_manager.h"
 #include "../band_plan.h"
+#include "../tx_player.h"
 
 #include <algorithm>
 #include <atomic>
@@ -469,6 +470,10 @@ void cfg_band_load_next(bool up) {
 
 bool cfg_band_key(bool up, int (*plan_type)(int32_t)) {
     return cfg_sm.band_step(up, plan_type);
+}
+
+float tx_digital_cap(void) {
+    return cfg_sm.p_digi_cap.get();
 }
 
 void cfg_pwr_set(float watts) {

@@ -77,7 +77,7 @@ static void hold_dial(bool hold) {
     main_screen_lock_band(hold);
     main_screen_lock_mode(hold);
     main_screen_lock_ab(hold);
-    radio_set_digi_cap(hold);  /* keep the 7 W cap even if PWR changes during TX */
+    radio_set_digi_cap(hold);  /* keep the digital cap even if PWR changes during TX */
 }
 
 static void restore(void) {

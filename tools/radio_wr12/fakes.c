@@ -442,6 +442,8 @@ pwr_xvtr_t cfg_pwr_xvtr_set(float watts, bool on_xvtr) {
 
 static float pwr_max = BOARD_PWR_MAX;
 
+float tx_digital_cap(void) { return 7.0f; }
+
 void cfg_pwr_set(float watts) {
     set_f(cfg_pwr, watts > pwr_max ? pwr_max : watts);
 }
