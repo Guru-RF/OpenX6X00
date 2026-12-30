@@ -30,6 +30,9 @@ void vol_update(int16_t diff);
 void vol_change_ctrl(int16_t dir);
 void vol_set_ctrl(cfg_ctrl_t mode);
 
+/* Hide buttons: the next turn adjusts volume, without a readout or a new saved choice. */
+void vol_return_to_volume(void);
+
 /* What it controls */
 cfg_ctrl_t vol_get_ctrl();
 

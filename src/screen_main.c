@@ -1594,6 +1594,10 @@ static void hide_cb(lv_timer_t *t) {
         hide_arm();         /* the app's buttons stay: counted again, for when it closes */
         return;
     }
+    /* A full-screen view may have hidden them already. Leave an ongoing VOL press alone. */
+    if (!buttons_hidden() && !keypad_vol_down()) {
+        vol_return_to_volume();
+    }
     buttons_hide(true);
 }
 
