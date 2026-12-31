@@ -8704,9 +8704,13 @@ a node or handle password challenges.
 
 **APP > EchoLink** (APP 5:8, F5) calls one analog voice node by number.
 Use your validated EchoLink callsign and put your password on one line in
-`/mnt/echolink/password`. Create the `echolink` folder first. Keep the card
-private. The password is stored as plain text and the directory login is
-unencrypted. The web Files page blocks downloads from this folder.
+`/mnt/echolink/password`. Create the `echolink` folder first.
+
+EchoLink has no encryption. The password goes to its directory over the
+internet as plain text, and anyone who can read that traffic can log in as
+you. **Use a password that you use nowhere else.** It is stored as plain
+text too, so keep the card private. The web Files page blocks downloads
+from this folder.
 
 The first PTT logs in to the directory and looks up the node. The radio
 uses TCP 5200 for the directory and UDP 5198 and 5199 for GSM 06.10 voice
