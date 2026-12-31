@@ -511,14 +511,14 @@ static void timer_cb(lv_timer_t *t) {
             snprintf(sending, sizeof(sending), "%s", queue);
             queue[0]  = 0;
             send_seen = 0;
-            send_no   = cw_encoder_send(sending, false);
-            if (send_no && queued_log[0]) cw_field_log_qso(queued_log);
+            send_no   = cw_macro_send_queued(sending, queued_log);
             if (!send_no) {         /* the keyer took nothing */
                 sending[0] = 0;
             }
             dirty = true;
         }
     }
+    cw_macro_poll_queued();
     int sent = busy() ? cw_encoder_sent() : -1;
 
     if (dirty || sent != shown_sent) {
@@ -918,6 +918,7 @@ static void construct_cb(lv_obj_t *parent) {
 
 static void destruct_cb(void) {
     cw_encoder_stop();
+    cw_macro_poll_queued();
     cw_console_set(NULL);
     cw_decoder_set_sink(NULL, NULL);
     if (on_screen_kbd) {

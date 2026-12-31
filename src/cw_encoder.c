@@ -47,9 +47,9 @@ static cw_encoder_state_t   state = CW_ENCODER_IDLE;
 static pthread_t            thread;
 static bool                 thread_started;
 
-/* The sends' numbers (cw_encoder_sending): the last one given, the one the keyer is on (0 idle), the last one keyed
- * to its end, and the thread's own */
-static atomic_uint          sends, sending_n, done_n;
+/* The sends' numbers (cw_encoder_sending): the last one given, the one the keyer is on (0 idle), the last to
+ * close the key, the last keyed to its end, and the thread's own */
+static atomic_uint          sends, sending_n, keyed_n, done_n;
 static unsigned             thread_n;
 
 static char                 *current_msg = NULL;
@@ -97,6 +97,7 @@ static bool key_down(uint32_t own_ms) {
         stop_req = true;
         return false;
     }
+    atomic_store(&keyed_n, thread_n);
     return true;
 }
 
@@ -554,6 +555,10 @@ bool cw_encoder_send_opera(const char *call, int op, bool beacon) {
 
 unsigned cw_encoder_sending(void) {
     return atomic_load(&sending_n);
+}
+
+unsigned cw_encoder_keyed(void) {
+    return atomic_load(&keyed_n);
 }
 
 unsigned cw_encoder_done(void) {

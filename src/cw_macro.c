@@ -5,6 +5,7 @@
 #include "cw_field.h"
 #include "panel.h"
 #include "params/params.h"
+#include "radio.h"
 
 #include <ctype.h>
 #include <stdio.h>
@@ -78,4 +79,35 @@ bool cw_macro_send(const char *text, bool beacon, int qrss) {
         }
     }
     return started;
+}
+
+/* A send number only means the thread started. Keep its log line separate
+ * from the next message, which can be queued before the first key down. */
+static unsigned queued_no;
+static char queued_line[48];
+
+void cw_macro_poll_queued(void) {
+    if (!queued_no) return;
+    bool ended = cw_encoder_sending() != queued_no;
+    bool keyed = cw_encoder_keyed() == queued_no;
+    if (ended || keyed) queued_no = 0;
+    if (keyed) cw_field_log_qso(queued_line);
+}
+
+unsigned cw_macro_send_queued(const char *text, const char *log_line) {
+    int32_t hz;
+
+    cw_macro_poll_queued();     /* the previous line can have finished between ticks */
+    if (radio_key_refused(&hz)) {
+        radio_say_no_tx("No TX", hz, true);
+        return 0;
+    }
+    if (radio_say_no_data("No TX", true)) return 0;
+
+    unsigned n = cw_encoder_send(text, false);
+    if (n && log_line[0]) {
+        snprintf(queued_line, sizeof(queued_line), "%s", log_line);
+        queued_no = n;
+    }
+    return n;
 }

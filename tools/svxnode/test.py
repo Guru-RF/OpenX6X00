@@ -423,6 +423,45 @@ def operator(radio, folder):
     return [refl]
 
 
+def listen_only(radio, folder):
+    """A receive-only window blocks the current over without disabling the next one"""
+    refl = reflector_for(radio, "transmit")
+    for window in ("practice", "sdr"):
+        radio.ok(window + " on")
+        refl.replay(REFLECTOR_OVER)
+        time.sleep(0.5)
+        radio.status("transmit 1 .*", 1)
+        radio.ok(window + " off")
+        time.sleep(0.5)
+        assert not radio.keyed(), "a blocked over was keyed or replayed"
+        assert "stopped the transmission" not in radio.log()
+    # A hold appearing during TX preparation, already lifted when the worker checks the result.
+    radio.ok("hold_at_key")
+    refl.replay(REFLECTOR_OVER)
+    radio.wait("held at key")
+    time.sleep(0.5)
+    radio.status("transmit 1 .*", 1)
+    assert not radio.keyed()
+    refl.replay(REFLECTOR_OVER)
+    radio.wait("key off")
+    is_reflector_over(radio, 0)
+    return [refl]
+
+
+def practice_relay(radio, folder):
+    """An unavailable Mic Shy window leaves the receiver and squelch with the active relay"""
+    refl = reflector_for(radio, "simplex")
+    radio.ok("hear receiver.s16")
+    until(lambda: bool(refl.audio()), True)
+    radio.ok("practice on")
+    until(lambda: len(refl.messages("udp", FLUSH)), 1, 4)
+    is_receiver_message(refl)
+    radio.ok("practice off")
+    radio.status("simplex 1 .*")
+    assert not radio.keyed()
+    return [refl]
+
+
 def stopped(radio, folder):
     """The SWR protection stops a transmission: off, says why; turned on again, however soon, it stays on"""
     refl = reflector_for(radio, "transmit")
@@ -600,7 +639,7 @@ def old(radio, folder):
 
 
 TESTS = [simplex, off, receive, ident, transmit, limit, certificate, lost, stopped, other_ca, operator, leaves, bands,
-         asks, password, login, old]
+         asks, password, login, old, listen_only, practice_relay]
 
 
 def run(test):

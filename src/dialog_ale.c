@@ -254,6 +254,13 @@ static void filters(bool for_ale) {
     radio_set_rx_dsp_off(on);
 }
 
+void dialog_ale_poweroff(void) {
+    if (!alive) return;
+    lv_timer_pause(timer);     /* no further tick may widen the filter */
+    usb();
+    filters(false);
+}
+
 static void io_tune(void *ctx, int32_t hz) {
     (void)ctx;
     band_keep_tune(hz);

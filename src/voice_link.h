@@ -59,6 +59,7 @@ typedef struct {
 typedef enum {
     VLINK_TX_DONE,              /* our transmission went and ended */
     VLINK_TX_NOT_KEYED,         /* it did not start: the radio or the player taken meanwhile; nothing sent */
+    VLINK_TX_HELD,             /* listen only at key time: discard this over */
     VLINK_TX_STOPPED,           /* the radio stopped it: refused there, the SWR protection, a band stop */
 } vlink_tx_result_t;
 

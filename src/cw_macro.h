@@ -14,3 +14,8 @@ bool cw_macro_send(const char *text, bool beacon, int qrss);
 
 /* From the MSG > CW timer, for a beacon with a delayed start. */
 void cw_macro_poll(void);
+
+/* CW Console and Keyboard, on the GUI thread. Poll through the end of the send,
+ * including a stop, so a refused first key never logs the queued contact. */
+unsigned cw_macro_send_queued(const char *text, const char *log_line);
+void cw_macro_poll_queued(void);

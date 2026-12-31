@@ -177,6 +177,21 @@ static int      key_at;
 static unsigned send_no, done_no;
 static cw_encoder_state_t keyer = CW_ENCODER_IDLE;
 
+static bool refused, refuse_first_key;
+static unsigned keyed_no;
+bool radio_key_refused(int32_t *hz) {
+    if (hz) *hz = 7100000;
+    return refused;
+}
+bool radio_say_no_tx(const char *what, int32_t hz, bool now) {
+    (void)what; (void)hz; (void)now;
+    return true;
+}
+bool radio_say_no_data(const char *what, bool now) { (void)what; (void)now; return false; }
+const char *cw_field_dx_call(void) { return "DL1ABC"; }
+unsigned cw_encoder_keyed(void) { return keyed_no; }
+unsigned cw_encoder_sending(void) { return keyer == CW_ENCODER_IDLE ? 0 : send_no; }
+
 unsigned cw_encoder_send(const char *text, bool beacon) {
     (void)beacon;
     if (sends < 8) {
@@ -184,10 +199,11 @@ unsigned cw_encoder_send(const char *text, bool beacon) {
     }
     sends++;
     send_no++;
+    if (!refuse_first_key) keyed_no = send_no;
     key_at = 0;
     if (keying_on) {
         keyer = CW_ENCODER_SEND;
-    } else {
+    } else if (!refuse_first_key) {
         done_no = send_no;      /* keyed to its end at once */
     }
     return send_no;
@@ -535,6 +551,12 @@ static void dialog(void) {
     press(2, 2);
     check(log_opened == 1 && !strcmp(log_line, "DL1ABC 589 599"), "Log QSO: the box with [%s], nothing logged by itself", log_line);
 
+    refused = true;
+    press(3, 1);
+    refused = false;
+    pass(300);
+    check(sends == 4 && logged == 1, "a refused {LOG} neither starts the keyer nor waits for a new frequency");
+
     /* Esc while a line is on the key and another waits */
     keying_on = true;
     type("first line");
@@ -562,6 +584,11 @@ static void dialog(void) {
     press(0, 2);
     check(stops >= 1 && keyer == CW_ENCODER_IDLE && logged == 1, "Stop: the keyer stopped, no stale log");
     keying_on = false;
+    refuse_first_key = true;
+    press(3, 1);
+    pass(300);
+    check(sends == 7 && logged == 1, "the keyer started but its first key was refused");
+    refuse_first_key = false;
 
     press(0, 3);
     check(zaps == 1, "Zero: the dial onto the tone followed");

@@ -88,12 +88,9 @@ static void buttons_press(int n, bool hold) {
 #define param_i_get(p)            0
 #define backlight_switch()        other()
 #define msg_update_text_fmt(...)  ((void)0)
-#define cluster_client_stop()     ((void)0)
-#define radio_get_state()         0
-#define RADIO_RX                  0
-#define band_keep_end()           ((void)0)
-#define winlink_mode_back()       ((void)0)
-#define radio_poweroff()          other()
+#define sdr_ui_open()             false
+#define sdr_selected()            false
+#define power_off()               other()
 #define say_lock(v)               ((void)(v), other())
 #define toggle_freq_lock()        0
 #define lock_reset_start()        ((void)0)

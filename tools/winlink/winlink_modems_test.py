@@ -125,7 +125,8 @@ def host(procs, tmp, name, rig_port, air_in=None, air_out=None, monitor=None, ap
     if air_out:
         env["WL_AIR_OUT"] = air_out
     if aprs_port:
-        env.update(WL_APRS_PORT=str(aprs_port), WL_LOCK=h["sock"] + ".lock", WL_APRS_TX=h["sock"] + ".tx")
+        env.update(WL_APRS_PORT=str(aprs_port), WL_LOCK=h["sock"] + ".lock",
+                   WL_APRS_TX=h["sock"] + ".tx", WL_APRS_STOP=h["sock"] + ".stop")
     if monitor:
         env["WL_MONITOR"] = monitor
     procs.start([os.path.join(HERE, "winlink_host")], h["log"], env)

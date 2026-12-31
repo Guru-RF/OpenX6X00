@@ -30,7 +30,15 @@ TESTS  := run_ale_test run_link_test run_tx_test
 $(TESTS): run_%: %
 	./$<
 
-test: $(TESTS) paths
+# Only the filter and shutdown functions, without the window or the rest of the GUI.
+build/power_test: power_test.c $(SRC)/dialog_ale.c $(SRC)/screen_main.c Makefile
+	mkdir -p build
+	awk '/^#define (RX|TX)_(LOW|HIGH) /; /^(static )?void (usb|filters|dialog_ale_poweroff)\(/,/^}$$/' $(SRC)/dialog_ale.c > build/power.inc
+	awk '/^static void power_off\(void\) {/,/^}$$/' $(SRC)/screen_main.c >> build/power.inc
+	$(CC) $(CFLAGS) -Ibuild -o $@ $<
+
+test: $(TESTS) paths build/power_test
+	./build/power_test
 
 clean:
 	rm -rf ale_test link_test tx_test build

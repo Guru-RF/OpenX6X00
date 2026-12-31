@@ -7,7 +7,7 @@ CFLAGS  := -std=gnu11 -Wall -Wextra -Werror -O1 -g $(EXTRA)
 SAN     ?= -fsanitize=address,undefined
 # The radio's own sources, copied so that they find the shims of stub_include before the GUI's headers beside them
 REAL    := node.c node.h node_conf.c node_conf.h node_rules.c node_rules.h voice_net.c voice_net.h voice_link.c \
-           voice_link.h voice_ptt.c voice_ptt.h svx_proto.c svx_proto.h ctcss.c ctcss.h olivia_resamp.c \
+           voice_link.h mic_shy.c mic_shy.h voice.h voice_ptt.c voice_ptt.h svx_proto.c svx_proto.h ctcss.c ctcss.h olivia_resamp.c \
            olivia_resamp.h cfg/ham_bands.c cfg/ham_bands.h cfg/tx_ranges.h cfg/cfg_api.h cfg/computed_api.h \
            cfg/parameter_api.h cfg/subject_api.h cfg/atu_cache_api.h cfg/settings_manager_api.h \
            cfg/encoder_bind_types.h audio.h board.h cw_beacon.h cw_encoder.h gui_events.h i18n.h msg_box.h radio.h \

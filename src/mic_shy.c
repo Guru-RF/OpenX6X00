@@ -56,7 +56,7 @@ _Static_assert(AUDIO_CAPTURE_RATE == AUDIO_PLAY_RATE, "practice plays the take a
 static mic_shy_t session;
 static size_t played;
 static uint64_t progress_ms;
-static bool held;
+static radio_listener_t held;
 
 /* Only the audio callback writes a take. Never call audio_user_* under this lock:
  * the callback already holds the sound server's lock. */
@@ -204,9 +204,12 @@ void mic_shy_tick(void) {
 const mic_shy_t *mic_shy_open(void) {
     session = (mic_shy_t){.contact = contacts, .total = ARRAY_SIZE(contacts), .state = MIC_BUSY};
     vnet_local_ptt(ptt);     /* even an unavailable practice window consumes the key */
-    held = radio_listen_only(RADIO_MIC_SHY, true);
+    /* Even the busy window blocks TX, but only practice owns the capture device.
+     * A relay needs receiver samples right through the squelch closing. */
+    radio_listener_t who = vnet_current() ? RADIO_MIC_SHY_BUSY : RADIO_MIC_SHY;
+    held = radio_listen_only(who, true) ? who : 0;
     if (!held) session.notice = N_("Radio busy. Reopen Mic Shy on receive.");
-    else if (vnet_current()) session.notice = N_("Stop the voice link and reopen Mic Shy.");
+    else if (held == RADIO_MIC_SHY_BUSY) session.notice = N_("Stop the voice link and reopen Mic Shy.");
     else if (!(take = malloc(CAPACITY * sizeof(*take)))) session.notice = N_("No memory for recording");
     else {
         voice_practice(true);
@@ -225,5 +228,6 @@ void mic_shy_close(void) {
         take = NULL;
         count = 0;
     }
-    if (held) radio_listen_only(RADIO_MIC_SHY, false);
+    if (held) radio_listen_only(held, false);
+    held = 0;
 }

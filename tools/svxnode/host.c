@@ -30,11 +30,13 @@
 #include "gui_events.h"
 #include "i18n.h"
 #include "lvgl/lvgl.h"
+#include "mic_shy.h"
 #include "msg_box.h"
 #include "params/params.h"
 #include "radio.h"
 #include "scheduler.h"
 #include "tx_player.h"
+#include "voice.h"
 #include "voice_net.h"
 
 #include <math.h>
@@ -143,6 +145,25 @@ unsigned radio_swr_trips(void) { return atomic_load(&swr_trips); }
 unsigned radio_band_stops(void) { return 0; }
 void     radio_set_tx_prepare_fn(void (*fn)(void)) { prepare_fn = fn; }
 
+/* The practice window should stay busy, never record or play. */
+void voice_practice(bool open) { (void)open; abort(); }
+bool voice_practice_say(const char *text) { (void)text; abort(); }
+void voice_stop(void) { abort(); }
+bool voice_busy(void) { abort(); }
+bool voice_practice_failed(void) { abort(); }
+bool audio_user_drained(audio_user_t u) { (void)u; abort(); }
+static atomic_uint listeners;
+static atomic_bool hold_at_key;
+
+bool radio_listen_only(radio_listener_t who, bool on) {
+    if (on && radio_get_state() != RADIO_RX) return false;
+    if (on) atomic_fetch_or(&listeners, who);
+    else atomic_fetch_and(&listeners, ~who);
+    return true;
+}
+bool radio_rx_private(void) { return atomic_load(&listeners) & RADIO_MIC_SHY; }
+const char *radio_listen_reason(void) { return atomic_load(&listeners) ? "listen only" : NULL; }
+
 static _Atomic float set_w = 8.0f;
 
 void radio_set_pwr(float w) {
@@ -151,11 +172,15 @@ void radio_set_pwr(float w) {
     atomic_store(&set_w, w);
 }
 
-void radio_set_modem(bool on) {
+radio_tx_result_t radio_set_modem(bool on) {
     char name[32];
 
+    if (on && (radio_listen_reason() || atomic_exchange(&hold_at_key, false))) {
+        event("held at key");
+        return RADIO_TX_HELD;
+    }
     if (on && prepare_fn) prepare_fn();
-    if (atomic_exchange(&modem, on) == on) return;
+    if (atomic_exchange(&modem, on) == on) return RADIO_TX_ALLOWED;
     if (on && atomic_load(&set_w) > tx_digital_cap()) event("too much power");
     pthread_mutex_lock(&air_lock);
     if (on) {
@@ -168,6 +193,7 @@ void radio_set_modem(bool on) {
     }
     pthread_mutex_unlock(&air_lock);
     event("key %s", on ? "on" : "off");
+    return RADIO_TX_ALLOWED;
 }
 
 static uint64_t now_us(void) {
@@ -249,7 +275,7 @@ static void *receiver(void *arg) {
             }
         }
         pthread_mutex_unlock(&heard_lock);
-        vnet_put_rx(RX_BLOCK, buf);
+        if (!mic_shy_capture(RX_BLOCK, buf)) vnet_put_rx(RX_BLOCK, buf);
         next += RX_BLOCK * 1000000ull / AUDIO_CAPTURE_RATE;
         uint64_t now = now_us();
         if (next > now) usleep((useconds_t)(next - now));
@@ -400,6 +426,17 @@ static const char *command(char *l) {
         return hear(a);
     } else if (!strcmp(l, "carrier")) {
         atomic_store(&carrier_n, atoi(a) * (AUDIO_CAPTURE_RATE / 1000));
+        return NULL;
+    } else if (!strcmp(l, "hold_at_key")) {
+        atomic_store(&hold_at_key, true);
+        return NULL;
+    } else if (!strcmp(l, "sdr")) {
+        return radio_listen_only(RADIO_WEB_SDR, !strcmp(a, "on")) ? NULL : "busy";
+    } else if (!strcmp(l, "practice")) {
+        if (!strcmp(a, "on")) {
+            const mic_shy_t *s = mic_shy_open();
+            if (s->state != MIC_BUSY || !strstr(s->notice, "voice link")) return "practice started";
+        } else mic_shy_close();
         return NULL;
     } else if (!strcmp(l, "swr")) {
         atomic_fetch_add(&swr_trips, 1);

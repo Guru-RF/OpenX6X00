@@ -15,7 +15,6 @@
 #include "cw.h"
 #include "cw_encoder.h"
 #include "cw_macro.h"
-#include "cw_field.h"
 #include "cw_decoder/morse_code.h"
 #include "params/params.h"
 #include "events.h"
@@ -230,9 +229,10 @@ static void timer_cb(lv_timer_t *t) {
         if (queue[0] && cw_mode()) {
             snprintf(sending, sizeof(sending), "%s", queue);
             queue[0] = 0;
-            if (cw_encoder_send(sending, false) && queued_log[0]) cw_field_log_qso(queued_log);
+            if (!cw_macro_send_queued(sending, queued_log)) sending[0] = 0;
         }
     }
+    cw_macro_poll_queued();
     update_view();
 }
 
@@ -608,6 +608,7 @@ static void construct_cb(lv_obj_t *parent) {
 
 static void destruct_cb(void) {
     cw_encoder_stop();
+    cw_macro_poll_queued();
     if (on_screen_kbd) {
         textarea_window_close();
         on_screen_kbd = false;

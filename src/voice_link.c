@@ -43,6 +43,9 @@ static void tx_over(vlink_t *l, const vlink_cfg_t *c, const vlink_in_t *in, vlin
     switch (in->result) {
         case VLINK_TX_NOT_KEYED:        /* nothing went: as before it */
             break;
+        case VLINK_TX_HELD:
+            if (l->state == VLINK_RELAY) l->cut = true;
+            break;
         case VLINK_TX_STOPPED:
             l->air_end_ms    = in->now_ms;
             l->to_rf_stopped = true;

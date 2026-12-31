@@ -5802,7 +5802,9 @@ APP > Modes > ALE turns it on, and leaving the window turns it off. It goes to
 the channel of its list nearest to the dial and listens there for calls. It
 transmits only what you ask for: a call, the answer to a call, the end of a
 link. It never answers by itself, and scanning does not transmit. Your PTT, or
-a turn of the main knob, ends a call and the scan.
+a turn of the main knob, ends a call and the scan. ALE widens a narrow SSB
+receive filter to pass 600–2700 Hz. It restores your filter for voice, when
+you leave ALE and when you switch the radio off.
 
 - **Scan** (page 1) goes round the channels marked "scan", two a second, with
   the speaker quiet. It stops when a call for you comes in.
@@ -6478,7 +6480,9 @@ The buttons:
   before opening the log.
 - The MSG > CW messages are keyed as typed lines; in them {HIS} is the
   console's station. `{LOG}` saves that station and the reports shown by
-  Log QSO without opening the box.
+  Log QSO without opening the box. In CW Console and CW Keyboard, logging
+  waits for the radio to accept the first key down. A refused send leaves
+  the log unchanged.
 - Clear empties the text, the station, the calls heard and the line.
 
 Limits, as of this version:
@@ -6960,7 +6964,9 @@ the hand mic's PTT.** The base handles that button directly and it can
 transmit. This still needs a dummy-load check on both radios.
 
 1. Open Mic Shy while receiving, with any voice link stopped. Listen to the
-   station or read its line. **Repeat** plays that line again.
+   station or read its line. **Repeat** plays that line again. If a voice link
+   is running, Mic Shy asks you to stop it and reopen the window. An active
+   relay keeps its receiver audio until the squelch closes.
 2. Hold the radio's PTT, say the line beside **You** into the hand mic,
    then let go. Use your own words if you like. M0ABC is an example call.
 3. **Listen** plays your reply. Hold the radio's PTT again to replace it,
@@ -10566,7 +10572,8 @@ cannot decode these transmissions.
    position and listen for a clear frequency. **Beacon again within five
    seconds transmits that position once.** Anyone listening can receive it.
    There is no automatic beacon or acknowledgement.
-4. Back ends APRS and releases the modem for mail. Closing Mail, changing
+4. Back ends APRS and releases the modem for mail. A completed beacon
+   leaves no Winlink session behind. Closing Mail, changing
    frequency or leaving USB-D also ends APRS. The heard list lasts only
    for this visit. A Winlink connection and APRS cannot run together.
 
@@ -11310,7 +11317,9 @@ shows what the radio did, never what the page hoped:
   radio's microphone is never used in its place.
 - Keying... until the radio confirms it is on the air (within 1.5 s, else
   "No TX: the radio did not key"); ON AIR with the seconds counting; on
-  release Unkeying... until the radio confirms RX.
+  release Unkeying... until the radio confirms RX. If a short press never
+  gets a TX report, the button is ready again after 1.5 s. If TX was
+  reported and RX is still unconfirmed, check the radio before trying again.
 - TX ended, when the radio ended it: the link dropped or stalled, the
   microphone went away, the page lost sight of the key (a tab switch, a call
   on the phone), the lease ran out. The operator presses again, on purpose.
@@ -11880,6 +11889,9 @@ What it keeps to:
   and the SWR protection. Your TX power setting and the digital power cap apply.
   When the radio stops a transmission, the repeater turns itself off and says
   so.
+- While a web SDR is selected or Mic Shy asks you to stop the link, the
+  repeater skips incoming talkgroup messages. It stays connected and can
+  relay the next over after you return to the radio.
 - **You come first**: your PTT unkeys the repeater at once, and the rest of
   that over is not sent. What you say goes on the air, not to the reflector.
 - **One at a time**: turning the repeater on ends a Zello or SVXConnect

@@ -32,6 +32,9 @@ def run(tmp, procs, mercury):
         check(wait_for(lambda: len(played(tx)) == 1, 5) and "[stub] keyed" not in text(rx["log"]),
               "one transmission and no automatic reply")
         check("cmd=0x00 len=36 (listen-mode frame 126)" in text(la), "Mercury used standard AX.25 KISS")
+        open(tx["sock"] + ".stop", "w").close()
+        check(wait_for(lambda: "APRS stopped busy=0" in text(tx["log"]), 5),
+              "leaving APRS after a beacon leaves no Winlink session")
         procs.stop(modem)
         check(wait_for(lambda: "APRS stopped" in text(rx["log"]), 5), "loss of Mercury ended APRS")
         with open(rx["sock"] + ".lock", "a") as lock:

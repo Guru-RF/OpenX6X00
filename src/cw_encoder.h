@@ -43,6 +43,8 @@ void cw_encoder_stop();
  * keyer still sends its text, and whether all of it went. Any thread */
 unsigned cw_encoder_sending(void);
 unsigned cw_encoder_done(void);
+/* Last send for which the radio accepted at least one key down. */
+unsigned cw_encoder_keyed(void);
 
 /* The text in QRSS (cw_beacon.h), its dot dot_s seconds (3 or 6), on the frequency the radio is on: every element by
  * our own timing of the key, up with the break-in delay as set, so the radio receives in every gap. The key is let go

@@ -889,15 +889,17 @@ static const char *tx_off_freq(void) {
     }
     if ((no = listen_refused(rx, now)))
         return no;      /* before the connection's frequency: a key refused here begins no connection */
-    /* A beacon is independent of the last connection. It has its own confirmed frequency. */
-    ref = aprs ? aprs : atomic_load(&ref_hz);
-    if (!ref || now - atomic_load(&ref_ms) >= REF_MS)
-        ref = rx;
-    atomic_store(&ref_hz, ref);
-    atomic_store(&ref_ms, now);     /* the modem keys, keyed or not: its connection goes on */
-    if (rx != ref) {
-        snprintf(why, sizeof(why), "the radio left %s MHz", mhz(a, sizeof(a), ref));
-        return why;
+    /* The beacon already checked its own dial. Leave Pat's frequency and its age alone. */
+    if (!aprs) {
+        ref = atomic_load(&ref_hz);
+        if (!ref || now - atomic_load(&ref_ms) >= REF_MS)
+            ref = rx;
+        atomic_store(&ref_hz, ref);
+        atomic_store(&ref_ms, now);     /* the modem keys, keyed or not: its connection goes on */
+        if (rx != ref) {
+            snprintf(why, sizeof(why), "the radio left %s MHz", mhz(a, sizeof(a), ref));
+            return why;
+        }
     }
     if (xit) {
         snprintf(why, sizeof(why), "XIT is set (%+d Hz)", (int)xit);

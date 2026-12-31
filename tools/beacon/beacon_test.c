@@ -1045,6 +1045,7 @@ static void test_cw_tci(void) {
     refuse = true;
     n3 = cw_encoder_send("EE", false);
     check(wait_idle() && n3 > n2 && cw_encoder_done() == n1, "its key refused: not done");
+    check(cw_encoder_keyed() == n2, "{LOG}: the last accepted key was in the stopped send, none in the refused one");
     check(!cw_encoder_send("", false), "nothing to send: no number");
 
     reset();

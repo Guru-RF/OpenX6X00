@@ -12,6 +12,13 @@
 #include <string.h>
 
 static bool rec, playing, speaking, practice, no_voice;
+static bool linked;
+
+const vnet_app_t *__wrap_vnet_current(void) {
+    static const vnet_app_t link;
+    return linked ? &link : NULL;
+}
+
 static int lines;
 static size_t heard;
 static int16_t sample = 500;
@@ -68,6 +75,10 @@ void audio_user_close(audio_user_t u) {
     radio_set_play_mode(AUDIO_PLAY_OFF);
 }
 
+static void select_sdr(void) {
+    assert(radio_listen_only(RADIO_WEB_SDR, true));
+}
+
 static void quiet(void) {
     assert(!base.ptt && !base.modem && !base.key && !base.swrscan && !base.ptt_starts);
     assert(!radio_get_ptt() && !radio_get_modem() && radio_get_state() == RADIO_RX);
@@ -110,14 +121,31 @@ int main(void) {
     set_i(cfg_hmic, 18);
     set_i(cfg_imic, 12);
     assert(!mic_shy_capture(1024, audio));
+    /* The receiver can be selected after the first check, during TX preparation. */
+    radio_set_tx_prepare_fn(select_sdr);
+    assert(radio_set_modem(true) == RADIO_TX_HELD && !base.modem);
+    radio_set_tx_prepare_fn(NULL);
+    radio_listen_only(RADIO_WEB_SDR, false);
+
+    linked = true;
     const mic_shy_t *s = mic_shy_open();
+    assert(s->state == MIC_BUSY && !practice && !mic_shy_capture(1024, audio));
+    assert(vnet_ptt_key(KEYPAD_PRESS) && !rec && vnet_ptt_key(KEYPAD_RELEASE));
+    assert(radio_set_modem(true) == RADIO_TX_HELD);
+    assert(!radio_get_modem() && !radio_set_ptt(true) && !radio_set_morse_key(true));
+    assert(!base.vox && base.train && base.pwr == 0 && !base.ptt_starts);
+    mic_shy_close();
+    assert(!radio_listen_reason() && !mic_shy_capture(1024, audio));
+    linked = false;
+
+    s = mic_shy_open();
     assert(s->state == MIC_STATION && speaking && lines == 1 && vnet_window_open());
     quiet();
     radio_set_play_mode(AUDIO_PLAY_ON);   /* interrupt the prompt before its speaker release */
     assert(base.record && !base.hmic && !base.imic);
     answer(s);
     assert(!radio_set_ptt(true));
-    radio_set_modem(true);
+    assert(radio_set_modem(true) == RADIO_TX_HELD);
     assert(!radio_set_morse_key(true));
     assert(!radio_start_swrscan(7100000));
     radio_start_atu();
