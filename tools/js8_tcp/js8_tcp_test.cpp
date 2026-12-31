@@ -111,6 +111,13 @@ int main() {
                 "TEXT":"K2XYZ: @TEST MSG SAY \"HI\" ♢ ","DIAL":7078000,"OFFSET":1451,"FREQ":7079451,
                 "SNR":-12,"SPEED":1,"TDRIFT":0.25,"UTC":1779894536796,"_ID":-1}})");
     }
+    js8_tcp_message(&m, "FN42", 10489745000, utc); // QO-100 downlink
+    for (int fd : {spotter, passive}) {
+        expect(fd, R"({"type":"RX.DIRECTED","value":"K2XYZ: @TEST MSG SAY \"HI\" ♢ ",
+                "params":{"FROM":"K2XYZ","TO":"@TEST","CMD":" MSG","EXTRA":"","GRID":"FN42",
+                "TEXT":"K2XYZ: @TEST MSG SAY \"HI\" ♢ ","DIAL":10489745000,"OFFSET":1451,"FREQ":10489746451,
+                "SNR":-12,"SPEED":1,"TDRIFT":0.25,"UTC":1779894536796,"_ID":-1}})");
+    }
     write_client(spotter, "{\"type\":\"MODE.SET_SPEED\",\"params\":{\"SPEED\":1,\"_ID\":7}}\n"
                           "{\"type\":\"MODE.GET_SPEED\",\"params\":{\"_ID\":8}}\n");
     expect(spotter, R"({"type":"API.ERROR","value":"Receive only","params":{"_ID":7}})");

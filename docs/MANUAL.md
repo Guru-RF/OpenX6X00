@@ -3939,6 +3939,12 @@ name, beside the switch and when you press PTT:
 | An RX IF above 55 MHz (an LNB on 739.500) | no: "X6100 receives only to 55 MHz" | with the WR12, up to 1 GHz; TX as the line above |
 | A TX IF above 55 MHz (144 or 432 MHz) that no transverter covers | no: "X6100 transmits only to 55 MHz" | no: "X6200 transmits only to 55 MHz" |
 
+- With one IF and split on the X6200, the hand mic PTT, VOX, KEY jack and
+  the radio's CW key use the receive dial. If that dial is outside the
+  transponder, the radio holds those inputs at 0 W and refuses CW. The
+  side PTT key and apps can still use a valid transmit VFO.
+- With two IFs on the X6100, a change to IF shift during an app's
+  transmission takes effect when the radio returns to the dial.
 - With two IFs the X6200's **hand mic PTT, VOX, KEY jack** and the CW the
   radio keys itself (messages, the CW keyboard, a USB paddle) do not work: its
   base keys those on the frequency it listens on, whatever split says (#201),
@@ -11588,7 +11594,8 @@ For live directed messages in **JS8Spotter**, open JS8 on the radio. In
 JS8Spotter's settings, enter the radio's LAN IPv4 address and TCP port
 **2442**. Keep the computer on the same local network. The radio listens
 while JS8 is open and sends complete `RX.DIRECTED` messages, including
-traffic for other stations and groups. This receive-only subset of the
+traffic for other stations and groups. On [QO-100](#qo-100), `DIAL` is the
+downlink in Hz and `FREQ` includes the audio offset. This receive-only subset of the
 JS8Call API answers callsign and speed queries. JS8Spotter cannot change
 the speed or transmit through it. Use a trusted network as there is no
 password.

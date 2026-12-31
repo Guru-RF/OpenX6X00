@@ -216,7 +216,7 @@ bool js8_tcp_poll(const char *call, int speed, int64_t mono_ms, int64_t utc_ms) 
     return listening;
 }
 
-void js8_tcp_message(const js8_rx_msg_t *msg, const char *grid, int dial_hz, int64_t utc_ms) {
+void js8_tcp_message(const js8_rx_msg_t *msg, const char *grid, int64_t dial_hz, int64_t utc_ms) {
     if (msg->tx || msg->partial || !msg->from[0] || !msg->to[0] || msg->checksum < 0)
         return;
     if (std::ranges::none_of(clients, [](const Client &c) { return c.fd >= 0; }))

@@ -796,6 +796,14 @@ static bool sat_two_ifs(void) {
     return qo100_two_ifs(&q) && qo100_here(&q, vfo_freq(true));
 }
 
+/* When the base keys the dial itself, a valid split TX VFO cannot make the RX converter or a dial outside
+ * the transponder safe to key. */
+static bool sat_dial_refused(int32_t dial) {
+    qo100_t q = sat_conv();
+
+    return qo100_here(&q, dial) && (qo100_two_ifs(&q) || !qo100_tx_if(&q, dial));
+}
+
 /* The radio transmits elsewhere than on its dial */
 static bool tx_apart(void) {
     return param_i_get(cfg_band_split) || sat_two_ifs();
@@ -911,6 +919,27 @@ const char *radio_sat_no(void) {
  * knob turned in an app's slot, the slot's end) */
 static atomic_bool split_held;
 static atomic_bool cur_on_tx;
+
+/* Under the radio lock. While an app owns the X6100's active VFO on QO-100 with two IFs, keep the shift it
+ * started with. Apply the latest setting when vfo_send takes that VFO back to the dial. */
+static int32_t if_shift_sent;
+static bool    if_shift_deferred;
+
+static void send_if_shift(int32_t shift) {
+    if (shift) {
+        hw_set_i(HW_IF_SHIFT_HZ, shift);
+    }
+    hw_set_i(HW_IF_SHIFT_ON, shift != 0);
+    if_shift_sent = shift;
+    if_shift_deferred = false;
+}
+
+/* The app can take the VFO between a change of setting and its observer. On two IFs compensate for the
+ * shift already at the base, including when the app sends its frequency again during the slot. */
+static int32_t vfo_if_shift(void) {
+    return if_shift_deferred || sat_base_tx() ? if_shift_sent : param_i_get(cfg_band_if_shift);
+}
+
 /* The X6200's PTT in split (ptt_moves) has the VFO in use on the TX frequency until it lets go, whoever moved it there:
  * what ends under it (a voice message, an app's slot, the SWR scan's window) does not take that VFO back to the dial,
  * nor does the knob or anything else that sends the base that VFO (on_vfo_freq_change). Set before the move */
@@ -945,16 +974,17 @@ static bool ptt_moves(void) {
 
 /* wr12: the base on the X6200's WR12's IF, or on its way: nothing keys (#134) */
 static bool key_refused(int32_t *freq, bool keys_dial, bool wr12) {
-    int32_t f    = radio_tx_freq();
-    bool    dial = wr12 || (keys_dial && sat_two_ifs());    /* QO-100's RX converter there: nothing keys that either */
+    int32_t f       = radio_tx_freq();
+    int32_t dial    = vfo_freq(true);
+    bool    blocked = wr12 || (keys_dial && sat_dial_refused(dial));
 
-    if (dial || (!cfg_tx_refusal(f) && keys_dial)) {
-        f = vfo_freq(true);
+    if (blocked || (keys_dial && !cfg_tx_refusal(f))) {
+        f = dial;
     }
     if (freq) {
         *freq = f;
     }
-    return atomic_load(&listen_only) || dial || cfg_tx_refusal(f) != NULL;
+    return atomic_load(&listen_only) || blocked || cfg_tx_refusal(f) != NULL;
 }
 
 bool radio_key_refused(int32_t *freq) {
@@ -1013,10 +1043,12 @@ void radio_set_tx_freq(int32_t freq) {
     /* The base transmits its IF shift above the frequency it has: taken off, as vfo_send does on the dial. With Cursor
      * (#243) it is the line's distance from the LO, up to 40 kHz, in NFM 12.5 kHz (cfg/fm_shift.h). Not on a base
      * without one, whatever the band has saved from another base */
-    int32_t shift = cfg_transverter_shift_for(freq) +
-                    (radio_caps() & HW_CAP_IF_SHIFT ? param_i_get(cfg_band_if_shift) : 0);
+    int32_t shift = cfg_transverter_shift_for(freq);
 
     radio_lock();
+    if (radio_caps() & HW_CAP_IF_SHIFT) {
+        shift += vfo_if_shift();
+    }
     hw_vfo_set_freq(vfo, freq - shift + vfo_carrier(vfo));
     atomic_store(&cur_on_tx, true);
     radio_unlock();
@@ -1469,13 +1501,14 @@ static bool tx_refused_at(int32_t freq, tx_by_t by) {
     return true;
 }
 
-/* The base would key the dial (split_keys_dial): with QO-100's two IFs that is the RX converter's, the trainer's key
- * too, elsewhere as any frequency */
+/* The GUI's CW key uses the same dial as the base's own keys, including in the trainer. */
 static bool tx_refused_dial(tx_by_t by) {
-    if (!sat_two_ifs()) {
-        return tx_refused_at(vfo_freq(true), by);
+    int32_t dial = vfo_freq(true);
+
+    if (!sat_dial_refused(dial)) {
+        return tx_refused_at(dial, by);
     }
-    tx_refused_say(vfo_freq(true));
+    tx_refused_say(dial);
     return true;
 }
 
@@ -1487,10 +1520,13 @@ static bool sat_say_no_tx(const char *what, int32_t freq, bool now) {
     char        mhz[24];
     const char *no = radio_sat_no();
 
-    if (!radio_sat(&s) || (freq && !(sat_two_ifs() && freq != s.tx_if && freq == vfo_freq(true)))) {
+    if (!radio_sat(&s)) {
         return false;
     }
-    if (freq) {
+    if (freq && (freq == s.tx_if || freq != vfo_freq(true) || !sat_dial_refused(freq))) {
+        return false;
+    }
+    if (freq && sat_two_ifs()) {
         if (now) {
             msg_update_text_fmt("%s: QO-100 with two IFs", what);
         } else {
@@ -1498,6 +1534,10 @@ static bool sat_say_no_tx(const char *what, int32_t freq, bool now) {
         }
         msg_schedule_text_fmt("Use the radio's PTT key");
         return true;
+    }
+    if (freq) {
+        qo100_t q = sat_conv();
+        s.up = qo100_up(&q, freq);    /* the dial the key would send, even in split */
     }
     snprintf(mhz, sizeof(mhz), "%d.%03d MHz", (int)(s.up / 1000000), (int)(s.up / 1000 % 1000));
     if (now) {
@@ -2597,7 +2637,6 @@ static void vfo_send(radio_vfo_t vfo, bool leave_tx) {
         return;
     }
     int32_t shift = cfg_transverter_shift_for(new_val);
-    shift += param_i_get(cfg_band_if_shift);
     int32_t carrier = vfo_carrier(sat && !param_i_get(cfg_band_split) ? (radio_vfo_t)!vfo : vfo);
     radio_lock();
     bool ptt = atomic_load(&ptt_moved);
@@ -2607,10 +2646,12 @@ static void vfo_send(radio_vfo_t vfo, bool leave_tx) {
     }
     if (cur) {
         sat_route_hold();   /* onto QO-100 or off it on the X6100: 0 W before this VFO moves */
-    }
-    if (cur) {
+        if (if_shift_deferred) {
+            send_if_shift(param_i_get(cfg_band_if_shift));
+        }
         atomic_store(&cur_on_tx, ptt);      /* on the dial, not an app's TX frequency: it keys here (band_hold_early) */
     }
+    shift += vfo_if_shift();
     /* The VFO in use where the X6200's WR12 receives (#134): the base on the WR12's IF, held at 0 W and its open TX
      * shut before it goes there (open_tx_look), whatever the frequency allows (54-55 MHz with TX outside the bands on);
      * the other VFO on its own. Under PTT (ptt_moved) the VFO in use stays on the TX frequency, the dial and the WR12
@@ -3022,14 +3063,14 @@ static void on_if_shift_change(Subject *subj, void *user_data) {
     int32_t cur_freq = cparam_i_get(cfg_fg_freq);
 
     LV_LOG_USER("Shift: %d, cur_freq: %d\n", shift, cur_freq);
-    if (shift != 0) {
-        radio_lock();
-        hw_set_i(HW_IF_SHIFT_HZ, shift);
-        hw_set_i(HW_IF_SHIFT_ON, true);
+    radio_lock();
+    if (sat_base_tx() && atomic_load(&cur_on_tx)) {
+        if_shift_deferred = true;
         radio_unlock();
-    } else {
-        WITH_RADIO_LOCK(hw_set_i(HW_IF_SHIFT_ON, false));
+        return;
     }
+    send_if_shift(shift);
+    radio_unlock();
     /* It is the base's for both VFOs: split transmits on the other one, and the VFO key goes there. With Cursor it goes
      * with every step of the dial (#243), in NFM it comes and goes with the mode and split (#734) */
     radio_vfo_t vfo = param_i_get(cfg_band_current_vfo);
