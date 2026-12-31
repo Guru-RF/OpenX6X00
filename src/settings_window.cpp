@@ -5245,21 +5245,8 @@ static uint16_t digital_cap_index() {
     return watts == 5 ? 0 : watts == 10 ? 2 : 1;
 }
 
-static void digital_cap_cb(lv_event_t *e) {
-    lv_obj_t *dd = lv_event_get_target(e);
-    static constexpr int watts[] = {5, 7, 10};
-    uint16_t index = lv_dropdown_get_selected(dd);
-    if (index >= std::size(watts)) return;
-    int choice = watts[index];
-
-    wl_menu_close();
-    if (choice != 10 || cfg_sm.p_digi_10w_confirmed.get()) {
-        cfg_sm.p_digi_cap.set(choice);
-        cfg_api_flush_all();
-        return;
-    }
-    // Leave the previous ceiling in effect and on screen until the operator accepts.
-    lv_dropdown_set_selected(dd, digital_cap_index());
+static void digital_cap_warning(void *arg) {
+    auto *dd = static_cast<lv_obj_t *>(arg);
     wl_tab = "TX Cal";
     wl_menu_open("Above the usual 7 W digital cap\nThe radio can overheat", {
         {"Cancel", "", nullptr},
@@ -5270,6 +5257,26 @@ static void digital_cap_cb(lv_event_t *e) {
             lv_dropdown_set_selected(dd, digital_cap_index());
         }},
     });
+}
+
+static void digital_cap_cb(lv_event_t *e) {
+    lv_obj_t *dd = lv_event_get_target(e);
+    static constexpr int watts[] = {5, 7, 10};
+    uint16_t index = lv_dropdown_get_selected(dd);
+    if (index >= std::size(watts)) return;
+    int choice = watts[index];
+
+    lv_async_call_cancel(digital_cap_warning, dd);
+    wl_menu_close();
+    if (choice != 10 || cfg_sm.p_digi_10w_confirmed.get()) {
+        cfg_sm.p_digi_cap.set(choice);
+        cfg_api_flush_all();
+        return;
+    }
+    // Leave the previous ceiling in effect and on screen until the operator accepts.
+    lv_dropdown_set_selected(dd, digital_cap_index());
+    // The encoder still sends Enter to the focused object after VALUE_CHANGED.
+    lv_async_call(digital_cap_warning, dd);
 }
 
 /* TX CAL: the transmitter's calibration and CESSB, per band where the base keeps them per band */
@@ -5310,7 +5317,10 @@ static void make_txcal_page() {
     row = card_begin("TX PROTECTION");
     row = make_swr_protect(row);
     wl_row_label(row, "Digital power cap");
-    row_choice(row++, 1, 3, SMALL_3, "5 W\n7 W\n10 W", digital_cap_index(), digital_cap_cb, NULL);
+    auto *cap = row_choice(row++, 1, 3, SMALL_3, "5 W\n7 W\n10 W", digital_cap_index(), digital_cap_cb, NULL);
+    lv_obj_add_event_cb(cap, [](lv_event_t *e) {
+        lv_async_call_cancel(digital_cap_warning, lv_event_get_target(e));
+    }, LV_EVENT_DELETE, nullptr);
     row = make_tx_bands(row);
     card_end(row);
 
