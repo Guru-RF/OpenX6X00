@@ -9649,7 +9649,7 @@ card. No SSH needed.
 In **Operating > eQSL**, enter your eQSL username and password. **Test connection** tries the login as typed, before you save. It sends a record without a callsign so it cannot create a card. Switch on **Upload to eQSL** and **Save**. The radio sends new contacts directly to [eQSL.cc](https://www.eqsl.cc/qslcard/ImportADIF.txt) over HTTPS. Wavelog and QRZ have their own switches.
 
 - For one QTH, enter the nickname exactly as it appears in your eQSL profile. Capitalization matters. Leave it empty to let eQSL choose by QSO date.
-- For several QTHs, choose **By the radio's callsign**. Enter one pair per line, for example `ON6URE=Home` and `ON6URE/P=Field Day`. The radio uses the station callsign logged with each QSO. Contacts without a matching nickname wait while the others go through.
+- For several QTHs, choose **By the radio's callsign**. Enter one pair per line, for example `ON6URE=Home` and `ON6URE/P=Field Day`. The radio uses the station callsign logged with each QSO. If a nickname is missing or eQSL refuses it for the QSO date, that contact waits while the others go through.
 - Daily and activation logs share the same upload rules. Only contacts from the time you enable uploads go out. CB contacts stay on the radio. A contact without a mode waits until you set one on the Logs page.
 - A few seconds after logging, the display says “eQSL: DL1ABC uploaded” or “eQSL: DL1ABC was already there”. The radio remembers both results and skips that QSO on later reads, even if you edit its report.
 - Offline contacts wait in `/mnt/field/eqsl.queue`. The radio retries at the next QSO, about a minute after startup and every five minutes after a connection failure. **Send now** uses the saved settings. **Operating > QSO uploads** lists waiting, sent and refused contacts. Correct a refused record on the Logs page before trying it again.
@@ -9672,7 +9672,8 @@ the firmware has GMA's numeric software ID for OpenX6X00 (`LOGC` in
   QSO and every five minutes after a connection failure. Switching off pauses
   the queue. Switching on resumes it and starts collecting new QSOs from
   that point. **Operating > QSO uploads** shows waiting and sent contacts.
-  Once GMA confirms a contact, editing its report does not send it again.
+  If GMA refuses a QSO, it stays in the queue while the radio tries the next
+  one. Once GMA confirms a contact, editing its report does not send it again.
 - The radio stores your username and password in `/mnt/field/gma.conf`.
   Files and Backup exclude it. The page shows only whether a password is set.
   Leave the password blank to keep it. **Clear** removes it and turns live

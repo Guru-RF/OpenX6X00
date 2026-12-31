@@ -125,6 +125,25 @@ class EqslTest(unittest.TestCase):
         self.assertIn(b"<APP_EQSL_QTH_NICKNAME:9>Field Day", self.conn.request.call_args.args[2])
         self.assertEqual(self.queue(), [])
 
+    def test_login_refusal_stops_the_queue(self):
+        self.day.write_text(qso() + qso(call="G4ABC", when="121202"))
+        self.reply(AUTH + b" for date")
+        self.assertIn("username or password refused, 2 QSOs waiting", self.worker.sync())
+        self.conn.request.assert_called_once()
+
+    def test_refused_nickname_waits_while_another_station_uploads(self):
+        self.day.write_text(qso(me="ON6URE/P") + qso(call="G4ABC", when="121202"))
+        self.config("auto=1\nqth.ON6URE=Home\nqth.ON6URE/P=Wrong\n")
+        refused = b"Error: QTH nickname not valid for date"
+        self.conn.getresponse.return_value.read.side_effect = [refused, OK, OK]
+        self.assertIn("G4ABC uploaded", self.worker.sync())
+        self.assertEqual([(q["call"], q["why"]) for q in self.queue()],
+                         [("DL1ABC", "check QTH nickname and account dates")])
+        self.config("auto=1\nqth.ON6URE=Home\nqth.ON6URE/P=Field Day\n")
+        self.assertEqual(self.load().sync(), "ok 1 eQSL: DL1ABC uploaded")
+        self.assertIn(b"Field Day", self.conn.request.call_args.args[2])
+        self.assertEqual(self.queue(), [])
+
     def test_off_old_cb_modeless_and_deleted(self):
         self.config(enabled=0)
         self.assertEqual(self.worker.sync(), "off")
@@ -166,6 +185,9 @@ class EqslTest(unittest.TestCase):
         self.assertNotIn(b"<call:", body)
         self.reply(AUTH)
         with self.assertRaisesRegex(self.worker.logs.Fail, "username or password refused"):
+            self.worker.test(auth)
+        self.reply(b"Error: Multiple accounts for date")
+        with self.assertRaisesRegex(self.worker.logs.Fail, "check QTH nickname"):
             self.worker.test(auth)
         self.assertFalse((self.field / "eqsl.queue").exists())
 

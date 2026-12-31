@@ -82,9 +82,9 @@ def post(auth, logc, qso):
     if not isinstance(reply, dict) or "EXIT_ERROR" not in reply:
         raise logs.Retry("not GMA's answer")
     if reply["EXIT_ERROR"] != "NONE" or reply.get("CHECKLOG") != "all fine":
-        raise logs.Fail("check account and QSO")
+        raise logs.Wait("check account and QSO")
     if not any(str(reply.get(k)) == "1" for k in ("ACTQSOINS", "ACTQSOUPD", "CHSQSOINS", "CHSQSOUPD")):
-        raise logs.Fail("no QSO confirmed")
+        raise logs.Wait("no QSO confirmed")
     return "ok"
 
 
