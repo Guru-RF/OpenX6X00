@@ -7,6 +7,7 @@
 #include "cfg/cfg_api.h"
 #include "gui_styles.h"
 #include "msg_box.h"
+#include "key_input.h"
 #include "screen_main.h"
 #include "text_popup.h"
 #include "util.h"
@@ -25,7 +26,8 @@ static const char *const modes[] = {"USB", "LSB", "AM", "FM"};
 
 static void list_cb(lv_event_t *e);
 static void show_dial(void);
-static void edit(void);
+static void edit(int focus);
+static void key_cb(lv_event_t *e);
 
 bool sdr_ui_open(void) { return panel != NULL; }
 
@@ -59,22 +61,32 @@ static lv_obj_t *button(lv_obj_t *p, int x, int y, int w, const char *text, lv_e
     lv_obj_set_style_border_color(o, TC(text_dim), 0);
     lv_obj_set_style_bg_color(o, TC(sel_bg), LV_STATE_PRESSED);
     lv_obj_add_event_cb(o, cb, LV_EVENT_CLICKED, (void *)(intptr_t)id);
-    return label(o, text, w - 12, &sony_22, TC(text));
+    lv_obj_t *l = label(o, text, w - 12, &sony_22, TC(text));
+    if (p != parent) {   /* the main screen keeps the MFK until the list opens */
+        lv_obj_set_style_border_width(o, 3, LV_STATE_FOCUSED);
+        lv_obj_set_style_border_color(o, TC(sel_border), LV_STATE_FOCUSED);
+        lv_obj_add_flag(o, LV_OBJ_FLAG_SCROLL_ON_FOCUS);
+        lv_obj_add_event_cb(o, key_cb, LV_EVENT_KEY, NULL);
+        lv_group_add_obj(keyboard_group, o);
+    }
+    return l;
 }
 
 static int id_of(lv_event_t *e) {
     return (intptr_t)lv_event_get_user_data(e);
 }
 
-static void clear(void) {
+static void clear(bool leaving) {
     if (timer) lv_timer_del(timer);
     timer = NULL;
     if (panel) lv_obj_del(panel);
     panel = dial = NULL;
+    if (leaving) main_screen_keys_enable(true);
 }
 
 static void page(const char *title) {
-    clear();
+    if (!panel) main_screen_keys_enable(false);
+    clear(false);
     panel = box(parent, 0, 0, BOARD_DISP_W, BOARD_DISP_H, TC(bg));
     lv_obj_t *l = label(panel, title, 440, &sony_28, TC(accent));
     lv_obj_align(l, LV_ALIGN_TOP_LEFT, 26, 24);
@@ -86,7 +98,7 @@ static void select_cb(lv_event_t *e) {
     if (textarea_window_is_open()) return;
     if (!index) {
         sdr_select(0, 0, NULL);
-        clear();
+        clear(true);
         return;
     }
     int local = cparam_i_get(cfg_cur_mode);
@@ -106,7 +118,7 @@ static void back_cb(lv_event_t *e) {
     if (textarea_window_is_open()) return;
     memset(&draft, 0, sizeof(draft));
     if (sdr_selected()) show_dial();
-    else clear();
+    else clear(true);
 }
 
 static void delete_cb(lv_event_t *e) {
@@ -124,11 +136,15 @@ static void delete_cb(lv_event_t *e) {
 
 static void add_cb(lv_event_t *e) {
     memset(&draft, 0, sizeof(draft));
-    edit();
+    edit(-1);
 }
 
 static void list_cb(lv_event_t *e) {
-    if (textarea_window_is_open() || (!panel && !main_screen_has_keys())) return;
+    if (panel || main_screen_has_keys()) sdr_ui_show();
+}
+
+void sdr_ui_show(void) {
+    if (textarea_window_is_open()) return;
     confirm = NULL;
     page("Receiver");
     button(panel, 486, 14, 150, "Add SDR", add_cb, 0);
@@ -141,7 +157,10 @@ static void list_cb(lv_event_t *e) {
         char name[96];
         snprintf(name, sizeof(name), "%s%s%s", r->name, i ? "    /    " : "", i ? sdr_kind_name[r->kind] : "");
         lv_obj_t *l = button(rows, 0, i * 62, 594, name, select_cb, i);
-        if (sdr_selected() == i) lv_obj_set_style_text_color(l, TC(accent), 0);
+        if (sdr_selected() == i) {
+            lv_obj_set_style_text_color(l, TC(accent), 0);
+            lv_group_focus_obj(lv_obj_get_parent(l));
+        }
         if (i) button(rows, 606, i * 62, 136, "Delete", delete_cb, i);
     }
 }
@@ -168,9 +187,15 @@ static bool accept(void) {
     } else {
         if (strlen(value) >= (size_t)caps[field]) return false;
         strcpy(fields[field], value);
-        edit();
     }
     return true;
+}
+
+/* Only the keyboard has the knob while typing. Return to the same field on OK or Cancel. */
+static void field_closed(lv_event_t *e) {
+    lv_group_set_editing(keyboard_group, false);
+    if (field == HZ) show_dial();
+    else edit(field);
 }
 
 static void field_cb(lv_event_t *e) {
@@ -178,7 +203,9 @@ static void field_cb(lv_event_t *e) {
     field = id_of(e);
     char title[48];
     snprintf(title, sizeof(title), "%s ", _(titles[field]));
-    textarea_window_open_w_label(accept, NULL, title);
+    lv_group_remove_all_objs(keyboard_group);
+    lv_obj_t *window = textarea_window_open_w_label(accept, NULL, title);
+    lv_obj_add_event_cb(window, field_closed, LV_EVENT_DELETE, NULL);
     if (field == HZ) {
         textarea_window_digits();
     } else {
@@ -194,7 +221,7 @@ static void field_cb(lv_event_t *e) {
 static void kind_cb(lv_event_t *e) {
     if (textarea_window_is_open()) return;
     draft.kind = (draft.kind + 1) % SDR_KINDS;
-    edit();
+    edit(-1);
 }
 
 static void done_cb(lv_event_t *e) {
@@ -208,7 +235,7 @@ static void done_cb(lv_event_t *e) {
     list_cb(NULL);
 }
 
-static void edit(void) {
+static void edit(int focus) {
     page("Add SDR");
     button(panel, 486, 14, 150, "Save", done_cb, 1);
     button(panel, 648, 14, 128, "Cancel", done_cb, 0);
@@ -218,7 +245,8 @@ static void edit(void) {
         lv_obj_align(l, LV_ALIGN_TOP_LEFT, 16, y + 12);
         const char *value = i < 0 ? sdr_kind_name[draft.kind] : !*fields[i] ? (i >= CALL ? "Optional" : "Required") :
                             i == PASSWORD ? "********" : fields[i];
-        button(panel, 186, y, 590, value, i < 0 ? kind_cb : field_cb, i);
+        lv_obj_t *value_label = button(panel, 186, y, 590, value, i < 0 ? kind_cb : field_cb, i);
+        if (i == focus) lv_group_focus_obj(lv_obj_get_parent(value_label));
     }
 }
 
@@ -245,7 +273,9 @@ static void cycle_cb(lv_event_t *e) {
             }
         }
     }
-    show_dial();
+    lv_obj_t *l = lv_obj_get_child(lv_event_get_target(e), 0);
+    if (id_of(e)) lv_label_set_text_fmt(l, "Step %d Hz", steps[step_index]);
+    else lv_label_set_text(l, sdr_mode());
 }
 
 static void show_dial(void) {
@@ -256,6 +286,7 @@ static void show_dial(void) {
     lv_obj_t *l = label(panel, "Receive only", 700, &sony_24, TC(accent));
     lv_obj_align(l, LV_ALIGN_TOP_MID, 0, 104);
     dial = button(panel, 130, 170, 540, "", field_cb, HZ);
+    lv_group_focus_obj(lv_obj_get_parent(dial));
     lv_obj_set_height(lv_obj_get_parent(dial), 86);
     lv_obj_set_style_text_font(dial, &sony_60, 0);
     readout();
@@ -275,15 +306,15 @@ bool sdr_ui_turn(int diff) {
     return true;
 }
 
-bool sdr_ui_key(uint32_t key) {
-    if (!panel) return false;
-    switch (key) {
-        case '-': case '=': sdr_ui_turn(key == '-' ? -1 : 1); break;
+static void key_cb(lv_event_t *e) {
+    switch (lv_event_get_key(e)) {
+        case LV_KEY_LEFT: case LV_KEY_UP: lv_group_focus_prev(keyboard_group); break;
+        case LV_KEY_RIGHT: case LV_KEY_DOWN: lv_group_focus_next(keyboard_group); break;
+        case '-': case '=': sdr_ui_turn(lv_event_get_key(e) == '-' ? -1 : 1); break;
         case '[': case KEY_VOL_LEFT_EDIT: case KEY_VOL_LEFT_SELECT: main_screen_media_vol(-1); break;
         case ']': case KEY_VOL_RIGHT_EDIT: case KEY_VOL_RIGHT_SELECT: main_screen_media_vol(1); break;
         case LV_KEY_ESC: if (!dial) back_cb(NULL); break;
     }
-    return true;
 }
 
 void sdr_ui_init(lv_obj_t *screen) {

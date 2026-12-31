@@ -915,6 +915,12 @@ void main_screen_action(press_action_t action) {
         case ACTION_NONE:
             if (voice_auto_active()) voice_say_text_fmt("No action set");
             break;
+        case ACTION_RX_SDR:
+            /* The APP grid can be over the Frequency button when it is held. */
+            if (dialog_type_is_run(dialog_apps)) dialog_destruct();
+            else if (!main_screen_has_keys()) break;
+            sdr_ui_show();
+            break;
         case ACTION_SCREENSHOT:     screenshot_take(); break;
         case ACTION_RECORDER:       recorder_set_on(!recorder_is_on()); break;
         case ACTION_SCREEN_REC:     screen_rec_toggle(); break;
@@ -2360,7 +2366,7 @@ void main_screen_mfk(int dir) {
 static void spectrum_key_cb(lv_event_t *e) {
     uint32_t key = *(uint32_t *)lv_event_get_param(e);
 
-    if (sdr_ui_key(key)) return;
+    if (sdr_ui_open()) return;
     voice_trace("spectrum key %u", key);
     bool from_vol = key == KEY_VOL_PRESS;
     if (from_vol) {

@@ -13,6 +13,10 @@ closed v0.129, finds the same things under these names:
 
 ## APP grid
 
+On the button bar below the grid, hold **Frequency** to open
+[RX / SDR](MANUAL.md#web-sdrs). Turn the MFK to choose a receiver and
+press to listen.
+
 | Here | There (v0.129) | What it is |
 |---|---|---|
 | Modes, "FT8, JS8, PSK, SSTV..." | Modes, "FT8, JS8, PSK, RTTY, SSTV..." | the digital modes grid |
