@@ -6462,7 +6462,9 @@ The buttons:
   takes it; nothing is logged before you save.
 - The MSG > CW messages are keyed as typed lines; in them {HIS} is the
   console's station. `{LOG}` saves that station and the reports shown by
-  Log QSO without opening the box.
+  Log QSO without opening the box. In CW Console and CW Keyboard, logging
+  waits for the radio to accept the first key down. A refused send leaves
+  the log unchanged.
 - Clear empties the text, the station, the calls heard and the line.
 
 Limits, as of this version:

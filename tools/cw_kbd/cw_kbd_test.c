@@ -88,9 +88,9 @@ int32_t cparam_i_get(const ComputedParamInt *p) {
 }
 
 int params_msg_cw_list(char (*out)[PARAMS_MSG_CW_LEN], int max) {
-    (void)out;
-    (void)max;
-    return 0;
+    if (!max) return 0;
+    strcpy(out[0], "{HIS} TU {LOG}");
+    return 1;
 }
 
 /* The window: where app_window.c puts it, plain */
@@ -164,12 +164,31 @@ static bool keying_on;
 static int  key_at;
 static cw_encoder_state_t keyer = CW_ENCODER_IDLE;
 
+static bool refused, refuse_first_key;
+static unsigned keyed_no;
+bool radio_key_refused(int32_t *hz) {
+    if (hz) *hz = 7100000;
+    return refused;
+}
+bool radio_say_no_tx(const char *what, int32_t hz, bool now) {
+    (void)what; (void)hz; (void)now;
+    return true;
+}
+bool radio_say_no_data(const char *what, bool now) { (void)what; (void)now; return false; }
+const char *cw_field_dx_call(void) { return "DL1ABC"; }
+unsigned cw_encoder_keyed(void) { return keyed_no; }
+
+static unsigned sends, logged;
+unsigned cw_encoder_sending(void) { return keyer == CW_ENCODER_IDLE ? 0 : sends; }
+
 unsigned cw_encoder_send(const char *text, bool beacon) {
     (void)text;
     (void)beacon;
     keyer  = keying_on ? CW_ENCODER_SEND : CW_ENCODER_IDLE;
     key_at = 0;
-    return 1;
+    sends++;
+    if (!refuse_first_key && !keying_on) keyed_no = sends;
+    return sends;
 }
 
 void cw_encoder_stop() {
@@ -186,7 +205,10 @@ int cw_encoder_sent() {
 
 params_t params;
 const char *panel_last_call(void) { return ""; }
-void cw_field_log_qso(const char *line) { (void)line; abort(); }
+void cw_field_log_qso(const char *line) {
+    if (strcmp(line, "DL1ABC")) abort();
+    logged++;
+}
 
 /* font_select.c's question to the GUI's languages (src/i18n.cpp): no language font, English */
 const char *i18n_font(void) {
@@ -679,6 +701,28 @@ int main(void) {
     display();
 
     as_it_was();
+
+    open_kbd(FONT_SONY, false);
+    button_data_t *msg = dialog_cw_kbd->btn_page->items[0]->next->items[1];
+    refused = true;
+    msg->press(msg);
+    refused = false;
+    tick();
+    check(!sends && !logged, "refused {LOG} discarded");
+    refuse_first_key = true;
+    msg->press(msg);
+    tick();
+    check(sends == 1 && !logged, "first key refused after the keyer started");
+    refuse_first_key = false;
+    keying_on = true;
+    msg->press(msg);
+    tick();
+    check(!logged, "wait for the first key down");
+    keyed_no = sends;
+    tick();
+    tick();
+    check(sends == 2 && logged == 1, "the next accepted {LOG} logs once");
+    close_kbd();
 
     kbd_cases("the stock font", FONT_SONY, false);
     kbd_cases("Roboto", FONT_ROBOTO, false);
