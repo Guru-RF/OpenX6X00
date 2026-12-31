@@ -778,7 +778,10 @@ static void readiness_cb(void *arg) {
     else if (ctl_transmitting()) no = "radio transmitting";
     else if (!no && radio_key_refused(&hz)) {
         no = cfg_tx_refusal_text(hz, why, sizeof(why));
-        if (!no) no = "QO-100 with two IFs";    /* the X6200's base would key the dial, allowed or not (#394) */
+        if (!no) {    /* The base keys the dial in split, even with a valid TX VFO. */
+            no = cfg_sm.p_qo100_rx_if.get() == cfg_sm.p_qo100_tx_if.get()
+                     ? "QO-100: no uplink there" : "QO-100 with two IFs";
+        }
     }
     cJSON_AddStringToObject(o, "refusal", no ? no : "");
 }

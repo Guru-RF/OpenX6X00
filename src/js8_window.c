@@ -7822,7 +7822,7 @@ static void remote_msg(const js8_rx_msg_t *msg) {
     if (!msg->tx && msg->from[0] && find_station(msg->from, &st)) snprintf(r.grid, sizeof(r.grid), "%s", st.grid);
     snprintf(r.text, sizeof(r.text), "%s", msg->text);
     remote_server_js8_msg(&r);
-    js8_tcp_message(msg, r.grid, cparam_i_get(cfg_fg_freq), now_wall_ms());
+    js8_tcp_message(msg, r.grid, radio_shown_hz(cparam_i_get(cfg_fg_freq)), now_wall_ms());
 }
 
 /* Every third row of the waterfall: five a second, enough for the page, a third of the bytes */

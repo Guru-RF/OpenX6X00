@@ -3939,6 +3939,12 @@ name, beside the switch and when you press PTT:
 | An RX IF above 55 MHz (an LNB on 739.500) | no: "X6100 receives only to 55 MHz" | with the WR12, up to 1 GHz; TX as the line above |
 | A TX IF above 55 MHz (144 or 432 MHz) that no transverter covers | no: "X6100 transmits only to 55 MHz" | no: "X6200 transmits only to 55 MHz" |
 
+- With one IF and split on the X6200, the hand mic PTT, VOX, KEY jack and
+  the radio's CW key use the receive dial. If that dial is outside the
+  transponder, the radio holds those inputs at 0 W and refuses CW. The
+  side PTT key and apps can still use a valid transmit VFO.
+- With two IFs on the X6100, a change to IF shift during an app's
+  transmission takes effect when the radio returns to the dial.
 - With two IFs the X6200's **hand mic PTT, VOX, KEY jack** and the CW the
   radio keys itself (messages, the CW keyboard, a USB paddle) do not work: its
   base keys those on the frequency it listens on, whatever split says (#201),
@@ -9643,7 +9649,7 @@ card. No SSH needed.
 In **Operating > eQSL**, enter your eQSL username and password. **Test connection** tries the login as typed, before you save. It sends a record without a callsign so it cannot create a card. Switch on **Upload to eQSL** and **Save**. The radio sends new contacts directly to [eQSL.cc](https://www.eqsl.cc/qslcard/ImportADIF.txt) over HTTPS. Wavelog and QRZ have their own switches.
 
 - For one QTH, enter the nickname exactly as it appears in your eQSL profile. Capitalization matters. Leave it empty to let eQSL choose by QSO date.
-- For several QTHs, choose **By the radio's callsign**. Enter one pair per line, for example `ON6URE=Home` and `ON6URE/P=Field Day`. The radio uses the station callsign logged with each QSO. Contacts without a matching nickname wait while the others go through.
+- For several QTHs, choose **By the radio's callsign**. Enter one pair per line, for example `ON6URE=Home` and `ON6URE/P=Field Day`. The radio uses the station callsign logged with each QSO. If a nickname is missing or eQSL refuses it for the QSO date, that contact waits while the others go through.
 - Daily and activation logs share the same upload rules. Only contacts from the time you enable uploads go out. CB contacts stay on the radio. A contact without a mode waits until you set one on the Logs page.
 - A few seconds after logging, the display says “eQSL: DL1ABC uploaded” or “eQSL: DL1ABC was already there”. The radio remembers both results and skips that QSO on later reads, even if you edit its report.
 - Offline contacts wait in `/mnt/field/eqsl.queue`. The radio retries at the next QSO, about a minute after startup and every five minutes after a connection failure. **Send now** uses the saved settings. **Operating > QSO uploads** lists waiting, sent and refused contacts. Correct a refused record on the Logs page before trying it again.
@@ -9666,7 +9672,8 @@ the firmware has GMA's numeric software ID for OpenX6X00 (`LOGC` in
   QSO and every five minutes after a connection failure. Switching off pauses
   the queue. Switching on resumes it and starts collecting new QSOs from
   that point. **Operating > QSO uploads** shows waiting and sent contacts.
-  Once GMA confirms a contact, editing its report does not send it again.
+  If GMA refuses a QSO, it stays in the queue while the radio tries the next
+  one. Once GMA confirms a contact, editing its report does not send it again.
 - The radio stores your username and password in `/mnt/field/gma.conf`.
   Files and Backup exclude it. The page shows only whether a password is set.
   Leave the password blank to keep it. **Clear** removes it and turns live
@@ -11620,7 +11627,8 @@ For live directed messages in **JS8Spotter**, open JS8 on the radio. In
 JS8Spotter's settings, enter the radio's LAN IPv4 address and TCP port
 **2442**. Keep the computer on the same local network. The radio listens
 while JS8 is open and sends complete `RX.DIRECTED` messages, including
-traffic for other stations and groups. This receive-only subset of the
+traffic for other stations and groups. On [QO-100](#qo-100), `DIAL` is the
+downlink in Hz and `FREQ` includes the audio offset. This receive-only subset of the
 JS8Call API answers callsign and speed queries. JS8Spotter cannot change
 the speed or transmit through it. Use a trusted network as there is no
 password.

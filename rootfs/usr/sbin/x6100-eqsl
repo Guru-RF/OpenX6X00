@@ -29,10 +29,11 @@ def answer(status, text, probe=False):
         raise logs.Retry(f"server HTTP {status}")
     text = " ".join(re.sub(r"<[^>]*>", " ", text).lower().split())
     if "error:" in text:
-        if "multiple accounts" in text or "for date" in text or "nickname" in text:
-            raise logs.Fail("check QTH nickname and account dates")
         if "no match on eqsl_user/eqsl_pswd" in text:
             raise logs.Fail("username or password refused")
+        if "multiple accounts" in text or "for date" in text or "nickname" in text:
+            error = logs.Fail if probe else logs.Wait
+            raise error("check QTH nickname and account dates")
         raise logs.Retry("server error")
     if probe:
         if "bad callsign" in text or re.search(r"result: 0 out of [01] records added\b", text):

@@ -20,7 +20,9 @@ Bench results for v1.2.4 (2026-12-20) are in Guru-RF/X6200-Baseband#1. The code 
   [1.2.4-rfg9](https://github.com/Guru-RF/X6200-Baseband/releases/tag/v1.2.4-rfg9). Its file is
   `x6200_bb_fw_1.2.4-rfg9.xgf`, 692064 bytes, SHA-256
   `e45095b1a880919359d3cbce748a6dc337f40265f5a6fcb955f25fad54506df6`. The previous release, 1.2.4-rfg3, and the
-  earlier ones remain in the list.
+  earlier ones remain in the list. [1.2.4-rfg10](https://github.com/Guru-RF/X6200-Baseband/releases/tag/v1.2.4-rfg10)
+  has no encrypted `.xgf`. The writer sends the file unchanged and the bootloader decrypts it, so the raw `.bin`
+  cannot be used for this update.
 - For **DEV-port USB receive**, 1.2.4-rfg3 feeds the left line output from the same right DAC as the speaker
   and unmutes it at the USB line-out gain.
 - **Version string:** the base reports its version ("1.2.4-rfg3"; gdyuldin's own build "1.2.4") in the same info block

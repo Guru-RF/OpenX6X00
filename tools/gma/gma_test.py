@@ -94,6 +94,26 @@ class GmaTest(unittest.TestCase):
         self.assertEqual(self.load().sync(), "ok")
         self.assertEqual(self.conn.request.call_count, 3)
 
+    def test_login_refusal_stops_the_queue(self):
+        self.enable()
+        self.log_qso()
+        self.log_qso(T + 1)
+        self.response.status = 401
+        self.assertIn("login refused, 2 QSOs waiting", self.worker.sync())
+        self.conn.request.assert_called_once()
+
+    def test_refused_qso_waits_while_next_uploads(self):
+        self.enable()
+        self.log_qso()
+        self.log_qso(T + 1)
+        self.response.read.side_effect = [json.dumps(reply).encode() for reply in
+                                          (dict(OK, CHECKLOG="bad reference"), OK, OK)]
+        self.assertIn("1 QSO waiting", self.worker.sync())
+        self.assertEqual([q["t"] for q in json.loads(self.queue.read_text())], [T])
+        self.assertEqual(self.load().sync(), "ok 1 GMA: DL1ABC uploaded")
+        sent = [json.loads(c.args[2])["QSO"][0]["ID"] for c in self.conn.request.call_args_list]
+        self.assertEqual(sent, [str(T), str(T + 1), str(T)])
+
     def test_off_and_missing_software_id(self):
         self.log_qso()
         self.assertEqual(self.worker.sync(), "off")

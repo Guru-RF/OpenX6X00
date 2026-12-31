@@ -505,7 +505,7 @@ def qsos(n):
 
 
 class Wait(Exception):
-    """Missing station settings for this QSO. Other stations can still go."""
+    """Keep this QSO in the queue and try the next one."""
 
 
 def cmd_sync(conf):
@@ -531,7 +531,7 @@ def cmd_sync(conf):
 
 def sync_queue(service, conf, deliver, once=False, eligible=None):
     """Shared by Wavelog, eQSL and GMA. An optional eligibility check filters records before queuing.
-    deliver returns ok, dupe or reject, or raises Wait (one station), Retry or Fail (whole run)."""
+    deliver returns ok, dupe or reject, or raises Wait (one QSO), Retry or Fail (whole run)."""
     name = service.lower()
     state_file = os.path.join(FIELD_DIR, name + ".state")
     queue_file = os.path.join(FIELD_DIR, name + ".queue")

@@ -320,6 +320,35 @@ static void typed(void) {
 
 #ifdef BOARD_X6200
 
+/* The X6200 keys the dial in split unless PTT or an app has moved it to the other VFO's frequency. */
+static void split_dial(void) {
+    fresh(50500000, 50500000, 50450000, 50600000);
+    set_i(cfg_band_split, 1);
+    settle();
+    screen("split below", "10489.450.000", "2400.100.000", 'B');
+    own_key("split below", 0);
+    int32_t f;
+    check(radio_key_refused(&f) && f == 50450000, "split below: dial not refused");
+    check(!radio_set_morse_key(true) && !base.key && said("No TX on 2399.950 MHz"), "split below: CW or wrong reason");
+    radio_set_morse_key(false);
+    ptt("split below", 50600000);
+    own_key("after PTT", 0);
+    slot("split below", 50600000);
+    own_key("after a slot", 0);
+    tuned("split below", 50450000, 50600000, true);
+
+    knob(51000000);
+    settle();
+    own_key("split at upper edge", 51000000);
+    check(radio_set_morse_key(true) && base.key, "split at upper edge: CW refused");
+    radio_set_morse_key(false);
+    knob(51000010);
+    settle();
+    own_key("split above", 0);
+    check(!radio_set_morse_key(true) && !base.key, "split above: CW keyed");
+    radio_set_morse_key(false);
+}
+
 /* The base on the WR12's IF and the WR12 out of its bypass on hz, nothing keyed */
 static void receives(const char *what, int32_t hz) {
     if (want.rx) {
@@ -472,6 +501,38 @@ static void two_ifs(void) {
 
 #else
 
+static void slot_shift(void) {
+    caps.more |= HW_CAP_IF_SHIFT;
+    fresh(50500000, 28500000, 50700000, 14074000);
+    radio_set_tx_freq(radio_tx_freq() + 1500);
+    radio_set_modem(true);
+    set_i(cfg_band_if_shift, 5000);
+    check(base.modem && base.pwr == 5.0f && base_tx() + base.if_shift == 28701500,
+          "IF shift moved the slot to %d Hz", (int)(base_tx() + base.if_shift));
+    radio_set_tx_freq(radio_tx_freq() + 1500);
+    check(base_tx() + base.if_shift == 28701500, "resending the tone used the pending shift");
+    set_i(cfg_band_if_shift, -2000);
+    check(base.modem && base_tx() + base.if_shift == 28701500, "second IF shift moved the slot");
+    radio_set_modem(false);
+    radio_set_tx_freq(0);
+    settle();
+    check(base.if_shift == -2000, "last IF shift lost after the slot");
+    tuned("after shifting during a slot", 50702000, 28702000, true);
+
+    set_i(cfg_band_vfob_freq, 50760000);
+    cfg_vfo_toggle();
+    settle();
+    set_quiet(cfg_band_if_shift, 0);
+    radio_set_modem(true);
+    notify_now(cfg_band_if_shift);
+    check(base.modem && base_tx() + base.if_shift == 28760000, "clearing IF shift moved the modem on B");
+    radio_set_modem(false);
+    settle();
+    check(!base.if_shift, "IF shift still on after the modem stopped");
+    tuned("after clearing the shift on B", 28760000, 50760000, true);
+    caps.more &= ~HW_CAP_IF_SHIFT;
+}
+
 /* The issue's second setup on the X6100: it does not receive 739 MHz, and says so; the base never gets such an IF */
 static void cross_band(void) {
     fresh(739500000, 51000000, 50745000, 50760000);
@@ -565,6 +626,11 @@ int main(void) {
     off();
     groundstation();
     edges();
+#ifdef BOARD_X6200
+    split_dial();
+#else
+    slot_shift();
+#endif
     typed();
     cross_band();
     two_ifs();
