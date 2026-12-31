@@ -1,5 +1,17 @@
 # To do
 
+## The v0.3.18 security fixes, on a radio: SvxLink's CA, wfview, JS8Spotter
+
+Host tests only (tools/svxnode, tools/wfview, tools/js8_tcp, the PC build), and the node against SvxLink 26.05.2 and
+24.02 in a closed lab network. Nothing has run on a radio. Before the release:
+
+- **SvxLink repeater**, on Receive, with a reflector of SvxLink 25.05 or newer: Status asks for the CA, Show gives the
+  SHA-256 that `sha256sum` gives on the reflector, Cancel leaves it off the reflector, "Yes, it is the same" logs it in,
+  a restart of the radio asks nothing. Once with a password and once with a certificate.
+- **wfview** itself logs in, tunes and plays the receiver. A wrong password six times, then the right one: no answer for
+  a minute.
+- **JS8Spotter** itself connects, and stays connected with another program connected from the same PC.
+
 ## Mic Shy on both radios (#723)
 
 Host tests only. Before release, check the X6100 and X6200 on a dummy load

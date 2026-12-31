@@ -5,10 +5,11 @@
  *
  *    <CALL>.key, .csr    our key, made once, and the request the reflector's sysop signs
  *    <CALL>.crt          what the sysop signed, as the reflector sent it
- *    ca-bundle.crt       the reflector's CA as it was at the first connection. From then on only a reflector with a
- *                        certificate from it, made out to the name typed, is talked to
- *    ca-bundle.crt.offered   another one a reflector of that name showed later, put aside: believed only once the
- *                        operator sets the reflector's address again (node_conf_set)
+ *    ca-bundle.sha256    the reflector's CA as the operator confirmed it: the SHA-256 of its bundle. Settings writes it
+ *                        (node_conf_confirm_ca), nothing here does
+ *    ca-bundle.crt       that bundle, as the reflector sent it. One with another SHA-256 is not believed, wherever it
+ *                        comes from: only a reflector with a certificate from the confirmed CA, made out to the name
+ *                        typed, is talked to
  *
  *  Copyright (c) 2026 Joeri Van Dooren ON6URE / Guru-RF
  */
@@ -19,7 +20,8 @@
 #include <stddef.h>
 #include <stdint.h>
 
-#define PKI_PATH 448
+#define PKI_PATH    448
+#define PKI_SHA256  32
 
 typedef struct {
     char dir[384];
@@ -37,12 +39,9 @@ bool pki_cert(const pki_t *k, EVP_PKEY *key, char *path);
 /* What the reflector sent as ours: kept when it is for this key. False with *why */
 bool pki_save_cert(const pki_t *k, EVP_PKEY *key, const uint8_t *pem, size_t n, const char **why);
 
-/* A CA of the reflector's is kept: its path into path (PKI_PATH) */
-bool pki_ca(const pki_t *k, char *path);
-/* The one kept has this SHA-256 */
-bool pki_ca_is(const pki_t *k, const uint8_t *sha256, size_t n);
-/* A bundle a reflector sent: the first is kept, a different one later put aside. False: no certificate in it, or it
- * cannot be written */
-bool pki_save_ca(const pki_t *k, const uint8_t *pem, size_t n);
-/* The reflector has the one kept: another one put aside was not its own, and goes */
-void pki_ca_stays(const pki_t *k);
+/* A SHA-256 as text, small hex (NODE_SHA_LEN + 1) */
+void pki_hex(const uint8_t *sha256, char *hex);
+/* The CA bundle with this SHA-256 (pki_hex's), to free(). NULL: it is not kept yet */
+uint8_t *pki_ca(const pki_t *k, const char *sha256, size_t *n);
+/* A bundle the reflector sent: kept when it has this SHA-256. False with *why */
+bool pki_save_ca(const pki_t *k, const char *sha256, const uint8_t *pem, size_t n, const char **why);

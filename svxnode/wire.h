@@ -6,8 +6,7 @@
  *  audio. Numbers are big endian; a string is its length (16 bits) and its bytes.
  *
  *  TCP: a frame is its length (32 bits, itself not counted), then the message: its type (16 bits) and its body.
- *  UDP, protocol 2: type, client id, sequence number (16 bits each), then the body, in the clear.
- *  UDP, protocol 3: type and body, encrypted (udpcrypt.h).
+ *  UDP: type and body, encrypted (udpcrypt.h). That is protocol 3; protocol 2 had it in the clear and is not spoken.
  *
  *  Written for this repository from what real SvxLink 24.02 and 26.05.2 nodes and reflectors send each other, and from
  *  SVXConnect-CLI (MIT). TailChaser, the program whose node this is modelled on, is GPL-3: its documentation was read,
@@ -96,7 +95,7 @@ size_t wire_simple(uint8_t *p, size_t cap, uint16_t type);
 size_t wire_auth_response(uint8_t *p, size_t cap, const char *call, const uint8_t digest[WIRE_DIGEST]);
 size_t wire_csr(uint8_t *p, size_t cap, const char *pem);
 size_t wire_select_tg(uint8_t *p, size_t cap, uint32_t tg);
-/* key NULL: protocol 2, the text alone */
+/* What we are, and the key and the random part of the nonces for the audio */
 size_t wire_node_info(uint8_t *p, size_t cap, const uint8_t *iv_rand, const uint8_t *key, const char *json);
 
 /* ServerInfo's body (after its type) */

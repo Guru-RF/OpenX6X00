@@ -13138,6 +13138,38 @@ msgid "Off: nothing is keyed, nothing is sent"
 msgstr ""
 
 #: src/settings_window.cpp
+msgid "Not confirmed"
+msgstr "Non confermata"
+
+#: src/settings_window.cpp
+msgid "Confirmed"
+msgstr "Confermata"
+
+#: src/settings_window.cpp
+msgid "None yet"
+msgstr "Ancora nessuna"
+
+#: src/settings_window.cpp
+msgid "Turn the repeater on first"
+msgstr "Accendi prima il ripetitore"
+
+#: src/settings_window.cpp
+msgid "The reflector showed no CA yet"
+msgstr "Il reflector non ha ancora mostrato una CA"
+
+#: src/settings_window.cpp
+msgid "Does the sysop give this SHA-256?"
+msgstr "Il sysop dà questo SHA-256?"
+
+#: src/settings_window.cpp
+msgid "SHA-256 of the CA you confirmed"
+msgstr "SHA-256 della CA confermata"
+
+#: src/settings_window.cpp
+msgid "Yes, it is the same"
+msgstr "Sì, è lo stesso"
+
+#: src/settings_window.cpp
 msgid "no client"
 msgstr "nessun client"
 
@@ -13417,6 +13449,10 @@ msgid ""
 "Receive, to the reflector\n"
 "Simplex, both in turn"
 msgstr ""
+
+#: src/settings_window.cpp
+msgid "Reflector's CA"
+msgstr "CA del reflector"
 
 #: src/settings_window.cpp
 msgid "Node callsign"

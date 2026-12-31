@@ -13613,6 +13613,38 @@ msgid "Off: nothing is keyed, nothing is sent"
 msgstr "Вимкнено: нічого не передається"
 
 #: src/settings_window.cpp
+msgid "Not confirmed"
+msgstr "Не підтверджено"
+
+#: src/settings_window.cpp
+msgid "Confirmed"
+msgstr "Підтверджено"
+
+#: src/settings_window.cpp
+msgid "None yet"
+msgstr "Ще немає"
+
+#: src/settings_window.cpp
+msgid "Turn the repeater on first"
+msgstr "Спочатку увімкніть репітер"
+
+#: src/settings_window.cpp
+msgid "The reflector showed no CA yet"
+msgstr "Рефлектор ще не показав CA"
+
+#: src/settings_window.cpp
+msgid "Does the sysop give this SHA-256?"
+msgstr "Сисоп називає цей SHA-256?"
+
+#: src/settings_window.cpp
+msgid "SHA-256 of the CA you confirmed"
+msgstr "SHA-256 підтвердженого CA"
+
+#: src/settings_window.cpp
+msgid "Yes, it is the same"
+msgstr "Так, він той самий"
+
+#: src/settings_window.cpp
 msgid "no client"
 msgstr "немає клієнта"
 
@@ -13918,6 +13950,14 @@ msgstr ""
 "Передача з рефлектора\n"
 "Прийом до рефлектора\n"
 "Симплекс, обидва почергово"
+
+#: src/settings_window.cpp
+msgid "Reflector's CA"
+msgstr "CA рефлектора"
+
+#: src/settings_window.cpp
+msgid "Show"
+msgstr "Показати"
 
 #: src/settings_window.cpp
 msgid "Node callsign"

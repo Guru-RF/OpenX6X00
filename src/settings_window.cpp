@@ -21,6 +21,7 @@
 #include "cfg/settings_manager_api.h"
 #include "custom_markers.h"
 #include "factory_reset.h"
+#include <algorithm>
 #include <array>
 #include <deque>
 #include <vector>
@@ -2096,10 +2097,16 @@ static void wl_menu_click_cb(lv_event_t *e) {
 }
 
 static void wl_menu_open(const std::string &title, std::vector<wl_item_t> items) {
-    const lv_coord_t w = theme_shape.vision ? 480 : 420, item_h = 40, hint_h = 30;
-    const bool two_lines = title.find('\n') != std::string::npos;
-    const lv_coord_t head_h = two_lines ? 68 : 36;
+    const lv_coord_t item_h = 40, hint_h = 30;
+    const int        lines  = 1 + std::count(title.begin(), title.end(), '\n');
+    const lv_coord_t head_h = lines == 1 ? 36 : 28 + 20 * lines;
+    lv_coord_t       w      = theme_shape.vision ? 480 : 420;
+    lv_point_t       size;
 
+    if (lines > 1) {                    /* as wide as its longest line: a wrapped one would be in the first item */
+        lv_txt_get_size(&size, title.c_str(), SF(18), 0, 0, LV_COORD_MAX, LV_TEXT_FLAG_NONE);
+        w = LV_CLAMP(w, size.x + 34, 620);
+    }
     wl_menu_close();
     wl_items = std::move(items);
     wl_menu_back = lv_group_get_focused(keyboard_group);
@@ -2113,7 +2120,7 @@ static void wl_menu_open(const std::string &title, std::vector<wl_item_t> items)
 
     lv_obj_t *obj = wl_label(wl_menu, SF(18), theme_hex(TC_text_head), 16);
     lv_obj_set_width(obj, w - 32);
-    if (!two_lines) lv_label_set_long_mode(obj, LV_LABEL_LONG_DOT);
+    if (lines == 1) lv_label_set_long_mode(obj, LV_LABEL_LONG_DOT);
     lv_label_set_text(obj, title.c_str());
     lv_obj_align(obj, LV_ALIGN_TOP_LEFT, 16, 8);
 
@@ -3041,10 +3048,11 @@ static void wf_power_cb(lv_event_t *e) {
 
 /* The SvxLink repeater (node.h, #193): off, or one of three, each named by what the radio does then. It turns itself
  * off as well (tuned off its bands, stopped by the radio): the list follows it, except while it is open (as TCI's) */
-static lv_obj_t *rp_mode, *rp_text;
+static lv_obj_t *rp_mode, *rp_text, *rp_ca;
 
 static void rp_update() {
     node_status_t st;
+    char          sha[NODE_SHA_LEN + 1];
 
     node_status(&st);
     if (!lv_dropdown_is_open(rp_mode) && lv_dropdown_get_selected(rp_mode) != st.mode)
@@ -3053,6 +3061,44 @@ static void rp_update() {
     if (plain) snprintf(st.text, sizeof(st.text), "%s", _("Off: nothing is keyed, nothing is sent"));
     if (strcmp(lv_label_get_text(rp_text), st.text)) lv_label_set_text(rp_text, st.text);
     lv_obj_set_style_text_color(rp_text, plain ? TC(text_faint) : TC(text), 0);
+    const char *ca = st.ca[0] ? _("Not confirmed") : node_ca(sha) ? _("Confirmed") : _("None yet");
+    if (strcmp(lv_label_get_text(rp_ca), ca)) lv_label_set_text(rp_ca, ca);
+    lv_obj_set_style_text_color(rp_ca, st.ca[0] ? TC(err) : TC(text_dim), 0);
+}
+
+/* The reflector's CA by its SHA-256: the one it shows now, to compare with the sysop's and confirm, else the one that
+ * was. Cancel comes first, so a press too many confirms nothing */
+static void rp_ca_cb(lv_event_t *e) {
+    node_status_t st;
+    char          sha[NODE_SHA_LEN + 1];
+
+    node_status(&st);
+    if (st.ca[0]) {
+        strcpy(sha, st.ca);
+    } else if (!node_ca(sha)) {
+        if (st.mode == NODE_OFF) msg_update_text_fmt("Turn the repeater on first");
+        else msg_update_text_fmt("The reflector showed no CA yet");
+        return;
+    }
+    std::string title = st.ca[0] ? _("Does the sysop give this SHA-256?") : _("SHA-256 of the CA you confirmed");
+    for (int i = 0; sha[i]; i++) {
+        if (i % 4 == 0) title += i % 32 ? ' ' : '\n';
+        title += sha[i];
+    }
+    wl_tab = "General";
+    if (!st.ca[0]) {
+        wl_menu_open(title, {{"Close", "", nullptr}});
+        return;
+    }
+    wl_menu_open(title, {
+        {"Cancel", "", nullptr},
+        {"Yes, it is the same", "", [ca = std::string(sha)] {
+            const char *why = node_confirm_ca(ca.c_str());
+
+            if (why) msg_update_text_fmt("%s", _(why));
+            rp_update();
+        }},
+    });
 }
 
 static void rp_mode_cb(lv_event_t *e) {
@@ -4211,6 +4257,9 @@ static uint8_t make_repeater(uint8_t row) {
     lv_obj_set_grid_cell(rp_text, LV_GRID_ALIGN_START, 1, 6, LV_GRID_ALIGN_CENTER, row++, 1);
 
     row = make_repeater_row(row, "Reflector", NODE_SET_REFLECTOR, c.reflector[0] ? c.reflector : "Not set");
+    wl_row_label(row, "Reflector's CA");
+    lv_obj_set_width(wl_button(row, "Show", rp_ca_cb), 150);      /* below the other rows' Edit */
+    rp_ca = wl_note(row++);
     row = make_repeater_row(row, "Node callsign", NODE_SET_CALLSIGN, c.callsign[0] ? c.callsign : "The station's");
     snprintf(tg, sizeof(tg), "%u", (unsigned)c.talkgroup);
     row = make_repeater_row(row, "Talkgroup", NODE_SET_TALKGROUP, c.talkgroup ? tg : "Not set");

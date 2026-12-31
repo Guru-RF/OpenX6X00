@@ -152,10 +152,8 @@ size_t wire_node_info(uint8_t *p, size_t cap, const uint8_t *iv_rand, const uint
 
     w_init(&w, p, cap);
     w_u16(&w, MSG_NODE_INFO);
-    if (key) {
-        w_blob(&w, iv_rand, WIRE_IV_RAND);
-        w_blob(&w, key, WIRE_KEY);
-    }
+    w_blob(&w, iv_rand, WIRE_IV_RAND);
+    w_blob(&w, key, WIRE_KEY);
     w_str(&w, json);
     return done(&w);
 }

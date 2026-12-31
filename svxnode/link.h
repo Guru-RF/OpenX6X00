@@ -4,17 +4,22 @@
  *  x6100-svxnode - the connection to the SvxLink reflector: found, logged in to, kept up, tried again when it is lost.
  *  No thread: main.c polls what link_poll() asks for and hands it to link_run().
  *
- *  Two ways to log in, the operator's settings say which, never the reflector:
- *  - with a password, protocol 2: the password proves itself with a challenge; the audio is not encrypted. A new
- *    reflector still takes it.
- *  - without one, protocol 3: TLS with a certificate the reflector's sysop signs, the audio encrypted. The first
- *    connection keeps the reflector's CA, makes our key and sends the request; until it is signed the reflector is
- *    asked again once a minute. An old reflector, which has no certificates, is refused, not logged in to in the clear.
+ *  Protocol 3 (SvxLink 25.05), with or without a password: TLS held against the reflector's CA, and the audio under a
+ *  key that goes through it. So what comes in, and can key the transmitter, is that reflector's and nobody else's. An
+ *  older reflector has neither and is refused, never logged in to in the clear.
+ *
+ *  - The CA is the operator's to confirm. The first connection hears its SHA-256, says it ("ca ...") and ends there: a
+ *    reflector gets no request, no answer to its password question and no callsign of ours before it is confirmed
+ *    (node_conf_confirm_ca). One that later shows another CA, and cannot prove the confirmed one, is refused as well.
+ *  - The login, in TLS: with the certificate the reflector's sysop signed for our key. Without one yet our request goes
+ *    first; then the password answers the reflector's challenge, or, with none set, the reflector is asked again once a
+ *    minute until the request is signed.
  *
  *  Copyright (c) 2026 Joeri Van Dooren ON6URE / Guru-RF
  */
 #pragma once
 
+#include "../src/node_conf.h"
 #include "pki.h"
 #include "udpcrypt.h"
 #include "wire.h"
@@ -32,7 +37,7 @@ typedef struct {
     uint16_t    port;           /* 0 none typed: the host's SRV record says, else 5300 */
     const char *call;
     uint32_t    tg;
-    const char *password;       /* "" none: a certificate */
+    const char *password;       /* "" none: a certificate alone */
 } link_conf_t;
 
 typedef struct {
@@ -47,9 +52,9 @@ typedef enum {
     LINK_WAIT,                  /* nothing, until the next try */
     LINK_FOUND,                 /* its address looked up, not dialled yet */
     LINK_CONNECT,               /* the TCP connection under way */
-    LINK_PLAIN,                 /* in the clear: protocol 2's login, protocol 3's words before TLS */
+    LINK_PLAIN,                 /* in the clear: the protocol and the CA, nothing else */
     LINK_TLS,                   /* the TLS handshake */
-    LINK_LOGIN,                 /* protocol 3's login */
+    LINK_LOGIN,                 /* the login, in TLS from here on */
     LINK_ON,
 } link_phase_t;
 
@@ -69,7 +74,6 @@ typedef struct {
     uint64_t           until;           /* WAIT: the next try. Else, before ON: given up then */
     uint64_t           on_ms;           /* ON since */
     int                tries;           /* in a row without a session that held */
-    bool               v3;              /* the certificate login */
     bool               asked_csr;       /* our request went: what comes next says whether it is signed */
     bool               no_cert;         /* ours was not taken: once without it, to be sent the one in force */
 
@@ -78,6 +82,8 @@ typedef struct {
     int         tcp, udp;
 
     pki_t       pki;
+    char        ca[NODE_SHA_LEN + 1];   /* the CA the operator confirmed, its SHA-256; "" none */
+    char        shown[NODE_SHA_LEN + 1];    /* the one the reflector says it has */
     EVP_PKEY   *key;
     SSL_CTX    *ctx;
     SSL        *ssl;
@@ -92,7 +98,6 @@ typedef struct {
 
     uint16_t    client_id;
     udpcrypt_t  uc;
-    uint16_t    tx_seq, rx_seq;         /* protocol 2's */
 } link_t;
 
 void link_init(link_t *l, const link_conf_t *conf, const link_cb_t *cb, uint64_t now);

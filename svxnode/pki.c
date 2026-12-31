@@ -10,7 +10,6 @@
 #include "../src/node_conf.h"
 
 #include <errno.h>
-#include <fcntl.h>
 #include <openssl/bio.h>
 #include <openssl/err.h>
 #include <openssl/pem.h>
@@ -21,7 +20,6 @@
 #include <stdlib.h>
 #include <string.h>
 #include <sys/stat.h>
-#include <unistd.h>
 
 #define FILE_MAX_BYTES (128 * 1024)
 
@@ -40,20 +38,11 @@ bool pki_open(pki_t *k, const char *root, const char *host, uint16_t port, const
            make_dir(k->dir);
 }
 
-/* Written beside, then in place: a power cut leaves the old one or the new one */
 static bool write_file(const pki_t *k, const char *name, const char *ext, const void *p, size_t n) {
-    char path[PKI_PATH], tmp[PKI_PATH + 8];
-    int  fd;
-    bool ok;
+    char path[PKI_PATH];
 
     path_of(path, k, name, ext);
-    snprintf(tmp, sizeof(tmp), "%s.tmp", path);
-    fd = open(tmp, O_WRONLY | O_CREAT | O_TRUNC | O_CLOEXEC | O_NOFOLLOW, 0600);
-    if (fd < 0) return false;
-    ok = write(fd, p, n) == (ssize_t)n && fsync(fd) == 0;
-    ok = close(fd) == 0 && ok && rename(tmp, path) == 0;
-    if (!ok) unlink(tmp);
-    return ok;
+    return node_conf_write(path, p, n);
 }
 
 static bool write_bio(const pki_t *k, const char *ext, BIO *b) {
@@ -167,56 +156,41 @@ bool pki_save_cert(const pki_t *k, EVP_PKEY *key, const uint8_t *pem, size_t n, 
     return false;
 }
 
-bool pki_ca(const pki_t *k, char *path) {
-    path_of(path, k, NODE_CA_FILE, "");
-    return access(path, R_OK) == 0;
+void pki_hex(const uint8_t *sha256, char *hex) {
+    for (int i = 0; i < PKI_SHA256; i++) sprintf(hex + 2 * i, "%02x", sha256[i]);
 }
 
-void pki_ca_stays(const pki_t *k) {
-    char path[PKI_PATH];
-
-    path_of(path, k, NODE_CA_OFFERED, "");
-    unlink(path);
-}
-
-/* The kept bundle's bytes, to free() */
-static uint8_t *read_ca(const pki_t *k, size_t *n) {
-    char     path[PKI_PATH];
-    FILE    *f = pki_ca(k, path) ? fopen(path, "re") : NULL;
-    uint8_t *p = f ? malloc(FILE_MAX_BYTES) : NULL;
-
-    *n = p ? fread(p, 1, FILE_MAX_BYTES, f) : 0;
-    if (f) fclose(f);
-    return p;
-}
-
-bool pki_ca_is(const pki_t *k, const uint8_t *sha256, size_t n) {
+static bool has_sha256(const uint8_t *p, size_t n, const char *sha256) {
     uint8_t  md[EVP_MAX_MD_SIZE];
     unsigned len = 0;
-    size_t   size;
-    uint8_t *p  = read_ca(k, &size);
-    bool     ok = p && EVP_Digest(p, size, md, &len, EVP_sha256(), NULL) == 1 && len == n && !memcmp(md, sha256, n);
+    char     hex[NODE_SHA_LEN + 1];
 
-    free(p);
-    return ok;
+    if (EVP_Digest(p, n, md, &len, EVP_sha256(), NULL) != 1 || len != PKI_SHA256) return false;
+    pki_hex(md, hex);
+    return !strcmp(hex, sha256);
 }
 
-bool pki_save_ca(const pki_t *k, const uint8_t *pem, size_t n) {
-    BIO     *b = BIO_new_mem_buf(pem, (int)n);
-    X509    *x = b ? PEM_read_bio_X509(b, NULL, NULL, NULL) : NULL;
-    bool     cert = x != NULL;
+uint8_t *pki_ca(const pki_t *k, const char *sha256, size_t *n) {
     char     path[PKI_PATH];
-    size_t   size;
+    FILE    *f;
     uint8_t *p;
-    bool     same;
 
-    X509_free(x);
-    BIO_free(b);
-    ERR_clear_error();
-    if (!cert || n > FILE_MAX_BYTES) return false;
-    if (!pki_ca(k, path)) return write_file(k, NODE_CA_FILE, "", pem, n);
-    p    = read_ca(k, &size);
-    same = p && size == n && !memcmp(p, pem, n);
+    path_of(path, k, NODE_CA_FILE, "");
+    f  = fopen(path, "re");
+    p  = f ? malloc(FILE_MAX_BYTES) : NULL;
+    *n = p ? fread(p, 1, FILE_MAX_BYTES, f) : 0;
+    if (f) fclose(f);
+    if (p && has_sha256(p, *n, sha256)) return p;
     free(p);
-    return same || write_file(k, NODE_CA_OFFERED, "", pem, n);
+    return NULL;
+}
+
+bool pki_save_ca(const pki_t *k, const char *sha256, const uint8_t *pem, size_t n, const char **why) {
+    if (n > FILE_MAX_BYTES || !has_sha256(pem, n, sha256)) {
+        *why = "the reflector sent another CA than the one confirmed";
+        return false;
+    }
+    if (write_file(k, NODE_CA_FILE, "", pem, n)) return true;
+    *why = "the reflector's CA cannot be kept";
+    return false;
 }

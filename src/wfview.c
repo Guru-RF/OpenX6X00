@@ -43,7 +43,9 @@
 #define GAP_MAX 50        /* a jump in the sequence numbers beyond this is a new start, not a loss */
 #define STALE_MS 10000    /* a client not heard for this long is gone */
 #define TX_SILENT_MS 1500 /* not heard for this long while it transmits: unkeyed */
+#define LOGIN_MS 5000     /* a client that has not logged in this long after it came is gone, whatever it sends */
 #define MAX_CTL 4         /* clients at the login; one of them has the radio */
+#define MAX_NEW 2         /* those of one address that have not logged in */
 #define RING 64           /* packets kept for a resend, a stream */
 #define MISS_MAX 32
 
@@ -51,9 +53,14 @@ typedef struct {
     uint32_t addr, mask;
 } wf_if_t;
 
+/* Wrong logins: 5 from an address and it waits; 16 from all addresses that never logged in, and all of those wait. So
+ * more addresses do not make a guess any faster. One that has logged in is held to its own, or a stranger's guesses
+ * would keep the owner's PC out */
 #define WF_FAILS_MAX 5
-#define WF_FAIL_WAIT_MS 60000
-#define WF_FAIL_SLOTS 16
+#define WF_FAILS_ALL 16
+#define WF_FAIL_WAIT_MS 60000 /* they count until this long after the address's last one */
+#define WF_KNOWN_MAX 8
+#define WF_FAIL_SLOTS (WF_FAILS_ALL + WF_KNOWN_MAX) /* one each: none that counts is ever pushed out */
 
 typedef struct {
     struct {
@@ -61,6 +68,8 @@ typedef struct {
         int      fails;
         uint64_t last_ms;
     } slot[WF_FAIL_SLOTS];
+    uint32_t known[WF_KNOWN_MAX]; /* the last addresses that logged in */
+    unsigned nknown;
 } wf_throttle_t;
 
 /* One UDP stream's far end */
@@ -90,6 +99,7 @@ typedef struct {
 typedef struct {
     stream_t s;
     bool     authed;
+    uint64_t since_ms, order; /* here since when, and after how many others: several can come in one ms */
     uint16_t tokreq;
     uint32_t token;
     char     name[WF_NAME_MAX + 1];
@@ -159,46 +169,57 @@ static bool wf_on_link(uint32_t src, const wf_if_t *ifs, int n) {
     return false;
 }
 
-static int slot_of(const wf_throttle_t *t, uint32_t addr) {
-    for (int i = 0; i < WF_FAIL_SLOTS; i++)
-        if (t->slot[i].fails && t->slot[i].addr == addr)
-            return i;
-    return -1;
+static bool wf_known(const wf_throttle_t *t, uint32_t addr) {
+    for (int i = 0; i < WF_KNOWN_MAX; i++)
+        if (t->known[i] == addr)
+            return true;
+    return false;
+}
+
+/* The slot's wrong logins that still count */
+static int wf_fails(const wf_throttle_t *t, int i, uint64_t now_ms) {
+    return now_ms - t->slot[i].last_ms < WF_FAIL_WAIT_MS ? t->slot[i].fails : 0;
 }
 
 static bool wf_throttle_blocked(const wf_throttle_t *t, uint32_t addr, uint64_t now_ms) {
-    int i = slot_of(t, addr);
+    int own = 0, all = 0;
 
-    return i >= 0 && t->slot[i].fails >= WF_FAILS_MAX && now_ms - t->slot[i].last_ms < WF_FAIL_WAIT_MS;
+    for (int i = 0; i < WF_FAIL_SLOTS; i++) {
+        int n = wf_fails(t, i, now_ms);
+        if (t->slot[i].addr == addr)
+            own += n;
+        if (!wf_known(t, t->slot[i].addr))
+            all += n;
+    }
+    return own >= WF_FAILS_MAX || (all >= WF_FAILS_ALL && !wf_known(t, addr));
 }
 
+/* After wf_throttle_blocked() said no, so there is a slot that no longer counts */
 static void wf_throttle_fail(wf_throttle_t *t, uint32_t addr, uint64_t now_ms) {
-    int i = slot_of(t, addr);
+    int to = -1;
 
-    if (i < 0) { /* a free place, else the one longest ago */
-        i = 0;
-        for (int k = 0; k < WF_FAIL_SLOTS; k++) {
-            if (!t->slot[k].fails) {
-                i = k;
-                break;
-            }
-            if (t->slot[k].last_ms < t->slot[i].last_ms)
-                i = k;
+    for (int i = 0; i < WF_FAIL_SLOTS; i++) {
+        if (!wf_fails(t, i, now_ms)) {
+            to = i;
+        } else if (t->slot[i].addr == addr) {
+            t->slot[i].fails++;
+            t->slot[i].last_ms = now_ms;
+            return;
         }
-        t->slot[i].addr  = addr;
-        t->slot[i].fails = 0;
-    } else if (now_ms - t->slot[i].last_ms >= WF_FAIL_WAIT_MS) {
-        t->slot[i].fails = 0; /* the wait is over: counted anew */
     }
-    t->slot[i].fails++;
-    t->slot[i].last_ms = now_ms;
+    if (to < 0)
+        return;
+    t->slot[to].addr    = addr;
+    t->slot[to].fails   = 1;
+    t->slot[to].last_ms = now_ms;
 }
 
 static void wf_throttle_ok(wf_throttle_t *t, uint32_t addr) {
-    int i = slot_of(t, addr);
-
-    if (i >= 0)
-        t->slot[i].fails = 0;
+    for (int i = 0; i < WF_FAIL_SLOTS; i++)
+        if (t->slot[i].addr == addr)
+            t->slot[i].fails = 0;
+    if (!wf_known(t, addr))
+        t->known[t->nknown++ % WF_KNOWN_MAX] = addr;
 }
 
 /* ---- The streams ------------------------------------------------------------------------------------------- */
@@ -660,22 +681,53 @@ static void ctl_packet(int i, const uint8_t *p, size_t n) {
     }
 }
 
-/* The control client at this address and port; a new one in a free place when it starts as a client does */
-static int ctl_find(const struct sockaddr_in *from, const uint8_t *p, size_t n) {
-    int free_i = -1;
+/* Of two clients that have not logged in, the one that makes room first (b -1: a does): one that never answered us, as
+ * a packet can name any sender, then the one that came first */
+static bool goes_first(int a, int b) {
+    if (b < 0)
+        return true;
+    if (ctl[a].s.ready != ctl[b].s.ready)
+        return !ctl[a].s.ready;
+    return ctl[a].order < ctl[b].order;
+}
+
+/* The place for a new client at this address: a free one, else that of a client that has not logged in; -1 when all
+ * have. One address does not get more than MAX_NEW of them */
+static int ctl_place(uint32_t addr) {
+    int free_i = -1, any = -1, own = -1, owns = 0;
 
     for (int i = 0; i < MAX_CTL; i++) {
+        if (!ctl[i].s.used) {
+            free_i = i;
+        } else if (!ctl[i].authed) {
+            if (goes_first(i, any))
+                any = i;
+            if (ctl[i].s.peer.sin_addr.s_addr == addr) {
+                owns++;
+                if (goes_first(i, own))
+                    own = i;
+            }
+        }
+    }
+    return owns >= MAX_NEW ? own : free_i >= 0 ? free_i : any;
+}
+
+/* The control client at this address and port; a new one when it starts as a client does */
+static int ctl_find(const struct sockaddr_in *from, const uint8_t *p, size_t n) {
+    static uint64_t came;
+    int             i;
+
+    for (i = 0; i < MAX_CTL; i++)
         if (ctl[i].s.used && ctl[i].s.peer.sin_addr.s_addr == from->sin_addr.s_addr &&
             ctl[i].s.peer.sin_port == from->sin_port)
             return i;
-        if (!ctl[i].s.used && free_i < 0)
-            free_i = i;
-    }
-    if (free_i < 0 || n != WF_CONTROL_SIZE || wf_le16(p + 4) != WF_T_ARE_YOU_THERE)
+    if (n != WF_CONTROL_SIZE || wf_le16(p + 4) != WF_T_ARE_YOU_THERE || (i = ctl_place(from->sin_addr.s_addr)) < 0)
         return -1;
-    memset(&ctl[free_i], 0, sizeof(ctl[free_i]));
-    stream_start(&ctl[free_i].s, from, wf_le32(p + 8));
-    return free_i;
+    memset(&ctl[i], 0, sizeof(ctl[i]));
+    stream_start(&ctl[i].s, from, wf_le32(p + 8));
+    ctl[i].since_ms = now_ms();
+    ctl[i].order    = came++;
+    return i;
 }
 
 static void udp_read(int which) {
@@ -826,7 +878,7 @@ static void *serve(void *arg) {
         for (int i = 0; i < MAX_CTL; i++) {
             if (!ctl[i].s.used)
                 continue;
-            if (now - ctl[i].s.heard_ms > STALE_MS)
+            if (now - ctl[i].s.heard_ms > STALE_MS || (!ctl[i].authed && now - ctl[i].since_ms > LOGIN_MS))
                 ctl_drop(i);
             else
                 stream_tick(fd[S_CTL], &ctl[i].s, now, true);

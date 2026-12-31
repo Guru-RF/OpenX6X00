@@ -16,6 +16,7 @@
 #include <netinet/tcp.h>
 #include <openssl/err.h>
 #include <openssl/hmac.h>
+#include <openssl/pem.h>
 #include <openssl/x509v3.h>
 #include <resolv.h>
 #include <stdio.h>
@@ -32,6 +33,9 @@
 #define HELD_MS         60000       /* a session this long held: the next loss is tried again at once */
 #define SLOW_MS         60000       /* refused, or not signed yet: asked again this often */
 #define SRV_NAME        "_svxreflector._tcp."
+#define TOO_OLD         "this reflector has no encryption: it needs SvxLink 25.05 or newer"
+#define NOT_CONFIRMED   "the reflector's CA is not confirmed: check it below"      /* below the Status in Settings */
+#define OTHER_CA        "the reflector has another CA than you confirmed: ask its sysop why"
 
 /* What the reflector's status page shows of us; no position, no name */
 #define NODE_JSON       "{\"sw\":\"OpenX6X00\",\"swVer\":\"1\",\"projVer\":\"1\"}"
@@ -202,21 +206,13 @@ static void send_udp(link_t *l, uint16_t type, const uint8_t *body, size_t n, ui
     if (l->udp < 0) return;
     w_init(&w, msg, sizeof(msg));
     w_u16(&w, type);
-    if (!l->v3) {
-        w_u16(&w, l->client_id);
-        w_u16(&w, l->tx_seq++);
-    }
     if (body) w_blob(&w, body, n);
     if (w.bad) return;
     l->udp_tx_ms = now;
     /* One that cannot go is lost as any datagram may be: the TCP side tells whether the reflector is there */
-    if (!l->v3) {
-        send(l->udp, msg, w.n, MSG_NOSIGNAL);
-    } else {
-        size_t k = uc_seal(&l->uc, msg, w.n, wire);
+    size_t k = uc_seal(&l->uc, msg, w.n, wire);
 
-        if (k) send(l->udp, wire, k, MSG_NOSIGNAL);
-    }
+    if (k) send(l->udp, wire, k, MSG_NOSIGNAL);
 }
 
 static bool open_udp(link_t *l) {
@@ -226,6 +222,7 @@ static bool open_udp(link_t *l) {
     return l->udp >= 0 && connect(l->udp, (const struct sockaddr *)&a->sa, a->len) == 0;
 }
 
+/* Only what opens under this session's key counts: anybody can send us a datagram */
 static void read_udp(link_t *l, uint64_t now) {
     uint8_t p[UC_MAX + 1], msg[UC_MAX];
     ssize_t n;
@@ -234,185 +231,102 @@ static void read_udp(link_t *l, uint64_t now) {
         rbuf_t   r;
         uint16_t type;
         uint32_t lost = 0;
+        size_t   k    = n > UC_MAX ? 0 : uc_open(&l->uc, p, (size_t)n, msg, &lost);
 
-        if (n > UC_MAX) continue;
-        if (l->v3) {
-            size_t k = uc_open(&l->uc, p, (size_t)n, msg, &lost);
-
-            if (!k) continue;
-            r_init(&r, msg, k);
-            type = r_u16(&r);
-        } else {
-            uint16_t id, seq;
-
-            r_init(&r, p, (size_t)n);
-            type = r_u16(&r);
-            id   = r_u16(&r);
-            seq  = r_u16(&r);
-            if (r.bad || id != l->client_id) continue;
-            lost = (uint16_t)(seq - l->rx_seq);
-            if (lost > INT16_MAX) continue;             /* late, or seen before */
-            l->rx_seq = (uint16_t)(seq + 1);
-        }
+        if (!k) continue;
+        r_init(&r, msg, k);
+        type = r_u16(&r);
         if (r.bad) continue;
         l->udp_rx_ms = now;
         if (type == UDP_AUDIO) {
-            size_t         k;
-            const uint8_t *opus = r_blob(&r, &k);
+            size_t         size;
+            const uint8_t *opus = r_blob(&r, &size);
 
-            if (opus && k) l->cb->audio(opus, k, lost);
+            if (opus && size) l->cb->audio(opus, size, lost);
         } else if (type == UDP_FLUSH) {
             l->cb->flush();
         }
     }
 }
 
-/* ---------- the login ---------- */
+/* ---------- the reflector's CA ---------- */
 
-/* Logged in: onto the talkgroup, and a first datagram so the reflector learns where our UDP comes from */
-static void session_on(link_t *l, uint64_t now) {
-    uint8_t b[16];
-
-    if (!open_udp(l)) {
-        again(l, now, 0, "no UDP to the reflector");
-        return;
-    }
-    l->phase     = LINK_ON;
-    l->on_ms     = now;
-    l->udp_rx_ms = now;
-    l->tx_seq    = 0;
-    l->rx_seq    = 0;
-    l->no_cert   = false;
-    send_udp(l, UDP_HEARTBEAT, NULL, 0, now);
-    send_msg(l, b, wire_select_tg(b, sizeof(b), l->conf->tg), now);
-    if (l->phase != LINK_ON) return;
-    l->cb->say("tg %u 1", (unsigned)l->conf->tg);
-    l->cb->say("conn connected");
-}
-
-static void not_signed(link_t *l, uint64_t now) {
-    char why[160];
-
-    snprintf(why, sizeof(why), "waiting for the reflector's sysop to sign the certificate of %s", l->conf->call);
+/* It is not one the operator has confirmed: shown to be compared, and nothing more is said to that reflector */
+static void show_ca(link_t *l, uint64_t now, const char *why) {
+    l->cb->say("ca %s", l->shown);
     again(l, now, SLOW_MS, why);
 }
 
-static void answer_challenge(link_t *l, rbuf_t *r, uint64_t now) {
-    uint8_t        b[128], md[EVP_MAX_MD_SIZE];
-    unsigned       len = 0;
-    size_t         n;
-    const uint8_t *c = r_blob(r, &n);
-
-    if (l->v3) {
-        /* It has no certificate for our request, and asks for the password we have not got */
-        if (l->asked_csr) not_signed(l, now);
-        else again(l, now, SLOW_MS, "this reflector asks for a password");
-        return;
-    }
-    if (!c || !HMAC(EVP_sha1(), l->conf->password, (int)strlen(l->conf->password), c, n, md, &len) ||
-        len != WIRE_DIGEST) {
-        again(l, now, SLOW_MS, "the reflector's password question does not read");
-        return;
-    }
-    send_msg(l, b, wire_auth_response(b, sizeof(b), l->conf->call, md), now);
-}
-
-static void send_csr(link_t *l, uint64_t now) {
-    const char *why = "";
-    char       *pem = pki_csr(&l->pki, l->key, &why);
-    uint8_t     b[4096];
-
-    if (!pem) {
-        again(l, now, SLOW_MS, why);
-        return;
-    }
-    l->asked_csr = true;
-    send_msg(l, b, wire_csr(b, sizeof(b), pem), now);
-    free(pem);
-}
-
-static void got_cert(link_t *l, rbuf_t *r, uint64_t now) {
-    size_t         n;
-    const uint8_t *pem = r_blob(r, &n);
-    const char    *why = "";
-    bool           on  = l->phase == LINK_ON;
-
-    if (!pem || n == 0) {
-        if (!on) not_signed(l, now);
-        return;
-    }
-    if (!pki_save_cert(&l->pki, l->key, pem, n, &why)) {
-        if (!on) again(l, now, SLOW_MS, why);
-        return;
-    }
-    l->no_cert = false;
-    /* A renewed one, while we are on: for the next login. Else in with it now */
-    if (!on) again(l, now, 500, "the certificate is signed, logging in with it");
-}
-
-static void server_info(link_t *l, rbuf_t *r, uint64_t now) {
-    wire_server_info_t si;
-    uint8_t            b[512];
-
-    if (!wire_read_server_info(r, &si)) {
-        again(l, now, SLOW_MS, "the reflector's welcome does not read");
-        return;
-    }
-    if (!si.opus) {
-        again(l, now, SLOW_MS, "the reflector does not take Opus audio");
-        return;
-    }
-    l->client_id = si.client_id;
-    l->cb->say("server %s %u %u %d", l->addr[l->at].host, (unsigned)l->addr[l->at].port, (unsigned)si.client_id,
-               si.nodes);
-    if (l->v3) {
-        if (!uc_init(&l->uc)) {
-            again(l, now, SLOW_MS, "no random numbers for the audio's key");
-            return;
-        }
-        send_msg(l, b, wire_node_info(b, sizeof(b), l->uc.iv_rand, l->uc.key, NODE_JSON), now);
-        return;                             /* on once the reflector says the encrypted UDP may start */
-    }
-    send_msg(l, b, wire_node_info(b, sizeof(b), NULL, NULL, NODE_JSON), now);
-    if (l->tcp >= 0) session_on(l, now);
-}
-
-/* Protocol 3 before its TLS: the reflector's CA. The first one is kept; the one kept is the one TLS is held against */
+/* The SHA-256 of the CA the reflector says it has. Once one is confirmed TLS is held against that one, whatever is said
+ * here: a bundle with a certificate more, or a stranger's word */
 static void ca_info(link_t *l, rbuf_t *r, uint64_t now) {
     size_t         n;
-    const uint8_t *digest;
+    const uint8_t *sha256;
+    uint8_t       *kept;
 
     r_u16(r);                               /* the bundle's size */
-    digest = r_blob(r, &n);
-    if (digest && pki_ca_is(&l->pki, digest, n)) send_simple(l, MSG_START_ENC_REQ, now);
-    else send_simple(l, MSG_CA_REQ, now);
+    sha256 = r_blob(r, &n);
+    if (!sha256 || n != PKI_SHA256) {
+        again(l, now, SLOW_MS, "the reflector's CA does not read");
+        return;
+    }
+    pki_hex(sha256, l->shown);
+    if (!l->ca[0]) {
+        show_ca(l, now, NOT_CONFIRMED);
+    } else if ((kept = pki_ca(&l->pki, l->ca, &n))) {
+        free(kept);
+        send_simple(l, MSG_START_ENC_REQ, now);
+    } else if (!strcmp(l->shown, l->ca)) {
+        send_simple(l, MSG_CA_REQ, now);
+    } else {
+        show_ca(l, now, OTHER_CA);
+    }
 }
 
 static void ca_bundle(link_t *l, rbuf_t *r, uint64_t now) {
     size_t         n;
     const uint8_t *pem = r_blob(r, &n);
+    const char    *why = "the reflector's CA does not read";
 
-    if (!pem || !pki_save_ca(&l->pki, pem, n)) {
-        again(l, now, SLOW_MS, "the reflector's CA certificate cannot be kept");
+    if (!pem || !pki_save_ca(&l->pki, l->ca, pem, n, &why)) {
+        again(l, now, SLOW_MS, why);
         return;
     }
     send_simple(l, MSG_START_ENC_REQ, now);
 }
 
+/* The confirmed CA's certificates, and no others, for TLS to hold the reflector against */
+static bool trust_ca(link_t *l) {
+    size_t   n;
+    uint8_t *pem = pki_ca(&l->pki, l->ca, &n);
+    BIO     *b   = pem ? BIO_new_mem_buf(pem, (int)n) : NULL;
+    X509    *x;
+    int      got = 0;
+
+    while (b && (x = PEM_read_bio_X509(b, NULL, NULL, NULL))) {
+        got += X509_STORE_add_cert(SSL_CTX_get_cert_store(l->ctx), x) == 1;
+        X509_free(x);
+    }
+    BIO_free(b);
+    free(pem);
+    ERR_clear_error();                      /* the end of the bundle is one */
+    return got > 0;
+}
+
 /* TLS 1.2 and no other, as SVXConnect found all reflectors take */
 static bool start_tls(link_t *l, uint64_t now) {
     const link_addr_t *a = &l->addr[l->at];
-    char               path[PKI_PATH], key[PKI_PATH + 8];
+    char               cert[PKI_PATH];
 
     l->ctx = SSL_CTX_new(TLS_client_method());
-    if (!l->ctx || !pki_ca(&l->pki, path) || SSL_CTX_load_verify_locations(l->ctx, path, NULL) != 1) return false;
+    if (!l->ctx || !trust_ca(l)) return false;
     SSL_CTX_set_min_proto_version(l->ctx, TLS1_2_VERSION);
     SSL_CTX_set_max_proto_version(l->ctx, TLS1_2_VERSION);
     SSL_CTX_set_options(l->ctx, SSL_OP_NO_RENEGOTIATION);
     SSL_CTX_set_verify(l->ctx, SSL_VERIFY_PEER, NULL);
     SSL_CTX_set_mode(l->ctx, SSL_MODE_ENABLE_PARTIAL_WRITE | SSL_MODE_ACCEPT_MOVING_WRITE_BUFFER);
-    l->cert_shown = !l->no_cert && pki_cert(&l->pki, l->key, key) &&
-                    SSL_CTX_use_certificate_chain_file(l->ctx, key) == 1 && SSL_CTX_use_PrivateKey(l->ctx, l->key) == 1;
+    l->cert_shown = !l->no_cert && pki_cert(&l->pki, l->key, cert) &&
+                    SSL_CTX_use_certificate_chain_file(l->ctx, cert) == 1 && SSL_CTX_use_PrivateKey(l->ctx, l->key) == 1;
 
     l->ssl = SSL_new(l->ctx);
     if (!l->ssl || SSL_set_fd(l->ssl, l->tcp) != 1) return false;
@@ -452,11 +366,124 @@ static void tls_failed(link_t *l, uint64_t now) {
             snprintf(why, sizeof(why), "the reflector's certificate is not valid today: is the radio's date right?");
             break;
         default:
-            snprintf(why, sizeof(why),
-                     "the reflector has another CA than before: if its sysop says so, set its address again");
+            if (strcmp(l->shown, l->ca)) {
+                show_ca(l, now, OTHER_CA);
+                return;
+            }
+            snprintf(why, sizeof(why), "the reflector's certificate is not from the CA it says it has");
             break;
     }
     again(l, now, SLOW_MS, why);
+}
+
+/* ---------- the login ---------- */
+
+/* Logged in: onto the talkgroup, and a first datagram so the reflector learns where our UDP comes from */
+static void session_on(link_t *l, uint64_t now) {
+    uint8_t b[16];
+
+    if (!open_udp(l)) {
+        again(l, now, 0, "no UDP to the reflector");
+        return;
+    }
+    l->phase     = LINK_ON;
+    l->on_ms     = now;
+    l->udp_rx_ms = now;
+    l->no_cert   = false;
+    send_udp(l, UDP_HEARTBEAT, NULL, 0, now);
+    send_msg(l, b, wire_select_tg(b, sizeof(b), l->conf->tg), now);
+    if (l->phase != LINK_ON) return;
+    l->cb->say("tg %u 1", (unsigned)l->conf->tg);
+    l->cb->say("conn connected");
+}
+
+static void not_signed(link_t *l, uint64_t now) {
+    char why[160];
+
+    snprintf(why, sizeof(why), "waiting for the reflector's sysop to sign the certificate of %s", l->conf->call);
+    again(l, now, SLOW_MS, why);
+}
+
+/* The login waits for the sysop's signature: there is no password to get in with meanwhile */
+static bool needs_cert(const link_t *l) {
+    return l->phase == LINK_LOGIN && l->asked_csr && !l->conf->password[0];
+}
+
+/* In TLS alone: whoever hears the answer in the clear can try passwords on it at leisure */
+static void answer_challenge(link_t *l, rbuf_t *r, uint64_t now) {
+    uint8_t        b[128], md[EVP_MAX_MD_SIZE];
+    unsigned       len = 0;
+    size_t         n;
+    const uint8_t *c = r_blob(r, &n);
+
+    if (!l->conf->password[0]) {
+        /* It has no certificate for our request, and asks for the password we have not got */
+        if (needs_cert(l)) not_signed(l, now);
+        else again(l, now, SLOW_MS, "this reflector asks for a password");
+        return;
+    }
+    if (!c || !HMAC(EVP_sha1(), l->conf->password, (int)strlen(l->conf->password), c, n, md, &len) ||
+        len != WIRE_DIGEST) {
+        again(l, now, SLOW_MS, "the reflector's password question does not read");
+        return;
+    }
+    send_msg(l, b, wire_auth_response(b, sizeof(b), l->conf->call, md), now);
+}
+
+static void send_csr(link_t *l, uint64_t now) {
+    const char *why = "";
+    char       *pem = pki_csr(&l->pki, l->key, &why);
+    uint8_t     b[4096];
+
+    if (!pem) {
+        again(l, now, SLOW_MS, why);
+        return;
+    }
+    l->asked_csr = true;
+    send_msg(l, b, wire_csr(b, sizeof(b), pem), now);
+    free(pem);
+}
+
+static void got_cert(link_t *l, rbuf_t *r, uint64_t now) {
+    size_t         n;
+    const uint8_t *pem = r_blob(r, &n);
+    const char    *why = "";
+    bool           on  = l->phase == LINK_ON;
+
+    if (!pem || n == 0) {
+        if (needs_cert(l)) not_signed(l, now);
+        return;
+    }
+    if (!pki_save_cert(&l->pki, l->key, pem, n, &why)) {
+        if (!on) again(l, now, SLOW_MS, why);
+        return;
+    }
+    l->no_cert = false;
+    /* A renewed one, while we are on: for the next login. Else in with it now */
+    if (!on) again(l, now, 500, "the certificate is signed, logging in with it");
+}
+
+static void server_info(link_t *l, rbuf_t *r, uint64_t now) {
+    wire_server_info_t si;
+    uint8_t            b[512];
+
+    if (!wire_read_server_info(r, &si)) {
+        again(l, now, SLOW_MS, "the reflector's welcome does not read");
+        return;
+    }
+    if (!si.opus) {
+        again(l, now, SLOW_MS, "the reflector does not take Opus audio");
+        return;
+    }
+    l->client_id = si.client_id;
+    l->cb->say("server %s %u %u %d", l->addr[l->at].host, (unsigned)l->addr[l->at].port, (unsigned)si.client_id,
+               si.nodes);
+    if (!uc_init(&l->uc)) {
+        again(l, now, SLOW_MS, "no random numbers for the audio's key");
+        return;
+    }
+    /* On once the reflector says the encrypted UDP may start */
+    send_msg(l, b, wire_node_info(b, sizeof(b), l->uc.iv_rand, l->uc.key, NODE_JSON), now);
 }
 
 /* One message from the reflector */
@@ -471,7 +498,7 @@ static void got_msg(link_t *l, const uint8_t *p, size_t n, uint64_t now) {
     if (r.bad) return;
     if (type == MSG_ERROR) {
         r_str(&r, text, sizeof(text));
-        if (l->asked_csr && l->phase == LINK_LOGIN) {
+        if (needs_cert(l)) {
             not_signed(l, now);
             return;
         }
@@ -482,22 +509,15 @@ static void got_msg(link_t *l, const uint8_t *p, size_t n, uint64_t now) {
 
     switch (l->phase) {
         case LINK_PLAIN:
-            if (type == MSG_PROTO_DOWNGRADE) {
-                /* Never on in the clear by itself: a password is what the operator chooses that with */
-                again(l, now, SLOW_MS, l->v3 ? "this reflector has no certificates: set its password"
-                                             : "this reflector is too old");
-            } else if (type == MSG_AUTH_CHALLENGE) {
-                answer_challenge(l, &r, now);
-            } else if (l->v3) {
-                if (type == MSG_CA_INFO) {
-                    ca_info(l, &r, now);
-                } else if (type == MSG_CA_BUNDLE) {
-                    ca_bundle(l, &r, now);
-                } else if (type == MSG_START_ENC && !start_tls(l, now)) {
-                    again(l, now, SLOW_MS, "the encrypted connection cannot be set up");
-                }
-            } else if (type == MSG_SERVER_INFO) {
-                server_info(l, &r, now);
+            if (type == MSG_PROTO_DOWNGRADE || type == MSG_AUTH_CHALLENGE) {
+                /* It would have the login, and the audio, in the clear: not on, with or without a password */
+                again(l, now, SLOW_MS, TOO_OLD);
+            } else if (type == MSG_CA_INFO) {
+                ca_info(l, &r, now);
+            } else if (type == MSG_CA_BUNDLE) {
+                ca_bundle(l, &r, now);
+            } else if (type == MSG_START_ENC && !start_tls(l, now)) {
+                again(l, now, SLOW_MS, "the encrypted connection cannot be set up");
             }
             break;
 
@@ -517,7 +537,7 @@ static void got_msg(link_t *l, const uint8_t *p, size_t n, uint64_t now) {
             break;
 
         case LINK_ON:
-            if (type == MSG_CERT && l->v3) {
+            if (type == MSG_CERT) {
                 got_cert(l, &r, now);
             } else if (type == MSG_TALKER_START || type == MSG_TALKER_STOP) {
                 /* Our own over comes back as a talker too: it is not one to transmit */
@@ -591,7 +611,7 @@ static void read_tcp(link_t *l, uint64_t now) {
         }
         if (n <= 0) {
             /* An unsigned request: some reflectors only hang up */
-            if (l->phase == LINK_LOGIN && l->asked_csr) not_signed(l, now);
+            if (needs_cert(l)) not_signed(l, now);
             else again(l, now, 0, l->phase == LINK_ON ? "the connection to the reflector is lost"
                                                       : "the reflector hung up");
             return;
@@ -608,7 +628,6 @@ static void handshake(link_t *l, uint64_t now) {
     if (n == 1) {
         l->phase     = LINK_LOGIN;
         l->ssl_write = false;
-        pki_ca_stays(&l->pki);
         read_tcp(l, now);               /* what came with the handshake's end is in TLS already: no poll for it */
         return;
     }
@@ -662,7 +681,7 @@ static void connected(link_t *l, uint64_t now) {
     l->until     = now + LOGIN_MS;
     l->tcp_rx_ms = now;
     l->asked_csr = false;
-    send_msg(l, b, wire_proto_ver(b, sizeof(b), l->v3 ? 3 : 2, 0), now);
+    send_msg(l, b, wire_proto_ver(b, sizeof(b), 3, 0), now);
 }
 
 static void start(link_t *l, uint64_t now) {
@@ -670,14 +689,14 @@ static void start(link_t *l, uint64_t now) {
     const char        *why = "the certificate's folder cannot be made";
 
     l->cb->say("conn connecting");
-    l->v3 = !c->password[0];
-    if (l->v3 && !l->key) {
+    if (!l->key) {
         if (pki_open(&l->pki, c->dir, c->host, c->port, c->call)) l->key = pki_key(&l->pki, &why);
         if (!l->key) {
             again(l, now, SLOW_MS, why);
             return;
         }
     }
+    if (!node_conf_ca(l->pki.dir, l->ca)) l->ca[0] = 0;
     l->addrs = l->at = 0;
     if (!c->port && !is_literal(c->host)) add_srv(l, c->host);
     if (!l->addrs) add_host(l, c->host, c->port ? c->port : WIRE_PORT);

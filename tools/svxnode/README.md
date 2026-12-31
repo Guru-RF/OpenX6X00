@@ -20,8 +20,8 @@ The thread sanitizer: `make -C tools/svxnode clean`, then `make -C tools/svxnode
 - **The reflector** (`reflector.py`): a stand-in on 127.0.0.1. It sends the messages a real one sent, and notes
   every packet it gets.
 - **The recordings** (`recorded/`): what SvxLink's own `svxreflector` and nodes sent each other in a closed lab
-  network, versions 24.02 (a password) and 26.05.2 (a certificate). The password in them, `lab-secret-1`, was made up
-  for the lab.
+  network, versions 24.02 (a password) and 26.05.2 (a certificate), and what our node and 26.05.2 did (a password). The
+  password in them, `lab-secret-1`, was made up for the lab.
 
 `build/unit` holds the node's messages and its cipher against the 26.05.2 recording, byte for byte, and gives it the
 same messages cut short and damaged.
@@ -39,7 +39,9 @@ same messages cut short and damaged.
 | `asks` | A setting that is missing is asked for by name. The settings' file is for root alone |
 | `operator` | The operator's PTT, by the key or CAT, ends the transmission |
 | `limit`, `ident`, `stopped`, `lost` | The time limit, the CW ID, the SWR protection, a lost connection |
-| `login`, `password`, `old` | The login with a password, a wrong one, a reflector without certificates |
-| `certificate`, `other_ca` | The login with a certificate, and a reflector that is not the one from before |
+| `login`, `password` | The login with a password, as the real reflector took it. A wrong one. Audio from anyone but the reflector is not transmitted |
+| `old` | A reflector without encryption gets no login, with a password or without |
+| `certificate` | The login with a certificate |
+| `other_ca` | A reflector whose CA the operator has not confirmed gets nothing from the node, nor does one that shows another CA later |
 
 The levels, the timing of the real base and a real antenna are not in it. Those need a radio.
