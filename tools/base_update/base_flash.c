@@ -163,6 +163,8 @@ static const struct {
     bool        test;
 } known[] = {     /* the X6200's as rootfs/usr/share/x6100/base_releases.txt has them (tools/base_update/test checks) */
     /* OpenX6X00's own, from the releases of Guru-RF/X6200-Baseband: gdyuldin's x6200_bb_fw, as RF.Guru builds it */
+    {"x6200_bb_fw_1.2.4-rfg10.xgf (base 1.2.4-rfg10, Dec 2026: OpenX6X00's own, by RF.Guru)",
+     "fe6a61370d4f3eb029da79a9d3ce6ba0348b2a7f796937903ca5506c1c87384a", 692224, "1.2.4-rfg10", MODEL_X6200, false},
     {"x6200_bb_fw_1.2.4-rfg9.xgf (base 1.2.4-rfg9, Dec 2026: OpenX6X00's own, by RF.Guru)",
      "e45095b1a880919359d3cbce748a6dc337f40265f5a6fcb955f25fad54506df6", 692064, "1.2.4-rfg9", MODEL_X6200, false},
     {"x6200_bb_fw_1.2.4-rfg3.xgf (base 1.2.4-rfg3, Dec 2026: OpenX6X00's own, by RF.Guru)",

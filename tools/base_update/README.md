@@ -28,8 +28,9 @@ never by name or date (the date is the one in Xiegu's own file name):
 
 | Base | File | Bytes | Where | |
 |---|---|---|---|---|
-| **1.2.4-rfg9** | x6200_bb_fw_1.2.4-rfg9.xgf | 692064 | [Guru-RF/X6200-Baseband](https://github.com/Guru-RF/X6200-Baseband/releases), v1.2.4-rfg9 | OpenX6X00's current base, gdyuldin's x6200_bb_fw as RF.Guru builds it |
-| 1.2.4-rfg3 | x6200_bb_fw_1.2.4-rfg3.xgf | 690208 | the same, v1.2.4-rfg3 | OpenX6X00's previous release |
+| **1.2.4-rfg10** | x6200_bb_fw_1.2.4-rfg10.xgf | 692224 | [Guru-RF/X6200-Baseband](https://github.com/Guru-RF/X6200-Baseband/releases), v1.2.4-rfg10 | OpenX6X00's current base, gdyuldin's x6200_bb_fw as RF.Guru builds it |
+| 1.2.4-rfg9 | x6200_bb_fw_1.2.4-rfg9.xgf | 692064 | the same, v1.2.4-rfg9 | OpenX6X00's previous release |
+| 1.2.4-rfg3 | x6200_bb_fw_1.2.4-rfg3.xgf | 690208 | the same, v1.2.4-rfg3 | |
 | 1.2.4-rfg1 | x6200_bb_fw_1.2.4-rfg1.xgf | 690272 | the same, v1.2.4-rfg1 | |
 | 1.2.4-rfg0 | x6200_bb_fw_1.2.4-rfg0.xgf | 680176 | the same, v1.2.4-rfg0 | OpenX6X00's own |
 | **1.0.8** | x6200_mcu_20260820141208.xgf | 524288 | xiegu.eu, `x6200udimg-260820001.zip` | fixes the S-meter stuck at -255 dBm (S1, -121.0 on screen), the CW keyer's speed; CW macros back |
