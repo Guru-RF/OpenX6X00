@@ -326,6 +326,16 @@ static void open_tx_fails(void) {
     check(as_set(), "an open tried again: TX as set, the base open");
 }
 
+static unsigned key_edges;
+static uint32_t key_start, key_length;
+
+static void trainer_edge(bool down, uint32_t ms) {
+    check(down == base.key, "the trainer sees the key as it reached the base");
+    key_edges++;
+    if (down) key_start = ms;
+    else key_length = ms - key_start;
+}
+
 /* KEY Train practice in the CW Trainer outside the bands (#121): the trainer's key goes through at 0 W for its
  * sidetone, which base 1.0.8 sounds by going into TX: the base open there while the trainer is open, held at 0 W, PTT
  * still refused. Not where the hardware cannot transmit (98 MHz, receive only). The trainer opened and closed is seen
@@ -349,8 +359,14 @@ static void trainer(void) {
     check(held() && base.open_tx == 1, "the trainer on 7.350 MHz: held at 0 W, the base open (open TX %d)",
           base.open_tx);
     open_is("the trainer on 7.350 MHz", 1, 2);
+    key_edges = 0;
+    radio_set_morse_sink(trainer_edge);
     check(radio_set_morse_key(true), "the trainer on 7.350 MHz: its key goes through");
+    clock_add(60);
     radio_set_morse_key(false);
+    radio_set_morse_key(false);
+    check(key_edges == 2 && key_length == 60, "the trainer sees one 60 ms dit, without QSK hang");
+    radio_set_morse_sink(NULL);
     fake_trainer(false);
     radio_thread_turn();
     settle();
@@ -365,6 +381,7 @@ static void trainer(void) {
           base.open_tx_at_key);
     open_is("the trainer opened again, its key at once", 1, 4);
     radio_set_morse_key(false);
+    check(key_edges == 2, "no more edges with the trainer sink detached");
     clock_add(6000);
     said_clear();
     check(!radio_set_ptt(true) && !base.ptt, "the trainer on 7.350 MHz: PTT refused");
@@ -420,8 +437,12 @@ static void kr_ranges(void) {
     radio_thread_turn();
     settle();
     check(shut(), "KR, the trainer on 7.250 MHz: held and shut (open TX %d)", base.open_tx);
+    key_edges = 0;
+    radio_set_morse_sink(trainer_edge);
     check(!radio_set_morse_key(true) && !base.key, "KR, the trainer on 7.250 MHz: its key refused");
     radio_set_morse_key(false);
+    check(key_edges == 0, "a refused key sends no edges to the trainer");
+    radio_set_morse_sink(NULL);
     fake_trainer(false);
     set_i(cfg_key_train, 0);
     set_i(cfg_band_vfoa_mode, radio_mode_usb);

@@ -31,6 +31,7 @@
 
 #include "cw_own_tone.h"
 #include "cw_trainer_answer.h"
+#include "cw_trainer_key.h"
 #include "morse_code.h"
 
 namespace cw {
@@ -997,8 +998,58 @@ static void trainer_x6200(void) {
             }
 }
 
+/* No samples. At 50 WPM even an E and its gap fit between two turns of the trainer's timer.
+ * Start just before the millisecond clock wraps. */
+static void key_line(void) {
+    static std::string text;
+    auto give = [](const char *s) { text += s; };
+    for (int wpm : {5, 13, 20, 50}) {
+        for (double ratio : {2.5, 3.0, 4.5}) {
+            double dot = 1200.0 / wpm;
+            uint32_t now = UINT32_MAX - 100;
+            text.clear();
+            cwt_key_reset(true);
+            cwt_key_edge(false, now, wpm);
+            check(!cwt_key_used(), "a stray key-up leaves the KEY jack in use");
+            for (const char *p = "-. -.-- --... -..-  . - ..--.."; *p; ++p) {
+                if (*p == ' ') {
+                    now += (uint32_t)((p[1] == ' ' ? 4 : 2) * dot);
+                    continue;
+                }
+                cwt_key_edge(true, now, wpm);
+                now += (uint32_t)((*p == '-' ? ratio : 1) * dot);
+                cwt_key_edge(false, now, wpm);
+                now += (uint32_t)dot;
+            }
+            cwt_key_poll(now + (uint32_t)(2 * dot), give);
+            check(cwt_key_used() && text == "NY7X ET?", "key line at %d WPM, Ratio %.1f: \"%s\"", wpm, ratio, text.c_str());
+            cwt_key_poll(now + 2000, give);
+            cwt_key_poll(now + 3000, give);
+            check(text == "NY7X ET? ", "the last space only once");
+        }
+    }
+
+    text.clear();
+    cwt_key_reset(true);
+    cwt_key_edge(true, 0, 20);
+    cwt_key_edge(false, 60, 20);
+    cwt_key_poll(59, give);     /* tick read before the release */
+    cwt_key_edge(true, 120, 20);
+    cwt_key_edge(false, 300, 20);
+    cwt_key_poll(410, give);
+    check(text == "A", "a quick answer before the audio guard expires: \"%s\"", text.c_str());
+    cwt_key_edge(true, 500, 20);
+    cwt_key_reset(false);
+    cwt_key_edge(false, 680, 20);
+    cwt_key_edge(true, 740, 20);
+    cwt_key_edge(false, 800, 20);
+    cwt_key_poll(2000, give);
+    check(text == "A" && !cwt_key_used(), "stopping drops the partial answer and ignores later keying");
+}
+
 int main(void) {
     setvbuf(stdout, NULL, _IOLBF, 0);
+    key_line();
     morse_text_rules();
     table_rules();
     element_timer_rules();
