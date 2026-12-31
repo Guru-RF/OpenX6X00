@@ -312,7 +312,8 @@ static float            txpwr_asked;
  * KEY jack keyed the X6200 at PWR, Train or not. Written under the lock (on_train_hold_change), read by the radio
  * thread too; train_said: its note on the screen, once while it holds (train_note) */
 static atomic_bool      train_hold;
-static atomic_bool      listen_only;    /* web SDR selected, even while connecting or offline */
+static atomic_uint      listen_only;    /* radio_listener_t bits, changed under key_mux */
+static _Atomic uint64_t private_until;  /* receiver capture still contains the end of a practice take */
 static atomic_bool      train_said;
 /* Where the radio may not transmit (#121: cfg_tx_refusal of radio_tx_freq; Birdie Cal off the dial): the power at the
  * base held at 0 W, its VOX off and its KEY Train on, for what the base keys by itself (the hand mic's PTT, VOX, the
@@ -1513,9 +1514,10 @@ static bool sat_say_no_tx(const char *what, int32_t freq, bool now) {
 }
 
 bool radio_say_no_tx(const char *what, int32_t freq, bool now) {
-    if (radio_is_listen_only()) {
-        if (now) msg_update_text_fmt("%s: web SDR selected", what);
-        else msg_schedule_text_fmt("%s: web SDR selected", what);
+    const char *reason = radio_listen_reason();
+    if (reason) {
+        if (now) msg_update_text_fmt("%s: %s", what, reason);
+        else msg_schedule_text_fmt("%s: %s", what, reason);
         return true;
     }
     char        mhz[24];
@@ -1676,8 +1678,14 @@ bool radio_set_ptt(bool tx) {
     return true;
 }
 
-bool radio_is_listen_only(void) {
-    return atomic_load(&listen_only);
+const char *radio_listen_reason(void) {
+    unsigned held = atomic_load(&listen_only);
+    if (held & RADIO_MIC_SHY) return "Mic Shy open";
+    return held ? "web SDR selected" : NULL;
+}
+
+bool radio_rx_private(void) {
+    return (atomic_load(&listen_only) & RADIO_MIC_SHY) || get_time() < atomic_load(&private_until);
 }
 
 bool radio_get_ptt(void) {
@@ -1750,9 +1758,9 @@ static void play_mode_apply(audio_play_mode_t mode) {
         break;
 
     case AUDIO_PLAY_ON:
-        hw_set_i(HW_HMIC, 0);
-        /* fall through */
     case AUDIO_PLAY_VOICE_REC:
+        /* Rec can follow Play directly, with no OFF in between to restore the hand mic. */
+        hw_set_i(HW_HMIC, mode == AUDIO_PLAY_ON ? 0 : param_i_get(cfg_hmic));
         hw_set_i(HW_IMIC, 0);
         hw_set_i(HW_RECORD, true);
         break;
@@ -2141,11 +2149,16 @@ static void band_look(bool settled) {
 
 /* Keep the base's own keys under the same 0 W, VOX off, KEY Train hold as outside the bands.
  * Never take the speaker from a transmission. Lift the hold only after the listener has stopped. */
-bool radio_listen_only(bool on) {
+bool radio_listen_only(radio_listener_t who, bool on) {
     pthread_mutex_lock(&key_mux);
     bool ok = !on || (atomic_load(&state) == RADIO_RX && !gui_keys() && !morse_on);
     if (ok) {
-        atomic_store(&listen_only, on);
+        if (on) {
+            atomic_fetch_or(&listen_only, who);
+        } else {
+            if (who == RADIO_MIC_SHY) atomic_store(&private_until, get_time() + 250);
+            atomic_fetch_and(&listen_only, ~(unsigned)who);
+        }
         split_held_look();
     }
     pthread_mutex_unlock(&key_mux);

@@ -249,6 +249,7 @@ int main(int argc,char **argv){
     sony_22.line_height=22;sony_16.line_height=17;pair(0,1,"larger font line heights");
     sony_22.line_height=17;sony_16.line_height=12;
     check_voice_tile(APPID_SVX, ACTION_APP_SVX);
+    check_voice_tile(APPID_MIC_SHY, ACTION_APP_MIC_SHY);
     check_voice_tile(APPID_ALLSTAR, ACTION_APP_ALLSTAR);
     check_voice_tile(APPID_ECHOLINK, ACTION_APP_ECHOLINK);
     check_voice_tile(APPID_DMR, ACTION_APP_DMR);

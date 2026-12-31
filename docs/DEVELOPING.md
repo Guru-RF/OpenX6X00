@@ -108,6 +108,12 @@ docs/                    MANUAL.md, THEMES.md, MENUS.md, UPSTREAM_README.md, aud
 - Run `make -C tools/cw_trainer test` with the PC build's liquid-dsp to check
   the trainer's key input and its sidetone decoder. `make -C tools/cw_score test`
   checks scoring and Copy.
+- Run `make -C tools/radio_wr12 mic_shy` for [Mic Shy](MANUAL.md#mic-shy).
+  Both board configurations use the stub base and the voice apps' PTT
+  dispatcher. The test substitutes audio samples and a speech worker.
+  `make -C tools/speech test` exercises the worker without voices, or with
+  the paths in its Makefile for a host build of the card's synthesizer.
+
 - Run `make -C tools/sstv test` with libpng to check the duration and tones
   of every line sent in Robot 8 and Robot 36.
 - Run `make -C tools/radio_wr12 sdr` for the main screen's web receivers

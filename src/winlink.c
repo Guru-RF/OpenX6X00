@@ -426,6 +426,12 @@ static void *rx_thread(void *arg) {
     } m = {.h = {.type = 'R', .arg = 0, .n = (uint16_t)ses.rx_block}};
 
     while (!atomic_load(&ses.quit)) {
+        if (radio_rx_private()) {
+            if (pa) pa_simple_free(pa);
+            pa = NULL;
+            usleep(50000);
+            continue;
+        }
         if (!pa) {
             pa_sample_spec spec = {.format = PA_SAMPLE_S16NE, .rate = ses.rate, .channels = 1};
             /* 0.5 s kept at most: a stall drops audio, it never grows the delay */
@@ -444,7 +450,7 @@ static void *rx_thread(void *arg) {
                 continue;
             }
         }
-        if (pa_simple_read(pa, m.pcm, bytes, NULL) < 0) {
+        if (pa_simple_read(pa, m.pcm, bytes, NULL) < 0 || radio_rx_private()) {
             pa_simple_free(pa);
             pa = NULL;
             usleep(100000);     /* a stream that fails at once does not spin */

@@ -13,8 +13,8 @@
  *  (AUDIO_USER_SPEECH, audio_owner.h), so the base plays this app's audio and gives the speaker back after; with
  *  Bluetooth headphones on it plays in them and the speaker is left alone.
  *
- *  Off (Settings > Voice > Voice mode, the default) costs nothing: no thread, no library loaded, and every call
- *  in here returns at its first test. Nothing is said on the air: radio.c cuts an announcement before it keys.
+ *  With spoken feedback off (the default), only Mic Shy can start the worker for its practice lines.
+ *  Normal announcements still return at their first test. The radio cuts an announcement before it keys.
  */
 
 #include "voice.h"
@@ -75,6 +75,8 @@ static std::atomic<bool>                     active{false};     /* voice_busy():
 /* One more with every announcement handed over and every voice_stop(): the one playing ends when it is not its own */
 static std::atomic<uint32_t>                 gen{0};
 
+static std::atomic<bool>     practice{false};
+static std::atomic<bool>     speech_failed{false};
 static bool     sure_set;
 static uint32_t sure_at;
 
@@ -142,7 +144,7 @@ static bool wanted() {
 }
 
 static bool speech_on() {
-    return wanted() && speech_engine_available();
+    return !practice && wanted() && speech_engine_available();
 }
 
 /* ---- The speaking thread ---- */
@@ -180,7 +182,9 @@ static void say(const char *text, uint32_t mine, bool *claimed) {
         how.starts_arg = claimed;
     }
     voice_trace("speak: %s", text);
-    voice_trace("spoke: %i", (int)speech_engine_say(text, &how));
+    speech_result_t result = speech_engine_say(text, &how);
+    speech_failed = result != SPEECH_SAID;
+    voice_trace("spoke: %i", (int)result);
 }
 
 static void worker() {
@@ -244,7 +248,7 @@ static void worker() {
 }
 
 /* buf to the speaking thread, said after say_delay microseconds unless a newer one comes first. Never waits */
-static void start(uint32_t say_delay);
+static bool start(uint32_t say_delay);
 
 void voice_stop() {
     std::unique_lock<std::mutex> lock(mux);
@@ -352,7 +356,7 @@ void voice_say_prefix(const char *text) {
     lv_timer_set_repeat_count(lv_timer_create(prefix_timer_cb, 400, NULL), 1);
 }
 
-static void start(uint32_t say_delay) {
+static bool start(uint32_t say_delay) {
     if (prefix[0]) {
         if (lv_tick_elaps(prefix_at) < 400) {
             size_t plen = strlen(prefix) + 2;
@@ -377,7 +381,7 @@ static void start(uint32_t say_delay) {
                 std::thread(worker).detach();
                 worker_up = true;
             } catch (...) {
-                return;
+                return false;
             }
         }
         snprintf(pend, sizeof(pend), "%s", buf);
@@ -388,6 +392,24 @@ static void start(uint32_t say_delay) {
         gen++;          /* the one playing ends here */
     }
     wake.notify_all();
+    return true;
+}
+
+void voice_practice(bool open) {
+    voice_stop();
+    prefix[0] = 0;
+    practice = open;
+}
+
+bool voice_practice_say(const char *text) {
+    if (!practice || on_air() || !voice_available()) return false;
+    snprintf(buf, sizeof(buf), "%s", text);
+    prompt_len = 0;
+    return start(0);
+}
+
+bool voice_practice_failed(void) {
+    return speech_failed;
 }
 
 /* The wait before a knob's announcement: only the value it lands on is said. With interrupting on,

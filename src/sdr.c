@@ -114,19 +114,19 @@ bool sdr_select(int index, int32_t initial_hz, const char *mode) {
     if (!sdr_entry(index) || (index && (!mode || initial_hz < 1))) return false;
     if (!index && !selected) return true;
     if (index && !selected) {
-        if (!radio_listen_only(true)) return false;
+        if (!radio_listen_only(RADIO_WEB_SDR, true)) return false;
         frequency = initial_hz;
         snprintf(modulation, sizeof(modulation), "%s", mode);
     }
     if (selected) sdr_stop();
     selected = index;
     if (!index) {
-        radio_listen_only(false);
+        radio_listen_only(RADIO_WEB_SDR, false);
         return true;
     }
     if (sdr_start(&entries[index], frequency, modulation)) return true;
     selected = 0;
-    radio_listen_only(false);
+    radio_listen_only(RADIO_WEB_SDR, false);
     return false;
 }
 

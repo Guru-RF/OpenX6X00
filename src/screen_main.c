@@ -92,6 +92,7 @@
 #include "cluster/client.h"
 #include "dialog_modes.h"
 #include "dialog_cw_trainer.h"
+#include "dialog_mic_shy.h"
 #include "dialog_wspr.h"
 #include "dialog_channels.h"
 #include "channels.h"
@@ -702,6 +703,7 @@ static const char *app_name(press_action_t a) {
         case ACTION_APP_CLUSTER:    return "Cluster";
         case ACTION_APP_XOTA:       return "xOTA Hunter";
         case ACTION_APP_CWTRAINER:  return "CW Trainer";
+        case ACTION_APP_MIC_SHY:    return "Mic Shy";
         case ACTION_APP_WSPR:       return "WSPR";
         case ACTION_APP_CW_KBD:     return "CW Keyboard";
         case ACTION_APP_CW_CONSOLE: return "CW Console";
@@ -833,6 +835,7 @@ static void start_app(press_action_t app_action, int32_t rtty_freq, int32_t rtty
         {ACTION_APP_CLUSTER, &dialog_cluster},
         {ACTION_APP_XOTA, &dialog_xota},
         {ACTION_APP_CWTRAINER, &dialog_cw_trainer},
+        {ACTION_APP_MIC_SHY, &dialog_mic_shy},
         {ACTION_APP_WSPR, &dialog_wspr},
         {ACTION_APP_CW_KBD, &dialog_cw_kbd},
         {ACTION_APP_CW_CONSOLE, &dialog_cw_console},
@@ -953,7 +956,7 @@ void main_screen_action(press_action_t action) {
                 action == ACTION_APP_METEO || action == ACTION_APP_MAIL || action == ACTION_APP_HFDL ||
                 action == ACTION_APP_XOTA || action == ACTION_APP_CW_CONSOLE || action == ACTION_APP_SWL ||
                 action == ACTION_APP_HELL || action == ACTION_APP_ALE || action == ACTION_APP_DV ||
-                action == ACTION_APP_ALLSTAR || action == ACTION_APP_ECHOLINK ||
+                action == ACTION_APP_MIC_SHY || action == ACTION_APP_ALLSTAR || action == ACTION_APP_ECHOLINK ||
                 action == ACTION_APP_FREEDV || action == ACTION_APP_SVX || action == ACTION_APP_DMR) {
                 main_screen_start_app(action);
             }
@@ -1817,7 +1820,7 @@ static void front_key_cb(lv_event_t *e) {
             break;
 
         case KEYPAD_PTT:
-            /* With an internet voice app open (Zello, SVXConnect) the key talks on its network and never keys the
+            /* With a voice app open the key talks there (locally in Mic Shy) and never keys the
              * radio; a release goes where its press went, so the radio's own press is let go even if the app opened
              * meanwhile (voice_ptt.h). Else the radio's, a headset's mic with it when one is on (side_ptt_key) */
             if (!vnet_ptt_key(ev->state)) {

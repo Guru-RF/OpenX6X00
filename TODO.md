@@ -1,5 +1,15 @@
 # To do
 
+## Mic Shy on both radios (#723)
+
+Host tests only. Before release, check the X6100 and X6200 on a dummy load
+with a second receiver. Check for any keying or RF while opening Mic Shy,
+holding and releasing the radio PTT, retrying, playing back and closing
+with the key held. Check that the hand mic is audible and that VOX and
+power return to their settings on exit. The hand mic's own PTT keys the
+base directly. Its behaviour needs a separate dummy-load test and the
+window must keep warning against using it.
+
 ## X6100: NFM without the rattle in its middle, and its squelch, on a radio (#734, #727)
 
 On Xiegu's base 1.1.9 the LO is kept 12.5 kHz under the dial in NFM, by the base's IF shift (src/cfg/fm_shift.h,

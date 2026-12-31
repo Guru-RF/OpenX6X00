@@ -130,6 +130,7 @@ static bool              talk_by_ptt;
 static bool              quiet_told;
 static bool              prepared;          /* radio_set_tx_prepare_fn, the resamplers: once */
 static vptt_t            ptt;
+static void            (*local_ptt)(bool down);
 static lv_timer_t       *timer;
 static lv_obj_t         *badge;             /* "ZELLO LINK" over the main screen while the link is on */
 
@@ -1227,7 +1228,11 @@ void vnet_window_closed(const vnet_app_t *a) {
 }
 
 bool vnet_window_open(void) {
-    return window_app != NULL;
+    return window_app != NULL || local_ptt != NULL;
+}
+
+void vnet_local_ptt(void (*key)(bool down)) {
+    local_ptt = key;
 }
 
 void vnet_talk_start(const vnet_app_t *a, bool by_ptt) {
@@ -1280,13 +1285,20 @@ bool vnet_ptt_key(int state) {
 
     if (state == KEYPAD_PRESS) {
         if (thread_live) atomic_store(&ptt_pressed, true);  /* the operator: the link's transmission ends */
-        if (a && a->ptt_setup && ptt.down) return ptt.owner == VPTT_APP;
-        to = vptt_press(&ptt, a != NULL);
-        if (to == VPTT_APP && (!a->ptt_setup || !a->ptt_setup())) vnet_talk_start(a, true);
+        /* A repeat cannot restart a take or turn a held practice press into TX after close. */
+        if (ptt.down) return local_ptt || ptt.owner == VPTT_APP;
+        to = vptt_press(&ptt, vnet_window_open());
+        if (to == VPTT_APP) {
+            if (local_ptt) local_ptt(true);
+            else if (!a->ptt_setup || !a->ptt_setup()) vnet_talk_start(a, true);
+        }
     } else if (state == KEYPAD_RELEASE || state == KEYPAD_LONG_RELEASE) {
         to = vptt_release(&ptt);
         /* After the app closed its message ended with it: the release has nothing left to do */
-        if (to == VPTT_APP && a && talk_by_ptt) vnet_talk_stop(a);
+        if (to == VPTT_APP) {
+            if (local_ptt) local_ptt(false);
+            else if (a && talk_by_ptt) vnet_talk_stop(a);
+        }
     } else {
         to = ptt.down ? ptt.owner : VPTT_RADIO;     /* the long press in between */
     }

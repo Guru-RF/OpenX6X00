@@ -466,6 +466,7 @@ static button_data_t btn_swr = app_btn("SWR\nScan", ACTION_APP_SWRSCAN);
 static button_data_t btn_rec = app_btn("RX\nRecorder", ACTION_APP_RECORDER);
 static button_data_t btn_settings = app_btn("Settings", ACTION_APP_SETTINGS);
 static button_data_t btn_cwt = app_btn("CW\nTrainer", ACTION_APP_CWTRAINER);
+static button_data_t btn_mic_shy = app_btn("Mic Shy", ACTION_APP_MIC_SHY);
 static button_data_t btn_cwkbd = app_btn("CW\nKeyboard", ACTION_APP_CW_KBD);
 static button_data_t btn_field = app_btn("Field\nOps", ACTION_APP_FIELD);
 static button_data_t btn_chans = app_btn("Channels", ACTION_APP_CHANNELS);
@@ -563,7 +564,7 @@ static buttons_page_t page_mfk_3 = {{&btn_mfk_p3, &btn_wf_mode, &btn_span_wider,
 static buttons_page_t page_mfk_4 = {{&btn_mfk_p4, &btn_wf_3d, &btn_3d_depth, &btn_3d_tilt, &btn_3d_floor}};
 
 static buttons_page_t page_app_1 = {{&btn_app_p1, &btn_modes, &btn_cluster, &btn_freq, &btn_rec}};
-static buttons_page_t page_app_2 = {{&btn_app_p2, &btn_swr, &btn_settings, &btn_cwt, &btn_field}};
+static buttons_page_t page_app_2 = {{&btn_app_p2, &btn_swr, &btn_settings, &btn_cwt, &btn_mic_shy}};
 /* Screen rec: the MFK 3:4 one too */
 static buttons_page_t page_app_3 = {{&btn_app_p3, &btn_chans, &btn_bands, &btn_gps, &btn_screen_rec}};
 static buttons_page_t page_app_4 = {{&btn_app_p4, &btn_cwkbd, &btn_prop, &btn_scan, &btn_iradio}};
@@ -571,7 +572,7 @@ static buttons_page_t page_app_4 = {{&btn_app_p4, &btn_cwkbd, &btn_prop, &btn_sc
 static buttons_page_t page_app_5 = {{&btn_app_p5, &btn_zello, &btn_svx, &btn_allstar, &btn_echolink}};
 static buttons_page_t page_app_6 = {{&btn_app_p6, &btn_cb, &btn_meteo, &btn_dv, &btn_dmr}};
 static buttons_page_t page_app_7 = {{&btn_app_p7, &btn_hfdl, &btn_xota, &btn_cwconsole, &btn_swl}};
-static buttons_page_t page_app_8 = {{&btn_app_p8, &btn_flights, &btn_aero, &btn_mail}};
+static buttons_page_t page_app_8 = {{&btn_app_p8, &btn_flights, &btn_aero, &btn_mail, &btn_field}};
 
 static buttons_page_t page_key_1 = {{&btn_key_p1, &btn_key_speed, &btn_key_vol, &btn_key_train, &btn_key_tone}};
 static buttons_page_t page_key_2 = {{&btn_key_p2, &btn_key_mode, &btn_iambic, &btn_qsk, &btn_ratio}};
@@ -604,13 +605,13 @@ static const struct {
     app_id_t       id;
 } app_btns[] = {
     {&btn_modes, APPID_MODES},      {&btn_cluster, APPID_CLUSTER},   {&btn_freq, APPID_COUNT},           {&btn_rec, APPID_RECORDER},
-    {&btn_swr, APPID_SWRSCAN},      {&btn_settings, APPID_SETTINGS}, {&btn_cwt, APPID_CWTRAINER},        {&btn_field, APPID_FIELD},
+    {&btn_swr, APPID_SWRSCAN},      {&btn_settings, APPID_SETTINGS}, {&btn_cwt, APPID_CWTRAINER},        {&btn_mic_shy, APPID_MIC_SHY},
     {&btn_chans, APPID_CHANNELS},   {&btn_bands, APPID_BANDS},       {&btn_gps, APPID_GPS},              {&btn_screen_rec, APPID_SCREEN_REC},
     {&btn_cwkbd, APPID_CW_KBD},     {&btn_prop, APPID_PROPAGATION},  {&btn_scan, APPID_SCAN},            {&btn_iradio, APPID_IRADIO},
     {&btn_zello, APPID_ZELLO},      {&btn_svx, APPID_SVX},           {&btn_allstar, APPID_ALLSTAR},      {&btn_echolink, APPID_ECHOLINK},
     {&btn_cb, APPID_CB},            {&btn_meteo, APPID_METEO},       {&btn_dv, APPID_DV},                {&btn_dmr, APPID_DMR},
     {&btn_hfdl, APPID_HFDL},        {&btn_xota, APPID_XOTA},         {&btn_cwconsole, APPID_CW_CONSOLE}, {&btn_swl, APPID_SWL},
-    {&btn_flights, APPID_FLIGHTS},  {&btn_aero, APPID_AERO},         {&btn_mail, APPID_MAIL},
+    {&btn_flights, APPID_FLIGHTS},  {&btn_aero, APPID_AERO},         {&btn_mail, APPID_MAIL},            {&btn_field, APPID_FIELD},
 };
 
 #define APP_BTNS  ARRAY_SIZE(app_btns)

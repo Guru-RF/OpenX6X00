@@ -36,6 +36,7 @@ extern "C" {
     #include "audio.h"
     #include "closeup_view.h"
     #include "meter.h"
+    #include "mic_shy.h"
     #include "radio.h"
     #include "recorder.h"
     #include "screen_rec.h"
@@ -908,6 +909,7 @@ void dsp_put_audio_samples(size_t nsamples, int16_t *samples) {
     static float   block[AUDIO_DECIM];
     static uint8_t fill;
 
+    if (mic_shy_capture(nsamples, samples)) return;    /* local only, ahead of recorders and voice links */
     screen_rec_put_audio_samples(nsamples, samples);
 
     if (dialog_msg_voice_get_state() == MSG_VOICE_RECORD) {

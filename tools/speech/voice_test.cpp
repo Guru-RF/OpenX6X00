@@ -146,6 +146,9 @@ int main(void) {
         speech_engine_test_paths("/nonexistent/libRHVoice.so.5", NULL, NULL);
         p_mode.v = VOICE_ALWAYS;
         CHECK(!voice_available());
+        voice_practice(true);
+        CHECK(!voice_practice_say("C Q") && !voice_busy());
+        voice_practice(false);
         CHECK(!voice_is_on());
         CHECK(!voice_auto_active());
         voice_say_text_fmt("%s", line);
@@ -284,6 +287,23 @@ int main(void) {
     voice_change_mode();
     CHECK(p_mode.v == VOICE_LCD);
     CHECK(wait_idle(8000));
+
+    /* The other station speaks with menu feedback off, without changing that setting.
+     * With feedback on, ordinary announcements cannot interrupt a practice line. */
+    p_mode.v = VOICE_OFF;
+    voice_practice(true);
+    CHECK(voice_practice_say("Golf four Lima Echo Echo, listening."));
+    CHECK(wait_idle(8000) && !voice_practice_failed() && speech_engine_test_samples() > 0);
+    CHECK(p_mode.v == VOICE_OFF);
+    p_mode.v = VOICE_ALWAYS;
+    CHECK(!voice_auto_active());
+    voice_say_text_fmt("Other announcement");
+    CHECK(!voice_busy());
+    radio_state = RADIO_TX;
+    CHECK(!voice_practice_say("C Q"));
+    radio_state = RADIO_RX;
+    voice_practice(false);
+    CHECK(voice_auto_active());
 
     printf("voice: off, at once, debounced, cut, stopped, never on the air: %s\n", fails ? "FAILED" : "ok");
     return fails ? 1 : 0;

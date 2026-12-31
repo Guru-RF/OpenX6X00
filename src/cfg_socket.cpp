@@ -773,11 +773,10 @@ static void readiness_cb(void *arg) {
     cJSON_AddStringToObject(o, "app", app ? app : "");
     cJSON_AddStringToObject(o, "mode", channels_mode_name((radio_mode_t)cfg_sm.cp_cur_mode.get()));
     cJSON_AddBoolToObject(o, "train", cfg_sm.p_key_train.get());
-    const char *no = NULL;
+    const char *no = radio_listen_reason();
     if (radio_no_data()) no = "no data from the base";
     else if (ctl_transmitting()) no = "radio transmitting";
-    else if (radio_is_listen_only()) no = "web SDR selected";
-    else if (radio_key_refused(&hz)) {
+    else if (!no && radio_key_refused(&hz)) {
         no = cfg_tx_refusal_text(hz, why, sizeof(why));
         if (!no) no = "QO-100 with two IFs";    /* the X6200's base would key the dial, allowed or not (#394) */
     }

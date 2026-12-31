@@ -104,6 +104,8 @@ void vnet_disconnect(const vnet_app_t *a);
 void vnet_window_opened(const vnet_app_t *a);
 void vnet_window_closed(const vnet_app_t *a);
 bool vnet_window_open(void);
+/* A local voice window uses the same press/release ownership without a network session. NULL on close. */
+void vnet_local_ptt(void (*key)(bool down));
 /* A message from the user: Talk, or the PTT key with the app open */
 void vnet_talk_start(const vnet_app_t *a, bool by_ptt);
 void vnet_talk_stop(const vnet_app_t *a);

@@ -747,7 +747,11 @@ bool __wrap_hw_set_i(hw_param_t p, int32_t v) {
         case HW_SQL:        base.sql = v; break;
         case HW_RXVOL:      base.rxvol = v; base.vol_writes++; break;
         case HW_MONI:       base.moni = v; break;
+        case HW_RECORD:     base.record = v; break;
+        case HW_HMIC:       base.hmic = v; break;
+        case HW_IMIC:       base.imic = v; break;
         case HW_PTT:
+            if (v) base.ptt_starts++;
             base.open_tx_at_key = v ? base.open_tx : base.open_tx_at_key;
             base.pwr_at_ptt = v ? base.pwr : base.pwr_at_ptt;
             base.ptt = v;
