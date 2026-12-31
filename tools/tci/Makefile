@@ -19,7 +19,7 @@ ANSWER  ?= $(CONF).answer
 ALLOWED ?= $(CONF).allowed
 CFLAGS := -std=gnu11 -Wall -Wextra -O1 -g -pthread -I stub_include -DTCI_CONF='"$(CONF)"' -DTCI_ALLOWED='"$(ALLOWED)"'
 COPIED := tci_server.c tci_server.h tci_audio.c tci_audio.h network_tx.c network_tx.h tci_ws.c tci_ws.h board.h radio_types.h control_owner.c control_owner.h \
-          remote_sessions.h tci_ask.h cw_encoder.h cw_beacon.h
+          remote_sessions.h tci_ask.h cw_encoder.h cw_beacon.h dsp.h helpers.h
 MORSE  := cw_decoder/morse_code.c cw_decoder/morse_code.h
 # KEYED: what the stub's keyer was given, each text on a line, for the client test to read
 KEYED   ?= $(CONF).keyed

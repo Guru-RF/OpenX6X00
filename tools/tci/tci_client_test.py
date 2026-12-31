@@ -154,6 +154,49 @@ class WS:
         raise AssertionError(f"no TX_CHRONO within {timeout} s")
 
 
+def spectrum(ws):
+    """Only subscribers get the waterfall, once per row, independent of the audio format."""
+    other = WS()
+    other.wait_text("ready;")
+    ws.text("spectrum_event:on;vfo:0,0;")
+    ws.wait_text("vfo:")
+    # Two meter reports span several polls of the same snapshot.
+    for client in (ws, other):
+        client.wait_text("rx_smeter:")
+        client.wait_text("rx_smeter:")
+    assert not other.binary, "spectrum sent without a subscription"
+    assert len(ws.binary) == 1, f"expected one waterfall row, got {len(ws.binary)}"
+    frame = ws.binary.pop()
+    header = struct.unpack_from("<16I", frame)
+    assert header[:8] == (0, 0, 3, 0, 0, 1024, 4, 1), header
+    assert header[8:10] == (7059334, 7092667), header  # 7,076,000 Hz, zoom 3
+    payload = frame[64:]
+    assert len(payload) % 4 == 0 and len(payload) == 4 * header[5]
+    assert struct.unpack("<1024f", payload) == tuple(-122.5 + i / 16 for i in range(1024))
+    print(f"spectrum: {header[5]} float32 bins, {header[8]} to {header[9]} Hz")
+
+    # A late subscriber gets this row too. It keeps receiving after the first stops.
+    other.text("SPECTRUM_EVENT:ON;vfo:0,0;")
+    other.wait_text("vfo:")
+    other.wait_text("rx_smeter:")
+    other.wait_text("rx_smeter:")
+    assert other.binary == [frame]
+    other.binary.clear()
+    ws.text("spectrum_event:off;vfo:0,0,100000;")
+    ws.wait_text("vfo:0,0,100000;")
+    ws.wait_text("rx_smeter:")
+    ws.wait_text("rx_smeter:")
+    assert not ws.binary, "spectrum continued after off"
+    other.wait_text("vfo:0,0,100000;")
+    other.wait_text("rx_smeter:")
+    other.wait_text("rx_smeter:")
+    # 384 kHz at 100 kHz starts at -92 kHz. Bin 246 is the first above zero.
+    wide, = other.binary
+    assert struct.unpack_from("<16I", wide)[5:10] == (778, 4, 1, 250, 292000)
+    assert wide[64:] == payload[246 * 4:]
+    other.send(8, struct.pack(">H", 1000))
+
+
 def main():
     ws = WS()
     greeting = []
@@ -172,6 +215,7 @@ def main():
     assert any(g.startswith("rx_filter_band:0,") for g in greeting)
     assert "vfo_limits:100000,55000000;" in greeting, "vfo_limits: BOARD_HF_MIN_HZ to BOARD_HF_MAX_HZ (#189)"
 
+    spectrum(ws)
     ws.text("vfo:0,0,14074000;")
     print(ws.wait_text("vfo:0,0,14074000;"))
     ws.text("vfo:0,0,14074000;")                     # the same again: echoed to us

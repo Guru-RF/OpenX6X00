@@ -89,11 +89,16 @@ Then it builds `src/tci_server.c` and `src/tci_ws.c` (with `src/tci_audio.c` and
 `src/control_owner.c`) on the PC against the stubs in `stubs.c` (the radio, the settings, the
 scheduler, the meters, PulseAudio: a few variables and a 1 kHz tone), starts it on
 127.0.0.1:50001 and runs `tci_client_test.py`, a raw WebSocket client that does what the
-VFO-Knob does on a connection: the greeting, tuning, mode, filter, AGC, RIT, drive, PTT, the
+VFO-Knob does on a connection: the greeting, waterfall, tuning, mode, filter, AGC, RIT, drive, PTT, the
 sensor streams (tx_sensors before the radio's first reading: 0 W, SWR 1.0), RX audio as the
 knob asks for it (24 kHz int16, one channel, 512 a frame), a
 transmission with TCI audio, a TX frame whose payload is not what its header says (the
-transmission ends, nothing of it played), ping. Then four more connections: the browser
+transmission ends, nothing of it played), ping. For the waterfall the stub supplies one row
+per tuning. Only the client that sent `spectrum_event:on;` gets it, once, with the type 4
+header, both edges of an off-centre 33,333 Hz span and every float32 bin checked. A second
+client subscribes and gets the same row. The first stops with `spectrum_event:off;` and only
+the second gets the next row, a wide span with the bins below zero Hz left out.
+Then four more connections: the browser
 pages' format asked for in full; formats out of range and int24 stereo at 48 kHz in frames of
 100; WSJT-X's TCI client ("TCI Client RX1") on Test CAT, its answers read as its parser
 reads them, its RX audio in TCI's defaults (48 kHz float32 stereo: the tone's level, the image,

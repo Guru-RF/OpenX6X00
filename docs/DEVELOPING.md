@@ -178,7 +178,8 @@ Added:
   it) over a WebSocket on port 50001, on by default on whatever network the
   radio is on, WiFi or Ethernet: Settings > General > TCI SERVER on the radio,
   System > TCI on the web page. It carries `vfo`, `modulation`,
-  `rx_filter_band`, `agc_mode`, RIT, `drive`, `trx` (PTT, with `,tci` for the
+  `rx_filter_band`, `agc_mode`, RIT, `drive`, the RX waterfall
+  (`spectrum_event:on;`, type 4), `trx` (PTT, with `,tci` for the
   client's audio as the microphone), the S-meter and the TX meters, the RX
   audio stream (in the format each client asks for: TCI's 48 kHz float32
   stereo by default, 24 kHz int16 mono for the VFO-Knob and the browser

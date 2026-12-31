@@ -74,6 +74,7 @@
 #include "cfg/cfg_api.h"
 #include "cw_decoder/morse_code.h"
 #include "cw_encoder.h"
+#include "dsp.h"
 #include "msg_box.h"
 #include "radio.h"
 #include "scheduler.h"
@@ -110,6 +111,7 @@
 #define MAX_CLIENTS   4
 #define IN_SIZE       32768         /* a client's frame: commands, or TX audio (WSJT-X's: 64 + 2048 * 8 bytes) */
 #define OUT_SIZE      262144        /* queued output; RX audio takes up to audio_budget() of it */
+#define SPECTRUM_ROOM 16384         /* drop rows before they crowd out audio or control */
 #define URG_SIZE      2048          /* queued TX_CHRONO frames: 0.6 s of them, longer than TX_SILENCE_MS */
 #define NOTSENT_LOWAT 16384         /* what the kernel holds unsent for a client: the rest waits in out */
 #define TEXT_MAX      2048          /* a text message, fragments joined */
@@ -139,7 +141,7 @@
 
 /* The TCI audio frame header, 64 bytes, little endian. length counts the samples of all the
  * channels (TCI's "real samples"), so a frame holds length / channels samples of each */
-enum { AT_IQ = 0, AT_RX = 1, AT_TX = 2, AT_CHRONO = 3 };
+enum { AT_IQ = 0, AT_RX = 1, AT_TX = 2, AT_CHRONO = 3, AT_SPECTRUM = 4 };
 
 typedef struct {
     uint32_t receiver, sample_rate, format, codec, crc, length, type, channels;
@@ -177,6 +179,8 @@ typedef struct {
     char            text[TEXT_MAX];
     size_t          text_len;
     bool            rx_sensors, tx_sensors;
+    bool            spectrum_on;
+    uint32_t        spectrum_seq;   /* last waterfall row offered to this client */
     bool            audio_on;
     /* The audio format the client set (see audio_fmt): written by the socket thread under the
      * lock, read by the capture thread under it */
@@ -724,7 +728,7 @@ static void client_close(client_t *c) {
     c->ws = c->up = c->funnel = c->bt = false;
     c->token[0] = 0;
     c->out_head = c->out_len = c->out_cut = c->urg_len = c->in_len = c->text_len = 0;
-    c->audio_on = c->rx_sensors = c->tx_sensors = false;
+    c->audio_on = c->rx_sensors = c->tx_sensors = c->spectrum_on = false;
     c->local = c->seen = false;
     c->said   = SAID_NOTHING;
     c->app[0] = 0;
@@ -1609,6 +1613,15 @@ static void handle_cmd(int ci, char *line) {
         *p = (char)tolower((unsigned char)*p);
     if (c->funnel && !funnel_cmd_ok(c, name, a, n))
         return;
+    if (!strcmp(name, "spectrum_event")) {
+        if (n == 1 && !strcasecmp(a[0], "on") && !c->spectrum_on) {
+            c->spectrum_seq = 0;
+            c->spectrum_on = true;
+        } else if (n == 1 && !strcasecmp(a[0], "off")) {
+            c->spectrum_on = false;
+        }
+        return;
+    }
     state_read(&s);
 
     /* CW text (cw_macros:0,<text>;) for another transceiver, or with nothing in it the radio can key, is ignored, as
@@ -2327,7 +2340,7 @@ static int client_add(int fd, const char *ip, bool bt) {
         c->app[0]      = 0;
         c->in_len = c->text_len = 0;
         c->out_head = c->out_len = c->out_cut = c->urg_len = 0;
-        c->rx_sensors = c->tx_sensors = c->audio_on = false;
+        c->rx_sensors = c->tx_sensors = c->audio_on = c->spectrum_on = false;
         c->fmt_rate    = 48000;         /* TCI's defaults until it asks (audio_fmt) */
         c->fmt_type    = TCI_FLOAT32;
         c->fmt_ch = c->fmt_samples = 0;
@@ -2404,9 +2417,40 @@ static void bt_handed(bool en) {
     }
 }
 
+/* The knob's type 4 extension: one RX waterfall snapshot for all subscribers.
+ * The two edges in Hz occupy words 8 and 9 of the usual 64-byte header. */
+static void spectrum_send(const rstate_t *s) {
+    static float db[WATERFALL_NFFT];
+    uint32_t center, width, seq;
+    int i = 0;
+
+    while (i < MAX_CLIENTS && !clients[i].spectrum_on)
+        i++;
+    if (i == MAX_CLIENTS || !dsp_spectrum_snapshot(db, WATERFALL_NFFT, &center, &width, &seq) || !width)
+        return;
+    if (!center)   /* No frequency from the base: use the same centre as the browser Panel. */
+        center = s->freq - param_i_get(cfg_band_if_shift) + cparam_i_get(cfg_mode_lo_offset);
+
+    /* A wide span at the bottom of the band can cross zero. The edges are unsigned,
+     * so leave out the bins below zero without stretching the rest. */
+    int64_t low = (int64_t)center - width / 2;
+    uint32_t first = low < 0 ? (-low * WATERFALL_NFFT + width - 1) / width : 0;
+    audio_hdr_t h = {.format = TCI_FLOAT32, .length = WATERFALL_NFFT - first, .type = AT_SPECTRUM, .channels = 1,
+                     .reserved = {low + (int64_t)first * width / WATERFALL_NFFT, low + width}};
+    for (; i < MAX_CLIENTS; i++) {
+        client_t *c = &clients[i];
+        if (!c->spectrum_on || c->spectrum_seq == seq)
+            continue;
+        c->spectrum_seq = seq;
+        client_frame_within(c, SPECTRUM_ROOM, WS_OP_BINARY, &h, sizeof(h), db + first, h.length * sizeof(float));
+    }
+}
+
 static void telemetry(uint64_t now, const rstate_t *s) {
     static uint64_t smeter_ms, txsens_ms;
 
+    if (!s->tx)
+        spectrum_send(s);
     if (!s->tx && now - smeter_ms >= SMETER_MS) {
         smeter_ms = now;
         int db = meter_get_raw_db();
