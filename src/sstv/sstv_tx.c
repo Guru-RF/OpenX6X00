@@ -99,12 +99,14 @@ static void plane(const uint8_t *rgb, int w, int y, int c, uint8_t *out)
     for (int x = 0; x < w; ++x) out[x] = rgb[((size_t)y * w + x) * 3 + c];
 }
 
+/* VIS 2 receivers expect 120 lines of 66.9 ms. Rounding the picture to
+ * eight seconds advances the last line by almost half a scan (#745). */
 static bool robot8(tx_t *t, const uint8_t *rgb)
 {
     uint8_t y8[160];
     for (int y = 0; y < 120; ++y) {
         for (int x = 0; x < 160; ++x) y8[x] = byte(luma(rgb + ((size_t)y * 160 + x) * 3));
-        if (!tone(t, 1200, 10.0) || !pixels(t, y8, 160, 1000.0 / 15.0 - 10.0)) return false;
+        if (!tone(t, 1200, 7.0) || !pixels(t, y8, 160, 59.9)) return false;
     }
     return true;
 }

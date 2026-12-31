@@ -2,9 +2,10 @@
 
 #include <stddef.h>
 
-/* tx_ms: VIS (910 ms) + lines (+ 9 ms start sync for Scottie), rounded */
+/* tx_ms: VIS (910 ms) + lines (+ 9 ms start sync for Scottie), rounded.
+ * Robot 8 sends 66.9 ms lines. Its RX tracker starts at 15 lines/s. */
 static const sstv_mode_info_t table[] = {
-    { SSTV_ROBOT8,     2, "Robot 8 BW", "Robot 8",    160, 120,   66.667,   8.0f,   8910 },
+    { SSTV_ROBOT8,     2, "Robot 8 BW", "Robot 8",    160, 120,   66.667,   8.0f,   8938 },
     { SSTV_ROBOT36,    8, "Robot 36",   "Robot 36",   320, 240,  150.000,  36.5f,  36910 },
     { SSTV_ROBOT72,   12, "Robot 72",   "Robot 72",   320, 240,  300.000,  72.5f,  72910 },
     { SSTV_MARTIN1,   44, "Martin M1",  "Martin M1",  320, 256,  446.446, 115.0f, 115200 },

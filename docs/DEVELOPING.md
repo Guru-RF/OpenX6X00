@@ -105,6 +105,8 @@ docs/                    MANUAL.md, THEMES.md, MENUS.md, UPSTREAM_README.md, aud
 
 ## Host tests
 
+- Run `make -C tools/sstv test` with libpng to check the duration and tones
+  of every line sent in Robot 8 and Robot 36.
 - Run `make -C tools/radio_wr12 sdr` for the main screen's web receivers
   (#459). Both boards use the stub base and a stand-in listener. The real
   helper then connects to loopback servers for all five receiver kinds
