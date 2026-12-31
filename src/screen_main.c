@@ -1666,6 +1666,16 @@ static bool assigned_press(const event_keypad_t *ev) {
     return true;
 }
 
+static void power_off(void) {
+    cluster_client_stop();
+    dialog_ale_poweroff();     /* restore the SSB filter while still in USB */
+    if (radio_get_state() == RADIO_RX) {
+        band_keep_end();       /* restore the saved dials only off the air */
+        winlink_mode_back();
+    }
+    radio_poweroff();
+}
+
 /* Front keys. Most act on the release (a press) or on the long press, not both; BAND UP and DOWN on the press */
 static void front_key_cb(lv_event_t *e) {
     event_keypad_t *ev   = lv_event_get_param(e);
@@ -1800,12 +1810,7 @@ static void front_key_cb(lv_event_t *e) {
                 }
             } else if (hold) {
                 msg_update_text_fmt("Power off");
-                cluster_client_stop();      /* the cluster link closed, not left to time out at the node */
-                if (radio_get_state() == RADIO_RX) {
-                    band_keep_end();        /* the Scanner or Propagation open: the dials back first, never on the air */
-                    winlink_mode_back();    /* Winlink under way: not in its USB-D at the next start */
-                }
-                radio_poweroff();
+                power_off();
             }
             break;
 
@@ -3278,12 +3283,7 @@ static void power_off_cb(lv_timer_t *t) {
     power_off_timer = NULL;     /* one shot: LVGL deletes it */
     msg_update_text_fmt("Power off");
     radio_set_charger(true);
-    cluster_client_stop();
-    if (radio_get_state() == RADIO_RX) {
-        band_keep_end();
-        winlink_mode_back();
-    }
-    radio_poweroff();
+    power_off();
 }
 
 void main_screen_notify_low_power(bool is_low) {

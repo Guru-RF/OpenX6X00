@@ -20,6 +20,9 @@ extern dialog_t *dialog_ale;
  * its scan with it; in a link it is the talk. Nothing with the window closed */
 void dialog_ale_ptt_pressed(void);
 
+/* Before the saved dial (possibly another mode) comes back and settings are flushed. */
+void dialog_ale_poweroff(void);
+
 #ifdef __cplusplus
 }
 #endif

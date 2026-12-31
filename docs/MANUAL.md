@@ -5788,7 +5788,9 @@ APP > Modes > ALE turns it on, and leaving the window turns it off. It goes to
 the channel of its list nearest to the dial and listens there for calls. It
 transmits only what you ask for: a call, the answer to a call, the end of a
 link. It never answers by itself, and scanning does not transmit. Your PTT, or
-a turn of the main knob, ends a call and the scan.
+a turn of the main knob, ends a call and the scan. ALE widens a narrow SSB
+receive filter to pass 600–2700 Hz. It restores your filter for voice, when
+you leave ALE and when you switch the radio off.
 
 - **Scan** (page 1) goes round the channels marked "scan", two a second, with
   the speaker quiet. It stops when a call for you comes in.
