@@ -8,10 +8,13 @@
 #include <sys/socket.h>
 #include <unistd.h>
 
+#include <algorithm>
 #include <cassert>
+#include <cerrno>
 #include <cstdio>
 #include <cstring>
 #include <string>
+#include <vector>
 
 constexpr int64_t utc = 1779894536796;
 
@@ -19,9 +22,13 @@ static void tick(int ms = 0) {
     assert(js8_tcp_poll("K1ABC", 4, ms, utc));
 }
 
-static int connect_client() {
+static int connect_client(int host = 1) { // from 127.0.0.<host>
     int fd = socket(AF_INET, SOCK_STREAM, 0);
     assert(fd >= 0);
+    sockaddr_in from{};
+    from.sin_family      = AF_INET;
+    from.sin_addr.s_addr = htonl(0x7f000000 + host);
+    assert(!bind(fd, reinterpret_cast<sockaddr *>(&from), sizeof(from)));
     timeval timeout{1, 0};
     int     one = 1;
     assert(!setsockopt(fd, SOL_SOCKET, SO_RCVTIMEO, &timeout, sizeof(timeout)));
@@ -63,8 +70,67 @@ static void expect_eof(int fd) {
     close(fd);
 }
 
+static const char ask[]    = "{\"type\":\"MODE.GET_SPEED\",\"params\":{\"_ID\":8}}\n";
+static const char answer[] = R"({"type":"MODE.SPEED","value":"","params":{"SPEED":4,"_ID":8}})";
+
+static bool open_now(int fd) {
+    char    ch;
+    ssize_t n = recv(fd, &ch, 1, MSG_DONTWAIT | MSG_PEEK);
+    return n > 0 || (n < 0 && errno == EAGAIN);
+}
+
+// Connections that say nothing take all four places: a JS8Spotter that comes still gets one, and keeps it
+static void crowd() {
+    std::vector<int> silent, all;
+    auto             join = [&](int host) {
+        all.push_back(connect_client(host));
+        return all.back();
+    };
+    auto left = [&] { return std::ranges::count_if(silent, open_now); };
+    auto done = [&] {
+        js8_tcp_stop();
+        for (int fd : all)
+            close(fd);
+        all.clear();
+        silent.clear();
+        tick();
+    };
+
+    for (int n = 0; n < 4; n++)
+        silent.push_back(join(2));
+    assert(left() == 4);
+    int passive = join(1); // 1.20: as silent as the others
+    assert(open_now(passive) && left() == 3 && !open_now(silent[0]));
+    int spotter = join(1);
+    write_client(spotter, ask);
+    expect(spotter, answer);
+    for (int n = 0; n < 12; n++)
+        silent.push_back(join(2));
+    assert(open_now(passive) && open_now(spotter) && left() == 2);
+    done();
+
+    for (int host = 2; host < 6; host++)
+        silent.push_back(join(host));
+    spotter = join(1);
+    write_client(spotter, ask);
+    expect(spotter, answer);
+    for (int host = 6; host < 30; host++)
+        silent.push_back(join(host));
+    assert(open_now(spotter) && left() == 3);
+    done();
+
+    // The owner's PC lost its network four times, and none of those connections was closed
+    for (int n = 0; n < 4; n++)
+        write_client(join(1), ask);
+    spotter = join(1);
+    write_client(spotter, ask);
+    expect(spotter, answer);
+    done();
+}
+
 int main() {
     tick();
+    crowd();
     int spotter = connect_client();
     int passive = connect_client(); // 1.20 has no startup requests
 

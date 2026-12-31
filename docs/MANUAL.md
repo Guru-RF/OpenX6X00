@@ -11653,7 +11653,8 @@ traffic for other stations and groups. On [QO-100](#qo-100), `DIAL` is the
 downlink in Hz and `FREQ` includes the audio offset. This receive-only subset of the
 JS8Call API answers callsign and speed queries. JS8Spotter cannot change
 the speed or transmit through it. Use a trusted network as there is no
-password.
+password. The radio keeps up to four connections. When one more comes, the
+computer that has the most loses one.
 
 The inbox file is still available. After the first saved MSG,
 **Download js8_inbox.txt** gets a copy of

@@ -14,6 +14,7 @@
 #include <cstring>
 #include <string>
 #include <string_view>
+#include <tuple>
 
 #include <arpa/inet.h>
 #include <ifaddrs.h>
@@ -30,7 +31,10 @@ struct Listener {
 };
 
 struct Client {
-    int         fd = -1;
+    int         fd    = -1;
+    in_addr_t   addr  = 0;
+    int64_t     came  = 0;     // the number of its connection
+    bool        asked = false; // it sent a request of the API
     std::string input;
     int64_t     started_ms = 0;
 };
@@ -97,17 +101,33 @@ void scan_addresses() {
     }
 }
 
+// The place for a new connection from addr: a free one, else one of the address with the most, the new one counted. So
+// a host that takes them all makes room itself. Of that address's own, one that asked nothing goes first, then the
+// oldest. Being silent alone ends no connection: JS8Spotter 1.20 is.
+Client &place_for(in_addr_t addr) {
+    return *std::ranges::max_element(clients, {}, [addr](const Client &c) {
+        auto places = std::ranges::count(clients, c.addr, &Client::addr) + (c.addr == addr);
+        return std::tuple(c.fd < 0, places, !c.asked, -c.came);
+    });
+}
+
 void accept_client(const Listener &l) {
     sockaddr_in peer;
     socklen_t   len = sizeof(peer);
     int         fd  = accept4(l.fd, reinterpret_cast<sockaddr *>(&peer), &len, SOCK_NONBLOCK | SOCK_CLOEXEC);
     if (fd < 0)
         return;
-    auto *slot = std::ranges::find(clients, -1, &Client::fd);
-    if (slot == std::end(clients) || (peer.sin_addr.s_addr & l.mask) != (l.addr & l.mask))
+    if ((peer.sin_addr.s_addr & l.mask) != (l.addr & l.mask)) {
         close(fd);
-    else
-        slot->fd = fd;
+        return;
+    }
+    static int64_t came;
+    Client        &c = place_for(peer.sin_addr.s_addr);
+    if (c.fd >= 0)
+        drop(c);
+    c.fd   = fd;
+    c.addr = peer.sin_addr.s_addr;
+    c.came = ++came;
 }
 
 struct Message {
@@ -182,6 +202,7 @@ bool read_client(Client &c, const char *call, int speed, int64_t mono_ms, int64_
             cJSON_Delete(obj);
             if (!ok)
                 return false;
+            c.asked = true;
             c.input.clear();
             continue;
         }
