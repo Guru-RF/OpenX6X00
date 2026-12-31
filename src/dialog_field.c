@@ -4,7 +4,8 @@
  *  Xiegu X6100 LVGL GUI - Field Ops
  *
  *  Screens: home (a scrolling row of tiles: Log, NOTA, SOTA, GMA, POTA, WWBOTA, HOTA, WWFF, TOTA, WCA, MOTA, LH, Tiles,
- *  LLOTA, XOTA, Bands), a program (the reference where you are and the nearest ones; during an activation the activation screen:
+ *  LLOTA, XOTA, Bands, Maps, Competitions), a program (the reference where you are and the nearest ones;
+ *  during an activation the activation screen:
  *  frequency, S-meter, CQ, QSO count and time), Bands (activity and who hears you, from RBN) and
  *  the activation log. The dialog covers the whole screen above the buttons; the main
  *  knob still tunes. The network jobs (reference list update, POTA/WWBOTA/HOTA/WWFF spot, QRZ upload) run
@@ -30,6 +31,7 @@
 #include "dialog_msg_voice.h"
 #include "events.h"
 #include "field/bands.h"
+#include "field/contests.h"
 #include "field/flog.h"
 #include "field/qsy.h"
 #include "field/rbn.h"
@@ -121,7 +123,7 @@
 #define PHONE_MAX_ACC 1000  /* m: coarser than that (a phone placed by its cell), the locator does as well */
 #define PHONE_MAX_AGE 1800
 
-typedef enum { SCR_HOME, SCR_PROG, SCR_BANDS, SCR_LOG, SCR_MAPS } screen_t;
+typedef enum { SCR_HOME, SCR_PROG, SCR_BANDS, SCR_LOG, SCR_MAPS, SCR_CONTESTS } screen_t;
 
 static void construct_cb(lv_obj_t *parent);
 static void destruct_cb(void);
@@ -298,7 +300,7 @@ static lv_color_t prog_color(char p) {
     }
 }
 
-/* The home tiles, left to right: the log, the programmes, the band overview (one MFK step left of the log) */
+/* The home tiles, left to right: the log, the programmes, Bands, Maps and Competitions */
 static const struct {
     screen_t    scr;            /* what a press opens */
     char        prog;           /* SCR_PROG: the programme, its name, icon and lines from progs[] */
@@ -311,6 +313,7 @@ static const struct {
     {SCR_PROG, 'X'},
     {SCR_BANDS, 0, "BANDS", "bands", "Activity\nRBN, beacon"},
     {SCR_MAPS, 0, "MAPS", "maps", "Offline maps\naround you"},
+    {SCR_CONTESTS, 0, "Competitions", "contests", "Contest\ncalendar"},
 };
 #define HOME_TILES ((int)(sizeof(tiles) / sizeof(tiles[0])))
 #define HOME_PAD   8        /* the row's left and right padding */
@@ -331,6 +334,7 @@ static const char *tile_sub(int k) {
 static lv_color_t accent(int k) {
     return tiles[k].prog                ? prog_color(tiles[k].prog)
            : tiles[k].scr == SCR_BANDS  ? TC(info)
+           : tiles[k].scr == SCR_CONTESTS ? TC(warn)
            : tiles[k].scr == SCR_MAPS   ? lv_color_mix(TC(ok), TC(vfo), LV_OPA_50)   /* teal */
                                         : TC(text_head);
 }
@@ -414,7 +418,7 @@ static void state_load(void) {
             st.have_ref = field_ref_parse(v, &st.ref);
     }
     fclose(f);
-    if ((unsigned)st.screen > SCR_MAPS)     /* an edited or damaged file */
+    if ((unsigned)st.screen > SCR_CONTESTS)     /* an edited or damaged file */
         st.screen = SCR_HOME;
     if (st.home_sel < 0 || st.home_sel >= HOME_TILES)
         st.home_sel = 0;
@@ -593,6 +597,7 @@ static void freq_text(char *buf, size_t size, int64_t hz) {
 /* x6100-field jobs */
 
 static void update_done(const char *line);
+static void contests_done(const char *line);
 typedef void (*job_done_t)(const char *line);
 
 typedef struct {
@@ -610,7 +615,7 @@ typedef struct {
 static void job_result_cb(void *arg) {
     job_result_t *r = arg;
     /* A spot or QRZ result from a previous activation must not follow us into the next. */
-    if (r->done == update_done || r->start == st.start)
+    if (r->done == update_done || r->done == contests_done || r->start == st.start)
         r->done(r->line);
 }
 
@@ -1151,7 +1156,7 @@ static lv_obj_t *panel(lv_obj_t *parent, lv_coord_t x, lv_coord_t y, lv_coord_t 
 }
 
 static lv_obj_t *icon(lv_obj_t *parent, const char *name, int size, lv_coord_t x, lv_coord_t y) {
-    char                path[96];
+    char                path[sizeof(FIELD_ICONS) + 32];
     const lv_img_dsc_t *d;
 
     snprintf(path, sizeof(path), FIELD_ICONS "/%s_%d.png", name, size);
@@ -1231,7 +1236,7 @@ static lv_obj_t *row_create(lv_obj_t *parent, const char *text, lv_coord_t x, lv
 
         if (next)
             *next++ = 0;
-        lv_label_set_recolor(l, has_markup(cell));   /* a '#' in a name is not a colour command */
+        lv_label_set_recolor(l, st.screen != SCR_CONTESTS && has_markup(cell));
         lv_label_set_long_mode(l, LV_LABEL_LONG_DOT);
         lv_obj_set_width(l, cols[c]);
         lv_label_set_text(l, cell);
@@ -1610,9 +1615,9 @@ static void tile_click_cb(lv_event_t *e) {
     home_open(k);
 }
 
-/* The name on one line: the biggest of 32 to 24 that fits (WWBOTA a step or two down) */
+/* The name on one line: the biggest that fits */
 static const lv_font_t *tile_font(const char *name, lv_coord_t w) {
-    const lv_font_t *f[] = {VF(32), VF(30), VF(28), VF(26), VF(24)};
+    const lv_font_t *f[] = {VF(32), VF(30), VF(28), VF(26), VF(24), VF(22), VF(20), VF(18), VF(16), VF(14)};
 
     for (size_t i = 0; i < sizeof(f) / sizeof(f[0]); i++)
         if (lv_txt_get_width(name, strlen(name), f[i], 0, LV_TEXT_FLAG_NONE) <= w)
@@ -1659,7 +1664,8 @@ static void build_home(void) {
         lv_obj_add_event_cb(t, tile_click_cb, LV_EVENT_CLICKED, (void *)(intptr_t)k);
 
         icon(t, tile_icon(k), 96, (tw - 96) / 2 - 2, 24);
-        lv_obj_t *n = label(t, tile_font(tile_name(k), tw - 4), accent(k), 0, 140, tw - 4);
+        lv_coord_t space = tw - (tiles[k].scr == SCR_CONTESTS ? 14 : 4);
+        lv_obj_t *n = label(t, tile_font(tile_name(k), space), accent(k), 0, 140, tw - 4);
         lv_obj_t *s = label(t, VF(20), lv_color_mix(accent(k), TC(text), 160), 0, 186, tw - 4);
 
         lv_label_set_recolor(n, false);
@@ -2931,6 +2937,80 @@ static void maps_selected(void) {
     }
 }
 
+/* Competitions: only Sync starts a network job. The clock moves the window
+ * over the saved list even when the radio stays on this screen offline. */
+static time_t contests_change;
+static bool   contests_syncing;
+
+static void contests_fill(time_t now) {
+    FILE           *f = fopen(FIELD_DIR "/contests.tsv", "r");
+    field_contest_t contest;
+    struct stat     sb;
+    struct tm       tm;
+    char            from[32], to[32], row[200];
+
+    lv_obj_clean(list);
+    rows_n = 0;
+    contests_change = 0;
+    if (f) {
+        while (rows_n < 200 && field_contest_next(f, now, &contest, &contests_change)) {
+            if (!gmtime_r(&contest.start, &tm) || !strftime(from, sizeof(from), "%d %b %H:%M", &tm) ||
+                !gmtime_r(&contest.end, &tm) || !strftime(to, sizeof(to), "%d %b %H:%M", &tm))
+                continue;
+            snprintf(row, sizeof(row), "%s\t%s\t%s\t%s", contest.start <= now ? _("Now") : "", from, to, contest.name);
+            lv_obj_t *name = lv_obj_get_child(list_add(row), 3);
+            lv_label_set_long_mode(name, LV_LABEL_LONG_WRAP);
+        }
+        list_select(sel);
+        if (!rows_n)
+            lv_label_set_text(label(list, VF(22), TC(text_dim), 0, 0, 0), "No contests saved for the next 8 days");
+        if (fstat(fileno(f), &sb) == 0 && gmtime_r(&sb.st_mtime, &tm) && strftime(from, sizeof(from), "%d %b %Y %H:%M", &tm))
+            lv_label_set_text_fmt(status, "Last sync %s UTC", from);
+        fclose(f);
+    } else {
+        lv_label_set_text(label(list, VF(22), TC(text_dim), 0, 0, 0), "No calendar saved");
+        lv_label_set_text(status, "Press Sync while online");
+    }
+    if (contests_syncing)
+        lv_label_set_text(status, "Syncing contests...");
+}
+
+static void contests_done(const char *line) {
+    contests_syncing = false;
+    if (!dialog.run || st.screen != SCR_CONTESTS)
+        return;
+    contests_fill(time(NULL));
+    if (strncmp(line, "ok ", 3))
+        msg_update_text_fmt("Contest sync failed: %s", line);
+}
+
+static void contests_sync_cb(button_data_t *b) {
+#ifdef X6100_SBIN
+    const char *cmd = "X6100_FIELD_DIR='" FIELD_DIR "' '" X6100_SBIN "/" HELPER "' contests";
+#else
+    const char *cmd = HELPER " contests";
+#endif
+    if (job_start(contests_done, "%s", cmd)) {
+        contests_syncing = true;
+        lv_label_set_text(status, "Syncing contests...");
+    }
+}
+
+static void build_contests(void) {
+    static button_data_t  calendar = {.type = BTN_TEXT, .label = "8 DAYS"};
+    static button_data_t  sync = {.type = BTN_TEXT, .label = "Sync", .press = contests_sync_cb};
+    static buttons_page_t page = {.items = {&calendar, &sync, NULL, NULL, &b_back}};
+    static const lv_coord_t widths[] = {70, 166, 166, 346};
+
+    head_set("contests", "Competitions");
+    lv_label_set_text(label(body, VF(22), TC(text), 14, 4, 366), "WA7BNM Contest Calendar");
+    lv_label_set_text(label(body, VF(20), TC(info), 386, 5, 400), "https://www.contestcalendar.com/");
+    list_create(body, 8, 64, W - 16, body_h - STATUS_H - 68, widths, 4);
+    list_head("\tSTART UTC\tEND UTC\tCONTEST", 13, 34);
+    contests_fill(time(NULL));
+    buttons_load_page(&page);
+}
+
 /* Logbook */
 
 static void build_log(void) {
@@ -3089,6 +3169,9 @@ static void show(screen_t s) {
             break;
         case SCR_LOG:
             build_log();
+            break;
+        case SCR_CONTESTS:
+            build_contests();
             break;
         case SCR_MAPS:
             build_maps();
@@ -4600,6 +4683,8 @@ static void timer_cb(lv_timer_t *t) {
         prog_info_update();
         if (ticks % 10 == 0)
             near_lookup(false);
+    } else if (st.screen == SCR_CONTESTS && contests_change && now >= contests_change) {
+        contests_fill(now);
     } else if (st.screen == SCR_BANDS && ticks % 5 == 0 && list) {
         int keep = sel;
         bands_fill();
