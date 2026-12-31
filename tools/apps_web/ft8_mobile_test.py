@@ -90,7 +90,10 @@ class Mobile(unittest.TestCase):
     def test_assets(self):
         _, _, page = get("/ft8")
         paths = re.findall(rb'(?:src|href)="(/static/(?:js|css)/(?:ft8_[^"?]+|app_wall.js))', page)
-        self.assertEqual(len(set(paths)), 4)
+        self.assertEqual(len(set(paths)), 5)
+        self.assertIn(b"/static/js/ft8_control.js", paths)
+        for name in (b"auto-control", b"b-stop", b"ft8-sound", b"field-next"):
+            self.assertEqual(page.count(b'id="' + name + b'"'), 1)
         for path in paths:
             code, _, body = get(path.decode())
             self.assertEqual(code, 200)

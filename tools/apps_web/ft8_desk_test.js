@@ -239,3 +239,34 @@ test("daily ADIF uses saved IDs across bands, activations and modes, independent
   for (const bad of [{id:undefined},{id:"123"},{file:"a.adi,extra.adi"},{file:"../daily.adi"}])
     assert.equal(D.adifSelection([{...one,...bad}],day,"FT8",()=>""),null);
 });
+
+test("use the radio's digital power ceiling within the hardware range", () => {
+  assert.equal(D.powerLimit(100, 85), 85);
+  assert.equal(D.powerLimit(50, 70), 50);
+  assert.equal(D.powerLimit(100), 70);
+  assert.equal(D.powerLimit(50), 50);
+  for (const invalid of [0, -1, null, NaN, 1.5, "70"]) {
+    assert.equal(D.powerLimit(100, invalid), null);
+    assert.equal(D.powerLimit(invalid, 70), null);
+  }
+});
+
+test("queued messages permit power changes in RX without unlocking band or ATU controls", () => {
+  for (const [proto, app] of D.PROTOS.entries()) {
+    const s = {app, pwr: 5, tx: 0, tune: 0};
+    const f = {open: 1, proto, tx: 1, next: "CQ W1ABC FN31", sending: 0, digmax: 70};
+    const legacy = {...f, digmax: undefined};
+    assert.equal(D.canSetPower(s, legacy, true, false, 70), false);
+    assert.equal(D.canSetPower(s, {...legacy, next: "", tx: 0}, true, false, 70), true);
+    assert.equal(D.canSetPower(s, f, true, false, 70), true);
+    assert.match(D.blocked(s, f, true, false, "options"), /ATU/);
+    assert.match(D.blocked(s, f, true, false, "choose"), /bands/);
+    for (const bad of [{tx: 1}, {tune: 1}, {app: "CW"}, {pwr: NaN}])
+      assert.equal(D.canSetPower({...s, ...bad}, f, true, false, 70), false);
+    for (const bad of [{sending: 1}, {open: 0}, {proto: 9}])
+      assert.equal(D.canSetPower(s, {...f, ...bad}, true, false, 70), false);
+    assert.equal(D.canSetPower(s, f, false, false, 70), false);
+    assert.equal(D.canSetPower(s, f, true, true, 70), false);
+    assert.equal(D.canSetPower(s, f, true, false, null), false);
+  }
+});

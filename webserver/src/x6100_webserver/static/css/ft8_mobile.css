@@ -887,3 +887,172 @@ nav .grp>button,nav a{font-size:13px;padding:7px 10px}
 #sheet #adif-status{margin:0 0 8px;overflow-wrap:anywhere}
 #adif-status[data-warn="1"]{color:var(--accent)}
 @media(max-width:375px){#sheet #adif-download{font-size:13px;gap:3px}#adif-tools{grid-template-columns:108px minmax(0,1fr);gap:5px}}
+
+#sheet .auto-control {padding:8px 2px;gap:12px;cursor:pointer;min-height:52px}
+#sheet .auto-control[hidden],#take-hint:empty,#sheet #ses button[hidden] {display:none}
+#sheet .auto-control span {font-weight:650;line-height:1.3}
+#sheet .auto-control small {display:block;color:var(--dim);font-weight:400;line-height:1.35;margin-top:3px}
+#sheet .auto-control input {flex:0 0 22px;width:22px;height:22px;margin:0 5px;accent-color:var(--ok);cursor:pointer}
+#sheet .auto-control input:focus-visible {outline:2px solid var(--hi);outline-offset:3px}
+.ft [data-wait-control] {opacity:.48;cursor:wait}
+
+/* The four-pane layout and the phone use the
+ * same typography, surfaces and control order. */
+.ft { --line:#213144; --line2:#32475c; --dim:#aec0d2; --well:#0b1521;
+  --surface:#182b3f; --hi:#91cffd; --pad:12px }
+header #ft8-sound {flex:0 0 44px;min-width:44px;min-height:44px;padding:0;
+  justify-self:end;border:0;border-radius:7px;touch-action:manipulation;
+  background:transparent;color:#bfd0e1}
+header #ft8-sound svg {width:22px;height:22px;fill:none;stroke:currentColor;
+  stroke-linejoin:round;stroke-linecap:round;stroke-width:1.9;pointer-events:none}
+#ft8-sound svg :is(.playing,.muted,.waiting) {display:none}
+#ft8-sound[aria-pressed=false]:not([data-audio=connecting]) .muted,
+#ft8-sound[aria-pressed=true]:not([data-audio=connecting]) .playing,
+#ft8-sound[data-audio=connecting] .waiting {display:inline}
+header #ft8-sound[aria-pressed=true] {color:var(--ok);background:#12322f}
+header #ft8-sound[data-audio=connecting] {color:var(--accent);background:#332916}
+header #ft8-sound:focus-visible {outline:2px solid #91cffd;outline-offset:-3px}
+@media(hover:hover){header #ft8-sound:enabled:hover {background:#22384e}}
+@media (min-width:761px) and (min-height:501px), (min-width:1041px) {
+  header .bar:has(#ft8-sound) {grid-template-columns:1fr auto 1fr auto auto}
+  header .bar:has(#ft8-sound) .brand {transform:translateX(64px)}
+}
+@media(max-width:425px) {
+  header .bar:has(#ft8-sound) {gap:2px}
+  header .bar:has(#ft8-sound) .brand svg {display:none}
+}
+@media(max-width:466px) {
+  header .bar:has(#ft8-sound) #mobile-utc {flex-direction:column;align-items:center;gap:1px}
+}
+@media(max-width:355px) {
+  header .bar:has(#ft8-sound) #ratings {gap:2px}
+}
+.ft #strip,.ft #desk,.ft #wall .mon,.ft #wall #phone-nav {border-color:#213248}
+.ft #strip,.ft #desk,.ft #wall .mon[data-g=top] {border-radius:9px}
+.ft #desk {box-shadow:none;row-gap:4px}
+.ft[data-state=tx] #strip,.ft[data-state=tx] #desk {box-shadow:none;border-color:#913747}
+.ft .air-mode {letter-spacing:.025em}
+.ft .air-mode i {box-shadow:none}
+.ft .dial {gap:0;background:var(--well);border-radius:7px}
+.ft .dial button {border-color:transparent;background:transparent}
+.ft .dial button:enabled:hover {color:var(--hi);background:#14273a;border-color:transparent}
+.ft .dial button:not(#bands):enabled {color:#b7d6ef}
+.ft .dial #band {color:#9ed7ff}
+.ft .mh,.ft #wall #phone-nav {background:#121f2e}
+.ft .mh .chip[aria-pressed=true] {border-color:transparent;background:#23374c}
+.ft .mh .led {width:6px;height:6px}
+.ft #wall .message.cq:not(.worked):not(.t4):not(.t5) .msg {color:#97e3ce}
+.ft #wall .message.worked .msg {color:#a7bacd}
+.ft #wall .message:disabled {opacity:.72;background:transparent;cursor:default}
+.ft #wall .message:disabled .msg {color:#acbdcd}
+.ft #wall .message.chosen-next:enabled {border-left-color:#8acbff;background:#123452}
+.ft #wall .message.chosen-next:enabled .msg {color:#c6e8ff}
+.ft #connection .fi {width:19px;height:19px}
+.ft #wall #connection[data-ok="1"] {color:#9dd7cf}
+.ft .actions-ft .btn,.ft .actions-ft #settings,.ft #b-tone,.ft #quick-atu:not(:disabled) {
+  border-radius:7px; background:var(--surface);border-color:#2b4259}
+.ft #quick-atu[aria-pressed=true]:enabled {
+  background:#12322f;color:var(--ok);border-color:#33947a}
+.ft #quick-atu.atu-ready:enabled {background:#56212b;border-color:#ff8391;color:#ffe4e8}
+.ft .actions-ft #settings small {font-size:11.5px}
+.ft .actions-ft .btn:disabled:not([aria-pressed=true]) {color:#859ab1;opacity:1;background:#121f2e;border-color:transparent}
+.ft .actions-ft :is(#b-tx,#b-cq,#b-auto)[aria-pressed=true] {
+  color:#79e3bc;background:#12332f;border-color:#329679}
+.ft #queue-info>span {font-size:11px;letter-spacing:.03em}
+.ft #queue-info>span #attempts {color:#b3c9df}
+.ft #queue-info>span,.ft #queue-info strong {min-width:0;overflow-wrap:anywhere}
+.ft #queue-info strong {letter-spacing:-.02em}
+.ft .meters #rx-stats span,.ft .meters :is(#swr-cell,#power-cell) small {font-size:10.5px}
+
+/* Notifications participate in the desk grid. A pointer can never land
+ * on a report concealed by a toast, even if the notice spans two lines. */
+.ft #desk #st {
+  grid-column:1/-1;grid-row:1;position:static;pointer-events:auto;
+  width:100%;min-height:0;max-width:none;max-height:4.9em;overflow:auto;
+  border:0;background:none;color:#b9daef;border-radius:0;box-shadow:none;
+  padding:4px 5px;text-align:left;font:550 13px/1.35 system-ui}
+.ft #desk #st:not(:empty) {display:block}
+.ft #desk #st.error {color:#ffabb2}
+.ft #desk:has(+ #sheet[open]) #st:not(:empty) {display:none}
+.ft #field-next {
+  min-height:44px;min-width:0;flex:0 1 auto;padding:5px 12px;
+  border:1px solid #477dab;background:#123452;color:#c6e8ff;border-radius:7px;
+  font:650 14px/1.2 var(--mono);white-space:normal;overflow-wrap:anywhere}
+.ft #field-next:enabled:hover {background:#1b486c;border-color:var(--hi)}
+@media(max-width:1180px){
+  .ft .queue:has(#field-next:not([hidden])) {
+    display:grid;grid-template-columns:auto minmax(0,1fr) auto;row-gap:4px}
+  .ft .queue #field-next {grid-area:2/1/3/-1;padding-inline:5px}
+  .ft .queue #b-tone {grid-area:1/3}
+}
+
+/* One live Stop. Preserve the underlying bar width while it is a dialog action. */
+.ft .actions-ft:not(:has(#b-stop))::after {content:"";min-width:78px}
+.ft #sheet .sheet-head {gap:8px;z-index:4}
+.ft #sheet .sheet-head>div {flex:1;min-width:0}
+.ft #sheet .sheet-head h2 {font-size:18px;line-height:1.2}
+.ft #sheet #dismiss {flex:none;width:44px;padding:0;color:#d4e4f2;background:#203449;border:0}
+.ft #sheet #b-stop,.spop>#b-stop {
+  flex:none;min-height:44px;padding:6px 12px;background:#c82f44;color:white;
+  border:1px solid #ff697b;border-radius:7px;font:700 15px system-ui;gap:6px}
+.ft #sheet #b-stop:disabled,.spop>#b-stop:disabled {display:none}
+.ft #sheet #b-stop[data-task=Clear],.spop>#b-stop[data-task=Clear] {
+  color:#ffca67;border-color:#8f7135;background:#332916}
+.ft #sheet #b-stop[data-task=Cancel],.spop>#b-stop[data-task=Cancel] {
+  color:#bce0ff;border-color:#47718c;background:#18314a}
+.spop:has(>#b-stop) {flex-direction:column;gap:8px}
+.spop:has(>#b-stop)>.sbox {min-height:0;overflow-y:auto}
+.spop>#b-stop .fi {width:16px;height:16px}
+.spop>#b-stop:not([data-task=Stop]) .fi {display:none}
+.ft #sheet {background:#111e2c;border-color:#364d64}
+.ft #sheet .sheet-head {background:#111e2c;border-bottom:1px solid #2e4155;margin-bottom:3px}
+.ft #sheet .setting {border-top:0;min-height:52px}
+.ft #sheet .setting :is(button,b) {font-size:15px}
+.ft #sheet .setting button {min-height:44px}
+.ft #sheet .setting button:not([aria-pressed=true]):not(.primary) {
+  background:#1b3045;border-color:#334b63;color:#e3effb}
+.ft #sheet .setting :is(#less,#more,#b-up,#b-dn) {width:46px;min-width:44px;font-size:19px}
+.ft #sheet #options :is(#limit,#last-readout,#hold-info,#lock-reason,#adif-status) {
+  margin:0 0 6px;font-size:13px;line-height:1.3}
+.ft #sheet #options :is(.setting:has(#b-up),.auto-control,#adif-tools) {
+  border-top:1px solid #2e4155;margin-top:5px;padding-top:5px;min-height:58px}
+.ft #sheet #options #access {padding-inline:10px;background:var(--surface);border-color:transparent}
+.ft #sheet #options #atu-tip {pointer-events:auto}
+.ft #sheet #options .auto-control small {font-size:13px}
+.ft #sheet #options #adif-download {font-size:14px}
+.ft #sheet #notice {color:#ffd191!important;overflow-wrap:anywhere}
+@media(max-width:760px),(max-width:1040px) and (max-height:500px) and (orientation:landscape) {
+  .ft .actions-ft:not(:has(#b-stop))::after {min-width:0}
+  .ft .actions-ft #settings .fi {display:none}
+  .ft .actions-ft #settings small {margin-left:0}
+  .ft .actions-ft .btn:not(#b-stop) {font-size:clamp(12px,3.35vw,14px)}
+  .ft #wall #phone-nav button :is(#feed-replies,#feed-total,#feed-finished-count) {font-size:11.5px}
+  .ft #wall #phone-nav button {border-inline:0}
+  .ft:not(.large) #wall .message:is(button,div):not(.t5):not(.t1) {min-height:44px}
+  .ft:not(.large) #wall .message :is(.time,.hz) {font-size:11.5px}
+  .ft #strip .meters :is(#swr-cell,#power-cell) small svg {display:none}
+  .ft #sheet .setting {min-height:53px}
+  .ft #sheet button {min-height:44px}
+  .ft #sheet #dismiss {min-height:44px}
+}
+@media(max-width:375px),(max-width:690px) and (max-height:500px){
+  .ft #queue-info>span {font-size:10px;gap:2px;letter-spacing:0}
+  .ft .meters #rx-stats span,.ft .meters :is(#swr-cell,#power-cell) small {font-size:9.5px}
+  .ft #sheet .sheet-head {gap:5px}
+  .ft #sheet .sheet-head h2 {font-size:16px}
+  .ft #sheet .setting button {font-size:14px;padding-inline:9px}
+  .ft #sheet #options #adif-download {font-size:13px}
+}
+@media (min-width:761px) and (min-height:501px), (min-width:1041px){
+  #console.ft.desktop {min-height:0}
+  .desktop #strip .meters :is(#swr-cell,#power-cell) small,.desktop #strip #rx-stats span {font-size:11px}
+  .desktop #sheet .setting {font-size:15px}
+}
+@media (min-width:1041px) and (max-height:600px), (min-width:761px) and (min-height:501px) and (max-height:600px) {
+  #console.ft.desktop {--gap:5px;padding-block:4px}
+  .desktop #strip {padding-block:3px}
+  .desktop #desk {padding-block:7px 4px}
+  .desktop .mh,.desktop #wall #m-dec .mh,.desktop #wall #m-rx .mh {min-height:38px;padding-block:0}
+  .desktop #wall .mapkey {display:none}
+  .desktop #desk #st {max-height:3.3em}
+}

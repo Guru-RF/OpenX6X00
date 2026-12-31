@@ -104,9 +104,51 @@ function startFt8Mobile(call, grid) {
     tapped = null;
   });
 
+  // One control session for both layouts. No radio command survives a new connection.
+  const wire = {keyed:false, syncing:false, fresh:()=>false, cancel:()=>{}, pick:()=>false, resample:()=>false};
   const el = id => document.getElementById(id);
-  const D = Ft8Desk, meter = D.meter(), activity = D.activity(), sheet = el("sheet");
-  let online = false, stalled = false, auth = null, cap = null, rows = [], weather = null;
+  function digitalMeter(){
+    const live=D.meter(), digital=D.meter();
+    let completed=null, collecting=false;
+    function reset(){
+      live.reset();
+      digital.reset();
+      collecting=false;
+    }
+    function forget(){
+      completed=null;
+      digital.reset();
+      collecting=false;
+      live.forget();
+    }
+    function frame(head,body,now){
+      if(!live.frame(head,body,now))return false;
+      if(head==="t"){
+        if(ft8 && ft8.open && ft8.sending && state && !state.tune){
+          digital.frame(head,body,now);
+          collecting=true;
+        }
+      }else if(collecting){
+        // Never finish a burst on a timeout or a tab transition. The first
+        // received meter frame must also be fresh relative to the TX frames.
+        digital.frame(head,body,now);
+        const m=digital.read(now);
+        completed=m.last?m:null;
+        digital.reset();
+        collecting=false;
+      }
+      return true;
+    }
+    function read(now){
+      const m=live.read(now);
+      if(!m.fresh || m.tx)return m;
+      if(completed)return {...completed,db:m.db};
+      return {...m,sample:null,last:false,peak:null,swrStats:null,count:0};
+    }
+    return {read,frame,key:live.key,reset,forget};
+  }
+  const D = Ft8Desk, meter = digitalMeter(), activity = D.activity(), sheet = el("sheet");
+  let online = false, stalled = false, auth = null, scale = null, cap = null, rows = [], weather = null;
   let liveTx = false, txEdges = [], pending = null, tuneTimer = null, tuningAt = 0, rxFrames = 0;
   let lastId = 0, selected = null, revision = 0, display = "", lastTxMsg = "";
   let cacheFailed = false, cacheLoading = false, lastStats = 0;
@@ -123,25 +165,39 @@ function startFt8Mobile(call, grid) {
     const n=el(id), value=String(!!on);
     if(n.getAttribute("aria-pressed") !== value) n.setAttribute("aria-pressed",value);
   }
-  function ready() { return !!(online && !stalled && state && ft8 && auth && meter.read(ticks()).fresh); }
-  function inTx() { return !!(state && (state.tx || state.tune) || ft8 && ft8.sending || meter.read(ticks()).tx); }
+  // TX notifications can precede both app and panel snapshots. Treat
+  // either source as a lock. A new RX reading is required to unlock.
+  let ft8Serial=0, stopReadback="", lastResult="";
+  wire.ask=askAccess;
+  wire.draw=()=>render();
+  wire.stop=stop;
+  wire.stopping=()=>!!pending?.stop;
+  wire.pause=()=>{replay=true;};
+  wire.review=(item)=>valid(item) && item.rev===revision;
+  wire.sendReply=item=>submitReply(item);
+  function ready() { return !!(!wire.syncing && online && !stalled && state && ft8 && auth && meter.read(ticks()).fresh); }
+  function inTx() { return !!(wire.keyed || state && (state.tx || state.tune) || ft8 && ft8.sending || meter.read(ticks()).tx); }
   function allowed() { return !!(ready() && auth.role !== "view" && radio && !radio.can()); }
   function transmitOK() { return !!(allowed() && auth.tx && !ft8.nocall); }
+  function powerBlocked(){
+    return !D.canSetPower(state, ft8, ready() && wire.fresh() && !document.hidden, inTx(), cap);
+  }
   function reason(panel) {
-    return D.blocked(state,ft8,ready(),inTx(),panel) || radio.can() || (auth.role === "view" ? "Pair this browser to operate" : "") ||
+    return D.blocked(state,ft8,ready(),inTx(),panel) || wire.autoLabel?.() || radio.can() || (auth.role === "view" ? "Pair this browser to operate" : "") ||
       (document.hidden ? "Page in background" : "");
   }
   function busy() { return !!(trip.busy() || pending || tuneTimer || tuningAt); }
   function act(s, rf) {
     if (!ready() || document.hidden) { status("Waiting for live radio data",true); return false; }
     if (auth.role === "view") { status("Pair this browser to operate",true); return false; }
+    if (inTx() || !wire.fresh()) { status("Waiting for live RX"); return false; }
     if (rf && !transmitOK()) { status("Check callsign and TX permission",true); return false; }
     if (!radio.act(s)) return false;
     return true;
   }
   const trip = D.navigator({
     check:() => ({hz:state && state.freq, proto:ft8 && ft8.proto, reason:reason()}),
-    act:act, report:status
+    act:act, release:s => radio.send(s), report:status
   });
   const wf = AppWall.waterfall({now:radioNow, mobile:()=>phone.matches, draw:marks, click:function(hz) {
     if (!tapTone) { status("Waterfall tuning is off in Display"); return; }
@@ -149,6 +205,7 @@ function startFt8Mobile(call, grid) {
     tone(Math.round((hz - WIDTHS[ft8.proto]/2) / 5) * 5);
   }});
   function overlay() { if (visiblePane("m-wf")) wf.redraw(); }
+  const wfPauses=new Set();
   function marks(c,W,H) {
     const mobile=phone.matches, rowT=wf.rowT;
     // The bitmap and its overlay use the identical crop. Keep the existing 256 samples
@@ -172,6 +229,17 @@ function startFt8Mobile(call, grid) {
       if(!mobile && slotCalls[s] && y-top>18)
         wf.labels(c,W,slotCalls[s],top,Math.min(y,H),WIDTHS[ft8.proto]);
       i=j+1;
+    }
+    if(wfPauses.size){
+      c.save();
+      c.strokeStyle="rgba(185,207,230,.65)";
+      c.setLineDash([3,5]);
+      for(let k=1;k<Math.min(rowT.length,visible);k++){
+        if(!wfPauses.has(rowT[k]) || rowT[k-1]-rowT[k]<3000)continue;
+        const y=Math.round(k*rh)+.5;
+        c.beginPath();c.moveTo(0,y);c.lineTo(W,y);c.stroke();
+      }
+      c.restore();
     }
     // Mark when a TX actually began at the extreme left, leaving the signals visible.
     c.fillStyle="#fa8189";
@@ -327,7 +395,7 @@ function startFt8Mobile(call, grid) {
   function checkLogDay(){
     const today=utcDay();
     if(contactDay===today)return;
-    contactDay=today; saved=[]; recent=[]; haveLog=false;
+    contactDay=today; saved=[]; recent=[]; settled.clear(); haveLog=false;
     logFailed=false; logDirty=true; followUp=false; logDue=logNext=0;
     el("saved-rows").replaceChildren();el("saved-list").scrollTop=0;
     drawLog();
@@ -342,14 +410,33 @@ function startFt8Mobile(call, grid) {
     logDirty=true;
     followUp=true;
   }
+  const settled=new Set();
+  function reconcileSaves(){
+    if(!recent.length)return;
+    // Only reconcile provisional notifications. Never merge authoritative
+    // ADIF records with nearby times, even on the same station and band.
+    recent=recent.filter(entry=>{
+      let nearest=null, distance=Infinity;
+      for(const row of saved){
+        const diff=Math.abs(row.sec-entry.sec);
+        if(diff>=distance || diff>60 || settled.has(D.contactKey(row)))continue;
+        if(!D.sameContact(row,entry) &&
+          !(diff<=15 && D.sameContact(row,{...entry,sec:row.sec})))continue;
+        nearest=row; distance=diff;
+      }
+      if(!nearest)return true;
+      settled.add(D.contactKey(nearest));
+      return false;
+    });
+  }
   function freshContact(f){
     // Use only an actual save notification. Decodes and outgoing 73s are not log entries.
     checkLogDay();
     const ms=radioNow()-f.logged_s*1000;
     const entry=loggedContact({call:f.logged,mode:logMode(),qso_date:utcDay(ms),
       time_on:hms(ms).replace(/:/g,""),band:state ? AppWall.band(state.freq) : ""});
-    if(entry && !saved.some(c=>D.sameContact(c,entry)) && !recent.some(c=>D.sameContact(c,entry))){
-      recent.push(entry);workedCalls.add(D.baseCall(entry.call));
+    if(entry && !recent.some(c=>D.sameContact(c,entry))){
+      recent.push(entry);reconcileSaves();workedCalls.add(D.baseCall(entry.call));
       if(rules.worked)recheckRows();
       drawLog();
     }
@@ -396,7 +483,7 @@ function startFt8Mobile(call, grid) {
           if(c)byKey.set(D.contactKey(c),c);
         }
         saved=Array.from(byKey.values());
-        recent=recent.filter(entry=>!saved.some(c=>D.sameContact(c,entry)));
+        reconcileSaves();
         for(const entry of recent)calls.add(D.baseCall(entry.call));
         workedCalls=calls;
         if(rules.worked)recheckRows();
@@ -549,7 +636,8 @@ function startFt8Mobile(call, grid) {
   };
   function resetDial() {
     revision++;
-    paused = unread = false;
+    wire.cancel();
+    paused = unread = false; replyRows.clear();
     if (sheet.open && ["choose","reply","match"].includes(display)) sheet.close();
     for (const list of [history,dec]) {
       held.get(list).length = 0;
@@ -560,7 +648,7 @@ function startFt8Mobile(call, grid) {
     Object.keys(slotCalls).forEach(k => delete slotCalls[k]);
     Object.keys(stations).forEach(k => delete stations[k]);
     map.hl = ""; map.draw(); show("qsoinfo",false); write("rx-dx","—");
-    wf.reset("Waiting for audio from the radio");
+    wfPauses.clear(); wf.reset("Waiting for audio from the radio");
     activity.clear(); write("slotn","Listening"); refreshLists(); lastStats = 0;
     meter.forget();
   }
@@ -607,8 +695,9 @@ function startFt8Mobile(call, grid) {
     return selected && selected.rev === revision && valid(selected.row) &&
       (!selected.fromMap || stations[selected.row.c]?.row === selected.row);
   }
-  function reviewReply(r, fromMap) {
+  function reviewReply(r, fromMap, row) {
     if (!valid(r)) { status("This decode has expired. Select a newer one.",true); return; }
+    if (row && wire.pick(row, {id:r.id, rev:revision, expires:r.expires, call:r.c}, r.msg)) return;
     if (askAccess() || !allowed()) return;
     if (inTx() || !ft8.open || busy()) { status("Wait for the radio to return to RX",true); return; }
     selected = {row:r, rev:revision, fromMap};
@@ -616,6 +705,17 @@ function startFt8Mobile(call, grid) {
     write("reply-info",[details(r),snr(r.snr)+" dB",r.f+" Hz",r.w ? "Worked before" : ""].filter(Boolean).join(" · "));
     write("answer","Reply to " + r.c + " & arm TX");
     openSheet("reply");
+  }
+  const replyRows=new Map();
+  function expireRows(){
+    for(const [row,r] of replyRows){
+      if(valid(r))continue;
+      replyRows.delete(row);
+      row.disabled=true;
+      row.classList.add("expired");
+      row.title+=" · Expired";
+      row.setAttribute("aria-label",row.title);
+    }
   }
   function message(r, t, msg, past) {
     const decode = r.t >= 2 && r.t <= 4, canReply = decode && !past && !!r.c;
@@ -648,7 +748,8 @@ function startFt8Mobile(call, grid) {
     row.title = [t,msg,details(r),r.w === 2 ? "Worked on this band and mode" : r.w ? "Worked before" : "",past ? "Earlier session or band" : ""].filter(Boolean).join(" · ");
     if (canReply) {
       row.dataset.id = r.id;
-      row.addEventListener("click",() => reviewReply(r, false));
+      replyRows.set(row,r);
+      row.addEventListener("click",() => reviewReply(r, false, row));
       row.onmouseenter = function() { map.hl = r.c; map.soon(); };
       row.onmouseleave = function() { map.hl = ""; map.soon(); };
     }
@@ -662,7 +763,7 @@ function startFt8Mobile(call, grid) {
   });
   function addRow(r) {
     if (!ft8 || !ft8.open || !state || !Number.isInteger(r.id) || r.id <= lastId || typeof r.x !== "string") return;
-    lastId = r.id;
+    lastId = r.id; expireRows(); r.expires=ticks()+300000;
     const past = replay;
     const m = /^(\d\d:\d\d:\d\d) ?(.*)$/.exec(r.x), t = m ? m[1] : "", msg = m ? m[2] : r.x;
     if (r.t === 0) {
@@ -673,12 +774,11 @@ function startFt8Mobile(call, grid) {
       } else if (!rx && !past) note(r.x);
       return;
     }
-    if (!past && r.t === 1) { const call = /with (\S+)/i.exec(msg); if (call) focus(call[1]); }
+    if (!past && r.t === 1) { const call = /with (\S+)/i.exec(msg); if (call && ft8.qso && !ft8.cq) focus(call[1]); }
     if (!past && r.t === 5) lastTxMsg = msg;
     if (!past && (r.t === 4 || r.t === 5) && /(?:^|\s)(?:73|RR73)\s*$/.test(msg)) requestLogCheck();
     if (r.t >= 2 && r.t <= 4) {
       r.msg = msg;
-      r.expires = ticks() + 300000;
       insert(dec,message(r,t,msg,past));
       if (!past) {
         if (slot !== t) { slot = t; slotCount = 0; }
@@ -847,15 +947,25 @@ function startFt8Mobile(call, grid) {
 
   // A setting is never optimistic. Wait for a state or app frame and let an error cancel the wait.
   function request(cmd, label, check, rf) {
-    if (busy() || !act(cmd,rf)) return;
+    if (busy() || !act(cmd,rf)) return false;
+    stopReadback=lastResult="";
     const arming = !!rf && (cmd==="ft8 txcall" || cmd==="ft8 cq" || cmd.startsWith("ft8 reply "));
     pending = {label:label, check:check, arming, until:ticks()+3500};
-    status(label + " · waiting for radio"); render();
+    status(label + " · waiting for radio"); render(); return true;
   }
   function acknowledge(fromState=false) {
     if(pending && pending.tune){enabledForTune(fromState);return;}
     if (!pending || !ft8 || !state) return;
-    if (pending.check()) { status(pending.label + " · confirmed"); pending = null; }
+    if (pending.check()) {
+      if(pending.stop){
+        stopReadback="RX · TX off · queue empty";
+        status(stopReadback);
+      }else if(pending.station){
+        lastResult="Queued · "+pending.station;
+        status(lastResult);
+      }else status(pending.label + " · confirmed");
+      pending=null;
+    }
     else if (ticks() > pending.until) { status(pending.label + " unconfirmed. Check the radio.",true); pending = null; }
   }
   function tone(hz) {
@@ -864,7 +974,7 @@ function startFt8Mobile(call, grid) {
     request("ft8 txfreq " + hz,"TX tone",() => ft8.txf !== before);
   }
   // A control request is separate from the action that brought it up.
-  // Never queue a band change, reply, CQ, arm or tune across a change of control.
+  // Never queue a band key, reply, CQ, arm or tune across a change of control.
   const accessKeys=new Set(["bands","band-up","band-dn","quick-atu","b-open","b-mode","less","more",
     "b-up","b-dn","b-hold","b-atu","b-tune","start-tune","b-tx","b-cq","b-auto","answer","b-stop"]);
   let askedOwner=null;
@@ -874,7 +984,7 @@ function startFt8Mobile(call, grid) {
   function askAccess(){
     if(!missingAccess()) return false;
     if(inTx()){
-      status("Control cannot move during TX. Use the radio to stop.",true);
+      status("Waiting for RX to take control.",true);
       return true;
     }
     selected=null;
@@ -882,9 +992,10 @@ function startFt8Mobile(call, grid) {
       if(sheet.open) sheet.close();
       radio.pair();
     } else {
+      if (wire.prepareTakeover()) return true;
       askedOwner=auth.ctl;
       const who=askedOwner.who==="local"?"The radio’s front panel":askedOwner.who==="tci"?"A TCI client":
-        askedOwner.name?"Browser “"+askedOwner.name+"”":"Another browser";
+        askedOwner.who==="wfview"?"A wfview client":askedOwner.name?"Browser “"+askedOwner.name+"”":"Another browser";
       write("take-info",who+" has control. Switch to this device?");
       openSheet("takeover");
     }
@@ -920,19 +1031,22 @@ function startFt8Mobile(call, grid) {
     });
   }
   function power(dir) {
-    if (reason() || !cap) return;
+    if (busy() || !allowed() || powerBlocked()) return;
     const next = Math.max(1,Math.min(cap, Math.round(state.pwr*10) + dir*5));
-    request("set pwr " + next,"Power",() => Math.round(state.pwr*10) === next);
+    // Only the FT8-specific command checks RX and the digital cap at execution.
+    const command = ft8.digmax === undefined ? "set pwr " : "ft8 power ";
+    request(command + next,"Power",() => Math.round(state.pwr*10) === next);
   }
   function stopTask() {
     if (!online || stalled || !ft8 || !ft8.open) return "";
     // Keep an immediate stop available while an explicit arm request awaits its acknowledgement.
-    if (ft8.sending || ft8.tx || (pending && pending.arming)) return "Stop";
+    if (ft8.sending || ft8.tx || (wire.keyed && !state?.tune) || (pending && (pending.arming || pending.stop))) return "Stop";
     if (ft8.next || ft8.cq) return "Clear";
     if (trip.busy() || (pending && pending.tune)) return "Cancel";
     return "";
   }
   function stop() {
+    wire.cancel();
     const task = stopTask();
     if (!task) return;
     if (sheet.open) sheet.close();
@@ -944,12 +1058,24 @@ function startFt8Mobile(call, grid) {
     const moving = trip.busy();
     trip.cancel(); pending = null;
     // Do not wait for a meter or a previous request to stop FT8. The radio still checks control.
-    if (!online || stalled || !radio || !auth || auth.role === "view" || !radio.act("ft8 stop")) {
+    if (!online || stalled || !radio || !auth || auth.role === "view" || !wire.sendStop()) {
       status("Stop unconfirmed. Check the radio now.",true); return;
     }
-    const before = rxFrames;
-    pending = {label:task==="Clear" ? "Clear queue" : "FT8 Stop",check:() => rxFrames > before && !ft8.sending && !ft8.cq && !ft8.tx &&
-      !ft8.next && !state.tx && !meter.read(ticks()).tx, until:ticks()+3500};
+    // The protocol reports state, not per-command ACKs. Require a *new*
+    // disarmed app snapshot followed by measured RX. A meter by itself
+    // cannot acknowledge a rapid CQ/Stop pair while the old state is idle.
+    const serial=ft8Serial;
+    let after=rxFrames;
+    stopReadback=lastResult="";
+    pending = {label:task==="Clear" ? "Clear queue" : "FT8 Stop",stop:true,
+      observe:()=>{after=rxFrames;},
+      check:()=>ft8Serial>serial && rxFrames>after && ft8.open && !ft8.tx && !ft8.cq &&
+        !ft8.next && !inTx() && wire.fresh() && ready(), until:ticks()+3500};
+    // A rapid start/stop can fall between two radio snapshots. Ask once
+    // for current readback in that case, never repeat the Stop itself.
+    const attempt=pending;
+    setTimeout(()=>{if(pending===attempt && ft8Serial===serial && !document.hidden)
+      wire.resample();},650);
     status(task==="Clear" ? "Clearing queue…" : moving ? "Band switch cancelled · Stop requested" : "Stop requested · waiting for RX");
     render();
   }
@@ -1118,11 +1244,27 @@ function startFt8Mobile(call, grid) {
   toggle("b-cq","cq","cq","CQ",true);
   toggle("b-auto","auto","auto","Auto",true);
   control("b-stop",stop);
+  const stationKey=value=>String(value||"").trim().toUpperCase().replace(/^<([^>]+)>$/,"$1");
+  function replyTarget(){
+    return stationKey((ft8?.next||"").trim().split(/\s+/)[0]);
+  }
+  function submitReply(item) {
+    if (!item || !wire.review(item) || !transmitOK() || inTx() || busy() ||
+        !wire.fresh() || !ft8.open || state.app!==PROTOS[ft8.proto]) return false;
+    const target=stationKey(item.call), serial=ft8Serial;
+    if(!target || !/^[A-Z0-9/]{3,20}$/.test(target)){
+      status("Select a decode with a callsign",true);return false;
+    }
+    const sent=request("ft8 reply "+item.id,"Reply",() => ft8Serial>serial &&
+      ft8.open && ft8.tx && !ft8.cq && replyTarget()===target,true);
+    if(sent)pending.station=target;
+    return sent;
+  }
   control("answer",function() {
-    if (!validSelection() || !transmitOK() || inTx() || busy() || !ft8.open) return;
-    const id = selected.row.id, next = ft8.next;
-    sheet.close();
-    request("ft8 reply "+id,"Reply",() => ft8.tx && ft8.next && ft8.next !== next,true);
+    if (!sheet.open || display!=="reply") return;
+    if (!validSelection()) return;
+    const row = selected.row;
+    if (submitReply({id:row.id, rev:selected.rev, expires:row.expires, call:row.c})) sheet.close();
   });
   function step(dir) {
     if (busy() || reason()) return;
@@ -1189,7 +1331,7 @@ function startFt8Mobile(call, grid) {
   function options() {
     const live = ready(), open = live && !!ft8.open, tx = inTx(), changing = busy();
     const ask=missingAccess() && !tx && !changing, canTx=transmitOK();
-    const frozen=(!allowed() && !ask) || !open || changing || tx;
+    const frozen=(!allowed() && !ask) || !open || changing || tx || !wire.fresh();
     retryControls(open,frozen);
     if (sheet.open && display==="options") adifControls();
     const noDial=frozen || !!D.blocked(state,ft8,live,tx) || document.hidden;
@@ -1205,8 +1347,9 @@ function startFt8Mobile(call, grid) {
     write("b-atu","ATU "+(known ? val.toLowerCase() : val));
     el("b-open").disabled = (!allowed() && !ask) || tx || changing || otherApp() || (open && noDial);
     el("b-hold").disabled = el("b-up").disabled = el("b-dn").disabled = frozen;
-    el("less").disabled = noDial || !cap || state.pwr <= 0.1;
-    el("more").disabled = noDial || !cap || Math.round(state.pwr*10) >= cap;
+    const noPower=frozen || powerBlocked();
+    el("less").disabled = noPower || !cap || state.pwr <= 0.1;
+    el("more").disabled = noPower || !cap || Math.round(state.pwr*10) >= cap;
     el("start-tune").disabled=!tuneOK() || !sameDial(matchPlan);
     el("b-tune").disabled=!(tuneOK() || (ask && !noDial && !ft8.tx && !ft8.auto));
     const task=stopTask(), stopKey=el("b-stop");
@@ -1232,11 +1375,21 @@ function startFt8Mobile(call, grid) {
     write("mode",mode); write("b-mode",mode); write("b-open",ft8 && ft8.open ? "Close" : "Open");
     write("v-txf",open ? ft8.txf : "—"); write("tone",open ? "TX " + ft8.txf + " Hz" : "");
     write("config",live && !open ? (otherApp() ? "Busy" : "Open") : live ? state.pwr.toFixed(1) + " W" : "Radio");
-    const access = !live ? "Offline" : auth.role === "view" ? "Pair" : radio.can() ? "Take control" :
+    const access = !live ? "Offline" : auth.role === "view" ? "Pair" : radio.can() ? (wire.autoLabel?.() || "Take control") :
       !auth.tx ? "RX only" : auth.ctl.mine ? "In control" : "Ready";
     write("role",access); el("connection").title = access + " · Pairing and control";
     el("connection").dataset.ok = allowed() ? "1" : "0";
     el("connection").setAttribute("aria-label",access+". Connection and pairing");
+    const locked=tx?"Wait for RX":changing?"Waiting for radio":!live?"Waiting for radio data":
+      !open?"Open the digital app":D.blocked(state,ft8,live,tx,"choose").replace("close this panel and tap ","tap ");
+    for(const id of ["band-up","band-dn","quick-atu","less","more","b-mode","b-tune","b-open","b-tx"]){
+      const b=el(id);
+      if(!b.dataset.originalTitle)b.dataset.originalTitle=b.title||" ";
+      const help=(!b.disabled ? "" : locked || (id==="more" || id==="less" ? "Power limit" :
+        id==="b-tune" ? "Turn off TX and Auto to tune" : !canTx ? "Check TX permission and callsign" : ""));
+      const title=help || b.dataset.originalTitle.trim();
+      if(b.title!==title)b.title=title;
+    }
     if (!sheet.open) return;
     write("v-tone",open ? ft8.txf + " Hz" : "—");
     pressed("b-hold",open && ft8.hold); write("b-hold",open && ft8.hold ? "On" : "Off");
@@ -1301,9 +1454,18 @@ function startFt8Mobile(call, grid) {
     if(hold && (!holdValid(hold) || (hold.eligible && !tuneOK())))endHold();
     if(pending && pending.tune && (!sameDial(pending.tune) || !tuneAllowed() || sheet.open))cancelEnable();
     const now = ticks(), m = meter.read(now), f = ft8, live = ready(), open = live && f.open;
-    const transmitting = live && (m.tx || !!state.tx), sending = open && f.sending;
+    const transmitting = live && (wire.keyed || m.tx || !!state.tx), sending = open && f.sending;
+    if(stopReadback && (!live || transmitting || sending || f.tx || f.next || f.cq)){
+      if(radio?.shown()===stopReadback)status("");
+      stopReadback="";
+    }
+    if(lastResult && (!live || !f.tx || lastResult!=="Queued · "+replyTarget())){
+      if(radio?.shown()===lastResult)status("");
+      lastResult="";
+    }
     const msg = open ? (f.next || "").replace(/^CQ_/,"CQ ") : "";
     const queue = !!(msg && f.tx), onAir = transmitting && sending;
+    if (!open || sending || transmitting) wire.hush?.();
     if (onAir && !liveTx) { txEdges.unshift(radioNow()); txEdges.length = Math.min(txEdges.length,16); }
     if (!!onAir !== liveTx) { liveTx = !!onAir; if (!liveTx) lastTxMsg = ""; overlay(); }
     if (live && inTx() && sheet.open && ["match","reply","choose"].includes(display)) sheet.close();
@@ -1318,7 +1480,7 @@ function startFt8Mobile(call, grid) {
     if (el("console").dataset.state !== mode) el("console").dataset.state = mode;
     write("air-detail",!live ? "TX unknown" : transmitting ? (onAir ? PROTOS[f.proto] + " · " + f.txf + " Hz" : "Radio TX") :
       !open ? (otherApp() ? "Radio busy" : "Tap FT8") : m.db != null ? Math.round(m.db) + " dBm" : "—");
-    readings(live ? m : {fresh:false});
+    readings(!live ? {fresh:false} : (transmitting || sending) && !m.tx ? {fresh:true,tx:false} : m);
     const slot = open && f.slot || 15000, utc = radioNow(), phase = utc % slot;
     const odd = Math.floor(utc / slot) % 2;
     $("#slots .slot-a").toggleClass("active", !!open && !odd);
@@ -1337,7 +1499,7 @@ function startFt8Mobile(call, grid) {
       f.cq ? "Armed · CQ" : f.hound ? "Armed · Hound" : f.qso ? "Armed · QSO" :
       f.auto ? "Armed · Auto" : "Armed · idle");
     write("next",!live ? "Check the radio for TX" : transmitting ? onAir ? lastTxMsg || msg || "FT8" : "Check radio" :
-      !allowed() && !msg ? (auth.role === "view" ? "Pair to operate" : "Take control to operate") :
+      !allowed() && !msg ? (auth.role === "view" ? "Pair to operate" : (wire.autoLabel?.() || "Take control to operate")) :
       !open ? (otherApp() ? "Close the other app on the radio first" : "Tap the mode, then Open") : f.nocall ? "Set callsign on the radio" : msg || (f.qso ? "Waiting for reply" : f.logged && f.logged_s >= 0 && f.logged_s < 90 ? "Logged · " + f.logged :
       f.auto ? (f.tx ? "Auto reply enabled" : "Listening · Auto on") : "Listening for calls"));
     el("led-wf").classList.toggle("off",!open || Date.now()-wf.last > 5000);
@@ -1348,6 +1510,9 @@ function startFt8Mobile(call, grid) {
   }
 
   function newFt8() {
+    ft8Serial++;
+    cap = D.powerLimit(scale, ft8.digmax);
+    if(pending?.stop)pending.observe();
     const f = ft8;
     ft8At = ticks();
     if (newFt8.proto !== f.proto || newFt8.open !== f.open) {
@@ -1356,6 +1521,10 @@ function startFt8Mobile(call, grid) {
     }
     if (!f.open) wf.closed("Open the digital app in Radio controls");
     if (f.next && !/^CQ[ _]/.test(f.next)) focus(f.next.split(" ")[0]);
+    else if (dx && (!f.qso || f.cq)) {
+      if(map.hl===dx)map.hl="";
+      focus("");
+    }
     const log=observeLog(f,ft8At);
     if (log.live) {
       freshContact(f);
@@ -1368,7 +1537,7 @@ function startFt8Mobile(call, grid) {
   function newState(s) {
     // The shared forecast can arrive before the first dial after reconnecting.
     if (!state) lastStats=0;
-    const changed = state && state.freq !== s.freq;
+    const changed = state && (state.freq !== s.freq || state.mode !== s.mode);
     state = s;
     if (changed) resetDial();
     meter.key(!!s.tx);
@@ -1376,7 +1545,8 @@ function startFt8Mobile(call, grid) {
     trip.tick(ticks()); acknowledge(true); render();
   }
   function disconnect() {
-    abort(); online = false; auth = state = ft8 = cap = null; meter.reset();
+    wire.silence?.();
+    stopReadback=lastResult=""; abort(); online = false; auth = state = ft8 = scale = cap = null; meter.reset();
     sharedWx=null; wxDue=wxAck=0; wxError=""; wxChecked=false;
     if (sheet.open) sheet.close();
     resetDial(); render();
@@ -1404,7 +1574,10 @@ function startFt8Mobile(call, grid) {
     const want = visiblePane("m-wf");
     if (online && radio && streaming !== want && radio.send(streamCommand(want))) {
       streaming = want;
-      wf.reset("Waiting for audio from the radio");
+      if(!want && wf.rowT.length){
+        for(const t of wfPauses)if(!wf.rowT.includes(t))wfPauses.delete(t);
+        wfPauses.add(wf.rowT[0]);
+      }
     }
     if (want) overlay();
     if (visiblePane("m-map")) map.draw();
@@ -1466,6 +1639,7 @@ function startFt8Mobile(call, grid) {
   header.querySelector(".bar").insertBefore(menu,header.querySelector("nav"));
   const bar=header.querySelector(".bar"), nav=el("phone-nav");
   bar.insertBefore(el("conditions"),bar.querySelector(".brand"));
+  bar.querySelector(".brand").after(el("ft8-sound"));
   function placeTools() {
     el("console").classList.toggle("desktop",!phone.matches);
     if (phone.matches) {
@@ -1492,6 +1666,7 @@ function startFt8Mobile(call, grid) {
   });
   radio = AppWall.connect({
     hello:hello,
+    bindSession(link, session) { bindFt8Control(link, session, wire); },
     onOpen:function() {
       disconnect(); online = true; stalled = false; replay = true; skew = 0; lastId = 0;
       observeLog=D.logWatcher(); wasFresh = false; logDirty=true; logDue=0;
@@ -1502,6 +1677,7 @@ function startFt8Mobile(call, grid) {
     onClose:disconnect,
     onStall:function(on) {
       stalled = on;
+      if (on) wire.silence?.();
       if (on) { abort(); meter.reset(); if (sheet.open) sheet.close(); }
       else syncChart();
       render();
@@ -1511,15 +1687,16 @@ function startFt8Mobile(call, grid) {
       if (wxAck && /^(conditions|view only)/.test(msg)) {
         wxAck=0; wxError="The radio declined the refresh. Check RX and pairing.";
       }
-      if (/^(view only|controlled by|session revoked)/.test(msg) && sheet.open) sheet.close();
+      if (/^(view only|controlled by|session revoked)/.test(msg) && sheet.open &&
+          !(el("auto-control")?.checked && /^controlled by the radio/.test(msg)))sheet.close();
     },
     onAccess:function(role,tx,ctl) {
       const lostTX = auth && auth.tx && !tx;
       const lostControl = role === "view" || (!ctl.mine && (ctl.who !== "none" || auth?.ctl.mine));
       auth = {role,tx,ctl};
-      if (lostControl) abort();
+      if (lostControl && !pending?.stop) abort();
       if(lostTX){endHold();cancelEnable();}
-      if ((lostControl || lostTX) && sheet.open && ["choose","reply","match"].includes(display)) sheet.close();
+      if (((lostControl && !wire.follow?.()) || lostTX) && sheet.open && ["choose","reply","match"].includes(display)) sheet.close();
       render();
     },
     onText:function(head,body) {
@@ -1527,12 +1704,18 @@ function startFt8Mobile(call, grid) {
       else if (head === "state") { newState(JSON.parse(body)); }
       else if (head === "conditions") conditionsUpdate(JSON.parse(body));
       else if (head === "ft8r") addRow(JSON.parse(body));
-      else if (head === "pwrmax") cap = /^\d+$/.test(body) && +body > 0 ? Math.min(+body,70) : null;
+      else if (head === "pwrmax") {
+        scale = /^\d+$/.test(body) ? Number(body) : null;
+        cap = D.powerLimit(scale, ft8?.digmax);
+      }
       else if (meter.frame(head,body,ticks())) {
         // panel_app_history runs after the two initial snapshots and before the next panel meter.
         // This boundary also holds on slow Wi-Fi. A timer would misclassify delayed history as live.
         if (state && ft8) replay = false;
-        if (head === "m") rxFrames++;
+        if (head === "m") {
+          rxFrames++;
+          if(pending?.stop){acknowledge();if(!pending)render();}
+        }
         if (head === "t" && trip.busy()) trip.cancel("TX started. Band change cancelled.");
         if (head === "t" || !wasFresh || liveTx) render();
       }
@@ -1540,15 +1723,169 @@ function startFt8Mobile(call, grid) {
     onBinary:function(buf) { if (ft8 && ft8.open && streaming && visiblePane("m-wf")) wf.row(buf); }
   });
 
+  function arrangeConsole() {
+    // Keep Stop in the active focus scope, even when the session uses its
+    // own pairing overlay. Session rebuilds .sbox, so never put Stop inside it.
+    const stopKey = el("b-stop"), dock = stopKey.parentElement, close = el("dismiss");
+    const titleBar = close.parentElement;
+    let popup;
+    function placeStop() {
+      const target = sheet.open ? titleBar : popup?.isConnected && !popup.hidden ? popup : dock;
+      if (stopKey.parentElement === target) return;
+      if (target === titleBar) close.before(stopKey);
+      else target.append(stopKey);
+    }
+    const popupVisible = new MutationObserver(placeStop);
+    function findPopup() {
+      const found = document.querySelector("body > .spop");
+      if (popup === found) return;
+      popupVisible.disconnect();
+      popup = found;
+      if (popup) popupVisible.observe(popup, {attributes:true, attributeFilter:["hidden"]});
+      placeStop();
+    }
+    new MutationObserver(findPopup).observe(document.body,{childList:true});
+    new MutationObserver(placeStop).observe(sheet,{attributes:true, attributeFilter:["open"]});
+    findPopup();
+    placeStop();
+  }
+  arrangeConsole();
+  // Optional receive-only monitor. Web Audio is unlocked by the speaker
+  // tap itself, before the first network request (also on mobile Safari).
+  // No background subscription, saved opt-in, microphone or TX commands.
+  function receiveSound(button) {
+    if(!button)return;
+    const start="audio_samplerate:24000;audio_stream_sample_type:int16;audio_stream_channels:1;audio_stream_samples:512;audio_start:0;";
+    let ctx=null, stream=null, deadline=0, version=0, at=0, played=0, timer=0;
+    const sources=new Set();
+    function paint(mode,title){
+      button.dataset.audio=mode;
+      button.setAttribute("aria-pressed",String(mode!=="off"));
+      button.setAttribute("aria-label",title);
+      button.title=title;
+    }
+    function flush(){
+      for(const src of sources){
+        src.onended=null;
+        try{src.stop();src.disconnect();}catch(_){}
+      }
+      sources.clear();at=0;
+    }
+    function close(message){
+      version++;
+      clearInterval(timer);timer=0;flush();played=0;
+      const link=stream, c=ctx;stream=ctx=null;
+      if(link){
+        if(link.up)link.send("audio_stop:0;");
+        link.close();
+      }
+      if(c){
+        c.onstatechange=null;
+        try{c.close().catch(()=>{});}catch(_){}
+      }
+      paint("off","Listen to FT8 receive audio");
+      if(message && !pending && !el("st").classList.contains("error"))status(message,true);
+    }
+    const receiving=()=>ready() && ft8.open && !inTx() && wire.fresh() && !document.hidden;
+    function binary(bytes){
+      if(!ctx || !receiving() || ctx.state!=="running" || bytes.byteLength<64)return;
+      const h=new DataView(bytes), u=i=>h.getUint32(i,true);
+      const rate=u(4),fmt=u(8),n=u(20),ch=u(28)||1;
+      if(u(0)!==0 || u(24)!==1 || (fmt!==0 && fmt!==3) || ch>2 ||
+         rate<8000 || rate>96000 || !n || n%ch || n>16384 ||
+         bytes.byteLength<64+n*(fmt===3?4:2))return;
+      const frames=n/ch;
+      const t=ctx.currentTime;
+      // Bound the playout buffer. Never drain old radio audio after a stall.
+      if(at>t+.32 || sources.size>32)flush();
+      if(at<t+.008)at=t+.075;
+      const b=ctx.createBuffer(1,frames,rate), samples=b.getChannelData(0);
+      if(fmt===0){
+        const pcm=new Int16Array(bytes,64,n);
+        for(let i=0;i<frames;i++)samples[i]=pcm[i*ch]/32768;
+      }else{
+        const pcm=new Float32Array(bytes,64,n);
+        for(let i=0;i<frames;i++)samples[i]=Number.isFinite(pcm[i*ch])? Math.max(-1,Math.min(1,pcm[i*ch])):0;
+      }
+      const node=ctx.createBufferSource();
+      node.buffer=b;node.connect(ctx.destination);
+      node.onended=()=>{sources.delete(node);node.disconnect();};
+      sources.add(node);node.start(at);at+=b.duration;played=ticks();
+      if(button.dataset.audio!=="on")paint("on","Mute FT8 receive audio");
+    }
+    function begin(){
+      if(ctx){close();return;}
+      if(!online || stalled || !ft8?.open){status("Open FT8 on the radio to listen");return;}
+      const Audio=window.AudioContext||window.webkitAudioContext;
+      if(!Audio){status("Audio unavailable in this browser",true);return;}
+      const id=++version;
+      const fail=()=>{if(version===id)close("Audio unavailable. Tap the speaker to retry.");};
+      paint("connecting","Connecting to radio audio. Tap to mute.");
+      try{
+        ctx=new Audio();
+        ctx.onstatechange=()=>{
+          if(id===version && (ctx.state==="interrupted" || ctx.state==="closed"))fail();
+        };
+        const resumed=ctx.resume();
+        if(resumed?.catch)resumed.catch(fail);
+      }catch(_){fail();return;}
+      deadline=ticks()+5500;
+      timer=setInterval(()=>{
+        if(id!==version)return;
+        if(!online || stalled || document.hidden || !ft8?.open){close();return;}
+        if(!receiving()){flush();deadline=ticks()+4500;return;}
+        if(ticks()>deadline && (!played || ticks()-played>4200))
+          close("No receive audio. Check TCI on the radio.");
+      },350);
+      $.get("/api/remote").then(conf=>{
+        if(id!==version)return;
+        const secure=location.protocol==="https:",port=Number(conf?.tci_port);
+        if(!conf?.tci_enabled || (!secure && (!Number.isInteger(port)||port<1||port>65535))){
+          close("Sound needs TCI enabled on the radio.");return;
+        }
+        const url=secure?"wss://"+location.host+"/ws/tci":"ws://"+location.hostname+":"+port+"/";
+        const channel=stream=RadioLink.create({
+          url:()=>url, ping:null,
+          onOpen(){
+            if(id!==version)return;
+            // An authenticated HTTPS relay requires its key first. LAN
+            // receive is read-only and needs no additional pairing.
+            const token=secure && RadioSession.token();
+            if(token && !channel.send("auth:"+token+";"))return fail();
+            if(!channel.send(start))fail();
+          },
+          onBinary(bytes){
+            if(id!==version)return;
+            try{binary(bytes);}catch(_){fail();}
+          },
+          onClose(){
+            if(id!==version)return;
+            flush();
+            paint("connecting","Reconnecting audio. Tap to mute.");
+          }
+        });
+        channel.connect();
+      },fail);
+    }
+    button.onclick=begin;
+    wire.hush=flush;
+    wire.silence=()=>{if(ctx)close();};
+    for(const ev of ["pagehide","offline"])window.addEventListener(ev,wire.silence);
+    document.addEventListener("visibilitychange",()=>{if(document.hidden)wire.silence();});
+    paint("off","Listen to FT8 receive audio");
+  }
+  receiveSound(el("ft8-sound"));
+
+
   function leave() {
-    endHold();cancelEnable();
+    wire.cancel();endHold();cancelEnable();
     trip.cancel("Band change cancelled while away");
     releaseTune();
     if (sheet.open && ["choose","reply","match","takeover"].includes(display)) sheet.close();
   }
   document.addEventListener("visibilitychange",function() {
     if (document.hidden) leave();
-    else { checkLogDay(); meter.reset(); render(); loadPresets(); logDirty=true; nextCache=0; }
+    else { checkLogDay(); expireRows(); meter.reset(); render(); loadPresets(); logDirty=true; nextCache=0; }
     syncChart();
   });
   window.addEventListener("pagehide",leave);
@@ -1566,8 +1903,8 @@ function startFt8Mobile(call, grid) {
   }).observe(el("st"),{childList:true});
   setInterval(function() {
     const now = ticks();
-    if (wasFresh && !ready()) { abort(); if (sheet.open && display !== "pairing") sheet.close(); }
-    wasFresh = ready();
+    if (wasFresh && !ready()) { if(!pending?.stop)abort(); if (sheet.open && display !== "pairing") sheet.close(); }
+    wasFresh = ready(); expireRows();
     if (!document.hidden) { checkLogDay(); if (wasFresh) refreshLog(); }
     if (wasFresh && nextCache === 0 && !cacheLoading) readCache();
     if (tuningAt && now - tuningAt > 5500) {

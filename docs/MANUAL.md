@@ -11015,6 +11015,15 @@ state as `ft8 {...}` (open, proto, cq, tx, auto, hold, sending, txf, next,
 gatherer selected, gathering while running, limit in minutes),
 the CW decoder's text as `cw "..."`; `ft8 open|close|cq|stop|auto|hold|mode`,
 `ft8 txcall`, `ft8 txfreq HZ` and `ft8 reply ID` work the app.
+The `digmax` field gives the current digital power ceiling in tenths of a
+watt. With control, send `ft8 power N` in the same units. A queued message
+can stay in place. The radio checks RX and the power limits again before
+applying the change. Check the returned panel state for the setting.
+`ft8cap handback` tells the panel that a paired operator or admin can request
+`control handback` in RX. This takes control only from the front panel or
+when control is free. Check the returned `ctl` before acting. The same roles
+can send `ft8 stop` while the front panel has control, even during FT8 TX.
+This leaves control with the front panel and grants no TX permission.
 `ft8 gatherer 1` selects Gatherer, `ft8 cq` starts it and `ft8 gatherer 0`
 turns it off. Set `ft8 limit 0|5|10|15|30|60` before starting (0 is unlimited).
 `wefax
@@ -11203,8 +11212,10 @@ bar does at any time); the status line then says "In control", and no longer
 stays where it is until the transmission ends.
 Release gives it up without anyone taking it. The radio's own keys and knobs
 always take control back (the operator standing at the radio has the last
-word); a browser takes it again on purpose. A TCI client takes it as the
-knob always did, the moment it tunes or keys, unless someone is on the air.
+word). A browser takes it again on request or, on the
+[FT8 page](#ft8-in-the-browser), automatically in RX if you choose.
+A TCI client takes it as the knob always did, the moment it tunes or keys,
+unless someone is on the air.
 What it only asks (the frequency, the TX state: a logger through Hamlib asks
 at every poll) takes nothing, and control stays where it is.
 When it keys while it does not have control (it tuned nothing, or someone
@@ -11479,12 +11490,20 @@ in **Display** and switch between reports and **QSO**. The map shows stations
 heard in the last half hour. A tap on the waterfall sets the TX tone unless
 you turn that off in Display.
 
-Opening the page leaves the radio as it is. Tap the mode button beside
-**Arm TX** at the bottom, then **Open** to
-start FT8 if the radio is idle. If another device has control, tap an action
-to bring up **Take control**. Tap it separately, then repeat the action
-once control changes.
+Tap the mode button beside **Arm TX** at the bottom, then **Open** to start
+FT8 if the radio is idle. If someone else has control, tap an action in RX
+to bring up **Take control**. Taking control alone never arms TX.
 
+- If you use the knobs and the browser together, select **Automatically take
+  control** in **Radio controls**. This browser remembers the choice. With
+  the FT8 page in focus it asks for control back from the front panel as
+  soon as it sees live RX. It leaves another browser or TCI client in control.
+  On older firmware, use **Take control** manually.
+- Tap the **speaker** at the top to hear the receiver on a phone or desktop.
+  The app must be open and the radio's [TCI server](#tci-server) on. Sound
+  starts muted, falls silent during TX and resumes in RX. Tap again to mute.
+  Hiding the page or losing the radio link turns sound off. Tap the speaker
+  again to listen. Listening takes no control and uses no microphone.
 - Use the arrows beside the dial to step through presets, or tap the dial to
   select a preset for FT8, FT4 or FT2. The page waits for the radio to confirm
   each step. Losing control or the connection cancels the remaining steps.
@@ -11494,10 +11513,21 @@ once control changes.
 - Drag the map to pan, use **+** and **−** to zoom, **Reset** to return to
   the near view and **Lock** to keep the view in place. **Sat** toggles the
   satellite image.
-- Tap a fresh report or a station on the map to review a reply. Confirming
-  the reply arms TX.
-  **Stop** ends FT8 TX and clears the queue. Closing the page, pausing
-  reports or losing Wi-Fi leaves the radio running.
+- In RX, tap a fresh report or a station on the map to review a reply.
+  Confirming the reply arms TX.
+- **During FT8 TX, tapping a fresh report selects the next reply directly.**
+  The current transmission finishes. Once the radio reports RX the page
+  submits the reply, replacing the queued message and arming TX. This
+  requires control and TX permission. It is available in ordinary FT8 only,
+  with Hound and Gatherer off. Tap another report to change the choice,
+  or **Next · CALL ×** to cancel.
+  The choice lasts at most 15 seconds. Leaving the page, losing control
+  or the link, changing frequency or pressing **Stop** cancels it.
+- **Stop** sends the request straight away, even during FT8 TX or with a
+  dialog open. A paired operator or admin can also stop FT8 after a knob
+  turn gave control to the radio. Wait for **RX · TX off · queue empty**.
+  If Stop is unconfirmed, check the radio immediately. Closing the page,
+  pausing reports or losing Wi-Fi leaves the radio running.
 - Tap the message beside the countdown or select **Queue & retries** in the
   radio controls. The radio queues one outgoing message at a time. The count
   shows how many sends remain for it. During TX it shows how many more may
@@ -11518,7 +11548,9 @@ once control changes.
   after it appears in the radio's log.
 - During TX the page shows the power and SWR reported by the radio. In RX,
   tap each reading to switch its last transmission between peak and median.
-  The mode button shows the power setting.
+  The mode button shows the power setting. In RX you can change **Set power**
+  there with a message queued. Power stays locked during TX and tuning.
+  To change band, mode or tuner settings, first **Stop** or **Clear** the queue.
 - Tap **ATU** to switch the tuner on or off. With TX and Auto off, hold
   **ATU** for one second and release to enable it and start tuning.
   **Tuning transmits RF.** Check the antenna and frequency first. Move

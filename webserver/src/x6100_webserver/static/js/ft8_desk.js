@@ -168,6 +168,18 @@ const Ft8Desk = (function() {
     }
     return {reset,key,frame,read,forget};
   }
+  // The digital limit is in tenths of a watt. Older radios only send the scale.
+  function powerLimit(scale, digital) {
+    if (!Number.isInteger(scale) || scale <= 0) return null;
+    if (digital === undefined) return Math.min(scale, 70);
+    return Number.isInteger(digital) && digital > 0 ? Math.min(scale, digital) : null;
+  }
+  function canSetPower(s, f, live, tx, cap) {
+    // Older apps only support a generic panel write. Keep their existing queue lock.
+    if (f && f.digmax === undefined && blocked(s, f, live, tx)) return false;
+    return !!(live && cap && s && f && f.open && !s.tx && !s.tune && !f.sending && !tx &&
+      PROTOS[f.proto] && s.app === PROTOS[f.proto] && Number.isFinite(s.pwr) && s.pwr >= 0.1);
+  }
   function blocked(s, f, live, tx, panel) {
     if (!live || !s || !f) return "Waiting for live radio data";
     if (!f.open) return "Open the FT8 app on the radio first";
@@ -177,7 +189,7 @@ const Ft8Desk = (function() {
         f.next ? (f.tx ? "A message is queued." : "TX is off. A message is still queued.") :
         f.hound ? "Hound TX is armed." : f.qso ? "TX is armed for a QSO." : "Auto reply is armed.";
       const action = f.tx ? "Stop" : "Clear";
-      if (panel === "options") return why+" To change power or mode, close this panel and tap "+action+".";
+      if (panel === "options") return why+" For bands, mode or ATU, tap "+action+".";
       if (panel === "choose") return why+" To change bands, close this panel and tap "+action+".";
       return why+" Tap "+action+" to unlock band changes.";
     }
@@ -317,7 +329,7 @@ const Ft8Desk = (function() {
     return (a.minute || b.minute) ? Math.floor(a.sec/60)===Math.floor(b.sec/60) : Math.abs(a.sec-b.sec)<=4;
   }
 
-  return {PROTOS, signalGrade, matches, tuneState, baseCall, logWatcher, loggedContact, contactKey, adifSelection, sameContact,
+  return {PROTOS, powerLimit, canSetPower, signalGrade, matches, tuneState, baseCall, logWatcher, loggedContact, contactKey, adifSelection, sameContact,
           presets, path, mhz, forecast, forecastTime, conditionsFrame, RETRIES, queueInfo, age, activity, meter, blocked, navigator, GROUPS, GROUP_BANDS};
 })();
 if (typeof module !== "undefined" && module.exports) module.exports = Ft8Desk;

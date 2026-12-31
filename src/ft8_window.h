@@ -29,6 +29,7 @@ typedef struct {
     int     gather_min;     /* limit in minutes, 0 unlimited */
     bool    sending;        /* on the air now */
     int     proto;          /* FTX_PROTOCOL_FT4 (0), FT8 (1), FT2 (2) */
+    int     digmax10;       /* effective digital power ceiling in tenths of a watt */
     int32_t tx_freq;        /* audio Hz */
     char    next[40];       /* the next transmission, "" none */
     /* What the automation will do next (the panel's timeline, U10) */
@@ -47,7 +48,7 @@ void ft8_window_status(ft8_status_t *s);
 
 /* What the panel asks: the buttons' own handlers. LVGL thread; false when the app is not open */
 typedef enum { FT8_RC_CQ, FT8_RC_STOP, FT8_RC_AUTO, FT8_RC_HOLD, FT8_RC_MODE, FT8_RC_TXFREQ, FT8_RC_REPLY, FT8_RC_TXCALL,
-               FT8_RC_BAND_UP, FT8_RC_BAND_DOWN, FT8_RC_RETRIES, FT8_RC_GATHERER, FT8_RC_LIMIT } ft8_rc_t;
+               FT8_RC_BAND_UP, FT8_RC_BAND_DOWN, FT8_RC_RETRIES, FT8_RC_GATHERER, FT8_RC_LIMIT, FT8_RC_POWER } ft8_rc_t;
 
 bool ft8_retries_valid(int value);
 bool ft8_limit_valid(int minutes);
