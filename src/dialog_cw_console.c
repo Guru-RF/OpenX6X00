@@ -564,8 +564,9 @@ static bool enqueue(const char *text) {
             queue[len++] = toupper((unsigned char)*t);
         }
     }
-    while (len && ((unsigned char)queue[len - 1] & 0xC0) == 0x80) {   /* full inside a letter of two bytes */
-        len--;
+    if (((unsigned char)*t & 0xC0) == 0x80) {   /* the queue filled partway through a letter */
+        while (len && ((unsigned char)queue[len - 1] & 0xC0) == 0x80) len--;
+        if (len) len--;   /* drop its lead byte too */
     }
     queue[len++] = ' ';
     queue[len]   = 0;
@@ -774,6 +775,10 @@ static void log_btn_cb(button_data_t *btn) {
     (void)btn;
     if (!dx[0]) {
         msg_update_text_fmt("Set the DX call first");
+        return;
+    }
+    if (textarea_window_is_open()) {
+        msg_update_text_fmt("Close the keyboard first");
         return;
     }
     log_line(line, sizeof(line));
