@@ -6948,7 +6948,9 @@ the hand mic's PTT.** The base handles that button directly and it can
 transmit. This still needs a dummy-load check on both radios.
 
 1. Open Mic Shy while receiving, with any voice link stopped. Listen to the
-   station or read its line. **Repeat** plays that line again.
+   station or read its line. **Repeat** plays that line again. If a voice link
+   is running, Mic Shy asks you to stop it and reopen the window. An active
+   relay keeps its receiver audio until the squelch closes.
 2. Hold the radio's PTT, say the line beside **You** into the hand mic,
    then let go. Use your own words if you like. M0ABC is an example call.
 3. **Listen** plays your reply. Hold the radio's PTT again to replace it,
@@ -11834,6 +11836,9 @@ What it keeps to:
   and the SWR protection. Your TX power setting and the digital power cap apply.
   When the radio stops a transmission, the repeater turns itself off and says
   so.
+- While a web SDR is selected or Mic Shy asks you to stop the link, the
+  repeater skips incoming talkgroup messages. It stays connected and can
+  relay the next over after you return to the radio.
 - **You come first**: your PTT unkeys the repeater at once, and the rest of
   that over is not sent. What you say goes on the air, not to the reflector.
 - **One at a time**: turning the repeater on ends a Zello or SVXConnect

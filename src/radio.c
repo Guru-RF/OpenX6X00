@@ -1594,10 +1594,16 @@ static bool no_data_refused(tx_by_t by) {
 /* The modem goes out on radio_tx_freq (radio_set_tx_freq moves the VFO in use there), and on the X6200 so does PTT
  * (ptt_moves); the GUI's CW key in split on the dial too (split_keys_dial), and PTT with split held off and the dial
  * back. Where it may, not without data from the base either */
+static radio_tx_result_t tx_check(tx_by_t by) {
+    if (atomic_load(&listen_only)) return RADIO_TX_HELD;
+    if (tx_refused_at(radio_tx_freq(), by) ||
+        (by != TX_BY_GUI && !(by == TX_BY_PTT && ptt_moves()) && split_keys_dial() && tx_refused_dial(by)) ||
+        no_data_refused(by)) return RADIO_TX_REFUSED;
+    return RADIO_TX_ALLOWED;
+}
+
 static bool tx_refused(tx_by_t by) {
-    return atomic_load(&listen_only) || tx_refused_at(radio_tx_freq(), by) ||
-           (by != TX_BY_GUI && !(by == TX_BY_PTT && ptt_moves()) && split_keys_dial() && tx_refused_dial(by)) ||
-           no_data_refused(by);
+    return tx_check(by) != RADIO_TX_ALLOWED;
 }
 
 static void (*_Atomic tx_prepare_fn)(void);    /* radio_set_tx_prepare_fn */
@@ -1680,7 +1686,7 @@ bool radio_set_ptt(bool tx) {
 
 const char *radio_listen_reason(void) {
     unsigned held = atomic_load(&listen_only);
-    if (held & RADIO_MIC_SHY) return "Mic Shy open";
+    if (held & (RADIO_MIC_SHY | RADIO_MIC_SHY_BUSY)) return "Mic Shy open";
     return held ? "web SDR selected" : NULL;
 }
 
@@ -1706,15 +1712,16 @@ int radio_get_mic(void) {
 /* In split the audio goes out on the TX frequency through radio_set_tx_freq, as the apps' tone does (TCI's audio,
  * the voice messages): the active VFO moved before keying and back after; an app that moved it for its tone keeps
  * its own */
-void radio_set_modem(bool tx) {
-    if (tx && atomic_load(&listen_only)) return;
+radio_tx_result_t radio_set_modem(bool tx) {
+    if (tx && atomic_load(&listen_only)) return RADIO_TX_HELD;
     bool yields = tx && wr12_yield();
 
-    if (tx && tx_refused(TX_BY_GUI)) {
+    radio_tx_result_t result = tx ? tx_check(TX_BY_GUI) : RADIO_TX_ALLOWED;
+    if (result != RADIO_TX_ALLOWED) {
         if (yields) {
             wr12_yield_end();
         }
-        return;
+        return result;
     }
     if (tx) {
         tx_prepare();
@@ -1723,7 +1730,7 @@ void radio_set_modem(bool tx) {
     if (tx && atomic_load(&listen_only)) {     /* selected during tx_prepare */
         pthread_mutex_unlock(&key_mux);
         if (yields) wr12_yield_end();
-        return;
+        return RADIO_TX_HELD;
     }
     if (tx && tx_apart() && !atomic_load(&split_held)) {
         radio_set_tx_freq(radio_tx_freq());
@@ -1741,6 +1748,7 @@ void radio_set_modem(bool tx) {
         radio_set_tx_freq(0);
     }
     pthread_mutex_unlock(&key_mux);
+    return RADIO_TX_ALLOWED;
 }
 
 bool radio_get_modem(void) {

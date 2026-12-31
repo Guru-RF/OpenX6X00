@@ -98,7 +98,11 @@ bool radio_key_refused(int32_t *freq);
  * not count unless split is held off already. Any thread */
 bool radio_ptt_refused(int32_t *freq);
 /* Independent receive-only holds. A new hold is refused during TX. */
-typedef enum { RADIO_WEB_SDR = 1, RADIO_MIC_SHY = 2 } radio_listener_t;
+typedef enum {
+    RADIO_WEB_SDR = 1,
+    RADIO_MIC_SHY = 2,
+    RADIO_MIC_SHY_BUSY = 4,    /* keep TX inhibited, leave receiver audio with the voice link */
+} radio_listener_t;
 bool radio_listen_only(radio_listener_t who, bool on);
 const char *radio_listen_reason(void);     /* NULL without a hold */
 /* The capture device carries local practice audio, including its tail. Any thread. */
@@ -187,7 +191,10 @@ bool radio_get_ptt(void);
 void radio_set_mic_override(int mic);
 /* The mic in use: the override, else cfg_mic */
 int radio_get_mic(void);
-void radio_set_modem(bool tx);
+/* Return the decision at key time. A temporary listen-only hold can be gone
+ * by the time the caller checks the modem bit. */
+typedef enum { RADIO_TX_ALLOWED, RADIO_TX_HELD, RADIO_TX_REFUSED } radio_tx_result_t;
+radio_tx_result_t radio_set_modem(bool tx);
 bool radio_get_modem(void);   /* the TX audio from the GUI (apps, recordings), not the mic */
 /* fn runs before each key down from the GUI (radio_set_ptt, radio_set_modem), on the thread that keys, with no lock
  * held: what plays on the speaker and is not TX audio stops first (the internet voice apps, voice_net.c). One; NULL:

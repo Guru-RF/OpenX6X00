@@ -106,7 +106,7 @@ build/mic_shy_x6200: private DEFS += -DBOARD_X6200=1
 build/mic_shy_x6200: build/radio.o
 build/mic_shy_x6100: build/radio_x6100.o
 build/mic_shy_x6100 build/mic_shy_x6200: mic_shy_test.c $(SRC)/mic_shy.c $(SRC)/voice_net.c $(SRC)/voice_ptt.c $(COMMON) fakes.h
-	$(CC) $(GUI) -ffunction-sections -fdata-sections -o $@ $(filter %.c %.o,$^) -lm $(WRAPS) -Wl,--gc-sections
+	$(CC) $(GUI) -ffunction-sections -fdata-sections -o $@ $(filter %.c %.o,$^) -lm $(WRAPS) -Wl,--wrap=vnet_current,--gc-sections
 
 .PHONY: mic_shy
 mic_shy: build/mic_shy_x6100 build/mic_shy_x6200

@@ -589,9 +589,11 @@ static void *tx_fn(void *arg) {
     stops0 = radio_band_stops();
 
     if (atomic_load(&tx_stop) || !atomic_load(&running)) goto out;     /* switched off since: nothing keyed */
-    radio_set_modem(true);
-    if (!radio_get_modem()) {
-        result = VLINK_TX_STOPPED;      /* refused where the radio may not transmit: it said why */
+    radio_tx_result_t key = radio_set_modem(true);
+    if (key != RADIO_TX_ALLOWED || !radio_get_modem()) {
+        /* A listener can arrive between link_tick and keying. A real stop still wins. */
+        result = key == RADIO_TX_HELD && radio_swr_trips() == swr0 && radio_band_stops() == stops0
+                     ? VLINK_TX_HELD : VLINK_TX_STOPPED;
         goto out;
     }
     result = VLINK_TX_DONE;
@@ -712,6 +714,12 @@ static void link_tick(const vnet_app_t *a) {
         .result        = (vlink_tx_result_t)atomic_load(&tx_result),
         .rx_ended      = atomic_exchange(&rx_ended, false),
     };
+    /* A temporary TX hold leaves the receive side running. Drop this over,
+     * including buffered audio, so lifting the hold cannot key it later. */
+    if (radio_listen_reason()) {
+        in.can_key = false;
+        if (in.net_msg) rules.cut = true;
+    }
     vlink_out_t out = vlink_step(&rules, &c, &in);
 
     atomic_store(&off_band, c.to_rf && !band);
