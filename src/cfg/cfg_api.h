@@ -116,6 +116,7 @@ extern ParamFloat       *cfg_tune_pwr;           // p_tune_pwr
 extern ParamInt         *cfg_tune_time;          // p_tune_time
 extern ParamInt         *cfg_smeter_lamp;        // p_smeter_lamp
 extern ParamInt         *cfg_broadcast_name;     // p_broadcast_name
+extern ParamInt         *cfg_band_list_name;    // p_band_list_name
 extern ParamInt         *cfg_cluster_column;     // p_cluster_column
 extern ParamInt         *cfg_cluster_order;      // p_cluster_order
 extern ParamInt         *cfg_cluster_all_bands;  // p_cluster_all_bands

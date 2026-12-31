@@ -346,6 +346,8 @@ class SettingsManager {
     // The broadcast on air (EiBi) in the frequency strip, in place of the band
     Parameter<int32_t> p_broadcast_name{"broadcast_name", true, 0, 1,
         StorageType::GLOBAL, pending_writes_, &global_params_};
+    Parameter<int32_t> p_band_list_name{"band_list_name", false, 0, 1,
+        StorageType::GLOBAL, pending_writes_, &global_params_};
     // Tuning snap to the cluster spots on the waterfall: detents held on a
     // spot (0 = off) and the most detents per event that still snap (slow)
     Parameter<int32_t> p_spot_snap_hold{"spot_snap_hold", 2, 0, 5,

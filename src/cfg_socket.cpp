@@ -172,6 +172,7 @@ static const struct {
     {"power_display", &cfg_sm.p_power_display, 0, 3},  /* Main screen: live, clock.c reads it */
     {"ext_volt_warn", &cfg_sm.p_ext_volt_warn, 0, 255},
     {"callsign_show", &cfg_sm.p_callsign_show, 0, 1},  /* Main screen (#292): live, main_call.c follows it */
+    {"band_list_name", &cfg_sm.p_band_list_name, 0, 1},
     {"freq_one_dot", &cfg_sm.p_freq_one_dot, 0, 1},    /* Main screen (#344): live, freq_strip.c follows it */
     {"cw_tune_place", &cfg_sm.p_cw_tune_place, 0, 1},  /* Main screen (#308): live, freq_strip.c follows it */
     {"cw_tune_position", &cfg_sm.p_cw_tune_position, 0, 2},

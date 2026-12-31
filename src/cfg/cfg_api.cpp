@@ -86,6 +86,7 @@ ParamFloat       *cfg_tune_pwr    = nullptr;
 ParamInt         *cfg_tune_time   = nullptr;
 ParamInt         *cfg_smeter_lamp         = nullptr;
 ParamInt         *cfg_broadcast_name      = nullptr;
+ParamInt         *cfg_band_list_name      = nullptr;
 ParamInt         *cfg_cluster_column      = nullptr;
 ParamInt         *cfg_cluster_order       = nullptr;
 ParamInt         *cfg_cluster_all_bands   = nullptr;
@@ -384,6 +385,7 @@ void cfg_api_init(void (*on_db_error)(const char *)) {
     cfg_tune_time        = &cfg_sm.p_tune_time;
     cfg_smeter_lamp      = &cfg_sm.p_smeter_lamp;
     cfg_broadcast_name   = &cfg_sm.p_broadcast_name;
+    cfg_band_list_name   = &cfg_sm.p_band_list_name;
     cfg_cluster_column = &cfg_sm.p_cluster_column;
     cfg_cluster_order    = &cfg_sm.p_cluster_order;
     cfg_cluster_all_bands = &cfg_sm.p_cluster_all_bands;

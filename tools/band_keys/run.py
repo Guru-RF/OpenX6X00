@@ -68,6 +68,8 @@ lv_res_t lv_async_call_cancel(lv_async_cb_t, void *);
     # Exercise the real callbacks, not a second implementation of the navigation rules.
     panel = (ROOT / "src/remote_server.c").read_text()
     screen = (ROOT / "src/screen_main.c").read_text()
+    strip = (ROOT / "src/freq_strip.c").read_text()
+    (d / "band_name.inc").write_text(function(strip, "static const char *band_name("))
     (d / "band_keys.inc").write_text(
         "static void panel_band(const pcmd_t *p) {\n    switch (p->id) {\n" +
         section(panel, "        case P_BAND:", "        case P_VFO:") + "    }\n}\n" +
@@ -135,7 +137,7 @@ def compile_tests(d, board):
     objects = []
     for path in [d / "plan.c", "src/cfg/ham_bands.c", "src/cfg/tx_ranges.c", "src/cfg/smeter_att.c",
                  "src/cfg/lo_offset.c", "src/cfg/apps_list.c", "src/cfg/kbd_devices.c", "src/boot_cw.c", "src/cw_decoder/morse_code.c",
-                 "src/qo100.c",
+                 "src/qo100.c", "src/cluster/spots.c",
                  "src/cfg/db.cpp", "src/cfg/storage_policy.cpp", "src/cfg/pending_writes.cpp",
                  "src/cfg/subject.cpp", "src/cfg/parameter_api.cpp", "src/cfg/settings_manager.cpp", "src/cfg/settings_manager_api.cpp"]:
         obj = d / (Path(path).stem + ".o")
@@ -214,7 +216,7 @@ def main():
             prepare(d)
             compile_tests(d, board)
             check_legacy(d)
-            for case in ("walk", "groups", "picker", "vfo", "plan", "region", "us_phone", "split", "shift", "tx_shift", "carrier",
+            for case in ("name", "walk", "groups", "picker", "vfo", "plan", "region", "us_phone", "split", "shift", "tx_shift", "carrier",
                          "outside", "occupied", "dial", "dial_regions", "controls", "rows", "dial_plans",
                          "save", "reload", "restore"):
                 run(d / "keys", case, d / "test.db")

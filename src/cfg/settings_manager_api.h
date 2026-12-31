@@ -196,6 +196,8 @@ bool cfg_band_dial_put(const cfg_band_dial_t *d);
  * broadcast and airband, NFM where only the WR12 receives */
 int32_t cfg_default_mode(int32_t freq);
 
+/* First matching name on the web Bands page, including inactive bands. False if there is no name. */
+bool cfg_band_name_at(int32_t freq, char *buf, size_t size);
 /* The active bands, lowest first: start and stop in Hz and the name of each, up to max; returns how many */
 int cfg_bands_active(int32_t *start, int32_t *stop, char (*names)[16], int max);
 /* The same with the bands' ids (ids may be NULL) */

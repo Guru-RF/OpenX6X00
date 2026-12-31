@@ -5844,6 +5844,7 @@ static void make_display_page() {
     row = make_param_switch(row, "Cluster spots", cfg_sm.p_cluster_spots_wf);
     row = make_param_switch(row, "Cluster column", cfg_sm.p_cluster_column);
     row = make_param_switch(row, "Broadcast names", cfg_sm.p_broadcast_name);
+    row = make_param_switch(row, "Band name from list", cfg_sm.p_band_list_name);
     row = make_param_choice(row, "S-meter type", " Bars \n Needle ", cfg_sm.p_smeter_needle);
     /* Theme: as the theme draws it. Scale: green, yellow, red along the scale. Level: the lit bars all
      * in the colour of the signal */

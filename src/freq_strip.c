@@ -105,6 +105,8 @@ static void vision_fit(void);
 static void call_fit(void);
 static void lock_place(void);
 static char      bc[260];           /* the broadcast on air on the VFO, "" none */
+static char      listed_band[sizeof(bc)];
+static const char *dial_band = "";  /* also used to fit the CW group without another lookup */
 static int32_t   bc_freq = -1;
 static time_t    bc_minute = -1;
 static char      note[64];
@@ -249,8 +251,11 @@ static cw_strip_in_t cw_sizes(void) {
     return in;
 }
 
-static const char *band_name(void) {
-    return sat_shown ? QO100_NAME : cluster_band_name(cluster_band_of(cparam_i_get(cfg_fg_freq)));
+static const char *band_name(int32_t freq) {
+    if (sat_shown) return QO100_NAME;
+    if (param_i_get(cfg_band_list_name) && cfg_band_name_at(freq, listed_band, sizeof(listed_band)))
+        return listed_band;
+    return cluster_band_name(cluster_band_of(freq));
 }
 
 /* What the band label keeps beside the CW group: the band's name ("160m") whole; a broadcast station's or a memory's
@@ -258,8 +263,7 @@ static const char *band_name(void) {
 static lv_coord_t band_min_w(void) {
     const lv_font_t *font = lv_obj_get_style_text_font(band_label, 0);
     lv_coord_t       ls = lv_obj_get_style_text_letter_space(band_label, 0);
-    const char      *name = band_name();
-    lv_coord_t       w = lv_txt_get_width(name, strlen(name), font, ls, LV_TEXT_FLAG_NONE);
+    lv_coord_t       w = lv_txt_get_width(dial_band, strlen(dial_band), font, ls, LV_TEXT_FLAG_NONE);
 
     if (bc_tagged) w = LV_MAX(w, lv_txt_get_width("BC  ...", 7, font, ls, LV_TEXT_FLAG_NONE) + 2 * 6 + 2);
     return w;
@@ -569,14 +573,17 @@ static void update_cb(Subject *subj, void *user_data) {
     } else {
         lv_label_set_text_fmt(freq_label, "%i.%03i%s%03i", mhz, khz, dot, hz);
     }
+    dial_band = band_name(f);
     /* A saved channel takes the band's place only while all five settings match. */
     const char *channel = app_band ? NULL : channels_current_name();
+    bool show_bc = dial_band != listed_band && bc[0] && !app[0];
     const char *band = app_band ? app_band : channel ? channel : note[0] && f == note_freq ? note :
-                       bc[0] && !app[0] ? bc : band_name();
+                       show_bc ? bc : dial_band;
+    bool user_name = channel || band == listed_band;
 
     /* The open app in front of the band, so it's clear where the keys go */
-    lv_label_set_recolor(band_label, !channel || app[0]);
-    if (theme_shape.deck && !channel && !app_band) {
+    lv_label_set_recolor(band_label, !user_name || app[0]);
+    if (theme_shape.deck && !user_name && !app_band) {
         lv_label_set_text_fmt(band_label, "#%06x %s#", theme_hex(TC_accent), sat_shown && !app[0] ? QO100_NAME : app);
     } else if (app[0] && theme_shape.vision) {   /* big type: on two lines, or it ran into the frequency */
         lv_obj_set_style_text_font(band_label, &sony_24, 0);
@@ -585,14 +592,14 @@ static void update_cb(Subject *subj, void *user_data) {
         lv_label_set_text_fmt(band_label, "#%06x %s# %s", theme_hex(TC_accent), app, band);
     } else {
         if (theme_shape.vision) lv_obj_set_style_text_font(band_label, &sony_36, 0);
-        if (channel) (lv_label_set_text)(band_label, channel);   /* user text, never translated */
+        if (user_name) (lv_label_set_text)(band_label, band);   /* user text, never translated */
         else lv_label_set_text(band_label, band);
     }
     bc_tagged = band == bc;
     cw_fit();       /* first: the band's name then has the room the CW group leaves (#308) */
     /* A station: in its tag, on one line up to the frequency (deck: 300 px, before the other
      * VFO), cut with dots */
-    if (theme_shape.deck ? !channel && bc[0] && !app[0] : band == bc) {
+    if (theme_shape.deck ? !channel && show_bc : band == bc) {
         bc_tag(true);
         lv_obj_set_size(band_label, LV_SIZE_CONTENT, LV_SIZE_CONTENT);
         lv_obj_update_layout(strip);
@@ -609,7 +616,7 @@ static void update_cb(Subject *subj, void *user_data) {
     } else {
         lv_obj_add_flag(tx_label, LV_OBJ_FLAG_HIDDEN);
     }
-    if ((!theme_shape.deck || channel || app_band) && !theme_shape.vision && !bc_tagged) band_fit(band);
+    if ((!theme_shape.deck || user_name || app_band) && !theme_shape.vision && !bc_tagged) band_fit(band);
     call_fit();
     vision_fit();
     if (lock_tag) lock_place();
@@ -884,6 +891,7 @@ lv_obj_t *freq_strip_init(lv_obj_t *parent) {
     subject_subscribe_delayed((Subject *)cfg_cur_att, update_cb, NULL);
     subject_subscribe_delayed((Subject *)cfg_carrier_offset, update_cb, NULL);
     subject_subscribe_delayed((Subject *)cfg_broadcast_name, bc_setting_cb, NULL);
+    subject_subscribe_delayed((Subject *)cfg_band_list_name, update_cb, NULL);
     subject_subscribe_delayed((Subject *)cfg_freq_one_dot, update_cb, NULL);        /* the second point (#344) */
     subject_subscribe_delayed((Subject *)cfg_mode_freq_step, step_change_cb, NULL);
     lv_obj_add_event_cb(freq_label, step_mark_draw_cb, LV_EVENT_DRAW_POST, NULL);
