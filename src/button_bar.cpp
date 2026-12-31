@@ -459,7 +459,8 @@ static button_data_t btn_cluster = app_btn("Cluster", ACTION_APP_CLUSTER);
 static button_data_t btn_freq = {.type = BTN_TEXT, .label = "Frequency",
                                  .press = [](button_data_t *) {
                                      if (!main_screen_freq_locked()) main_screen_open_dialog(dialog_freq);
-                                 }};
+                                 },
+                                 .hold = [](button_data_t *) { main_screen_action(ACTION_RX_SDR); }};
 static button_data_t btn_xota = app_btn("xOTA\nHunter", ACTION_APP_XOTA);
 static button_data_t btn_cwconsole = app_btn("CW\nConsole", ACTION_APP_CW_CONSOLE);
 static button_data_t btn_swr = app_btn("SWR\nScan", ACTION_APP_SWRSCAN);

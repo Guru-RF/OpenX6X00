@@ -5,4 +5,4 @@
 void sdr_ui_init(lv_obj_t *screen);
 bool sdr_ui_open(void);
 bool sdr_ui_turn(int diff);
-bool sdr_ui_key(uint32_t key);
+void sdr_ui_show(void);

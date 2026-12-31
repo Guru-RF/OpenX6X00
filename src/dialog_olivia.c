@@ -180,6 +180,7 @@ static const char *rst_label_getter(void);
 static const char *dial_label_getter(void);
 
 static void text_press_cb(button_data_t *b);
+static void scroll_hold_cb(button_data_t *b);
 static void stop_press_cb(button_data_t *b);
 static void mode_press_cb(button_data_t *b);
 static void status_press_cb(button_data_t *b);
@@ -206,7 +207,7 @@ static button_data_t btn_p1 = {
     .next = &page_2, .prev = &page_6,
 };
 static button_data_t btn_text = {
-    .type = BTN_TEXT, .label = "Free\nText", .press = text_press_cb,
+    .type = BTN_TEXT, .label = "Free\nText", .press = text_press_cb, .hold = scroll_hold_cb,
 };
 static button_data_t btn_stop = {
     .type = BTN_TEXT, .label = "Stop\nTX", .press = stop_press_cb,
@@ -709,13 +710,20 @@ static void knob_timer_restart(void)
     }
 }
 
-/* A tap borrows the MFK like Dial. An encoder press is a separate action. */
+/* Tapping the panel and holding Free Text borrow the MFK alike. */
 static void scroll_click_cb(lv_event_t *e)
 {
     lv_indev_t *indev = lv_indev_get_act();
 
     (void)e;
-    if (!indev || lv_indev_get_type(indev) != LV_INDEV_TYPE_POINTER || input_active)
+    if (indev && lv_indev_get_type(indev) == LV_INDEV_TYPE_POINTER)
+        scroll_hold_cb(&btn_text);
+}
+
+static void scroll_hold_cb(button_data_t *b)
+{
+    (void)b;
+    if (input_active)
         return;
     lv_group_set_editing(keyboard_group, true);
     bool release = knob == KNOB_SCROLL;

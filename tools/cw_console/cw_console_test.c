@@ -98,12 +98,18 @@ int32_t cparam_i_get(const ComputedParamInt *p) {
     return *(const int32_t *)p;
 }
 
-/* One MSG > CW message, with the keyer's own words */
+/* Stored messages and two lines to fill the queue through the middle of a letter. */
 int params_msg_cw_list(char (*out)[PARAMS_MSG_CW_LEN], int max) {
     if (max > 0) {
         snprintf(out[0], PARAMS_MSG_CW_LEN, "%s", "{HIS} de {CALL} tu {LOG}");
     }
-    return max > 0 ? 1 : 0;
+    if (max > 1) strcpy(out[1], "CAFÉ");
+    if (max > 2) {
+        memset(out[2], 'A', 62);
+        out[2][62] = 0;
+    }
+    if (max > 3) strcpy(out[3], "12345É");
+    return max < 4 ? max : 4;
 }
 
 lv_obj_t *dialog_init(lv_obj_t *parent) {
@@ -157,24 +163,14 @@ radio_state_t radio_get_state() {
     return radio_state;
 }
 
-static int osk_opened;
+lv_style_t msg_style, dialog_item_focus_style;
+lv_color_t bg_color;
 
-lv_obj_t *textarea_window_open(textarea_window_cb_t ok_cb, textarea_window_cb_t cancel_cb) {
-    (void)ok_cb;
-    (void)cancel_cb;
-    osk_opened++;
-    return NULL;
-}
-
-void textarea_window_close() {
-}
-
-const char *textarea_window_get() {
-    return "";
-}
+bool keyboard_ready(void) { return false; }
+const char *cw_field_dx_call(void) { return ""; }
 
 /* The keyer: every send written down; keying_on leaves it on the line until told */
-static char     sent_log[8][256];
+static char     sent_log[8][512];
 static int      sends, stops;
 static bool     keying_on;
 static int      key_at;
@@ -333,6 +329,8 @@ static void display(void) {
     static lv_color_t         px[800 * 480];
 
     lv_init();
+    lv_style_init(&msg_style);
+    lv_style_init(&dialog_item_focus_style);
     lv_disp_draw_buf_init(&draw_buf, px, NULL, 800 * 480);
     lv_disp_drv_init(&drv);
     drv.hor_res  = 800;
@@ -636,7 +634,31 @@ static void dialog(void) {
     pass(300);
     check(strstr(cwq_text(), "CQ DE DL1ABC DL1ABC K") && sends == 0, "and that decoder's text is shown");
     press(0, 1);
-    check(osk_opened == 1 && sends == 0, "Send with an empty line: the on-screen keyboard, nothing sent");
+    check(textarea_window_on_screen_keys() && sends == 0, "Send with an empty line opens the keyboard");
+    textarea_window_set("DRAFT");
+    press(2, 2);
+    check(log_opened == 1 && !strcmp(textarea_window_get(), "DRAFT"), "Log QSO leaves the draft alone");
+    textarea_window_cancel();
+    check(lv_group_get_focused(keyboard_group) == dialog_cw_console->obj, "Cancel returns to the console");
+    press(2, 2);
+    check(log_opened == 2, "Log QSO works after Cancel");
+    press(0, 1);
+    check(textarea_window_on_screen_keys() && sends == 0, "Send reopens the keyboard");
+    textarea_window_set("TEST");
+    lv_event_send(textarea_window_text(), LV_EVENT_READY, NULL);
+    check(sends == 1 && !strcmp(sent_log[0], "TEST "), "OK reads the new field");
+    close_console();
+    check(!lv_obj_get_child_cnt(lv_scr_act()), "No window left over");
+
+    open_console();
+    press(3, 2);
+    check(sends == 1 && !strcmp(sent_log[0], "CAFÉ "), "Stored message keeps its final accented letter");
+    keyer = CW_ENCODER_SEND;
+    for (int i = 0; i < 8; i++) press(3, 3);    /* 504 bytes, six left before space and NUL */
+    press(3, 4);
+    keyer = CW_ENCODER_IDLE;
+    pass(200);
+    check(sends == 2 && !strcmp(sent_log[1] + 504, "12345 "), "No partial letter at the queue limit");
     close_console();
 }
 

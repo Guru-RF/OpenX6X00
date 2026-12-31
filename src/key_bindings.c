@@ -9,6 +9,7 @@ static const key_action_t front_actions[] = {
     {"None", ACTION_NONE, "None"},
     {"Screenshot", ACTION_SCREENSHOT, "Screenshot"},
     {"RX recorder on/off", ACTION_RECORDER, "RX rec"},
+    {"RX / SDR", ACTION_RX_SDR, "RX / SDR"},
     {"Screen rec on/off", ACTION_SCREEN_REC, "Screen\nrec"},
     {"Mute", ACTION_MUTE, "Mute"},
     {"Charger Off/On/Shadow", ACTION_CHARGER, "Charger"},    /* General > CONTROLS > Charger to its next state (#276) */

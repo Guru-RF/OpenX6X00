@@ -323,8 +323,9 @@ With all apps visible, the APP button opens eight pages of apps and tools.
 | APP 8:8 | Flights, HF Air Band, Mail, Field Ops |
 
 **Frequency** (F4 on APP 1:8) opens the same MHz entry box as F-INP on the
-hand mic or `f` on a keyboard when the frequency is unlocked. It stays on
-the button bar and has no tile in the APP grid.
+hand mic or `f` on a keyboard when the frequency is unlocked. Hold
+**Frequency** to open [RX / SDR](#web-sdrs). The button works even with
+the APP grid open.
 
 With Icon menus on (Settings > Display > INTERFACE, on by default) APP also
 opens the same apps as a grid of tiles over these pages, with Walkie and
@@ -551,7 +552,7 @@ press time counted as held: a tap of F1 did its long action (#233).
 
 | Kind | Actions |
 |---|---|
-| Quick | none, screenshot, RX recorder on/off, screen rec on/off, mute, speech mode, Charger Off/On/Shadow (the [Charger](#general-tab) setting to its next state, shown on the screen, #276), frequency lock on/off, step up, step down, WF mode, WF 3D on/off, WF full screen on/off (the waterfall over the whole screen, and back: see [Waterfall](#waterfall)), CW decoder on/off, CW ZAP (in CW and CW-R, the dial onto the signal the CW Tuner hears, as the CW 1:2 ZAP button; up to v0.3.9 neither was a key action, #196), SWL panel (as the X6100 hand mic's GENE: the broadcast stations on the air within 2 kHz, again the next one), SWL: save channel (as its NW: the station shown saved as a channel; up to v0.3.11 neither was a key action, so an X6200 could not open the panel, #155), ATT on/off, PRE on/off, tuner on/off, tuner tune (transmits a carrier), TUNE ext. tuner on/off (a carrier for a tuner at the antenna, see [TUNE for an external tuner](#tune-for-an-external-tuner)) |
+| Quick | none, screenshot, RX recorder on/off, [RX / SDR](#web-sdrs), screen rec on/off, mute, speech mode, Charger Off/On/Shadow (the [Charger](#general-tab) setting to its next state, shown on the screen, #276), frequency lock on/off, step up, step down, WF mode, WF 3D on/off, WF full screen on/off (the waterfall over the whole screen, and back: see [Waterfall](#waterfall)), CW decoder on/off, CW ZAP (in CW and CW-R, the dial onto the signal the CW Tuner hears, as the CW 1:2 ZAP button; up to v0.3.9 neither was a key action, #196), SWL panel (as the X6100 hand mic's GENE: the broadcast stations on the air within 2 kHz, again the next one), SWL: save channel (as its NW: the station shown saved as a channel; up to v0.3.11 neither was a key action, so an X6200 could not open the panel, #155), ATT on/off, PRE on/off, tuner on/off, tuner tune (transmits a carrier), TUNE ext. tuner on/off (a carrier for a tuner at the antenna, see [TUNE for an external tuner](#tune-for-an-external-tuner)) |
 | Digital modes | RTTY, FT8, WSPR, JS8, SSTV, WeFax, NavTex, RADE |
 | Tools | Cluster, xOTA Hunter, CW Trainer, Mic Shy, CW Keyboard, CW Console, Mail, Field Ops, Bands, Propagation, Channels, SWL list, Scanner, Internet radio, Zello, SVXConnect, AllStarLink, EchoLink, DMR, D-Star/Fusion, HFDL, Flights, HF Air Band, CB, Weather, RX recorder, SWR Scan, GPS / Clock, QTH grid, Settings |
 
@@ -1070,32 +1071,37 @@ low while the base is reset, as Xiegu's own X6100 updater does. More in
 
 ### Web SDRs
 
-Tap **RX / SDR** above the bottom buttons on the right. **Radio** is first
-and is selected every time the radio starts. Connect to WiFi or Ethernet
-to listen to a web receiver. Two UberSDRs are already in the list.
+Press **APP** and hold **Frequency** (F4 on the first page with all apps
+visible). You can also assign **RX / SDR** to a front key in **Settings >
+Keys**, or tap **RX / SDR** above the bottom buttons on the right.
+
+Turn the MFK to move between buttons and press it to choose. The list
+scrolls as you turn. **Radio** is first and is selected every time the
+radio starts. Connect to WiFi or Ethernet to listen to a web receiver.
+Two UberSDRs are already in the list.
 
 | Name | Receiver URL |
 |---|---|
 | TEL | https://on6ure-tel.tunnel.ubersdr.org/ |
 | BTL | https://on6ure-btl.tunnel.ubersdr.org/ |
 
-Tap a name to listen on the speaker. The remote dial starts at the local
-frequency. Turn the main knob to tune, or tap the frequency to enter Hz.
-Tap **Step** to change the step and the mode button to cycle through USB,
-LSB, AM and FM. VOL sets the volume. Tap **Receiver** to compare another
+Choose a name to listen on the speaker. The remote dial starts at the local
+frequency. Turn the main knob to tune, or select the frequency to enter Hz.
+Choose **Step** to change the step and the mode button to cycle through USB,
+LSB, AM and FM. VOL sets the volume. Choose **Receiver** to compare another
 receiver at the same frequency. The local VFO stays where you left it.
 
 **PTT is disabled while a web receiver is selected**, including while
-connecting or disconnected. Tap **Reconnect** to try again, or **Radio**
+connecting or disconnected. Choose **Reconnect** to try again, or **Radio**
 to stop listening and return to local audio and the local VFO. On OpenWebRX
 the frequency must be within the current receiver profile. On WebSDR it
 must be in one of the bands the site offers. If the screen says **Outside
-receiver band**, change the frequency and tap **Reconnect**.
+receiver band**, change the frequency and choose **Reconnect**.
 
-To program a receiver, tap **Add SDR**. Tap **Kind** to cycle through
+To program a receiver, choose **Add SDR**. Press **Kind** to cycle through
 KiwiSDR, Web-888, UberSDR, OpenWebRX and WebSDR. Enter a **Name** and the
 receiver's base **URL** including `http://` or `https://` and any port or
-path. Tap **Save**. The list holds up to 32 receivers. **Delete** followed
+path. Choose **Save**. The list holds up to 32 receivers. **Delete** followed
 by **Confirm?** removes an entry, including TEL or BTL.
 
 **Callsign** and **Password** are optional. For a private KiwiSDR or
@@ -5686,9 +5692,10 @@ Frequency and mode come back when the app closes.
   or 5 Hz (Olivia) steps.
 - Received text in the panel under the waterfall, sent text in the TX
   colour; the size follows Settings > Display > Decoder text, as RTTY and CW.
-- Tap the text panel to scroll with the MFK. Turn left for older lines and
-  right for newer ones. The panel keeps up to 24 lines, including the one
-  being written. New text keeps coming in while you read. Tap again or
+- Hold **Free Text** (F2 on page 1) or tap the text panel to scroll with
+  the MFK. Turn left for older lines and right for newer ones. The panel
+  keeps up to 24 lines, including the one being written. New text keeps
+  coming in while you read. Hold **Free Text** again, tap the panel or
   leave the MFK idle for eight seconds to see the newest text and return
   to fine tuning. Reopening the window starts at the newest line.
 - Mode (page 1): PSK31 (31.25 Bd) or PSK63 (62.5 Bd), same Varicode; Olivia
@@ -5764,9 +5771,10 @@ frequency of the band in USB-D (14.090 on 20 m; WSJT-X's list, or yours, see
 [Frequencies of PSK, Olivia and JTTY](#frequencies-of-psk-olivia-and-jtty)).
 The layout is the same as
 RTTY and PSK: received text in the panel under the waterfall, sent text in
-the TX colour. As in PSK, tap the text panel and turn the MFK left to read
-older lines or right for newer ones. Tap again or wait eight seconds
-without turning the MFK to return to the newest line and fine tuning.
+the TX colour. Hold **Free Text** (F2 on page 1) or tap the text panel,
+then turn the MFK left for older lines or right for newer ones. Hold
+**Free Text** again, tap the panel or leave the MFK idle for eight seconds
+to return to the newest line and fine tuning.
 Each received line starts with its report, the signal-to-noise
 in 2500 Hz in dB, averaged over the message's frames as the text log has it
 (`-12 dB  CQ PA3XYZ JO21`); a line from outside the RX window has its audio
@@ -6465,7 +6473,9 @@ The buttons:
   (599, 589 ... 519, then 599 again); held, 599.
 - Log QSO opens the log box with the station, your report and the one
   heard ("DL1ABC 599 579") to look over, change and save, as the [quick QSO log](#quick-qso-log)
-  takes it; nothing is logged before you save.
+  takes it. Nothing is logged before you save. If the on-screen keyboard
+  is open for Send, Log QSO leaves your draft alone. Close the keyboard
+  before opening the log.
 - The MSG > CW messages are keyed as typed lines; in them {HIS} is the
   console's station. `{LOG}` saves that station and the reports shown by
   Log QSO without opening the box.
@@ -7725,9 +7735,11 @@ birdie and is not kept.
 ### GPS / Clock
 
 In **APP (page 3) > GPS / Clock**, use the list at the bottom of the Clock
-view to choose **USB**, **Network** or **Bluetooth**. Only one supplies the
-position at a time. Changing the source drops the previous position. The
-locator, the band plan and the green arrow all use the same fix.
+view to choose **USB**, **Network** or **Bluetooth**. Turn the MFK to
+move between lists, press to open one, turn to a choice and press again
+to select it. Only one receiver supplies the position at a time. Changing
+the source drops the previous position. The locator, the band plan and
+the green arrow all use the same fix.
 
 - **USB** is selected at every start. Plug the GPS into HOST. Leave the speed
   at **Baud: Auto** for gpsd to find it as before. For a fast receiver such as
@@ -7760,7 +7772,8 @@ nothing else keeps the clock.
 
 The clock uses F4OLI's two views from OlivLoze's fork, merged with FT8's
 Auto Sync. View switches between Clock and Station. Listen goes to Station.
-The MFK steps the stations both ways.
+In Station view the MFK steps the stations both ways. The Station button
+steps to the next station in either view.
 
 - Clock: the time in UTC, large, and the date; under it, in a framed box, what
   keeps the clock now ("NTP (WiFi)" with ntpd's estimate of its error, "GPS",

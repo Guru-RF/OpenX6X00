@@ -181,6 +181,9 @@ static void show_receiver(gps_config_t config) {
     lv_obj_add_flag(channel_dd, LV_OBJ_FLAG_HIDDEN);
     lv_obj_add_flag(l_port, LV_OBJ_FLAG_HIDDEN);
     if (config.source == GPS_FIX_GPSD) {
+        for (unsigned i = 0; i < sizeof(gps_baud_rates) / sizeof(gps_baud_rates[0]); i++) {
+            if (gps_baud_rates[i] == config.baud) lv_dropdown_set_selected(speed_dd, i);
+        }
         lv_obj_clear_flag(speed_dd, LV_OBJ_FLAG_HIDDEN);
     } else if (config.source == GPS_FIX_NETWORK) {
         lv_label_set_text_fmt(l_port, "TCP %d   -   Settings > General > NETWORK GPS", config.port);
@@ -188,6 +191,7 @@ static void show_receiver(gps_config_t config) {
     } else {
         bt_dev_refresh();
         paired_list(NULL);
+        lv_dropdown_set_selected(channel_dd, config.channel - 1);
         lv_obj_clear_flag(peer_dd, LV_OBJ_FLAG_HIDDEN);
         lv_obj_clear_flag(channel_dd, LV_OBJ_FLAG_HIDDEN);
     }
@@ -235,7 +239,7 @@ static void receiver_cb(lv_event_t *e) {
 
 static lv_obj_t *receiver_list(lv_obj_t *v, int x, int w, const char *options) {
     lv_obj_t *dd = lv_dropdown_create(v);
-    lv_obj_add_style(dd, &dialog_item_style, 0);
+    dialog_item(&dialog, dd);
     lv_obj_set_style_bg_color(dd, TC(row), 0);
     lv_obj_set_style_bg_opa(dd, LV_OPA_COVER, 0);
     lv_obj_set_style_text_font(dd, &sony_20, 0);
@@ -250,18 +254,13 @@ static lv_obj_t *receiver_list(lv_obj_t *v, int x, int w, const char *options) {
 }
 
 static void build_receiver(lv_obj_t *v) {
-    gps_config_t config = gps_config();
     char options[512] = "Baud: Auto";
-    int selected = 0;
     for (unsigned i = 1; i < sizeof(gps_baud_rates) / sizeof(gps_baud_rates[0]); i++) {
         size_t n = strlen(options);
         snprintf(options + n, sizeof(options) - n, "\n%d baud", gps_baud_rates[i]);
-        if (gps_baud_rates[i] == config.baud)
-            selected = i;
     }
     source_dd = receiver_list(v, 16, 185, "USB\nNetwork\nBluetooth");
     speed_dd = receiver_list(v, 215, 210, options);
-    lv_dropdown_set_selected(speed_dd, selected);
     l_port = label(v, &sony_18, TC(text_mute), 220, 256);
     peer_dd = receiver_list(v, 215, 370, "");
     lv_obj_add_event_cb(peer_dd, paired_list, LV_EVENT_READY, NULL);
@@ -271,8 +270,6 @@ static void build_receiver(lv_obj_t *v) {
         snprintf(options + n, sizeof(options) - n, "%sChannel %d", i == 1 ? "" : "\n", i);
     }
     channel_dd = receiver_list(v, 599, 165, options);
-    lv_dropdown_set_selected(channel_dd, config.channel - 1);
-    show_receiver(config);
 }
 
 /* ---- the clock: who keeps it ---- */
@@ -855,11 +852,18 @@ static void build_station_view(void) {
 static void show_view(bool st) {
     station_view = st;
     if (st) {
+        lv_group_add_obj(keyboard_group, win);
+        lv_group_focus_obj(win);
+        lv_group_set_editing(keyboard_group, true);     /* station tuning */
         lv_obj_add_flag(view_clock, LV_OBJ_FLAG_HIDDEN);
         lv_obj_clear_flag(view_station, LV_OBJ_FLAG_HIDDEN);
     } else {
         lv_obj_add_flag(view_station, LV_OBJ_FLAG_HIDDEN);
         lv_obj_clear_flag(view_clock, LV_OBJ_FLAG_HIDDEN);
+        /* A view change can interrupt a choice before the MFK confirms it. */
+        show_receiver(gps_config());
+        lv_group_focus_obj(source_dd);
+        lv_group_remove_obj(win);
     }
     buttons_refresh(&btn_view);
     status_cb(NULL);
@@ -995,8 +999,6 @@ static void open_cb(lv_obj_t *parent) {
 
     lv_obj_add_event_cb(win, report_cb, EVENT_GPS, NULL);
     lv_obj_add_event_cb(win, window_key_cb, LV_EVENT_KEY, NULL);
-    lv_group_add_obj(keyboard_group, win);
-    lv_group_set_editing(keyboard_group, true);     /* the MFK turns: the stations */
 
     /* ten times a second: the dial's hand, the tone's level */
     status_timer = lv_timer_create(status_cb, 100, NULL);
@@ -1012,7 +1014,7 @@ static void close_cb(void) {
 static void window_key_cb(lv_event_t *e) {
     uint32_t key = *(uint32_t *)lv_event_get_param(e);
 
-    if (key == LV_KEY_RIGHT || key == LV_KEY_DOWN || key == LV_KEY_LEFT || key == LV_KEY_UP) {
+    if (station_view && (key == LV_KEY_RIGHT || key == LV_KEY_DOWN || key == LV_KEY_LEFT || key == LV_KEY_UP)) {
         /* the MFK steps the stations, as Station does, both ways */
         int step = key == LV_KEY_RIGHT || key == LV_KEY_DOWN ? 1 : time_stations_n - 1;
 
