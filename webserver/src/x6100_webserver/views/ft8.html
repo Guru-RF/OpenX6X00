@@ -2,7 +2,7 @@
 <!-- FT8, FT4 and FT2 on the radio. Adapted from OlivLoze's app wall.
      SPDX-License-Identifier: LGPL-2.1-or-later -->
 <link href="/static/css/apps.css?v=2" rel="stylesheet">
-<link href="/static/css/ft8_mobile.css?v=3" rel="stylesheet">
+<link href="/static/css/ft8_mobile.css?v=5" rel="stylesheet">
 <div class="app-page ft" id="console">
   <svg width="0" height="0" style="position:absolute" aria-hidden="true">
     <symbol id="ft-download" viewBox="0 0 24 24"><path d="M12 3v12m-5-5 5 5 5-5M4 16v4h16v-4"/></symbol>
@@ -11,7 +11,7 @@
     <symbol id="ft-moon" viewBox="0 0 24 24"><path d="M20 14A9 9 0 0 1 10 3a9 9 0 1 0 10 11Z"/></symbol>
     <symbol id="ft-stop" viewBox="0 0 24 24"><rect x="4" y="4" width="16" height="16" rx="2" fill="currentColor"/></symbol>
     <symbol id="ft-close" viewBox="0 0 24 24"><path d="m6 6 12 12M6 18 18 6"/></symbol>
-    <symbol id="ft-link" viewBox="0 0 24 24"><path d="M4 20v-3m5 3v-8m5 8V7m5 13V3" stroke-width="3"/></symbol>
+    <symbol id="ft-link" viewBox="0 0 24 24"><path d="M10 13a5 5 0 0 0 7.5.5l3-3a5 5 0 0 0-7-7l-1.8 1.8 M14 11a5 5 0 0 0-7.5-.5l-3 3a5 5 0 0 0 7 7l1.8-1.8" stroke-width="2.1"/></symbol>
     <symbol id="ft-wave" viewBox="0 0 24 24"><path d="M2 12h3l3-7 4 14 4-11 2 4h4"/></symbol>
     <symbol id="ft-globe" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><ellipse cx="12" cy="12" rx="4" ry="9"/><path d="M3 12h18"/></symbol>
     <symbol id="ft-list" viewBox="0 0 24 24"><path d="M3 5h1m4 0h13M3 12h1m4 0h13M3 19h1m4 0h13"/></symbol>
@@ -21,6 +21,14 @@
     <symbol id="ft-play" viewBox="0 0 24 24"><path d="M6 4v16l13-8Z" fill="currentColor"/></symbol>
   </svg>
 
+  <button type="button" id="ft8-sound" aria-label="Listen to FT8 receive audio" aria-pressed="false">
+    <svg viewBox="0 0 24 24" aria-hidden="true">
+      <path d="M3 9h4l5-4v14l-5-4H3Z"/>
+      <path class="muted" d="M16.5 9.5l5 5m0-5-5 5"/>
+      <path class="playing" d="M15.7 8.5a5 5 0 0 1 0 7M18.5 5.5a9 9 0 0 1 0 13"/>
+      <path class="waiting" d="M16 12h.2m2.5 0h.2m2.5 0h.2"/>
+    </svg>
+  </button>
   <div id="strip">
     <div class="dial">
       <button id="band-dn" aria-label="Previous band preset" disabled><svg class="fi back"><use href="#ft-up"/></svg></button>
@@ -52,7 +60,7 @@
       <span class="heard"><b id="heard">0</b> heard <span id="cq-count"></span><span class="wide"> · 5 min</span></span>
       <svg class="fi end"><use href="#ft-up"/></svg>
     </button>
-    <button id="connection" aria-label="Connection and pairing" aria-haspopup="dialog"><svg class="fi"><use href="#ft-link"/></svg><span id="role">Link</span></button>
+    <button id="connection" aria-description="Radio link and control permissions" aria-label="Connection and pairing" aria-haspopup="dialog"><svg class="fi"><use href="#ft-link"/></svg><span id="role">Link</span></button>
     <span id="clock"><b id="utc" class="num">--:--:--</b> UTC</span>
   </div>
 
@@ -140,6 +148,7 @@
         <span><span id="stage">Waiting for status</span><span id="attempts"></span> <svg class="fi"><use href="#ft-up"/></svg></span>
         <strong id="next">—</strong>
       </button>
+      <button type="button" id="field-next" aria-live="polite" hidden></button>
       <button id="b-tone" aria-label="Adjust TX audio frequency" aria-haspopup="dialog"><span class="tone-label">TX</span><span class="tone-val"><b id="v-txf">—</b> Hz</span></button>
     </div>
     <div class="actions-ft">
@@ -181,7 +190,7 @@
       <p>These display choices apply to this browser. Pausing the list keeps the receiver, meters and TX controls live.</p>
     </section>
     <section id="takeover" hidden>
-      <p id="take-info"></p><p>After taking control, tap your action again.</p>
+      <p id="take-info"></p><p id="take-hint">After taking control, tap your action again.</p>
       <div class="take-actions"><button id="take-cancel">Cancel</button>
       <button id="take-action" class="primary">Take control</button></div>
     </section>
@@ -202,9 +211,19 @@
       <p id="refresh-info">Shared with Propagation on the radio. Refresh uses the radio’s internet connection.</p>
     </section>
     <section id="options" hidden>
+      <div class="setting"><span>Set power</span><button id="less" aria-describedby="limit" aria-label="Decrease set power">−</button><b id="set-power" aria-live="polite">—</b><button id="more" aria-describedby="limit" aria-label="Increase set power">+</button></div>
+      <p id="limit"></p><p id="last-readout" hidden></p>
       <div class="setting"><span>Digital app</span><button id="b-open">Open</button><button id="b-mode" title="Cycle through the radio's modes">FT8</button></div>
-      <div class="setting"><span>TX tone</span><button id="b-dn" aria-label="TX tone down 10 Hz">−</button><b id="v-tone">—</b><button id="b-up" aria-label="TX tone up 10 Hz">+</button></div>
+      <div class="setting"><span>Antenna tuner</span><span id="atu-tip" role="status"></span><button id="b-atu" aria-pressed="false">ATU</button><button id="b-tune">Run ATU…</button></div>
+      <p id="lock-reason"></p>
+      <div class="setting"><span>TX tone</span><button id="b-dn" aria-label="TX tone down 10 Hz">−</button><b id="v-tone" aria-live="polite">—</b><button id="b-up" aria-label="TX tone up 10 Hz">+</button></div>
+      <div class="setting"><span>Hold TX tone</span><button id="b-hold" aria-describedby="hold-info" aria-pressed="false">Off</button></div>
+      <p id="hold-info">Keep your tone when replying. Off follows the caller’s tone.</p>
       <div class="setting"><span>Queue &amp; retries</span><button id="retry-settings" aria-haspopup="dialog">Sequence</button></div>
+      <label class="setting auto-control">
+        <span>Automatically take control<small>Return here in RX after using the radio’s knobs.</small></span>
+        <input type="checkbox" autocomplete="off" id="auto-control">
+      </label>
       <div class="setting" id="adif-tools">
         <select id="adif-scope" aria-label="Modes for ADIF download">
           <option value="current" id="adif-mode">FT8</option><option value="all">All modes</option>
@@ -212,12 +231,6 @@
         <button id="adif-download" aria-describedby="adif-status" disabled><svg class="fi"><use href="#ft-download"/></svg>Download today’s ADIF</button>
       </div>
       <p id="adif-status" role="status">All bands · Today UTC</p>
-      <div class="setting"><span>Hold TX tone</span><button id="b-hold" aria-describedby="hold-info" aria-pressed="false">Off</button></div>
-      <p id="hold-info">On keeps your TX tone when replying. Off follows the other station’s tone. You can still change yours manually.</p>
-      <div class="setting"><span>Set power</span><button id="less" aria-label="Decrease set power">−</button><b id="set-power">—</b><button id="more" aria-label="Increase set power">+</button></div>
-      <p id="limit"></p><p id="last-readout" hidden></p>
-      <div class="setting"><span>Antenna tuner</span><span id="atu-tip" role="status"></span><button id="b-atu" aria-pressed="false">ATU</button><button id="b-tune">Run ATU…</button></div>
-      <p id="lock-reason"></p>
       <button id="access">Pairing and control <svg class="fi"><use href="#ft-up"/></svg></button>
     </section>
     <section id="match" hidden>
@@ -250,11 +263,12 @@
   </dialog>
 </div>
 
-<script src="/static/js/radio_link.js?v=2"></script>
+<script src="/static/js/radio_link.js?v=3"></script>
 <script src="/static/js/radio_session.js?v=9"></script>
-<script src="/static/js/app_wall.js?v=5"></script>
-<script src="/static/js/ft8_desk.js?v=4"></script>
-<script src="/static/js/ft8_mobile.js?v=4"></script>
+<script src="/static/js/app_wall.js?v=6"></script>
+<script src="/static/js/ft8_desk.js?v=5"></script>
+<script src="/static/js/ft8_control.js?v=1"></script>
+<script src="/static/js/ft8_mobile.js?v=5"></script>
 <script>
   startFt8Mobile({{!me}}, {{!grid}});
 </script>

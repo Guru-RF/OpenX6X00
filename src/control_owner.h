@@ -36,6 +36,8 @@ void ctl_init(void);
 /* The holder asks to control: true if it controls now. take: a deliberate takeover, allowed
  * unless the radio is on the air; without it only a free lease, or one already held. */
 bool ctl_claim(ctl_kind_t kind, int id, const char *name, bool take);
+/* RX-only handback from the front panel or a free lease. Never replaces a remote holder. */
+bool ctl_handback(int id, const char *name);
 void ctl_release(ctl_kind_t kind, int id);      /* nothing unless this holder has it, or lent it */
 /* A holder that took control only for a transmission hands it back when that ends: to the one it
  * took it from, or free when it was free or that one left since (as its leaving would have left

@@ -90,7 +90,10 @@ class Mobile(unittest.TestCase):
     def test_assets(self):
         _, _, page = get("/ft8")
         paths = re.findall(rb'(?:src|href)="(/static/(?:js|css)/(?:ft8_[^"?]+|app_wall.js))', page)
-        self.assertEqual(len(set(paths)), 4)
+        self.assertEqual(len(set(paths)), 5)
+        self.assertIn(b"/static/js/ft8_control.js", paths)
+        for name in (b"auto-control", b"b-stop", b"ft8-sound", b"field-next"):
+            self.assertEqual(page.count(b'id="' + name + b'"'), 1)
         for path in paths:
             code, _, body = get(path.decode())
             self.assertEqual(code, 200)
@@ -100,6 +103,25 @@ class Mobile(unittest.TestCase):
                 self.assertEqual(code, 200)
                 self.assertEqual(headers.get("Content-Encoding"), "gzip")
                 self.assertEqual(gzip.decompress(packed), body)
+
+    def test_pending_reply_layout(self):
+        # Slots, countdown, message and tone must still share the first row
+        # when Next appears. The three-column grid displaced the message.
+        code, _, page = get("/ft8")
+        self.assertEqual(code, 200)
+        row = page.split(b'class="queue"', 1)[1].split(b'class="actions-ft"', 1)[0]
+        for part in (b'id="slots"', b'class="tick"', b'id="queue-info"', b'id="field-next"', b'id="b-tone"'):
+            self.assertEqual(row.count(part), 1, part)
+        self.assertRegex(row, rb'<button[^>]+id="field-next"[^>]*\bhidden\b')
+        code, _, css = get("/static/css/ft8_mobile.css")
+        self.assertEqual(code, 200)
+        narrow = re.search(rb"@media\s*\(max-width:\s*1180px\)\s*\{([^@]*#field-next[^@]*)", css)
+        self.assertIsNotNone(narrow)
+        self.assertRegex(narrow[1], rb"\.queue:has\(#field-next:not\(\[hidden\]\)\)\s*\{[^}]*flex-wrap:\s*wrap")
+        rule = re.search(rb"\.queue\s+#field-next\s*\{([^}]+)\}", narrow[1])
+        self.assertIsNotNone(rule)
+        self.assertRegex(rule[1], rb"order:\s*1\b")
+        self.assertRegex(rule[1], rb"flex:\s*0\s+0\s+100%")
 
     def test_logged_contact_without_qsl(self):
         path = self.home / "logs/20260605.adi"

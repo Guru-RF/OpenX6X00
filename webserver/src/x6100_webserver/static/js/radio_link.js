@@ -20,7 +20,7 @@
  *     url: function() { return "ws://..."; },  // or null (not now: remote off), or a promise of either
  *     ping: "ping" | null,                   // the text that is answered "pong", " N" added (none for the TCI)
  *     onOpen(gen), onText(text, gen), onBinary(buf, gen), onClose(gen, willRetry), onHello(boot, restarted),
- *     onStall(stalled)
+ *     onStall(stalled), onPong(text)
  *   });
  *   link.connect(); link.send(text) -> sent?; link.up; link.stalled; link.gen; link.boot; link.lastRx;
  *   link.retryAt (ms, when the next try is) ; link.tryNow(); link.close(); link.tries
@@ -68,6 +68,7 @@ window.RadioLink = (function() {
       const t = ev.data instanceof ArrayBuffer ? null : String(ev.data);
       if (t === "pong" || (t !== null && t.slice(0, 5) === "pong ")) {
         const n = t === "pong" ? self.pings : parseInt(t.slice(5), 10) || 0;   /* the ping it answers */
+        if (self.o.onPong) self.o.onPong(t);
         self.lastPong = Date.now();
         if (n >= self.pings) self.pingAt = 0;
         if (self.stalled && self.syncPing && n >= self.syncPing) { self.stalled = false; self.syncPing = 0; if (self.o.onStall) self.o.onStall(false); }

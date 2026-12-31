@@ -382,6 +382,7 @@ const AppWall = (function() {
       },
     });
     ses = RadioSession.create({send: send, status: status, el: document.getElementById("ses"), onChange: health});
+    if (o.bindSession) o.bindSession(link, ses);
     link.connect();
     return {send: send, act: act, status: status, can: function() { return ses ? ses.can() : "not connected"; },
             pair:function(){

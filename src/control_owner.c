@@ -70,6 +70,19 @@ bool ctl_claim(ctl_kind_t kind, int id, const char *name, bool take) {
     return ok;
 }
 
+/* Check and move the lease under one lock. A forced claim after ctl_get
+ * could take it from a remote client that arrived in between. */
+bool ctl_handback(int id, const char *name) {
+    pthread_mutex_lock(&mux);
+    bool ok = owner.kind == CTL_BROWSER && owner.id == id;
+    if ((owner.kind == CTL_LOCAL || owner.kind == CTL_NONE) && !ctl_transmitting()) {
+        set_owner(CTL_BROWSER, id, name);
+        ok = true;
+    }
+    pthread_mutex_unlock(&mux);
+    return ok;
+}
+
 void ctl_release(ctl_kind_t kind, int id) {
     pthread_mutex_lock(&mux);
     if (owner.kind == kind && owner.id == id)

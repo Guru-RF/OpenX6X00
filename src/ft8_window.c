@@ -38,6 +38,7 @@
 #include "dxcc.h"
 #include "gui_events.h"
 #include "flags.h"
+#include "ext_tune.h"
 #include "freq_strip.h"
 #include "gps.h"
 #include "ft8_udp.h"
@@ -2364,24 +2365,28 @@ static void start_answer_locked(const ftx_msg_meta_t *meta, bool odd, bool brows
 }
 
 /* A row of the list (or a station of the Live Map, or a remote reply): answer it */
-static void answer_row(const cell_data_t *cd, bool browser) {
+static bool answer_row(const cell_data_t *cd, bool browser) {
     if (sending) {
-        if (browser) return;
+        if (browser) return false;
         tx_call_off();
-        return;
+        return false;
     }
     if (!cd || cd->cell_type == CELL_TX_MSG || cd->cell_type == CELL_RX_INFO || cd->cell_type == CELL_START_QSO ||
         cd->cell_type == CELL_SLOT_SEP) {   /* a slot's line: no station (in Hound it said "Select the Fox's CQ") */
         msg_schedule_text_fmt("What should I do about it?");
-        return;
+        return false;
     }
 
     if (hound_on) {
         if (!cd->meta.call_de[0] || strlen(params.callsign.x) == 0) {
             msg_schedule_text_fmt(cd->meta.call_de[0] ? "Call sign required" : "Select the Fox's CQ");
-            return;
+            return false;
         }
         qso_lock();
+        if (browser && sending) {
+            qso_unlock();
+            return false;
+        }
         hound_tx = (ftx_tx_settings_t){0};
         hound_call(&hound, params.callsign.x, station_qth(), cd->meta.call_de, cd->meta.grid,
                    time(NULL), tx_msg.msg);
@@ -2393,25 +2398,30 @@ static void answer_row(const cell_data_t *cd, bool browser) {
         qso_unlock();
         lv_finder_set_cursor(finder, cd->meta.freq_hz);
         subject_i_set(tx_enabled, true);
-        return;
+        return true;
     }
 
     /* Free text (Show: All), or a call we know only as "<...>" (qso.cpp): no station to answer. The answer made had no
      * call in it, " ON6URE JO21", and went out as free text for all its retries, the TX offset moved to it (#228) */
     if (!cd->meta.call_de[0]) {
         msg_schedule_text_fmt("No call to answer in that message");
-        return;
+        return false;
     }
 
     char was[sizeof(tx_msg.msg)], next[sizeof(tx_msg.msg)];
 
     qso_lock();
+    /* transmit() may have taken the message while a browser reply waited for qso_mux. */
+    if (browser && sending) {
+        qso_unlock();
+        return false;
+    }
     /* The browser may still be showing the report as a newer RR73 arrives.
      * Check under the same lock as Auto, even before its new row reaches the GUI. */
     if (browser && cd->slot_start && cd->slot_start < auto_slot &&
         auto_active() && !strcmp(cd->meta.call_de, auto_call)) {
         qso_unlock();
-        return;
+        return false;
     }
     bool was_automatic = cq_run != CQ_IDLE || gatherer != GATHER_OFF;
     /* With ordinary Auto off the operator advances a caller by pressing
@@ -2427,7 +2437,7 @@ static void answer_row(const cell_data_t *cd, bool browser) {
     if (!next[0]) {
         msg_schedule_text_fmt("Invalid message");
         tx_call_off();
-        return;
+        return false;
     }
     lv_finder_set_cursor(finder, cd->meta.freq_hz);
     if (!param_i_get(cfg_ft8_hold_freq)) set_tx_freq(cd->meta.freq_hz);
@@ -2439,6 +2449,7 @@ static void answer_row(const cell_data_t *cd, bool browser) {
         if (strcmp(was, next)) subject_i_set(cq_enabled, false);
         show_qso_start(cd->meta.call_de, next);
     }
+    return true;
 }
 
 static void list_pressed(const cell_data_t *cd) {
@@ -3059,11 +3070,27 @@ dialog_t *dialog_ft8 = &dialog;
 
 /* ---- the browser panel ---- */
 
+static int digital_max10(void) {
+    return (int)lroundf(10.0f * fminf(tx_digital_cap(), cfg_pwr_max_get()));
+}
+
+/* A message may wait in RX. Serialize against transmit() taking it for the
+ * next slot, and apply the live limits, not the ones the browser last saw. */
+static bool remote_power(int tenths) {
+    qso_lock();
+    bool ok = !sending && radio_get_state() == RADIO_RX && !radio_get_modem() && !radio_get_ptt() &&
+              !ext_tune_on() && tenths >= (int)lroundf(10.0f * BOARD_PWR_MIN) && tenths <= digital_max10();
+    if (ok) cfg_pwr_set(tenths / 10.0f);
+    qso_unlock();
+    return ok;
+}
+
 void ft8_window_status(ft8_status_t *s) {
     memset(s, 0, sizeof(*s));
     s->open     = dialog_type_is_run(dialog_ft8);
     s->proto    = cur_proto();
     s->tx_freq  = params.ft8_tx_freq.x;
+    s->digmax10 = digital_max10();
     s->in_ms    = -1;       /* no countdown, no log: nothing ticks while the app is closed */
     s->logged_s = -1;
     s->slot_ms  = (int32_t)(ftx_slot_time(cur_proto()) * 1000);
@@ -3140,6 +3167,7 @@ bool ft8_window_remote(ft8_rc_t what, int32_t arg, const cell_data_t *cell) {
             if (kb_open || freq_list || !freq_allowed()) return false;
             lv_event_send(dialog.obj, what == FT8_RC_BAND_UP ? EVENT_BAND_UP : EVENT_BAND_DOWN, NULL);
             break;
+        case FT8_RC_POWER: return remote_power(arg);
         case FT8_RC_RETRIES:
             if (kb_open || sending || hound_on || radio_get_state() != RADIO_RX || radio_get_modem() ||
                 !ft8_retries_valid(arg))
@@ -3149,8 +3177,8 @@ bool ft8_window_remote(ft8_rc_t what, int32_t arg, const cell_data_t *cell) {
         case FT8_RC_TXFREQ: set_tx_freq_in_filter(arg); break;
         case FT8_RC_REPLY:
             if (!cell || sending || kb_open || !params.callsign.x[0] || !cell->meta.call_de[0]) return false;
-            answer_row(cell, true);
-            break;
+            if (radio_get_state() != RADIO_RX || radio_get_modem()) return false;
+            return answer_row(cell, true);
     }
     return true;
 }

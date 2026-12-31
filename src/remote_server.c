@@ -30,6 +30,8 @@
  *  connection, answered "role ROLE TX NAME" (view, operate, admin). Keys, knobs, "set", "ft8", "settings"
  *  need operate and control: one holder at a time for what touches the RF side, taken with
  *  "control take" (refused while the radio is on the air), given back with "control release";
+ *  "ft8cap handback" advertises "control handback" (paired operator, RX, free or local holder only)
+ *  and "ft8 stop" (paired operator, even during TX with a local holder, no control transfer).
  *  "ctl WHO MINE" tells every client who has it (none, local, tci, browser NAME). The log needs
  *  operate, as "field ref REF" (the Field Operations page: that reference chosen in Field Ops, as Ref... does,
  *  answered "field sent REF"; what came of it shows on the radio). An admin lists the sessions ("sessions" -> "sessions [...]") and ends one ("revoke
@@ -244,6 +246,7 @@ typedef struct {
     uint64_t        tune_ms;        /* its last renewal */
     uint32_t        tune_hold;      /* the page's number for its last TUNE */
     atomic_uint     tune_want;      /* that number while the start waits for the LVGL thread, 0 let go (tune_apply) */
+    atomic_uint     connection;     /* a new socket in this slot must not inherit a pending Stop */
     uint32_t        ctl_told;       /* the control version last told ("ctl"), 0 never */
 } client_t;
 
@@ -321,6 +324,7 @@ static atomic_int  port    = REMOTE_DEFAULT_PORT;
 static atomic_int  nclients;
 static atomic_int  npanel;          /* clients on the panel feed */
 static atomic_bool spots_resend;    /* a new panel client: the spots go out again */
+static atomic_bool ft8_resend;      /* a fresh FT8 snapshot even if arm and Stop fell between samples */
 static atomic_bool state_resend;    /* a "set" dropped on the LVGL thread: the state goes out to all again */
 static int         wake_fd[2] = {-1, -1};
 static int         dev_keypad = -1, dev_power = -1, dev_main = -1, dev_vol = -1, dev_mfk = -1;
@@ -1280,6 +1284,7 @@ static void panel_hello(client_t *c) {
 
     client_textf(c, "modes %d", radio_caps() & HW_CAP_SAM_WFM ? radio_mode_last + 1 : radio_mode_sam);
     client_textf(c, "volmax %d", BOARD_VOL_MAX);
+    client_text(c, "ft8cap handback");
     int n = cfg_bands_active(start, stop, names, 32);
     k += snprintf(buf + k, sizeof(buf) - k, "bands [");
     for (int i = 0; i < n && k < sizeof(buf) - 64; i++) {
@@ -1664,8 +1669,9 @@ static void ft8_status_line(char *buf, size_t n, const ft8_status_t *s) {
     k += snprintf(buf + k, n - k, ",\"in\":%d,\"slot\":%d,\"rep\":%d,\"qso\":%d,\"hound\":%d,\"nocall\":%d,\"logged\":",
                   s->in_ms, s->slot_ms, s->repeats, s->qso, s->hound, s->nocall);
     k += json_str(buf + k, n - k, s->logged);
-    snprintf(buf + k, n - k, ",\"logged_s\":%d,\"maxrep\":%d,\"gatherer\":%d,\"gathering\":%d,\"limit\":%d}",
-             s->logged_s, s->max_repeats, s->gatherer, s->gathering, s->gather_min);
+    snprintf(buf + k, n - k, ",\"logged_s\":%d,\"maxrep\":%d,\"gatherer\":%d,\"gathering\":%d,"
+                             "\"limit\":%d,\"digmax\":%d}",
+             s->logged_s, s->max_repeats, s->gatherer, s->gathering, s->gather_min, s->digmax10);
 }
 
 /* What the panel asks of the apps, on the LVGL thread */
@@ -1846,7 +1852,15 @@ static void app_apply(void *arg) {
     }
 }
 
-/* "ft8 open|close|cq|stop|auto|hold|mode|txcall|bandup|banddown", "ft8 txfreq HZ", "ft8 reply ID",
+/* Canonical tenths of a watt. The GUI checks the supply and digital ceiling at execution. */
+static int ft8_power_arg(const char *arg) {
+    if (!arg || !*arg || *arg == '0' || strlen(arg) > 3 || strspn(arg, "0123456789") != strlen(arg))
+        return 0;
+    int value = atoi(arg);
+    return value <= 100 ? value : 0;
+}
+
+/* "ft8 open|close|cq|stop|auto|hold|mode|txcall|bandup|banddown", "ft8 txfreq HZ", "ft8 reply ID", "ft8 power N",
  * "ft8 retries N", "ft8 gatherer 0|1", "ft8 limit MINUTES" */
 static bool app_ft8_cmd(const char *what, const char *arg) {
     static const struct {
@@ -1857,7 +1871,11 @@ static bool app_ft8_cmd(const char *what, const char *arg) {
                {"bandup", FT8_RC_BAND_UP}, {"banddown", FT8_RC_BAND_DOWN}};
     acmd_t a = {.id = A_FT8};
 
-    if (!strcasecmp(what, "retries") || !strcasecmp(what, "gatherer") || !strcasecmp(what, "limit")) {
+    if (!strcmp(what, "power")) {
+        a.what = FT8_RC_POWER;
+        a.arg = ft8_power_arg(arg);
+        if (!a.arg) return false;
+    } else if (!strcasecmp(what, "retries") || !strcasecmp(what, "gatherer") || !strcasecmp(what, "limit")) {
         if (!arg || !*arg || strlen(arg) > 2 || (*arg == '0' && arg[1]) || strspn(arg, "0123456789") != strlen(arg))
             return false;
         a.arg  = atoi(arg);
@@ -2062,8 +2080,10 @@ static void *panel_thread(void *arg) {
                     if (!changed)
                         pstate_line(line, sizeof(line), &s);
                     client_text(c, line);
-                    ft8_window_status(&ft8_last);
-                    ft8_status_line(line, sizeof(line), &ft8_last);
+                    /* This client's snapshot must not consume an update owed to all the others. */
+                    ft8_status_t initial;
+                    ft8_window_status(&initial);
+                    ft8_status_line(line, sizeof(line), &initial);
                     client_text(c, line);
                     wefax_window_status(&fax_last);
                     wefax_status_line(line, sizeof(line), &fax_last);
@@ -2118,6 +2138,7 @@ static void *panel_thread(void *arg) {
         }
         if (now - ft8_ms >= FT8_MS) {
             ft8_ms = now;
+            bool force = atomic_exchange(&ft8_resend, false);
             ft8_status_t fs, a, b;
             ft8_window_status(&fs);
             /* The clocks (the slot countdown, the age of the log) tick on their own: those go
@@ -2125,7 +2146,7 @@ static void *panel_thread(void *arg) {
             a = fs; b = ft8_last;
             a.in_ms = b.in_ms = 0; a.logged_s = b.logged_s = 0;
             bool ticking = (fs.in_ms >= 0 || fs.logged_s >= 0) && now - ft8_sent_ms >= 1000;
-            if (memcmp(&a, &b, sizeof(a)) != 0 || ticking) {
+            if (force || memcmp(&a, &b, sizeof(a)) != 0 || ticking) {
                 ft8_last    = fs;
                 ft8_sent_ms = now;
                 ft8_status_line(line, sizeof(line), &fs);
@@ -2167,6 +2188,8 @@ static void *panel_thread(void *arg) {
 static void ctl_tell(client_t *c) {
     ctl_info_t o;
     char       who[64];
+    /* If a knob moves after this read the next poll must still tell the client. */
+    uint32_t   version = ctl_version();
 
     ctl_get(&o);
     if (o.kind == CTL_LOCAL)
@@ -2180,7 +2203,7 @@ static void ctl_tell(client_t *c) {
     else
         snprintf(who, sizeof(who), "none");
     client_textf(c, "ctl %s %d", who, o.kind == CTL_BROWSER && o.id == (int)(c - clients) ? 1 : 0);
-    c->ctl_told = ctl_version() + 1;
+    c->ctl_told = version + 1;
 }
 
 static void role_tell(client_t *c) {
@@ -2476,6 +2499,60 @@ static void psd_reply(client_t *c) {
         client_frame(c, WS_OP_BINARY, frame, len, NULL, 0);
 }
 
+/* FT8 Stop is queued on the GUI thread even if the front panel has control. */
+typedef struct {
+    int      client;
+    unsigned connection;
+} ft8_stop_request_t;
+
+static bool ft8_may_stop(int client) {
+    ctl_info_t owner;
+    ctl_get(&owner);
+    return owner.kind == CTL_LOCAL || owner.kind == CTL_NONE ||
+           (owner.kind == CTL_BROWSER && owner.id == client);
+}
+
+/* GUI thread. A knob and subsequent handback to this same socket do not
+ * invalidate Stop. A different remote holder or a reused socket slot does. */
+static void ft8_stop_apply(void *arg) {
+    const ft8_stop_request_t *r = arg;
+    if (ft8_may_stop(r->client) && atomic_load(&clients[r->client].connection) == r->connection &&
+        ft8_window_remote(FT8_RC_STOP, 0, NULL))
+        atomic_store(&ft8_resend, true);
+}
+
+/* Check the whole authenticated WebSocket message before tokenization. Only
+ * these exact words are exempt from the usual control check for app commands. */
+static bool ft8_control_word(client_t *c, const char *text, size_t length) {
+    bool stop = length == sizeof("ft8 stop") - 1 && !memcmp(text, "ft8 stop", length);
+    if (!stop && !(length == sizeof("control handback") - 1 && !memcmp(text, "control handback", length)))
+        return false;
+    if (!allowed(c, ROLE_OPERATE, false)) return true;
+    char name[sizeof(sessions[0].name)];
+    pthread_mutex_lock(&sess_mux);
+    bool paired = c->sess >= 0 && c->sess < nsessions && c->role <= ROLE_ADMIN && sessions[c->sess].role == c->role;
+    if (paired) snprintf(name, sizeof(name), "%s", sessions[c->sess].name);
+    pthread_mutex_unlock(&sess_mux);
+    if (!paired) {
+        client_text(c, "err not paired");
+        return true;
+    }
+    int id = (int)(c - clients);
+    if (!stop) {
+        if (!radio_get_modem() && !radio_get_ptt()) ctl_handback(id, name);
+        ctl_tell(c);
+    } else if (!ft8_may_stop(id)) {
+        client_text(c, "err ft8 stop: another remote client has control");
+        ctl_tell(c);
+    } else {
+        ft8_stop_request_t request = {.client = id, .connection = atomic_load(&c->connection)};
+        /* Reserve room, but keep FIFO order with any earlier arm/CQ. */
+        if (!scheduler_put_urgent(ft8_stop_apply, &request, sizeof(request)))
+            client_text(c, "err ft8 stop: radio busy");
+    }
+    return true;
+}
+
 static void handle_text(client_t *c, char *text) {
     char *a[4] = {0};
     int   n    = 0;
@@ -2687,7 +2764,8 @@ static void handle_text(client_t *c, char *text) {
     } else if (!strcmp(a[0], "ft8") && n >= 2) {
         if (!allowed(c, ROLE_OPERATE, true))
             return;
-        if ((n != 3 && (!strcasecmp(a[1], "retries") || !strcasecmp(a[1], "gatherer") || !strcasecmp(a[1], "limit"))) ||
+        if ((n != 3 && (!strcmp(a[1], "power") || !strcasecmp(a[1], "retries") ||
+                        !strcasecmp(a[1], "gatherer") || !strcasecmp(a[1], "limit"))) ||
             !app_ft8_cmd(a[1], n >= 3 ? a[2] : NULL))
             client_textf(c, "err ft8 %s", a[1]);
     } else if (!strcmp(a[0], "wefax") && n >= 3 && !strcmp(a[1], "rows")) {
@@ -2927,11 +3005,15 @@ static void client_read(client_t *c) {
                     break;
                 }
                 if (f.fin) {
-                    c->text[c->text_len] = 0;
+                    size_t length = c->text_len;
+                    c->text[length] = 0;
                     c->text_len = 0;
-                    if (c->up)
-                        handle_text(c, c->text);
-                    else
+                    if (c->up) {
+                        if (memchr(c->text, 0, length))
+                            client_text(c, "err invalid text message");
+                        else if (!ft8_control_word(c, c->text, length))
+                            handle_text(c, c->text);
+                    } else
                         funnel_auth(c, c->text);    /* over Funnel, before its token */
                 }
                 break;
@@ -2993,6 +3075,7 @@ static void accept_client(int listen_fd) {
         setsockopt(fd, IPPROTO_TCP, TCP_NOTSENT_LOWAT, &lowat, sizeof(lowat));
 #endif
         pthread_mutex_lock(&c->lock);
+        atomic_fetch_add(&c->connection, 1);
         c->fd      = fd;
         c->ws      = false;
         c->up      = false;
