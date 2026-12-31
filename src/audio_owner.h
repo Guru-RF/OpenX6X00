@@ -35,7 +35,7 @@ typedef struct {
     bool              rx_mute;      /* the receiver muted in the headphones */
 } audio_owner_out_t;
 
-/* Zello and SVXConnect: their claims win over the listeners' */
+/* Voice links and Mic Shy have priority over listeners. */
 bool audio_owner_is_link(audio_user_t u);
 /* The station and DMR: they give way to a link's message */
 bool audio_owner_is_listener(audio_user_t u);

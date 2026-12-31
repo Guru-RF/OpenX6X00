@@ -704,6 +704,115 @@ msgstr "RX-Audio"
 msgid "CW Trainer"
 msgstr "CW-Trainer"
 
+#: src/apps_menu.c src/button_bar.cpp src/key_bindings.c src/screen_main.c
+msgid "Mic Shy"
+msgstr ""
+
+#: src/apps_menu.c
+msgid "Voice practice"
+msgstr ""
+
+#: src/dialog_mic_shy.c
+msgid "Contact"
+msgstr ""
+
+#: src/dialog_mic_shy.c
+msgid "Repeat"
+msgstr ""
+
+#: src/dialog_mic_shy.c
+msgid "Listen to the other station"
+msgstr ""
+
+#: src/dialog_mic_shy.c
+msgid "Recording... Release the radio PTT when done"
+msgstr ""
+
+#: src/dialog_mic_shy.c
+msgid "Listen, hold the radio PTT to try again, or press Next"
+msgstr ""
+
+#: src/dialog_mic_shy.c
+msgid "Playing your reply"
+msgstr ""
+
+#: src/dialog_mic_shy.c
+msgid "Hold the radio PTT and speak into the hand mic"
+msgstr ""
+
+#: src/dialog_mic_shy.c
+#, c-format
+msgid "Turn %d/%d"
+msgstr ""
+
+#: src/dialog_mic_shy.c
+msgid "You call first"
+msgstr ""
+
+#: src/dialog_mic_shy.c
+msgid "You"
+msgstr ""
+
+#: src/dialog_mic_shy.c
+msgid "Use only the radio PTT. The hand mic PTT can transmit."
+msgstr ""
+
+#: src/key_bindings.c
+msgid "APP Mic Shy"
+msgstr ""
+
+#: src/mic_shy.c
+msgid "First contact"
+msgstr ""
+
+#: src/mic_shy.c
+msgid "Name and town"
+msgstr ""
+
+#: src/mic_shy.c
+msgid "Call CQ"
+msgstr ""
+
+#: src/mic_shy.c
+msgid "No audio. Hold the radio PTT a little longer."
+msgstr ""
+
+#: src/mic_shy.c
+msgid "Very quiet. Check the hand mic and try again."
+msgstr ""
+
+#: src/mic_shy.c
+msgid "Speech unavailable. Hold the radio PTT to reply."
+msgstr ""
+
+#: src/mic_shy.c
+msgid "Cannot play recording"
+msgstr ""
+
+#: src/mic_shy.c
+msgid "Practice paused. Release the hand mic PTT."
+msgstr ""
+
+#: src/mic_shy.c
+msgid "20 second limit. Release the radio PTT."
+msgstr ""
+
+#: src/mic_shy.c
+msgid "Radio busy. Reopen Mic Shy on receive."
+msgstr ""
+
+#: src/mic_shy.c
+msgid "Stop the voice link and reopen Mic Shy."
+msgstr ""
+
+#: src/mic_shy.c
+msgid "No memory for recording"
+msgstr ""
+
+#: src/radio.c
+msgid "Mic Shy open"
+msgstr ""
+
 #: src/apps_menu.c
 msgid "Learn CW"
 msgstr "CW lernen"

@@ -58,14 +58,14 @@ int main(void) {
         assert(tuned == remote);  /* comparing receivers keeps the remote frequency */
         remote += i * 100;
         assert(sdr_turn(i, 100) && tuned == remote);
-        assert(radio_is_listen_only() && radio_ptt_refused(NULL));
+        assert(radio_listen_reason() && radio_ptt_refused(NULL));
         assert(!radio_set_ptt(true) && !radio_get_ptt() && !base.ptt);
         radio_set_modem(true);
         assert(!base.modem && !radio_set_morse_key(true) && !base.key);
         assert(base.vfo_writes == writes && cparam_i_get(cfg_fg_freq) == 7074000);
     }
     assert(sdr_select(0, 0, NULL) && !listening && base.pwr == 5 && base.vox && !base.train);
-    assert(!radio_is_listen_only());
+    assert(!radio_listen_reason());
     assert(base.vfo_writes == writes && radio_set_ptt(true) && base.ptt);
     radio_set_ptt(false);
 

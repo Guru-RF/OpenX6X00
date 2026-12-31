@@ -61,6 +61,7 @@ static const struct {
     {"SWR Scan", "Sweep, transmits", "swr", OPEN_APP, ACTION_APP_SWRSCAN, APPID_SWRSCAN},
     {"Recorder", "RX audio", "recorder", OPEN_APP, ACTION_APP_RECORDER, APPID_RECORDER},
     {"CW Trainer", "Learn CW", "trainer", OPEN_APP, ACTION_APP_CWTRAINER, APPID_CWTRAINER},
+    {"Mic Shy", "Voice practice", "audio", OPEN_APP, ACTION_APP_MIC_SHY, APPID_MIC_SHY},
     {"CW Console", "Read, tune, send", "cwconsole", OPEN_APP, ACTION_APP_CW_CONSOLE, APPID_CW_CONSOLE},
     {"CW Keyboard", "CW as you type", "text", OPEN_APP, ACTION_APP_CW_KBD, APPID_CW_KBD},   /* the keyboard of RTTY, PSK */
     {"Mail", "Winlink, no phone", "mail", OPEN_APP, ACTION_APP_MAIL, APPID_MAIL},

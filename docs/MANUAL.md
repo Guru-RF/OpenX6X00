@@ -21,7 +21,7 @@ Settings. Button and option names are written as the radio shows them.
 - [Transmitting](#transmitting): [amateur bands only](#amateur-bands-only), [no TX without data from the base](#no-tx-without-data-from-the-base), [TX shift](#tx-shift), [QO-100](#qo-100), [transverter TX power limit](#transverter-tx-power-limit), [SWR scan and the tuner](#swr-scan-and-the-tuner), [TUNE for an external tuner](#tune-for-an-external-tuner), [digital-mode TX level](#digital-mode-tx-level), [recording voice messages](#recording-voice-messages), [ALC in CW](#alc-in-cw), [PA bias](#pa-bias-x6200), [register 32](#register-32-x6200)
 - [Digital modes](#digital-modes): [opening a mode](#opening-a-mode), [FT8 and FT4](#ft8-and-ft4), [JS8](#js8) ([GhostNet](#ghostnet)), [WSPR](#wspr) ([band hopping](#band-hopping)), [SSTV, WeFax and NavTex](#sstv-wefax-and-navtex), [RADE (FreeDV)](#rade-freedv), [PSK31, PSK63 and Olivia](#psk31-psk63-and-olivia), [Feld Hell](#feld-hell), [JTTY](#jtty), [ALE](#ale), [frequencies of PSK, Olivia and JTTY](#frequencies-of-psk-olivia-and-jtty), [text log of the keyboard modes](#text-log-of-the-keyboard-modes), [RTTY](#rtty), [WeFax TX](#wefax-tx)
 - [CW](#cw): [CW decoder](#cw-decoder), [CW from the keyboard](#cw-from-the-keyboard), [CW Keyboard](#cw-keyboard), [CW Console](#cw-console), [USB paddle](#usb-paddle), [SmartCW](#smartcw), [CW messages](#cw-messages) ([beacon](#cw-beacon), [QRSS](#qrss), [Opera](#opera)), [CW Trainer](#cw-trainer)
-- [Apps](#apps): [DX Cluster](#dx-cluster), [xOTA Hunter](#xota-hunter), [Field Ops (SOTA / POTA)](#field-ops-sota--pota), [Bands](#bands), [Propagation](#propagation), [GPS / Clock](#gps--clock), [Channels](#channels), [SWL list](#swl-list), [Scanner](#scanner), [HF Air Band](#hf-air-band), [HFDL](#hfdl), [CB](#cb), [Flights](#flights), [Internet radio](#internet-radio), [Zello](#zello), [SVXConnect](#svxconnect), [AllStarLink](#allstarlink), [EchoLink](#echolink), [D-Star/Fusion](#d-starfusion), [DMR](#dmr), [Weather](#weather)
+- [Apps](#apps): [Mic Shy](#mic-shy), [DX Cluster](#dx-cluster), [xOTA Hunter](#xota-hunter), [Field Ops (SOTA / POTA)](#field-ops-sota--pota), [Bands](#bands), [Propagation](#propagation), [GPS / Clock](#gps--clock), [Channels](#channels), [SWL list](#swl-list), [Scanner](#scanner), [HF Air Band](#hf-air-band), [HFDL](#hfdl), [CB](#cb), [Flights](#flights), [Internet radio](#internet-radio), [Zello](#zello), [SVXConnect](#svxconnect), [AllStarLink](#allstarlink), [EchoLink](#echolink), [D-Star/Fusion](#d-starfusion), [DMR](#dmr), [Weather](#weather)
 - [Bluetooth](#bluetooth): [headphones](#bluetooth-headphones), [CAT](#bluetooth-cat), [TCI over Bluetooth](#tci-over-bluetooth), [a PC on Bluetooth](#a-pc-on-bluetooth)
 - [Speech](#speech)
 - [Themes](#themes)
@@ -314,13 +314,13 @@ With all apps visible, the APP button opens eight pages of apps and tools.
 | Page | Buttons |
 |---|---|
 | APP 1:8 | Modes, Cluster, Frequency, RX Recorder |
-| APP 2:8 | SWR Scan, Settings, CW Trainer, Field Ops |
+| APP 2:8 | SWR Scan, Settings, CW Trainer, Mic Shy |
 | APP 3:8 | Channels, Bands, GPS / Clock, Screen rec |
 | APP 4:8 | CW Keyboard, Propagation, Scanner, Internet radio |
 | APP 5:8 | Zello, SVXConnect, AllStarLink, EchoLink |
 | APP 6:8 | CB, Weather, D-Star/Fusion, DMR |
 | APP 7:8 | HFDL, xOTA Hunter, CW Console, SWL list |
-| APP 8:8 | Flights, HF Air Band, Mail |
+| APP 8:8 | Flights, HF Air Band, Mail, Field Ops |
 
 **Frequency** (F4 on APP 1:8) opens the same MHz entry box as F-INP on the
 hand mic or `f` on a keyboard when the frequency is unlocked. It stays on
@@ -553,7 +553,7 @@ press time counted as held: a tap of F1 did its long action (#233).
 |---|---|
 | Quick | none, screenshot, RX recorder on/off, screen rec on/off, mute, speech mode, Charger Off/On/Shadow (the [Charger](#general-tab) setting to its next state, shown on the screen, #276), frequency lock on/off, step up, step down, WF mode, WF 3D on/off, WF full screen on/off (the waterfall over the whole screen, and back: see [Waterfall](#waterfall)), CW decoder on/off, CW ZAP (in CW and CW-R, the dial onto the signal the CW Tuner hears, as the CW 1:2 ZAP button; up to v0.3.9 neither was a key action, #196), SWL panel (as the X6100 hand mic's GENE: the broadcast stations on the air within 2 kHz, again the next one), SWL: save channel (as its NW: the station shown saved as a channel; up to v0.3.11 neither was a key action, so an X6200 could not open the panel, #155), ATT on/off, PRE on/off, tuner on/off, tuner tune (transmits a carrier), TUNE ext. tuner on/off (a carrier for a tuner at the antenna, see [TUNE for an external tuner](#tune-for-an-external-tuner)) |
 | Digital modes | RTTY, FT8, WSPR, JS8, SSTV, WeFax, NavTex, RADE |
-| Tools | Cluster, xOTA Hunter, CW Trainer, CW Keyboard, CW Console, Mail, Field Ops, Bands, Propagation, Channels, SWL list, Scanner, Internet radio, Zello, SVXConnect, AllStarLink, EchoLink, DMR, D-Star/Fusion, HFDL, Flights, HF Air Band, CB, Weather, RX recorder, SWR Scan, GPS / Clock, QTH grid, Settings |
+| Tools | Cluster, xOTA Hunter, CW Trainer, Mic Shy, CW Keyboard, CW Console, Mail, Field Ops, Bands, Propagation, Channels, SWL list, Scanner, Internet radio, Zello, SVXConnect, AllStarLink, EchoLink, DMR, D-Star/Fusion, HFDL, Flights, HF Air Band, CB, Weather, RX recorder, SWR Scan, GPS / Clock, QTH grid, Settings |
 
 The hand mic F1 and F2 keys (and the H-22's F3 on the X6200), short and long
 press, are set in the same tab, from the quick actions (all but the
@@ -3314,14 +3314,14 @@ the settings are kept, nothing is spoken.
 Which apps the APP key shows (issue #351). Every app of the APP grid and of
 the APP button pages has a switch, in the grid's order: Modes, Cluster, xOTA Hunter,
 Field Ops, Bands, Propagation, Channels, Scanner, SWR Scan, Recorder, CW Trainer,
-CW Console, CW Keyboard, Mail, GPS / Clock, Screen Rec, Walkie, Birdie Cal, Web radio
+Mic Shy, CW Console, CW Keyboard, Mail, GPS / Clock, Screen Rec, Walkie, Birdie Cal, Web radio
 (the Internet radio), Zello, SVXConnect, AllStarLink, EchoLink, DMR, D-Star/Fusion, Flights, HF Air Band, HFDL, CB,
 Weather and SWL list. All are on by default.
 
 - A switch off takes its app out of the APP grid and off the APP button
   pages, at once. The others close up, in the order they had: no empty tile
   and no empty button in between, and a page fewer when a page's worth is
-  hidden (31 buttons on eight pages, 28 on seven, 24 on six, 20 on five, `APP 1:5` to `APP 5:5`).
+  hidden (32 buttons on eight pages, 28 on seven, 24 on six, 20 on five, `APP 1:5` to `APP 5:5`).
 - Only the menus change. A key you gave to the app in Settings > Keys
   still opens it, and so does anything else that opens it directly. An app that is running goes on, and
   so does what it has under way: a recording, a screen recording, Winlink
@@ -6936,6 +6936,35 @@ group is not shown until your answer is in.
 
 ## Apps
 
+### Mic Shy
+
+APP (page 2) > **Mic Shy** lets you practise a voice contact on either
+radio. **Use only the PTT on the side of the radio. Keep your finger off
+the hand mic's PTT.** The base handles that button directly and it can
+transmit. This still needs a dummy-load check on both radios.
+
+1. Open Mic Shy while receiving, with any voice link stopped. Listen to the
+   station or read its line. **Repeat** plays that line again.
+2. Hold the radio's PTT, say the line beside **You** into the hand mic,
+   then let go. Use your own words if you like. M0ABC is an example call.
+3. **Listen** plays your reply. Hold the radio's PTT again to replace it,
+   or choose **Next** to hear the next line. Only the current reply is
+   kept, up to 20 seconds in memory. Moving on or closing discards it.
+
+**Contact** switches exercises. First exchange calls, reports and 73.
+Then give a name and town. In the third contact you call CQ first.
+Next at the end of a contact starts the next one.
+
+The other station uses the English voice selected in Settings > Voice,
+even with spoken feedback off. On a card without [Speech](#speech) the
+lines still appear and you can record and replay your reply. There is no
+score, speech recognition or internet connection required.
+
+While the window is open the radio PTT goes to practice. The GUI blocks
+keying, requests 0 W, disables VOX and turns on KEY Train. Receiver audio
+to recorders, TCI, wfview and Winlink pauses during practice. **Close** or
+Esc leaves the window and restores the normal controls.
+
 ### DX Cluster
 
 Needs WiFi (Settings > Wireless) and your callsign (Settings > General >
@@ -7126,7 +7155,7 @@ they include a matching reference.
 
 ### Field Ops (SOTA / POTA)
 
-A full-screen interface for portable activations: APP (page 2) > Field Ops,
+A full-screen interface for portable activations: APP (page 8) > Field Ops,
 or a long-press action. GEN or Radio goes back to the normal screen.
 
 - Everything (the reference, the activation running, its log, the screen you
@@ -9237,8 +9266,8 @@ WiFi or better on [Ethernet](#ethernet).
 
 The radio can say what it does, for blind and low-vision operators: every
 key, knob, F-key page, window, list, setting and message. It is off by
-default, and off it costs nothing: nothing is loaded and nothing runs. The
-work is Jimr9's (OpenX6X00 Speech Access).
+default. With feedback off, only [Mic Shy](#mic-shy) loads the voices for
+practice. The work is Jimr9's (OpenX6X00 Speech Access).
 
 Turning it on without seeing the screen: hold the DFN key. Each hold goes one
 step, and says which: "Speech when the screen is off", "Speech always",

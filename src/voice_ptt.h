@@ -1,10 +1,10 @@
 /*
  *  SPDX-License-Identifier: LGPL-2.1-or-later
  *
- *  OpenX6X00 - the internet voice apps' two rules (Zello, SVXConnect), apart from the GUI so a PC can test them
+ *  OpenX6X00 - the voice apps' two rules (Zello, SVXConnect), apart from the GUI so a PC can test them
  *  (tools/zello, tools/svx):
  *
- *  - The radio's PTT key: while the app is open it talks on the network (a Zello channel, a reflector's talkgroup) and
+ *  - The radio's PTT key: while the app is open it records locally (Mic Shy) or talks on the network and
  *    never keys the radio; closed, it keys the radio as always. A press keeps its owner until its release, so a
  *    release always goes where its press went: a press that keyed the radio before the app opened unkeys it, one held
  *    for the app when it closes keys nothing, and the next press keys the radio.

@@ -25,6 +25,7 @@ closed v0.129, finds the same things under these names:
 | SWR Scan, "Sweep, transmits" | SWR scan, "SWR sweep, transmits" | |
 | Recorder, "RX audio" | Recorder, "Record and play RX" | the RX recorder |
 | CW Trainer, "Learn CW" | CW Trainer, "Learn CW" | |
+| Mic Shy, "Voice practice" | - | [Practise a contact](MANUAL.md#mic-shy) using the radio PTT. The hand mic PTT can transmit. |
 | CW Console, "Read, tune, send" | - | the [CW Console](MANUAL.md#cw-console): the station read live (DeepCW or the classic decoder), tuning, the calls and report heard, QSO messages, typed CW |
 | CW Keyboard, "CW as you type" | - | the CW Keyboard app: with Live each letter is keyed as it is typed |
 | Mail, "Winlink, no phone" | - | Winlink mail on the radio: read, write, connect to a gateway |

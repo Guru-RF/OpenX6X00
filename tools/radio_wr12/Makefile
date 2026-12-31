@@ -100,3 +100,17 @@ sdr: build/sdr_x6100 build/sdr_x6200
 	python3 -I -B sdr_protocol_test.py
 
 test: sdr
+
+# Mic Shy uses the real voice apps' PTT dispatcher. Drop the unused network and LVGL code.
+build/mic_shy_x6200: private DEFS += -DBOARD_X6200=1
+build/mic_shy_x6200: build/radio.o
+build/mic_shy_x6100: build/radio_x6100.o
+build/mic_shy_x6100 build/mic_shy_x6200: mic_shy_test.c $(SRC)/mic_shy.c $(SRC)/voice_net.c $(SRC)/voice_ptt.c $(COMMON) fakes.h
+	$(CC) $(GUI) -ffunction-sections -fdata-sections -o $@ $(filter %.c %.o,$^) -lm $(WRAPS) -Wl,--gc-sections
+
+.PHONY: mic_shy
+mic_shy: build/mic_shy_x6100 build/mic_shy_x6200
+	./build/mic_shy_x6100
+	./build/mic_shy_x6200
+
+test: mic_shy

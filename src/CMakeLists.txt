@@ -44,6 +44,7 @@ target_sources(${PROJECT_NAME} PUBLIC
     dialog_meteo.c meteo.c meteo_alerts.c units.c
     first_start.c first_start_rule.c first_start_kbd.c
     dialog_cw_trainer.c cw_trainer_score.c cw_trainer_key.cpp
+    dialog_mic_shy.c mic_shy.c
     dialog_cw_kbd.c recolor_rows.c
     dialog_cw_console.c cw_console_qso.c cw_deep.c deepcw/deepcw_model.c deepcw/deepcw_stream.c
     theme.c

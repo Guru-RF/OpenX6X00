@@ -97,9 +97,12 @@ bool radio_key_refused(int32_t *freq);
 /* The same for PTT: on the X6200 it moves the VFO in use to the TX frequency (radio_set_ptt), so in split the dial does
  * not count unless split is held off already. Any thread */
 bool radio_ptt_refused(int32_t *freq);
-/* Web SDR selected. Refused during TX. */
-bool radio_listen_only(bool on);
-bool radio_is_listen_only(void);
+/* Independent receive-only holds. A new hold is refused during TX. */
+typedef enum { RADIO_WEB_SDR = 1, RADIO_MIC_SHY = 2 } radio_listener_t;
+bool radio_listen_only(radio_listener_t who, bool on);
+const char *radio_listen_reason(void);     /* NULL without a hold */
+/* The capture device carries local practice audio, including its tail. Any thread. */
+bool radio_rx_private(void);
 /* The frequency the base keys now: the dial where it keys that (the X6200 in split, for what does not move the VFO in
  * use), else radio_tx_freq. For the words on the screen. Any thread */
 int32_t radio_key_freq(void);

@@ -173,6 +173,9 @@ The GUI is LGPL-2.1-or-later ([LICENSE](LICENSE)); with its GPL-3 parts the
 firmware image is GPLv3. Every part's licence, and everyone whose work is in here:
 [CREDITS.md](CREDITS.md).
 
+Chris 2E0FRU proposed [Mic Shy](docs/MANUAL.md#mic-shy) for practising a
+first voice contact. Urminme seconded the idea in [#723](https://github.com/Guru-RF/OpenX6X00/issues/723).
+
 ## Support
 
 OpenX6X00 is free and stays free. If it is useful to you and you would like to

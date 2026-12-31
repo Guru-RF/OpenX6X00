@@ -7,6 +7,7 @@ typedef enum { RADIO_RX = 0, RADIO_TX } radio_state_t;
 enum { radio_mode_lsb = 0, radio_mode_lsb_dig = 1, radio_mode_usb = 2, radio_mode_usb_dig = 3, radio_mode_cw = 4 };
 typedef enum { RADIO_VFO_A = 0, RADIO_VFO_B } radio_vfo_t;
 radio_state_t radio_get_state(void);
+static inline bool radio_rx_private(void) { return false; }
 bool     radio_no_data(void);
 bool     radio_get_modem(void);
 int32_t  radio_tx_freq(void);

@@ -41,6 +41,7 @@ static const key_action_t front_actions[] = {
     {"APP Cluster", ACTION_APP_CLUSTER, "Cluster"},
     {"APP xOTA Hunter", ACTION_APP_XOTA, "xOTA\nHunter"},
     {"APP CW Trainer", ACTION_APP_CWTRAINER, "CW\nTrainer"},
+    {"APP Mic Shy", ACTION_APP_MIC_SHY, "Mic Shy"},
     {"APP CW Keyboard", ACTION_APP_CW_KBD, "CW\nKeyboard"},
     {"APP CW Console", ACTION_APP_CW_CONSOLE, "CW\nConsole"},
     {"APP Mail", ACTION_APP_MAIL, "Mail"},

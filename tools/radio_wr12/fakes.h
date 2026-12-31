@@ -59,6 +59,9 @@ typedef struct {
     int     vol_writes;     /* HW_RXVOL, the same again too */
     int     vfo_writes;     /* to either VFO */
     int     vfo_writes_keyed;   /* with PTT set */
+    int     ptt_starts;     /* every assertion of HW_PTT, even if released in the same event */
+    bool    record;
+    int     hmic, imic;     /* hand and internal mic levels at the base */
     float   pwr_at_ptt;     /* the power when PTT last went down */
     float   pwr_at_keyed_vfo;   /* the power when the VFO in use last moved with PTT set */
     int32_t keyed_hz[512];  /* every write to the VFO in use with PTT or the modem set (the test empties it) */

@@ -2017,7 +2017,7 @@ static void *capture_thread(void *arg) {
     (void)arg;
 
     while (true) {
-        if (!atomic_load(&cap_wanted)) {
+        if (!atomic_load(&cap_wanted) || radio_rx_private()) {
             if (s) {
                 pa_simple_free(s);
                 s = NULL;
@@ -2036,7 +2036,7 @@ static void *capture_thread(void *arg) {
                 continue;
             }
         }
-        if (pa_simple_read(s, pcm, sizeof(pcm), NULL) < 0) {
+        if (pa_simple_read(s, pcm, sizeof(pcm), NULL) < 0 || radio_rx_private()) {
             pa_simple_free(s);
             s = NULL;
             continue;

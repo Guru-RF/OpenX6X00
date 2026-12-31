@@ -394,6 +394,10 @@ static void *capture(void *arg) {
                 return NULL;
             continue;
         }
+        if (radio_rx_private()) {
+            usleep(50000);
+            continue;
+        }
         size_t         bytes  = rate / 100 * sizeof(int16_t);
         pa_sample_spec spec   = {.format = PA_SAMPLE_S16LE, .rate = rate, .channels = 1};
         pa_buffer_attr attr   = {.maxlength = (uint32_t)-1, .fragsize = bytes};
@@ -405,7 +409,7 @@ static void *capture(void *arg) {
         }
         rx_block_t block = {.generation = gen};
         while (atomic_load(&rx_generation) == gen) {
-            if (pa_simple_read(stream, block.pcm, bytes, NULL) < 0)
+            if (pa_simple_read(stream, block.pcm, bytes, NULL) < 0 || radio_rx_private())
                 break;
             send(rx_pipe[1], &block, sizeof(block), MSG_DONTWAIT);
         }

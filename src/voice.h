@@ -7,8 +7,8 @@
  *  (github.com/Jimr9/X6100-Accessibility-Testing), whose engine came from R1CBU's x6100_gui (Copyright (c) 2022-2023
  *  Belousov Oleg aka R1CBU).
  *
- *  Off by default (Settings > Voice > Voice mode, or the DFN key held). Off, and on a card image without the
- *  synthesizer, every call below returns at once and says nothing.
+ *  Feedback is off by default (Settings > Voice > Voice mode, or the DFN key held).
+ *  Mic Shy can still use the synthesizer for its practice lines.
  */
 
 #pragma once
@@ -78,6 +78,12 @@ bool voice_available();
 
 /* An announcement is waiting for its delay or playing */
 bool voice_busy();
+
+/* Mic Shy borrows the speech worker for the other station, even with feedback off.
+ * Ordinary announcements are suppressed during practice. GUI thread. */
+void voice_practice(bool open);
+bool voice_practice_say(const char *text);
+bool voice_practice_failed(void);   /* after voice_busy() goes false */
 
 /* Said in front of the next announcement if one comes within 400 ms, else alone ("Closed": a window closing
  * loads its F-key page, which is announced) */

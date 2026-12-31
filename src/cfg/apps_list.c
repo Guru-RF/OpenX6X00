@@ -26,6 +26,7 @@ static const struct {
     [APPID_SWRSCAN]     = {"swrscan", "SWR Scan"},
     [APPID_RECORDER]    = {"recorder", "Recorder"},
     [APPID_CWTRAINER]   = {"cwtrainer", "CW Trainer"},
+    [APPID_MIC_SHY]     = {"micshy", "Mic Shy"},
     [APPID_CW_KBD]      = {"cwkbd", "CW Keyboard"},
     [APPID_CW_CONSOLE]  = {"cwconsole", "CW Console"},
     [APPID_MAIL]        = {"mail", "Mail"},
@@ -49,7 +50,8 @@ static const struct {
     [APPID_SETTINGS]    = {"settings", "Settings"},
 };
 
-_Static_assert(APPID_COUNT <= 32, "the hidden set is 32 bits");
+/* Settings is last and has no bit in the hidden set. */
+_Static_assert(APPID_SETTINGS == APPID_COUNT - 1 && APPID_SETTINGS <= 32, "the hidden set is 32 bits");
 
 static bool known(int id) {
     return id >= 0 && id < APPID_COUNT;

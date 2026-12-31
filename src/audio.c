@@ -62,6 +62,7 @@ static pthread_mutex_t      owner_lock = PTHREAD_MUTEX_INITIALIZER;
 static audio_owner_t        owner;
 static audio_owner_out_t    owner_now = {AUDIO_PLAY_OFF, false};    /* as applied */
 static pa_stream            *user_stm[AUDIO_USERS];
+static pa_operation         *user_drain[AUDIO_USERS];
 static bool                 listen_cut[AUDIO_USERS];    /* a key cut the listener since its begin */
 static uint64_t             cut_ms[AUDIO_USERS];        /* when the last cut came (get_time) */
 #define LISTEN_PIECE        1024    /* samples a write: a stream may never have room for a much bigger one */
@@ -802,7 +803,8 @@ static void owner_apply(void) {
 
 int audio_user_open(audio_user_t u) {
     static const char *const names[AUDIO_USERS] = {"X6100 GUI Station", "X6100 GUI Zello", "X6100 GUI SVXConnect",
-                                                    "X6100 GUI DMR", "X6100 GUI Speech", "X6100 GUI SDR"};
+                                                    "X6100 GUI DMR", "X6100 GUI Speech", "X6100 GUI SDR",
+                                                    "X6100 GUI Mic Shy"};
     pa_sample_spec spec = { .format = PA_SAMPLE_S16NE, .rate = AUDIO_PLAY_RATE, .channels = 1 };
     pa_buffer_attr attr;
     char           sink[128];
@@ -843,6 +845,10 @@ void audio_user_close(audio_user_t u) {
     user_stm[u] = NULL;
     if (s) {
         pa_threaded_mainloop_lock(mloop);
+        if (user_drain[u]) {
+            pa_operation_unref(user_drain[u]);
+            user_drain[u] = NULL;
+        }
         pa_stream_disconnect(s);
         pa_stream_unref(s);
         pa_threaded_mainloop_unlock(mloop);
@@ -907,6 +913,20 @@ size_t audio_user_write(audio_user_t u, const int16_t *buf, size_t samples) {
     }
     pthread_mutex_unlock(&owner_lock);
     return took;
+}
+
+bool audio_user_drained(audio_user_t u) {
+    bool done = true;
+    if (u >= AUDIO_USERS) return true;
+    pthread_mutex_lock(&owner_lock);
+    if (user_stm[u]) {
+        pa_threaded_mainloop_lock(mloop);
+        if (!user_drain[u]) user_drain[u] = pa_stream_drain(user_stm[u], NULL, NULL);
+        done = !user_drain[u] || pa_operation_get_state(user_drain[u]) != PA_OPERATION_RUNNING;
+        pa_threaded_mainloop_unlock(mloop);
+    }
+    pthread_mutex_unlock(&owner_lock);
+    return done;
 }
 
 void audio_user_flush(audio_user_t u) {
