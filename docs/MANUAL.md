@@ -11985,6 +11985,11 @@ the radio, hears it, keys it and sends CW with it.
   `start;` then `ready;`: the radio is running, as ExpertSDR3 says of an SDR
   that is on. A client cannot switch the radio on or off: `start;` and
   `stop;` are both answered with `start;`.
+- The VFO-Knob can show the radio's receive waterfall. A client starts
+  the rows with `spectrum_event:on;` and stops them with `spectrum_event:off;`.
+  Each binary type 4 frame carries one row of float32 dBm bins, low to
+  high. Words 8 and 9 of the 64-byte header (counting from zero) give
+  that row's lower and upper edges in Hz. Audio is independent.
 - Audio formats: each client gets the RX audio as it asks with
   `audio_samplerate` (24000 or 48000), `audio_stream_sample_type` (int16,
   int24, int32, float32), `audio_stream_channels` (1, or 2 with the same

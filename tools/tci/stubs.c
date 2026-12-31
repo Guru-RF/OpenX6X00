@@ -14,6 +14,7 @@
 #include "audio.h"
 #include "cfg/cfg_api.h"
 #include "cw_encoder.h"
+#include "dsp.h"
 #include "msg_box.h"
 #include "radio.h"
 #include "remote_sessions.h"
@@ -41,11 +42,12 @@ struct ParamInt { int32_t v; };
 struct ParamFloat { float v; };
 struct ComputedParamInt { int32_t v; };
 
-static struct ParamInt         rit, key_speed = {15};
+static struct ParamInt         rit, key_speed = {15}, if_shift;
 static struct ParamFloat       pwr = {5.0f};
 static struct ComputedParamInt freq = {7074000}, mode = {radio_mode_lsb}, agc = {radio_agc_fast}, flo = {300},
-                               fhi = {2700};
-ParamInt         *cfg_rit = &rit, *cfg_key_speed = &key_speed;
+                               fhi = {2700}, lo_offset;
+ParamInt         *cfg_rit = &rit, *cfg_key_speed = &key_speed, *cfg_band_if_shift = &if_shift;
+ComputedParamInt *cfg_mode_lo_offset = &lo_offset;
 ParamFloat       *cfg_pwr = &pwr;
 ComputedParamInt *cfg_fg_freq = &freq, *cfg_cur_mode = &mode, *cfg_cur_agc = &agc, *cfg_cur_filter_low = &flo,
                  *cfg_cur_filter_high = &fhi;
@@ -252,6 +254,19 @@ bool backlight_tick(void) { return false; }
 bool main_screen_freq_locked(void) { return false; }
 bool main_screen_mode_locked(void) { return false; }
 void main_screen_set_freq(uint64_t f) { freq.v = (int32_t)f; }
+
+/* One waterfall row per tuning. At the bottom of the band the widest span crosses
+ * zero and the base gives no centre. Elsewhere zoom 3 has an odd width and the dial is off centre. */
+bool dsp_spectrum_snapshot(float *db, uint16_t n, uint32_t *center_hz, uint32_t *width_hz, uint32_t *seq) {
+    if (n != WATERFALL_NFFT)
+        return false;
+    for (int i = 0; i < n; i++)
+        db[i] = -122.5f + i / 16.0f;
+    *center_hz = freq.v == 100000 ? 0 : freq.v + 2000;
+    *width_hz = freq.v == 100000 ? 384000 : 33333;
+    *seq = freq.v;
+    return true;
+}
 
 /* ---- the meters: an S-meter that breathes; in TX the 0 before the base's first reading (tx_info_clear) ---- */
 int16_t meter_get_raw_db(void) {
