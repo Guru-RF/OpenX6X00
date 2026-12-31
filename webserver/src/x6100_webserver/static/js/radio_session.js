@@ -472,6 +472,9 @@
     this.state = "releasing"; this.render();
     this.timer = setTimeout(function() {
       if (self.state !== "releasing") return;
+      /* Remote reports changes only. A tap that never reached TX has no RX edge to wait for.
+       * Keep waiting for RX if TX arrived even after the release. */
+      if (!self.lastTx) { self.set("idle", ""); return; }
       self.set("unconfirmed", "RX not confirmed. Check the radio now. If RX is verified and this warning remains, reload the page.",
         function() { return self.state === "unconfirmed"; });
     }, KEY_MS);
@@ -504,8 +507,14 @@
       return true;
     }
     const ses = this.o.session;
-    if (this.state === "requesting" && /^(controlled by|view only|this session may not transmit|ptt: )/.test(text)) { this.clear(); this.stopPath(); this.set("refused", text.replace(/^ptt: /, ""), ses && ses.holds ? ses.holds(text) : null); return true; }
-    return false;
+    if (this.state === "requesting" && /^(controlled by|view only|this session may not transmit|ptt: )/.test(text)) {
+      this.clear();
+      this.stopPath();
+    } else if (this.state !== "releasing" || this.lastTx || !/^ptt: /.test(text)) {
+      return false;
+    }
+    this.set("refused", text.replace(/^ptt: /, ""), ses && ses.holds ? ses.holds(text) : null);
+    return true;
   };
   /* The setting changed (the microphone on or off): an old refusal or ending is no longer the news */
   Ptt.prototype.reset = function() { if (this.state === "refused" || this.state === "ended") this.set("idle", ""); else this.render(); };

@@ -10,7 +10,22 @@ for (const view of ['panel.html', 'remote.html']) {
   p.eval(between(p.script, '  function status(', view === 'panel.html' ? '  /* An https page' : '  function wsUrl('));
   const el = p.doc.getElementById('pttbtn');
   const ptt = p.ctx.RadioPtt.create({el, status: p.ctx.status, send(s) { sent.push(s); return true; }});
+  // No change on the radio means no tx 0 on Remote. The timeout must allow a fresh press.
+  ptt.radioTx(false);
   ptt.press();
+  ptt.release();
+  p.timers.at(-1).fn();
+  assert.equal(ptt.state, 'idle');
+  assert.equal(p.$('#outcomes pre').text(), '');
+  ptt.press();
+  ptt.release();
+  assert.equal(ptt.err('ptt: no TX here'), true);
+  assert.equal(ptt.state, 'refused');
+  assert.deepEqual(sent.splice(0), ['key PTT 1 1', 'key PTT 0', 'key PTT 1 2', 'key PTT 0']);
+
+  // TX can arrive after the release. A refusal cannot confirm RX in its place.
+  ptt.press();
+  if (view === 'remote.html') ptt.release();
   ptt.radioTx(true);
   ptt.release();
   if (view === 'remote.html') ptt.lost();  // Also cover a disconnect during release.
@@ -23,8 +38,9 @@ for (const view of ['panel.html', 'remote.html']) {
   p.ctx.status('Connected');
   assert.match(p.$('#st').text(), /RX not confirmed/);
   ptt.radioTx(true);
+  ptt.err('ptt: no TX here');
   ptt.press();
-  assert.deepEqual(sent, ['key PTT 1 1', 'key PTT 0']);
+  assert.deepEqual(sent, ['key PTT 1 3', 'key PTT 0']);
   assert.match(el.textContent, /RX not confirmed/);
   assert.match(p.$('#st').text(), /RX not confirmed/);
   ptt.radioTx(false);

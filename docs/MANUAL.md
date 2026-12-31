@@ -11279,7 +11279,9 @@ shows what the radio did, never what the page hoped:
   radio's microphone is never used in its place.
 - Keying... until the radio confirms it is on the air (within 1.5 s, else
   "No TX: the radio did not key"); ON AIR with the seconds counting; on
-  release Unkeying... until the radio confirms RX.
+  release Unkeying... until the radio confirms RX. If a short press never
+  gets a TX report, the button is ready again after 1.5 s. If TX was
+  reported and RX is still unconfirmed, check the radio before trying again.
 - TX ended, when the radio ended it: the link dropped or stalled, the
   microphone went away, the page lost sight of the key (a tab switch, a call
   on the phone), the lease ran out. The operator presses again, on purpose.
