@@ -11803,11 +11803,17 @@ The server is **off by default**. TCI and Hamlib have their own switches.
    off. Both radios use the existing CI-V address A4, so wfview may show
    an IC-705.
 
-Use a trusted LAN. The login is scrambled on the wire without encryption
-and stored in `/mnt/wfview.conf` on the card. Anyone with access to the
-configurator can change it. Changing the login or switching the server off
-ends the session. A logged-in client can key the radio without a prompt.
-TCI's **Ask before TX** applies only to TCI.
+Use a trusted LAN. wfview's protocol cannot encrypt the login. Anyone who
+captures the network's traffic while you log in can read the user name and
+the password, and key the radio with them. **Use a password that you use
+nowhere else.** The login is stored in `/mnt/wfview.conf` on the card.
+Anyone with access to the configurator can change it. Changing the login or
+switching the server off ends the session. A logged-in client can key the
+radio without a prompt. TCI's **Ask before TX** applies only to TCI.
+
+After five wrong logins from one PC, the radio does not answer that PC's
+logins for a minute. After sixteen from several PCs, it does not answer any
+PC that has not logged in since the radio started.
 
 PTT uses audio from the PC. It requires a TX audio stream, a free transmitter,
 an amateur-band TX frequency and a mode other than CW or CW-R. The radio's
