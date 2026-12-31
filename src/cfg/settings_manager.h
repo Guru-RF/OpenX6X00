@@ -210,7 +210,7 @@ class SettingsManager {
         StorageType::GLOBAL, pending_writes_, &global_params_};
     Parameter<int32_t> p_band_key_mode{"band_key_mode", false, 0, 1,
         StorageType::GLOBAL, pending_writes_, &global_params_};
-    // The empty group selects every row and "-" selects only ungrouped rows.
+    // Keep the original empty selection for all active bands, grouped or not.
     Parameter<std::string> p_band_key_group{"band_key_group", "", band_key_group_validate,
         StorageType::GLOBAL, pending_writes_, {}, &global_params_};
     Parameter<int32_t> p_decoder_open_here{"decoder_open_here", false, 0, 1,

@@ -19,17 +19,18 @@ Open **Band group** in Station on the radio. Reopen the page after editing names
 
 | Choice | Eligible rows |
 | --- | --- |
-| All (default) | All active rows the hardware can tune |
+| Default (no filter) | All active rows the hardware can tune |
 | None | Only active rows with a blank group |
+| All | Active rows with any group name |
 | Named group | Active rows with that exact name |
 
-The mode switch further filters those rows. A renamed or empty group stays selected. If it has no active bands the radio can tune, a BAND press shows **No bands available. Check Band group**. Select the new name or **All**. To browse a group of broadcast or aviation rows, use the appropriate receive mode or turn off mode following.
+The mode switch further filters those rows. A renamed or empty group stays selected. If it has no active bands the radio can tune, a BAND press shows **No bands available. Check Band group**. Select the new name or **Default (no filter)**. To browse a group of broadcast or aviation rows, use the appropriate receive mode or turn off mode following.
 
 Mode-aware BAND steps skip a destination saved with split on and no TX shift. Its two stored VFOs stay together. Ordinary band selection still recalls that pair.
 
 ## Tune with the main dial
 
-Turn on **Main dial follows mode** under **Settings → General → Station** or on the web **Display** page. It starts off. There is no need to create a group or enable the BAND switch. Leave **Band group** on **All** to include every eligible band.
+Turn on **Main dial follows mode** under **Settings → General → Station** or on the web **Display** page. It starts off. There is no need to create a group or enable the BAND switch. Leave **Band group** on **Default (no filter)** to include every eligible band.
 
 In SSB the main dial follows the selected plan's **ALL MODES / SSB** intervals. In CW and CW-R it follows CW intervals and retains the CW direction. Fast turns stop in the first eligible interval. At either end of the plan the dial stays put. Starting outside the built-in plan, for example on CB, 2 m through a transverter or a WR12 frequency, the dial tunes normally in both directions.
 
@@ -64,7 +65,7 @@ Alternate listening dials cover shorter CW segments and plans with a higher star
 
 ## Restore ordinary navigation
 
-Select **All** and turn both **Band keys follow current mode** and **Main dial follows mode** off. This keeps tuned dials and saved groups. Group membership, the switches, selection and dial memories use the existing settings tables. No schema migration is needed. Startup hardware recovery bypasses both filters. The existing **Zoom and step per mode** and **Hand mic UP/DOWN** settings are independent.
+Select **Default (no filter)** and turn both **Band keys follow current mode** and **Main dial follows mode** off. This keeps tuned dials and saved groups. Group membership, the switches, selection and dial memories use the existing settings tables. No schema migration is needed. Startup hardware recovery bypasses both filters. The existing **Zoom and step per mode** and **Hand mic UP/DOWN** settings are independent.
 
 ## Offline regression tests
 

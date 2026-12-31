@@ -1113,10 +1113,13 @@ active bands of the band list, from the frequency up or down.
 
 Under **Settings > General > Station**, **Band keys follow current mode**
 and **Main dial follows mode** are separate options. Both start off.
-Leave **Band group** on **All**, or give bands a group in the web
-configurator under **Frequencies > Bands** and select it on the radio.
+Enter group names in the web configurator under **Frequencies > Bands**.
+Under **Settings > General > Station > Band group** on the radio,
+choose a name, **None** for ticked bands with a blank Group, **All** for
+ticked bands with any group name, or **Default (no filter)** for every
+ticked band.
 If the group is renamed or emptied, the keys report that no bands are
-available. Select the new group or **All** to resume.
+available. Select the new group or **Default (no filter)** to resume.
 
 With mode following on, the BAND keys remember separate SSB and CW
 frequencies per band and VFO. They skip a destination saved with split on

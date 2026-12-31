@@ -93,7 +93,7 @@ lv_res_t lv_async_call_cancel(lv_async_cb_t, void *);
         function(radio, "static qo100_t sat_conv(void) {") +
         function(radio, "int32_t radio_tx_freq(void) {"))
     (d / "group_picker.inc").write_text(
-        section(settings, "static void band_key_group_cb(", "static uint8_t make_station("))
+        section(settings, "static constexpr struct BandGroupChoice", "static uint8_t make_station("))
     assert 'param_switch(row++, 1, 1, SMALL_3, cfg_sm.p_band_key_mode);' in settings
     assert '{"band_key_mode", &cfg_sm.p_band_key_mode, 0, 1}' in (ROOT / "src/cfg_socket.cpp").read_text()
     assert 'wl_row_label(row, "Main dial follows mode");' in settings

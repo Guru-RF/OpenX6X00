@@ -204,27 +204,63 @@ static void wl_row_label(int, const char *) {}
 static lv_obj_t *row_choice(int, int, int, int, const char *, int, void (*)(lv_event_t *), void *) {
     return &picker;
 }
+#define N_(s) (s)
+#define _(s) (s)
 #include "group_picker.inc"
+#undef _
+#undef N_
 
 static void picker_test() {
     sql("INSERT INTO band_params VALUES (5,'band_group','Summits'), (7,'band_group','Field'),"
-        "(8,'band_group','Field'),(9,'band_group','bad'||char(10)||'name')");
+        "(8,'band_group','Field'),(100,'band_group','bad'||char(10)||'name');"
+        "UPDATE bands SET type=0 WHERE id=7");
     auto &group = cfg_sm.p_band_key_group;
-    group.set("Summits");
     assert(make_band_key_group(5) == 6);
-    assert(picker.options == "All\nNone\nField\nSummits" && picker.selected == 3);
-    picker.selected = 2;
-    band_key_group_cb(&picker);
-    assert(group.get() == "Field");
-    sql("UPDATE band_params SET val='Home' WHERE name='band_group' AND val='Field'");
-    make_band_key_group(5);
-    assert(picker.options == "All\nNone\nField\nHome\nSummits" && picker.selected == 2);
+    assert(picker.options == "Default (no filter)\nNone\nAll\nField\nSummits" && picker.selected == 0);
+    start(4, 7090000, radio_mode_lsb);
+    band_step(true);
+    assert(cfg_sm.current_band_id() == 5); // named
+    band_step(true);
+    assert(cfg_sm.current_band_id() == 6); // blank
+
     picker.selected = 1;
     band_key_group_cb(&picker);
     assert(group.get() == "-");
+    band_step(false);
+    assert(cfg_sm.current_band_id() == 4); // None skips Summits
+
+    picker.selected = 2;
+    band_key_group_cb(&picker);
+    make_band_key_group(5);
+    assert(picker.selected == 2);
+    band_step(true);
+    assert(cfg_sm.current_band_id() == 5);
+    band_step(true);
+    assert(cfg_sm.current_band_id() == 8); // All skips blank 6 and unticked 7
+    panel(false);
+    assert(cfg_sm.current_band_id() == 5);
+
+    picker.selected = 3;
+    band_key_group_cb(&picker);
+    assert(group.get() == "Field");
+    start(4, 7090000, radio_mode_lsb);
+    band_step(true);
+    assert(cfg_sm.current_band_id() == 8);
+    sql("UPDATE band_params SET val='Home' WHERE name='band_group' AND val='Field'");
+    make_band_key_group(5);
+    assert(picker.options == "Default (no filter)\nNone\nAll\nField\nHome\nSummits" && picker.selected == 3);
     picker.selected = 0;
     band_key_group_cb(&picker);
     assert(group.get().empty());
+    band_step(false);
+    assert(cfg_sm.current_band_id() == 6);
+
+    sql("DELETE FROM band_params WHERE name='band_group'");
+    make_band_key_group(5);
+    picker.selected = 2;
+    band_key_group_cb(&picker);
+    band_step(true);
+    assert(cfg_sm.current_band_id() == 6 && group_notices == 1); // All has no stops
 }
 
 static void vfo() {

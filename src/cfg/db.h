@@ -334,6 +334,10 @@ class BandParamsTable {
     // The band's row of this param gone: the next load of the band takes its default again
     static bool Remove(int32_t band_id, const char *name);
 
+    // The empty selection leaves navigation unfiltered. Neither token is a valid group name.
+    static constexpr const char *GROUP_NONE = "-";
+    static constexpr const char *GROUP_ALL = "*";
+
     // Read groups and split settings for navigation. Only BAND keys request a dial memory.
     struct KeyRow {
         std::string group;
@@ -342,7 +346,10 @@ class BandParamsTable {
         bool        split = false;
 
         bool in_group(const std::string &selection) const {
-            return selection.empty() || (selection == "-" ? group.empty() : group == selection);
+            if (selection.empty()) return true;
+            if (selection == GROUP_NONE) return group.empty();
+            if (selection == GROUP_ALL) return !group.empty();
+            return group == selection;
         }
     };
     using KeyRows = std::map<int32_t, KeyRow>;
