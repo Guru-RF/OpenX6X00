@@ -1,4 +1,5 @@
 # Host test of the CW Trainer's answers against the real CW decoder (src/cw_decoder, #144): `make` builds and runs it.
+# The GUI key line (#749): known marks and gaps at the keyer's speed, without audio, through cw_trainer_key.cpp.
 # The rules alone: which characters MorseText marks as the trainer's own (MorseText::own), and the pause between the
 # trainer's group and the answer not learned (ElementTimer::turn), the word boundary moving up without it, and the
 # decoder going down to 5 WPM only while the trainer is open (ElementTimer::trainer_range), and the answer holding one
@@ -32,14 +33,14 @@ SRC      := ../../src
 DEPS     ?= ../../build-host/deps
 CXXFLAGS := -std=c++17 -Wall -Wextra -O2 -g -I $(SRC)/cw_decoder -I $(SRC) -I $(DEPS)/include
 DECODER  := morse_text.cpp tone_finder.cpp tone_lock.cpp key_detector.cpp element_timer.cpp receiver.cpp
-HEADERS  := $(wildcard $(SRC)/cw_decoder/*.h) $(SRC)/cw_trainer_answer.h $(SRC)/cw_own_tone.h
+HEADERS  := $(wildcard $(SRC)/cw_decoder/*.h) $(SRC)/cw_trainer_answer.h $(SRC)/cw_trainer_key.h $(SRC)/cw_own_tone.h
 
 all: test
 
-cw_trainer_test: cw_trainer_test.cpp $(addprefix $(SRC)/cw_decoder/,$(DECODER) morse_code.c) $(HEADERS)
+cw_trainer_test: cw_trainer_test.cpp $(SRC)/cw_trainer_key.cpp $(addprefix $(SRC)/cw_decoder/,$(DECODER) morse_code.c) $(HEADERS)
 	mkdir -p build
 	$(CC) -std=gnu11 -O2 -c -o build/morse_code.o $(SRC)/cw_decoder/morse_code.c
-	$(CXX) $(CXXFLAGS) -o $@ cw_trainer_test.cpp $(addprefix $(SRC)/cw_decoder/,$(DECODER)) build/morse_code.o \
+	$(CXX) $(CXXFLAGS) -pthread -o $@ $(filter %.cpp,$^) build/morse_code.o \
 		-L $(DEPS)/lib -Wl,-rpath,$(abspath $(DEPS))/lib -lliquid -lm
 
 test: cw_trainer_test

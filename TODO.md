@@ -670,6 +670,14 @@ QSOs.
   makes (the #55 reply of 29 October). The reporter cared most about the text and the reports, which the text log
   now keeps.
 
+## CW Trainer with a paddle (#749)
+
+On the X6200 and X6100, check Learn, Calls and Practice with a USB paddle, including a quick E after the prompt
+and a call keyed back at a fixed speed. Each character should appear once even at the lowest KEY Volume.
+Host tests only so far. Check which input NY7X uses. The KEY jack still needs the sidetone decoder. Direct
+scoring there needs the base to report the keyer's marks and gaps. X6200 base 1.2.4-rfg9 reports TX through
+the QSK delay, so that flag cannot time them.
+
 ## CW Trainer: the receiver turned down while it is open (#110)
 
 Asked 2026-10-31 (joanpao, #110). The trainer leaves the receiver as it is in Learn, Practice and Calls, so the

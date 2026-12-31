@@ -336,6 +336,7 @@ static uint64_t         resync_time;
 static uint64_t         block_time;     /* the whole register block last sent (resend_all), radio thread only */
 static uint32_t         caps_told;      /* what the base can do as the settings have it (caps_follow) */
 static volatile bool    morse_on;
+static _Atomic(radio_morse_sink_t) morse_sink;
 static volatile uint32_t morse_ms;      /* the GUI's CW key last changed */
 static atomic_ullong    morse_down;     /* the GUI's CW key: 0 up, else when it went down (low half: get_time, never 0)
                                          * and that key-down's own TX time limit, ms (high half), 0 the one set */
@@ -1852,13 +1853,18 @@ void radio_set_rec_moni(bool on) {
     radio_vol_refresh();
 }
 
+void radio_set_morse_sink(radio_morse_sink_t sink) {
+    atomic_store(&morse_sink, sink);
+}
+
 /* own_ms: the TX time limit of this key-down alone (radio_set_morse_key_for), 0: the one set. One word holds it and the
  * key being down, so it is over the moment the key goes up, whoever lets go, or goes down again without it */
 static bool morse_key(bool on, uint32_t own_ms) {
     if (on && tx_refused(TX_BY_MORSE)) {
         return false;
     }
-    if (on && !morse_on) {
+    bool changed = on != morse_on;
+    if (on && changed) {
         open_tx_cw_down();  /* the X6200's open TX still due goes first */
     }
     morse_on = on;
@@ -1868,6 +1874,8 @@ static bool morse_key(bool on, uint32_t own_ms) {
     }
     hw_pin_set(HW_PIN_MORSE_KEY, on);
     atomic_store(&morse_down, on ? (unsigned long long)own_ms << 32 | morse_ms | 1 : 0);
+    radio_morse_sink_t sink = atomic_load(&morse_sink);
+    if (changed && sink) sink(on, get_time());
     return true;
 }
 

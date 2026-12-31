@@ -6153,8 +6153,8 @@ The classic decoder:
 - Your own keying: while the radio keys in CW, with KEY Train on or on the
   air, the base cuts the receiver's audio and puts its sidetone there
   instead, so the decoder shows what you send and the
-  [CW Trainer](#cw-trainer) reads your answers from it. The X6100's base
-  puts it in at full scale. The X6200's base puts it in at the KEY Volume's
+  [CW Trainer](#cw-trainer) reads answers from the KEY jack that way.
+  The X6100's base puts it in at full scale. The X6200's base puts it in at the KEY Volume's
   level, far under a band's: about -89 dBFS at Volume 10 (the default),
   -66 at 40 and -48 at 63, the Moni level not counting (measured on base
   1.0.8). While the X6200 keys in CW the decoder's audio is raised to make
@@ -6802,9 +6802,16 @@ its TX power held at 0 W in every key mode, Manual too (see [CW](#cw)).
   less and less over its first 20 tries; after that it comes up as often as
   the others. Weak and little tried characters come up more often (Stats
   shows the last 20 tries of each).
-- Learn and Calls check your answer with the CW decoder, which hears the
-  radio's group too. The trainer tells the radio's own characters from
-  yours by their dits and dahs, at any speed, and the decoder starts at the
+- With a [USB paddle](#usb-paddle), keyboard paddle or [SmartCW](#smartcw)
+  over MIDI, Learn, Calls and Practice read the key directly (#749).
+  You can answer as soon as the prompt ends. KEY Volume and QSK time
+  have no effect on the score. For a straight key or an external keyer,
+  set KEY Speed close to your sending speed. The first press selects
+  direct reading for that answer, or in Practice until Clear or a mode change.
+- A key or paddle in the **KEY jack** goes to the base, which doesn't
+  report individual dits and dahs. Here the trainer still uses the CW
+  decoder, which hears the radio's group too. The trainer tells the radio's
+  own characters from yours by their dits and dahs, and the decoder starts at the
   key speed. Let the group end before you answer: a character begun less
   than two dots after the group's last element runs into it and goes with
   it (in a group of one "Your turn" stays: key it again). Up to v0.3.8 the
@@ -6818,8 +6825,8 @@ its TX power held at 0 W in every key mode, Manual too (see [CW](#cw)).
   second (from 14 WPM down), with KEY Ratio over 3 more (37.5 dots at
   4.5), in dots of the key speed or of the speed the decoder hears,
   whichever is slower (a straight key slower than KEY Speed is waited for
-  too). The decoder gives a character out when the next one starts, the
-  last one about 8 dots after it ends. Up to v0.3.8 it was 3 s at every
+  too). For the KEY jack the decoder gives a character out when the next
+  one starts, the last one about 8 dots after it ends. Up to v0.3.8 it was 3 s at every
   speed: at 10 WPM, when the group ended in 0 1 9 , or . the answer's last
   character came out later, the answer was a character short and counted
   wrong (slower, more of them).
@@ -6844,8 +6851,8 @@ its TX power held at 0 W in every key mode, Manual too (see [CW](#cw)).
     keys to change it. Before the first call, this also sets the starting
     speed in Adaptive. The hint line shows your speed ("Key back the
     callsign at your 20 WPM").
-  - The decoder listens for each call at the slower of the two speeds,
-    and for your answer at yours. A call more than four times faster than
+  - For the KEY jack the decoder listens for each call at the slower of
+    the two speeds, and for your answer at yours. A call more than four times faster than
     you can cost your answer its first character.
   - The choice is kept for the next time.
 - Start, and Replay (in Learn while it waits for your answer, and in
