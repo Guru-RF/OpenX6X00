@@ -29,6 +29,8 @@ typedef struct {
     bool        connected;      /* logged in to the reflector */
     char        text[128];      /* how it goes, for the screen: where it is connected, who talks, why it is not. Off:
                                  * why, when that was not the last choice */
+    char        ca[NODE_SHA_LEN + 1];   /* the SHA-256 of the CA the reflector shows and nobody has confirmed: it is not
+                                         * logged in to. "" none */
 } node_status_t;
 
 /* The repeater in the session's terms (voice_net.h) */
@@ -42,6 +44,11 @@ void        node_status(node_status_t *out);
 void        node_settings(node_conf_t *out);
 /* A setting changed: a repeater that is on goes on with it, or off when it cannot. NULL done, else why not */
 const char *node_set(node_item_t item, const char *value);
+/* The CA confirmed for the reflector that is set, its SHA-256 (NODE_SHA_LEN + 1). False: none */
+bool        node_ca(char *sha256);
+/* The operator found this SHA-256 (node_status_t.ca) to be the sysop's: a repeater that is on logs in now. NULL done,
+ * else why not */
+const char *node_confirm_ca(const char *sha256);
 
 #ifdef __cplusplus
 }

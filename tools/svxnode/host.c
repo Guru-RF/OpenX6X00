@@ -11,6 +11,8 @@
  *    ptt press|release       the operator's PTT key       cat press|release     the same by CAT
  *    swr                     the SWR protection stops the transmission
  *    status                  = <mode> <connected 0|1> <text>
+ *    ca                      = <the SHA-256 of the CA shown to be confirmed, or -> <the one confirmed, or ->
+ *    confirm <sha256>        the operator says yes to it (Settings' Reflector's CA)
  *  What happens, on stdout after the ms of the PC's monotonic clock:
  *    key on|off              the transmitter              say <text>     a message on the screen
  *    badge <text>            the main screen's badge      speaker        the network's audio path touched the speaker
@@ -455,6 +457,17 @@ static const char *command(char *l) {
         node_status(&s);
         snprintf(text, sizeof(text), "%s %d %s", modes[s.mode], s.connected, s.text);
         return text;
+    } else if (!strcmp(l, "ca")) {
+        static char   text[2 * NODE_SHA_LEN + 2];
+        char          confirmed[NODE_SHA_LEN + 1] = "-";
+        node_status_t s;
+
+        node_status(&s);
+        node_ca(confirmed);
+        snprintf(text, sizeof(text), "%s %s", s.ca[0] ? s.ca : "-", confirmed);
+        return text;
+    } else if (!strcmp(l, "confirm")) {
+        return node_confirm_ca(a);
     }
     return "what?";
 }

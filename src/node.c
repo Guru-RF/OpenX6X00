@@ -41,6 +41,7 @@ static atomic_int mode;             /* node_mode_t, as chosen. It holds while th
 /* What the helper said, from the play thread to the screen */
 static pthread_mutex_t st_lock = PTHREAD_MUTEX_INITIALIZER;
 static svx_state_t     st;
+static char            st_ca[NODE_SHA_LEN + 1];         /* the reflector's CA, not confirmed (node_status_t.ca) */
 static char            off_why[128];    /* why it is off, for Settings: until the next choice or setting */
 
 /* Any thread. NULL: no reason, it was turned off */
@@ -96,7 +97,8 @@ static char *const *n_argv(void) {
 static void n_reset(void) {
     pthread_mutex_lock(&st_lock);
     svx_proto_init(&st);
-    st.conn = SVX_CONN_CONNECTING;
+    st.conn  = SVX_CONN_CONNECTING;
+    st_ca[0] = 0;
     pthread_mutex_unlock(&st_lock);
 }
 
@@ -106,7 +108,9 @@ static void n_line(char *line) {
     svx_ev_t ev;
 
     pthread_mutex_lock(&st_lock);
+    if (!strncmp(line, "ca ", 3)) snprintf(st_ca, sizeof(st_ca), "%s", line + 3);   /* svxnode's own line */
     ev = svx_proto_line(&st, line, get_time(), why, sizeof(why));
+    if (st.conn == SVX_CONN_CONNECTED) st_ca[0] = 0;        /* with the confirmed one, after all */
     vnet_set_connected(st.conn == SVX_CONN_CONNECTED);
     vnet_set_talker(svx_proto_talker(&st) != NULL);
     pthread_mutex_unlock(&st_lock);
@@ -235,16 +239,48 @@ void node_settings(node_conf_t *out) {
     node_conf_read(NODE_DIR, out);
 }
 
-const char *node_set(node_item_t item, const char *value) {
-    const char *why = node_conf_set(NODE_DIR, item, value);
+/* A repeater that is on logs in again with the settings as they are now, or goes off when it cannot */
+static void changed(void) {
     node_mode_t m   = node_mode();
+    const char *why = NULL;
 
-    if (why) return why;
     keep_why(NULL);
-    if (m == NODE_OFF || (!(why = refusal(m)) && vnet_connect(&node_app))) return NULL; /* logged in with the new one */
+    pthread_mutex_lock(&st_lock);
+    st_ca[0] = 0;                           /* what the helper said of it was before the change */
+    pthread_mutex_unlock(&st_lock);
+    if (m == NODE_OFF || (!(why = refusal(m)) && vnet_connect(&node_app))) return;
     node_set_mode(NODE_OFF);
     went_off(why ? why : "The repeater's program does not start");
-    return NULL;
+}
+
+const char *node_set(node_item_t item, const char *value) {
+    const char *why = node_conf_set(NODE_DIR, item, value);
+
+    if (!why) changed();
+    return why;
+}
+
+static bool pki_dir(char *out, size_t cap) {
+    node_conf_t c;
+    char        host[NODE_HOST_MAX + 1];
+    uint16_t    port;
+
+    node_conf_read(NODE_DIR, &c);
+    return node_conf_host(c.reflector, host, &port) && node_conf_pki(NODE_DIR, host, port, out, cap);
+}
+
+bool node_ca(char *sha256) {
+    char pki[384];
+
+    return pki_dir(pki, sizeof(pki)) && node_conf_ca(pki, sha256);
+}
+
+const char *node_confirm_ca(const char *sha256) {
+    char        pki[384];
+    const char *why = "Set the reflector's address first";
+
+    if (pki_dir(pki, sizeof(pki)) && !(why = node_conf_confirm_ca(pki, sha256))) changed();
+    return why;
 }
 
 void node_status(node_status_t *out) {
@@ -259,6 +295,7 @@ void node_status(node_status_t *out) {
         snprintf(out->text, sizeof(out->text), "%s", off_why);
     } else if (!(out->connected = v.connected)) {
         snprintf(out->text, sizeof(out->text), "%s", _(st.why[0] ? st.why : "connecting"));
+        strcpy(out->ca, st_ca);
     } else if ((t = svx_proto_talker(&st))) {
         snprintf(out->text, sizeof(out->text), _("%s talks"), t->call);
     } else {

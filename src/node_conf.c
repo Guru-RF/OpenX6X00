@@ -140,33 +140,58 @@ void node_conf_read(const char *dir, node_conf_t *out) {
     fclose(f);
 }
 
-/* The whole file written beside the old one, on the card, then in its place: a reader sees one or the other */
-static bool save(const char *dir, const node_conf_t *c) {
-    char path[256], tmp[256], tg[16] = "";
-    int  fd, n;
+bool node_conf_write(const char *path, const void *p, size_t n) {
+    char tmp[512];
+    int  fd;
     bool ok;
 
-    path_of(path, sizeof(path), dir, "");
-    path_of(tmp, sizeof(tmp), dir, ".tmp");
-    if (c->talkgroup) snprintf(tg, sizeof(tg), "%u", (unsigned)c->talkgroup);
+    if (snprintf(tmp, sizeof(tmp), "%s.tmp", path) >= (int)sizeof(tmp)) return false;
     fd = open(tmp, O_WRONLY | O_CREAT | O_TRUNC | O_CLOEXEC | O_NOFOLLOW, 0600);
     if (fd < 0) return false;
-    n  = dprintf(fd, "reflector=%s\ncallsign=%s\ntalkgroup=%s\npassword=%s\n", c->reflector, c->callsign, tg,
-                 c->password);
-    ok = n > 0 && fsync(fd) == 0;
+    ok = write(fd, p, n) == (ssize_t)n && fsync(fd) == 0;
     ok = close(fd) == 0 && ok && rename(tmp, path) == 0;
     if (!ok) unlink(tmp);
     return ok;
 }
 
-static void take_offered_ca(const char *dir, const char *reflector) {
-    char     host[NODE_HOST_MAX + 1], pki[384], from[448], to[448];
-    uint16_t port;
+static bool save(const char *dir, const node_conf_t *c) {
+    char path[256], tg[16] = "", text[sizeof(*c) + 64];
+    int  n;
 
-    if (!node_conf_host(reflector, host, &port) || !node_conf_pki(dir, host, port, pki, sizeof(pki))) return;
-    snprintf(from, sizeof(from), "%s/" NODE_CA_OFFERED, pki);
-    snprintf(to, sizeof(to), "%s/" NODE_CA_FILE, pki);
-    rename(from, to);                       /* there is none, but for a reflector that was refused */
+    path_of(path, sizeof(path), dir, "");
+    if (c->talkgroup) snprintf(tg, sizeof(tg), "%u", (unsigned)c->talkgroup);
+    n = snprintf(text, sizeof(text), "reflector=%s\ncallsign=%s\ntalkgroup=%s\npassword=%s\n", c->reflector,
+                 c->callsign, tg, c->password);
+    return n > 0 && n < (int)sizeof(text) && node_conf_write(path, text, (size_t)n);
+}
+
+static bool sha_ok(const char *sha256) {
+    return strlen(sha256) == NODE_SHA_LEN && strspn(sha256, "0123456789abcdef") == NODE_SHA_LEN;
+}
+
+bool node_conf_ca(const char *pki, char *sha256) {
+    char  path[448], line[NODE_SHA_LEN + 2] = "";
+    FILE *f;
+
+    snprintf(path, sizeof(path), "%s/" NODE_CA_SHA, pki);
+    if (!(f = fopen(path, "re"))) return false;
+    if (!fgets(line, sizeof(line), f)) line[0] = 0;
+    fclose(f);
+    line[strcspn(line, "\n")] = 0;
+    if (!sha_ok(line)) return false;
+    strcpy(sha256, line);
+    return true;
+}
+
+const char *node_conf_confirm_ca(const char *pki, const char *sha256) {
+    char path[448], line[NODE_SHA_LEN + 2];
+
+    snprintf(path, sizeof(path), "%s/" NODE_CA_SHA, pki);
+    if (sha_ok(sha256)) {
+        snprintf(line, sizeof(line), "%s\n", sha256);
+        if (node_conf_write(path, line, strlen(line))) return NULL;
+    }
+    return "The repeater's settings cannot be saved";
 }
 
 const char *node_conf_set(const char *dir, node_item_t item, const char *value) {
@@ -195,7 +220,6 @@ const char *node_conf_set(const char *dir, node_item_t item, const char *value) 
     node_conf_read(dir, &c);
     err = put(&c, item, v);
     if (!err && !save(dir, &c)) err = "The repeater's settings cannot be saved";
-    if (!err && item == NODE_SET_REFLECTOR) take_offered_ca(dir, c.reflector);
     close(lock);
     return err;
 }

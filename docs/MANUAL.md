@@ -2346,7 +2346,7 @@ shift row after a band change, the labels in another language.
 | TCI SERVER | on/off, Port / Status (the port, "connected" while a client is), Connected from (the address of each client connected), Clients (Operate or Listen only), Ask before TX (on by default) and Allowed with Forget all (see [TCI server](#tci-server)) |
 | WFVIEW SERVER | [wfview](#wfview-server) switch, user name and password. Off by default |
 | HAMLIB NET RIGCTL | Dial and mode enables [Hamlib NET rigctl](#hamlib-net-rigctl) on TCP port 4533. Off by default |
-| SVXLINK REPEATER | Repeater (Off, the default, Transmit, Receive or Simplex), Status, Reflector, Node callsign, Talkgroup, Password, TX time limit, CW ID and CTCSS tone: the radio as a node on an SvxLink reflector (see [SvxLink repeater](#svxlink-repeater)) |
+| SVXLINK REPEATER | Repeater (Off, the default, Transmit, Receive or Simplex), Status, Reflector, Reflector's CA, Node callsign, Talkgroup, Password, TX time limit, CW ID and CTCSS tone: the radio as a node on an SvxLink reflector (see [SvxLink repeater](#svxlink-repeater)) |
 | TEXT LOG | Keyboard modes (on by default), Size limit (1-100 MB, 10 MB by default): what PSK, Olivia, Contestia, JTTY and RTTY receive and send, on the card (see [Text log of the keyboard modes](#text-log-of-the-keyboard-modes)) |
 
 #### Units
@@ -11840,11 +11840,12 @@ it on.
 
 To set it up:
 
-1. **Reflector**: its name or address, from the reflector's sysop. Add
-   `:port` when the port is not 5300.
+1. **Reflector**: its name, from the reflector's sysop. Add `:port` when the
+   port is not 5300. An address works only if the sysop has put it in the
+   reflector's certificate.
 2. **Talkgroup**: its number. Both sites of a repeater use the same one.
 3. **Password**: the sysop's, for a reflector that works with passwords.
-   Leave it empty for one that works with certificates.
+   Leave it empty for one that works with certificates alone.
 4. **Node callsign**: the name the reflector knows this node by, such as
    ON0XXX-1. Empty, it is the radio's callsign. Every node on a reflector
    needs a name of its own.
@@ -11853,11 +11854,32 @@ To set it up:
    noise and opens on a station.
 6. Choose Transmit, Receive or Simplex. **Status** says when the radio is
    on the reflector, who talks, or why it does not work yet.
+7. The first time, Status says that the reflector's CA is not confirmed.
+   Confirm it as below.
 
-With no password, the radio asks the reflector for a certificate the first
-time. Status then says "waiting for the reflector's sysop to sign the
-certificate of" and the node's callsign. Once the sysop has signed it, the
-radio logs in by itself.
+**Confirm the reflector's CA.** The CA is the certificate with which a
+reflector proves that it is the one you chose. Until you have confirmed it,
+the radio does not log in, and tells the reflector neither its callsign nor
+anything about the password.
+
+1. Press **Show** at **Reflector's CA**. The radio shows the CA's SHA-256:
+   64 digits and letters, in groups of four.
+2. Ask the sysop for it, by telephone or another way that does not go through
+   the reflector. The sysop reads it on the reflector with
+   `sha256sum /var/lib/svxlink/pki/ca-bundle.crt` (the usual folder).
+3. If all of it is the same, choose **Yes, it is the same**. The radio logs
+   in. If not, choose **Cancel**: the address is wrong, or somebody else
+   answers in the reflector's place.
+
+The radio asks this once for each reflector.
+
+The reflector needs SvxLink 25.05 or newer. An older one has no encryption,
+so the radio does not log in to it, also not with a password.
+
+The first time, the radio also asks the reflector for a certificate. With a
+password it logs in without waiting for it. With no password, Status says
+"waiting for the reflector's sysop to sign the certificate of" and the node's
+callsign. Once the sysop has signed it, the radio logs in by itself.
 
 **A repeater on two sites needs two frequencies.** Put the receive site on
 the frequency its users transmit on, and the transmit site on the one they
@@ -11903,18 +11925,22 @@ talkgroup to the air and RF>TG for the receiver to the talkgroup. It turns
 red with [TX] while the repeater transmits and with [ID] during the CW ID,
 and shows [RX>TG] while the receiver goes to the talkgroup.
 
-**What others can read.** With a password, the password itself is never sent,
-but the rest of the connection is not encrypted. With a certificate, the
-login and the audio are encrypted. The first time, the radio keeps the
-reflector's own certificate (its CA), and afterwards talks to no reflector
-that shows another one. When a sysop has replaced it, Status says "the
-reflector has another CA than before". Ask the sysop whether that is right,
-then set the reflector's address again, and the radio takes the new one.
+**What others can read.** The login and the audio are encrypted, with a
+password as well as with a certificate. Others on the network can still see
+which reflector the radio connects to and, once it has a certificate, the
+node's callsign. Everyone on the talkgroup hears what the radio sends to it.
+
+The radio transmits only audio that comes from the reflector you confirmed.
+It logs in to no other one, also when that one answers at the same address.
+When a sysop has replaced the reflector's CA, Status says "the reflector has
+another CA than you confirmed". Ask the sysop whether that is right. Then
+compare and confirm the new one as above.
 
 The settings with the password are in `/mnt/repeater` on the card, and so are
-the key and the certificate. They are not in a Backup and not on the Files
-page. Anyone who has the card can read them. A report for a problem is
-`/mnt/app_logs/repeater.txt` (Files page), without the password or the key.
+the key, the certificate and the CA you confirmed. They are not in a Backup
+and not on the Files page. Anyone who has the card can read them. A report
+for a problem is `/mnt/app_logs/repeater.txt` (Files page), without the
+password or the key.
 
 ## TCI server
 
@@ -13388,7 +13414,7 @@ The DATA partition, readable on a PC.
 | `incoming_log.adi` | put an ADIF log here to import it at the next start; a record with neither OPERATOR nor STATION_CALLSIGN is logged under your callsign |
 | `field/` | Field Ops state and activation logs (`field/logs/`) |
 | `digi_text/` | the [text log of the keyboard modes](#text-log-of-the-keyboard-modes): `YYYY-MM-DD.txt`, a file a UTC day |
-| `repeater/` | the [SvxLink repeater](#svxlink-repeater)'s reflector, talkgroup and password (`repeater.conf`), its key and certificate (`pki/`) |
+| `repeater/` | the [SvxLink repeater](#svxlink-repeater)'s reflector, talkgroup and password (`repeater.conf`), its key, its certificate and the reflector's CA you confirmed (`pki/`) |
 | `conditions.txt` | the Propagation app's last band conditions from hamqsl.com |
 | `iradio/` | the [Internet radio](#internet-radio)'s favourites (`favorites.tsv`: name, address, format, kbps, country and the directory's id, tab-separated, a station a line) and the chosen country (`country`) |
 | `meteo/` | the [Weather](#weather) app's place names (`places.json`), the warnings its notices have shown (`seen`) and, if you put it there, `nominatim.url` |

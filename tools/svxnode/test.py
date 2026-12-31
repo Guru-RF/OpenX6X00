@@ -10,11 +10,13 @@ import concurrent.futures
 import ctypes
 import ctypes.util
 import glob
+import hashlib
 import math
 import os
 import re
 import shutil
 import stat
+import struct
 import subprocess
 import sys
 import tempfile
@@ -24,13 +26,18 @@ import traceback
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
-from reflector import (AUTH, CSR, FLUSH, HEARTBEAT, NODE_INFO, SELECT_TG, Authority, Reflector,  # noqa: E402
-                       number, over, recorded, recorded_26)
+from reflector import (AUTH, CA_BUNDLE, CHALLENGE, CSR, FLUSH, HEARTBEAT, LOGIN, NODE_INFO, PROTO_VER,  # noqa: E402
+                       SELECT_TG, START_TLS, Authority, Reflector, bare, number, over, recorded, recorded_26)
 
 RATE = 44100                                                    # the codec's
-REFLECTOR_OVER = over(recorded("reflector-24.02.txt"), "N0AAA-1")   # 1.2 s of 1100 Hz
+IN_THE_CLEAR = over(recorded("reflector-24.02.txt"), "N0AAA-1")     # 1.2 s of 1100 Hz, as 24.02 sent it
+REFLECTOR_OVER = bare(IN_THE_CLEAR)
 REFLECTOR_HZ, RECEIVER_HZ, TAIL_HZ = 1100, 700, 440
 OFF_BANDS = "Only on 10 m, 8 m, 6 m and 4 m"
+NOT_CONFIRMED = "the reflector's CA is not confirmed: check it below"
+ANOTHER_CA = "the reflector has another CA than you confirmed: ask its sysop why"
+NOT_THIS_CA = "the reflector sent another CA than the one confirmed"
+TOO_OLD = "this reflector has no encryption: it needs SvxLink 25.05 or newer"
 
 _opus = ctypes.CDLL(ctypes.util.find_library("opus"))
 _opus.opus_decoder_create.restype = ctypes.c_void_p
@@ -118,8 +125,18 @@ class Radio:
             r = self.do(c)
             assert r == "ok", f"{c}: {r}"
 
-    def set_up(self, port, password="lab-secret-1", host="127.0.0.1"):
+    def pki(self, port, host="127.0.0.1"):
+        """The folder with a reflector's CA, made as an earlier connection would have"""
+        folder = os.path.join(self.dir, "repeater", "pki", f"{host}_{port}")
+        os.makedirs(folder, 0o700, exist_ok=True)
+        return folder
+
+    def set_up(self, port, password="lab-secret-1", host="127.0.0.1", ca=None):
+        """ca: the SHA-256 the operator confirmed on an earlier day"""
         self.ok(f"set reflector {host}:{port}", "set talkgroup 8", f"set password {password}")
+        if ca:
+            self.pki(port, host)
+            self.ok("confirm " + ca)
 
     def events(self, start):
         with self.more:
@@ -200,7 +217,7 @@ def sent(refl, n):
 
 def reflector_for(radio, mode, **kw):
     refl = Reflector(**kw)
-    radio.set_up(refl.port)
+    radio.set_up(refl.port, ca=refl.sha256())
     radio.ok("mode " + mode)
     assert refl.on.wait(10), f"not logged in: {refl.said} {refl.bad} {radio.do('status')}"
     radio.status(mode + " 1 .*")
@@ -280,7 +297,7 @@ def simplex(radio, folder):
 def off(radio, folder):
     """Off: all filled in, no connection, no packet, no key; switched off, at once"""
     refl = Reflector()
-    radio.set_up(refl.port)
+    radio.set_up(refl.port, ca=refl.sha256())
     radio.ok("hear receiver.s16", "carrier 1500")
     time.sleep(2)
     assert refl.connections == 0 and not refl.got and not radio.helpers(), "off, and it went to the network"
@@ -319,7 +336,7 @@ def off(radio, folder):
 def bands(radio, folder):
     """Off 10 m, 8 m, 6 m and 4 m, or without a transverter on 4 m, no mode starts, and it says why"""
     refl = Reflector()
-    radio.set_up(refl.port)
+    radio.set_up(refl.port, ca=refl.sha256())
     modes = ("transmit", "receive", "simplex")
     for hz in (0, 1840000, 7100000, 14200000, 21300000, 24950000, 27185000, 27999999, 29700001, 39999999, 45000001,
                49999999, 54000001, 69999999, 145500000):
@@ -534,39 +551,60 @@ def lost(radio, folder):
 
 
 def password(radio, folder):
-    """A wrong password: said, nothing keyed; the right one typed while it runs: on"""
+    """A wrong password: said, nothing keyed; the right one typed while it runs: on, and nobody else's audio keys it"""
     refl = Reflector()
-    radio.set_up(refl.port, "wrong")
+    radio.set_up(refl.port, "wrong", ca=refl.sha256())
     radio.ok("mode simplex", "carrier 1000")
     radio.status("simplex 0 .*denied.*")
-    until(lambda: refl.said, ["denied N0BBB"])
+    until(lambda: refl.said, ["ca", "csr", "denied N0BBB"])
     assert not refl.audio() and not radio.keyed()
     args = " ".join(radio.helpers())
     assert "x6100-svxnode" in args and "wrong" not in args, args
-    radio.ok("set password lab-secret-1")
+    radio.ok("mode transmit", "set password lab-secret-1")
     assert refl.on.wait(10)
-    radio.status("simplex 1 127.0.0.1, talkgroup 8")
+    radio.status("transmit 1 127.0.0.1, talkgroup 8")
     assert "conn connected" in radio.log()
     assert "wrong" not in radio.log() and "lab-secret-1" not in radio.log(), "a password in the log"
+
+    # From the reflector's address, while a station talks by its word: an over as protocol 2 took it, in the clear with
+    # the client's id, and one without the key
+    refl.replay(REFLECTOR_OVER[:1])
+    refl.forge([m[:2] + struct.pack(">HH", refl.client_id, n) + m[6:]
+                for n, (_, k, m) in enumerate(IN_THE_CLEAR) if k == "udp"])
+    refl.forge([bytes(4) + os.urandom(8) + m for _, k, m in REFLECTOR_OVER if k == "udp"])
+    time.sleep(0.5)
+    assert not radio.keyed(), "a stranger's audio went on the air"
+    refl.replay(REFLECTOR_OVER)
+    radio.wait("key off")
+    is_reflector_over(radio, 0)
+    refl.forge(list(refl.sealed))                   # the reflector's own, heard on the way and sent again
+    time.sleep(0.7)
+    assert len(radio.keyed()) == 1, "an over went on the air a second time"
     return [refl]
 
 
 def login(radio, folder):
     """What it says to log in is, byte for byte, what the real reflector took"""
     refl = Reflector()
-    radio.ok("set callsign N0CCC-1")
-    radio.set_up(refl.port)
+    radio.set_up(refl.port, ca=refl.sha256())
     radio.ok("mode receive")
-    real = [m.hex() for _, k, m in recorded("reflector-24.02.txt", "to") if k == "tcp" and number(m) != HEARTBEAT]
-    until(lambda: [m.hex() for _, k, m in refl.got if k == "tcp"], real)
+
+    def same(m):
+        """Without what is new in each login: the request's PEM, the audio's key"""
+        if number(m) == NODE_INFO:
+            m = m[:4] + bytes(6) + m[10:12] + bytes(16) + m[28:]
+        return (m[:2] if number(m) == CSR else m).hex()
+
+    real = [same(m) for _, k, m in recorded("password-26.05.txt", "to") if k == "tcp"]
+    until(lambda: [same(m) for _, k, m in list(refl.got) if k == "tcp" and number(m) != HEARTBEAT], real)
     assert refl.on.wait(10) and refl.messages("udp", HEARTBEAT)
     return [refl]
 
 
 def certificate(radio, folder):
-    """A 26.05 reflector: its CA, the request, the sysop's signature, the login; overs both ways under the UDP's cipher"""
+    """No password: the request, the sysop's signature, the login; overs both ways under the UDP's cipher"""
     refl = Reflector(Authority(os.path.join(folder, "ca")))
-    radio.set_up(refl.port, "", "localhost")
+    radio.set_up(refl.port, "", "localhost", refl.sha256())
     radio.ok("mode simplex")
     radio.status("simplex 0 waiting for the reflector's sysop to sign the certificate of N0BBB")
     until(lambda: refl.said, ["ca", "csr"])         # no password: the challenge that follows is not answered
@@ -590,52 +628,100 @@ def certificate(radio, folder):
     return [refl]
 
 
+def nothing_given(refl):
+    """A reflector whose CA nobody confirmed was told the protocol's version, and no more"""
+    assert refl.types() == {("tcp", PROTO_VER)}, f"it was given {refl.types()}"
+
+
 def other_ca(radio, folder):
-    """Another reflector, or somebody else, at the address: nothing given to it, until its address is set again"""
-    first = Reflector(Authority(os.path.join(folder, "ca")))
-    first.signs = True
-    radio.set_up(first.port, "", "localhost")
-    radio.ok("mode receive")
-    assert first.on.wait(15), first.said
-    own, other = first.authority, Authority(os.path.join(folder, "other"))
-    offered = lambda: len(glob.glob(radio.dir + "/repeater/pki/*/*.offered"))
-
-    def turn_on(authority, status):
-        radio.ok("mode off")
-        until(first.on.is_set, False)
-        first.authority, first.impostor = authority, authority is other
-        first.said.clear()
-        first.got.clear()
-        radio.ok("mode receive")
-        radio.status(status)
-
-    refused = "receive 0 the reflector has another CA than before: if its sysop says so, set its address again"
-    turn_on(other, refused)
-    assert offered() == 1
-    turn_on(own, "receive 1 .*")
-    assert offered() == 0, "the stranger's CA is still there for the operator to believe by accident"
-    turn_on(other, refused)
+    """A reflector gets nothing from us before the operator confirms its CA, nor does another one that comes after it"""
+    refl = Reflector(Authority(os.path.join(folder, "ca")))
+    refl.signs = True
+    own, other = refl.authority, Authority(os.path.join(folder, "other"))
+    mine, theirs = (hashlib.sha256(a.bundle).hexdigest() for a in (own, other))
+    kept = os.path.join(radio.pki(refl.port, "localhost"), "ca-bundle.crt")
+    with open(kept, "wb") as f:
+        f.write(own.bundle)                         # by a build that asked nobody: it counts for nothing
+    radio.set_up(refl.port, "", "localhost")
     radio.ok("carrier 1500")
-    time.sleep(1)
-    given = [m.hex()[:40] for what in (AUTH, CSR, NODE_INFO) for _, m in first.messages("tcp", what)]
-    assert not given and not first.messages("udp", 1), f"it gave {given} to a reflector it does not know"
-    assert all(s == "ca" or s.startswith("tls") for s in first.said), first.said
-    first.impostor = False              # the sysop's own new one, after all
-    radio.ok(f"set reflector localhost:{first.port}")
-    assert first.on.wait(15), first.said
+    # TLS started, or a CA sent, without a word of what it is: neither gets past the operator
+    for refl.unasked, why in ((struct.pack(">H", START_TLS), "the encrypted connection cannot be set up"),
+                              (struct.pack(">HH", CA_BUNDLE, len(own.bundle)) + own.bundle, NOT_THIS_CA)):
+        radio.ok("mode off", "mode receive")
+        radio.status("receive 0 " + re.escape(why))
+    refl.unasked = None
+    assert radio.do("ca") == "- -"
+    radio.ok("mode off", "mode receive")
+    radio.status("receive 0 " + re.escape(NOT_CONFIRMED))
+    assert radio.do("ca") == mine + " -"
+    # The address set again and the repeater turned on again are not the operator's word for a CA
+    for n, again in enumerate((f"set reflector localhost:{refl.port}", "mode off"), refl.connections + 1):
+        radio.ok(again, "mode receive")
+        until(lambda: refl.connections, n)
+        until(lambda: radio.do("ca"), mine + " -")
+    for wrong in ("", "0" * 63, "0" * 65, "g" * 64, mine.upper(), mine[:-1] + "\t"):
+        assert radio.do("confirm " + wrong) != "ok", f"\"{wrong}\" taken for a SHA-256"
+    assert radio.do("ca") == mine + " -"
+    assert mine in radio.log(), "it is not in the log, to be copied from there"
+    nothing_given(refl)
+    radio.ok("confirm " + mine)
+    assert refl.on.wait(15), f"{refl.said} {radio.do('status')}"
     radio.status("receive 1 .*")
-    assert offered() == 0
-    return [first]
+    assert radio.do("ca") == "- " + mine
+
+    def turn_on(authority, status, impostor=False, claim=None, bundle=None):
+        radio.ok("mode off")
+        until(refl.on.is_set, False)
+        refl.authority, refl.impostor, refl.claim, refl.bundle = authority, impostor, claim, bundle
+        refl.said.clear()
+        refl.got.clear()
+        radio.ok("mode receive")
+        radio.status("receive " + status)
+
+    def refused(why, **kw):
+        turn_on(other, "0 " + re.escape(why), True, **kw)
+        given = [m.hex()[:40] for what in (AUTH, CSR, NODE_INFO) for _, m in refl.messages("tcp", what)]
+        assert not given and not refl.messages("udp", 1), f"it gave {given} to a reflector it does not know"
+
+    refused(ANOTHER_CA)
+    assert radio.do("ca") == f"{theirs} {mine}"
+    turn_on(own, "1 .*")
+    assert radio.do("ca") == "- " + mine, "the stranger's CA is still there, to be confirmed by accident"
+    # It says that it has the confirmed CA, which anybody can ask the reflector for
+    refused("the reflector's certificate is not from the CA it says it has", claim=own.bundle)
+    os.unlink(kept)
+    refused(NOT_THIS_CA, claim=own.bundle, bundle=other.bundle)
+    turn_on(own, "1 .*")
+    refused(ANOTHER_CA)
+    radio.ok("carrier 1500", f"set reflector localhost:{refl.port}")        # the address again: no word for a CA
+    until(lambda: radio.do("ca"), f"{theirs} {mine}")
+    time.sleep(1)
+    assert not refl.messages("tcp", CSR) and not refl.messages("udp", 1)
+    refl.impostor = False                           # the sysop's own new one, after all
+    radio.ok("confirm " + theirs)
+    assert refl.on.wait(15), refl.said
+    radio.status("receive 1 .*")
+    assert radio.do("ca") == "- " + theirs
+    # The sysop adds a certificate to the bundle: the reflector still proves the confirmed one, so nobody is asked
+    turn_on(other, "1 .*", bundle=other.bundle + own.bundle)
+    assert radio.do("ca") == "- " + theirs
+    return [refl]
 
 
 def old(radio, folder):
-    """No password on a reflector without certificates (24.02): said, no login"""
-    refl = Reflector(old=True)
-    radio.set_up(refl.port, "")
-    radio.ok("mode receive")
-    radio.status("receive 0 this reflector has no certificates: set its password")
-    until(lambda: refl.said, ["downgrade"])
-    return [refl]
+    """A reflector without encryption (24.02), or one that asks for the password before it: refused, no login"""
+    for refl, said in ((Reflector(old=True), "downgrade"), (Reflector(), "unasked")):
+        refl.unasked = LOGIN[CHALLENGE]
+        for n, given in enumerate(("lab-secret-1", ""), 1):
+            radio.ok("mode off")
+            radio.set_up(refl.port, given, ca=refl.sha256())
+            radio.ok("mode receive")
+            until(lambda: refl.said, [said] * n)
+            radio.status("receive 0 " + re.escape(TOO_OLD))
+        nothing_given(refl)
+        refl.close()
+        assert not refl.bad, refl.bad
+    return []
 
 
 TESTS = [simplex, off, receive, ident, transmit, limit, certificate, lost, stopped, other_ca, operator, leaves, bands,

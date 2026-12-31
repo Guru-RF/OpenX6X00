@@ -1,8 +1,9 @@
 """A stand-in for SvxLink's reflector on 127.0.0.1, for one node at a time: what it sends is what the real ones sent
 (recorded/), what it is sent is kept for the test to look at.
 
-Version 2 (24.02): the password, UDP in the clear. Version 3 (26.05): TLS with the node's certificate, UDP under
-AES-128-GCM. The certificates are made with the openssl command, the UDP's cipher is libcrypto's, through ctypes.
+It speaks protocol 3 as 26.05 does: its CA, TLS, the node's certificate or the request for one and the password, UDP
+under AES-128-GCM. An old one (24.02) has protocol 2 alone and says so. The certificates are made with the openssl
+command, the UDP's cipher is libcrypto's, through ctypes.
 
 SPDX-License-Identifier: LGPL-2.1-or-later
 Copyright (c) 2026 Joeri Van Dooren ON6URE / Guru-RF
@@ -17,6 +18,7 @@ import socket
 import ssl
 import struct
 import subprocess
+import tempfile
 import threading
 import time
 
@@ -41,6 +43,11 @@ def recorded(name, way="from"):
 
 def number(m):
     return struct.unpack_from(">H", m)[0]
+
+
+def bare(messages):
+    """24.02's messages as protocol 3 has them: a datagram without the client's id and its number, the cipher counts"""
+    return [(ms, kind, m[:2] + m[6:] if kind == "udp" else m) for ms, kind, m in messages]
 
 
 def over(messages, call=None):
@@ -127,18 +134,37 @@ class Authority:
             return f.read()
 
 
+_lab, _lab_lock = [], threading.Lock()
+
+
+def lab():
+    """The certificates of the reflectors that no test gives its own, made once"""
+    with _lab_lock:
+        if not _lab:
+            folder = tempfile.TemporaryDirectory(prefix="svxnode-ca-")
+            _lab.extend((Authority(os.path.join(folder.name, "ca")), folder))
+        return _lab[0]
+
+
+LOGIN = {number(m): m for _, kind, m in recorded("password-26.05.txt") if kind == "tcp"}
+
+
 class Reflector:
     def __init__(self, authority=None, password="lab-secret-1", old=False, port=0):
-        self.authority, self.password, self.old = authority, password, old
+        self.authority, self.password, self.old = authority or lab(), password, old
+        self.bundle = None              # the CA it sends, when that is not its authority's alone
+        self.claim = None               # the CA it says it has, when that is another than the one it sends
         self.signs = False              # the sysop has signed the certificates asked for
         self.impostor = False           # it looks at no certificate of the node's, and asks for all it can get
+        self.unasked = None             # a message it sends at once, in the clear and in place of its CA's SHA-256
         self.connections = 0
         self.got = []                   # (monotonic ms, "tcp" | "udp", message) from the node, the audio opened
         self.bad = []                   # what it sent that a real reflector would not take
         self.said = []                  # "login", "csr", "denied", ...
         self.on = threading.Event()     # a node is logged in and heard on UDP
         self.lag = 0                    # s until it says that the node's over has ended, as over a slow line
-        self.client_id = 55033          # as in the recording, so that its datagrams go as they are
+        self.client_id = number(LOGIN[SERVER_INFO][4:])
+        self.sealed = []                # the datagrams it sent, as they were on the wire
         self.lock = threading.Lock()
         self.conn = self.peer = self.key = None
         self.tls = False
@@ -160,13 +186,26 @@ class Reflector:
     def messages(self, kind, what):
         return [(ms, m) for ms, k, m in list(self.got) if k == kind and number(m) == what]
 
+    def sha256(self):
+        """What the sysop reads from the CA bundle"""
+        return hashlib.sha256(self.bundle or self.authority.bundle).hexdigest()
+
+    def types(self):
+        """What kinds of messages the node sent"""
+        return {(kind, number(m)) for _, kind, m in list(self.got)}
+
     def audio(self):
         """The Opus packets the node sent: (ms, packet)"""
-        head = 4 if self.key else 8
-        return [(ms, m[head:]) for ms, m in self.messages("udp", AUDIO)]
+        return [(ms, m[4:]) for ms, m in self.messages("udp", AUDIO)]
+
+    def forge(self, datagrams):
+        """Sent as they are from the reflector's address, as a stranger on the way there can"""
+        for d in datagrams:
+            self.udp.sendto(d, self.peer)
+            time.sleep(0.02)
 
     def replay(self, messages, times=1):
-        """Recorded messages at their pace, the datagrams with this session's sequence or key"""
+        """Recorded messages at their pace, the datagrams under this session's key"""
         start = time.monotonic()
         for _ in range(times):
             for ms, kind, m in messages:
@@ -197,16 +236,14 @@ class Reflector:
 
     def _send(self, kind, m):
         with self.lock:
-            if kind == "udp" and not self.peer:
-                raise OSError("no node")
             if kind == "tcp":
                 self.conn.sendall(struct.pack(">I", len(m)) + m)
                 return
-            if self.key:
-                c = struct.pack(">I", self.out)
-                self.udp.sendto(c + gcm(True, self.key, self.iv + b"\0\0" + c, c, m), self.peer)
-            else:
-                self.udp.sendto(m[:4] + struct.pack(">H", self.out & 0xffff) + m[6:], self.peer)
+            if not self.peer:
+                raise OSError("no node")
+            c = struct.pack(">I", self.out)
+            self.sealed.append(c + gcm(True, self.key, self.iv + b"\0\0" + c, c, m))
+            self.udp.sendto(self.sealed[-1], self.peer)
             self.out += 1
 
     def _read(self, n):
@@ -259,45 +296,45 @@ class Reflector:
 
     def _node(self):
         version = struct.unpack(">HH", self._expect(PROTO_VER)[2:])
-        if version[0] == 3 and (self.old or not self.authority):
+        if version != (3, 0):
+            self.bad.append(f"protocol {version}")
+            return
+        if self.old:
             self._send("tcp", struct.pack(">HHH", DOWNGRADE, 2, 0))     # 24.02's answer: it waits for the node to go
             self.said.append("downgrade")
             self._message()
-        if version[0] == 3:
-            if not self._encrypt():
-                return
-        elif not self._password(self._expect_password):
-            return
-        self._login()
+        elif self.unasked:
+            self._send("tcp", self.unasked)
+            self.said.append("unasked")
+            self._message()
+        elif self._encrypt():
+            self._login()
 
-    def _password(self, read):
-        challenge = recorded("reflector-24.02.txt")[0][2]
-        self._send("tcp", challenge)
-        call, digest = read()
-        self.call = call
-        if digest != hmac.new(self.password.encode(), challenge[4:], hashlib.sha1).digest() or self.authority:
-            self._send("tcp", struct.pack(">HH", ERROR, 13) + b"Access denied")
-            self.said.append(f"denied {call}")
-            time.sleep(0.2)
-            return False
-        self._send("tcp", struct.pack(">H", AUTH_OK))
-        return True
-
-    def _expect_password(self):
+    def _password(self):
+        self._send("tcp", LOGIN[CHALLENGE])
         m = self._expect(AUTH)
         n = number(m[2:])
         if len(m) != 6 + n + 20 or number(m[4 + n:]) != 20:
             self.bad.append("the password's answer is not call and digest")
             raise EOFError
-        return m[4:4 + n].decode(), m[6 + n:]
+        self.call = m[4:4 + n].decode()
+        if m[6 + n:] != hmac.new(self.password.encode(), LOGIN[CHALLENGE][4:], hashlib.sha1).digest():
+            self._send("tcp", struct.pack(">HH", ERROR, 13) + b"Access denied")
+            self.said.append(f"denied {self.call}")
+            time.sleep(0.2)
+            return False
+        self._send("tcp", LOGIN[AUTH_OK])
+        return True
 
     def _encrypt(self):
         a = self.authority
-        self._send("tcp", struct.pack(">HHH", CA_INFO, len(a.bundle), 32) + hashlib.sha256(a.bundle).digest())
+        bundle = self.bundle or a.bundle
+        claim = self.claim or bundle
+        self._send("tcp", struct.pack(">HHH", CA_INFO, len(claim), 32) + hashlib.sha256(claim).digest())
         m = self._message()
         if number(m) == CA_ASKED:
             field = lambda b: struct.pack(">H", len(b)) + b
-            self._send("tcp", struct.pack(">H", CA_BUNDLE) + field(a.bundle) + field(bytes(256)) + field(a.bundle))
+            self._send("tcp", struct.pack(">H", CA_BUNDLE) + field(bundle) + field(bytes(256)) + field(bundle))
             self.said.append("ca")
             m = self._message()
         if number(m) != START_TLS_ASKED:
@@ -320,26 +357,24 @@ class Reflector:
         m = self._expect(CSR)
         if number(m[2:]) != len(m) - 4:
             self.bad.append("the request is not one string")
-        with open(a.path("node.csr"), "wb") as f:
-            f.write(m[4:])
         self.said.append("csr")
         if self.signs:
+            with open(a.path("node.csr"), "wb") as f:
+                f.write(m[4:])
             pem = a.sign("node") + a.bundle
             self._send("tcp", struct.pack(">HH", CERT, len(pem)) + pem)
             self._message()             # the node hangs up and logs in with it
             return False
-        return self._password(self._expect_password)
+        return self._password()
 
     def _login(self):
-        info = recorded("reflector-24.02.txt")[2][2]
-        self._send("tcp", info[:4] + struct.pack(">H", self.client_id) + info[6:])
+        self._send("tcp", LOGIN[SERVER_INFO])
         m = self._expect(NODE_INFO)
-        if self.tls:
-            if number(m[2:]) != 6 or number(m[10:]) != 16:
-                self.bad.append("no IV and key in the node's 006f")
-                return
-            self.iv, self.key = m[4:10], m[12:28]
-            self._send("tcp", struct.pack(">H", START_UDP))
+        if number(m[2:]) != 6 or number(m[10:]) != 16:
+            self.bad.append("no IV and key in the node's 006f")
+            return
+        self.iv, self.key = m[4:10], m[12:28]
+        self._send("tcp", LOGIN[START_UDP])
         self.said.append("login")
         while True:
             m = self._message()
@@ -353,17 +388,12 @@ class Reflector:
             except OSError:
                 return
             now = time.monotonic() * 1000
-            m = d
-            if self.key:
-                c = d[:4]
-                aad = d[:6] if c == bytes(4) else c
-                m = gcm(False, self.key, self.iv + struct.pack(">H", self.client_id) + c, aad, d[len(aad) + 8:],
-                        d[len(aad):len(aad) + 8])
-                if m is None:
-                    self.bad.append("a datagram that does not open")
-                    continue
-            elif len(d) < 6 or number(d[2:]) != self.client_id:
-                self.bad.append("a datagram without the client's id")
+            c = d[:4]
+            aad = d[:6] if c == bytes(4) else c
+            m = self.key and gcm(False, self.key, self.iv + struct.pack(">H", self.client_id) + c, aad,
+                                 d[len(aad) + 8:], d[len(aad):len(aad) + 8])
+            if not m:
+                self.bad.append("a datagram that does not open")
                 continue
             self.got.append((now, "udp", m))
             if self.peer is None:
@@ -376,7 +406,7 @@ class Reflector:
                     self._talker(TALKER_START)
                 elif number(m) == FLUSH:
                     threading.Timer(self.lag, self._talker, (TALKER_STOP,)).start()
-                    self._send("udp", struct.pack(">H", FLUSHED) + (b"" if self.key else m[2:]))
+                    self._send("udp", struct.pack(">H", FLUSHED))
             except OSError:
                 pass                    # the node has gone meanwhile
 

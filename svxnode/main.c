@@ -11,6 +11,8 @@
  *  16 kHz, mono; anything else is lines of text, the ones svxconnect --stdio speaks (src/svx_proto.h):
  *
  *    to the GUI     hello, error <why> (it cannot start and ends), conn ..., server ..., tg <n> 1,
+ *                   ca <sha256>                the reflector's CA, which the operator has not confirmed (link.h). This
+ *                                              one is ours, svxconnect has no such line
  *                   active [<tg>:<call>:0]     another station's audio is coming, or has ended
  *                   tx on <tg>, tx off [<why>], refused <why>
  *    from the GUI   ptt on, ptt off            our over to the talkgroup, its audio between them
