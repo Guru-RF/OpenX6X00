@@ -4531,6 +4531,54 @@ msgid "BAND\tACTIVITY\t\tSPOTS\tRBN\tHEARD YOU\t"
 msgstr "BAND\tACTIVITEIT\t\tSPOTS\tRBN\tHOORDE JE\t"
 
 #: src/dialog_field.c
+msgid "Competitions"
+msgstr ""
+
+#: src/dialog_field.c
+msgid ""
+"Contest\n"
+"calendar"
+msgstr ""
+
+#: src/dialog_field.c
+msgid "No contests saved for the next 8 days"
+msgstr ""
+
+#: src/dialog_field.c
+#, c-format
+msgid "Last sync %s UTC"
+msgstr ""
+
+#: src/dialog_field.c
+msgid "No calendar saved"
+msgstr ""
+
+#: src/dialog_field.c
+msgid "Press Sync while online"
+msgstr ""
+
+#: src/dialog_field.c
+msgid "Syncing contests..."
+msgstr ""
+
+#: src/dialog_field.c
+#, c-format
+msgid "Contest sync failed: %s"
+msgstr ""
+
+#: src/dialog_field.c
+msgid "8 DAYS"
+msgstr ""
+
+#: src/dialog_field.c
+msgid "WA7BNM Contest Calendar"
+msgstr ""
+
+#: src/dialog_field.c
+msgid "\tSTART UTC\tEND UTC\tCONTEST"
+msgstr ""
+
+#: src/dialog_field.c
 #, c-format
 msgid "%s LOGBOOK  %s  #FF2020 TEST#"
 msgstr "%s LOGBOEK  %s  #FF2020 TEST#"
@@ -5144,7 +5192,7 @@ msgstr "geen - koptelefoon, TCI of de browser"
 msgid "   last over: "
 msgstr "   laatste over: "
 
-#: src/dialog_freedv.c
+#: src/dialog_field.c src/dialog_freedv.c
 msgid "Sync"
 msgstr ""
 
@@ -5559,7 +5607,7 @@ msgstr "DX-call:"
 msgid "QSO cleared"
 msgstr "QSO gewist"
 
-#: src/dialog_meteo.c
+#: src/dialog_field.c src/dialog_meteo.c
 msgid "Now"
 msgstr "Nu"
 

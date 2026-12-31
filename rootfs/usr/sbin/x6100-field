@@ -11,6 +11,7 @@
 #   x6100-field hota-spot --call C --freq-khz F --ref R --mode M [--comments T]     (key in <dir>/hota.conf)
 #   x6100-field wwff-spot --call C --freq-khz F --ref R --mode M [--comments T]     (key in <dir>/wwff.conf)
 #   x6100-field qrz-upload FILE.adi         "ok <sent> <dup>"
+#   x6100-field contests                    contests.tsv (UTC start and end in seconds, name), "ok <count>"
 #
 # <dir> is /mnt/field (env X6100_FIELD_DIR). refs.tsv, tab separated, no header:
 #   P ref name lat lon "" ""     S ref name lat lon alt_m points     B/H/F/T/C/M/L/K ref name lat lon "" ""
@@ -36,9 +37,12 @@ import time
 import urllib.error
 import urllib.parse
 import urllib.request
-from datetime import date
+from datetime import date, datetime, timezone
 
 FIELD_DIR = os.environ.get("X6100_FIELD_DIR", "/mnt/field")
+# Public iCal export of the calendar linked on https://www.contestcalendar.com/
+# (WA7BNM Contest Calendar). Only the operator's Sync command reads it.
+CONTEST_ICS = "https://calendar.google.com/calendar/ical/9o3or51jjdsantmsqoadmm949k%40group.calendar.google.com/public/basic.ics"
 POTA_CSV = "https://pota.app/all_parks_ext.csv"
 SOTA_CSV = "https://storage.sota.org.uk/summitslist.csv"
 WWBOTA_CSV = "https://api.wwbota.org/bunkers/?format=CSV"
@@ -64,7 +68,7 @@ LIST_TIMEOUT = 60   # per read: the radio's WiFi can stall for a while
 RETRIES = 5
 # The whole run, after which the helper gives up with "error timed out": the GUI runs one job at a
 # time and would wait forever for a stuck one (a DNS lookup or a connect that never returns)
-RUN_LIMIT = {"update": 2700}   # ten lists, ~93 MB when none is unchanged (the web server waits 2760 s)
+RUN_LIMIT = {"update": 2700, "contests": 120}
 RUN_LIMIT_DEFAULT = 600
 user_agent = "OpenX6X00/unknown"
 # wwbota.org and cqhota.app: the firmware version (the GUI sets X6100_FW) and a contact
@@ -528,6 +532,87 @@ def fetch_list(url, parse, out, path, kind, etags, site, progress):
     return n
 
 
+def ics_lines(stream):
+    """Unfold before decoding: a fold may split a UTF-8 character."""
+    line = b""
+    total = 0
+    while raw := stream.readline(8192):
+        total += len(raw)
+        if total > 32 * 1024 * 1024 or len(raw) == 8192 or len(line) > 16384:
+            raise Fail("calendar too large")
+        raw = raw.rstrip(b"\r\n")
+        if raw.startswith((b" ", b"\t")):
+            line += raw[1:]
+        else:
+            if line:
+                yield line.decode("utf-8")
+            line = raw
+    if line:
+        yield line.decode("utf-8")
+
+
+def contests(stream, now):
+    """WA7BNM publishes individual sessions with UTC DTSTART and DTEND.
+    Keep upcoming sessions even beyond eight days so the window can move offline."""
+    lines = ics_lines(stream)
+    if next(lines, "").lstrip("\ufeff") != "BEGIN:VCALENDAR":
+        raise Fail("not a calendar")
+    fmt = "%Y%m%dT%H%M%SZ"
+    cutoff = time.strftime(fmt, time.gmtime(now))
+    rows = set()
+    event = None
+    for line in lines:
+        if line == "END:VCALENDAR" and event is None:
+            if not rows:
+                raise Fail("no upcoming contests")
+            return sorted(rows)
+        if line == "BEGIN:VEVENT":
+            if event is not None:
+                raise Fail("incomplete contest")
+            event = {}
+        elif line == "END:VEVENT" and event is not None:
+            fields, event = event, None
+            # The feed includes years of history. Skip those before parsing dates.
+            if fields.get("DTEND", "") <= cutoff or fields.get("STATUS") == "CANCELLED":
+                continue
+            try:
+                start, end = (int(datetime.strptime(fields[k], fmt).replace(tzinfo=timezone.utc).timestamp())
+                              for k in ("DTSTART", "DTEND"))
+            except (KeyError, ValueError):
+                continue
+            name = re.sub(r"\\([\\,;nN])", lambda m: " " if m[1] in "nN" else m[1], fields.get("SUMMARY", ""))
+            name = " ".join(name.split()).encode("utf-8")[:128].decode("utf-8", "ignore")
+            if name and "\0" not in name and start < end and end > now:
+                rows.add((start, end, name))
+                if len(rows) > 2048:
+                    raise Fail("too many contests")
+        elif event is not None:
+            key, _, value = line.partition(":")
+            key = key.split(";", 1)[0].upper()
+            if key in ("DTSTART", "DTEND", "SUMMARY", "STATUS"):
+                event[key] = value
+    raise Fail("incomplete calendar")
+
+
+def cmd_contests(args):
+    with open_url(CONTEST_ICS, headers={"Accept": "text/calendar"}) as stream:
+        rows = contests(stream, time.time())
+    os.makedirs(FIELD_DIR, exist_ok=True)
+    path = os.path.join(FIELD_DIR, "contests.tsv")
+    tmp = path + ".tmp"
+    try:
+        with open(tmp, "w", encoding="utf-8") as out:
+            for start, end, name in rows:
+                out.write(f"{start}\t{end}\t{name}\n")
+            out.flush()
+            os.fsync(out.fileno())
+        os.replace(tmp, path)
+    finally:
+        if os.path.exists(tmp):
+            os.remove(tmp)
+    return f"ok {len(rows)}"
+
+
 def cmd_update(args):
     os.makedirs(FIELD_DIR, exist_ok=True)
     # One update at a time (the radio and the web page can both start one)
@@ -781,6 +866,7 @@ def main(argv):
     p = sub.add_parser("update", parents=[common])
     p.add_argument("--skip", default="")   # letters of the lists not to download ("HF")
     p.set_defaults(func=cmd_update)
+    sub.add_parser("contests", parents=[common]).set_defaults(func=cmd_contests)
     p = sub.add_parser("pota-spot", parents=[common])
     p.add_argument("--freq-khz", required=True)
     p.add_argument("--ref", required=True)

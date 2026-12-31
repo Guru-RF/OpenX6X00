@@ -7138,11 +7138,14 @@ or a long-press action. GEN or Radio goes back to the normal screen.
 | **Logbook** | |
 | ![Field Ops logbook](screenshots/field_log.png) | |
 
-Home: a row of sixteen tiles, LOG first, then NOTA, SOTA, GMA, POTA, WWBOTA, HOTA,
-WWFF, TOTA, WCA, MOTA, LH, Tiles, LLOTA, XOTA and Bands. Six and a half fit on the screen (five and a half
-with VISION): the row scrolls along as the MFK moves, and Bands is one MFK
+Home: a row of eighteen tiles, LOG first, then NOTA, SOTA, GMA, POTA, WWBOTA, HOTA,
+WWFF, TOTA, WCA, MOTA, LH, Tiles, LLOTA, XOTA, Bands, Maps and Competitions. Six and a half fit on the screen (five and a half
+with VISION): the row scrolls along as the MFK moves, and Competitions is one MFK
 step left of LOG. A press opens. On the PC a drag scrolls the row and a click
 opens a tile.
+
+In **Field Ops > Competitions**, press **Sync** while online to save the [WA7BNM Contest Calendar](https://www.contestcalendar.com/)
+and browse the next eight days offline, including contests in progress and all start and end times in UTC.
 
 SOTA / POTA, before the activation:
 

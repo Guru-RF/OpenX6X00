@@ -20,6 +20,7 @@ WWBOTA, HOTA, Bands and Log icons the project was forked with:
                              colours around you in the middle
   maps_96.png, maps_64.png   MAPS, the offline maps: a map folded in three in the tile's teal, a road across it, a
                              pin, and a download arrow in a white ring
+  contests_96.png, contests_64.png   Competitions, an eight-day calendar
 
   python3 tools/icons/mkfield.py rootfs/usr/share/x6100/field
 
@@ -377,14 +378,29 @@ def mountain(size):
     return im.resize((size, size), Image.LANCZOS)
 
 
+def calendar(size):
+    im, d, p, u = canvas(size)
+    d.rounded_rectangle([p(7, 15), p(93, 91)], radius=u(8), fill=SAIL)
+    d.rounded_rectangle([p(7, 15), p(93, 38)], radius=u(8), fill=GLASS)
+    d.rectangle([p(7, 30), p(93, 38)], fill=GLASS)
+    for x in (26, 74):
+        d.rounded_rectangle([p(x - 4, 6), p(x + 4, 28)], radius=u(4), fill=GALLERY)
+    for y in (46, 67):
+        for x in (16, 35, 54, 73):
+            d.rounded_rectangle([p(x, y), p(x + 12, y + 14)], radius=u(2),
+                                fill=BEACON if (x, y) == (54, 46) else GALLERY)
+    return im.resize((size, size), Image.LANCZOS)
+
+
 def main():
     out = sys.argv[1] if len(sys.argv) > 1 else "rootfs/usr/share/x6100/field"
     os.makedirs(out, exist_ok=True)
     for name, draw in (("wwff", leaf), ("tota", tower), ("wca", castle), ("mota", windmill), ("lh", lighthouse),
-                       ("tiles", tiles), ("llota", lake), ("gma", mountain), ("xota", bunker), ("nota", radar), ("maps", folded_map)):
+                       ("tiles", tiles), ("llota", lake), ("gma", mountain), ("xota", bunker), ("nota", radar),
+                       ("maps", folded_map), ("contests", calendar)):
         for size in (96, 64):
             draw(size).save(os.path.join(out, f"{name}_{size}.png"))
-    print(f"wwff, tota, wca, mota, lh, tiles, llota, gma, xota, nota and maps icons in {out}")
+    print(f"wwff, tota, wca, mota, lh, tiles, llota, gma, xota, nota, maps and contests icons in {out}")
 
 
 if __name__ == "__main__":
