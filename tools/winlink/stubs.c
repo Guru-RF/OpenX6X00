@@ -1207,7 +1207,7 @@ int stub_kiss_port(void) {
 static int aprs_steps(void) {
     aprs_rx_t rx = {0};
     uint8_t bytes[512], pos[APRS_BEACON_SIZE];
-    const char *trigger = getenv("WL_APRS_TX");
+    const char *trigger = getenv("WL_APRS_TX"), *stop = getenv("WL_APRS_STOP");
     char why[96];
 
     for (int i = 0; ; i++) {
@@ -1227,7 +1227,7 @@ static int aprs_steps(void) {
         return 1;
     xit.v = 0;
     fprintf(stderr, "[stub] APRS ready, XIT refused\n");
-    for (;;) {
+    while (!stop || access(stop, F_OK) != 0) {
         int n = winlink_aprs_read(bytes, sizeof(bytes));
         if (n < 0)
             break;
@@ -1240,7 +1240,7 @@ static int aprs_steps(void) {
         usleep(50000);
     }
     winlink_aprs_stop();
-    fprintf(stderr, "[stub] APRS stopped\n");
+    fprintf(stderr, "[stub] APRS stopped busy=%d\n", winlink_busy());
     return 0;
 }
 

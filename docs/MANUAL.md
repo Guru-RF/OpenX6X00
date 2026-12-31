@@ -10548,7 +10548,8 @@ cannot decode these transmissions.
    position and listen for a clear frequency. **Beacon again within five
    seconds transmits that position once.** Anyone listening can receive it.
    There is no automatic beacon or acknowledgement.
-4. Back ends APRS and releases the modem for mail. Closing Mail, changing
+4. Back ends APRS and releases the modem for mail. A completed beacon
+   leaves no Winlink session behind. Closing Mail, changing
    frequency or leaving USB-D also ends APRS. The heard list lasts only
    for this visit. A Winlink connection and APRS cannot run together.
 
