@@ -31,6 +31,7 @@ typedef struct {
     dialog_destruct_cb_t   destruct_cb;
     dialog_audio_cb_t      audio_cb;        /* wants the receiver's audio */
     dialog_rotary_cb_t     rotary_cb;
+    bool                 (*rotary_only)(void);   /* true now: the main knob goes to rotary_cb only, the frequency stays */
     buttons_page_t        *btn_page;        /* shown while open */
     buttons_page_t        *prev_page;       /* given back on close */
     lv_event_cb_t          key_cb;          /* keys of its controls (dialog_item()) */
@@ -78,6 +79,7 @@ void dialog_item(dialog_t *dialog, lv_obj_t *item);
 bool dialog_need_audio();
 void dialog_audio_samples(unsigned int count, float *samples);
 void dialog_rotary(int32_t steps);
+bool dialog_rotary_only(void);   /* the open app holds the main knob now (dialog_t rotary_only) */
 
 /* A window that has no APP action (Settings > Info > Base firmware), opened as the APP grid is (screen_main.c) */
 void main_screen_open_dialog(dialog_t *d);

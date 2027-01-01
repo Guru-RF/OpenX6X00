@@ -283,6 +283,10 @@ void dialog_audio_samples(unsigned int n, float *samples) {
     }
 }
 
+bool dialog_rotary_only(void) {
+    return dialog_is_run() && shown->rotary_cb && shown->rotary_only && shown->rotary_only();
+}
+
 void dialog_rotary(int32_t diff) {
     if (dialog_is_run() && shown->rotary_cb) {
         shown->rotary_cb(diff);

@@ -1,0 +1,9 @@
+# built by make: the bench programs
+navauto
+navfu_dump
+navmsg_dump
+navpart_test
+navtr_dump
+navtr_tr_dump
+rx_dump
+navstore_dump
