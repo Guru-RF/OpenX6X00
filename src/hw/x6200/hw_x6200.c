@@ -16,6 +16,7 @@
 #include "../../base_guard.h"
 #include "../../cfg/scope_zoom.h"
 #include "../../pa_bias.h"
+#include "../../rds_report.h"
 
 #include <aether_radio/x6200_control/control.h>
 #include <aether_radio/x6200_control/low/flow.h>
@@ -187,7 +188,19 @@ static bool base_read(int fd, uint16_t reg, uint8_t *buf, uint16_t len) {
     };
     struct i2c_rdwr_ioctl_data rdwr = { .msgs = msgs, .nmsgs = 2 };
 
-    return ioctl(fd, I2C_RDWR, &rdwr) >= 0;
+    return ioctl(fd, I2C_RDWR, &rdwr) == 2;
+}
+
+/* The report is readable with the extended page closed. Under the radio lock. */
+bool hw_rds_report(struct rds_report *report) {
+    if (atomic_load(&held))
+        return false;
+    int fd = open(BASE_I2C, O_RDWR);
+    if (fd < 0)
+        return false;
+    bool ok = rds_report_read(fd, base_read, report);
+    close(fd);
+    return ok;
 }
 
 /* A write of the same kind: the register's address high byte first, then the bytes, in one transfer */

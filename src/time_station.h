@@ -44,6 +44,14 @@ typedef struct {
 extern const time_station_t time_stations[];
 extern const int            time_stations_n;
 
+typedef struct {
+    double t;                           /* a marker, by the clock; NAN none */
+    double raw;                         /* its minute's start minus it, s: the nearest minute's, or the code's own */
+} time_station_reading_t;
+
+/* Two independent minutes, one to five minutes apart, measuring the same clock offset within 30 ms. */
+bool time_station_agree(const time_station_reading_t *a, const time_station_reading_t *b);
+
 /* Listens for station i's markers (the radio tuned by the caller); stop. Any thread */
 void time_station_start(int i);
 void time_station_stop(void);

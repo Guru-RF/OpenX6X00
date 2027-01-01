@@ -224,6 +224,9 @@ const char *radio_base_ver_str(void);
 radio_base_kind_t radio_base_kind(void);
 
 #ifdef BOARD_X6200
+struct rds_report;
+bool radio_rds_report(struct rds_report *report);
+
 /* The base lent to base_flash (dialog_base_update.c), or given back: while lent, the radio thread reads no packet
  * and sends nothing, not even the X6200's keepalive, and no write from any thread reaches the base (hw_base_hold).
  * False: not lent (transmitting, or the radio thread did not let go of the base within 2 s). The X6200's only */

@@ -89,12 +89,7 @@ static bool     on;
 static uint64_t on_k;
 static int      marker_ms;
 
-typedef struct {
-    double t;                           /* a marker, by the clock; NAN none */
-    double raw;                         /* its minute's start minus it, s: the nearest minute's, or the code's own */
-} reading_t;
-
-static reading_t last_marker = {NAN, 0}, last_code = {NAN, 0};
+static time_station_reading_t last_marker = {NAN, 0}, last_code = {NAN, 0};
 static struct {
     double pos, t;                      /* the marker, in samples since the start and by the clock */
 } minutes[MINUTES_N];                   /* whose code is coming in */
@@ -142,7 +137,7 @@ static float at(uint64_t k) {
 
 /* The rule for every reading, a marker alone or one with its minute's time code: the clock moves only on two of them,
  * whole minutes apart, that say the same of it */
-static bool agree(const reading_t *a, const reading_t *b) {
+bool time_station_agree(const time_station_reading_t *a, const time_station_reading_t *b) {
     double gap = b->t - a->t;
     double m   = round(gap / 60.0);
 
@@ -150,7 +145,7 @@ static bool agree(const reading_t *a, const reading_t *b) {
 }
 
 /* Under lock */
-static void result(const reading_t *a, const reading_t *b) {
+static void result(const time_station_reading_t *a, const time_station_reading_t *b) {
     pub.raw    = (a->raw + b->raw) / 2;
     pub.result = true;
     pub.result_id++;
@@ -158,7 +153,7 @@ static void result(const reading_t *a, const reading_t *b) {
 
 /* Two markers can't tell which minute it is. They keep quiet while the last code read puts the clock on another one
  * (its own second reading settles it), and when the code agreed in the minute that just ended (it is said) */
-static bool code_speaks(const reading_t *marker) {
+static bool code_speaks(const time_station_reading_t *marker) {
     double age = marker->t - last_code.t;
 
     return age < APART * 60.0 + GAP_TOL && (fabs(last_code.raw - marker->raw) > 1.0 || (pub.code_agree && age < 90.0));
@@ -175,11 +170,11 @@ static void minute_in(double pos, double t) {
         return;
     }
     if (read) {
-        reading_t now = {t, (double)utc - t};
+        time_station_reading_t now = {t, (double)utc - t};
 
         pub.code_read++;
         pub.code_utc   = utc;
-        pub.code_agree = agree(&last_code, &now);
+        pub.code_agree = time_station_agree(&last_code, &now);
         if (pub.code_agree)
             result(&last_code, &now);
         last_code = now;
@@ -229,8 +224,8 @@ static void run_over(uint64_t k) {
     if (!time_station_minute_ok(cur_station, (int)((long long)llround(t / 60.0) % 60)))
         return;
 
-    reading_t now  = {t, raw};
-    bool      same = agree(&last_marker, &now);
+    time_station_reading_t now  = {t, raw};
+    bool      same = time_station_agree(&last_marker, &now);
 
     pthread_mutex_lock(&lock);
     if (restart) {

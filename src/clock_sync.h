@@ -74,6 +74,9 @@ typedef enum {
 clock_station_rc_t clock_sync_station(const time_station_state_t *st, unsigned *seen, double delay, clock_by_t keeper,
                                       double *step);
 
+/* Once two readings agree, the same rule for HF (including its delay) and FM RDS (already timed by the base). */
+clock_station_rc_t clock_sync_station_decide(double step, clock_by_t keeper);
+
 /* System status in a mode 6 READVAR reply (ntpq -c rv). */
 ntpd_source_t clock_sync_ntpd_reply(const uint8_t *r, size_t n);
 

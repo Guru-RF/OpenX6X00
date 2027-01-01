@@ -21,6 +21,9 @@
 #include "qth/qth.h"
 #include "clock_sync.h"
 #include "time_station.h"
+#ifdef BOARD_X6200
+#include "rds_clock.h"
+#endif
 #include "freq_list.h"
 #include "msg_box.h"
 #include "theme.h"
@@ -49,6 +52,7 @@ static lv_obj_t   *view_clock, *view_station;
 static bool        station_view;
 static lv_timer_t *status_timer;
 static int         station = 1;     /* RWM 9996: Moscow, heard all over Europe */
+static bool        listening;
 static bool        tuned;           /* the radio given back on close */
 static unsigned    result_seen;
 
@@ -62,6 +66,18 @@ static lv_obj_t *l_hist_hint, *l_code;
 static lv_obj_t *hist_box[TIME_STATION_HIST], *hist_t[TIME_STATION_HIST], *hist_off[TIME_STATION_HIST],
     *hist_db[TIME_STATION_HIST], *hist_ok[TIME_STATION_HIST];
 static float     tone_db;
+
+#ifdef BOARD_X6200
+/* The tuned broadcast station is an extra choice while its base can supply RDS.
+ * Keep the HF index separate so FM never indexes the HF station table. */
+static bool         fm_available, fm_selected;
+static int32_t      fm_freq;
+static uint32_t     fm_polled;
+static rds_report_t fm_report;
+static rds_clock_t  fm_clock;
+static char         fm_name[32];
+static lv_obj_t    *hf_panel, *fm_panel, *l_fm_name, *l_fm_data, *l_fm_time, *l_fm_hint;
+#endif
 
 static lv_obj_t *l_quality, *source_dd, *speed_dd, *peer_dd, *channel_dd, *l_port;
 static char peers[BT_DEV_MAX + 1][18];   /* first option disconnects */
@@ -429,6 +445,10 @@ static void clock_view_update(void) {
             lv_label_set_text_fmt(src_detail[SRC_STATION], "%s: %+.3f s at %s", name, step, t);
         else
             lv_label_set_text_fmt(src_detail[SRC_STATION], "%s: date and time at %s", name, t);
+#ifdef BOARD_X6200
+    } else if (fm_selected && listening) {
+        lv_label_set_text_fmt(src_detail[SRC_STATION], "%s: listening", fm_name);
+#endif
     } else if (st.on) {
         lv_label_set_text_fmt(src_detail[SRC_STATION], "%s: %s", time_stations[st.station].name,
                               h < SRC_STATION ? "learning the delay" : "listening");
@@ -636,7 +656,93 @@ static void sched_draw_cb(lv_event_t *e) {
     lv_draw_rect(ctx, &r, &s);
 }
 
+#ifdef BOARD_X6200
+/* The base decodes continuously. Only Listen may collect a pair, in either view. */
+static void fm_poll(void) {
+    int32_t freq = cparam_i_get(cfg_fg_freq);
+    if (!rds_clock_tuned(cparam_i_get(cfg_cur_mode), freq))
+        freq = 0;
+
+    bool changed = freq != fm_freq;
+    if (!changed && (!fm_available || lv_tick_elaps(fm_polled) < 1000))
+        return;
+    if (changed)
+        fm_clock = (rds_clock_t){0};
+    fm_freq = freq;
+    fm_polled = lv_tick_get();
+    bool available = freq && radio_rds_report(&fm_report);
+    if (available != fm_available) {
+        fm_available = available;
+        if (fm_selected) {
+            fm_clock = (rds_clock_t){0};
+            listening = false;
+        }
+        fm_selected = available && !listening;
+        buttons_refresh(&btn_station);
+        buttons_refresh(&btn_listen);
+    }
+    if (!available)
+        return;
+
+    if (fm_report.name[0])
+        snprintf(fm_name, sizeof(fm_name), "FM RDS %s", fm_report.name);
+    else
+        snprintf(fm_name, sizeof(fm_name), "FM RDS %.2f MHz", freq / 1e6);
+    if (!fm_selected || !listening)
+        return;
+
+    struct timespec now, up;
+    clock_gettime(CLOCK_REALTIME, &now);
+    clock_gettime(CLOCK_MONOTONIC, &up);
+    clock_by_t keeper = clock_sync_keeper(NULL);
+    double step;
+    clock_station_rc_t rc = rds_clock_update(&fm_clock, &fm_report, freq, now.tv_sec + now.tv_nsec / 1e9,
+                                             up.tv_sec + up.tv_nsec / 1e9, keeper, &step);
+    if (rc == CLOCK_STATION_STEP && clock_sync_step(step, CLOCK_BY_STATION, fm_name)) {
+        char utc[24];
+        date_hhmm(utc, sizeof(utc), fm_report.utc + fm_report.age_ms / 1000);
+        msg_update_text_fmt("Clock set by %s\n%s UTC", fm_name, utc);
+    } else if (rc == CLOCK_STATION_RIGHT) {
+        msg_update_text_fmt("Clock right by %s\n%+.3f s", fm_name, -step);
+    }
+}
+
+static void fm_view_update(void) {
+    char utc[24];
+    clock_by_t keeper = clock_sync_keeper(NULL);
+
+    lv_label_set_text(l_fm_name, fm_report.name[0] ? fm_name : "FM RDS");
+    lv_label_set_text_fmt(l_fm_data, "%.2f MHz     RDS groups  %u     Clock times  %u", fm_freq / 1e6,
+                          (unsigned)fm_report.groups, (unsigned)fm_report.received);
+    if (fm_clock.utc) {
+        time_t t = fm_report.utc + fm_report.age_ms / 1000;
+        struct tm tm;
+        gmtime_r(&t, &tm);
+        strftime(utc, sizeof(utc), "%d/%m/%Y %H:%M:%S", &tm);
+        lv_label_set_text_fmt(l_fm_time, "%s UTC", utc);
+    } else {
+        lv_label_set_text(l_fm_time, listening ? "Waiting for RDS time" : "Press Listen to check the time");
+    }
+    if (keeper != CLOCK_BY_NONE)
+        lv_label_set_text_fmt(l_fm_hint, "%s keeps the clock", clock_sync_by_name(keeper));
+    else if (!fm_clock.utc)
+        lv_label_set_text(l_fm_hint, "Two agreeing times from this station set the date and time");
+    else
+        lv_label_set_text(l_fm_hint, fm_clock.agree ? "Two times agree" : "Waiting for a second time that agrees");
+}
+#endif
+
 static void station_view_update(void) {
+#ifdef BOARD_X6200
+    if (fm_selected) {
+        lv_obj_add_flag(hf_panel, LV_OBJ_FLAG_HIDDEN);
+        lv_obj_clear_flag(fm_panel, LV_OBJ_FLAG_HIDDEN);
+        fm_view_update();
+        return;
+    }
+    lv_obj_add_flag(fm_panel, LV_OBJ_FLAG_HIDDEN);
+    lv_obj_clear_flag(hf_panel, LV_OBJ_FLAG_HIDDEN);
+#endif
     time_station_state_t st;
     const time_station_t *b = &time_stations[station];
     time_t               now = time(NULL);
@@ -716,6 +822,9 @@ static void station_view_update(void) {
 
 static void status_cb(lv_timer_t *t) {
     (void)t;
+#ifdef BOARD_X6200
+    fm_poll();
+#endif
     if (station_view) {
         station_view_update();
     } else {
@@ -782,7 +891,16 @@ static void build_station_view(void) {
 
     lv_obj_set_style_radius(v, 0, 0);
 
-    l_st_name = label(v, &sony_28, TC(text), 12, 4);
+#ifdef BOARD_X6200
+    fm_panel = box(v, 0, 0, lv_pct(100), lv_pct(100), TC(panel));
+    l_fm_name = label(fm_panel, &sony_28, TC(text), 16, 8);
+    l_fm_data = label(fm_panel, &sony_20, TC(text_mute), 16, 50);
+    lv_obj_t *card = box(fm_panel, 16, 94, W - 32, 132, TC(row));
+    l_fm_time = label(card, &sony_36, TC(text), 18, 18);
+    l_fm_hint = label(card, &sony_20, TC(text_mute), 18, 78);
+    v = hf_panel = box(v, 0, 0, lv_pct(100), lv_pct(100), TC(panel));
+#endif
+    l_st_name = label(v, &sony_28, TC(text), 12, 4);      /* "RWM", its frequency lighter after it */
     l_st_freq = label(v, &sony_24, TC(text_mute), 0, 0);
     chip      = box(v, 236, 4, 190, 32, TC(row));
     lv_obj_set_style_border_width(chip, 0, 0);
@@ -876,12 +994,16 @@ static const char *view_label(void) {
 static const char *station_label(void) {
     static char text[32];
 
+#ifdef BOARD_X6200
+    if (fm_selected)
+        return "Station:\nFM RDS";
+#endif
     snprintf(text, sizeof(text), "Station:\n%s", time_stations[station].name);
     return text;
 }
 
 static const char *listen_label(void) {
-    return dialog.audio_cb ? "Stop\nlistening" : "Listen";
+    return listening ? "Stop\nlistening" : "Listen";
 }
 
 static const char *auto_sync_label(void) {
@@ -901,6 +1023,13 @@ static void tune(void) {
 }
 
 static void listen_start(void) {
+    listening = true;
+#ifdef BOARD_X6200
+    if (fm_selected) {
+        fm_polled = lv_tick_get() - 1000;   /* take the first reading now, without retuning */
+        return;
+    }
+#endif
     tune();
     radio_set_rx_dsp_off(true);     /* the auto notch takes out a steady carrier, WWV's code hangs on it */
     time_station_start(station);
@@ -908,6 +1037,10 @@ static void listen_start(void) {
 }
 
 static void listen_stop(void) {
+    listening = false;
+#ifdef BOARD_X6200
+    fm_clock = (rds_clock_t){0};
+#endif
     if (dialog.audio_cb)
         radio_set_rx_dsp_off(false);
     dialog.audio_cb = NULL;
@@ -919,18 +1052,40 @@ static void view_cb(button_data_t *btn) {
     show_view(!station_view);
 }
 
-static void station_cb(button_data_t *btn) {
-    (void)btn;
-    station = (station + 1) % time_stations_n;
+static void station_change(int dir) {
+    int count = time_stations_n;
+    int index = station;
+
+#ifdef BOARD_X6200
+    if (fm_available)
+        count++;
+    if (fm_selected)
+        index = time_stations_n;
+#endif
+    index = (index + dir + count) % count;
+#ifdef BOARD_X6200
+    if (fm_selected || index == time_stations_n) {
+        listen_stop();
+        buttons_refresh(&btn_listen);
+    }
+    fm_selected = index == time_stations_n;
+#endif
+    if (index < time_stations_n)
+        station = index;
     buttons_refresh(&btn_station);
-    if (dialog.audio_cb)
+    if (listening)
         listen_start();
     status_cb(NULL);
 }
 
+static void station_cb(button_data_t *btn) {
+    (void)btn;
+    station_change(1);
+}
+
 static void listen_cb(button_data_t *btn) {
     (void)btn;
-    if (dialog.audio_cb) {
+    if (listening) {
         listen_stop();
     } else {
         listen_start();
@@ -1005,6 +1160,10 @@ static void open_cb(lv_obj_t *parent) {
 
 static void close_cb(void) {
     listen_stop();
+#ifdef BOARD_X6200
+    fm_selected = fm_available = false;
+    fm_freq = 0;
+#endif
     lv_timer_del(status_timer);
     status_timer = NULL;
 }
@@ -1014,13 +1173,7 @@ static void window_key_cb(lv_event_t *e) {
 
     if (station_view && (key == LV_KEY_RIGHT || key == LV_KEY_DOWN || key == LV_KEY_LEFT || key == LV_KEY_UP)) {
         /* the MFK steps the stations, as Station does, both ways */
-        int step = key == LV_KEY_RIGHT || key == LV_KEY_DOWN ? 1 : time_stations_n - 1;
-
-        station = (station + step) % time_stations_n;
-        buttons_refresh(&btn_station);
-        if (dialog.audio_cb)
-            listen_start();
-        status_cb(NULL);
+        station_change(key == LV_KEY_RIGHT || key == LV_KEY_DOWN ? 1 : -1);
         return;
     }
     if (key == LV_KEY_ESC)

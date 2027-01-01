@@ -1865,6 +1865,13 @@ const char *radio_base_ver_str(void) {
 }
 
 #ifdef BOARD_X6200
+bool radio_rds_report(struct rds_report *report) {
+    bool ok;
+
+    WITH_RADIO_LOCK(ok = state == RADIO_RX && hw_rds_report(report));
+    return ok;
+}
+
 static pa_bias_t pa_bias;
 
 /* The PA bias of this radio's base, from its calibration block as it was before this run (pa_bias.c, #173), to the

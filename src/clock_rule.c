@@ -37,9 +37,13 @@ clock_station_rc_t clock_sync_station(const time_station_state_t *st, unsigned *
         return CLOCK_STATION_NONE;
     *seen = st->result_id;
     *step = st->raw + delay;
-    if (!clock_sync_may_step(CLOCK_BY_STATION, keeper, CLOCK_BY_NONE, *step, false))
+    return clock_sync_station_decide(*step, keeper);
+}
+
+clock_station_rc_t clock_sync_station_decide(double step, clock_by_t keeper) {
+    if (!clock_sync_may_step(CLOCK_BY_STATION, keeper, CLOCK_BY_NONE, step, false))
         return CLOCK_STATION_KEPT;
-    return fabs(*step) < CLOCK_SYNC_STATION_RIGHT_S ? CLOCK_STATION_RIGHT : CLOCK_STATION_STEP;
+    return fabs(step) < CLOCK_SYNC_STATION_RIGHT_S ? CLOCK_STATION_RIGHT : CLOCK_STATION_STEP;
 }
 
 ntpd_source_t clock_sync_ntpd_reply(const uint8_t *r, size_t n) {
