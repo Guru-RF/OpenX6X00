@@ -1076,9 +1076,14 @@ low while the base is reset, as Xiegu's own X6100 updater does. More in
 
 ### Web SDRs
 
-Press **APP** and hold **Frequency** (F4 on the first page with all apps
-visible). You can also assign **RX / SDR** to a front key in **Settings >
-Keys**, or tap **RX / SDR** above the bottom buttons on the right.
+Press and release **APP**, then hold the button labelled **Frequency** for
+one second. With all apps visible, that's F4 on the first APP page. Look
+on the bottom bar, even when the icon grid is open. You can also assign
+**RX / SDR** to a front key in **Settings > Keys**.
+
+The **RX / SDR** shortcut appears on the right of the waterfall when
+you have added a receiver or a web receiver is currently selected.
+With a pointer, tap or click it to open the list.
 
 Turn the MFK to move between buttons and press it to choose. The list
 scrolls as you turn. **Radio** is first and is selected every time the

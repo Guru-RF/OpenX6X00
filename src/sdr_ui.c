@@ -16,7 +16,7 @@
 #include <stdlib.h>
 #include <string.h>
 
-static lv_obj_t *parent, *panel, *dial, *state_label;
+static lv_obj_t *parent, *shortcut, *panel, *dial, *state_label;
 static lv_timer_t *timer;
 static sdr_entry_t draft;
 static lv_obj_t *confirm;
@@ -76,11 +76,17 @@ static int id_of(lv_event_t *e) {
     return (intptr_t)lv_event_get_user_data(e);
 }
 
+static void update_shortcut(void) {
+    if (sdr_configured()) lv_obj_clear_flag(shortcut, LV_OBJ_FLAG_HIDDEN);
+    else lv_obj_add_flag(shortcut, LV_OBJ_FLAG_HIDDEN);
+}
+
 static void clear(bool leaving) {
     if (timer) lv_timer_del(timer);
     timer = NULL;
     if (panel) lv_obj_del(panel);
     panel = dial = NULL;
+    update_shortcut();
     if (leaving) main_screen_keys_enable(true);
 }
 
@@ -140,7 +146,8 @@ static void add_cb(lv_event_t *e) {
 }
 
 static void list_cb(lv_event_t *e) {
-    if (panel || main_screen_has_keys()) sdr_ui_show();
+    if (panel) sdr_ui_show();
+    else main_screen_action(ACTION_RX_SDR);
 }
 
 void sdr_ui_show(void) {
@@ -322,6 +329,8 @@ void sdr_ui_init(lv_obj_t *screen) {
     panel = dial = NULL;
     if (timer) lv_timer_del(timer);
     timer = NULL;
-    button(parent, BOARD_DISP_W - 112, BOARD_DISP_H - BUTTONS_H - 66, 104, "RX / SDR", list_cb, 0);
+    lv_obj_t *l = button(parent, BOARD_DISP_W - 112, BOARD_DISP_H - BUTTONS_H - 66, 104, "RX / SDR", list_cb, 0);
+    shortcut = lv_obj_get_parent(l);
+    update_shortcut();
     if (sdr_selected()) show_dial();
 }
