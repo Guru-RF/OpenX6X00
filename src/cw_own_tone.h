@@ -3,7 +3,7 @@
  *
  *  OpenX6X00 - the X6200's own CW sidetone for the decoder and the CW Trainer (#198, #199)
  *
- *  While the X6200's base keys in CW (KEY Train or a transmission) it cuts the receiver's audio to the processor
+ *  While Xiegu's X6200 base keys in CW (KEY Train or a transmission) it cuts the receiver's audio to the processor
  *  and puts its sidetone there instead, at the KEY Volume's level, the Moni level not counting. Measured on our
  *  X6200 (base 1.0.8) at 700 Hz: -89 dBFS at Volume 10 (the default), -66 at 40, -48 at 63, about -96.8 + 0.77 dB a
  *  step, with the cut audio at -108. The X6100's base puts it in at full scale. The decoder's noise reference, taken
@@ -48,7 +48,7 @@ static inline float cw_own_tone_apply(float x, float gain) {
 }
 
 /*
- *  The CW Trainer hears nothing but the radio's own keying (#718). The base goes back to receive after each character,
+ *  The CW Trainer wants only the radio's own keying (#718). Xiegu's base returns to RX after each character,
  *  and the TX state does not come in step with the audio: raised by the state, 100 ms at a time, the band's noise
  *  was raised as a mark and parts of the sidetone were not. On a recording from an X6200 the two had to be within
  *  about 15 ms, and the band's noise silent, for the answers to come out right.
@@ -59,6 +59,7 @@ static inline float cw_own_tone_apply(float x, float gain) {
  *  its floor on it, the same in TX and RX.
  */
 #define CW_OWN_GATE_PART    0.06f      /* beside the tone at most, of the power: -12 dB */
+#define CW_OWN_GATE_MIXED   0.16f      /* -8 dB: x6200_bb_fw leaves the receiver on under the sidetone */
 #define CW_OWN_GATE_LSB     1.0e-10f   /* ... and the codec's 16 bits, -100 dBFS: at Volume 10 the sidetone is 2 of them */
 #define CW_OWN_GATE_MOST    0.25f      /* never more: noise has more */
 #define CW_OWN_GATE_STEP    22         /* samples a step at 11025 Hz: 2 ms */
@@ -102,8 +103,26 @@ static inline float cw_own_gate_limit(int32_t key_vol) {
     return powf(10.0f, (cw_own_tone_db(key_vol) + CW_OWN_GATE_OVER) / 10.0f);
 }
 
-/* One sample of the trainer's audio (after the DC blocker), CW_OWN_GATE_LEAD late; gain: cw_own_tone_gain() */
-static inline float cw_own_gate(cw_own_gate_t *g, float x, float gain, float limit) {
+/* The open X6200 base mixes the sidetone with RX in training (#763). In x6200_bb_fw 1.2.4-rfg10,
+ * Sdr_CW_SetSidetoneVolume sets the peak, app_radio_state.c scales the host DAC by -10 dB.
+ * Allow for the analogue path either side of the nominal RMS level. */
+typedef struct {
+    float gain, least, limit, part;
+} cw_own_levels_t;
+
+static inline cw_own_levels_t cw_own_levels(int32_t key_vol, bool open_base) {
+    if (!open_base) return (cw_own_levels_t){cw_own_tone_gain(key_vol), 0, cw_own_gate_limit(key_vol), CW_OWN_GATE_PART};
+    if (!key_vol) return (cw_own_levels_t){0, 0, 0, 0};
+
+    /* Peak to mean square for a sine costs 3.01 dB. */
+    float db = 0.5f * (key_vol - 57) - 10.0f - 3.01f;
+    return (cw_own_levels_t){powf(10.0f, (CW_OWN_TONE_DB - db) / 20.0f),
+                             powf(10.0f, (db - CW_OWN_GATE_OVER) / 10.0f),
+                             powf(10.0f, (db + CW_OWN_GATE_OVER) / 10.0f), CW_OWN_GATE_MIXED};
+}
+
+/* One sample of the trainer's audio (after the DC blocker), CW_OWN_GATE_LEAD late */
+static inline float cw_own_gate(cw_own_gate_t *g, float x, cw_own_levels_t levels) {
     float r = g->b0 * x + g->z[0];
 
     g->z[0] = g->b1 * (x - r) + g->z[1];
@@ -117,15 +136,17 @@ static inline float cw_own_gate(cw_own_gate_t *g, float x, float gain, float lim
     if (++g->n == CW_OWN_GATE_STEP) {
         float all = 0.0f, beside = 0.0f;
 
-        g->mark[slot] = g->all[g->step] < limit * CW_OWN_GATE_STEP && g->beside[g->step] < g->all[g->step] * CW_OWN_GATE_BAND;
+        float power = g->all[g->step];
+        g->mark[slot] = power >= levels.least * CW_OWN_GATE_STEP && power < levels.limit * CW_OWN_GATE_STEP &&
+                        g->beside[g->step] < power * CW_OWN_GATE_BAND;
 
         for (int i = 0; i < CW_OWN_GATE_STEPS; i++) {
             all    += g->all[i] / (CW_OWN_GATE_STEPS * CW_OWN_GATE_STEP);
             beside += g->beside[i] / (CW_OWN_GATE_STEPS * CW_OWN_GATE_STEP);
         }
-        float most = fminf(all * CW_OWN_GATE_PART + CW_OWN_GATE_LSB, all * CW_OWN_GATE_MOST);
+        float most = fminf(all * levels.part + CW_OWN_GATE_LSB, all * CW_OWN_GATE_MOST);
 
-        g->held            = all < limit && beside < most ? g->held + 1 : 0;
+        g->held            = all >= levels.least && all < levels.limit && beside < most ? g->held + 1 : 0;
         g->n               = 0;
         g->step            = (g->step + 1) % CW_OWN_GATE_STEPS;
         g->all[g->step]    = 0.0f;
@@ -141,5 +162,6 @@ static inline float cw_own_gate(cw_own_gate_t *g, float x, float gain, float lim
     g->wait[g->at] = x;
     g->at          = (g->at + 1) % CW_OWN_GATE_LEAD;
     g->rnd         = g->rnd * 1664525u + 1013904223u;
-    return (g->open > 0 && mark ? cw_own_tone_apply(out, gain) : 0.0f) + CW_OWN_FLOOR * ((float)(g->rnd >> 16) / 32768.0f - 1.0f);
+    float noise = CW_OWN_FLOOR * ((float)(g->rnd >> 16) / 32768.0f - 1.0f);
+    return (g->open > 0 && mark ? cw_own_tone_apply(out, levels.gain) : 0.0f) + noise;
 }
