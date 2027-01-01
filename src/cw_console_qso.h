@@ -47,6 +47,8 @@ const char *cwq_call(int i);
 bool        cwq_call_sure(int i);
 /* The newest sure call that came after a DE: the station on the key, "" when none yet */
 const char *cwq_sender(void);
+/* Leave the text and call list intact, but wait for a fresh DE before filling DX. */
+void cwq_forget_sender(void);
 
 /* The last report heard, as figures ("5NN" is "599"); "" none yet */
 const char *cwq_report(void);

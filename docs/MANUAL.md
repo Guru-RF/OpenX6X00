@@ -726,6 +726,7 @@ Bluetooth ones too, which often have no F keys, or only with Fn.
 | S | Settings | main screen |
 | F | The frequency box, as `f`, also in CW, where `f` goes into the CW line | main screen |
 | 1 to 5 | In CW, the MSG > CW messages 1 to 5, keyed from the [CW line](#cw-from-the-keyboard) | main screen |
+| 1 to 8 | The first eight MSG > CW messages, in list order | [CW Console](#cw-console) |
 | 1 to 8 | [JTTY](#jtty)'s macros F1 to F8, as their buttons | JTTY |
 | 1 to 6 | [RTTY](#rtty)'s macros, as their buttons | main screen in RTTY |
 | Up, Down | The next band up or down, as the [BAND keys](#band-keys) | main screen |
@@ -6444,8 +6445,8 @@ Reading. The Decoder button (page 3) chooses who reads the station, DeepCW
 - While the radio transmits DeepCW does not listen; what the station sent
   up to there is still shown.
 
-Sending. Nothing is keyed by itself and nothing from what was read: only
-your line and the buttons you press.
+The console sends only the lines and messages you choose. Decoded text
+never starts a send.
 
 - Type the line; Enter (or Send, or a press of the MFK) keys it. Lines
   sent while one is on the key wait in a queue. Backspace corrects. Esc or
@@ -6453,6 +6454,10 @@ your line and the buttons you press.
   only what went out. Esc with nothing to stop closes the console.
 - Without a keyboard: Send or an MFK press with the line empty opens the
   on-screen keyboard; OK keys the line.
+- On a USB or Bluetooth keyboard, hold CapsLock and press 1 to 8 to send
+  the corresponding MSG > CW message from any console page. Your typed
+  draft stays in place. An empty slot does nothing, and the shortcuts
+  are inactive while a text box is open.
 - It keys in CW or CW-R only: in another mode the box reads NOT CW,
   "Set CW mode to transmit", and the line stays. Everything else is the
   keyer's and the radio's as for the [CW Keyboard](#cw-keyboard): where
@@ -6493,8 +6498,9 @@ The buttons:
 - The MSG > CW messages are keyed as typed lines; in them {HIS} is the
   console's station. `{LOG}` saves that station and the reports shown by
   Log QSO without opening the box. In CW Console and CW Keyboard, logging
-  waits for the radio to accept the first key down. A refused send leaves
-  the log unchanged.
+  waits for the radio to accept the first key down. After a successful
+  save, DX returns to `none` unless you already chose another station.
+  A refused send or failed save leaves DX in place.
 - Clear empties the text, the station, the calls heard and the line.
 
 Limits, as of this version:
@@ -6668,6 +6674,8 @@ Opera its speed).
 - `{LOG}` saves one QSO with `{HIS}` when the send starts, using the same
   frequency, mode and reports as Log QSO. It sends no Morse. For example,
   `{HIS} TU 73 {LOG} CQ POTA de {CALL} pse k` logs the contact and calls CQ.
+  Once the contact is saved, DX call shows `---` and `{HIS}` is empty.
+  A different call selected while the message was waiting stays in place.
   An empty `{HIS}` skips logging. Repeating `{LOG}` in the same message or
   repeating the message as a beacon adds no further entries.
 - The side panel shows how long the message takes as sent (`{CALL}` filled

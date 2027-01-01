@@ -133,7 +133,7 @@ static void timer_cb(lv_timer_t *t) {
         if (queue[0]) {
             snprintf(sending, sizeof(sending), "%s", queue);
             queue[0] = 0;
-            if (cw_encoder_send(sending, false) && queued_log[0]) cw_field_log_qso(queued_log);
+            if (cw_encoder_send(sending, false) && queued_log[0]) cw_field_log_macro(queued_log);
         }
     }
     update_view();
@@ -168,7 +168,7 @@ static void add_text(const char *text, bool space) {
     queue[q]   = 0;
 }
 
-void cw_field_log_qso(const char *text) {
+bool cw_field_log_qso(const char *text) {
     char        call[32] = "", rs[8] = "", rr[8] = "", head[72], line[256], spot[16], ref[16];
     const char *comma = strchr(text, ',');
     field_qso_t extra = {0};
@@ -176,7 +176,7 @@ void cw_field_log_qso(const char *text) {
     /* "CALL [sent [rcvd]]", then ", name, QTH LOCATOR, comment", each one may be left out (#195) */
     snprintf(head, sizeof(head), "%.*s", comma ? (int)(comma - text) : (int)strlen(text), text);
     if (sscanf(head, "%31s %7s %7s", call, rs, rr) < 1) {
-        return;
+        return false;
     }
     field_log_extra(text, &extra);
     snprintf(line, sizeof(line), "%s|%s|%s|%s|%s|%s||%s", call, rs, rr, extra.name, extra.qth, extra.grid,
@@ -186,7 +186,7 @@ void cw_field_log_qso(const char *text) {
         strcasecmp(spot, call) != 0) {
         ref[0] = 0;
     }
-    dialog_field_qso_log_ref(line, ref);
+    return dialog_field_qso_log_ref(line, ref);
 }
 
 /* Quick Log and DX call share the same popup and front-key handling. */
@@ -254,9 +254,21 @@ static void open_box(textarea_window_cb_t ok, const char *label) {
 /* The decoder keeps following the band while an operator's correction is in use.
  * Saving an empty field or holding DX call returns to the decoder. */
 static char decoded[16], edited[16];
+static bool dx_cleared;
 
 const char *cw_field_dx_call(void) {
+    if (dx_cleared) return "";
     return edited[0] ? edited : decoded;
+}
+
+void cw_field_log_macro(const char *call) {
+    if (cw_field_log_qso(call) && !strcasecmp(call, cw_field_dx_call())) {
+        /* The panel reports the same call on every redraw. Remember it until
+         * a different call arrives, even if we just logged a correction. */
+        edited[0] = 0;
+        dx_cleared = true;
+        buttons_refresh(&btn_cw_dx);
+    }
 }
 
 void cw_field_dx_decoded(const char *call) {
@@ -267,6 +279,7 @@ void cw_field_dx_decoded(const char *call) {
         snprintf(decoded, sizeof(decoded), "%s", call);
         if (edited[0]) return;
     }
+    dx_cleared = false;
     buttons_refresh(&btn_cw_dx);
 }
 
@@ -284,6 +297,7 @@ static bool dx_ok(void) {
 
     for (i = 0; call[i] && i + 1 < sizeof(edited); i++) edited[i] = toupper((unsigned char)call[i]);
     edited[i] = 0;
+    dx_cleared = false;
     buttons_refresh(&btn_cw_dx);
     return log_done();
 }
@@ -300,6 +314,7 @@ static void dx_press(button_data_t *b) {
 
 static void dx_hold(button_data_t *b) {
     edited[0] = 0;
+    dx_cleared = false;
     buttons_refresh(b);
 }
 
@@ -323,7 +338,7 @@ void cw_field_log_open_with(const char *given) {
     if (!*call) {
         if (dialog_cluster_call_here(spot_dial(), spot, sizeof(spot), ref, sizeof(ref))) {
             call = spot;
-        } else if (panel_shown() && *panel_last_call()) {
+        } else if ((!cw || !dx_cleared) && panel_shown() && *panel_last_call()) {
             call = panel_last_call();
         }
     }

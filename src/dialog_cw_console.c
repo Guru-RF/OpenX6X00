@@ -15,7 +15,7 @@
  *  DeepCW: it follows the tone (the tuning bar, Zero, the bins DeepCW reads), measures the speed and reads our own
  *  keying off the sidetone while we send by hand.
  *
- *  Sending: only what the operator sends: a typed line with Enter or Send, a message button. Nothing is keyed by
+ *  Sending: a typed line with Enter or Send, a message button or CapsLock plus a number. Nothing is keyed by
  *  itself, and never from what was decoded. It goes through the keyer (cw_encoder.c) as the CW Keyboard's does,
  *  with every guard of it and of the radio (the mode, the band limits, KEY Train, the TX time limit).
  *
@@ -130,6 +130,7 @@ static buttons_page_t page_3 = {{&btn_p3, &btn_rst, &btn_log, &btn_deep, &btn_cl
 
 /* The MSG > CW messages, as the CW Keyboard has them: up to eight, four a page, after the console's own pages */
 #define MSGS 8
+static int            msg_count;
 static char           msgs[MSGS][PARAMS_MSG_CW_LEN];
 static char           msg_label[MSGS][16];
 static button_data_t  btn_msg[MSGS];
@@ -141,14 +142,16 @@ static button_data_t  btn_pm[2] = {
 
 static void pages_load(void) {
     static char p_label[5][32];
-    int         n     = params_msg_cw_list(msgs, MSGS);
-    int         np    = (n + 3) / 4;
-    int         pages = 3 + np;
+    int         np, pages;
+
+    msg_count = params_msg_cw_list(msgs, MSGS);
+    np        = (msg_count + 3) / 4;
+    pages     = 3 + np;
 
     for (int i = 0; i < MSGS; i++) {
         btn_msg[i] = (button_data_t){.type = BTN_TEXT, .label = msg_label[i], .press = msg_btn_cb};
         snprintf(msg_label[i], sizeof(msg_label[i]), "%.10s", msgs[i]);
-        page_msg[i / 4].items[1 + i % 4] = i < n ? &btn_msg[i] : NULL;
+        page_msg[i / 4].items[1 + i % 4] = i < msg_count ? &btn_msg[i] : NULL;
     }
     for (int k = 0; k < 5; k++) {
         snprintf(p_label[k], sizeof(p_label[k]), "(CONSOLE %d:%d)", k + 1, pages);
@@ -484,6 +487,20 @@ static void tune_draw_cb(lv_event_t *e) {
 
 /* ---- Sending ---- */
 
+static void clear_dx(void) {
+    dx[0] = 0;
+    cwq_forget_sender();
+    dirty = true;
+}
+
+static void log_macro(const char *line) {
+    /* DX may have changed while this line waited behind another send. */
+    size_t n = strcspn(line, " ");
+    if (cw_field_log_qso(line) && strlen(dx) == n && !strncmp(dx, line, n)) {
+        clear_dx();
+    }
+}
+
 /* The line the keyer is done with goes to the text, as far as it was keyed; the next waiting line goes on the key.
  * Only lines the operator put in the queue ever get here */
 static void timer_cb(lv_timer_t *t) {
@@ -511,7 +528,7 @@ static void timer_cb(lv_timer_t *t) {
             snprintf(sending, sizeof(sending), "%s", queue);
             queue[0]  = 0;
             send_seen = 0;
-            send_no   = cw_macro_send_queued(sending, queued_log);
+            send_no   = cw_macro_send_queued(sending, queued_log, log_macro);
             if (!send_no) {         /* the keyer took nothing */
                 sending[0] = 0;
             }
@@ -742,7 +759,11 @@ static void dx_btn_cb(button_data_t *btn) {
         }
         snprintf(call, sizeof(call), "%s", cwq_call(at + 1) ? cwq_call(at + 1) : "");
     }
-    snprintf(dx, sizeof(dx), "%s", call);
+    if (call[0]) {
+        snprintf(dx, sizeof(dx), "%s", call);
+    } else {
+        clear_dx();
+    }
     msg_update_text_fmt(dx[0] ? "DX: %s" : "DX: none", dx);
     show_qso();
 }
@@ -753,6 +774,16 @@ static void macro_btn_cb(button_data_t *btn) {
 
 static void msg_btn_cb(button_data_t *btn) {
     enqueue(msgs[btn - btn_msg]);
+}
+
+bool dialog_cw_console_message(int n) {
+    if (!dialog.run || textarea_window_is_open() || lv_group_get_focused(keyboard_group) != dialog.obj) {
+        return false;
+    }
+    if (n >= 1 && n <= msg_count && msgs[n - 1][0]) {
+        enqueue(msgs[n - 1]);
+    }
+    return true;
 }
 
 /* The report we send: the strength a step down at each press, 9 after 1; held, 599 again */

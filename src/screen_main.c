@@ -2579,7 +2579,7 @@ void main_screen_keyboard_gone(void) {
 /* CapsLock and a key (key_input.c, kbd_hyper.c's table): what each chord does, and where. The main screen's act only
  * while it has the keyboard, where they bring hidden buttons back as a key does; in an app, a dialog or a text box
  * they do nothing. The screenshot is taken everywhere, as a long press given it is; PTT goes off everywhere; 1-8 are
- * JTTY's macros while it has the keyboard, 1-6 RTTY's on the main screen in RTTY */
+ * CW Console's messages or JTTY's macros while that app has the keyboard, 1-6 RTTY's on the main screen in RTTY */
 void main_screen_chord(int action) {
     bool here = main_screen_has_keys();
 
@@ -2599,7 +2599,8 @@ void main_screen_chord(int action) {
     if (action >= HYPER_KEY_1 && action <= HYPER_KEY_8) {
         int n = action - HYPER_KEY_1 + 1;
 
-        if (!dialog_jtty_macro(n) && here && !rtty_send_macro(n) && n <= 5) {
+        if (dialog_cw_console_message(n) || dialog_jtty_macro(n)) return;
+        if (here && !rtty_send_macro(n) && n <= 5) {
             cw_field_message(n);    /* in CW, where the CW line keys */
         }
         return;

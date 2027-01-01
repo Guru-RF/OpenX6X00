@@ -124,6 +124,7 @@ ComputedParamInt *cfg_fg_freq, *cfg_cur_mode = (ComputedParamInt *)&mode_param;
 static int mode = radio_mode_usb;
 static char dx_label[32];
 static const char *spot;
+static const char *panel_call = "";
 
 void buttons_refresh(button_data_t *button) {
     snprintf(dx_label, sizeof(dx_label), "%s", button->label_fn());
@@ -142,11 +143,11 @@ bool dialog_cluster_call_here(int32_t freq_hz, char *call, size_t size, char *re
 }
 
 bool panel_shown(void) {
-    return false;
+    return *panel_call != 0;
 }
 
 const char *panel_last_call(void) {
-    return "";
+    return panel_call;
 }
 
 void field_log_extra(const char *text, field_qso_t *q) {
@@ -447,6 +448,17 @@ int main(void) {
     textarea_window_set("W1AW");
     tap(KEYPAD_GEN);
     check(main_screen_back() && !strcmp(cw_macro_expand("{HIS}", NULL, NULL), "EI5DZ"), "cancel keeps the correction");
+    spot = NULL;
+    panel_call = "DL1ABC";
+    cw_field_log_macro("EI5DZ");
+    cw_field_dx_decoded("DL1ABC");
+    check(logged == 4 && !strcmp(dx_label, "DX call\n---") && !*cw_macro_expand("{HIS}", NULL, NULL),
+          "{LOG} clears the correction without exposing the old decoded call");
+    tap(KEYPAD_F5);
+    check(!*textarea_window_get(), "Quick Log does not restore the old panel call");
+    tap(KEYPAD_GEN);
+    panel_call = "";
+    spot = "K1ABC";
     btn_cw_dx.hold(&btn_cw_dx);
     check(!strcmp(dx_label, "DX call\nDL1ABC") && !strcmp(cw_macro_expand("{HIS}", NULL, NULL), "DL1ABC"),
           "hold DX call to follow the decoder again");

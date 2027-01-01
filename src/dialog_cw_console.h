@@ -14,6 +14,9 @@ extern "C" {
 
 extern dialog_t *dialog_cw_console;
 
+/* CapsLock+1 through 8, in MSG > CW order. True if the console has the keyboard. */
+bool dialog_cw_console_message(int n);
+
 #ifdef __cplusplus
 }
 #endif

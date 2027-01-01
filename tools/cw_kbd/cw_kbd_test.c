@@ -204,8 +204,7 @@ int cw_encoder_sent() {
 }
 
 params_t params;
-const char *panel_last_call(void) { return ""; }
-void cw_field_log_qso(const char *line) {
+void cw_field_log_macro(const char *line) {
     if (strcmp(line, "DL1ABC")) abort();
     logged++;
 }
