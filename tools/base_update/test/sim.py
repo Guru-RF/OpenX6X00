@@ -1,8 +1,10 @@
 #!/usr/bin/env python3
 """A simulated X6200 base for base_flash, on this computer: base_flash.c built with its port on a pseudo-terminal and
 its I2C bus on an empty file (the I2C commands then fail, as on a base in its bootloader), run as on the radio
-(--flash FILE --yes --recover --held-by, as the GUI runs it), against a fake base that streams like the base's application, answers as Xiegu's
-bootloader does, or fails in one of the ways Xiegu's app has an answer for. tools/base_update/test/run.sh runs them all.
+(--flash FILE --yes --recover --held-by, as the GUI runs it), against a fake base that streams like the base's
+application, answers as Xiegu's bootloader does, or fails in one of the ways Xiegu's app has an answer for. It runs
+1.0.8 and has 13.8 V: what a base needs before it takes any file is gate.py's. tools/base_update/test/run.sh runs them
+all.
 
     sim.py CC SRC STUB_DIR WORK_DIR XGF MODE [TAG]
 
@@ -21,6 +23,9 @@ import sys
 import threading
 import time
 import tty
+
+sys.dont_write_bytecode = True
+import packets
 
 # mode: (exit status, a line base_flash must log, the bytes received == the file); the file under its own name, but
 # in the last four: named as one of OpenX6X00's own releases, which it is only when --list's file says so.
@@ -77,15 +82,18 @@ with open(dtp, 'wb') as f:
 i2cp = os.path.join(work, 'i2c_' + tag)
 open(i2cp, 'wb').close()
 # The base's version kept for the boot logo (src/base_seen.h), a file of this scenario's own: gone once a write starts,
-# as the base does not say here what it runs after it; let be when nothing was sent. Found from base_flash.c's own
-# folder, as src may be a copy elsewhere (run.sh's stand-in)
+# the one the base reports after it kept then; let be when nothing was sent. Found from base_flash.c's own folder, as
+# src may be a copy elsewhere (run.sh's stand-in)
+VERSION = '1.0.8'
 seenp = os.path.join(work, 'base_version_' + tag)
 with open(seenp, 'w') as f:
     f.write('1.0.7\n')
-want_seen = '1.0.7' if mode in REFUSED else ''
+want_seen = '1.0.7' if mode in REFUSED else VERSION if want_rc == 0 else ''
 here = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 subprocess.run([cc, '-O1', '-w', '-I', stub, '-I', here, '-DUART="%s"' % os.ttyname(s), '-DI2C_BUS="%s"' % i2cp,
-                '-DBACK_WAIT_S=2', '-DDT_COMPAT="%s"' % dtp, '-DBASE_SEEN="%s"' % seenp, '-o', binp, src], check=True)
+                '-DBACK_WAIT_S=2', '-DDT_COMPAT="%s"' % dtp, '-DBASE_SEEN="%s"' % seenp,
+                '-DBASE_RAN="%s"' % os.path.join(work, 'base_ran_' + tag), '-DSIM_BASE_VERSION="%s"' % VERSION,
+                '-o', binp, src], check=True)
 log = open(logp, 'w')
 # This process holds the port's other end, as the GUI does when it lends the base: --held-by says so (on Linux the
 # writer sees every holder in /proc, and would refuse another)
@@ -121,6 +129,8 @@ def stream():
         os.write(m, b'\x55' * 1024)
 
 
+if mode not in REFUSED:                         # its packets, until the supply in them is read; then as the mode has it
+    packets.until_read(m, [packets.packet(packets.X6200, 138)], lambda: logged('writing the base') or p.poll() is not None)
 if mode == 'stream':
     threading.Thread(target=stream, daemon=True).start()
 sent = b''

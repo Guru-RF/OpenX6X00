@@ -7,7 +7,8 @@
  *  frame, and the file check: the base files known here taken (when build/base_update has them), anything else refused;
  *  and OpenX6X00's own: a file named as one (src/base_ours.h) is taken when it is a line of the list, the writer's or
  *  one given with --list, and refused otherwise, gdyuldin's own v1.2.4 with it. The release the GUI's start offers
- *  (BASE_OURS_VER) is the list's first of ours.
+ *  (BASE_OURS_VER) is the list's first of ours. And the two rules before a write (src/base_gate.h): which file a base
+ *  takes by its version, and the external supply read from its packets.
  */
 
 #define main base_flash_main
@@ -74,6 +75,90 @@ static bool taken(const char *name, bool unknown, const char *ver) {
     return ok;
 }
 
+/* A packet of len bytes with the supply at tenths of a volt, its CRC given: the one the GUI's own library makes of these
+ * bytes at 13.0 V (calc_crc32 of aether-x6100-control, the same in the X6200's), or 0 for packet_crc's */
+static void make_packet(uint8_t *p, size_t len, int tenths, uint32_t crc) {
+    for (size_t i = 0; i < len; i++) p[i] = (uint8_t)(i * 7 + 3);
+    memcpy(p, packet_start, sizeof(packet_start));
+    p[len - PACKET_SUPPLY] = (uint8_t)tenths;
+    if (!crc) crc = packet_crc(p, len - 4);
+    for (int i = 0; i < 4; i++) p[len - 4 + i] = (uint8_t)(crc >> (8 * i));
+}
+
+/* n bytes as SLIP has them, into out: how many */
+static size_t slip(const uint8_t *p, size_t n, uint8_t *out) {
+    size_t k = 0;
+
+    for (size_t i = 0; i < n; i++) {
+        bool esc = p[i] == 0xc0 || p[i] == 0xdb;
+
+        if (esc) out[k++] = 0xdb;
+        out[k++] = !esc ? p[i] : p[i] == 0xc0 ? 0xdc : 0xdd;
+    }
+    return k;
+}
+
+/* The two rules before a write (src/base_gate.h), as the notice, the window and the writer ask them */
+static void gate_tests(void) {
+    static const struct { const char *base; bool first; } bases[] = {
+        {"1.0.7", true}, {"1.0.6", true}, {"1.0.3", true}, {"1.0.0", true}, {"0.9.9", true}, {"V1.0.7", true},
+        {"1.0.7-rfg1", true}, {"?", true}, {"", true}, {"1.0", true}, {"1..8", true}, {"rfg10", true},
+        {"1.0.8", false}, {"V1.0.8", false}, {"1.0.9", false}, {"1.0.10", false}, {"1.1.0", false}, {"1.2.4", false},
+        {"1.2.4-rfg10", false}, {"1.2.4-f57b812", false}, {"2.0.0", false},
+    };
+    static const char *others[] = {BASE_OURS_VER, "1.2.4-rfg3", "9.9.9-rfg1", "1.0.7", "1.0.6", "1.0.9", "unknown"};
+    static const struct { model_t m; size_t len; uint32_t crc; const char *what; } form[] = {
+        {MODEL_X6200, 552, 0x593a5eae, "an X6200 base's, 552 bytes"},
+        {MODEL_X6200, 2088, 0xe2d2aff5, "an X6200 base's before 1.0.7, 2088 bytes"},
+        {MODEL_X6100, 4136, 0x798daa7e, "an X6100 base's, 4136 bytes"},
+    };
+    static uint8_t p[PACKET_MAX], s[2 * PACKET_MAX];
+    char           what[160];
+
+    for (size_t i = 0; i < sizeof(bases) / sizeof(bases[0]); i++) {
+        bool first = bases[i].first, ok = base_gate_first(bases[i].base) == first;
+
+        ok = ok && !strcmp(base_gate_offer(bases[i].base), first ? "1.0.8" : BASE_OURS_VER);
+        ok = ok && base_gate_file(bases[i].base, "1.0.8");
+        for (size_t k = 0; k < sizeof(others) / sizeof(others[0]); k++)
+            ok = ok && base_gate_file(bases[i].base, others[k]) == !first;
+        snprintf(what, sizeof(what), "a base that says \"%s\" is offered %s, and takes %s", bases[i].base,
+                 first ? "1.0.8" : BASE_OURS_VER, first ? "nothing else" : "any file");
+        expect(ok, what);
+    }
+    expect(!base_gate_supply(0) && !base_gate_supply(129) && base_gate_supply(130) && base_gate_supply(138) &&
+               !base_gate_supply(-1), "a write starts at 13.0 V, not at 12.9 V, at 0.0 V or without a reading");
+
+    for (size_t i = 0; i < sizeof(form) / sizeof(form[0]); i++) {
+        size_t len = form[i].len;
+        bool   ok;
+
+        model = form[i].m;
+        make_packet(p, len, 130, form[i].crc);
+        ok = packet_supply(p, len) == 130 && packet_supply(p, len - 1) < 0;
+        ok = ok && packet_supply(s, slip(p, len, s)) == 130;
+        make_packet(p, len, 0, 0);
+        ok = ok && packet_supply(p, len) == 0;
+        make_packet(p, len, 192, 0);                            /* 0xc0, which SLIP escapes */
+        ok = ok && packet_supply(p, len) == 192 && packet_supply(s, slip(p, len, s)) == 192;
+        make_packet(p, len, 130, form[i].crc);
+        for (size_t at = 4; ok && at < len; at += 97) {         /* a byte read wrong, the supply's own with it */
+            p[at] ^= 0x10;
+            ok = packet_supply(p, len) < 0;
+            p[at] ^= 0x10;
+        }
+        p[len - PACKET_SUPPLY] = 138;
+        ok    = ok && packet_supply(p, len) < 0;
+        model = form[i].m == MODEL_X6200 ? MODEL_X6100 : MODEL_X6200;
+        make_packet(p, len, 130, form[i].crc);
+        ok = ok && packet_supply(p, len) < 0;
+        snprintf(what, sizeof(what), "the supply is read from %s, by the CRC of the GUI's library, and from no other",
+                 form[i].what);
+        expect(ok, what);
+    }
+    model = MODEL_NONE;
+}
+
 int main(int argc, char **argv) {
     char    h[65];
     uint8_t pkt[1029], blk[1024];
@@ -115,6 +200,8 @@ int main(int argc, char **argv) {
                !memcmp(pkt + 3, blk, 1024) && pkt[1027] == x >> 8 && pkt[1028] == (x & 0xff);
     }
     expect(same, "2000 packets: STX, number, complement, data, Xiegu's CRC high byte first");
+
+    gate_tests();
 
     /* base_flash's known[] and the release list: the same files, both ways (argv[1]: base_releases.txt) */
     FILE *rf = argc > 1 ? fopen(argv[1], "r") : NULL;

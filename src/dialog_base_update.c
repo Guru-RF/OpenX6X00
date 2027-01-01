@@ -21,6 +21,9 @@
  *    - Flash: base_flash (/usr/sbin/x6x00-base-flash: Xiegu's own app 1.0.8, step for step) as a child, the base lent
  *      to it meanwhile (radio_base_hold: the radio thread off /dev/ttyS1, every write off the base), as Xiegu's app
  *      runs its worker with its own reading of the port paused. An unknown file asks twice.
+ *  By the two rules of base_gate.h: a base older than Xiegu's 1.0.8 is offered that one only, the list has no other row
+ *  (choose_first); and Flash writes nothing under 13.0 V at the DC input. base_flash holds both itself, against what
+ *  the base says just before the write: here they are said before it is asked.
  *  The start's notice of a base older than the one OpenX6X00 goes with (base_notice.c) opens it too, with that release
  *  chosen in the list (choose_ours); Flash and its questions are the same.
  *  The log: the children's lines, every kernel message from the moment a write starts (/dev/kmsg), and the base's
@@ -33,6 +36,7 @@
 
 #include "dialog_base_update.h"
 
+#include "base_gate.h"
 #include "base_ours.h"
 #include "base_wait.h"
 #include "button_bar.h"
@@ -140,7 +144,7 @@ static bool             rx_have, streaming, stream_seen;
 static int              last_rc = -1;
 static bool             recover, lent;          /* lent: the base lent (radio_base_hold) from a write to the power-off */
 static char             check_line[200];
-static bool             for_ours;               /* opened for our base (base_update_open_ours), until closed */
+static bool             from_notice;            /* opened by the start's notice, until closed */
 
 bool base_update_waiting(void) {
     return st == ST_WRITTEN;
@@ -310,6 +314,10 @@ void base_update_status(char *buf, size_t n) {
     char json[4096], latest[16], ours[16];
 
     buf[0] = '\0';
+    if (base_gate_first(radio_base_ver_str())) {    /* whatever else is out: it is not offered yet */
+        snprintf(buf, n, "%s first", BASE_FIRST_VER);
+        return;
+    }
     if (!read_check(json, sizeof(json))) return;
     json_str(json, "latest", latest, sizeof(latest));
     json_str(json, "ours_latest", ours, sizeof(ours));
@@ -342,12 +350,14 @@ static void announce(const char *json, const char *newer, const char *latest, co
 }
 
 /* Every ten minutes, the first a minute after the start: a newer release the daily check found, Xiegu's or ours, said
- * once; nothing while the daily check is off (Settings > Info), as Check's own result is in the window already */
+ * once; nothing while the daily check is off (Settings > Info), as Check's own result is in the window already. Nor on
+ * a base older than Xiegu's 1.0.8: that one comes first, and the start's notice says it */
 static void watch_cb(lv_timer_t *t) {
     char json[4096];
 
     lv_timer_set_period(t, 600000);
-    if (!params.base_daily_check.x || !read_check(json, sizeof(json))) return;
+    if (!params.base_daily_check.x || base_gate_first(radio_base_ver_str())) return;
+    if (!read_check(json, sizeof(json))) return;
     announce(json, "newer", "latest", ANNOUNCED);
     announce(json, "ours_newer", "ours_latest", ANNOUNCED_OURS);
 }
@@ -375,8 +385,20 @@ static void power_text(char *s, size_t n) {
     }
 }
 
+/* The external supply as power_text has it, in 0.1 V; -1: not read. A base older than 1.0.7 stays so: the GUI's library
+ * can't read its packets, base_flash does */
+static int supply(void) {
+    float   ext, bat;
+    uint8_t cap;
+    bool    chg;
+
+    clock_power_get(&ext, &bat, &cap, &chg);
+    return ext < 1.0f && bat < 3.0f ? -1 : (int)(ext * 10 + 0.5f);
+}
+
 static void head_show(const char *status) {
-    char pw[96], s[600];
+    const char *ver = radio_base_ver_str();
+    char        pw[96], first[80], s[600];
 
     if (!head) return;
     power_text(pw, sizeof(pw));
@@ -385,11 +407,15 @@ static void head_show(const char *status) {
 
         base_wait_time(left, sizeof(left), since(&t_written));
         snprintf(s, sizeof(s), "BASE FIRMWARE   this base: %s, written %s   power: %s\nPower-off in ~%s   %s",
-                 radio_base_ver_str(), armed.ver, pw, left, status ? status : "");
+                 ver, armed.ver, pw, left, status ? status : "");
     } else {
-        snprintf(s, sizeof(s), "BASE FIRMWARE   this base: %s%s%s   power: %s\n%s", radio_base_ver_str(),
-                 st >= ST_FLASHING ? ", writing " : "", st >= ST_FLASHING ? armed.ver : "", pw,
-                 status && status[0] ? status : check_line);
+        if (!status || !status[0]) {
+            snprintf(first, sizeof(first), "Xiegu's %s has to be written first: nothing else is offered",
+                     BASE_FIRST_VER);
+            status = base_gate_first(ver) ? first : check_line;
+        }
+        snprintf(s, sizeof(s), "BASE FIRMWARE   this base: %s%s%s   power: %s\n%s", ver,
+                 st >= ST_FLASHING ? ", writing " : "", st >= ST_FLASHING ? armed.ver : "", pw, status);
     }
     lv_label_set_text(head, s);
 }
@@ -723,8 +749,39 @@ static void scan_start(void) {
     }
 }
 
-/* Opened for our base (base_update_open_ours), after each look at the files: the release this OpenX6X00 goes with
- * chosen in the list, with a line when its file is not here. Another of ours that is here does not take its place:
+/* After each look at the files, on a base older than Xiegu's 1.0.8 or one whose version was not read: of the list that
+ * release's row stays and no other, so nothing else can be chosen, fetched or written (base_gate.h) */
+static void choose_first(void) {
+    unsigned long n[3];
+    int           rows = 0;
+
+    for (int i = 0; i < n_items; i++) {
+        const item_t *o = &items[i];
+
+        if (!o->unknown && !o->ours && !o->bad && !strcmp(o->ver, BASE_FIRST_VER)) items[rows++] = *o;
+    }
+    n_items = rows;
+    say("");
+    if (base_gate_numbers(radio_base_ver_str(), n)) {
+        say("This base runs %s. Xiegu's %s has to be written first: until the base runs it, no other file is offered "
+            "or written.", radio_base_ver_str(), BASE_FIRST_VER);
+    } else {
+        say("This base's version was not read; the radio's next start reads it again. Until it is known, no file but "
+            "Xiegu's %s is offered or written.", BASE_FIRST_VER);
+    }
+    if (!n_items) {
+        say("The list on this image does not have it.");
+    } else if (!items[0].path[0]) {
+        say("Its file is not here. Get fetches it from xiegu.eu, when the radio is online; or copy %s to %s.",
+            items[0].name, BASE_DIR);
+    } else {
+        say("Chosen: %s, Xiegu's %s (its SHA-256 is right). Flash asks before it writes.", items[0].name,
+            BASE_FIRST_VER);
+    }
+}
+
+/* Opened by the start's notice, after each look at the files: the release this OpenX6X00 goes with chosen in the
+ * list, with a line when its file is not here. Another of ours that is here does not take its place:
  * after an update in place the older one's file may be the only one. Nothing further: Flash asks before it writes */
 static void choose_ours(void) {
     const item_t *it = NULL;
@@ -877,6 +934,25 @@ static unsigned long serial_rate(char *s, size_t n) {
     return rate;
 }
 
+/* This file is not written now, by the rules of base_gate.h, and why. Without a reading of the supply here (supply())
+ * base_flash is asked all the same: it reads the base's packets itself, and refuses by what they say */
+static bool refused(const item_t *it) {
+    int v = supply();
+
+    if (!base_gate_file(radio_base_ver_str(), it->unknown ? "unknown" : it->ver)) {
+        say("Not written: this base runs %s, and Xiegu's %s has to be written first.", radio_base_ver_str(),
+            BASE_FIRST_VER);
+        return true;
+    }
+    if (v >= 0 && !base_gate_supply(v)) {
+        say("Not written: the external supply reads %d.%d V, and a write starts only at %d.%d V or more%s. Connect a "
+            "13.8 V supply of 3 A or more, then Flash again.", v / 10, v % 10, BASE_SUPPLY_MIN / 10,
+            BASE_SUPPLY_MIN % 10, v < 30 ? "; the battery alone is not enough" : "");
+        return true;
+    }
+    return false;
+}
+
 static void start_flash(void) {
     char held[16];
 
@@ -930,8 +1006,14 @@ static void flash_ended(int rc) {
                 "base stays lent until then; this log goes on to the card.");
             break;
         case 1:
+            if (recover) {                      /* as it was: without its firmware, and lent. Recover stays */
+                st      = ST_FAILED;
+                last_rc = 3;
+                say("--- refused: nothing was sent to the base. Recover tries again.");
+                break;
+            }
             st = ST_IDLE;
-            if (!recover) radio_base_hold(false), lent = false;
+            radio_base_hold(false), lent = false;
             say("--- refused: nothing was sent to the base. It is the GUI's again.");
             break;
         case 2:
@@ -940,8 +1022,8 @@ static void flash_ended(int rc) {
             break;
         case 3:
             st = ST_FAILED;
-            say("--- failed at or after the erase: the base has no firmware now. Do not switch the radio off: "
-                "Recover writes it again (its bootloader is not erased).");
+            say("--- failed at or after the erase: the base has no firmware now. Do not switch the radio off, and "
+                "leave the 13.8 V supply connected: Recover writes it again (its bootloader is not erased).");
             break;
         default:
             st = ST_FAILED;
@@ -1028,7 +1110,11 @@ static void timer_cb(lv_timer_t *t) {
             pthread_join(scan_thread, NULL);
             scan_started = false;
             st = ST_IDLE;
-            if (for_ours) choose_ours();
+            if (base_gate_first(radio_base_ver_str())) {
+                choose_first();
+            } else if (from_notice) {
+                choose_ours();
+            }
             check_summary();
             list_show();
             head_show(NULL);
@@ -1039,6 +1125,9 @@ static void timer_cb(lv_timer_t *t) {
     }
     size_t before = len;
 
+    if (idle() && tick % (1000 / TICK_MS) == 0) {       /* the supply as it is now, for whoever connects it */
+        head_show(st == ST_ARMED || st == ST_ARMED_UNKNOWN ? "armed" : NULL);
+    }
     child_read();
     if (child > 0) {
         int   ws;
@@ -1138,6 +1227,12 @@ static void flash_cb(button_data_t *b) {
 
     (void)b;
     if (st == ST_ARMED) {
+        if (refused(&armed)) {                  /* the supply gone since it was armed */
+            st = ST_IDLE;
+            buttons_as_state();
+            show();
+            return;
+        }
         start_flash();
         return;
     }
@@ -1154,12 +1249,17 @@ static void flash_cb(button_data_t *b) {
         return;
     }
     if (!idle() || !n_items || !items[sel].path[0] || items[sel].bad) return;
+    say("");
+    if (refused(&items[sel])) {
+        show();
+        return;
+    }
     armed   = items[sel];
     recover = false;
     power_text(pw, sizeof(pw));
-    say("");
     say("Base %s -> %s, from %s.", radio_base_ver_str(), armed.ver[0] ? armed.ver : "?", armed.path);
-    say("Xiegu asks for a 13.8 V supply of 3 A or more and the battery out, for the whole write; now: %s.", pw);
+    say("Xiegu asks for a 13.8 V supply of 3 A or more and the battery out, for the whole write; now: %s. Under "
+        "%d.%d V at the DC input nothing is written.", pw, BASE_SUPPLY_MIN / 10, BASE_SUPPLY_MIN % 10);
     say("The GUI keeps off the base; base_flash does what Xiegu's UPGRADE screen does (about 30 s). The base then "
         "runs the new firmware and, about three minutes later, switches the radio off by itself: switch it on again. "
         "Do not switch it off while it writes.");
@@ -1290,7 +1390,7 @@ static void destruct_cb(void) {
         st = ST_IDLE;
     }
     if (st == ST_SCAN || st == ST_ARMED || st == ST_ARMED_UNKNOWN) st = ST_IDLE;
-    for_ours = false;
+    from_notice = false;
     lv_group_remove_obj(dialog.obj);
     body = head = list = scroll = label = NULL;
     /* A write done or failed keeps the base lent (it switches the radio off, or wants Recover) */
@@ -1300,9 +1400,9 @@ static void destruct_cb(void) {
     }
 }
 
-void base_update_open_ours(void) {
+void base_update_open_offered(void) {
     main_screen_open_dialog(&dialog);
-    for_ours = true;                            /* its look at the files goes on still (timer_cb) */
+    from_notice = true;                         /* its look at the files goes on still (timer_cb) */
 }
 
 bool base_update_flashing(void) {

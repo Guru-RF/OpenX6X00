@@ -25,7 +25,8 @@
 
 /* The release of them this OpenX6X00 goes with, as its base reports it, the whole text: the first of ours in
  * base_releases.txt, which is also the one a card image brings. A new release's line there goes with its version here:
- * the host tests compare the two. The start's notice offers it to an older base only (base_notice_rule.h) */
+ * the host tests compare the two. The start's notice offers it to an older base only (base_notice_rule.h), and to none
+ * older than Xiegu's 1.0.8, which has to be written first (base_gate.h) */
 #define BASE_OURS_VER   "1.2.4-rfg10"
 
 /* By the start of the file's name, in capitals or not: the card is FAT */

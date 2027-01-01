@@ -2,7 +2,8 @@
 """A simulated X6100 base for base_flash, on this computer: base_flash.c built with its port on a pseudo-terminal, its
 GPIO lines as a log (GPIO_LOG) and its base's I2C answer made up (SIM_BASE_VERSION), run as on the radio, against a
 fake base that streams like its application until its key line is low while its reset is let go, then greets as the
-bootloader does ('A'), answers 'r' and 'p', asks for XMODEM with 'C's and takes the packets, or fails in one way.
+bootloader does ('A'), answers 'r' and 'p', asks for XMODEM with 'C's and takes the packets, or fails in one way; or
+whose packets have an external supply no write starts on (src/base_gate.h), or which sends none.
 tools/base_update/test/run.sh runs them all.
 
     sim6100.py CC SRC STUB_DIR WORK_DIR XGF MODE [TAG]
@@ -20,6 +21,9 @@ import sys
 import time
 import tty
 
+sys.dont_write_bytecode = True
+import packets
+
 # mode: (exit status, a line base_flash must log, the bytes received == the file, the GPIO log must end with the
 # application started again (key line up, reset pulsed), extra arguments)
 MODES = {
@@ -33,7 +37,12 @@ MODES = {
     'nak':      (3, '1k xmodem bad packet, pn= 100', False, False, []),
     'eot':      (3, '1k xmodem error, = 0 (after EOT)', True, False, []),
     'x6200dt':  (1, 'refused: nothing was sent to the base', False, False, []),   # an X6100 file on an X6200
+    'low':      (1, 'refused: the external supply reads 12.9 V', False, False, []),
+    'battery':  (1, 'refused: the external supply reads 0.0 V', False, False, []),
+    'nosupply': (1, 'refused: the base sent no reading of its external supply', False, False, []),
 }
+REFUSED = ('x6200dt', 'low', 'battery', 'nosupply')     # the base not asked for anything: no line moved, nothing sent
+SUPPLY = {'low': 129, 'battery': 0}                     # in 0.1 V; the others' 13.8 V
 
 cc, src, stub, work, xgf_path, mode = sys.argv[1:7]
 tag = sys.argv[7] if len(sys.argv) > 7 else mode
@@ -60,7 +69,7 @@ VERSION = 'V1.1.8 Sep 15 2024,15:22:37'
 seenp = os.path.join(work, 'base_version6100_' + tag)
 with open(seenp, 'w') as f:
     f.write('V1.1.6 Aug 24 2023,14:39:01\n')
-want_seen = VERSION if want_rc == 0 else 'V1.1.6 Aug 24 2023,14:39:01' if mode == 'x6200dt' else ''
+want_seen = VERSION if want_rc == 0 else 'V1.1.6 Aug 24 2023,14:39:01' if mode in REFUSED else ''
 here = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 subprocess.run([cc, '-O1', '-w', '-I', stub, '-I', here, '-DUART="%s"' % os.ttyname(s), '-DI2C_BUS="%s"' % i2cp,
                 '-DBACK_WAIT_S=2', '-DDT_COMPAT="%s"' % dtp, '-DGPIO_CHIP="%s"' % chipp, '-DGPIO_LOG="%s"' % gpiop,
@@ -110,8 +119,11 @@ def in_boot():
 
 t0 = time.time()
 state, got, seq, sent = 'app', bytearray(), 1, b''
+if mode not in ('x6200dt', 'nosupply'):         # its packets, until the supply in them is read (a dry run does not ask)
+    packets.until_read(m, [packets.packet(packets.X6100, SUPPLY.get(mode, 138))],
+                       lambda: p.poll() is not None or 'the base: hang-up' in open(logp).read())
 while p.poll() is None and time.time() - t0 < 60:
-    if mode == 'x6200dt':
+    if mode in REFUSED:
         sent += rd(4096, 0.05)
         continue
     if state == 'app':
@@ -164,6 +176,7 @@ while p.poll() is None and time.time() - t0 < 60:
 if p.poll() is None:
     p.kill()
 p.wait()
+sent += rd(4096, 0.1) if mode in REFUSED else b''
 log.close()
 same = bytes(got) == xgf + b'\xff' * (-len(xgf) % 1024)
 g = [x for x in gpio() if x]
@@ -174,7 +187,7 @@ logged = want_line in open(logp).read()
 seen = open(seenp).read().strip() if os.path.exists(seenp) else ''
 good = p.returncode == want_rc and logged and same == want_data and seen == want_seen and \
     (restarted if want_restart else True) and \
-    (not g if mode == 'x6200dt' else way_in) and not (mode == 'x6200dt' and sent)
+    (not g if mode in REFUSED else way_in) and not (mode in REFUSED and sent)
 print('%s %-8s exit %d (want %d), %3d packets, data %s, gpio %s, "%s" %s, version kept: %s, %.0f s' % (
     'PASS' if good else 'FAIL', 'x6100-' + tag, p.returncode, want_rc, seq - 1, '== file' if same else '!= file',
     ','.join(g) or '-', want_line, 'logged' if logged else 'NOT logged', seen or 'none', time.time() - t0))

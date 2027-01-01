@@ -1013,6 +1013,24 @@ msgstr "США General"
 msgid "US Technician"
 msgstr "США Technician"
 
+#: src/base_notice.c
+#, c-format
+msgid ""
+"The base's version is not known.\n"
+"%s has to be written first."
+msgstr ""
+"Версія бази невідома.\n"
+"Спершу треба записати %s."
+
+#: src/base_notice.c
+#, c-format
+msgid ""
+"The base runs firmware %s.\n"
+"%s has to be written first."
+msgstr ""
+"База має прошивку %s.\n"
+"Спершу треба записати %s."
+
 #: src/birdie.c
 #, c-format
 msgid "Scanning %s at %.3f MHz, %d found so far"

@@ -1,10 +1,11 @@
 #!/bin/bash
 #
-# base_flash's tests, on this computer (a Mac or a Linux PC; a C compiler and Python 3): the unit tests (units.c)
-# and every scenario of the simulated base (sim.py), the slow ones side by side; the fetcher (ours.py: OpenX6X00's own
-# releases on GitHub, from a fixture) and the base file of the card image (image.py); about two minutes. Nothing goes to
-# the network. Uses the base files in build/base_update when they are there (tools/base_update/fetch.sh), else a
-# stand-in of the same size for the transfers. Work files in build/base_update/test.
+# base_flash's tests, on this computer (a Mac or a Linux PC; a C compiler and Python 3): the unit tests (units.c),
+# what a base needs before it takes a file (gate.py: Xiegu's 1.0.8 first, and 13.0 V) and every scenario of the
+# simulated base (sim.py), the slow ones side by side; the fetcher (ours.py: OpenX6X00's own releases on GitHub, from
+# a fixture) and the base file of the card image (image.py); about two minutes. Nothing goes to the network. Uses the
+# base files in build/base_update when they are there (tools/base_update/fetch.sh), else a stand-in of the same size
+# for the transfers. Work files in build/base_update/test.
 #
 #     tools/base_update/test/run.sh
 #
@@ -132,6 +133,9 @@ else
 fi
 
 pids=()
+# The two rules before a write, src/base_gate.h (gate.py)
+python3 "$T/gate.py" "$CC" "$T/stub" "$W" > "$W/result_gate" 2>&1 &
+pids+=($!)
 for mode in ok silent stream dead noerase nostart nak can garbage eot x6100; do
     python3 "$T/sim.py" "$CC" "$SRC" "$T/stub" "$W" "$F" "$mode" > "$W/result_$mode" 2>&1 &
     pids+=($!)
@@ -165,7 +169,7 @@ else
     SRC6=$W/base_flash6100.c
     echo "no X6100 file of Xiegu's in build/base_update: the X6100 transfers use a stand-in"
 fi
-for mode in ok zeros dry nogreet noerase noprog nostart nak eot x6200dt; do
+for mode in ok zeros dry nogreet noerase noprog nostart nak eot x6200dt low battery nosupply; do
     python3 "$T/sim6100.py" "$CC" "$SRC6" "$T/stub" "$W" "$F6" "$mode" > "$W/result_x6100_$mode" 2>&1 &
     pids+=($!)
 done

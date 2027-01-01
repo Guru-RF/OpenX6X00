@@ -37,12 +37,22 @@
  *  --held-by). From step 1 on, the hang-up, interrupt and terminate signals are ignored: a lost SSH session must not
  *  end the transfer half way.
  *
+ *  And only by the two rules of src/base_gate.h (#775). Every write comes through here, so no option gets past them:
+ *   - on an X6200 whose base is older than Xiegu's 1.0.8, or does not say its version, that file and no other;
+ *   - nothing is asked of the base, let alone erased, unless it reads an external supply of 13.0 V or more. Only the
+ *     base measures it, and only its application's packets on the port have it: they are read for a second before
+ *     step 1 (supply_read).
+ *  A base left without its application by a write that failed past the erase sends no packets and has no version. Only
+ *  such a base is written by --recover without a reading of its supply, and the version is then the one it ran when
+ *  that write began (BASE_RAN); not known either, Xiegu's 1.0.8 is the one file it takes.
+ *
  *  The bootloader (the MCU's first sectors) is not erased by 'r': after a failed transfer the same run again should
  *  find it and write the application again, as Xiegu's app would. That is how Xiegu's design reads; it has not been
  *  tried on an X6200.
  *
  *      base_flash --check FILE     reads only: the file, who holds the base's port and bus, the base's version over
- *                                  I2C. It never asks the base for its bootloader.
+ *                                  I2C, and whether that base takes the file. Not the supply, which a write reads
+ *                                  itself. It never asks the base for its bootloader.
  *      base_flash --flash FILE --yes
  *      base_flash --flash FILE --yes --recover
  *                                  after a transfer that failed past the erase: the base has no application to answer
@@ -110,6 +120,7 @@
 #include <time.h>
 #include <unistd.h>
 
+#include "../../src/base_gate.h"    /* Xiegu's 1.0.8 first, and no write under 13.0 V */
 #include "../../src/base_ours.h"    /* a file named as OpenX6X00's own */
 #include "../../src/base_seen.h"    /* the base's version for the boot logo */
 
@@ -126,6 +137,9 @@
 #define HOST_IAP    0x800a          /* Xiegu's app: the base's application to its bootloader */
 #ifndef BACK_WAIT_S
 #define BACK_WAIT_S 60              /* after the write, seconds the base's new application is looked for on I2C */
+#endif
+#ifndef BASE_RAN                    /* what the base ran when the last write to it began, for --recover. In memory: a */
+#define BASE_RAN    "/var/run/x6x00-base-ran"   /* radio switched off in between does not start again to read it */
 #endif
 #ifndef DT_COMPAT                   /* the radio's model, from its device tree (a test points it at a file of its own) */
 #define DT_COMPAT   "/proc/device-tree/compatible"
@@ -530,13 +544,13 @@ static int uart = -1;
 
 /* uart_create's settings (cfsetispeed and cfsetospeed B1152000; iflag less IGNBRK BRKINT PARMRK ISTRIP INLCR IGNCR
  * ICRNL IXON; oflag less OPOST ONLCR; cflag CS8, less CSTOPB PARENB; lflag less ECHO ECHONL ICANON ISIG IEXTEN;
- * VTIME and VMIN 0), then BaseComm::start's open: read-write, no controlling terminal, both queues flushed. The X6100's
- * bootloader at 1500000. Not blocking, unlike Xiegu's: another opener of the port (a GUI started in the middle) setting
- * VMIN to 1 would otherwise turn every read here into a wait for ever, past every timeout. CREAD is added should the
- * port not have it: without it nothing at all is received */
-static int uart_open(void) {
+ * VTIME and VMIN 0), then BaseComm::start's open: read-write, no controlling terminal, both queues flushed. At speed:
+ * both radios' applications and the X6200's bootloader at 1152000, the X6100's bootloader at 1500000. Not blocking,
+ * unlike Xiegu's: another opener of the port (a GUI started in the middle) setting VMIN to 1 would otherwise turn every
+ * read here into a wait for ever, past every timeout. CREAD is added should the port not have it: without it nothing at
+ * all is received */
+static int uart_open(speed_t speed) {
     struct termios t;
-    speed_t        speed = model == MODEL_X6100 ? B1500000 : B1152000;
 
     uart = open(UART, O_RDWR | O_NOCTTY | O_NONBLOCK);
     if (uart < 0) {
@@ -772,7 +786,7 @@ static int x6100_enter(void) {
     line_free(&rst, LINE_RESET);
     /* Opened again: the application's stream at another rate leaves the port with framing and overrun errors */
     close(uart);
-    if (uart_open() < 0) {
+    if (uart_open(B1500000) < 0) {
         line_to(&strap, LINE_STRAP, 1);
         line_free(&strap, LINE_STRAP);
         return 0;
@@ -825,6 +839,112 @@ static uint8_t answer(int s, int n) {
     if (n > 2)
         n = 2;
     return read_for(buf, (size_t)n, s * 1000) == (size_t)n ? buf[n - 1] : 0;
+}
+
+/* ---- The external supply, in the packets the base's application sends -------------------------------------------- */
+
+/* Some 20 times a second, whoever reads the port: these four bytes, the spectrum or the samples, then the state, with
+ * the volts at the DC input in it (a byte, in 0.1 V, 28 bytes before the packet's end), and a CRC-32 of all before it.
+ * As the GUI's libraries read them (low/flow.h: x6200_flow_t, x6100_flow_t); the X6200's had its spectrum as 512 floats
+ * before base 1.0.7, which brought bytes. The bootloader sends none */
+static const uint8_t packet_start[4] = {0xaa, 0x55, 0x55, 0xaa};
+static const struct {
+    model_t model;
+    size_t  len;
+} packet_form[] = {{MODEL_X6200, 552}, {MODEL_X6200, 2088}, {MODEL_X6100, 4136}};
+#define PACKET_MAX      4136
+#define PACKET_SUPPLY   28              /* from its end */
+#ifndef SUPPLY_TRIES
+#define SUPPLY_TRIES    3               /* seconds without a packet before there is no reading */
+#endif
+
+static uint32_t le32(const uint8_t *p) {
+    return p[0] | p[1] << 8 | p[2] << 16 | (uint32_t)p[3] << 24;
+}
+
+/* The CRC of n bytes, a multiple of 4: 0x04C11DB7 from 0xFFFFFFFF over the 32-bit words, each from its top bit */
+static uint32_t packet_crc(const uint8_t *p, size_t n) {
+    uint32_t crc = 0xffffffff;
+
+    for (size_t i = 0; i < n; i += 4) {
+        crc ^= le32(p + i);
+        for (int b = 0; b < 32; b++)
+            crc = crc & 0x80000000 ? crc << 1 ^ 0x04c11db7 : crc << 1;
+    }
+    return crc;
+}
+
+/* The supply in the packet that starts at p, with n bytes there, in 0.1 V; -1 when no whole packet of this radio's base
+ * starts there. The bytes as they are, or with 0xC0 and 0xDB escaped as in SLIP, as gdyuldin's base frames them */
+static int packet_supply(const uint8_t *p, size_t n) {
+    uint8_t pack[PACKET_MAX];
+
+    for (size_t f = 0; f < sizeof(packet_form) / sizeof(packet_form[0]); f++) {
+        size_t len = packet_form[f].len;
+
+        if (packet_form[f].model != model)
+            continue;
+        for (int slip = 0; slip < 2; slip++) {
+            size_t got = 0;
+
+            for (size_t i = 0; i < n && got < len; i++) {
+                if (slip && p[i] == 0xdb && i + 1 < n)
+                    pack[got++] = p[++i] == 0xdc ? 0xc0 : 0xdb;
+                else
+                    pack[got++] = p[i];
+            }
+            if (got == len && packet_crc(pack, len - 4) == le32(pack + len - 4))
+                return pack[len - PACKET_SUPPLY];
+        }
+    }
+    return -1;
+}
+
+/* The external supply as the base measures it now, in 0.1 V: the least of a second's packets, so one that keeps dipping
+ * under 13.0 V is not at 13.0 V. -1: the base sends none */
+static int supply_read(void) {
+    static uint8_t buf[131072];         /* the X6100's stream is 115 kB in a second */
+    int            least = -1;
+
+    for (int i = 0; i < SUPPLY_TRIES && least < 0; i++) {
+        size_t n = read_for(buf, sizeof(buf), 1000);
+
+        for (size_t at = 0; at + sizeof(packet_start) <= n; at++) {
+            int v = memcmp(buf + at, packet_start, sizeof(packet_start)) ? -1 : packet_supply(buf + at, n - at);
+
+            if (v >= 0 && (least < 0 || v < least))
+                least = v;
+        }
+    }
+    return least;
+}
+
+static bool base_runs;                  /* check(): the base's application answers on I2C, and is ready */
+static char base_ran[BASE_SEEN_MAX];    /* and the version the rules go by, "" when it is not known */
+
+/* The second rule of base_gate.h, before anything is sent to the base: false, and why, when no write may start now */
+static bool supply_gate(bool recover) {
+    int v = supply_read();
+
+    if (v < 0 && recover && !base_runs) {
+        say("--recover: no reading of the supply, which only the base's application measures, and none runs on this "
+            "base. Leave the 13.8 V supply connected and switched on until this has ended");
+        return true;
+    }
+    if (v < 0) {
+        say("refused: the base sent no reading of its external supply in %d s, and a write starts only at %d.%d V or "
+            "more. Nothing was sent to the base", SUPPLY_TRIES, BASE_SUPPLY_MIN / 10, BASE_SUPPLY_MIN % 10);
+        return false;
+    }
+    if (!base_gate_supply(v)) {
+        say("refused: the external supply reads %d.%d V%s, and a write starts only at %d.%d V or more. Connect a "
+            "13.8 V supply of 3 A or more. Nothing was sent to the base", v / 10, v % 10,
+            v < 30 ? ", so the radio is on its battery alone" : "", BASE_SUPPLY_MIN / 10, BASE_SUPPLY_MIN % 10);
+        return false;
+    }
+    say("the external supply reads %d.%d V (a write needs %d.%d V)", v / 10, v % 10, BASE_SUPPLY_MIN / 10,
+        BASE_SUPPLY_MIN % 10);
+    return true;
 }
 
 /* ---- The steps of XMWorker::slot_start -------------------------------------------------------------------------- */
@@ -955,6 +1075,26 @@ static model_t detect_model(void) {
     return MODEL_NONE;
 }
 
+/* The first rule of base_gate.h: false, and why, when this base does not take the file. says: the version it reports,
+ * "" when it does not answer. With no application running there is none: then what it ran when the last write began */
+static bool first_gate(const char *says) {
+    unsigned long n[3];
+
+    if (!base_gate_numbers(says, n) && !base_runs && base_seen_read(BASE_RAN, base_ran, sizeof(base_ran)))
+        say("the base ran %s when the last write to it began", base_ran);
+    else
+        base_seen_text(says, base_ran, sizeof(base_ran));
+    if (model != MODEL_X6200 || base_gate_file(base_ran, image_ver))
+        return true;
+    if (base_gate_numbers(base_ran, n))
+        say("refused: this base runs %s, older than Xiegu's %s, which has to be written first. Until the base runs it, "
+            "nothing else is written to it. Nothing was sent to the base", base_ran, BASE_FIRST_VER);
+    else
+        say("refused: which version this base runs is not known, so Xiegu's %s is the one file it takes. Nothing was "
+            "sent to the base", BASE_FIRST_VER);
+    return false;
+}
+
 static int check(bool for_flash, bool recover) {
     char    v[160];
     int     busy;
@@ -981,21 +1121,25 @@ static int check(bool for_flash, bool recover) {
     }
     if (!base_up(v, sizeof(v), &ready)) {
         say("the base does not answer on I2C (0x%02x): %s", BASE_ADDR, strerror(errno));
-        if (recover) {
-            say("--recover: going on without it (a base with no application has nothing to answer with)");
-            return EXIT_DONE;
-        }
-        return EXIT_REFUSED;
+        if (!recover)
+            return EXIT_REFUSED;
+        say("--recover: going on without it (a base with no application has nothing to answer with)");
+        return first_gate("") ? EXIT_DONE : EXIT_REFUSED;
     }
     say("the base answers on I2C: %s%02x, version \"%s\"", model == MODEL_X6200 ? "ready 0x" : "up ", ready, v);
+    base_runs = ready;
     if (for_flash && !ready) {
-        if (recover) {
-            say("--recover: going on all the same (the base may have no application to be ready with)");
-            return EXIT_DONE;
+        if (!recover) {
+            say("refused: the base says it is not ready");
+            return EXIT_REFUSED;
         }
-        say("refused: the base says it is not ready");
-        return EXIT_REFUSED;
+        say("--recover: going on all the same (the base may have no application to be ready with)");
     }
+    if (!first_gate(v))
+        return EXIT_REFUSED;
+    if (!for_flash)
+        say("a write reads the external supply first, and starts only at %d.%d V or more", BASE_SUPPLY_MIN / 10,
+            BASE_SUPPLY_MIN % 10);
     return EXIT_DONE;
 }
 
@@ -1149,7 +1293,9 @@ int main(int argc, char **argv) {
     if (!path || (do_flash && !yes) || (recover && !do_flash) || (dry_run && (!do_flash || recover)) ||
         (identify && do_flash)) {
         fprintf(stderr, "usage: %s --check FILE | --flash FILE --yes [--recover | --dry-run] [--held-by PID] | "
-                        "--identify FILE  [--unknown-ok] [--test-ok] [--list FILE]\n", argv[0]);
+                        "--identify FILE  [--unknown-ok] [--test-ok] [--list FILE]\n"
+                        "every write by the rules of base_gate.h: Xiegu's " BASE_FIRST_VER " first, and none under "
+                        "13.0 V at the DC input\n", argv[0]);
         return EXIT_REFUSED;
     }
     model = detect_model();
@@ -1174,8 +1320,18 @@ int main(int argc, char **argv) {
             "but a write); nothing was sent to the base");
         return EXIT_REFUSED;
     }
-    if (uart_open() < 0)
+    /* The supply first: once the bootloader is asked for, nothing measures it any more */
+    if (uart_open(B1152000) < 0)
         return EXIT_REFUSED;
+    if (!dry_run && !supply_gate(recover))
+        return EXIT_REFUSED;
+    if (model == MODEL_X6100) {             /* its bootloader's speed */
+        close(uart);
+        if (uart_open(B1500000) < 0)
+            return EXIT_REFUSED;
+    } else {
+        tcflush(uart, TCIOFLUSH);           /* as step 0 leaves it */
+    }
 
     /* From here on the transfer finishes whatever happens to the session that started it */
     signal(SIGHUP, SIG_IGN);
@@ -1184,8 +1340,13 @@ int main(int argc, char **argv) {
     signal(SIGPIPE, SIG_IGN);
     say("%s the base: hang-up, interrupt and terminate signals ignored until it ends",
         dry_run ? "asking for the bootloader of" : "writing");
-    if (!dry_run)
-        base_seen_forget(BASE_SEEN);    /* before the base is asked for anything: what it ran is about to go */
+    if (!dry_run) {                     /* before the base is asked for anything: what it ran is about to go */
+        if (model == MODEL_X6200 && base_runs) {
+            base_seen_forget(BASE_RAN);
+            base_seen_save(BASE_RAN, base_ran);
+        }
+        base_seen_forget(BASE_SEEN);
+    }
 
     if (model == MODEL_X6100) {
         say("started, %ld bytes%s", image_len, dry_run ? " (a dry run: not sent)" : "");
@@ -1224,5 +1385,6 @@ int main(int argc, char **argv) {
     if (wait_back() != BACK_OK)
         say("written. The base did not start the new firmware by itself: switch the radio on again (it may switch "
             "itself off first, a minute or two from now); then tools/base_update/flash.sh --check shows the version");
+    base_seen_forget(BASE_RAN);         /* only for a --recover after a write that failed */
     return EXIT_DONE;
 }

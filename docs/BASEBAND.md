@@ -44,7 +44,13 @@ own system and its card swaps; or from a computer over SSH,
 `tools/base_update/flash.sh`. It does what Xiegu's own app 1.0.8 does from its
 UPGRADE screen, step for step, and only ever writes an X6200's base with an
 X6200 file ([tools/base_update](../tools/base_update/README.md),
-[manual](MANUAL.md#the-x6200s-base-firmware)). The radio asks the two
+[manual](MANUAL.md#the-x6200s-base-firmware)).
+
+A base older than Xiegu's 1.0.8 takes Xiegu's 1.0.8 first and nothing else,
+and no write starts under 13.0 V at the DC input or on the battery alone
+([#775](https://github.com/Guru-RF/OpenX6X00/issues/775)).
+
+The radio asks the two
 sites only when its owner does: Get and Check in that window, and a once-a-day look
 for a newer base that is **off by default**. To turn the daily look on:
 Settings > Info > Daily base check.
@@ -60,7 +66,8 @@ The X6100's baseband is written by the same writer from a computer over
 SSH, `tools/base_update/flash.sh --file` with Xiegu's X6100 file (V1.1.8,
 V1.1.9) or RF.Guru's test base, the X6100's way into its bootloader (its Morse
 key line held low while the base is reset); `--dry-run` goes in and out again
-without writing ([manual](MANUAL.md#the-x6100s-base-firmware)).
+without writing ([manual](MANUAL.md#the-x6100s-base-firmware)). Under 13.0 V
+at the DC input it writes nothing there either.
 
 ## Updating the baseband with Xiegu's own system
 

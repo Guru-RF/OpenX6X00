@@ -2,9 +2,10 @@
  *  SPDX-License-Identifier: LGPL-2.1-or-later
  *
  *  OpenX6X00 - the X6200's notice at the start when its base is older than the one OpenX6X00 goes with (BASE_OURS_VER,
- *  base_ours.h): Xiegu's, or an older one of ours. A box over the main screen with both versions and two buttons.
- *    - Flash now opens the Base firmware screen with that release chosen (base_update_open_ours). Nothing is written
- *      from here: that screen's own Flash and its questions come first, as always;
+ *  base_ours.h): Xiegu's, or an older one of ours. A box over the main screen with both versions and two buttons. On a
+ *  base older than Xiegu's 1.0.8 it offers that one, which has to be written first, and not ours (base_gate.h).
+ *    - Flash now opens the Base firmware screen with what it offers chosen (base_update_open_offered). Nothing is
+ *      written from here: that screen's own Flash and its questions come first, as always;
  *    - Cancel, or ESC, closes it for this start.
  *  The radio goes on under it as under any window: the main knob tunes, VOL is the volume, PTT and the band and mode
  *  keys work, and a key that opens something else (GEN, APP) closes it. When it comes up: base_notice_rule.h.
@@ -15,6 +16,7 @@
 #include "base_notice.h"
 
 #include "app_window.h"
+#include "base_gate.h"
 #include "base_notice_rule.h"
 #include "board.h"
 #include "button_bar.h"
@@ -49,7 +51,7 @@ static base_notice_t notice;
 
 static void flash_cb(button_data_t *b) {
     (void)b;
-    base_update_open_ours();    /* this window closes for it */
+    base_update_open_offered();     /* this window closes for it */
 }
 
 static void cancel_cb(button_data_t *b) {
@@ -94,11 +96,16 @@ static void construct_cb(lv_obj_t *parent) {
     lv_obj_set_style_text_font(text, &sony_28, 0);
     lv_obj_set_style_text_color(text, TC(text), 0);
     lv_obj_set_style_text_align(text, LV_TEXT_ALIGN_CENTER, 0);
-    /* True of Xiegu's base and of an older one of ours alike: no word on whose it is, or on what it can't do */
-    if (base_ver_known(ver)) {
-        lv_label_set_text_fmt(text, "The base runs firmware %s.\nOpenX6X00 has %s for it.", ver, BASE_OURS_VER);
+    /* True of Xiegu's base and of an older one of ours alike: no word on whose it is, or on what it can't do. A version
+     * that was not read counts as an older one than Xiegu's 1.0.8 (base_gate.h) */
+    if (!base_ver_known(ver)) {
+        lv_label_set_text_fmt(text, "The base's version is not known.\n%s has to be written first.",
+                              base_gate_offer(ver));
+    } else if (base_gate_first(ver)) {
+        lv_label_set_text_fmt(text, "The base runs firmware %s.\n%s has to be written first.", ver,
+                              base_gate_offer(ver));
     } else {
-        lv_label_set_text_fmt(text, "The base's version is not known.\nOpenX6X00 has %s for it.", BASE_OURS_VER);
+        lv_label_set_text_fmt(text, "The base runs firmware %s.\nOpenX6X00 has %s for it.", ver, base_gate_offer(ver));
     }
 
     lv_group_add_obj(keyboard_group, box);
