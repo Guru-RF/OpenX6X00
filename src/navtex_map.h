@@ -37,6 +37,7 @@ void      navtex_map_gone(void);   /* its parent is being deleted */
 void navtex_map_points(const navtex_map_pt_t *pts, int n, bool have_me, double my_lat, double my_lon);
 void navtex_map_select(int i);     /* -1 none */
 int  navtex_map_selected(void);
+bool navtex_map_odd(int i);        /* far from all the others (a garbled figure): out of the view and the outline */
 void navtex_map_zoom(int d);       /* +1 closer, -1 further, between NAVTEX_MAP_ZOOM_MIN and NAVTEX_MAP_ZOOMS - 1 */
 /* How the points of one group are joined: none, a line (a route, a cable), an area (closed and lightly filled) */
 typedef enum { NAVTEX_MAP_DOTS, NAVTEX_MAP_LINE, NAVTEX_MAP_AREA } navtex_map_shape_t;

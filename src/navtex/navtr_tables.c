@@ -460,6 +460,9 @@ static const navtr_kv_t en_phr[] = {
     {"HEAVY SEA", "mer forte", 2},
     {"SEA CONDITIONS", "état de la mer", 2},
     {"RADIONAVIGATIONAL WARNINGS", "avertissements de radionavigation", 2},
+    {"LIMITED MANOEUVRABILITY", "manœuvrabilité réduite", 2},
+    {"LIMITED MANEOUVERABILITY", "manœuvrabilité réduite", 2},
+    {"COASTAL REPORTS", "observations côtières", 2},
     {"BANK", "banc", 1},
     {"INNER", "intérieur", 1},
     {"SOUND", "détroit", 1},
@@ -1400,6 +1403,10 @@ static const navtr_kv_t en_phr[] = {
     {"CORSE", "Corse", 1},
     {"BALEARES", "Baléares", 1},
     {"OSTEND", "Ostende", 1},
+    {"LIMITED", "limité", 1},
+    {"MANEOUVERABILITY", "manœuvrabilité", 1},
+    {"MANEUVERABILITY", "manœuvrabilité", 1},
+    {"REPORTS", "observations", 1},
 };
 static const navtr_kv_t en_dirs[] = {
     {"CYCLONIC", "cyclonique", 1},
@@ -2691,6 +2698,9 @@ static const navtr_kv_t it_phr[] = {
     {"HEAVY SEA", "mer forte", 2},
     {"SEA CONDITIONS", "état de la mer", 2},
     {"RADIONAVIGATIONAL WARNINGS", "avertissements de radionavigation", 2},
+    {"LIMITED MANOEUVRABILITY", "manœuvrabilité réduite", 2},
+    {"LIMITED MANEOUVERABILITY", "manœuvrabilité réduite", 2},
+    {"COASTAL REPORTS", "observations côtières", 2},
     {"MAR", "mer", 1},
     {"NEL", "dans le", 1},
     {"NELLA", "dans la", 1},
@@ -3701,6 +3711,10 @@ static const navtr_kv_t it_phr[] = {
     {"CORSE", "Corse", 1},
     {"BALEARES", "Baléares", 1},
     {"OSTEND", "Ostende", 1},
+    {"LIMITED", "limité", 1},
+    {"MANEOUVERABILITY", "manœuvrabilité", 1},
+    {"MANEUVERABILITY", "manœuvrabilité", 1},
+    {"REPORTS", "observations", 1},
 };
 static const navtr_kv_t it_dirs[] = {
     {"E", "E", 1},
@@ -5192,6 +5206,7 @@ const char *const navfu_connus[] = {
     "LIGHTVESSEL",
     "LIGURIAN",
     "LIMANI",
+    "LIMITED",
     "LINE",
     "LITHUANIAN",
     "LIZARD",
@@ -5226,7 +5241,9 @@ const char *const navfu_connus[] = {
     "MAINTAIN",
     "MALIN",
     "MAN",
+    "MANEOUVERABILITY",
     "MANEUVER",
+    "MANEUVERABILITY",
     "MANOEUVRABILITY",
     "MANOEUVRE",
     "MANSTON",
@@ -5702,6 +5719,7 @@ const char *const navfu_connus[] = {
     "REPLACED",
     "REPORT",
     "REPORTED",
+    "REPORTS",
     "REPRINTED",
     "REQUESTED",
     "RESCUE",
@@ -6425,4 +6443,4 @@ const char *const navfu_connus[] = {
     "ZUIDZUIDWEST",
     "ZWAARBEWOLKT",
 };
-const int navfu_nconnus = 2054;
+const int navfu_nconnus = 2058;

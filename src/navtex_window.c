@@ -818,9 +818,10 @@ static lv_obj_t *badge(const char *s, lv_color_t c, bool box)
 
 /* ------------------------------------------------------------------ the Pi's translation */
 
-/* auto.txt, written by the Pi when it reaches the radio: a record a line the rules left mostly untranslated,
- * "\x1e<freq Hz> <id>\n<the line>\n<its French>\n". Shown under the line, marked, never as sure. Read again when
- * the file changes */
+/* auto.txt, written by the Pi when it reaches the radio: a record a line the rules left mostly untranslated, or a
+ * sentence of a Turkish notice its model left (navstore_pi_sentences), "\x1e<freq Hz> <id>\n<the line>\n<its
+ * French>\n". Shown under the line, or under the model's French, marked, never as sure. Read again when the file
+ * changes */
 typedef struct {
     int32_t freq;
     char    id[5];
@@ -916,9 +917,12 @@ static void msg_fill(void)
     if (e->doubt) badge(_("?? TO CHECK"), TC(warn), true);
     if (partial_of(e)) badge(_("CAUGHT MIDWAY"), TC(warn), true);   /* its beginning was not heard */
     auto_load();
-    bool pi = false;
+    bool  pi = false;
+    char *sent[16];   /* of a Turkish notice, the sentences its model leaves: the Pi's, when it sent them */
+    int   nsent = orig_only ? 0 : navstore_pi_sentences(e, sent, 16);
 
     for (int i = 0; !orig_only && !e->model && i < e->norig && !pi; i++) pi = auto_fr(e, e->orig[i]) != NULL;
+    for (int i = 0; i < nsent && !pi; i++) pi = auto_fr(e, sent[i]) != NULL;
     if (pi) badge(_("AUTO · Pi"), TC(info), true);   /* machine translation: not sure */
     when(e->last, b, sizeof(b));
     char info[256];
@@ -928,7 +932,22 @@ static void msg_fill(void)
 
     lv_obj_clean(msg_text);
     if (e->model && !orig_only) {
+        int got = 0;
+
         for (int i = 0; i < e->nfr; i++) text_line(e->fr[i], TC(text), &sony_22);
+        for (int i = 0; i < nsent; i++) {
+            const char *f = auto_fr(e, sent[i]);
+
+            if (f) {
+                char b2[1200];
+
+                snprintf(b2, sizeof(b2), "~ %s", f);
+                text_line(b2, TC(info), &sony_18);
+                got++;
+            }
+        }
+        if (nsent && !got) text_line(_("The rest of the notice is not translated here: see the original below."),
+                                     TC(warn), &sony_16);
         text_line(_("Original:"), TC(text_dim), &sony_16);
         for (int i = 0; i < e->norig; i++) text_line(e->orig[i], TC(text_dim), &sony_18);
     } else
@@ -947,6 +966,7 @@ static void msg_fill(void)
                 text_line(b2, TC(info), &sony_18);
             }
         }
+    for (int i = 0; i < nsent; i++) free(sent[i]);
     lv_obj_scroll_to_y(msg_text, 0, LV_ANIM_OFF);
     buttons_disabled(&btn_prev, navstore_index(store, e) <= 0);
     buttons_disabled(&btn_next, navstore_index(store, e) >= navstore_count(store) - 1);
@@ -970,7 +990,8 @@ static void map_info_update(void)
 
         screen_str(line, sizeof(line), s);
     }
-    snprintf(b, sizeof(b), "%d / %d  ·  %s", i + 1, e->npos, line[0] ? line : station_name(e));
+    snprintf(b, sizeof(b), "%d / %d  ·  %s%s", i + 1, e->npos, navtex_map_odd(i) ? _("doubtful point  ·  ") : "",
+             line[0] ? line : station_name(e));
     lv_label_set_text(map_info, b);
     strip_update();
 }

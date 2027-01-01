@@ -654,9 +654,146 @@ int navstore_on_freq(const navstore_t *s, int32_t f, time_t *last)
     return n;
 }
 
+/* ------------------------------------------------------------------ for the Pi */
+
+/* words of three letters or more, more letters than digits, not a Turkish month or SAAT (hour): not the figures of
+ * a position or a date */
+static int text_words(const char *s)
+{
+    static const char *const skip[] = {"OCA", "SUB", "MAR", "NIS", "MAY", "HAZ", "TEM", "AGU", "EYL", "EKI", "KAS",
+                                       "ARA", "SAAT", NULL};
+    int                      n = 0;
+
+    while (*s) {
+        while (*s == ' ') s++;
+        const char *w = s;
+        int         l = 0, d = 0;
+
+        for (; *s && *s != ' '; s++) {
+            l += isalpha((unsigned char)*s) != 0;
+            d += isdigit((unsigned char)*s) != 0;
+        }
+        bool month = false;
+
+        for (int k = 0; skip[k]; k++) month |= (size_t)(s - w) >= strlen(skip[k]) && !strncmp(w, skip[k], strlen(skip[k])) &&
+                                               !isalpha((unsigned char)w[strlen(skip[k])]);
+        n += l >= 3 && l > d && !month;
+    }
+    return n;
+}
+
+/* the lines of a Turkish notice that are no text: the date-time group ("081443 LMT OCA 26"), the station, the
+ * number, the sea ("EGE DENIZI:", "ISTANBUL BOGAZI"), the closing words and the end */
+static bool tr_head(const char *l)
+{
+    if (strstr(l, " LMT ") || strstr(l, "RADYO") || !strncmp(l, "NAVTEX", 6) || !strncmp(l, "NNN", 3) ||
+        strstr(l, "DENIZCILERE DUYURULUR"))
+        return true;
+    int w = 0;
+
+    for (const char *p = l; *p; p++) w += (p == l || p[-1] == ' ') && *p != ' ';
+    return w <= 4 && (l[strlen(l) - 1] == ':' || strstr(l, "DENIZ") || strstr(l, "BOGAZ") || strstr(l, "KORF"));
+}
+
+/* a line that opens an item: "1.", "2)", "B)" */
+static bool item_start(const char *l)
+{
+    return (isdigit((unsigned char)l[0]) && (l[1] == '.' || l[1] == ')')) ||
+           (isdigit((unsigned char)l[0]) && isdigit((unsigned char)l[1]) && (l[2] == '.' || l[2] == ')')) ||
+           (isupper((unsigned char)l[0]) && l[1] == ')');
+}
+
+/* works: the model said them (what, which ships, when, where), not its sentence "... ISIMLI GEMILER ILE ... ARASINDA" */
+static void add_sentence(char **out, int max, int *n, const char *b, size_t len, bool thin, bool works)
+{
+    while (len && (b[len - 1] == ' ')) len--;
+    while (len && *b == ' ') {
+        b++;
+        len--;
+    }
+    if (!len || *n >= max) return;
+    char *t = strndup(b, len);
+
+    if (!t) return;
+    int w = text_words(t), dig = 0, chars = 0;
+
+    for (const char *p = t; *p; p++) {
+        dig += isdigit((unsigned char)*p) != 0;
+        chars += *p != ' ';
+    }
+    /* a sentence the models leave, long enough to say more; not a list of positions or days (figures), not the end
+     * of the notice ("BU BILDIRI ... YURURLUKTEN KALDIRILACAKTIR": the models have it), not an object at a position
+     * ("... MEVKINDEKI ... FENERI SONMUSTUR": the model's title) unless long */
+    bool take = dig * 100 < chars * 35 && !strstr(t, "BU BILDIRI") &&
+                (w >= 12 || (thin && w >= 6 && !strstr(t, "MEVK"))) && !(works && strstr(t, "ISIMLI") && strstr(t, "ARASINDA"));
+
+    if (take) out[(*n)++] = t;
+    else free(t);
+}
+
+int navstore_pi_sentences(const navent_t *e, char **out, int max)
+{
+    int    n = 0;
+    size_t fl = 0, bl = 0;
+    char   b[4096];
+
+    if (!e->model || !e->lang || strcmp(e->lang, "tr")) return 0;
+    for (int i = 1; i < e->nfr; i++) fl += e->fr[i] ? strlen(e->fr[i]) : 0;
+    bool thin = fl < 40;   /* the model gave its title alone, or little more ("Position : ...") */
+    bool works = e->nfr >= 3 && e->fr[0] && !strncmp(e->fr[0], "Travaux", 7);
+
+    for (int k = 0; k <= e->norig; k++) {
+        const char *l = k < e->norig ? e->orig[k] : "";
+        bool        head = k < e->norig && tr_head(l);
+
+        if (!l[0] || head || item_start(l)) {   /* a paragraph or an item ends */
+            add_sentence(out, max, &n, b, bl, thin, works);
+            bl = 0;
+            if (!l[0] || head) continue;
+        }
+        for (const char *p = l; *p; p++) {
+            if (bl < sizeof(b) - 2) b[bl++] = *p;
+            /* a full stop after a word ends a sentence ("TESPIT EDILMISTIR.SOZ KONUSU") */
+            if (*p == '.' && p > l && isalpha((unsigned char)p[-1]) && (!p[1] || p[1] == ' ' || isalpha((unsigned char)p[1]))) {
+                add_sentence(out, max, &n, b, bl, thin, works);
+                bl = 0;
+            }
+        }
+        if (bl && bl < sizeof(b) - 2) b[bl++] = ' ';
+    }
+    return n;
+}
+
 /* ------------------------------------------------------------------ positions */
 
-#define POS_RX "\\b(\\d{1,2})[ -]?(\\d{2}(?:[.,]\\d{1,3})?) ?([NSKG])\\b[ ,/-]*(\\d{1,3})[ -]?(\\d{2}(?:[.,]\\d{1,3})?) ?([EWDB])\\b"
+/* deg min[.dec] [sec], letter; then the same for the longitude. The seconds ("38 12 54.41N", "54-27-28N") or, three
+ * digits without a point, the minutes' thousandths ("51-21-663N"). Latitude N S, Turkish K G, Greek B (north);
+ * longitude E W, Turkish D B, Greek A (east) */
+#define POS_RX "\\b(\\d{1,2})[ -]?(\\d{2}(?:[.,]\\d{1,3})?)(?:[ -](\\d{2,3}(?:[.,]\\d{1,2})?))? *([NSKGB])\\b[ ,/-]*" \
+               "(\\d{1,3})[ -]?(\\d{2}(?:[.,]\\d{1,3})?)(?:[ -](\\d{2,3}(?:[.,]\\d{1,2})?))? *([EWDBA])\\b"
+
+/* minutes and, when there, seconds or thousandths into minutes; -1 when out of range */
+static double pos_min(const char *m, const char *x)
+{
+    double v = atof(m);
+
+    if (*x) {
+        if (strlen(x) == 3 && !strchr(x, '.')) v += atof(x) / 1000;
+        else if (atof(x) < 60) v += atof(x) / 60;
+        else return -1;
+    }
+    return v < 60 ? v : -1;
+}
+
+/* Seconds only after the separator of the minutes ("54-27-28N", "38 12 54N"), not a garbled "0003-10.72E" read
+ * as 0 03-10.72; k the group of the degrees */
+static bool same_sep(const char *t, const rx_caps_t *c, int k)
+{
+    if (c->so[k + 2] < 0) return true;
+    int a = c->so[k + 1] - c->eo[k], b = c->so[k + 2] - c->eo[k + 1];
+
+    return a == b && (!a || t[c->eo[k]] == t[c->eo[k + 1]]);
+}
 
 int navstore_positions(const char *text, navpos_t *out, int max)
 {
@@ -666,34 +803,46 @@ int navstore_positions(const char *text, navpos_t *out, int max)
     char        *t = strdup(text);
 
     if (!t) return 0;
-    for (char *q = t; *q; q++)   /* positions run over the line ends */
-        if (*q == '\n') *q = ' ';
+    /* the same length as the text, for the lines: positions run over the line ends, quotes are spaces
+     * ("40 14'24''N"), and LAT / LONG / LON before the numbers ("LAT. 33 55 N  LONG. 012 07 E") */
+    for (char *q = t; *q; q++) {
+        if (*q == '\n' || *q == '\'' || *q == '"') *q = ' ';
+        if ((q == t || !isalpha((unsigned char)q[-1])) && (!strncmp(q, "LAT", 3) || !strncmp(q, "LON", 3))) {
+            int k = !strncmp(q, "LONG", 4) ? 4 : 3;
+
+            if (!isalpha((unsigned char)q[k])) {
+                memset(q, ' ', (size_t)k);
+                if (q[k] == '.') q[k] = ' ';
+            }
+        }
+    }
     if (!rx) rx = rx_compile(POS_RX);
     while (rx && n < max && from <= len && rx_exec(rx, t, len, from, RX_SEARCH, &c)) {
-        char   g[6][16];
+        char   g[8][16];
         double la, lam, lo, lom;
 
-        for (int k = 0; k < 6; k++) {
-            int l = c.eo[k + 1] - c.so[k + 1];
+        for (int k = 0; k < 8; k++) {
+            int l = c.so[k + 1] >= 0 ? c.eo[k + 1] - c.so[k + 1] : 0;
 
             if (l > 15) l = 15;
-            memcpy(g[k], t + c.so[k + 1], (size_t)l);
+            if (l) memcpy(g[k], t + c.so[k + 1], (size_t)l);
             g[k][l] = 0;
             for (char *q = g[k]; *q; q++)
                 if (*q == ',') *q = '.';
         }
         la = atof(g[0]);
-        lam = atof(g[1]);
-        lo = atof(g[3]);
-        lom = atof(g[4]);
-        while (lpos < c.so[0]) line += text[lpos++] == '\n';
-        if (la <= 90 && lam < 60 && lo <= 180 && lom < 60) {
-            out[n].lat = (la + lam / 60) * (strchr("SG", g[2][0]) ? -1 : 1);
-            out[n].lon = (lo + lom / 60) * (strchr("WB", g[5][0]) ? -1 : 1);
+        lam = pos_min(g[1], g[2]);
+        lo = atof(g[4]);
+        lom = pos_min(g[5], g[6]);
+        if (la <= 90 && lam >= 0 && lo <= 180 && lom >= 0 && same_sep(t, &c, 1) && same_sep(t, &c, 5)) {
+            while (lpos < c.so[0]) line += text[lpos++] == '\n';
+            out[n].lat = (la + lam / 60) * (strchr("SG", g[3][0]) ? -1 : 1);
+            out[n].lon = (lo + lom / 60) * (strchr("WB", g[7][0]) ? -1 : 1);
             out[n].line = line;
             n++;
-        }
-        from = c.eo[0] > c.so[0] ? c.eo[0] : c.eo[0] + 1;
+            from = c.eo[0] > c.so[0] ? c.eo[0] : c.eo[0] + 1;
+        } else
+            from = c.so[0] + 1;   /* not one ("3 60-10.30N"): the one that may start just after it */
     }
     free(t);
     return n;
@@ -938,5 +1087,8 @@ void navstore_derive(navstore_t *s, navent_t *e)
 
 int navstore_line_kind(const navent_t *e, int i)
 {
-    return i >= 0 && i < e->norig && !e->model ? header(e, e->orig[i]) : 0;
+    if (i < 0 || i >= e->norig || e->model) return 0;
+    int h = header(e, e->orig[i]);
+
+    return !h && e->lang && !strcmp(e->lang, "tr") && tr_head(e->orig[i]) ? 1 : h;
 }

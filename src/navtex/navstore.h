@@ -82,13 +82,17 @@ void navstore_seen(navstore_t *s, navent_t *e);
 /* A line of orig: 0 what it says, 1 the date-time group, the id or the station's name, 2 the reference */
 int navstore_line_kind(const navent_t *e, int i);
 
+/* For the Pi's translation: the sentences of a Turkish notice its model leaves (free text: where, why, which ships),
+ * joined over the line ends; up to max, each malloc'ed (free them); the same on the radio and in navauto */
+int navstore_pi_sentences(const navent_t *e, char **out, int max);
+
 /* The messages heard on that frequency: how many, and the newest one's time (0 none) */
 int navstore_on_freq(const navstore_t *s, int32_t freq_hz, time_t *last);
 
 /* The band of a frequency: 518, 490, else HF */
 navband_t navstore_band(int32_t freq_hz);
 
-/* The positions of a text (deg min N/S/K/G, deg min E/W/D/B), up to max; their line by '\n' counted */
+/* The positions of a text (deg min [sec] N/S/K/G/B, the same E/W/D/B/A), up to max; their line by '\n' counted */
 int navstore_positions(const char *text, navpos_t *out, int max);
 
 #ifdef __cplusplus

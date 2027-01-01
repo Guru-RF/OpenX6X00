@@ -36,6 +36,7 @@ static struct {
     lv_obj_t       *obj;
     lv_coord_t      w, h;
     navtex_map_pt_t pts[NAVTEX_MAP_PTS];
+    bool            odd[NAVTEX_MAP_PTS];   /* far from all the others: a garbled figure, left out of view and outline */
     int             n, sel, zoom;
     navtex_map_shape_t shape;
     bool            have_me;
@@ -54,6 +55,7 @@ static void view(void)
     double la0 = 90, la1 = -90, lo0 = 180, lo1 = -180;
 
     for (int i = 0; i < m.n; i++) {
+        if (m.odd[i]) continue;
         la0 = fmin(la0, m.pts[i].lat);
         la1 = fmax(la1, m.pts[i].lat);
         lo0 = fmin(lo0, m.pts[i].lon);
@@ -381,11 +383,12 @@ static void draw_cb(lv_event_t *e)
         int i1 = i0;
 
         while (i1 + 1 < m.n && m.pts[i1 + 1].group == m.pts[i0].group) i1++;
-        int        cnt = i1 - i0 + 1;
-        bool       area_ = m.shape == NAVTEX_MAP_AREA && cnt >= 3;
+        int        cnt = 0;
         lv_point_t Q[NAVTEX_MAP_PTS];
 
-        for (int j = 0; j < cnt; j++) Q[j] = (lv_point_t){area.x1 + P[i0 + j].x, area.y1 + P[i0 + j].y};
+        for (int j = i0; j <= i1; j++)
+            if (!m.odd[j]) Q[cnt++] = (lv_point_t){area.x1 + P[j].x, area.y1 + P[j].y};
+        bool area_ = m.shape == NAVTEX_MAP_AREA && cnt >= 3;
         if (area_) fill_area(ctx, Q, cnt, TC(warn), LV_OPA_20);
         if (cnt >= 2) {
             lv_draw_line_dsc_t d;
@@ -463,12 +466,14 @@ static void draw_cb(lv_event_t *e)
 
         if (P[i].x < -20 || P[i].x > m.w + 20 || P[i].y < -20 || P[i].y > m.h + 20) continue;
         if (sel) ring(ctx, x, y, 15, 3, TC(warn));
-        ring(ctx, x, y, 8, 3, m.pts[i].color);
-        dot(ctx, x, y, 3, TC(text));
+        lv_color_t c = m.odd[i] ? TC(text_dim) : m.pts[i].color;
+
+        ring(ctx, x, y, 8, 3, c);
+        dot(ctx, x, y, 3, m.odd[i] ? TC(text_dim) : TC(text));
         if (m.zoom < 0 && !sel) continue;   /* far out the points crowd: the selected one's label only */
-        if (m.pts[i].name[0]) snprintf(s, sizeof(s), "%s", m.pts[i].name);
-        else snprintf(s, sizeof(s), "%d", i + 1);
-        text_at(ctx, x + (sel ? 19 : 12), y - 11, s, &sony_18, sel ? TC(warn) : m.pts[i].color, LV_TEXT_ALIGN_LEFT, NULL);
+        if (m.pts[i].name[0]) snprintf(s, sizeof(s), "%s%s", m.pts[i].name, m.odd[i] ? " ?" : "");
+        else snprintf(s, sizeof(s), "%d%s", i + 1, m.odd[i] ? " ?" : "");
+        text_at(ctx, x + (sel ? 19 : 12), y - 11, s, &sony_18, sel ? TC(warn) : c, LV_TEXT_ALIGN_LEFT, NULL);
     }
     /* the scale, a round length near a quarter of the width */
     {
@@ -524,11 +529,47 @@ void navtex_map_gone(void)
     m.land_dpp = 0;
 }
 
+static int dbl_cmp(const void *a, const void *b)
+{
+    double d = *(const double *)a - *(const double *)b;
+
+    return d < 0 ? -1 : d > 0;
+}
+
+/* The odd ones out: from four points, one more than 300 km and five times the median distance from the points'
+ * median (a figure garbled by the reception, 31 N among points at 42 N); fewer than a third of them */
+static void odd_points(void)
+{
+    double la[NAVTEX_MAP_PTS], lo[NAVTEX_MAP_PTS], d[NAVTEX_MAP_PTS], ds[NAVTEX_MAP_PTS];
+    int    n = m.n, nodd = 0;
+
+    memset(m.odd, 0, sizeof(m.odd));
+    if (n < 4) return;
+    for (int i = 0; i < n; i++) {
+        la[i] = m.pts[i].lat;
+        lo[i] = m.pts[i].lon;
+    }
+    qsort(la, (size_t)n, sizeof(double), dbl_cmp);
+    qsort(lo, (size_t)n, sizeof(double), dbl_cmp);
+    double mla = la[n / 2], mlo = lo[n / 2], k = cos(mla * M_PI / 180);
+
+    for (int i = 0; i < n; i++) ds[i] = d[i] = hypot(m.pts[i].lat - mla, (m.pts[i].lon - mlo) * k) * KM_DEG;
+    qsort(ds, (size_t)n, sizeof(double), dbl_cmp);
+    double lim = fmax(300, 5 * ds[n / 2]);
+
+    for (int i = 0; i < n; i++) nodd += d[i] > lim;
+    if (nodd * 3 >= n) return;
+    for (int i = 0; i < n; i++) m.odd[i] = d[i] > lim;
+}
+
+bool navtex_map_odd(int i) { return i >= 0 && i < m.n && m.odd[i]; }
+
 void navtex_map_points(const navtex_map_pt_t *pts, int n, bool have_me, double my_lat, double my_lon)
 {
     if (n > NAVTEX_MAP_PTS) n = NAVTEX_MAP_PTS;
     memcpy(m.pts, pts, sizeof(*pts) * (size_t)(n > 0 ? n : 0));
     m.n = n > 0 ? n : 0;
+    odd_points();
     m.have_me = have_me;
     m.my_lat = my_lat;
     m.my_lon = my_lon;

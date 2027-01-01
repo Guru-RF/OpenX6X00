@@ -21934,3 +21934,11 @@ msgstr "large"
 #: src/navtex_map.c
 msgid "you"
 msgstr "vous"
+
+#: src/navtex_window.c
+msgid "doubtful point  ·  "
+msgstr "point douteux  ·  "
+
+#: src/navtex_window.c
+msgid "The rest of the notice is not translated here: see the original below."
+msgstr "La suite de l'avis n'est pas traduite ici : voir l'original ci-dessous."

@@ -1542,7 +1542,7 @@ static char *tr_upper(arena_t *A, const char *s) { return a_repl(A, a_upper(A, s
 
 #define TR_POS "\\d{1,2}[ -]\\d{1,2}(?:[.,]\\d+)?\\s?[KG]\\s*-?\\s*\\d{1,3}[ -]\\d{1,2}(?:[.,]\\d+)?\\s?[DB]"
 #define TR_MON "(OCA|SUB|MAR|NIS|MAY|HAZ|TEM|AGU|EYL|EKI|KAS|ARA)"
-#define TR_DATE "(\\d{1,2}) ?" TR_MON " ?(\\d\\d)?"
+#define TR_DATE "(\\d{1,2}) ?" TR_MON "[A-Z]? ?(\\d\\d)?"   /* one stray letter before the year: "08 OCAU27" */
 
 typedef struct {
     ps_t *P;
@@ -1792,11 +1792,96 @@ static char *before(arena_t *A, const char *s, const char *sep)
     return q ? a_strn(A, s, (size_t)(q - s)) : (char *)s;
 }
 
-static char *after(arena_t *A, const char *s, const char *sep)
+/* The works (tr_tr.py TRAV, NAV_STOP, navires, periode) */
+static const char *trav_fr(const char *k)
 {
-    const char *q = strstr(s, sep);
+    static const char *const kv[][2] = {{"ARASTIRMA", "de recherche"}, {"SONDAJ", "de forage"}, {"SUALTI", "sous-marins"},
+                                        {"KABLO", "de câble"}, {"BILIMSEL", "scientifiques"}, {"HIDROGRAFIK", "hydrographiques"},
+                                        {"MARKALAMA", "de balisage"}, {"TARAMA", "de dragage"}};
 
-    return q ? a_str(A, q + strlen(sep)) : NULL;
+    for (size_t i = 0; i < sizeof(kv) / sizeof(kv[0]); i++)
+        if (!strcmp(k, kv[i][0])) return kv[i][1];
+    return k;
+}
+
+static bool nav_stop(const char *w)
+{
+    static const char *const st[] = {"CALISMA", "CALISMALARI", "ARASTIRMA", "SONDAJ", "FALIYETI", "FAALIYETI", "YONELIK", "KONUSU", "SOZ",
+                                     "KABLO", "DOSEME", "SUALTI", "BILIMSEL", "GEMI", "GEMILER", "GEMISI", "ILE", "TARAFINDAN"};
+
+    for (size_t i = 0; i < sizeof(st) / sizeof(st[0]); i++)
+        if (!strcmp(w, st[i])) return true;
+    return false;
+}
+
+static bool name_word(const char *w)
+{
+    if (*w < 'A' || *w > 'Z') return false;
+    for (w++; *w; w++)
+        if (!((*w >= 'A' && *w <= 'Z') || (*w >= '0' && *w <= '9') || *w == '\'' || *w == '-')) return false;
+    return true;
+}
+
+/* the ships named before ISIMLI GEMI, up to max */
+static int navires(arena_t *A, const char *t, char **out, int max)
+{
+    char *u = r_sub(A, "\\([^()]*\\)", t, " ", NULL, NULL);
+    m_t   m = r_search("CALISMA[A-Z]*,? ?([^.:]{3,}?) ?ISIMLI (?:ARASTIRMA |SONDAJ )?G?EMI", u, RX_SEARCH);
+    int   n = 0;
+
+    if (!m.ok) return 0;
+    char *s = r_sub(A, "\\b(?:R/V|PSV)\\b", G_(A, &m, 1), " ", NULL, NULL);
+
+    for (char *p = s;;) {   /* re.split(r',| VE ') */
+        char *e = p;
+
+        while (*e && *e != ',' && strncmp(e, " VE ", 4)) e++;
+        char *x = a_strn(A, p, (size_t)(e - p)), *w[64];
+        int   nw = 0;
+
+        for (char *tok = strtok(x, " "); tok && nw < 64; tok = strtok(NULL, " "))
+            if (name_word(tok)) w[nw++] = tok;
+        int k0 = 0;
+
+        if (nw > 4) {   /* a phrase before the name: its last words not of it */
+            int k = nw;
+
+            while (k > 0 && !nav_stop(w[k - 1]) && nw - k < 3) k--;
+            k0 = k;
+        }
+        sb_t b = {0};
+
+        for (int j = k0; j < nw; j++)
+            if (!nav_stop(w[j])) {
+                if (b.n) sb_str(&b, " ");
+                sb_str(&b, w[j]);
+            }
+        if (b.n >= 3 && n < max) out[n++] = a_title(A, a_sb(A, &b));
+        else free(b.p);
+        if (!*e) break;
+        p = e + (*e == ',' ? 1 : 4);
+    }
+    return n;
+}
+
+/* "du 1 janv. au 14 juin 2027 et ...", "du 4 au 8 janv. 2027"; "" none */
+static char *periode(arena_t *A, const char *t)
+{
+    sb_t  q = {0};
+    char *t0 = before(A, t, "HARIC");
+    int   f2 = 0;
+    m_t   m;
+
+    while (r_next(TR_DATE " ?- ?" TR_DATE, t0, &f2, &m)) {
+        if (q.n) sb_str(&q, " et ");
+        sb_str(&q, a_fmt(A, "du %s au %s", d_(A, &m, 1), d_(A, &m, 4)));
+    }
+    if (!q.n) {
+        m_t r2 = r_search("\\b(\\d{1,2}) ?- ?(\\d{1,2}) ?" TR_MON " ?(\\d\\d)", t, RX_SEARCH);
+
+        if (r2.ok) sb_str(&q, a_fmt(A, "du %d au %d %s 20%s", atoi(G_(A, &r2, 1)), atoi(G_(A, &r2, 2)), mois_fr(G_(A, &r2, 3)), G_(A, &r2, 4)));
+    }
+    return q.n ? a_sb(A, &q) : (free(q.p), "");
 }
 
 char **navtr_tr_model(const char *tx, int *n)
@@ -1812,27 +1897,15 @@ char **navtr_tr_model(const char *tx, int *n)
     t = r_sub(&A, "(\\d[ -])([A-Z]{3})( \\d\\d\\b)", t, NULL, mois_fn, NULL);
     while (npos < 64 && r_next(TR_POS, t, &from, &m)) pos[npos++] = G_(&A, &m, 0);
 
-    ex = r_search("ATIS EGITIMI|ASKERI EGITIMLER|TATBIKAT|ATIS", t, RX_SEARCH);
+    ex = r_search("ATIS EGITIMI|ASKE?RI EGITIMLER|TATBIKAT|ATIS", t, RX_SEARCH);   /* ASKRI: ASKERI as heard */
     if (ex.ok) {
         char       *e = G_(&A, &ex, 0);
-        const char *quoi = !strcmp(e, "ASKERI EGITIMLER") ? "Exercices militaires" : !strcmp(e, "TATBIKAT") ? "Manœuvres" : "Exercice de tir";
+        const char *quoi = !strncmp(e, "ASK", 3) ? "Exercices militaires" : !strcmp(e, "TATBIKAT") ? "Manœuvres" : "Exercice de tir";
         sb_t        q = {0};
-        char       *t0 = before(&A, t, "HARIC");
         m_t         hrs = r_search("(\\d{4})Z ?'? ?-? ?(?:DAN )?(?:.*? )?(\\d{4})Z", t, RX_SEARCH);
-        int         f2 = 0;
-        bool        any = false;
 
         l_add(&L, npos >= 3 ? a_fmt(&A, "%s dans la zone délimitée par %d points.", quoi, npos) : a_fmt(&A, "%s.", quoi));
-        while (r_next(TR_DATE " ?- ?" TR_DATE, t0, &f2, &m)) {
-            if (any) sb_str(&q, " et ");
-            sb_str(&q, a_fmt(&A, "du %s au %s", d_(&A, &m, 1), d_(&A, &m, 4)));
-            any = true;
-        }
-        if (!q.n) {
-            m_t r2 = r_search("\\b(\\d{1,2}) ?- ?(\\d{1,2}) ?" TR_MON " ?(\\d\\d)", t, RX_SEARCH);
-
-            if (r2.ok) sb_str(&q, a_fmt(&A, "du %d au %d %s 20%s", atoi(G_(&A, &r2, 1)), atoi(G_(&A, &r2, 2)), mois_fr(G_(&A, &r2, 3)), G_(&A, &r2, 4)));
-        }
+        sb_str(&q, periode(&A, t));
         if (!q.n) {
             m_t q1 = r_search(TR_DATE " SAAT (\\d{4})Z ?'? ?DAN " TR_DATE " SAAT (\\d{4})Z", t, RX_SEARCH);
 
@@ -1844,7 +1917,10 @@ char **navtr_tr_model(const char *tx, int *n)
         if (strstr(t, "HARIC")) {
             sb_t  s = {0};
             bool  any2 = false;
-            char *rest = before(&A, after(&A, t, "HARIC"), "ASAGIDAKI");
+            char *last = t;   /* the list after the last HARIC */
+
+            for (char *h; (h = strstr(last, "HARIC"));) last = h + 5;
+            char *rest = before(&A, last, "ASAGIDAKI");
             sb_t  ds = {0};
             int   f3 = 0;
 
@@ -1857,14 +1933,24 @@ char **navtr_tr_model(const char *tx, int *n)
                 sb_str(&s, "jours fériés");
                 any2 = true;
             }
-            bool anyd = false;
+            bool  anyd = false, one = true;
+            char *dd[64], *dm[64], *dy[64];
+            int   nd = 0;
 
-            while (r_next(TR_DATE, rest, &f3, &m)) {
+            while (nd < 64 && r_next(TR_DATE, rest, &f3, &m)) {
                 if (!*G_(&A, &m, 3)) continue;
+                dd[nd] = G_(&A, &m, 1);
+                dm[nd] = G_(&A, &m, 2);
+                dy[nd] = G_(&A, &m, 3);
+                one = one && !strcmp(dy[nd], dy[0]);
+                nd++;
+            }
+            for (int i = 0; i < nd; i++) {   /* one year: said once, at the end */
                 if (anyd) sb_str(&ds, ", ");
-                sb_str(&ds, d_(&A, &m, 1));
+                sb_str(&ds, one ? a_fmt(&A, "%d %s", atoi(dd[i]), mois_fr(dm[i])) : a_fmt(&A, "%d %s 20%s", atoi(dd[i]), mois_fr(dm[i]), dy[i]));
                 anyd = true;
             }
+            if (anyd && one) sb_str(&ds, a_fmt(&A, " 20%s", dy[0]));
             if (anyd) {
                 if (any2) sb_str(&s, " ; ");
                 sb_str(&s, a_sb(&A, &ds));
@@ -1898,7 +1984,8 @@ char **navtr_tr_model(const char *tx, int *n)
                  : !strcmp(k, "TESIS EDILMISTIR") ? "mis en place" : !strcmp(k, "HASAR GORMUSTUR") ? "endommagé"
                  : a_fmt(&A, "retiré%s", gec ? " temporairement" : "");
         /* the words before the object: qualities out, the rest is its name */
-        for (char *g1 = a_str(&A, G_(&A, &ob, 1)), *tok = strtok(g1, " \t"); tok && nw < 64; tok = strtok(NULL, " \t")) w[nw++] = tok;
+        for (char *g1 = a_str(&A, G_(&A, &ob, 1)), *tok = strtok(g1, " \t"); tok && nw < 64; tok = strtok(NULL, " \t"))
+            if (strcmp(tok, "BULUNAN") && strcmp(tok, "ASAGIDAKI")) w[nw++] = tok;   /* "located", "below" */
         for (size_t i = 0; i < sizeof(qw) / sizeof(qw[0]); i++) {
             int j;
 
@@ -1991,25 +2078,38 @@ char **navtr_tr_model(const char *tx, int *n)
     }
     wk = r_search("(ARASTIRMA|SONDAJ|SUALTI|KABLO|BILIMSEL|HIDROGRAFIK|MARKALAMA|TARAMA)\\b.*?CALISMA", t, RX_SEARCH);
     if (wk.ok && !L.n) {
-        char       *g = G_(&A, &wk, 1);
-        const char *gf = tr_g(g);
-        int         f4 = 0;
-        char       *sh = NULL;
-        m_t         mi;
+        int   f4 = 0;
+        char *nv[64], *zone = "", *q;
+        int   nn = navires(&A, t, nv, 64);
+        m_t   mi, zn;
 
-        if (r_next("([A-Z]{3,}(?: [A-Z]{3,}){0,2}) (?:ISIMLI )?(?:ARASTIRMA |SONDAJ )?GEMI(?:SI|LERI)(?:NDEN)? ", t, &f4, &m)) sh = G_(&A, &m, 1);
-        if (!gf) {
-            sb_t lo = {0};
+        if (!nn && r_next("([A-Z]{3,}(?: [A-Z]{3,}){0,2}) (?:ISIMLI )?(?:ARASTIRMA |SONDAJ )?GEMI(?:SI|LERI)(?:NDEN)? ", t, &f4, &m)) {
+            char *sh = G_(&A, &m, 1), *c = a_str(&A, sh);
+            bool  stop = false;   /* "CALISMA GEMILERINDEN": no name */
 
-            for (char *c = g; *c; c++) {
-                char x = (char)tolower((unsigned char)*c);
-
-                sb_add(&lo, &x, 1);
-            }
-            gf = a_sb(&A, &lo);
+            for (char *tok = strtok(c, " "); tok; tok = strtok(NULL, " ")) stop |= nav_stop(tok);
+            if (!stop) nv[nn++] = a_title(&A, sh);
         }
-        l_add(&L, a_fmt(&A, "Travaux %s%s%s%s%s", gf, sh ? " par le navire « " : "", sh ? a_title(&A, sh) : "", sh ? " »" : "",
-                        npos >= 3 ? a_fmt(&A, " dans la zone délimitée par %d points.", npos) : "."));
+        zn = r_search("ASAGIDAKI ([A-Z0-9][A-Z0-9 \\-]{1,30}?) SAHASI(?:NDA)?\\b", t, RX_SEARCH);
+        if (zn.ok) zone = a_fmt(&A, " « %s »", a_repl(&A, a_title(&A, a_repl(&A, G_(&A, &zn, 1), " VE ", " et ")), " Et ", " et "));
+        l_add(&L, a_fmt(&A, "Travaux %s%s%s%s%s", trav_fr(G_(&A, &wk, 1)), nn == 1 ? " par le navire « " : "", nn == 1 ? nv[0] : "",
+                        nn == 1 ? " »" : "",
+                        npos >= 3 ? a_fmt(&A, " dans la zone%s délimitée par %d points.", zone, npos)
+                        : *zone   ? a_fmt(&A, " dans la zone%s.", zone)
+                                  : "."));
+        if (nn > 1) {
+            sb_t b = {0};
+            int  k = nn > 5 ? 4 : nn - 1;
+
+            for (int i = 0; i < k; i++) {
+                if (i) sb_str(&b, ", ");
+                sb_str(&b, nv[i]);
+            }
+            sb_str(&b, nn > 5 ? a_fmt(&A, " et %d autres", nn - 4) : a_fmt(&A, " et %s", nv[nn - 1]));
+            l_add(&L, a_fmt(&A, "Navires : %s.", a_sb(&A, &b)));
+        }
+        q = periode(&A, t);
+        if (*q) l_add(&L, a_fmt(&A, "Quand : %s.", q));
         mi = r_search("(\\d+(?:[.,]\\d+)?) MIL", t, RX_SEARCH);
         if (mi.ok && strstr(t, "GECILMESI")) l_add(&L, a_fmt(&A, "Passer à au moins %s milles.", G_(&A, &mi, 1)));
     }
@@ -2022,6 +2122,11 @@ char **navtr_tr_model(const char *tx, int *n)
     if (ca.ok)
         l_add(&L, set_(&ca, 2) && *G_(&A, &ca, 2) ? a_fmt(&A, "Annule l’avis %s et %s.", G_(&A, &ca, 1), G_(&A, &ca, 2))
                                                    : a_fmt(&A, "Annule l’avis %s.", G_(&A, &ca, 1)));
+    for (int i = 0; i < L.n; i++) {   /* "le 8 janv." + "." */
+        size_t l = strlen(L.v[i]);
+
+        if (l >= 2 && L.v[i][l - 1] == '.' && L.v[i][l - 2] == '.') L.v[i][l - 1] = 0;
+    }
     if (A.oom) L.oom = true;
     a_free(&A);
     if (!L.n && !L.oom) {
