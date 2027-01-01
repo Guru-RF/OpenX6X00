@@ -24,7 +24,7 @@ DEFS   := -DHOST_BUILD=1 -DLV_CONF_INCLUDE_SIMPLE -DLV_LVGL_H_INCLUDE_SIMPLE -DL
           -DPARAMS_KEEP='"build/sys/params-good.db"' -DSPARE_DB='"build/sys/x6100-params.db"'
 GUI    := -O1 -g -pthread $(DEFS) -I $(TOP) -I $(SRC) -I $(SRC)/cfg -I $(DEPS)/include -isystem $(LVGL)
 OBJS   := $(addprefix build/,rtty.o rtty_tx.o util.o params/params.o params/common.o params/db.o params/db_keep.o \
-          params/migrations.o)
+          params/migrations.o key_bindings.o digi_textlog.o)
 
 all: test
 
@@ -37,9 +37,9 @@ build/%.o: $(SRC)/%.c $(wildcard $(SRC)/*.h $(SRC)/params/*.h $(SRC)/cfg/*.h)
 build/%.o: $(SRC)/%.cpp $(wildcard $(SRC)/*.h)
 	mkdir -p $(dir $@) && $(CXX) -std=gnu++20 -w $(GUI) -c -o $@ $<
 
-build/rtty_app_test: rtty_app_test.c ../settings_keep/stubs.c $(OBJS)
+build/rtty_app_test: rtty_app_test.c ../settings_keep/stubs.c ../speech/silent.c $(OBJS)
 	$(CC) -std=gnu11 -Wall -Wextra -Wno-comment $(GUI) -o $@ $^ -L $(DEPS)/lib -Wl,-rpath,$(abspath $(DEPS))/lib \
-	    -lliquid -lsqlite3 -lm
+	    -Wl,--wrap=digi_textlog_rx -Wl,--wrap=digi_textlog_tx -lliquid -lsqlite3 -lm
 
 test: tx app
 

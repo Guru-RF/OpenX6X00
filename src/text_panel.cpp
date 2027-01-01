@@ -16,6 +16,7 @@
 
 extern "C" {
     #include "rtty.h"
+    #include "digi_textlog.h"
     #include "gui_styles.h"
     #include "theme.h"
     #include "scheduler.h"
@@ -57,7 +58,18 @@ static bool too_wide();
 static lv_obj_t   *scope_box;
 static lv_obj_t   *scope_cv;
 static lv_obj_t   *scope_off;
+static lv_obj_t   *rtty_info;
 static lv_color_t  scope_buf[SCOPE_SZ * SCOPE_SZ];
+
+/* The writer names the file after the first character. Refresh on the scope's timer, also on a card error. */
+static void rtty_info_update() {
+    char status[64], line[112];
+
+    digi_textlog_rtty_status(status, sizeof(status));
+    const char *hint = !full && params.long_dfl == ACTION_WF_FULL ? "     Hold DFL for full screen" : "";
+    snprintf(line, sizeof(line), "%s%s", status, hint);
+    if (strcmp(lv_label_get_text(rtty_info), line)) lv_label_set_text(rtty_info, line);
+}
 
 static void scope_tick(lv_timer_t *t) {
     static float x[RTTY_SCOPE_LEN], y[RTTY_SCOPE_LEN];
@@ -66,6 +78,7 @@ static void scope_tick(lv_timer_t *t) {
     if (lv_obj_has_flag(obj, LV_OBJ_FLAG_HIDDEN) || lv_obj_has_flag(scope_box, LV_OBJ_FLAG_HIDDEN))
         return;
 
+    rtty_info_update();
     bool tuned = rtty_scope_get(x, y, &off);
 
     /* Phosphor: the old trace fades out in a few frames */
@@ -388,6 +401,16 @@ lv_obj_t *panel_init(lv_obj_t *parent) {
     lv_label_set_text_static(obj, buf);
     scope_create();
 
+    rtty_info = lv_label_create(obj);
+    lv_obj_set_style_text_font(rtty_info, &sony_20, 0);
+    lv_obj_set_style_text_color(rtty_info, TC(text_head), 0);
+    lv_obj_set_style_bg_color(rtty_info, TC(chip), 0);
+    lv_obj_set_style_bg_opa(rtty_info, LV_OPA_COVER, 0);
+    lv_obj_set_style_pad_hor(rtty_info, 6, 0);
+    lv_obj_set_style_pad_ver(rtty_info, 2, 0);
+    lv_obj_set_style_radius(rtty_info, LV_MIN(theme_shape.radius, 4), 0);
+    lv_obj_add_flag(rtty_info, LV_OBJ_FLAG_HIDDEN);
+
     info_line = lv_label_create(obj);
     lv_obj_add_style(info_line, &panel_info_style, 0);
     lv_label_set_text(info_line, "");
@@ -520,9 +543,24 @@ static void info_place(bool on, bool rtty) {
     bool was_cw = vision_cw;
 
     vision_cw = theme_shape.vision && on && !rtty && !strip;
-    if (theme_shape.vision) {
-        lv_obj_set_style_pad_top(obj, rtty || strip ? 10 : 10 + lv_font_get_line_height(&sony_24), 0);   /* styles.c */
+    /* A line inside the panel, or next to the frequency tag in the full-screen header. */
+    lv_coord_t top = 10;
+    if (rtty) {
+        lv_coord_t h = lv_font_get_line_height(&sony_20) + 4;
+
+        if (!full) top += h;
+        rtty_info_update();
+        lv_obj_align(rtty_info, LV_ALIGN_TOP_LEFT, 0, full ? -lv_obj_get_style_y(obj, 0) : -h - 5);
+        lv_obj_clear_flag(rtty_info, LV_OBJ_FLAG_HIDDEN);
+    } else {
+        lv_obj_add_flag(rtty_info, LV_OBJ_FLAG_HIDDEN);
+        if (vision_cw) top += lv_font_get_line_height(&sony_24);
+    }
+    if (top != lv_obj_get_style_pad_top(obj, 0)) {
+        lv_obj_set_style_pad_top(obj, top, 0);
         text_size_cb(NULL, NULL);
+    }
+    if (theme_shape.vision) {
         cw_tune_set_y(vision_cw ? lv_obj_get_style_y(obj, 0) + 2 : -1);
     } else if (was_cw) {
         cw_tune_set_y(-1);      /* VISION left for another theme */

@@ -5932,9 +5932,25 @@ panel's right (mark across, space up: two thin ellipses at right angles
 when tuned, the tones' offset under them) and the mark and space as two
 lines on the spectrum. It opens on its last frequency and mode by default
 (see [Opening a mode](#opening-a-mode) for the current-dial option). GEN
-closes it and restores the dial and mode you were on. Held DFL puts the text
-over the whole screen, and again brings the normal screen back (see Full-screen text
-under [Waterfall](#waterfall)).
+closes it and restores the dial and mode you were on.
+
+**Full screen.** Hold DFL to fill the screen with received text. Hold it
+again or press F1 to F5 once to return to the panel. If you changed the
+key assignment, use the key assigned to **WF full screen on/off** in
+Settings > Keys (see [Waterfall](#waterfall)).
+
+**Session file.** The first decoded character starts a plain text file
+in the `rtty` folder on the card's DATA partition. Both views show the
+filename, for example `DATA/rtty/20270101-141530.txt`. The time is when
+you opened RTTY, in UTC. The file keeps the received spaces and line
+breaks. Changing views, clearing the panel or crossing midnight leaves
+the same file open. GEN finishes it, including any partial line. An
+empty session leaves no file.
+
+Settings > General > TEXT LOG > Keyboard modes controls both the session
+copy and the [daily log](#text-log-of-the-keyboard-modes). It is on by
+default. The size limit and the web Logs page apply to the daily log.
+You can copy or delete session files directly on DATA.
 
 | Page | Buttons |
 |---|---|
@@ -13292,6 +13308,7 @@ FT8/FT4/FT2 in `/mnt/ft_log.adi`, JS8 in `/mnt/js8call_log.adi`, Field Ops in
 `/mnt/field/logs/`, the QSOs logged outside an activation in the day's log. The web configurator's
 Logs page shows them all. What PSK, Olivia, Contestia, JTTY and RTTY received and sent is in
 `/mnt/digi_text/`, a file a UTC day, on the Logs page too ([Text log of the keyboard modes](#text-log-of-the-keyboard-modes)).
+The plain text received during each [RTTY](#rtty) session is also in `/mnt/rtty/` on DATA.
 
 The log and its ADIF export keep the power in watts (`TX_PWR`). FT8, FT4
 and FT2 use the radio power at the time of the report, even if you turn it
@@ -13444,6 +13461,7 @@ The DATA partition, readable on a PC.
 | `incoming_log.adi` | put an ADIF log here to import it at the next start; a record with neither OPERATOR nor STATION_CALLSIGN is logged under your callsign |
 | `field/` | Field Ops state and activation logs (`field/logs/`) |
 | `digi_text/` | the [text log of the keyboard modes](#text-log-of-the-keyboard-modes): `YYYY-MM-DD.txt`, a file a UTC day |
+| `rtty/` | received [RTTY](#rtty) text, one `YYYYMMDD-HHMMSS.txt` per session with a decode |
 | `repeater/` | the [SvxLink repeater](#svxlink-repeater)'s reflector, talkgroup and password (`repeater.conf`), its key, its certificate and the reflector's CA you confirmed (`pki/`) |
 | `conditions.txt` | the Propagation app's last band conditions from hamqsl.com |
 | `iradio/` | the [Internet radio](#internet-radio)'s favourites (`favorites.tsv`: name, address, format, kbps, country and the directory's id, tab-separated, a station a line) and the chosen country (`country`) |
