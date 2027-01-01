@@ -10,7 +10,7 @@
  *  while one is open, and sleeps for good when none is.
  *
  *  Each write opens the day's file and closes it again: a file deleted on the web Logs page in the meantime is
- *  made again, rather than written on unseen.
+ *  made again. The same writer keeps RTTY's plain RX file open for the session, outside the daily log folder.
  *
  *  Copyright (c) 2026 Joeri Van Dooren ON6URE / Guru-RF
  */
@@ -65,6 +65,15 @@ static unsigned updates;
 static char     out[OUT_MAX];
 static size_t   out_len;
 static unsigned kicks, passes;          /* digi_textlog_drain's turns asked and done */
+
+/* RTTY's receive-only copy (#774), before the daily log changes spaces or breaks a line. Like out, under mux. */
+static struct {
+    bool   active, failed;
+    time_t start;
+    char   name[32];
+    char   buf[2048];
+    size_t len;
+} rtty;
 
 /* The writer's own */
 static char     sync_path[PATH_N];      /* written since the last fsync */
@@ -153,6 +162,28 @@ static void line_sig(line_t *l, int sig) {
 
 static void start_writer(void);
 
+void digi_textlog_rtty_begin(void) {
+    pthread_once(&once, start_writer);
+    pthread_mutex_lock(&mux);
+    memset(&rtty, 0, sizeof(rtty));
+    rtty.active = true;
+    rtty.failed = !running;
+    rtty.start = time(NULL);
+    pthread_mutex_unlock(&mux);
+}
+
+void digi_textlog_rtty_status(char *out, size_t size) {
+    pthread_mutex_lock(&mux);
+    if (!rtty.active || !enabled()) {
+        snprintf(out, size, "%s", rtty.active ? "Text log off" : "");
+    } else {
+        const char *note = rtty.failed ? "  Write failed" : rtty.name[0] ? "" : "  Waiting for text";
+
+        snprintf(out, size, "DATA/rtty/%s%s", rtty.name, note);
+    }
+    pthread_mutex_unlock(&mux);
+}
+
 void digi_textlog_rx(const char *mode, uint32_t freq_hz, digi_textlog_sig_t kind, int sig, const char *text) {
     voice_text_add(text);   /* read aloud: PSK, Olivia, RTTY */
     line_t *l   = &lines[0];
@@ -162,6 +193,17 @@ void digi_textlog_rx(const char *mode, uint32_t freq_hz, digi_textlog_sig_t kind
         return;
     pthread_once(&once, start_writer);
     pthread_mutex_lock(&mux);
+    if (rtty.active && !rtty.failed && !strcmp(mode, "RTTY") && *text) {
+        size_t n = strlen(text);
+
+        if (n > sizeof(rtty.buf) - rtty.len) {
+            rtty.failed = true;
+        } else {
+            memcpy(rtty.buf + rtty.len, text, n);
+            rtty.len += n;
+            if (!rtty.name[0]) pthread_cond_signal(&wake);   /* show the file as soon as it exists */
+        }
+    }
     /* Another app, or the decoder moved to another signal: the line so far is that one's */
     if (l->open && (strcmp(l->mode, mode) != 0 || labs((long)freq_hz - (long)l->freq) > DIGI_TEXTLOG_FREQ_HZ))
         line_end(l);
@@ -252,9 +294,12 @@ void digi_textlog_tx(const char *mode, uint32_t freq_hz, const char *text) {
 
 void digi_textlog_end(void) {
     pthread_mutex_lock(&mux);
+    bool finish = rtty.active;
+    rtty.active = false;
     for (int i = 0; i < SLOTS; i++)
         line_end(&lines[i]);
     pthread_mutex_unlock(&mux);
+    if (finish) digi_textlog_drain();
 }
 
 /* Under mux: the lines a pause has ended (or a clock set back, which no pause would end until it caught up) */
@@ -412,8 +457,28 @@ static void store(const char *buf, size_t n, time_t now) {
 
 /* ---- The writer -------------------------------------------------------------------------------------------- */
 
+/* First text only. Two openings in the same second (or a clock set back) must never share a file. */
+static FILE *rtty_create(time_t start, char *name) {
+    struct tm tm;
+    char stamp[16], path[sizeof(RTTY_TEXT_DIR) + sizeof(rtty.name)];
+
+    if (!data_mounted() || (mkdir(RTTY_TEXT_DIR, 0755) != 0 && errno != EEXIST))
+        return NULL;
+    gmtime_r(&start, &tm);
+    if (!strftime(stamp, sizeof(stamp), "%Y%m%d-%H%M%S", &tm)) return NULL;
+    for (int i = 0; i < 1000; i++) {
+        if (i) snprintf(name, sizeof(rtty.name), "%s-%d.txt", stamp, i);
+        else snprintf(name, sizeof(rtty.name), "%s.txt", stamp);
+        snprintf(path, sizeof(path), RTTY_TEXT_DIR "/%s", name);
+        FILE *f = fopen(path, "wex");
+        if (f || errno != EEXIST) return f;
+    }
+    return NULL;
+}
+
 static void *writer(void *arg) {
     static char chunk[OUT_MAX];
+    FILE *session = NULL;
     (void)arg;
 
     pthread_mutex_lock(&mux);
@@ -426,6 +491,33 @@ static void *writer(void *arg) {
             for (int i = 0; i < SLOTS; i++)
                 lines[i].open = false;
             out_len = 0;
+            rtty.len = 0;
+        }
+        /* One batch per wake (at least once a second while receiving), including the last partial line.
+         * No file operation under mux: the audio thread only ever copies the decoded characters. */
+        bool finish = !rtty.active || rtty.failed;
+        if (rtty.len || (session && finish)) {
+            char   name[sizeof(rtty.name)] = "";
+            size_t n = rtty.len;
+            time_t start = rtty.start;
+
+            memcpy(chunk, rtty.buf, n);
+            rtty.len = 0;
+            pthread_mutex_unlock(&mux);
+            if (!session) session = rtty_create(start, name);
+            bool ok = session && fwrite(chunk, 1, n, session) == n && fflush(session) == 0;
+            if (session && (finish || !ok)) {
+                if (fclose(session) != 0) ok = false;
+                session = NULL;
+            }
+            pthread_mutex_lock(&mux);
+            if (!ok) {
+                rtty.failed = true;
+                rtty.len = 0;
+            } else if (*name) {
+                strcpy(rtty.name, name);
+            }
+            continue;
         }
         if (out_len) {
             size_t n = out_len;
@@ -452,7 +544,7 @@ static void *writer(void *arg) {
         pthread_cond_broadcast(&idle);
         if (kicks != asked)
             continue;
-        if (lines_open() || sync_path[0]) {
+        if (session || lines_open() || sync_path[0]) {
             struct timespec t;
 
             clock_gettime(CLOCK_MONOTONIC, &t);

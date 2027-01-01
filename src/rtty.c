@@ -330,7 +330,7 @@ static void add_symbol(float pwr) {
 void rtty_put_audio_samples(unsigned int n, float *samples) {
     pthread_mutex_lock(&rtty_mux);
 
-    if (!ready) {
+    if (!ready || state != RTTY_RX) {   /* DSP may have selected this sink just before the app closed */
         pthread_mutex_unlock(&rtty_mux);
         return;
     }
@@ -490,7 +490,10 @@ void rtty_open_with(uint16_t rate, uint16_t shift, bool reverse) {
 
 void rtty_set_state(rtty_state_t x) {
     if (x == RTTY_OFF && state != RTTY_OFF) {
-        digi_textlog_end();     /* the app closes: its last line onto the card */
+        pthread_mutex_lock(&rtty_mux);  /* finish the current audio block before closing the session */
+        state = RTTY_OFF;
+        pthread_mutex_unlock(&rtty_mux);
+        digi_textlog_end();
         if (own_settings.set) {
             /* Opened by a shortcut: the operator's own rate, shift and reverse again, also after a knob turned them */
             own_settings.set = false;
@@ -507,6 +510,7 @@ void rtty_set_state(rtty_state_t x) {
         }
         settings_set(next_settings.rate, next_settings.shift, next_settings.reverse, false);
     }
+    if (x != RTTY_OFF && state == RTTY_OFF) digi_textlog_rtty_begin();
     state = x;
     carrier_apply();
 }

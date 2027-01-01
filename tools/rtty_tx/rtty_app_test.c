@@ -147,7 +147,6 @@ void cfg_api_start_flush_thread(void) {}
 void dialog_msg_cw_append(uint32_t id, const char *val) { (void)id; (void)val; }
 uint32_t theme_hex(theme_color_t c) { (void)c; return 0; }
 void panel_add_tx_text(const char *text) { (void)text; }
-void digi_textlog_end(void) {}
 void rtty_send_rx(char c) { (void)c; }
 uint32_t lv_tick_get(void) { return (uint32_t)get_time(); }
 uint32_t lv_tick_elaps(uint32_t t) { return lv_tick_get() - t; }
@@ -172,14 +171,20 @@ void panel_add_text(const char *text) {
     snprintf(rx_text + n, sizeof(rx_text) - n, "%s", text);
 }
 
-void digi_textlog_rx(const char *m, uint32_t hz, digi_textlog_sig_t kind, int sig, const char *text) {
-    (void)m; (void)kind; (void)sig; (void)text;
+/* Observe the frequencies on the way to the real card writer. */
+ParamInt *cfg_textlog, *cfg_textlog_mb;
+int32_t param_i_get(const ParamInt *p) { (void)p; return 1; }
+
+void __real_digi_textlog_rx(const char *, uint32_t, digi_textlog_sig_t, int, const char *);
+void __wrap_digi_textlog_rx(const char *m, uint32_t hz, digi_textlog_sig_t kind, int sig, const char *text) {
     rx_hz = hz;
+    __real_digi_textlog_rx(m, hz, kind, sig, text);
 }
 
-void digi_textlog_tx(const char *m, uint32_t hz, const char *text) {
-    (void)m; (void)text;
+void __real_digi_textlog_tx(const char *, uint32_t, const char *);
+void __wrap_digi_textlog_tx(const char *m, uint32_t hz, const char *text) {
     tx_hz = hz;
+    __real_digi_textlog_tx(m, hz, text);
 }
 
 /* ---- the GUI's queue: one job, as put_coalesced keeps it ---- */
@@ -314,6 +319,31 @@ static void start(void) {
     params_init();
     rtty_init();
     rtty_set_state(RTTY_RX);
+}
+
+/* The same received characters as the panel, including the tail when the app closes (#774). */
+static void session_text(void) {
+    char status[64], path[128], text[sizeof(rx_text)] = "";
+
+    start();
+    rtty_set_state(RTTY_OFF);
+    CHECK(access(RTTY_TEXT_DIR, F_OK) != 0, "an empty session made a file");
+
+    rtty_set_state(RTTY_RX);
+    CHECK(heard(dial + 575, dial + 1025), "the panel received '%s'", rx_text);
+    digi_textlog_drain();
+    digi_textlog_rtty_status(status, sizeof(status));
+    CHECK(!strncmp(status, "DATA/rtty/", 10), "the panel showed '%s'", status);
+    snprintf(path, sizeof(path), BOARD_DATA "/%s", status + strlen("DATA/"));
+    rtty_set_state(RTTY_OFF);
+    FILE *f = fopen(path, "r");
+    if (f) {
+        size_t n = fread(text, 1, sizeof(text) - 1, f);
+        text[n] = '\0';
+        fclose(f);
+    }
+    CHECK(!strcmp(text, rx_text), "the session file %s held '%s', the panel '%s'", path, text, rx_text);
+    CHECK(!heard(dial + 575, dial + 1025), "received another block after close");
 }
 
 /* The knobs, turned to a value */
@@ -705,6 +735,8 @@ int main(int argc, char **argv) {
         return 2;
     }
 
+    new_card();
+    run("received text on the panel and on DATA", session_text);
     new_card();
     run("a new radio: Center 800, the dial on the carrier", new_radio);
     for (int hz = 800; hz <= 1600; hz += hz == 800 ? 200 : 600) {

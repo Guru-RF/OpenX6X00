@@ -14,7 +14,7 @@
  *
  *  A received line ends at the decoder's line break, after a pause of DIGI_TEXTLOG_PAUSE_S, at a move of the
  *  frequency, at DIGI_TEXTLOG_TEXT_MAX characters, and when the app closes. Lines go to the card as they end, on
- *  a thread of their own (no app waits on the card); the card is made to write them out (fsync) at most every
+ *  a thread of their own (no decoder waits on the card); the card is made to write them out (fsync) at most every
  *  DIGI_TEXTLOG_SYNC_S, so a power cut loses the last seconds at most and a station received all day costs the
  *  card no more than that.
  *
@@ -26,11 +26,13 @@
 #pragma once
 
 #include <stdbool.h>
+#include <stddef.h>
 #include <stdint.h>
 
 #include "board.h"
 
 #define DIGI_TEXTLOG_DIR      BOARD_DATA "/digi_text"
+#define RTTY_TEXT_DIR         BOARD_DATA "/rtty"
 #define DIGI_TEXTLOG_PAUSE_S  10        /* nothing new for this long: the line is written */
 #define DIGI_TEXTLOG_TEXT_MAX 200       /* characters of text in a line; more go on the next one */
 #define DIGI_TEXTLOG_FREQ_HZ  30        /* a received line that moves more than this from its start ends */
@@ -60,10 +62,15 @@ void digi_textlog_msg(const char *mode, uint32_t id, uint32_t freq_hz, digi_text
 /* Text sent, any thread: a TX line for each of its lines, after the received line that was open */
 void digi_textlog_tx(const char *mode, uint32_t freq_hz, const char *text);
 
-/* The app closes: its open lines are written now */
+/* RTTY also keeps a plain copy of the received characters, from the first one until the app closes.
+ * The panel shows the file on DATA, or why there isn't one. LVGL thread. */
+void digi_textlog_rtty_begin(void);
+void digi_textlog_rtty_status(char *out, size_t size);
+
+/* The app closes: its open lines are written now and any RTTY session file is finished before returning. */
 void digi_textlog_end(void);
 
-/* Tests: wait until the writer has handled everything so far, pauses at the time now included */
+/* Wait until the writer has handled everything so far, pauses at the time now included */
 void digi_textlog_drain(void);
 
 #ifdef __cplusplus

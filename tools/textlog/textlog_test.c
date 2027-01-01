@@ -59,6 +59,13 @@ time_t __wrap_time(time_t *t) {
 }
 
 static int fsyncs;
+static int file_closes;
+
+int __real_fclose(FILE *f);
+int __wrap_fclose(FILE *f) {
+    file_closes++;
+    return __real_fclose(f);
+}
 
 int __real_fsync(int fd);
 int __wrap_fsync(int fd) {
@@ -135,6 +142,73 @@ static bool has(const char *text, const char *want) {
     if (!ok)
         printf("        wanted: %s        in:\n%s", want, text);
     return ok;
+}
+
+static bool contents(const char *path, const char *want) {
+    char buf[128];
+    FILE *f = fopen(path, "r");
+    if (!f) return false;
+    size_t n = fread(buf, 1, sizeof(buf), f);
+    fclose(f);
+    return n == strlen(want) && !memcmp(buf, want, n);
+}
+
+static void rtty_sessions(void) {
+    const char *first = RTTY_TEXT_DIR "/20261104-235959.txt";
+    const char *second = RTTY_TEXT_DIR "/20261104-235959-1.txt";
+    char status[64];
+
+    printf("RTTY sessions\n");
+    fake_now = utc(2026, 11, 4, 23, 59, 59);
+    digi_textlog_rtty_begin();
+    digi_textlog_rx("RTTY", 7100000, DIGI_TEXTLOG_SIG_NONE, 0, "");
+    digi_textlog_end();
+    check(access(RTTY_TEXT_DIR, F_OK) != 0, "empty decode leaves no file");
+
+    on.v = 0;
+    digi_textlog_rtty_begin();
+    digi_textlog_rx("RTTY", 7100000, DIGI_TEXTLOG_SIG_NONE, 0, "OFF");
+    digi_textlog_end();
+    check(access(RTTY_TEXT_DIR, F_OK) != 0, "logging disabled leaves no file");
+    on.v = 1;
+
+    digi_textlog_rtty_begin();
+    digi_textlog_rx("RTTY", 7100000, DIGI_TEXTLOG_SIG_NONE, 0, " CQ  #1\n\n");
+    digi_textlog_drain();
+    digi_textlog_rtty_status(status, sizeof(status));
+    check(!strcmp(status, "DATA/rtty/20261104-235959.txt") && contents(first, " CQ  #1\n\n"),
+          "the displayed file has the received characters unchanged while open");
+    fake_now++;
+    digi_textlog_tx("RTTY", 7100000, "SENT");
+    psk(7041000, 77, "OTHER\n");
+    digi_textlog_rx("RTTY", 7101000, DIGI_TEXTLOG_SIG_NONE, 0, "END ");
+    int before = file_closes;
+    digi_textlog_end();
+    check(file_closes == before + 1, "the writer has closed the stream before the app returns");
+    check(contents(first, " CQ  #1\n\nEND "), "close finishes the same RX file across midnight, including its partial line");
+    check(has(day("2026-11-05"), "RTTY RX - END\n"), "the daily log still gets its own formatted line");
+
+    digi_textlog_rx("RTTY", 7101000, DIGI_TEXTLOG_SIG_NONE, 0, "LATE");
+    digi_textlog_end();
+    fake_now--;
+    digi_textlog_rtty_begin();
+    digi_textlog_rx("RTTY", 7101000, DIGI_TEXTLOG_SIG_NONE, 0, "NEXT");
+    digi_textlog_end();
+    check(contents(first, " CQ  #1\n\nEND ") && contents(second, "NEXT"),
+          "nothing appended after close, a second session with the same timestamp gets its own file");
+
+    unlink(first);
+    unlink(second);
+    rmdir(RTTY_TEXT_DIR);
+    FILE *blocked = fopen(RTTY_TEXT_DIR, "w");
+    if (blocked) fclose(blocked);
+    digi_textlog_rtty_begin();
+    digi_textlog_rx("RTTY", 7100000, DIGI_TEXTLOG_SIG_NONE, 0, "CARD ERROR");
+    digi_textlog_drain();
+    digi_textlog_rtty_status(status, sizeof(status));
+    check(strstr(status, "failed") != NULL, "an unusable folder reports a write failure");
+    digi_textlog_end();
+    unlink(RTTY_TEXT_DIR);
 }
 
 int main(void) {
@@ -396,6 +470,7 @@ int main(void) {
     digi_textlog_drain();
     check(has(day("2026-11-03"), "Q66% ON AGAIN\n"), "on again: written again");
 
+    rtty_sessions();
     printf("\n%d of %d cases right\n", good, cases);
     return good == cases ? 0 : 1;
 }
