@@ -1301,7 +1301,7 @@ msgid ""
 "Squelch:\n"
 "%i"
 msgstr ""
-"Шумопоріг:\n"
+"Придуш.:\n"
 "%i"
 
 #: src/button_bar.cpp
@@ -11059,19 +11059,19 @@ msgstr "Гучність"
 
 #: src/knob_info.cpp
 msgid "Voice SQL"
-msgstr "Шумопоріг"
+msgstr "Голос. SQL"
 
 #: src/knob_info.cpp
 msgid "RF gain"
-msgstr "Підсилення ВЧ"
+msgstr "Підсил. ВЧ"
 
 #: src/knob_info.cpp src/settings_window.cpp
 msgid "Filter low"
-msgstr "Нижня межа фільтра"
+msgstr "Фільтр знизу"
 
 #: src/knob_info.cpp src/settings_window.cpp
 msgid "Filter high"
-msgstr "Верхня межа фільтра"
+msgstr "Фільтр згори"
 
 #: src/knob_info.cpp
 msgid "Filter bw"
@@ -11079,11 +11079,11 @@ msgstr "Смуга фільтра"
 
 #: src/knob_info.cpp
 msgid "Power"
-msgstr "Потужність"
+msgstr "Потужн."
 
 #: src/knob_info.cpp src/settings_window.cpp
 msgid "Moni level"
-msgstr "Рівень монітора"
+msgstr "Рівень моніт."
 
 #: src/knob_info.cpp
 msgid "Brightness"
@@ -11527,8 +11527,7 @@ msgstr "SITOR-B 100 бод / 170 Гц   MFK: прокрутка   Част.: с�
 
 #: src/navtex_window.c
 msgid "NAVTEX ready - 100 baud / 170 Hz shift\n"
-msgstr ""
-"NAVTEX готовий — 100 бод / зсув 170 Гц\n"
+msgstr "NAVTEX готовий — 100 бод / зсув 170 Гц\n"
 
 #: src/navtex_window.c
 msgid "Nothing to save"
@@ -11812,6 +11811,15 @@ msgid "TX power %0.0f W on battery"
 msgstr "Потужність TX %0.0f Вт від батареї"
 
 #: src/radio.c
+#, c-format
+msgid "%s: QO-100 with two IFs"
+msgstr "%s: QO-100 із двома ПЧ"
+
+#: src/radio.c
+msgid "Use the radio's PTT key"
+msgstr "Використ. кнопку PTT трансивера"
+
+#: src/radio.c
 msgid "base: its pins or its line could not be opened"
 msgstr "база: не вдалося відкрити її виводи або лінію"
 
@@ -11838,13 +11846,41 @@ msgid "base: TEST ONLY base, compressor and CESSB off, TX filter 300-3000 Hz"
 msgstr "база: ЛИШЕ ТЕСТОВА база, компресор і CESSB вимкнені, фільтр TX 300–3000 Гц"
 
 #: src/radio.c
+msgid "X6200: no reception on that IF"
+msgstr "X6200: прийом на цій ПЧ неможливий"
+
+#: src/radio.c
+msgid "X6200 needs WR12 on HOST for it"
+msgstr "X6200 потребує WR12 на порту HOST"
+
+#: src/radio.c
+msgid "X6100 receives only to 55 MHz"
+msgstr "X6100 приймає лише до 55 МГц"
+
+#: src/radio.c
+msgid "X6200 transmits only to 55 MHz"
+msgstr "X6200 передає лише до 55 МГц"
+
+#: src/radio.c
+msgid "X6100 transmits only to 55 MHz"
+msgstr "X6100 передає лише до 55 МГц"
+
+#: src/radio.c
 msgid "Speaker always off: Settings > Audio"
 msgstr "Динамік завжди вимкнено: Налаштування > Аудіо"
+
+#: src/radio.c
+msgid "No tuner on QO-100"
+msgstr "Тюнер недоступний на QO-100"
 
 #: src/radio.c
 #, c-format
 msgid "No tuner: %.1f W transverter"
 msgstr "Немає тюнера: трансвертер %.1f Вт"
+
+#: src/radio.c
+msgid "No SWR scan on QO-100"
+msgstr "Скан. КСХ недоступне на QO-100"
 
 #: src/radio.c
 #, c-format
@@ -13077,6 +13113,27 @@ msgid "TX shift %s, kHz"
 msgstr "Зсув TX %s, кГц"
 
 #: src/settings_window.cpp
+#, c-format
+msgid ""
+"Dial %d.%03d\n"
+"to %d.%03d MHz"
+msgstr ""
+"Частота %d.%03d\n"
+"до %d.%03d МГц"
+
+#: src/settings_window.cpp
+msgid "RX IF of 10489.500, MHz"
+msgstr "ПЧ прийому 10489.500, МГц"
+
+#: src/settings_window.cpp
+msgid "TX IF of 2400.000, MHz"
+msgstr "ПЧ передачі 2400.000, МГц"
+
+#: src/settings_window.cpp
+msgid "Satellite frequencies"
+msgstr "Супутникові частоти"
+
+#: src/settings_window.cpp
 msgid "Spectrum"
 msgstr "Спектр"
 
@@ -13195,7 +13252,7 @@ msgstr ""
 
 #: src/settings_window.cpp
 msgid "File length"
-msgstr "Тривалість файла"
+msgstr "Розмір файлу"
 
 #: src/settings_window.cpp
 msgid ""
@@ -13260,12 +13317,12 @@ msgstr ", збережено"
 
 #: src/settings_window.cpp
 msgid "Ethernet in use"
-msgstr "Ethernet використовується"
+msgstr "Ethernet використ."
 
 #: src/settings_window.cpp
 #, c-format
 msgid "last scan %i s ago"
-msgstr "останнє сканування %i с тому"
+msgstr "останнє скан. %i с тому"
 
 #: src/settings_window.cpp src/wifi_window.c
 msgid "Turning on"
@@ -13278,7 +13335,7 @@ msgstr "Пароль WPA має від 8 до 63 символів"
 #: src/settings_window.cpp
 #, c-format
 msgid "Password for %s. Small knob: the keys, press: type, done: finish"
-msgstr "Пароль для %s. Малий енкодер: клавіші, натискання: введення, готово: завершити"
+msgstr "Пароль для %s. Малий енкодер: клавіші, натисн.: введення, готово: завершити"
 
 #: src/settings_window.cpp src/wifi_window.c
 msgid " Password"
@@ -13306,7 +13363,7 @@ msgstr "IP / Шлюз"
 
 #: src/settings_window.cpp
 msgid "press to pair"
-msgstr "натисніть для сполучення"
+msgstr "натисн. для сполуч."
 
 #: src/settings_window.cpp src/wifi.cpp
 msgid "not connected"
@@ -13319,7 +13376,7 @@ msgstr "%s, %s%s, %i з %i"
 
 #: src/settings_window.cpp
 msgid "new, press to pair"
-msgstr "новий, натисніть для сполучення"
+msgstr "новий, натисн. для сполуч."
 
 #: src/settings_window.cpp
 msgid ", not connected"
