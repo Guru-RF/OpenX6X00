@@ -5,7 +5,8 @@
 # on stdout, exit 0/1.
 #
 #   status                   {"running":..,"pending":..,"last":..,"image":{..}}
-#   check                    {"running":..,"latest":..,"url":..,"newer":bool,"image_needed":bool,..}   (GitHub Releases)
+#   check                    {"running":..,"latest":..,"url":..,"newer":bool,"building":bool,"image_needed":bool,..}
+#                            (GitHub Releases; "building": the latest is newer but has no bundle for this radio yet)
 #
 # The card image: what an update cannot carry (the kernel, its modules, U-Boot) comes with a card image. Each
 # version says which image level it wants per radio (/usr/share/x6100/image-required); the image build stamps
@@ -391,7 +392,7 @@ def http(url, timeout=TIMEOUT):
 
 
 def cmd_check(args):
-    out = {"running": running_version(), "latest": None, "url": None, "newer": False, "notes": ""}
+    out = {"running": running_version(), "latest": None, "url": None, "newer": False, "building": False, "notes": ""}
     try:
         with http(API) as r:
             rel = json.load(r)
@@ -406,7 +407,11 @@ def cmd_check(args):
     out["latest"] = tag or None
     out["url"] = asset["browser_download_url"] if asset else None
     out["notes"] = (rel.get("body") or "")[:2000]
-    out["newer"] = bool(tag and asset and vtuple(tag) > vtuple(out["running"]))
+    later = bool(tag) and vtuple(tag) > vtuple(out["running"])
+    out["newer"] = later and asset is not None
+    # Published, but its Build image run has not attached this radio's bundle yet (two hours or so, #760): nothing
+    # to install, and not "up to date" either: the GUI and the web page say it is still being built
+    out["building"] = later and asset is None
     out["image_needed"], out["image_note"], out["image_url"] = False, "", None
     out["multiboot"] = bool(multiboot())    # the image through Xiegu Multi-Boot, not onto the card
     out["multiboot_app"] = MULTIBOOT_APP if out["multiboot"] else None

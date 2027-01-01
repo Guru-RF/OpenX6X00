@@ -7006,6 +7006,9 @@ static void upd_check_done(const char *out, int status, void *user) {
             snprintf(s, sizeof(s), "v%s is available. Install downloads it and restarts the radio software.", latest);
         }
         upd_btn_label("Install");
+    } else if (strstr(out, "\"building\": true") && upd_json_str(out, "latest", latest, sizeof(latest))) {
+        /* published, its bundle for this radio not attached yet: the Build image run takes two hours or so (#760) */
+        snprintf(s, sizeof(s), "v%s is out, its update is still being built. Check again later.", latest);
     } else if (upd_json_str(out, "latest", latest, sizeof(latest))) {
         snprintf(s, sizeof(s), "Up to date: v%s is the latest release.", latest);
     } else {

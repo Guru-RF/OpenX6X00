@@ -860,7 +860,10 @@ reads CW 1:2, then F5), opens a one-line box near the top,
 The radio updates itself: Settings > Info > Update, or the Update page of the
 web configurator (System > Update).
 
-- Check asks GitHub for the latest release. Install downloads its update
+- Check asks GitHub for the latest release. A release is published a couple
+  of hours before its files are attached; meanwhile Check says "vX is out,
+  its update is still being built. Check again later." rather than "Up to
+  date" (#760). Install downloads its update
   bundle (the GUI and its FT8 library, the web pages, the helpers and their
   data, about 14 MB),
   checks every file against the project's signature, puts the files in place
