@@ -11,7 +11,7 @@ turns it on), on a computer for tools/base_update/fetch.sh.
         card image (sdcard.img), its FAT partition, rootfs.tar in it, ./usr/firmware/*.xgf in that. Nothing of the
         zip (370 MB) or the card image (860 MB) is kept, so a radio has room for it; the download stops once the file
         is through. The file is checked against the list's size and SHA-256 and kept in DIR with Xiegu's release note.
-        OpenX6X00's own releases (1.2.4-rfg9 current, 1.2.4-rfg3 previous) come from Guru-RF/X6200-Baseband on GitHub.
+        OpenX6X00's own releases (1.2.4-rfg10 current, 1.2.4-rfg9 previous) come from Guru-RF/X6200-Baseband on GitHub.
         The .xgf is kept in DIR only when its size and SHA-256 match the list. For a newer release, the SHA-256
         must match its entry in that release's SHA256SUMS. Its line then goes into DIR/ours.txt, which the screen
         and the writer (base_flash --list) read after the list.

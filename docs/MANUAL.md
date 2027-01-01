@@ -175,8 +175,8 @@ Baseband shows which base the radio runs.
 
 #### OpenX6X00's own X6200 base
 
-OpenX6X00's current X6200 base is **1.2.4-rfg9**. The previous release,
-1.2.4-rfg3, is still available. See
+OpenX6X00's current X6200 base is **1.2.4-rfg10**. The previous release,
+1.2.4-rfg9, is still available. See
 [The X6200's base firmware](#the-x6200s-base-firmware) for how to get and
 write either release.
 

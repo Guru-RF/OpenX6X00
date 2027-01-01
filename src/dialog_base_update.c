@@ -417,7 +417,7 @@ static void list_show(void) {
                                             : "";
         size_t        l     = strlen(s);
 
-        snprintf(s + l, sizeof(s) - l, "%s %-10s %-10s %s %s%s%s\n", i == sel ? ">" : " ",
+        snprintf(s + l, sizeof(s) - l, "%s %-11s %-10s %s %s%s%s\n", i == sel ? ">" : " ",
                  it->ver[0] ? it->ver : "?", it->built, where, it->name[0] ? it->name : "-", whose,
                  !strcmp(it->ver, radio_base_ver_str()) && !it->unknown ? "  <- NOW" : "");
     }
