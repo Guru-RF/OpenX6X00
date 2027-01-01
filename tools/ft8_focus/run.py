@@ -69,6 +69,6 @@ with tempfile.TemporaryDirectory(dir=build, prefix="ft8-focus-") as tmp:
         "--ro-bind", "/usr", "/usr", "--ro-bind", "/lib", "/lib", "--ro-bind-try", "/lib64", "/lib64",
         "--proc", "/proc", "--dev", "/dev", "--tmpfs", "/tmp", "--ro-bind", str(deps), str(deps),
         "--ro-bind", str(build / "share"), str(build / "share"), "--bind", str(runtime), str(data),
-        "--ro-bind", str(exe), "/test", "--chdir", str(data), "/test",
+        "--ro-bind", str(exe), "/test", "--chdir", str(data), "/test", *sys.argv[2:],
     ], timeout=20)
     sys.exit(result.returncode)

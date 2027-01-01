@@ -11089,6 +11089,9 @@ state as `ft8 {...}` (open, proto, cq, tx, auto, hold, sending, txf, next,
 gatherer selected, gathering while running, limit in minutes),
 the CW decoder's text as `cw "..."`; `ft8 open|close|cq|stop|auto|hold|mode`,
 `ft8 txcall`, `ft8 txfreq HZ` and `ft8 reply ID` work the app.
+In ordinary FT8 and FT4, `ft8 cq` acts like a tap on TX CQ and `ft8 cqrun`
+acts like a hold. The `cqrun` field stays 1 while TX CQ is repeating,
+including during a contact. Send `ft8 stop` to end the run and disarm TX.
 The `digmax` field gives the current digital power ceiling in tenths of a
 watt. With control, send `ft8 power N` in the same units. A queued message
 can stay in place. The radio checks RX and the power limits again before
@@ -11586,6 +11589,10 @@ to bring up **Take control**. Taking control alone never arms TX.
   Check the frequency before transmitting.
 - **A** and **B** mark even and odd slots on each decode. The indicator
   beside the countdown highlights the current slot.
+- In FT8 or FT4 with Hound and Gatherer off, **Call CQ** sends one CQ.
+  **Repeat CQ** keeps calling just like holding F3 on the radio. Both arm
+  TX and leave **Auto** unchanged. While repeating, tap **Stop CQ** or
+  **Stop** to end the run and disarm TX.
 - Drag the map to pan, use **+** and **−** to zoom, **Reset** to return to
   the near view and **Lock** to keep the view in place. **Sat** toggles the
   satellite image.

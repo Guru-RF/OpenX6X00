@@ -450,6 +450,59 @@ static int traffic_count(const char *text) {
     return count;
 }
 
+static void browser_cq(int mode) {
+    scenario = mode == FTX_PROTOCOL_FT8 ? "FT8 browser CQ" : "FT4 browser CQ";
+    strcpy(params.callsign.x, "ON6URE");
+    strcpy(params.qth.x, "jo21cv");
+    param_i_set(cfg_ft8_protocol, mode);
+    ftx_worker_init(12000, mode);
+    open_ft8();
+    set_retries(3);
+    simulated_time = 1767395160;
+    char line[512];
+    slot_info_t rx = {.odd = true};
+
+    assert(!fixture_command("cqrun", "0"));
+    assert(fixture_command("cq", NULL));
+    step();
+    fixture_status(line, sizeof(line));
+    expect(strstr(line, "\"cqrun\":0") && tx_msg.repeats == 1, "ordinary CQ queues one send");
+    assert(fixture_command("cqrun", NULL));
+    step();
+    expect(cq_run == CQ_IDLE && tx_msg.repeats == 1, "a stale repeat request cannot upgrade one CQ");
+    simulated_time++;
+    send_even_slot("CQ ON6URE JO21");
+    on_slot_end(&rx, NULL);
+    expect(!tx_msg.msg[0] && !subject_i_get(cq_enabled), "no second CQ");
+
+    simulated_time--;
+    assert(fixture_command("cqrun", NULL));
+    step();
+    fixture_status(line, sizeof(line));
+    expect(strstr(line, "\"cqrun\":1") && cq_run == CQ_REPEAT && tx_msg.repeats == -1 &&
+           button_tx_cq.mark && !auto_active(), "browser starts the same repeat as holding F3");
+    simulated_time++;
+    for (int i = 0; i < 4; i++) send_even_slot("CQ ON6URE JO21");
+    assert(fixture_command("stop", NULL));
+    step();
+    on_slot_end(&rx, NULL);
+    fixture_status(line, sizeof(line));
+    expect(strstr(line, "\"cqrun\":0") && !subject_i_get(cq_enabled) &&
+           !subject_i_get(tx_enabled) && !tx_msg.msg[0], "Stop disarms and stays stopped");
+    assert(fixture_command("gatherer", "1"));
+    assert(fixture_command("cqrun", NULL));
+    step();
+    expect(gatherer == GATHER_READY && !subject_i_get(tx_enabled), "repeat cannot start Gatherer");
+    assert(fixture_command("gatherer", "0"));
+    step();
+    key(FT_TX_CQ);
+    expect(cq_run == CQ_IDLE && tx_msg.repeats == 1, "tapping F3 still queues one CQ");
+    tx_stop();
+    simulated_time = 0;
+    close_ft8();
+    ftx_worker_free();
+}
+
 static void single_presses(int mode) {
     scenario = mode == FTX_PROTOCOL_FT8 ? "FT8 single presses" : "FT4 single presses";
     param_i_set(cfg_ft8_protocol, mode);
@@ -1394,7 +1447,7 @@ static void assigned_keys(void) {
     assert(!key_override(KEYPAD_FST) && !key_override(KEYPAD_BAND_UP));
 }
 
-int __wrap_main(void) {
+int __wrap_main(int argc, char **argv) {
     gui_wake_init();
     scheduler_init();
     lv_init();
@@ -1437,6 +1490,14 @@ int __wrap_main(void) {
     lv_obj_add_event_cb(lv_group_get_focused(keyboard_group), count_spectrum_key, LV_EVENT_KEY, NULL);
 
     assert(qso_log_init());
+    if (argc == 2 && !strcmp(argv[1], "cq")) {
+        browser_cq(FTX_PROTOCOL_FT8);
+        browser_cq(FTX_PROTOCOL_FT4);
+        repeat_contacts(FTX_PROTOCOL_FT8);
+        repeat_contacts(FTX_PROTOCOL_FT4);
+        printf("FT8/FT4 browser CQ: %d failed expectations\n", failures);
+        return failures != 0;
+    }
     ftx_worker_init(12000, FTX_PROTOCOL_FT8);
     contact();
     check_display();
@@ -1452,6 +1513,8 @@ int __wrap_main(void) {
     gather_contacts(FTX_PROTOCOL_FT8);
     gather_contacts(FTX_PROTOCOL_FT4);
     gather_controls();
+    browser_cq(FTX_PROTOCOL_FT8);
+    browser_cq(FTX_PROTOCOL_FT4);
     single_presses(FTX_PROTOCOL_FT8);
     single_presses(FTX_PROTOCOL_FT4);
     repeat_contacts(FTX_PROTOCOL_FT8);
