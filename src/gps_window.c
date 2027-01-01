@@ -22,7 +22,10 @@
 #include "clock_sync.h"
 #include "time_station.h"
 #ifdef BOARD_X6200
+#include "band_keep.h"
+#include "cfg/scope_zoom.h"
 #include "rds_clock.h"
+#include "smeter.h"
 #endif
 #include "freq_list.h"
 #include "msg_box.h"
@@ -76,7 +79,23 @@ static uint32_t     fm_polled;
 static rds_report_t fm_report;
 static rds_clock_t  fm_clock;
 static char         fm_name[32];
+static bool         fm_zoom_changed;
 static lv_obj_t    *hf_panel, *fm_panel, *l_fm_name, *l_fm_data, *l_fm_time, *l_fm_hint;
+
+#define FM_FIRST_HZ 88000000
+#define FM_STEP_HZ  100000
+#define FM_CHANNELS ((108000000 - FM_FIRST_HZ) / FM_STEP_HZ)
+
+static struct {
+    enum { FM_IDLE, FM_MEASURE, FM_CHECK } phase;
+    float       db[FM_CHANNELS];
+    int         channel;
+    uint32_t    since, seq;
+    const char *failure;
+} search;
+
+static void fm_search_cb(lv_event_t *e);
+static void listen_stop(void);
 #endif
 
 static lv_obj_t *l_quality, *source_dd, *speed_dd, *peer_dd, *channel_dd, *l_port;
@@ -439,6 +458,13 @@ static void clock_view_update(void) {
     else
         lv_label_set_text(src_detail[SRC_GPS], config.source == GPS_FIX_NETWORK ? "Network position only" :
                           !gps_fix ? "No current fix" : source == GPS_FIX_BLUETOOTH ? "Bluetooth fix" : "USB fix");
+#ifdef BOARD_X6200
+    if (search.phase) {
+        lv_label_set_text_fmt(src_detail[SRC_STATION], "Searching FM %.1f MHz", fm_freq / 1e6);
+    } else if (search.failure) {
+        lv_label_set_text(src_detail[SRC_STATION], search.failure);
+    } else
+#endif
     if (station) {
         hhmm(t, sizeof(t), when);
         if (fabs(step) < STEP_LONG_S)
@@ -657,15 +683,98 @@ static void sched_draw_cb(lv_event_t *e) {
 }
 
 #ifdef BOARD_X6200
-/* The base decodes continuously. Only Listen may collect a pair, in either view. */
-static void fm_poll(void) {
+/* Survey every channel, then wait for clock time in order of signal strength. The base
+ * clears its report on retuning. Stay on the winner so its first minute counts. */
+static void fm_channel(int channel) {
+    search.channel = channel;
+    fm_freq = FM_FIRST_HZ + channel * FM_STEP_HZ;
+    band_keep_tune(fm_freq);
+    cparam_i_set(cfg_fg_freq, fm_freq);
+    if (cparam_i_get(cfg_cur_mode) != radio_mode_wfm)
+        cparam_i_set(cfg_cur_mode, radio_mode_wfm);
+    search.since = fm_polled = lv_tick_get();
+    search.seq = meter_seq();
+    fm_report = (rds_report_t){0};
+}
+
+static void fm_search_end(void) {
+    search.phase = FM_IDLE;
+    radio_set_scan_mute(false);
+    buttons_refresh(&btn_listen);
+}
+
+static void fm_search_fail(const char *reason) {
+    listen_stop();
+    search.failure = reason;    /* still visible after the message goes away */
+    msg_update_text_fmt("%s", reason);
+}
+
+/* One tick of the page timer. True hands the winning report to the normal Listen path. */
+static bool fm_search_tick(void) {
+    if (radio_get_state() != RADIO_RX) {
+        search.since = lv_tick_get();
+        search.seq = meter_seq();
+        return false;
+    }
+    if (cparam_i_get(cfg_fg_freq) != fm_freq || cparam_i_get(cfg_cur_mode) != radio_mode_wfm) {
+        fm_search_fail("RDS search interrupted");
+        return false;
+    }
+    uint32_t elapsed = lv_tick_elaps(search.since);
+    if (elapsed < 300)
+        return false;
+    if (search.phase == FM_MEASURE) {
+        /* Like Scanner, discard the first frame after tuning. */
+        if (meter_seq() - search.seq < 2) {
+            if (elapsed < 1500)
+                return false;
+            search.db[search.channel] = -INFINITY;
+        } else {
+            search.db[search.channel] = meter_get_db();
+        }
+        if (search.channel + 1 < FM_CHANNELS) {
+            fm_channel(search.channel + 1);
+            return false;
+        }
+        search.phase = FM_CHECK;
+    } else {
+        if (lv_tick_elaps(fm_polled) < 1000)
+            return false;
+        fm_polled = lv_tick_get();
+        if (!radio_rds_report(&fm_report)) {
+            fm_search_fail("RDS report unavailable");
+            return false;
+        }
+        if (fm_report.utc) {
+            fm_search_end();
+            return true;
+        }
+        /* Groups come many times a second, clock time normally once a minute. */
+        if (elapsed < (fm_report.groups ? 65000 : 2000))
+            return false;
+    }
+
+    int best = -1;
+    for (int i = 0; i < FM_CHANNELS; i++)
+        if (isfinite(search.db[i]) && (best < 0 || search.db[i] > search.db[best]))
+            best = i;
+    if (best < 0) {
+        fm_search_fail("No RDS clock time found");
+        return false;
+    }
+    search.db[best] = -INFINITY;
+    fm_channel(best);
+    return false;
+}
+
+static bool fm_read(void) {
     int32_t freq = cparam_i_get(cfg_fg_freq);
     if (!rds_clock_tuned(cparam_i_get(cfg_cur_mode), freq))
         freq = 0;
 
     bool changed = freq != fm_freq;
     if (!changed && (!fm_available || lv_tick_elaps(fm_polled) < 1000))
-        return;
+        return false;
     if (changed)
         fm_clock = (rds_clock_t){0};
     fm_freq = freq;
@@ -673,21 +782,25 @@ static void fm_poll(void) {
     bool available = freq && radio_rds_report(&fm_report);
     if (available != fm_available) {
         fm_available = available;
-        if (fm_selected) {
-            fm_clock = (rds_clock_t){0};
-            listening = false;
-        }
+        if (fm_selected)
+            listen_stop();
         fm_selected = available && !listening;
         buttons_refresh(&btn_station);
         buttons_refresh(&btn_listen);
     }
-    if (!available)
+    return available;
+}
+
+/* The base decodes continuously. Only Listen may collect a pair, in either view. */
+static void fm_poll(void) {
+    bool ready = search.phase ? fm_search_tick() : fm_read();
+    if (!ready)
         return;
 
     if (fm_report.name[0])
         snprintf(fm_name, sizeof(fm_name), "FM RDS %s", fm_report.name);
     else
-        snprintf(fm_name, sizeof(fm_name), "FM RDS %.2f MHz", freq / 1e6);
+        snprintf(fm_name, sizeof(fm_name), "FM RDS %.2f MHz", fm_freq / 1e6);
     if (!fm_selected || !listening)
         return;
 
@@ -696,7 +809,7 @@ static void fm_poll(void) {
     clock_gettime(CLOCK_MONOTONIC, &up);
     clock_by_t keeper = clock_sync_keeper(NULL);
     double step;
-    clock_station_rc_t rc = rds_clock_update(&fm_clock, &fm_report, freq, now.tv_sec + now.tv_nsec / 1e9,
+    clock_station_rc_t rc = rds_clock_update(&fm_clock, &fm_report, fm_freq, now.tv_sec + now.tv_nsec / 1e9,
                                              up.tv_sec + up.tv_nsec / 1e9, keeper, &step);
     if (rc == CLOCK_STATION_STEP && clock_sync_step(step, CLOCK_BY_STATION, fm_name)) {
         char utc[24];
@@ -711,6 +824,23 @@ static void fm_view_update(void) {
     char utc[24];
     clock_by_t keeper = clock_sync_keeper(NULL);
 
+    if (search.failure) {
+        lv_label_set_text(l_fm_name, "FM RDS");
+        lv_label_set_text(l_fm_data, "");
+        lv_label_set_text(l_fm_time, search.failure);
+        lv_label_set_text(l_fm_hint, "Return to Clock to try again");
+        return;
+    }
+    if (search.phase) {
+        lv_label_set_text(l_fm_name, "Searching for RDS clock time");
+        lv_label_set_text_fmt(l_fm_data, "WFM   %.1f MHz     RDS groups  %u", fm_freq / 1e6, (unsigned)fm_report.groups);
+        if (search.phase == FM_MEASURE)
+            lv_label_set_text_fmt(l_fm_time, "Measuring signal  %d / %d", search.channel + 1, FM_CHANNELS);
+        else
+            lv_label_set_text(l_fm_time, "Checking strongest stations first");
+        lv_label_set_text(l_fm_hint, "A station can take a minute to send the time");
+        return;
+    }
     lv_label_set_text(l_fm_name, fm_report.name[0] ? fm_name : "FM RDS");
     lv_label_set_text_fmt(l_fm_data, "%.2f MHz     RDS groups  %u     Clock times  %u", fm_freq / 1e6,
                           (unsigned)fm_report.groups, (unsigned)fm_report.received);
@@ -734,7 +864,7 @@ static void fm_view_update(void) {
 
 static void station_view_update(void) {
 #ifdef BOARD_X6200
-    if (fm_selected) {
+    if (fm_selected || search.failure) {
         lv_obj_add_flag(hf_panel, LV_OBJ_FLAG_HIDDEN);
         lv_obj_clear_flag(fm_panel, LV_OBJ_FLAG_HIDDEN);
         fm_view_update();
@@ -848,7 +978,11 @@ static void build_clock_view(void) {
     lv_obj_t *cap = label(v, &sony_18, TC(text_mute), 16, 4);
     lv_label_set_text(cap, "CLOCK");
 
+#ifdef BOARD_X6200
+    l_time = label(v, &sony_44, TC(text), 12, 22);
+#else
     l_time = label(v, &sony_60, TC(text), 12, 18);
+#endif
     l_date = label(v, &sony_20, TC(text_mute), 16, 66);
 
     keep_box      = box(v, 16, 92, 364, 76, TC(row));
@@ -865,6 +999,23 @@ static void build_clock_view(void) {
     lv_label_set_long_mode(l_ft8, LV_LABEL_LONG_DOT);
     lv_obj_set_width(l_gps, 370);
     lv_obj_set_width(l_ft8, 370);
+#ifdef BOARD_X6200
+    lv_obj_t *rds = lv_btn_create(v);
+    lv_obj_remove_style_all(rds);
+    dialog_item(&dialog, rds);
+    lv_obj_set_pos(rds, 206, 12);
+    lv_obj_set_size(rds, 174, 48);
+    lv_obj_set_style_bg_opa(rds, LV_OPA_COVER, 0);
+    lv_obj_set_style_bg_color(rds, TC(row), 0);
+    lv_obj_set_style_radius(rds, 6, 0);
+    lv_obj_set_style_border_width(rds, 2, 0);
+    lv_obj_set_style_border_color(rds, TC(control_border), 0);
+    lv_obj_add_event_cb(rds, fm_search_cb, LV_EVENT_CLICKED, NULL);
+    lv_obj_t *caption = lv_label_create(rds);
+    lv_obj_set_style_text_font(caption, &sony_18, 0);
+    lv_label_set_text(caption, "Set time with RDS");
+    lv_obj_center(caption);
+#endif
     build_receiver(v);
 
     cap = label(v, &sony_18, TC(text_mute), LADDER_X, 6);
@@ -1003,6 +1154,10 @@ static const char *station_label(void) {
 }
 
 static const char *listen_label(void) {
+#ifdef BOARD_X6200
+    if (search.phase)
+        return "Stop\nsearch";
+#endif
     return listening ? "Stop\nlistening" : "Listen";
 }
 
@@ -1010,21 +1165,61 @@ static const char *auto_sync_label(void) {
     return param_i_get(cfg_ft8_auto_sync) ? "Auto Sync:\nOn" : "Auto Sync:\nOff";
 }
 
+static void save_radio(void) {
+    if (!tuned) {
+        dialog_restore_radio_on_close();
+        tuned = true;
+    }
+}
+
+#ifdef BOARD_X6200
+static void fm_search_cb(lv_event_t *e) {
+    (void)e;
+    if (search.phase) {
+        show_view(true);
+        return;
+    }
+    rds_report_t probe;
+    if (radio_get_state() != RADIO_RX) {
+        msg_update_text_fmt("RDS search needs receive mode");
+        return;
+    }
+    if (!radio_rds_report(&probe)) {
+        msg_update_text_fmt("RDS report unavailable");
+        return;
+    }
+    listen_stop();
+    band_keep_end();    /* a previous successful search on this page */
+    save_radio();
+    band_keep_begin();
+    radio_set_scan_mute(true);
+    search.failure = NULL;
+    search.phase = FM_MEASURE;
+    fm_channel(0);
+    /* At the widest span the FPGA stream cannot feed the RDS decoder. */
+    fm_zoom_changed = param_i_get(cfg_mode_zoom) == ZOOM_384_KHZ;
+    if (fm_zoom_changed)
+        param_i_set(cfg_mode_zoom, ZOOM_192_KHZ);
+    fm_selected = fm_available = listening = true;
+    buttons_refresh(&btn_station);
+    buttons_refresh(&btn_listen);
+    show_view(true);
+}
+#endif
+
 /* The station's marker as a tone in USB; frequency and mode back when the window closes */
 static void tune(void) {
     const time_station_t *b  = &time_stations[station];
     freq_list_item_t      it = {.freq_hz = b->freq_hz, .name = b->name};
 
-    if (!tuned) {
-        dialog_restore_radio_on_close();
-        tuned = true;
-    }
+    save_radio();
     freq_list_tune(&it, b->freq_hz - b->dial_hz);
 }
 
 static void listen_start(void) {
     listening = true;
 #ifdef BOARD_X6200
+    search.failure = NULL;
     if (fm_selected) {
         fm_polled = lv_tick_get() - 1000;   /* take the first reading now, without retuning */
         return;
@@ -1039,6 +1234,19 @@ static void listen_start(void) {
 static void listen_stop(void) {
     listening = false;
 #ifdef BOARD_X6200
+    if (fm_zoom_changed && cparam_i_get(cfg_cur_mode) == radio_mode_wfm && param_i_get(cfg_mode_zoom) == ZOOM_192_KHZ)
+        param_i_set(cfg_mode_zoom, ZOOM_384_KHZ);
+    fm_zoom_changed = false;
+    if (search.phase) {
+        /* Cancelled or exhausted: give the receiver back now. After a successful
+         * search the page keeps the station until close, just as on HF. */
+        fm_search_end();
+        if (radio_get_state() == RADIO_RX)
+            band_keep_end();
+        fm_freq = 0;
+        fm_selected = fm_available = false;
+        buttons_refresh(&btn_station);
+    }
     fm_clock = (rds_clock_t){0};
 #endif
     if (dialog.audio_cb)
@@ -1057,6 +1265,7 @@ static void station_change(int dir) {
     int index = station;
 
 #ifdef BOARD_X6200
+    search.failure = NULL;
     if (fm_available)
         count++;
     if (fm_selected)
@@ -1161,6 +1370,8 @@ static void open_cb(lv_obj_t *parent) {
 static void close_cb(void) {
     listen_stop();
 #ifdef BOARD_X6200
+    band_keep_end();
+    search.failure = NULL;
     fm_selected = fm_available = false;
     fm_freq = 0;
 #endif

@@ -63,9 +63,17 @@ static void choose(int n) {
     assert(!lv_dropdown_is_open(dd) && !lv_group_get_editing(keyboard_group));
 }
 
+#ifdef TEST_RDS
+#include "rds_test.c"
+#endif
+
 static void gps_test(void) {
     dialog_construct(dialog_gps, obj);
     lv_obj_t *source = focused();
+#ifndef TEST_RDS
+    turn(-1);
+    assert(focused() == source);   /* No RDS button before the source on the X6100. */
+#endif
     turn(1);
     choose(2);
     assert(config.baud == 9600);
@@ -363,6 +371,11 @@ int __wrap_main(void) {
     panel_init(obj);
     buttons_init(obj);
     gps_test();
+#ifdef TEST_RDS
+    rds_test();
+    puts("PASS: X6200 RDS search, clock agreement and radio restore");
+    return 0;
+#endif
     receiver_test();
     scroll_test(dialog_psk);
     scroll_test(dialog_olivia);

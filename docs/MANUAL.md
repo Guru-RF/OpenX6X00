@@ -7936,6 +7936,7 @@ steps to the next station in either view.
 | View: Clock / Station | the clock and its sources, or the time station |
 | Station | RWM 4996, 9996 (the first), 14996 kHz; BPM 5000, 10000, 15000 kHz; WWV 2500, 5000, 10000, 15000, 20000 kHz; WWVH 5000, 10000, 15000 kHz. On an X6200 with a compatible base, also FM RDS when tuned to broadcast WFM |
 | Listen | Tunes an HF station in USB and listens for its minute marker. FM RDS stays on the tuned station. Stop listening ends the check. Closing the page restores the original frequency and mode after HF listening |
+| Set time with RDS (X6200) | On the Clock view, searches broadcast FM for the strongest station sending clock time. Stop search cancels it |
 | Set from FT8 | the clock moved by what FT8 says (its word of the last 10 minutes, the clock not moved since), as Time Sync by hand |
 | Auto Sync | On: in FT8 and FT4 the clock follows the decodes (see [FT8 and FT4](#ft8-and-ft4)). Off by default |
 
@@ -8007,21 +8008,32 @@ every start and when the page closes, no station moves the clock.
 
 #### From an FM station (X6200 only)
 
-**A radio on 1.2.4-rfg10 shows no FM clock until a later base supplies the
-RDS report.** The X6100 has no broadcast FM receiver.
+Open **APP > GPS / Clock** and press **Set time with RDS** beside the
+clock. You can start on any frequency and in any mode. With the MFK,
+turn one step left from the GPS source list and press. The button is
+always there on the X6200. The search needs a base that supplies RDS
+reports. A radio on 1.2.4-rfg10 reports that RDS is unavailable.
 
-1. Tune a local broadcast station in **WFM** from 88 MHz up to the start
-   of the airband at 108 MHz. Open **APP > GPS / Clock**. With a compatible
-   base, **Station** shows **FM RDS**.
-2. Press **Listen**. The radio stays on that frequency. Station view shows
-   the programme name when available, the number of RDS groups and clock
-   times received since tuning, and the time in UTC. Some stations send
-   a name without sending time.
-3. Leave the page open in either view. A station that sends time normally
-   sends it once a minute. Two different minutes must agree by the same
-   rule as WWV. The radio adds the elapsed milliseconds to the broadcast
-   UTC minute and reports, for example, “Clock set by FM RDS Klara”.
-   Without a name it uses the frequency. GPS and NTP keep priority.
+The radio measures the signal in WFM every 100 kHz from 88.0 through
+107.9 MHz. The airband begins at 108 MHz. It checks the strongest
+frequencies first, skipping those without RDS groups after two seconds.
+A station that sends a name may never send the time. The radio allows
+up to 65 seconds for a clock report on each frequency with RDS groups,
+so the search can take several minutes. **Stop search** or a search
+that finds no clock time restores the original frequency and mode at once.
+
+The radio stays on the strongest station that supplies a clock report.
+Station view shows the frequency, programme name when available, RDS
+groups and clock times received. Leave the page open in either view.
+Two different UTC minutes must agree by the same rule as WWV. The radio
+adds the elapsed milliseconds to the broadcast UTC minute and reports,
+for example, “Clock set by FM RDS Klara”. Without a name it uses the
+frequency. GPS and NTP keep priority. Leaving the page restores the
+frequency and mode you started with.
+
+To check a particular station yourself, tune it in broadcast **WFM**
+before opening **GPS / Clock**. When **Station** shows **FM RDS**,
+press **Listen**. The radio stays on that frequency.
 
 Retuning or a change of station starts the check over. **Stop listening**
 or leaving the page ends it. Even two consistent broadcasts can carry a

@@ -108,6 +108,9 @@ docs/                    MANUAL.md, THEMES.md, MENUS.md, UPSTREAM_README.md, aud
 - After the PC build, run `make -C tools/screen_keys test` for GPS / Clock,
   web SDRs and scroll-back in PSK, Olivia and JTTY. The test drives LVGL's
   encoder and the front buttons, plus a pointer for the waterfall shortcut.
+  A second run builds the X6200 GPS / Clock page with a simulated FM band,
+  S-meter and clock. It checks RDS station selection, agreement of two
+  UTC minutes, cancellation and restoring the dial and mode.
   `make -C tools/digital_power test`
   checks the TX Cal warning with the encoder. Both use a private database
   under bubblewrap. `make -C tools/cw_console test` checks the console with
