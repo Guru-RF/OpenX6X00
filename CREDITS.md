@@ -123,7 +123,8 @@ PulseAudio, BlueZ. The country list is AD1C's cty.dat. The band plans are our
 reduction of the IARU Region 1, 2 and 3 band plans, 47 CFR Part 97 (FCC) and
 the ARRL band plan. Fonts:
 Roboto, Roboto Condensed (Black Metal's, Total Black's, Amber Trey's and Ops Room's, OFL-1.1,
-src/fonts/LICENSE-RobotoCondensed-OFL-1.1.txt), DejaVu, Arial, Sony Sketch, Inter (the boot logo), Terminus (the 1bit theme's
+src/fonts/LICENSE-RobotoCondensed-OFL-1.1.txt), DejaVu, Hack Regular by Source Foundry
+([licence and notices](src/fonts/LICENSE-Hack.txt)), Inter (the boot logo), Terminus (the 1bit theme's
 pixel font, OFL-1.1, src/fonts/LICENSE-Terminus-OFL-1.1.txt), Noto Sans CJK JP (a subset:
 the screensaver's characters, OFL-1.1, src/fonts/LICENSE-NotoSansCJK-OFL-1.1.txt), Noto Sans CJK SC (a GB2312
 subset: the Chinese language, OFL-1.1, rootfs/usr/share/x6100/fonts/OFL.txt), Share Tech Mono (the Codec

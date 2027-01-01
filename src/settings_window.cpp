@@ -1526,7 +1526,7 @@ static uint8_t make_language(uint8_t row) {
 
 static uint8_t make_font(uint8_t row) {
     wl_row_label(row, "Font");
-    font_dd = row_choice(row, 1, 6, SMALL_6, " Sony Sketch \n Roboto \n DejaVu", params.font.x, font_update_cb, &params.font);
+    font_dd = row_choice(row, 1, 6, SMALL_6, " Hack \n Roboto \n DejaVu", params.font.x, font_update_cb, &params.font);
     return row + 1;
 }
 

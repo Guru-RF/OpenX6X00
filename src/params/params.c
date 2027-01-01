@@ -9,6 +9,7 @@
 
 #include "params.h"
 #include "../board.h"
+#include "../fonts/font_select.h"
 #include "../key_bindings.h"
 
 #include "db.h"
@@ -136,7 +137,7 @@ params_t params = {
     .theme                  = { .x = THEME_SIMPLE, .name="theme"},
     .theme_name             = { .x = "RF.Guru", .max_len = 31, .name = "theme_name" },
     .language               = { .x = "", .max_len = 15, .name = "language" },
-    .font                  = { .x = 2, .name="font"},     /* FONT_DEJAVU */
+    .font                  = { .x = FONT_HACK, .name="font"},
 };
 
 

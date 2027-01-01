@@ -133,7 +133,7 @@ static const theme_shape_t builtin_shapes[B_OUTDOOR_NEG] = {
                                  0x181818, 0x0a0a0a, 0x000000},
                    .waterfall_n = 11},
     [B_CLASSIC] = {.radius = 3, .radius_btn = 4, .radius_popup = 4, .border = 1, .btn_gradient = true,
-                   .focus_solid = true, .font = FONT_ARIAL, .btn_text_size = 28,
+                   .focus_solid = true, .font = FONT_HACK, .btn_text_size = 28,
                    .waterfall = {0x000000, 0x000060, 0x0040e0, 0x00c8ff, 0xffff00, 0xff6000, 0xffffff},
                    .waterfall_n = 7},
 };
@@ -353,9 +353,9 @@ static bool load_file(const char *name) {
     if (font) {
         theme_shape.font = !strcasecmp(font, "roboto") ? FONT_ROBOTO :
                            !strcasecmp(font, "dejavu") ? FONT_DEJAVU :
-                           !strcasecmp(font, "arial") ? FONT_ARIAL :
+                           (!strcasecmp(font, "hack") || !strcasecmp(font, "sony") ||
+                            !strcasecmp(font, "arial")) ? FONT_HACK :
                            !strcasecmp(font, "pixel") ? FONT_PIXEL :
-                           !strcasecmp(font, "sony") ? FONT_SONY :
                            !strcasecmp(font, "codec") ? FONT_CODEC :
                            !strcasecmp(font, "rcond") ? FONT_RCOND : -1;    /* Roboto Condensed, the deck themes' */
     }

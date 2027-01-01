@@ -122,8 +122,10 @@ static void fix_uint8(params_uint8_t *p) {
 
 static void display_settings_check(void) {
     if (params.font.x > FONT_DEJAVU) {
-        fprintf(stderr, "Settings: font %u unknown, set to the default\n", params.font.x);
-        params_uint8_set(&params.font, FONT_SONY);
+        /* Legacy Arial has no separate row in Settings. */
+        if (params.font.x != FONT_ARIAL)
+            fprintf(stderr, "Settings: font %u unknown, set to the default\n", params.font.x);
+        params_uint8_set(&params.font, FONT_HACK);
     }
     fix_uint8(&params.spectrum_beta);
     fix_uint8(&params.spectrum_peak_hold);

@@ -65,7 +65,7 @@ static void check_time_sync_cb(lv_timer_t * t);
 static time_t get_last_sync_time();
 
 /* % + V on a supply is the widest choice: "100%" with both signs and the supply's voltage is wider than the
- * box with the wider fonts (DejaVu, the default, and Sony in VISION's box). Then the gaps narrow, the one
+ * box with the wider fonts (such as DejaVu). Then the gaps narrow, the one
  * between the two halves last: 4 px between the labels and 4 more before the supply's sign when there is room,
  * else 2 or 1 between the labels and what is left (up to 4 more) before the supply's sign. The usual gaps in
  * the other choices */
@@ -349,7 +349,7 @@ lv_obj_t * clock_init(lv_obj_t * parent) {
     if (theme_shape.vision)
         lv_obj_add_flag(sec_label, LV_OBJ_FLAG_HIDDEN);
 
-    /* Voltages: symbols in Montserrat, numbers in Sony */
+    /* Voltages: symbols in Montserrat, numbers in the live font */
     row = lv_obj_create(obj);
     lv_obj_remove_style_all(row);
     lv_obj_set_size(row, LV_SIZE_CONTENT, LV_SIZE_CONTENT);

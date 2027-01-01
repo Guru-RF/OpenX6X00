@@ -724,25 +724,25 @@ int main(void) {
     check(sends == 2 && logged == 1, "the next accepted {LOG} logs once");
     close_kbd();
 
-    kbd_cases("the stock font", FONT_SONY, false);
+    kbd_cases("Hack", FONT_SONY, false);
     kbd_cases("Roboto", FONT_ROBOTO, false);
-    kbd_cases("DejaVu (the default)", FONT_DEJAVU, false);
-    kbd_cases("Classic's", FONT_ARIAL, false);
+    kbd_cases("DejaVu", FONT_DEJAVU, false);
+    kbd_cases("Hack (legacy Arial)", FONT_ARIAL, false);
     kbd_cases("the deck themes' Roboto Condensed", FONT_RCOND, false);
     kbd_cases("1bit's Terminus", FONT_PIXEL, false);
     kbd_cases("Codec's Share Tech Mono", FONT_CODEC, false);
     kbd_cases("DejaVu, VISION's sizes", FONT_DEJAVU, true);
-    kbd_cases("the stock font, VISION's sizes", FONT_SONY, true);
+    kbd_cases("Hack, VISION's sizes", FONT_SONY, true);
 
-    random_rows("the stock font", FONT_SONY, false);
+    random_rows("Hack", FONT_SONY, false);
     random_rows("Roboto", FONT_ROBOTO, false);
-    random_rows("DejaVu (the default)", FONT_DEJAVU, false);
-    random_rows("Classic's", FONT_ARIAL, false);
+    random_rows("DejaVu", FONT_DEJAVU, false);
+    random_rows("Hack (legacy Arial)", FONT_ARIAL, false);
     random_rows("the deck themes' Roboto Condensed", FONT_RCOND, false);
     random_rows("1bit's Terminus", FONT_PIXEL, false);
     random_rows("Codec's Share Tech Mono", FONT_CODEC, false);
     random_rows("DejaVu, VISION's sizes", FONT_DEJAVU, true);
-    random_rows("the stock font, VISION's sizes", FONT_SONY, true);
+    random_rows("Hack, VISION's sizes", FONT_SONY, true);
 
     printf("%d of %d cases ok\n", good, cases);
     return good == cases ? 0 : 1;

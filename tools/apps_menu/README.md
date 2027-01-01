@@ -6,7 +6,7 @@ Set `LVGL_LIB` to reuse a compatible static library. `SYSROOT` can override the
 Buildroot sysroot path used for the liquid-dsp and ft8_lib headers. A native
 C compiler, CMake and Python 3 are required; no radio is needed.
 
-The real `apps_menu.c`, Sony fonts and LVGL renderer run with stand-ins for
+The real `apps_menu.c`, Hack fonts and LVGL renderer run with stand-ins for
 radio services and icon assets. Selection is compared pixel for pixel with
 a full-grid styling reference using the same fixed content area and overlay.
 The layout border stays at 1px; the selected 2px frame is painted over the

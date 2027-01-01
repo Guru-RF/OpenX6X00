@@ -14,7 +14,7 @@
  *  - for each font family and VISION's sizes, the list with Settings' font and with the guide's, opened low on the
  *    screen (it opens upwards, as Settings' Country) and high (downwards): the label whole, the choice in sight at each
  *    step of the knob from "-" down to the last country and back up, and the last one chosen with a press;
- *  - the same list without the fit, at Settings' font in the default family: cut, the last country out of sight (what
+ *  - the same list without the fit, at Settings' font in DejaVu: cut, the last country out of sight (what
  *    the test looks for is the fault the radio had);
  *  - a short list keeps the theme's spacing, and a long list made short again gets it back at its next opening.
  *
@@ -239,7 +239,7 @@ static void families(void) {
         uint8_t     font;
         const char *name;
     } fam[] = {
-        {FONT_SONY, "Sony"}, {FONT_ROBOTO, "Roboto"}, {FONT_DEJAVU, "DejaVu"}, {FONT_ARIAL, "Arial"},
+        {FONT_SONY, "Hack"}, {FONT_ROBOTO, "Roboto"}, {FONT_DEJAVU, "DejaVu"}, {FONT_ARIAL, "Hack (legacy Arial)"},
         {FONT_RCOND, "Roboto Condensed"}, {FONT_PIXEL, "pixel (1bit)"}, {FONT_CODEC, "Codec"},
     };
     char name[96];
@@ -260,7 +260,7 @@ static void families(void) {
     }
 }
 
-/* Without the fit: what the radio did. Settings' font in the default family */
+/* Without the fit: what the radio did. Settings' font in DejaVu */
 static void unfitted(void) {
     fonts_apply(FONT_DEJAVU);
 
