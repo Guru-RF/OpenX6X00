@@ -7006,6 +7006,12 @@ static void upd_check_done(const char *out, int status, void *user) {
             snprintf(s, sizeof(s), "v%s is available. Install downloads it and restarts the radio software.", latest);
         }
         upd_btn_label("Install");
+    } else if (strstr(out, "\"building\": true") && upd_json_str(out, "latest", latest, sizeof(latest))) {
+        /* published, its bundle for this radio not attached yet: that is done by hand after the release (#760) */
+        snprintf(s, sizeof(s), _("v%s is out, its update for this radio is not there yet. Check again later."), latest);
+    } else if (strstr(out, "\"missing\": true") && upd_json_str(out, "latest", latest, sizeof(latest))) {
+        /* still no bundle for this radio a day after it was published: a release for the other radio only */
+        snprintf(s, sizeof(s), _("v%s has no update for this radio."), latest);
     } else if (upd_json_str(out, "latest", latest, sizeof(latest))) {
         snprintf(s, sizeof(s), "Up to date: v%s is the latest release.", latest);
     } else {
