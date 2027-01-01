@@ -65,7 +65,7 @@
  *  list's rows go out as they come ("ft8r {...}", the last 48 to a page that opens later), the
  *  app's state when it changes ("ft8 {...}"), the CW decoder's text ("cw \"...\""), and only while asked for on the
  *  radio the FT8 decoder's record of each slot ("ft8d {...}", numbers only: src/ft8/slot_diag.h); "ft8
- *  open|close|cq|stop|auto|hold|mode", "ft8 txfreq HZ", "ft8 reply ID" work the app, "wefax
+ *  open|close|cq|cqrun|stop|auto|hold|mode", "ft8 txfreq HZ", "ft8 reply ID" work the app, "wefax
  *  open|close|auto|cont|save|clear|plan|unplan" the WeFax app (the state's "app" names the one open), whose state goes
  *  out as "wefax {...}" and, to a page that sent "wefax rows 1", its picture row by row (binary 0xFFFE,
  *  remote_server_wefax_row); "ft8 wf 1" asks for the FT8 app's waterfall row by row (binary 0xFFFD,
@@ -1670,8 +1670,8 @@ static void ft8_status_line(char *buf, size_t n, const ft8_status_t *s) {
                   s->in_ms, s->slot_ms, s->repeats, s->qso, s->hound, s->nocall);
     k += json_str(buf + k, n - k, s->logged);
     snprintf(buf + k, n - k, ",\"logged_s\":%d,\"maxrep\":%d,\"gatherer\":%d,\"gathering\":%d,"
-                             "\"limit\":%d,\"digmax\":%d}",
-             s->logged_s, s->max_repeats, s->gatherer, s->gathering, s->gather_min, s->digmax10);
+                             "\"limit\":%d,\"digmax\":%d,\"cqrun\":%d}",
+             s->logged_s, s->max_repeats, s->gatherer, s->gathering, s->gather_min, s->digmax10, s->cq_run);
 }
 
 /* What the panel asks of the apps, on the LVGL thread */
@@ -1860,7 +1860,7 @@ static int ft8_power_arg(const char *arg) {
     return value <= 100 ? value : 0;
 }
 
-/* "ft8 open|close|cq|stop|auto|hold|mode|txcall|bandup|banddown", "ft8 txfreq HZ", "ft8 reply ID", "ft8 power N",
+/* "ft8 open|close|cq|cqrun|stop|auto|hold|mode|txcall|bandup|banddown", "ft8 txfreq HZ", "ft8 reply ID", "ft8 power N",
  * "ft8 retries N", "ft8 gatherer 0|1", "ft8 limit MINUTES" */
 static bool app_ft8_cmd(const char *what, const char *arg) {
     static const struct {
@@ -1868,7 +1868,7 @@ static bool app_ft8_cmd(const char *what, const char *arg) {
         ft8_rc_t    rc;
     } rcs[] = {{"cq", FT8_RC_CQ},     {"stop", FT8_RC_STOP},     {"auto", FT8_RC_AUTO},   {"hold", FT8_RC_HOLD},
                {"mode", FT8_RC_MODE}, {"txfreq", FT8_RC_TXFREQ}, {"reply", FT8_RC_REPLY}, {"txcall", FT8_RC_TXCALL},
-               {"bandup", FT8_RC_BAND_UP}, {"banddown", FT8_RC_BAND_DOWN}};
+               {"bandup", FT8_RC_BAND_UP}, {"banddown", FT8_RC_BAND_DOWN}, {"cqrun", FT8_RC_CQ_RUN}};
     acmd_t a = {.id = A_FT8};
 
     if (!strcmp(what, "power")) {
@@ -1899,6 +1899,7 @@ static bool app_ft8_cmd(const char *what, const char *arg) {
         if (i == sizeof(rcs) / sizeof(rcs[0]))
             return false;
         a.what = rcs[i].rc;
+        if (a.what == FT8_RC_CQ_RUN && arg) return false;
         a.arg  = arg ? (int32_t)strtol(arg, NULL, 10) : 0;
         if (a.what == FT8_RC_REPLY) {
             uint32_t id = (uint32_t)a.arg;

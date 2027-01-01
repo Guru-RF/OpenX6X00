@@ -382,6 +382,8 @@ nav .grp>button,nav a{font-size:13px;padding:7px 10px}
   #b-tone .tone-val{white-space:nowrap;letter-spacing:-.03em}
   #v-txf{font-size:14px}
   .actions-ft{display:grid;grid-template-columns:1.05fr 1.08fr 1.12fr .88fr 1.25fr;gap:5px}
+  .actions-ft:has(#b-cqrun:not([hidden])){grid-template-columns:1fr 1fr 1fr 1.15fr minmax(44px,.85fr) 1.25fr}
+  .actions-ft :is(#b-tx,#b-cq,#b-cqrun){white-space:normal}
   .actions-ft .btn{width:auto;height:50px;min-width:0;font-size:13px;padding:1px;gap:4px;font-weight:650;background:#1a2e45;border-color:#32465e}
   .actions-ft #b-stop{font-size:15px}
   #b-stop .fi{width:17px}
@@ -506,6 +508,7 @@ nav .grp>button,nav a{font-size:13px;padding:7px 10px}
   .ft .message{font-size:13px;grid-template-columns:26px minmax(0,1fr) 51px}
   .actions-ft .btn{min-width:48px;font-size:12px;padding:1px 4px}
   .actions-ft #b-stop{min-width:62px;font-size:13px}
+  .actions-ft:has(#b-cqrun:not([hidden])) :is(#b-tx,#b-cq,#b-cqrun){width:56px;padding-inline:1px}
   .payload strong{font-size:12px}
 }
 @media(min-width:840px) and (max-width:1040px) and (max-height:500px) and (orientation:landscape){
@@ -577,10 +580,10 @@ nav .grp>button,nav a{font-size:13px;padding:7px 10px}
 }
 
 /* Active modes are confirmed by the radio. Keep them legible while keys are interlocked. */
-.ft .actions-ft :is(#b-tx,#b-cq,#b-auto)[aria-pressed=true]{
+.ft .actions-ft :is(#b-tx,#b-cq,#b-cqrun,#b-auto)[aria-pressed=true]{
   background:#12322f;color:var(--ok);border-color:#33947a;opacity:1}
-.ft .actions-ft :is(#b-tx,#b-cq,#b-auto)[aria-pressed=true]:enabled:hover{border-color:var(--ok)}
-.ft .actions-ft :is(#b-tx,#b-cq,#b-auto)[aria-pressed=true]:disabled{cursor:default}
+.ft .actions-ft :is(#b-tx,#b-cq,#b-cqrun,#b-auto)[aria-pressed=true]:enabled:hover{border-color:var(--ok)}
+.ft .actions-ft :is(#b-tx,#b-cq,#b-cqrun,#b-auto)[aria-pressed=true]:disabled{cursor:default}
 .ft .message.t5{background:#251d2a;border-left-color:#e56675}
 .ft .message.t5 .msg{color:#f9b9be}
 .ft #sheet .take-actions{display:grid;grid-template-columns:1fr 1.65fr;gap:10px;margin:12px 0 2px}
@@ -956,7 +959,7 @@ header #ft8-sound:focus-visible {outline:2px solid #91cffd;outline-offset:-3px}
 .ft #quick-atu.atu-ready:enabled {background:#56212b;border-color:#ff8391;color:#ffe4e8}
 .ft .actions-ft #settings small {font-size:11.5px}
 .ft .actions-ft .btn:disabled:not([aria-pressed=true]) {color:#859ab1;opacity:1;background:#121f2e;border-color:transparent}
-.ft .actions-ft :is(#b-tx,#b-cq,#b-auto)[aria-pressed=true] {
+.ft .actions-ft :is(#b-tx,#b-cq,#b-cqrun,#b-auto)[aria-pressed=true] {
   color:#79e3bc;background:#12332f;border-color:#329679}
 .ft #queue-info>span {font-size:11px;letter-spacing:.03em}
 .ft #queue-info>span #attempts {color:#b3c9df}

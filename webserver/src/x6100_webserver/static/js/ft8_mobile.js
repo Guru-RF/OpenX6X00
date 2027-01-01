@@ -949,7 +949,7 @@ function startFt8Mobile(call, grid) {
   function request(cmd, label, check, rf) {
     if (busy() || !act(cmd,rf)) return false;
     stopReadback=lastResult="";
-    const arming = !!rf && (cmd==="ft8 txcall" || cmd==="ft8 cq" || cmd.startsWith("ft8 reply "));
+    const arming = !!rf && (cmd==="ft8 txcall" || cmd==="ft8 cq" || cmd==="ft8 cqrun" || cmd.startsWith("ft8 reply "));
     pending = {label:label, check:check, arming, until:ticks()+3500};
     status(label + " · waiting for radio"); render(); return true;
   }
@@ -976,7 +976,7 @@ function startFt8Mobile(call, grid) {
   // A control request is separate from the action that brought it up.
   // Never queue a band key, reply, CQ, arm or tune across a change of control.
   const accessKeys=new Set(["bands","band-up","band-dn","quick-atu","b-open","b-mode","less","more",
-    "b-up","b-dn","b-hold","b-atu","b-tune","start-tune","b-tx","b-cq","b-auto","answer","b-stop"]);
+    "b-up","b-dn","b-hold","b-atu","b-tune","start-tune","b-tx","b-cq","b-cqrun","b-auto","answer","b-stop"]);
   let askedOwner=null;
   function missingAccess(){
     return !!(ready() && !document.hidden && radio && (auth.role==="view" || radio.can()));
@@ -1069,7 +1069,7 @@ function startFt8Mobile(call, grid) {
     stopReadback=lastResult="";
     pending = {label:task==="Clear" ? "Clear queue" : "FT8 Stop",stop:true,
       observe:()=>{after=rxFrames;},
-      check:()=>ft8Serial>serial && rxFrames>after && ft8.open && !ft8.tx && !ft8.cq &&
+      check:()=>ft8Serial>serial && rxFrames>after && ft8.open && !ft8.tx && !ft8.cq && !ft8.cqrun &&
         !ft8.next && !inTx() && wire.fresh() && ready(), until:ticks()+3500};
     // A rapid start/stop can fall between two radio snapshots. Ask once
     // for current readback in that case, never repeat the Stop itself.
@@ -1242,6 +1242,11 @@ function startFt8Mobile(call, grid) {
   toggle("b-hold","hold","hold","Hold");
   toggle("b-tx","txcall","tx","TX arm",true);
   toggle("b-cq","cq","cq","CQ",true);
+  control("b-cqrun",() => {
+    // When repeating, ft8_control routes this button straight to Stop, even during TX.
+    if (ft8?.open && !ft8.cq && ft8.cqrun === 0)
+      request("ft8 cqrun","Repeat CQ",() => !!ft8.cqrun,true);
+  });
   toggle("b-auto","auto","auto","Auto",true);
   control("b-stop",stop);
   const stationKey=value=>String(value||"").trim().toUpperCase().replace(/^<([^>]+)>$/,"$1");
@@ -1360,14 +1365,23 @@ function startFt8Mobile(call, grid) {
       stopKey.title=task==="Cancel" ? (pending && pending.tune ? "Cancel ATU start" : "Cancel remaining band changes") : task==="Clear" ? "Clear queued message and CQ" :
         task==="Stop" ? "End transmission and disarm FT8" : open ? "TX off" : "Stop unavailable";
     }
-    ["tx","cq","auto"].forEach(function(k) {
-      const on = !!(open && (ft8[k] || (k === "auto" && ft8.gatherer))), id = "b-"+k;
-      pressed(id,on);
-      el(id).disabled = frozen || (!on && !canTx && !ask);
-    });
-    write("b-tx",open && ft8.tx ? (phone.matches ? "Armed" : "TX armed") : "Arm TX");
+    const repeating = !!(ft8?.open && ft8.cqrun);
+    const cq = !!(open && ft8.cq && !repeating);
     const gatherer = !!(open && ft8.gatherer), gathering = gatherer && !!ft8.gathering;
-    write("b-cq",gathering ? "End run" : gatherer ? "Start run" : open && ft8.cq ? "CQ on" : "Call CQ");
+    const lockedTx = frozen || (!canTx && !ask);
+    function txButton(id,on,disabled) {
+      pressed(id,on);
+      el(id).disabled = disabled ?? (on ? frozen : lockedTx);
+    }
+    txButton("b-tx",open && ft8.tx);
+    txButton("b-auto",open && (ft8.auto || gatherer));
+    txButton("b-cq",cq,repeating || (cq ? frozen : lockedTx));
+    txButton("b-cqrun",repeating,repeating ? !task : lockedTx || cq);
+    show("b-cqrun",ft8?.cqrun != null && (ft8.proto === 0 || ft8.proto === 1) && !ft8.gatherer && !ft8.hound);
+    write("b-cqrun",repeating ? "Stop CQ" : "Repeat CQ");
+    el("b-cqrun").title = repeating ? "Stop repeating CQ and disarm TX" : "Keep calling CQ until stopped";
+    write("b-tx",open && ft8.tx ? (phone.matches ? "Armed" : "TX armed") : "Arm TX");
+    write("b-cq",gathering ? "End run" : gatherer ? "Start run" : cq ? "CQ on" : "Call CQ");
     el("b-cq").title = gathering ? "Stop Gatherer and disarm TX" : gatherer ? "Start a Gatherer run: CQ, contact, CQ again" : "";
     write("b-auto",gatherer ? "Gatherer" : "Auto");
     el("b-auto").title = gathering ? "Stop Gatherer and disarm TX" : gatherer ? "Deselect Gatherer" : "";

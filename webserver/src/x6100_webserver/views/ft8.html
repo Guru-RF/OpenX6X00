@@ -2,7 +2,7 @@
 <!-- FT8, FT4 and FT2 on the radio. Adapted from OlivLoze's app wall.
      SPDX-License-Identifier: LGPL-2.1-or-later -->
 <link href="/static/css/apps.css?v=2" rel="stylesheet">
-<link href="/static/css/ft8_mobile.css?v=5" rel="stylesheet">
+<link href="/static/css/ft8_mobile.css?v=6" rel="stylesheet">
 <div class="app-page ft" id="console">
   <svg width="0" height="0" style="position:absolute" aria-hidden="true">
     <symbol id="ft-download" viewBox="0 0 24 24"><path d="M12 3v12m-5-5 5 5 5-5M4 16v4h16v-4"/></symbol>
@@ -155,6 +155,7 @@
       <button id="settings" class="gear" aria-label="Radio controls and tuner" title="Radio controls and tuner" aria-haspopup="dialog"><svg class="fi"><use href="#i-sliders"/></svg><span><b id="mode">FT8</b><small id="config">Radio</small></span></button>
       <button id="b-tx" class="btn" disabled>Arm TX</button>
       <button id="b-cq" class="btn cq" disabled>Call CQ</button>
+      <button id="b-cqrun" class="btn" hidden disabled>Repeat CQ</button>
       <button id="b-auto" class="btn auto" disabled>Auto</button>
       <button id="b-stop" class="btn stop" disabled><svg aria-hidden="true" class="fi"><use href="#ft-stop"/></svg><span id="stop-label">Stop</span></button>
     </div>
@@ -243,7 +244,8 @@
       <a href="/remote#readiness">Station readiness</a>
       <p id="rights"></p>
       <h3>Operating remotely</h3>
-      <p>Drag the map to pan. Choose a decode or tap a station on the map and confirm the reply to arm TX. Call CQ also arms TX. Auto answers callers. Hold keeps your TX tone when replying.</p>
+      <p>Drag the map to pan. Choose a decode or tap a station on the map and confirm the reply to arm TX. Auto answers callers. Hold keeps your TX tone when replying.</p>
+      <p>In FT8 and FT4 with Gatherer off, Call CQ sends once. Repeat CQ keeps calling until you press Stop CQ or Stop. Both actions arm TX.</p>
       <p>Closing this page or losing Wi-Fi can leave the radio transmitting. Press Stop and check the radio reports RX before leaving.</p>
     </section>
     <section id="reply" hidden>
@@ -267,8 +269,8 @@
 <script src="/static/js/radio_session.js?v=9"></script>
 <script src="/static/js/app_wall.js?v=6"></script>
 <script src="/static/js/ft8_desk.js?v=5"></script>
-<script src="/static/js/ft8_control.js?v=1"></script>
-<script src="/static/js/ft8_mobile.js?v=5"></script>
+<script src="/static/js/ft8_control.js?v=2"></script>
+<script src="/static/js/ft8_mobile.js?v=6"></script>
 <script>
   startFt8Mobile({{!me}}, {{!grid}});
 </script>

@@ -25,7 +25,8 @@ with sync_playwright() as pw:
     page.set_content(header + "<main>" + html[html.index('<div class="app-page'):html.index("<script")] + "</main>")
     for css in ("base.css", "apps.css", "ft8_mobile.css"):
         page.add_style_tag(path=root / "static/css" / css)
-    for js in ("jquery-3.7.1.min.js", "app_wall.js", "ft8_desk.js", "ft8_mobile.js"):
+    for js in ("jquery-3.7.1.min.js", "radio_session.js", "app_wall.js", "ft8_desk.js",
+               "ft8_control.js", "ft8_mobile.js"):
         page.add_script_tag(path=root / "static/js" / js)
     page.evaluate("""world => {
         window.fetch = async url => {
@@ -38,23 +39,32 @@ with sync_playwright() as pw:
             else o.error();
         };
         window.commands = [];
-        AppWall.connect = opts => {
-            window.link = opts;
-            window.receive = (head, o) => opts.onText(head, JSON.stringify(o));
-            return {act: s => !!commands.push(s), send: () => true, can: () => "", shown: () => "", status: () => {}};
+        window.RadioLink = {
+            health() {},
+            create(o) {
+                window.link = o;
+                window.receive = (head, obj) => o.onText(head + " " + JSON.stringify(obj));
+                return {o, up:true, alive:true, ws:{readyState:1}, connect() {},
+                        send(s) {
+                            if (!s.startsWith("ft8 wf ") && !["screen 0", "panel 1", "conditions get"].includes(s))
+                                commands.push(s);
+                            return true;
+                        }};
+            }
         };
     }""", (root / "static/img/world.svg").read_text())
     page.add_script_tag(content=html.split("<script>")[-1].split("</script>")[0])
     page.evaluate("""() => {
         link.onOpen();
-        link.onAccess("operate", true, {mine:true});
+        link.onText("role operate 1 web");
+        link.onText("ctl browser web 1");
         window.dial = freq => receive('state', {freq, app:'FT8', mode:3, pwr:5, atu:0, tx:0, tune:0});
         dial(14074000);
         window.ft = {open:1, proto:1, slot:15000, txf:1500, in:-1, logged_s:-1,
-                     tx:0, sending:0, cq:0, auto:0, nocall:0, next:""};
+                     tx:0, sending:0, cq:0, cqrun:0, auto:0, nocall:0, next:""};
         receive('ft8', ft);
-        link.onText("m", "-89");
-        setInterval(() => link.onText("m", "-89"), 200);
+        link.onText("m -89");
+        setInterval(() => link.onText("m -89"), 200);
         window.row = (id, odd, t, g) => receive('ft8r', {id, t:3, x:t+' CQ G4ABC '+g, odd,
                                                         c:'G4ABC', g, f:1140, snr:-7});
         row(1, 0, '12:00:00', 'IO91');
@@ -129,6 +139,7 @@ with sync_playwright() as pw:
         page.evaluate("dial(7074000)")
         check(not loc("#answer").is_visible() and not dot.count(), "no stale station after retune")
     page.evaluate("dial(14074000); receive('ft8', {...ft, gatherer:1, gathering:0}); commands.splice(0)")
+    check(loc("#b-cqrun").is_hidden(), "Gatherer has its own run")
     check(loc("#b-auto").text_content() == "Gatherer" and loc("#b-cq").text_content() == "Start run",
           "Gatherer selected: the buttons say so")
     loc("#b-cq").tap()
@@ -140,8 +151,34 @@ with sync_playwright() as pw:
     loc("#b-auto").tap()
     page.evaluate("receive('ft8', {...ft, auto:1}); receive('ft8', ft)")
     check(page.evaluate("commands.splice(0)") == ["ft8 cq", "ft8 gatherer 0", "ft8 auto"], "Gatherer commands")
+    loc("#b-cq").tap()
+    page.evaluate("receive('ft8', {...ft, cq:1, tx:1, rep:1, next:'CQ ON6URE JO21'})")
+    check(loc("#b-cqrun").is_disabled(), "cannot turn one CQ into a run")
+    check(page.evaluate("commands.splice(0)") == ["ft8 cq"], "one CQ command")
+    page.evaluate("receive('ft8', ft)")
+    loc("#b-cqrun").tap()
+    check(loc("#b-stop").is_enabled(), "Stop available before the first readback")
+    loc("#b-stop").tap()
+    check(page.evaluate("commands.splice(0)") == ["ft8 cqrun", "ft8 stop"], "immediate Stop")
+    page.evaluate("receive('ft8', ft); link.onText('m -89')")
+    for mode in ({"proto": 2}, {"hound": 1}):
+        page.evaluate("mode => receive('ft8', {...ft, ...mode})", mode)
+        check(loc("#b-cqrun").is_hidden(), f"no repeat in {mode}")
+    page.evaluate("receive('ft8', {...ft, nocall:1})")
+    check(loc("#b-cqrun").is_disabled(), "repeat requires callsign")
+    page.evaluate("receive('ft8', ft); link.onText('role operate 0 web')")
+    check(loc("#b-cqrun").is_disabled(), "repeat requires TX permission")
+    page.evaluate("link.onText('role operate 1 web')")
     page.evaluate("dial(7074000)")
     page.set_viewport_size({"width": 390, "height": 844})
+    loc("#b-cqrun").tap()
+    page.evaluate("receive('ft8', {...ft, cq:1, cqrun:1, tx:1, rep:-1, next:'CQ ON6URE JO21'})")
+    check(loc("#b-cqrun").text_content() == "Stop CQ" and loc("#b-cq").is_disabled(), "repeat confirmed")
+    page.evaluate("receive('ft8', {...ft, cq:1, cqrun:1, tx:1, sending:1, rep:3, next:'W1AW ON6URE -07'})")
+    loc("#b-cqrun").tap()
+    check(page.evaluate("commands.splice(0)") == ["ft8 cqrun", "ft8 stop"], "Stop CQ works during a contact")
+    page.evaluate("receive('ft8', ft); link.onText('m -89')")
+    check(loc("#b-cqrun").text_content() == "Repeat CQ" and loc("#b-stop").is_disabled(), "stop confirmed")
     loc("#display-btn").tap()
     loc('#view-choices [data-chart="m-map"]').tap()
     page.evaluate("row(7, 1, '12:01:15', 'IO91')")
@@ -150,7 +187,7 @@ with sync_playwright() as pw:
     loc("#dismiss").tap()
     loc("#bands").tap()
     loc("#presets button").last.tap()
-    page.evaluate("dial(10136000); link.onAccess('operate', true, {who:'none', mine:false})")
+    page.evaluate("dial(10136000); link.onText('ctl none 0')")
     page.wait_for_timeout(800)
     check(page.evaluate("commands.splice(0)") == ["ft8 bandup"], "control loss cancels remaining steps")
     browser.close()

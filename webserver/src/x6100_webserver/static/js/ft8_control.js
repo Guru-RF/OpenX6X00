@@ -207,7 +207,7 @@ function bindFt8Control(link, session, wire) {
   // authorization checks on the radio, even when the front panel owns it.
   wire.sendStop = () => live() && operator() &&
     (session.ctl.mine || ["none","local"].includes(session.ctl.who)) && link.send("ft8 stop");
-  const direct = ["b-tx","b-cq","b-auto","b-mode","band-up","band-dn","quick-atu",
+  const direct = ["b-tx","b-cq","b-cqrun","b-auto","b-mode","band-up","band-dn","quick-atu",
                   "b-atu","answer","start-tune"].map(el);
   const assisted = ["wfb","bands","b-up","b-dn","less","more","b-hold","b-tune","b-open"];
   const taps = new WeakMap();
@@ -224,7 +224,7 @@ function bindFt8Control(link, session, wire) {
   function before(e) {
     const n = e.target.closest?.("button,#wfb");
     if (!n || n.disabled) return;
-    if (n.id === "b-stop") {
+    if (n.id === "b-stop" || (n.id === "b-cqrun" && digital?.cqrun)) {
       e.stopImmediatePropagation();
       discard();
       wire.stop();
@@ -394,7 +394,7 @@ function bindFt8Control(link, session, wire) {
   }
   window.addEventListener("click", e => {
     const id = e.target.closest?.("button")?.id;
-    if (chosen && ["b-tx","b-cq","b-auto","b-mode","b-open","b-clear","clear-phone"].includes(id))
+    if (chosen && ["b-tx","b-cq","b-cqrun","b-auto","b-mode","b-open","b-clear","clear-phone"].includes(id))
       cancelChoice("Next reply cancelled");
   }, true);
 

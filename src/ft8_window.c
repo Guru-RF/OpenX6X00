@@ -3106,6 +3106,7 @@ void ft8_window_status(ft8_status_t *s) {
 
     qso_lock();
     s->cq        = subject_i_get(cq_enabled);
+    s->cq_run    = cq_run == CQ_REPEAT;
     s->tx        = subject_i_get(tx_enabled);
     s->sending   = sending;
     s->gatherer  = gatherer != GATHER_OFF;
@@ -3147,6 +3148,7 @@ bool ft8_window_remote(ft8_rc_t what, int32_t arg, const cell_data_t *cell) {
         return false;
     switch (what) {
         case FT8_RC_CQ:     tx_cq_cb(NULL); break;
+        case FT8_RC_CQ_RUN: tx_cq_hold_cb(NULL); break;
         case FT8_RC_STOP:
             /* Stop in one step even with a keyboard open on the radio. */
             tx_stop();

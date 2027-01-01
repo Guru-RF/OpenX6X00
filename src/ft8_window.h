@@ -24,6 +24,7 @@ void ft8_window_swr_trip(void);
 typedef struct {
     bool    open;           /* the app is on the screen */
     bool    cq, tx;         /* TX CQ, TX Call */
+    bool    cq_run;         /* repeating TX CQ, including during a contact */
     bool    auto_on, hold;  /* Auto, Hold Freq */
     bool    gatherer, gathering; /* selected, running since TX CQ */
     int     gather_min;     /* limit in minutes, 0 unlimited */
@@ -48,7 +49,8 @@ void ft8_window_status(ft8_status_t *s);
 
 /* What the panel asks: the buttons' own handlers. LVGL thread; false when the app is not open */
 typedef enum { FT8_RC_CQ, FT8_RC_STOP, FT8_RC_AUTO, FT8_RC_HOLD, FT8_RC_MODE, FT8_RC_TXFREQ, FT8_RC_REPLY, FT8_RC_TXCALL,
-               FT8_RC_BAND_UP, FT8_RC_BAND_DOWN, FT8_RC_RETRIES, FT8_RC_GATHERER, FT8_RC_LIMIT, FT8_RC_POWER } ft8_rc_t;
+               FT8_RC_BAND_UP, FT8_RC_BAND_DOWN, FT8_RC_RETRIES, FT8_RC_GATHERER, FT8_RC_LIMIT, FT8_RC_POWER,
+               FT8_RC_CQ_RUN } ft8_rc_t;
 
 bool ft8_retries_valid(int value);
 bool ft8_limit_valid(int minutes);
