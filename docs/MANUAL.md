@@ -2493,7 +2493,7 @@ Per band S-meter cal: see [S-meter](#s-meter). TCI SERVER: see
   enabled, holding VOL on the receiving main screen opens the marker
   prompt instead. The short press keeps its usual action.
 - Theme: see [Themes](#themes). A new theme applies at once, without a restart.
-- Font: Sony Sketch, Roboto or DejaVu (default). A new font applies at once.
+- **Font** offers Hack (default), Roboto or DejaVu. A new font applies at once.
   Themes with their own font (Classic, Black Metal, Total Black, 1bit,
   Amber Trey, a theme file that sets one) keep it.
 - Language: English (default), Español, Français, Nederlands, 简体中文; see
@@ -9388,7 +9388,7 @@ restart.
 | Theme | Look |
 |---|---|
 | RF.Guru | default: near-black surfaces, gold for what is on, electric blue as the second accent |
-| Classic | black, grey keys, the look of a classic transceiver; Arial, its own font |
+| Classic | black, grey keys, the look of a classic transceiver with its own Hack font |
 | Outdoor | for the sun: light, black text, grey waterfall, S-meter in one grey gradient |
 | Outdoor-Negative | Outdoor with the lightness inverted: dark, white text, the hues kept |
 | VISION | for weak eyes: big type, white digits on dark grey, orange for what is on, aqua frames; the S-meter on a row of its own, always bars |
@@ -9430,9 +9430,10 @@ the current control has a red bar on the left edge. In 1bit its bar is solid
 and twice as wide. A theme file can also supply LED images. See
 [Buttons and knobs](#buttons-and-knobs) and [theme files](THEMES.md).
 
-Fonts. Sony Sketch, Roboto and DejaVu (default) are in Settings > Display >
-INTERFACE > Font. Arial is set by a theme's `font`; its LVGL sizes are
-generated with `tools/font_gen.py`.
+In Settings > Display > INTERFACE > Font, choose Hack (default), Roboto
+or DejaVu. Hack Regular is a monospaced font by Source Foundry
+([licence and notices](../src/fonts/LICENSE-Hack.txt)). Older settings
+that selected Sony Sketch or Arial now use Hack.
 
 ## Web configurator
 

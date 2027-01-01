@@ -167,7 +167,6 @@ lv_style_t msg_style, dialog_item_focus_style;
 lv_color_t bg_color;
 
 bool keyboard_ready(void) { return false; }
-const char *cw_field_dx_call(void) { return ""; }
 
 /* The keyer: every send written down; keying_on leaves it on the line until told */
 static char     sent_log[8][512];

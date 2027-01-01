@@ -1,5 +1,13 @@
 # Fonts
 
+Run `sh tools/fonts/mkhack.sh` with the LVGL submodule checked out to regenerate
+the 17 writable `sony_N` fonts. The script verifies the archive from
+[Source Foundry’s Hack v3.003 release](https://github.com/source-foundry/Hack/releases/tag/v3.003)
+and converts Hack Regular with lv_font_conv 1.5.3. The UI size numbers keep the former
+Arial pixel sizes. LVGL’s Font Awesome 5 supplies the status icons and chevrons.
+[Hack’s notices](../../src/fonts/LICENSE-Hack.txt) are copied from the
+[release licence](https://github.com/source-foundry/Hack/blob/v3.003/LICENSE.md).
+
 `bdf2lvgl.py` turns a BDF bitmap font into an LVGL 8 font at 1 bpp, integer-scaled (`--scale`),
 for the 1bit theme's pixel family (`src/fonts/pixel_*.c`, from Terminus Font 4.49.1, OFL-1.1;
 the licence is `src/fonts/LICENSE-Terminus-OFL-1.1.txt`). `mkpixel.sh` makes all eleven files from

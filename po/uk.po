@@ -13387,7 +13387,7 @@ msgstr "Шрифт"
 
 #: src/settings_window.cpp
 msgid ""
-" Sony Sketch \n"
+" Hack \n"
 " Roboto \n"
 " DejaVu"
 msgstr ""

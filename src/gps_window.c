@@ -738,9 +738,8 @@ static void build_clock_view(void) {
     lv_obj_set_style_radius(v, 0, 0);
     lv_obj_t *cap = label(v, &sony_18, TC(text_mute), 16, 4);
     lv_label_set_text(cap, "CLOCK");
-    extern const lv_font_t arial_60;    /* F4OLI's choice: the boldest, read from afar */
 
-    l_time = label(v, &arial_60, TC(text), 12, 18);
+    l_time = label(v, &sony_60, TC(text), 12, 18);
     l_date = label(v, &sony_20, TC(text_mute), 16, 66);
 
     keep_box      = box(v, 16, 92, 364, 76, TC(row));
@@ -782,9 +781,8 @@ static void build_station_view(void) {
     lv_obj_set_size(v, lv_pct(100), lv_pct(100));
 
     lv_obj_set_style_radius(v, 0, 0);
-    extern const lv_font_t arial_28, arial_36;
 
-    l_st_name = label(v, &arial_28, TC(text), 12, 4);      /* "RWM" bold, its frequency lighter after it */
+    l_st_name = label(v, &sony_28, TC(text), 12, 4);
     l_st_freq = label(v, &sony_24, TC(text_mute), 0, 0);
     chip      = box(v, 236, 4, 190, 32, TC(row));
     lv_obj_set_style_border_width(chip, 0, 0);
@@ -803,7 +801,7 @@ static void build_station_view(void) {
     lv_obj_set_style_text_letter_space(nm, 2, 0);
     lv_label_set_text(nm, "NEXT MARKER");
     lv_obj_align_to(nm, dial, LV_ALIGN_CENTER, 0, 22);
-    l_next = label(v, &arial_36, TC(warn), 0, 0);
+    l_next = label(v, &sony_36, TC(warn), 0, 0);
     lv_obj_set_width(l_next, 2 * DIAL_R);
     lv_obj_set_style_text_align(l_next, LV_TEXT_ALIGN_CENTER, 0);
     lv_obj_align_to(l_next, dial, LV_ALIGN_CENTER, 0, 48);

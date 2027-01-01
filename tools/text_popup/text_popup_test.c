@@ -12,7 +12,7 @@
  *  The picture: for each font a theme or Settings can put there, and VISION's sizes, the text box's line and the
  *  title's whole inside the window's row, and each letter of "I J i j g p q y" drawn whole: its ink down to the last
  *  row the font has for it. Up to v0.3.9 the row was 35 px high whatever the font, as the stock font's line (33 px)
- *  needs, and the other fonts have a higher one (DejaVu's, the default, 43 px): what goes under the baseline was cut
+ *  needs, and the other fonts have a higher one (DejaVu's, then the default, 43 px): what goes under the baseline was cut
  *  off, so J showed as I, j as i, and g p q y without their tails.
  *
  *  The ways out without sending (#280): ESC on a USB keyboard, the on-screen keyboard's close key, the MFK held on the
@@ -765,33 +765,64 @@ static void latin_letters(const char *name, uint8_t font, bool vision) {
     check(!bad[0], "%s: the CW decoder's letters there, as tall as its own%s%s", name, bad[0] ? ":" : "", bad);
 }
 
+/* Render the same label before any choice, then after switching away and
+ * restoring each numeric value from older settings databases. */
+static void saved_fonts(void) {
+    _Static_assert(FONT_SONY == 0 && FONT_ARIAL == 3 && FONT_RCOND == 4 && FONT_PIXEL == 5 && FONT_CODEC == 6,
+                   "keep the saved font IDs");
+    static uint32_t hack[W * H];
+    lv_obj_t *label = lv_label_create(lv_scr_act());
+
+    lv_obj_set_style_text_font(label, &sony_24, 0);
+    lv_obj_set_style_text_color(label, lv_color_white(), 0);
+    lv_label_set_text(label, "Hack 14.100.000 iW");
+    lv_refr_now(NULL);
+    memcpy(hack, panel, sizeof(hack));
+    check(lv_font_get_glyph_width(&sony_24, 'i', 0) == lv_font_get_glyph_width(&sony_24, 'W', 0),
+          "the built-in face is monospaced");
+
+    const uint8_t saved[] = {0, 3};
+    for (unsigned i = 0; i < sizeof(saved); i++) {
+        fonts_apply(FONT_ROBOTO);
+        lv_obj_invalidate(label);
+        lv_refr_now(NULL);
+        check(memcmp(hack, panel, sizeof(hack)) != 0, "switching to Roboto changes the pixels");
+        fonts_apply(saved[i]);
+        lv_obj_invalidate(label);
+        lv_refr_now(NULL);
+        check(memcmp(hack, panel, sizeof(hack)) == 0, "saved font %u draws the original Hack pixels", saved[i]);
+    }
+    lv_obj_del(label);
+}
+
 int main(void) {
     display();
+    saved_fonts();
     styles();
     keyboard_init();    /* no keyboard yet: as #220's, the on-screen one under the text */
     mfk_init();
 
     keys();
 
-    drawn("the stock font", FONT_SONY, false);
+    drawn("Hack", FONT_SONY, false);
     drawn("Roboto", FONT_ROBOTO, false);
-    drawn("DejaVu (the default)", FONT_DEJAVU, false);
-    drawn("Classic's", FONT_ARIAL, false);
+    drawn("DejaVu", FONT_DEJAVU, false);
+    drawn("Hack (legacy Arial)", FONT_ARIAL, false);
     drawn("the deck themes' Roboto Condensed", FONT_RCOND, false);
     drawn("1bit's Terminus", FONT_PIXEL, false);
     drawn("Codec's Share Tech Mono", FONT_CODEC, false);
     drawn("DejaVu, VISION's sizes", FONT_DEJAVU, true);
-    drawn("the stock font, VISION's sizes", FONT_SONY, true);
+    drawn("Hack, VISION's sizes", FONT_SONY, true);
 
-    latin_letters("the stock font", FONT_SONY, false);
+    latin_letters("Hack", FONT_SONY, false);
     latin_letters("Roboto", FONT_ROBOTO, false);
-    latin_letters("DejaVu (the default)", FONT_DEJAVU, false);
-    latin_letters("Classic's", FONT_ARIAL, false);
+    latin_letters("DejaVu", FONT_DEJAVU, false);
+    latin_letters("Hack (legacy Arial)", FONT_ARIAL, false);
     latin_letters("the deck themes' Roboto Condensed", FONT_RCOND, false);
     latin_letters("1bit's Terminus", FONT_PIXEL, false);
     latin_letters("Codec's Share Tech Mono", FONT_CODEC, false);
     latin_letters("DejaVu, VISION's sizes", FONT_DEJAVU, true);
-    latin_letters("the stock font, VISION's sizes", FONT_SONY, true);
+    latin_letters("Hack, VISION's sizes", FONT_SONY, true);
 
     printf("%d of %d cases ok\n", good, cases);
     return good == cases ? 0 : 1;
