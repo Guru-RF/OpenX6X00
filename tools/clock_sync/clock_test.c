@@ -6,6 +6,7 @@
  */
 
 #include "clock_sync.h"
+#include "rds_clock.h"
 #include "time_code.h"
 #include "time_station.h"
 
@@ -623,7 +624,133 @@ static void test_code(void) {
     time_station_stop();
 }
 
+/* ---- X6200 FM RDS, with an I2C base and a host clock made up here ---- */
+
+static uint8_t report[28] = {
+    1, 3, 0x34, 0x12, 0x45, 0x23, 1, 0, 0xe2, 4, 0, 0,  /* PI 1234, 74565 groups, 1250 ms */
+    0xea, 7, 12, 31, 23, 59, 0xf9, 7,                   /* 2026-12-31 23:59 UTC, local -3:30 */
+    'K', 'l', 'a', 'r', 'a', ' ', ' ', ' '
+};
+static int reads, fail_at;
+
+static bool read_reg(int fd, uint16_t reg, uint8_t *buf, uint16_t len) {
+    (void)fd;
+    reads++;
+    bool ok = reads == 1 ? reg == 0x4200 && len == 1 :
+              reads == 2 && report[0] == 1 && reg == 0x4201 && len == 27;
+
+    CHECK(ok, "RDS read %d: unexpected address %04x or length %u", reads, reg, len);
+    if (!ok || fail_at == reads)
+        return false;
+    memcpy(buf, report + (reg - 0x4200), len);
+    return true;
+}
+
+static bool read_report(rds_report_t *r) {
+    reads = 0;
+    return rds_report_read(0, read_reg, r);
+}
+
+static void test_rds(void) {
+    rds_report_t r;
+    int32_t freq = 98500000;
+    CHECK(rds_clock_tuned(radio_mode_wfm, 88000000) && rds_clock_tuned(radio_mode_wfm, 107900000) &&
+          !rds_clock_tuned(radio_mode_wfm, 87999999) && !rds_clock_tuned(radio_mode_wfm, 108000000) &&
+          !rds_clock_tuned(radio_mode_nfm, freq), "only broadcast WFM");
+
+    report[0] = 0;
+    CHECK(!read_report(&r) && reads == 1, "rfg10: one zero byte, no longer read");
+    report[0] = 2;
+    CHECK(!read_report(&r) && reads == 1, "unknown layout: stop after the probe");
+    report[0] = 1;
+    fail_at = 1;
+    CHECK(!read_report(&r) && reads == 1, "no answer: no second read");
+    fail_at = 2;
+    CHECK(!read_report(&r) && reads == 2 && !r.utc, "failed snapshot: no clock");
+    fail_at = 0;
+    report[1] = 2;
+    CHECK(read_report(&r) && !r.utc && !strcmp(r.name, "Klara"), "name only, padding trimmed");
+    report[1] = 1;
+    CHECK(read_report(&r) && r.utc && !r.name[0], "no name without its flag");
+    report[1] = 3;
+    report[14] = 2;
+    CHECK(read_report(&r) && !r.utc, "no 31 February");
+    report[14] = 12;
+    CHECK(read_report(&r) && reads == 2 && r.pi == 0x1234 && r.groups == 74565 && r.age_ms == 1250 &&
+          r.utc == at_utc(2026, 12, 31, 23, 59) && r.received == 7 && !strcmp(r.name, "Klara"),
+          "one coherent little-endian UTC report, local offset ignored");
+
+    /* Even seven receptions in the base are just one observation here. The radio is days slow. */
+    rds_clock_t s = {0};
+    double slow = 3 * 86400 + 0.375, now = r.utc + 1.25 - slow, up = 100.0, step;
+    CHECK(rds_clock_update(&s, &r, freq, now, up, CLOCK_BY_NONE, &step) == CLOCK_STATION_NONE, "one time");
+    rds_clock_t first = s;
+    rds_report_t repeat = r;
+    repeat.groups++;
+    repeat.age_ms += 30000;
+    CHECK(rds_clock_update(&s, &repeat, freq, now + 30, up + 30, CLOCK_BY_NONE, &step) == CLOCK_STATION_NONE,
+          "polling the same reception gives no second time");
+
+    report[4] += 2;
+    report[8] = 250;
+    report[9] = 0;
+    report[12]++;
+    report[14] = report[15] = 1;
+    report[16] = report[17] = 0;
+    report[19]++;
+    CHECK(read_report(&r) && r.utc == at_utc(2027, 1, 1, 0, 0), "next report over New Year");
+    now += 59;
+    up += 59;
+    CHECK(rds_clock_update(&s, &r, freq, now, up, CLOCK_BY_NONE, &step) == CLOCK_STATION_STEP &&
+          fabs(now + step - (r.utc + 0.25)) < 1e-6, "two agreeing times set UTC including the age");
+    CHECK(rds_clock_update(&s, &r, freq, now, up, CLOCK_BY_NONE, &step) == CLOCK_STATION_NONE, "taken once");
+
+    for (clock_by_t k = CLOCK_BY_GPS; k <= CLOCK_BY_NTP; k++) {
+        s = first;
+        CHECK(rds_clock_update(&s, &r, freq, now, up, k, &step) == CLOCK_STATION_KEPT,
+              "%s keeps the clock", clock_sync_by_name(k));
+    }
+    s = first;
+    CHECK(rds_clock_update(&s, &r, freq, now + .04, up + .04, CLOCK_BY_NONE, &step) == CLOCK_STATION_NONE,
+          "40 ms disagreement exceeds WWV's 30 ms");
+    s = first;
+    CHECK(rds_clock_update(&s, &r, freq + 100000, now, up, CLOCK_BY_NONE, &step) == CLOCK_STATION_NONE, "retune");
+    s = first;
+    CHECK(rds_clock_update(&s, &(rds_report_t){0}, freq, now, up, CLOCK_BY_NONE, &step) == CLOCK_STATION_NONE &&
+          rds_clock_update(&s, &r, freq, now, up, CLOCK_BY_NONE, &step) == CLOCK_STATION_NONE, "empty breaks a pair");
+    s = first;
+    r.pi++;
+    CHECK(rds_clock_update(&s, &r, freq, now, up, CLOCK_BY_NONE, &step) == CLOCK_STATION_NONE, "another PI");
+    r.pi--;
+    s = first;
+    r.utc += 60;
+    CHECK(rds_clock_update(&s, &r, freq, now, up, CLOCK_BY_NONE, &step) == CLOCK_STATION_NONE, "wrong minute");
+    r.utc -= 60;
+    s = first;
+    CHECK(rds_clock_update(&s, &r, freq, now, up - 10, CLOCK_BY_NONE, &step) == CLOCK_STATION_NONE,
+          "clock moved by another source");
+    s = first;
+    r.received = 1;
+    CHECK(rds_clock_update(&s, &r, freq, now, up, CLOCK_BY_NONE, &step) == CLOCK_STATION_NONE, "counter reset");
+    s = first;
+    r.received = 7;
+    CHECK(rds_clock_update(&s, &r, freq, now, up, CLOCK_BY_NONE, &step) == CLOCK_STATION_NONE,
+          "no new reception despite changed UTC");
+    s = (rds_clock_t){0};
+    r.received = repeat.received = UINT8_MAX;
+    CHECK(rds_clock_update(&s, &repeat, freq, now - 29, up - 29, CLOCK_BY_NONE, &step) == CLOCK_STATION_NONE &&
+          rds_clock_update(&s, &r, freq, now, up, CLOCK_BY_NONE, &step) == CLOCK_STATION_STEP &&
+          rds_clock_update(&s, &r, freq, now, up, CLOCK_BY_NONE, &step) == CLOCK_STATION_NONE,
+          "at 255 another agreeing minute counts once");
+    s = (rds_clock_t){0};
+    now += slow - 0.01;
+    CHECK(rds_clock_update(&s, &repeat, freq, now - 29, up - 29, CLOCK_BY_NONE, &step) == CLOCK_STATION_NONE &&
+          rds_clock_update(&s, &r, freq, now, up, CLOCK_BY_NONE, &step) == CLOCK_STATION_RIGHT,
+          "already within 20 ms");
+}
+
 int main(void) {
+    test_rds();
     test_keeper();
     test_may_step();
     test_ntpd();

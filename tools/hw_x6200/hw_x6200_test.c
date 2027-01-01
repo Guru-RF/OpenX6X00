@@ -73,6 +73,7 @@
 
 #include "base_notice_rule.h"
 #include "hw/hw.h"
+#include "rds_report.h"
 
 #define LOG         "hw_x6200_test.log"
 #define FD          100             /* the bus's descriptor */
@@ -376,6 +377,8 @@ int __wrap_clock_gettime(clockid_t id, struct timespec *ts) {
     return 0;
 }
 
+static int rds_layout, rds_probes, rds_payloads;
+
 static int base_read(unsigned addr, uint8_t *buf, unsigned len) {
     memset(buf, 0, len);
     if (addr == 0x2000 && len == 1) {
@@ -398,6 +401,16 @@ static int base_read(unsigned addr, uint8_t *buf, unsigned len) {
 
             memcpy(buf, info, sizeof(info));
         }
+    } else if (addr == 0x4200 && len == 1) {
+        rds_probes++;
+        buf[0] = 1;
+        if (rds_layout < 0)
+            return 1;    /* short transfer: only the address went through */
+        buf[0] = rds_layout;
+    } else if (addr == 0x4201 && len == 27 && rds_layout == 1) {
+        rds_payloads++;
+        buf[0] = 2;
+        memcpy(buf + 19, "Klara   ", 8);
     } else if (addr == 0x100 && len == CAL_LEN) {
         if (cal_read_fails > 0) {
             cal_read_fails--;
@@ -416,7 +429,7 @@ static int base_read(unsigned addr, uint8_t *buf, unsigned len) {
         errno = EIO;
         return -1;
     }
-    return 0;
+    return 2;    /* I2C_RDWR completed both messages */
 }
 
 int __wrap_ioctl(int fd, unsigned long req, ...) {
@@ -1574,6 +1587,19 @@ int main(void) {
     poweroff_cases();
     iambic_cases();
     rx_filter_cases();
+
+    rds_report_t rds;
+    before = xfers;
+    check(!hw_rds_report(&rds) && rds_probes == 1 && !rds_payloads, "rfg10: one byte only");
+    rds_layout = -1;
+    check(!hw_rds_report(&rds) && rds_probes == 2 && !rds_payloads, "short layout transfer");
+    rds_layout = 1;
+    check(hw_rds_report(&rds) && rds_probes == 3 && rds_payloads == 1 && !strcmp(rds.name, "Klara"),
+          "RDS: probe, then one snapshot");
+    hw_base_hold(true);
+    check(!hw_rds_report(&rds) && rds_probes == 3 && rds_payloads == 1, "no RDS read while lent");
+    hw_base_hold(false);
+    check(xfers == before, "no RDS writes");
 
     check(!unknown && !stand_ins, "%d transfers the base has nothing for, %d calls of the pins or the packet line",
           unknown, stand_ins);

@@ -118,6 +118,11 @@ void hw_start(void) {
 }
 
 #ifdef BOARD_X6200
+bool hw_rds_report(struct rds_report *report) {
+    (void)report;
+    return false;
+}
+
 /* No base, no block: the fixed bias */
 const uint8_t *hw_cal_block(size_t *len) {
     *len = 0;

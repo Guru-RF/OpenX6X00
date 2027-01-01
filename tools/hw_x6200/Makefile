@@ -27,14 +27,14 @@ build/libaether_x6200_control.so: $(wildcard $(X6200_CONTROL)/src/*.c $(X6200_CO
 	mkdir -p build && $(CC) $(LIB) -fPIC -fvisibility=hidden -shared -o $@ $(X6200_CONTROL)/src/control.c \
 	    $(X6200_CONTROL)/src/low/control.c $(BUS)
 
-build/hw_x6200.o: $(SRC)/hw/x6200/hw_x6200.c $(SRC)/hw/x6200/ext_page.h $(SRC)/hw/hw.h $(SRC)/radio_types.h \
+build/hw_x6200.o: $(SRC)/hw/x6200/hw_x6200.c $(SRC)/hw/x6200/ext_page.h $(SRC)/rds_report.h $(SRC)/hw/hw.h $(SRC)/radio_types.h \
                   build/libaether_x6200_control.so
 	$(CC) $(CFLAGS) -c -o $@ $(SRC)/hw/x6200/hw_x6200.c
 
-hw_x6200_test: hw_x6200_test.c build/hw_x6200.o $(SRC)/hw/x6200/ext_page.c $(SRC)/base_guard.c \
+hw_x6200_test: hw_x6200_test.c build/hw_x6200.o $(SRC)/hw/x6200/ext_page.c $(SRC)/hw/x6200/rds_report.c $(SRC)/base_guard.c \
                $(SRC)/base_notice_rule.h $(SRC)/base_ours.h build/libaether_x6200_control.so
 	$(CC) $(CFLAGS) -Wall -Wextra -o $@ hw_x6200_test.c build/hw_x6200.o $(SRC)/hw/x6200/ext_page.c \
-	    $(SRC)/base_guard.c -rdynamic -L build -laether_x6200_control -Wl,-rpath,'$$ORIGIN/build' -ldl -lm $(BUS)
+	    $(SRC)/hw/x6200/rds_report.c $(SRC)/base_guard.c -rdynamic -L build -laether_x6200_control -Wl,-rpath,'$$ORIGIN/build' -ldl -lm $(BUS)
 
 test: hw_x6200_test
 	./hw_x6200_test
