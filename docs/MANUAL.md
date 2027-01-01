@@ -178,7 +178,8 @@ Baseband shows which base the radio runs.
 OpenX6X00's current X6200 base is **1.2.4-rfg10**. The previous release,
 1.2.4-rfg9, is still available. See
 [The X6200's base firmware](#the-x6200s-base-firmware) for how to get and
-write either release.
+write either release. A radio on Xiegu's 1.0.7 or older takes Xiegu's 1.0.8
+first.
 
 OpenX6X00's own base adds three settings. With Xiegu's base, the radio hides
 these settings and sends nothing to the base for them.
@@ -1016,6 +1017,18 @@ Where: Settings > Info > Base firmware > Open.
   supply now; then **FLASH NOW** writes it (an unknown file asks once more,
   UNKNOWN: OK?). About half a minute: the window shows the writer's steps,
   every kernel message and the base's serial port once a second.
+- **Xiegu's 1.0.8 comes first.** A base older than 1.0.8 is offered Xiegu's
+  1.0.8 and nothing else, in this window and in the notice at the radio's
+  start, and takes no other file. Get it, Flash it and switch the radio on
+  again. Once the base runs 1.0.8 or newer, the whole list is there, with
+  OpenX6X00's own base. A base whose version could not be read counts as an
+  older one.
+- **Nothing is written under 13.0 V.** `ext` in the top line is the supply at
+  the DC input. Under 13.0 V, and on the battery alone (`ext 0.0 V`), Flash
+  says so and writes nothing, 1.0.8 included. Connect a 13.8 V supply of 3 A
+  or more, then Flash again. Only Recover, below, goes on without a reading:
+  a base without its firmware sends none, so leave the supply connected.
+- These two also hold for a write from a computer over SSH.
 - Then wait: "the base's firmware is running" ten seconds after the write,
   and about three minutes later "the base stopped its stream: it is switching
   the radio off". The radio switches itself off. **Switch it on again**: it
@@ -1069,6 +1082,9 @@ low while the base is reset, as Xiegu's own X6100 updater does. More in
   An X6200 file is refused.
 - As Xiegu asks: a 13.8 V supply of 3 A or more, the battery out, and the
   radio not switched off while it writes.
+- Under 13.0 V at the DC input, or on the battery alone, nothing is written.
+  gdyuldin's patched base r13 reports its supply as 0 V, so a radio that runs
+  it is refused too.
 - Checked on one X6100 on 15 November 2026: the test base written and
   Xiegu's V1.1.8 back, the base's calibration the same after each.
 

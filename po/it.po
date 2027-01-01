@@ -1012,6 +1012,24 @@ msgstr ""
 msgid "US Technician"
 msgstr ""
 
+#: src/base_notice.c
+#, c-format
+msgid ""
+"The base's version is not known.\n"
+"%s has to be written first."
+msgstr ""
+"Versione della base sconosciuta.\n"
+"Prima va scritto il %s."
+
+#: src/base_notice.c
+#, c-format
+msgid ""
+"The base runs firmware %s.\n"
+"%s has to be written first."
+msgstr ""
+"La base ha il firmware %s.\n"
+"Prima va scritto il %s."
+
 #: src/birdie.c
 #, c-format
 msgid "Scanning %s at %.3f MHz, %d found so far"

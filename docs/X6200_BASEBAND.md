@@ -63,7 +63,9 @@ Command words:
   (`--list`) read after their own list.
 - The X6200's card image comes with the file of the newest listed release (`tools/base_update/image_base.py`, run by
   `buildroot/local-build.sh`): fetched at build time, checked against the list, or the build stops.
-- Xiegu 1.0.8 stays in the list as the way back.
+- Xiegu 1.0.8 stays in the list as the way back, and as the way in: a base older than it takes 1.0.8 first and no other
+  file, and no write starts unless the base reads 13.0 V or more at the DC input (`src/base_gate.h`, #775). The writer
+  holds both; the screen and the start's notice offer by them.
 
 ## 3. Detecting the base
 

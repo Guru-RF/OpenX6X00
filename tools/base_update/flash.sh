@@ -25,6 +25,10 @@
 #                                                                  out again, nothing erased or written (the base is
 #                                                                  reset twice; the GUI is stopped meanwhile)
 #
+# Two rules come first, and base_flash holds them whatever is asked for (src/base_gate.h): an X6200's base older than
+# Xiegu's 1.0.8 takes 1.0.8 and no other file, and no write starts unless the base reads an external supply of 13.0 V or
+# more. --check says the first; a write reads the supply itself.
+#
 # As Xiegu asks for its own update: the radio on a 13.8 V supply of 3 A or more, the battery out, for the whole
 # write (about half a minute; the X6100 about a minute). The GUI is stopped for it and started again after; meanwhile /var/run/S95gui.lock is
 # held, so a GUI start waits for the end of the write. The write runs on the radio by itself (run_on_radio.sh under
@@ -83,6 +87,12 @@ XGF=$(basename "$F")
 case "$XGF" in *[!A-Za-z0-9._-]*) echo "$XGF: rename it to letters, digits, '.', '-' and '_' only"; exit 1 ;; esac
 BIN=$TOP/build/base_update/base_flash
 [ -x "$BIN" ] || { echo "no $BIN: run tools/base_update/build.sh first"; exit 1; }
+# The two rules are the writer's: one built without them would write all the same
+grep -aq 'rules of base_gate\.h' "$BIN" || {
+    echo "$BIN was built before the rules for a base older than 1.0.8 and for the supply: run"
+    echo "tools/base_update/build.sh again. Nothing was sent to the radio."
+    exit 1
+}
 # One connection to the radio for everything here (the log is followed every 2 s): some networks shut port 22 after
 # a burst of new connections
 mkdir -p ~/.ssh/cm
@@ -106,7 +116,9 @@ EOF
 else
 cat << EOF
 This writes the base firmware $TO ($XGF) into the radio's base on $RADIO.
-  - Xiegu's conditions: a 13.8 V supply of 3 A or more, the battery out, for the whole write.
+  - Xiegu's conditions: a 13.8 V supply of 3 A or more, the battery out, for the whole write. It does not start
+    under 13.0 V at the DC input.
+  - An X6200's base older than Xiegu's 1.0.8 takes 1.0.8 first, and no other file.
   - The base's application is erased and written again. A write that fails after the erase leaves the base without
     one until this is run again with --recover (its bootloader is never erased; not yet tried after a failure).
   - Do not switch the radio off until this says it is done.

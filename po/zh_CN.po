@@ -1016,6 +1016,24 @@ msgstr "美国 General"
 msgid "US Technician"
 msgstr "美国 Technician"
 
+#: src/base_notice.c
+#, c-format
+msgid ""
+"The base's version is not known.\n"
+"%s has to be written first."
+msgstr ""
+"基带版本未知.\n"
+"必须先写入 %s."
+
+#: src/base_notice.c
+#, c-format
+msgid ""
+"The base runs firmware %s.\n"
+"%s has to be written first."
+msgstr ""
+"基带固件版本为 %s.\n"
+"必须先写入 %s."
+
 #: src/birdie.c
 #, c-format
 msgid "Scanning %s at %.3f MHz, %d found so far"

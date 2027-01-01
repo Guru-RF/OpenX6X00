@@ -10,6 +10,8 @@
 #   - the fetcher on small update zips built as Xiegu's are (test/synth.py), through Python's zlib and through libz as
 #     on the radio; its deduplication by SHA-256; the daily check off unless params.db turns it on; and OpenX6X00's own
 #     releases on GitHub, Check and Get, on a fixture (test/ours.py);
+#   - the two rules before a write (src/base_gate.h, test/gate.py): Xiegu's 1.0.8 first on an older X6200 base, and
+#     none under 13.0 V, each refusal without one byte to the base;
 #   - the base file of the X6200's card image (test/image.py): the newest listed release of OpenX6X00's own and no
 #     other, or the image build stops (its part of buildroot/local-build.sh is run as it stands there).
 # The transfers use a stand-in of a base file's size, and no test asks a site anything. A few minutes.
@@ -21,6 +23,7 @@ on:
       - 'tools/base_update/**'
       - 'rootfs/usr/sbin/x6x00-base-fetch'
       - 'rootfs/usr/share/x6100/base_releases.txt'
+      - 'src/base_gate.h'
       - 'src/base_ours.h'
       - 'src/base_seen.h'
       - 'buildroot/local-build.sh'
@@ -30,6 +33,7 @@ on:
       - 'tools/base_update/**'
       - 'rootfs/usr/sbin/x6x00-base-fetch'
       - 'rootfs/usr/share/x6100/base_releases.txt'
+      - 'src/base_gate.h'
       - 'src/base_ours.h'
       - 'src/base_seen.h'
       - 'buildroot/local-build.sh'
