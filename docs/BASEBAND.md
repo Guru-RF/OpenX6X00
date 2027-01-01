@@ -49,6 +49,11 @@ sites only when its owner does: Get and Check in that window, and a once-a-day l
 for a newer base that is **off by default**. To turn the daily look on:
 Settings > Info > Daily base check.
 
+From Xiegu's 1.0.7 or older, write 1.0.8 first and OpenX6X00's own base from
+there: two radios that went to it straight from 1.0.7 stayed dark (issue
+#775, and issue 11 of X6200-Baseband). For a radio that no longer starts after
+a write, see [the manual](MANUAL.md#the-radio-stays-dark-after-a-base-write).
+
 ## The X6100's baseband
 
 The X6100's baseband is written by the same writer from a computer over
