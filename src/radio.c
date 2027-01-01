@@ -879,6 +879,17 @@ int32_t radio_sat_dial(int64_t sat_hz) {
     return q.on ? qo100_dial(&q, sat_hz) : 0;
 }
 
+bool radio_sat_start(int64_t sat_hz) {
+    qo100_t q    = sat_conv();
+    int32_t dial = qo100_dial(&q, sat_hz);
+
+    if (q.on || !dial || !radio_check_freq(dial)) {
+        return false;
+    }
+    param_i_set(cfg_qo100, 1);
+    return true;
+}
+
 int32_t radio_typed_dial(double v) {
     double  hz = v < 100 ? v * 1e6 : v * 1e3;
     int32_t sat;

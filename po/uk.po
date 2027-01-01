@@ -8038,6 +8038,15 @@ msgid "Incorrect freq"
 msgstr "Некоректна частота"
 
 #: src/freq_entry.c
+#, c-format
+msgid "QO-100 on, dial %d.%03d MHz"
+msgstr "QO-100 увімк., VFO %d.%03d МГц"
+
+#: src/freq_entry.c
+msgid "Settings > General > QO-100"
+msgstr "Налаштування > Загальні > QO-100"
+
+#: src/freq_entry.c
 msgid "Freq in MHz"
 msgstr "Частота в МГц"
 

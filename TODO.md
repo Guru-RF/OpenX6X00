@@ -58,6 +58,8 @@ tools/radio_wr12 (`make qo100`); the PC build. Nothing has run on a radio. Befor
 a dummy load, a second receiver on the frequency named, no converter connected until the last point:
 
 - **Off, the default**: 6 m, a TX shift, split and the log as before.
+- **Still off, a satellite frequency typed with F-INP, X6100, receive only**: 2400.2, and off again, 10489.7. Each time
+  10489.700 and TX A 2400.200 on the screen, the dial on 50.700 over CAT, the two messages.
 - **One IF, 50.500 both ways, both radios**: dial 50.700 (10489.700 on the screen). PTT, the hand mic, CW and FT8 go out
   on 50.700 at the PWR set. At 51.001 all of them are refused, the hand mic at 0 W.
 - **X6100, RX 50.500 and TX 28.500**: the same four on 28.700, split with VFO B 5 kHz up on 28.705, A/B in the middle of

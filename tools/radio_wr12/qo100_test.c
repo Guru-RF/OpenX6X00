@@ -318,6 +318,50 @@ static void typed(void) {
     check(radio_shown_hz(50745000) == 50745000, "off: 50.745 MHz shown as %lld", (long long)radio_shown_hz(50745000));
 }
 
+/* QO-100 off, these IFs set, the dial on 20 m; then sat_hz typed in the frequency box (freq_entry.c). Nothing keys here */
+static void typed_off(int32_t rx_if, int32_t tx_if, int64_t sat_hz, int32_t dial) {
+    fresh(rx_if, tx_if, 14074000, 7074000);
+    set_i(cfg_qo100, 0);
+    settle();
+
+    bool on = radio_sat_start(sat_hz);
+
+    check(on == (dial != 0) && param_i_get(cfg_qo100) == on, "off, %lld Hz typed: QO-100 %s", (long long)sat_hz,
+          param_i_get(cfg_qo100) ? "on" : "off");
+    check(radio_sat_dial(sat_hz) == dial, "off, %lld Hz typed: the dial %d, %d Hz wanted", (long long)sat_hz,
+          (int)radio_sat_dial(sat_hz), (int)dial);
+    settle();
+    tuned("off, a frequency typed", 14074000, 7074000, false);  /* it tunes nothing by itself */
+    if (on) {
+        knob(dial);
+        settle();
+    }
+}
+
+/* Off, a satellite frequency turns it on with the IFs as they are set: 50.500 both ways (the defaults), one for each
+ * way, an LNB that is off. No other frequency does, nor one that the radio would not receive on its IF */
+static void starts(void) {
+    static const int64_t other[] = {14100000, 50745000, 145500000, 739700000, 2390000000, 10480000000, 10492000000};
+
+    for (unsigned i = 0; i < sizeof(other) / sizeof(other[0]); i++) {
+        typed_off(50500000, 50500000, other[i], 0);
+    }
+    typed_off(739500000, 51000000, 10489700000, 0);
+    typed_off(50500000, 50500000, 2400200000, 50700000);
+    screen("2400.2 typed", "10489.700.000", "2400.200.000", 'A');
+    tuned("2400.2 typed", 50700000, 7074000, false);
+    check(radio_tx_freq() == 50700000, "2400.2 typed: TX on %d Hz", (int)radio_tx_freq());
+    check(!radio_sat_start(10489700000) && param_i_get(cfg_qo100), "typed with it on: turned on again, or off");
+    typed_off(50500000, 50500000, 10489700000, 50700000);
+    screen("10489.7 typed", "10489.700.000", "2400.200.000", 'A');
+    typed_off(50500000, 28500000, 2400200000, 50700000);
+    screen("2400.2 typed, TX on 28.500 MHz", "10489.700.000", "2400.200.000", 'A');
+    tuned("2400.2 typed, TX on 28.500 MHz", 50700000, X6200 ? 7074000 : 28700000, !X6200);
+    check(radio_tx_freq() == 28700000, "2400.2 typed, TX on 28.500 MHz: TX on %d Hz", (int)radio_tx_freq());
+    typed_off(50507350, 50500000, 10489700000, 50707350);
+    screen("10489.7 typed, the LNB off", "10489.700.000", "2400.200.000", 'A');
+}
+
 #ifdef BOARD_X6200
 
 /* The X6200 keys the dial in split unless PTT or an app has moved it to the other VFO's frequency. */
@@ -632,6 +676,7 @@ int main(void) {
     slot_shift();
 #endif
     typed();
+    starts();
     cross_band();
     two_ifs();
     off();

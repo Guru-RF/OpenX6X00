@@ -8035,6 +8035,15 @@ msgid "Incorrect freq"
 msgstr "频率错误"
 
 #: src/freq_entry.c
+#, c-format
+msgid "QO-100 on, dial %d.%03d MHz"
+msgstr "QO-100 已开, 频率 %d.%03d MHz"
+
+#: src/freq_entry.c
+msgid "Settings > General > QO-100"
+msgstr "设置 > 常规 > QO-100"
+
+#: src/freq_entry.c
 msgid "Freq in MHz"
 msgstr "频率 (MHz)"
 
