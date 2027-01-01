@@ -29,19 +29,25 @@ static dialog_t dialog = { .construct_cb = open_cb, .key_cb = entry_key_cb };
 
 dialog_t *dialog_freq = &dialog;
 
-/* MHz as typed, "7.074" or ".5"; nothing typed changes nothing. With QO-100 on (#394) the satellite's too, up or down:
- * "10489.745" */
+/* MHz as typed, "7.074" or ".5"; nothing typed changes nothing. QO-100's (#394) too, up or down, "10489.745": the radio
+ * goes to the converter's IF for it. With QO-100 still off that turns it on, and says where its IFs are set */
 static void tune_to_entry(void) {
     const char  *mhz = lv_textarea_get_text(entry);
     int64_t     hz, dial;
+    bool        sat_on;
 
     if (!*mhz) return;
     hz = llround(atof(mhz) * 1e6);
+    sat_on = radio_sat_start(hz);
     if ((dial = radio_sat_dial(hz))) hz = dial;
     if (hz <= INT32_MAX && radio_check_freq(hz))
         main_screen_set_freq(hz);
     else
         msg_update_text_fmt("Incorrect freq");
+    if (sat_on) {
+        msg_update_text_fmt("QO-100 on, dial %d.%03d MHz", (int)(hz / 1000000), (int)(hz / 1000 % 1000));
+        msg_schedule_text_fmt("Settings > General > QO-100");
+    }
 }
 
 /* F-INP again or ENTER tunes, ESC leaves it, VOL keeps the volume */

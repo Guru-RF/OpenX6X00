@@ -84,6 +84,9 @@ radio_qso_t radio_qso(int32_t tx_hz);
 int64_t radio_shown_hz(int32_t hz);
 /* Where a satellite frequency typed in, up or down, is on the dial; 0: QO-100 off, or it is not one */
 int32_t radio_sat_dial(int64_t sat_hz);
+/* One typed in the frequency box with QO-100 off turns it on, on the IFs set, where the radio receives the dial that
+ * gives: the radio tunes nothing else up there. True: it did. GUI thread */
+bool radio_sat_start(int64_t sat_hz);
 /* The dial for what is typed in an app: kHz, or MHz under 100 or where QO-100 is (10489.54, 2400.04). 0: no number for
  * a dial. The caller has the limits */
 int32_t radio_typed_dial(double v);

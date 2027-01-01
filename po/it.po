@@ -7720,6 +7720,15 @@ msgid "Incorrect freq"
 msgstr "Frequenza errata"
 
 #: src/freq_entry.c
+#, c-format
+msgid "QO-100 on, dial %d.%03d MHz"
+msgstr "QO-100 acceso, VFO %d.%03d MHz"
+
+#: src/freq_entry.c
+msgid "Settings > General > QO-100"
+msgstr "Impostazioni > Generale > QO-100"
+
+#: src/freq_entry.c
 msgid "Freq in MHz"
 msgstr "Freq. in MHz"
 

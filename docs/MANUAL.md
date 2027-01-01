@@ -644,7 +644,8 @@ one second.
   is locked. Type the frequency in MHz with the digits and the dot (the
   H-22's dot key), 7.074 for 7074 kHz; CE (the H-22's HOME) deletes the last
   character. F-INP again tunes to it and closes the box; with nothing typed
-  it only closes it.
+  it only closes it. It takes [QO-100](#qo-100)'s frequencies too, 10489.7 or
+  2400.2.
 - In a list or a text box (the WiFi password) the digits, the dot and CE type
   instead.
 - Hand mic UP/DOWN on Tune: each press of UP or DOWN moves the frequency one
@@ -3847,8 +3848,9 @@ the base at 0 W for them (see [Amateur bands only](#amateur-bands-only)).
 
 For the narrowband transponder of the QO-100 satellite through converters:
 the screen and the log have the satellite's frequencies, the radio itself
-stays on the converters' IF (#394). Where: Settings > General > QO-100. Off
-by default, and then the dial, the log and a [TX shift](#tx-shift) are as
+stays on the converters' IF (#394). Where: Settings > General > QO-100, or
+type a satellite frequency in the frequency box, which turns it on. Off by
+default, and then the dial, the log and a [TX shift](#tx-shift) are as
 without it.
 
 The transponder is 500 kHz wide and does not invert: what goes up on 2400.000
@@ -3894,7 +3896,11 @@ Setting it up:
    goes back to 0: it would move the uplink besides.
 3. Go there: type the downlink or the uplink in the frequency box (F-INP),
    10489.6 and 2400.1 are the same place on the dial. A channel you save there
-   brings you back.
+   brings you back. With Satellite frequencies still off, typing one turns it
+   on with the two IFs as they are set, 50.500 MHz both ways until you change
+   them, and the radio says "QO-100 on, dial 50.600 MHz" and "Settings >
+   General > QO-100". So a Groundstation 2 on 50.500 MHz needs steps 1 and 3
+   only. Up to v0.3.19 the box said "Incorrect freq" until it was on.
 4. Listen to the lower beacon, CW on 10489.500 MHz. If it comes in on
    10489.503 your LNB is 3 kHz off: raise the RX IF by 3 kHz. On an X6200
    with one IF both ways keep the two IFs the same and take the error with
