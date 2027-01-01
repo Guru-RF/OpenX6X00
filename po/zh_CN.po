@@ -6618,6 +6618,23 @@ msgstr ""
 "锁定:\n"
 "关"
 
+#: src/dialog_svx.c
+msgid ""
+"Profile:\n"
+"None"
+msgstr ""
+"配置:\n"
+"无"
+
+#: src/dialog_svx.c
+#, c-format
+msgid ""
+"Profile:\n"
+"%.*s"
+msgstr ""
+"配置:\n"
+"%.*s"
+
 #: src/dialog_svx.c src/dialog_zello.c
 msgid ""
 "Talk via:\n"
@@ -6641,6 +6658,14 @@ msgid ""
 msgstr ""
 "SVX>RF:\n"
 "关"
+
+#: src/dialog_svx.c
+msgid ""
+"SVX>RF:\n"
+"Not on V2"
+msgstr ""
+"SVX>RF:\n"
+"V2 不可用"
 
 #: src/dialog_svx.c
 msgid ""
@@ -6763,6 +6788,10 @@ msgid "link is on"
 msgstr "链路已开启"
 
 #: src/dialog_svx.c
+msgid "SVX to RF: not from a V2 reflector, which is not encrypted: others could key your radio"
+msgstr "SVX 转射频: V2 反射器未加密, 不能使用: 他人可能使您的电台发射"
+
+#: src/dialog_svx.c
 msgid "SVX to RF"
 msgstr "SVX 转射频"
 
@@ -6809,6 +6838,10 @@ msgstr "SVX 链路: 若你的执照允许无人值守电台不发识别, 可关�
 #: src/dialog_svx.c
 msgid "Not set up: the radio's web page, SVXConnect"
 msgstr "未设置: 请在电台网页的 SVXConnect 中设置"
+
+#: src/dialog_svx.c
+msgid "Press Profile to choose a reflector"
+msgstr "按\"配置\"选择反射器"
 
 #: src/dialog_svx.c
 msgid "No talkgroups yet"
@@ -6885,6 +6918,26 @@ msgid "Certificate not valid yet: is the radio's clock right?"
 msgstr "证书尚未生效: 电台时钟是否正确?"
 
 #: src/dialog_svx.c
+msgid "No auth key: set it on the web page (SVXConnect)"
+msgstr "没有密钥 (auth key): 请在网页上设置 (SVXConnect)"
+
+#: src/dialog_svx.c
+msgid "The auth key does not fit: set it again on the web page"
+msgstr "密钥 (auth key) 不符: 请在网页上重新设置"
+
+#: src/dialog_svx.c
+msgid "V2: auth key, not encrypted"
+msgstr "V2: 密钥 (auth key), 未加密"
+
+#: src/dialog_svx.c
+msgid "V3: certificate, encrypted"
+msgstr "V3: 证书, 已加密"
+
+#: src/dialog_svx.c
+msgid "This profile is gone from the web page: choose another"
+msgstr "网页上已没有此配置: 请另选一个"
+
+#: src/dialog_svx.c
 msgid "Set up the reflector on the radio's web page: SVXConnect"
 msgstr "请在电台网页上设置反射器: SVXConnect"
 
@@ -6905,6 +6958,10 @@ msgid "nodes"
 msgstr "节点"
 
 #: src/dialog_svx.c
+msgid "not encrypted"
+msgstr "未加密"
+
+#: src/dialog_svx.c
 msgid "Connecting to the reflector"
 msgstr "正在连接反射器"
 
@@ -6923,6 +6980,10 @@ msgstr "请对手咪说话"
 #: src/dialog_svx.c
 msgid "No audio: talking on SVXConnect uses the hand mic"
 msgstr "无音频: 在 SVXConnect 上讲话使用手咪"
+
+#: src/dialog_svx.c
+msgid "MFK: choose a profile, press it to use it. Profile or ESC: back"
+msgstr "MFK: 选择配置, 按下: 使用. 配置或 ESC: 返回"
 
 #: src/dialog_svx.c
 msgid "Choose a talkgroup with the MFK to talk on it"
@@ -6947,6 +7008,20 @@ msgstr "SVXConnect: 请先在电台网页上设置反射器"
 #: src/dialog_svx.c
 msgid "SVXConnect: the helper could not start"
 msgstr "SVXConnect: 辅助程序无法启动"
+
+#: src/dialog_svx.c
+#, c-format
+msgid "Over to %s"
+msgstr "切换到 %s"
+
+#: src/dialog_svx.c
+#, c-format
+msgid "%s: press Connect"
+msgstr "%s: 按\"连接\""
+
+#: src/dialog_svx.c
+msgid "SVXConnect: choose a profile first"
+msgstr "SVXConnect: 请先选择配置"
 
 #: src/dialog_svx.c
 msgid "listened to only, not switchable (web page)"

@@ -7,10 +7,10 @@ bottle's WSGI app, every path of the radio it uses moved into a new temporary fo
 The secrets stored: the Wavelog key and the live link's token (the path Wavelog's page tunes the radio by, #245),
 three QRZ Logbook keys, the HOTA and WWFF keys, the Winlink page's password and
 one typed in Pat's own Settings, two WiFi passwords, the Zello account (its user name, password, Issuer and the
-developer key's Private Key), SVXConnect's private key, the DMR hotspot password, the SvxLink repeater's password and
+developer key's Private Key), SVXConnect's private keys and a reflector's auth key (#773), the DMR hotspot password, the SvxLink repeater's password and
 private key. On the DATA partition the files
 that hold them: field/*.conf, zello/account.conf and zello/private_key.pem, svxconnect/pki/ (the key, the request, the
-certificate), dmr/password, repeater/ (repeater.conf, pki/),
+certificate, and the other reflectors' in their folders there), dmr/password, repeater/ (repeater.conf, pki/),
 backups/ (backup.tgz, bluetooth.tgz), an uploaded backup waiting in backup_work, the WiFi networks a restore replaced
 in backup_before_restore/wifi, and a second name for the Wavelog key's file (a hard link here; on the radio's FAT,
 WAVELOG.CONF or the short name WAVELO~1.CON).
@@ -20,7 +20,8 @@ WAVELOG.CONF or the short name WAVELO~1.CON).
 2. The Files page, followed link by link from /files/: no secret in any page or file, the files that hold them
    listed without a link and refused when asked for by name, the others still downloaded.
 3. The answers after a Save with the secret fields empty, and Clear (Wavelog, QRZ, HOTA, WWFF, Winlink, Zello, DMR);
-   Zello's files written for root alone. SVXConnect's settings checked as svxconnect reads them. The DMR hotspot
+   Zello's files written for root alone. SVXConnect's settings checked as svxconnect reads them; its reflectors side
+   by side: none of them touches another one's settings, auth key or certificate. The DMR hotspot
    password handed to its helper on stdin, never on its command line; a BrandMeister server refused.
 4. The answers that pass on what a helper or a server said, with stand-in helpers that say the secrets: Wavelog's
    Test, Load and Sync (with the stored key, and with one typed and not saved), the reference list update, Winlink's
@@ -97,6 +98,9 @@ ZELLO_KEY_LINES = ("MIIEvQIBADANBgkqhkiG9w0BAQEFAASCBKcwggSjAgEAAoIBAQC7", "ZeLL
 ZELLO_PEM = "-----BEGIN PRIVATE KEY-----\n" + "\n".join(ZELLO_KEY_LINES) + "\n-----END PRIVATE KEY-----\n"
 SVX_KEY_LINES = ("MIIEowIBAAKCAQEAsvxSVXconnectKEYline1aaaabbbbccccdddd", "SvXcOnNeCtPrIvAtEkEyLiNeTwOeeeeffff00001111")
 SVX_KEY = "-----BEGIN RSA PRIVATE KEY-----\n" + "\n".join(SVX_KEY_LINES) + "\n-----END RSA PRIVATE KEY-----\n"
+SVX_KEY3_LINE = "MIIEvQIBADANBgkqhkiG9w0svxThirdReflectorKeyLine1aaaabbbb773"     # the third reflector's certificate
+SVX_AUTH_KEY = "Refl-two auth key #773"          # the second one's, of protocol V2
+SVX_TYPED_KEYS = ("typed auth key; \"773-a\"", "typed-auth-key-773-b", "zażółć-773-c")
 DMR_PW = "dmr-Hotspot-pw-42"
 SDR_PW = "Receiver-test-password"
 ECHO_PW = "EchoLink-test-password"
@@ -107,7 +111,8 @@ WG_CONFIG = (f"[Interface]\nPrivateKey = {WG_PRIVATE}\nAddress = 10.77.0.2/32\n"
              f"[Peer]\nPublicKey = {WG_PUBLIC}\nPresharedKey = {WG_PSK}\n"
              "Endpoint = vpn.example.org:51820\nAllowedIPs = 10.77.0.0/24\nPersistentKeepalive = 25\n")
 SECRETS = (SDR_PW, NODE_PW, NODE_KEY_LINE, EQSL_PW, GMA_PW, WAVELOG_KEY, *QRZ_KEYS, HOTA_KEY, WWFF_KEY, WINLINK_PW, PAT_PW, *WIFI_PSKS, BT_KEY, TYPED_KEY, CAT_TOKEN,
-           ZELLO_USER, ZELLO_PW, ZELLO_ISSUER, *ZELLO_KEY_LINES, *SVX_KEY_LINES, DMR_PW, ECHO_PW, WG_PRIVATE, WG_PSK)
+           ZELLO_USER, ZELLO_PW, ZELLO_ISSUER, *ZELLO_KEY_LINES, *SVX_KEY_LINES, SVX_KEY3_LINE, SVX_AUTH_KEY, *SVX_TYPED_KEYS,
+           DMR_PW, ECHO_PW, WG_PRIVATE, WG_PSK)
 HOST = "192.168.1.10"     # an address: one of the radio's own names, by which every page and answer is given
 # Field Ops (fieldops.py, #506): a place of our own with its photo, and a map tile, synthetic
 FIELD_PLACE = "XOTA-PZZ00001"
@@ -308,11 +313,7 @@ class Secrets(unittest.TestCase):
         write(settings.BACKUP_SAFETY + "/channels.json", '{"version": 1, "channels": []}')
         cls.write_zello()
         write(settings.ZELLO_DIR + "/channels.txt", "Test channel\n")
-        svx = getattr(settings, "SVX_DIR", r + "/mnt/svxconnect")
-        write(svx + "/svxconnect.conf", "callsign = ON6URE\nemail = on6ure@example.org\nreflector = refl.example.org\n"
-                                        "port = 5300\nswitchable = 8, 1745\nmonitored = 8++, 9990\ndefault_tg = 8\n")
-        for name in ("ON6URE.key", "ON6URE.csr", "ON6URE.crt", "ca-bundle.crt"):
-            write(svx + "/pki/" + name, SVX_KEY if name.endswith(".key") else "-----BEGIN CERTIFICATE-----\n", 0o600)
+        cls.write_svx()
         dmr = getattr(settings, "DMR_DIR", r + "/mnt/dmr")
         write(dmr + "/dmr.conf", "NETWORK=freedmr\nHOST=master.example.org\nPORT=62031\nDMR_ID=9990001\nSSID=01\n"
                                  "OPTIONS=\nTALKGROUPS=91 World|2062 Belgium\n")
@@ -343,12 +344,17 @@ class Secrets(unittest.TestCase):
         stub(settings.FIELD_CMD, f'echo "error the list server refused {HOTA_KEY} and {WWFF_KEY}"\n')
         stub(settings.ZELLO_CMD, f'echo "error logon of {ZELLO_USER} with {ZELLO_PW}, {ZELLO_ISSUER}, '
                                  f'{ZELLO_KEY_LINES[0]} refused"\n')
-        # svxconnect: --cert-status as it prints it; --enroll a log line with the key's lines in it, then it waits
+        # svxconnect: --cert-status as it prints it; --enroll a log line with the key's lines in it, then it waits. On
+        # the third reflector's settings it says that one's key and the second one's auth key
         stub(r + "/bin/svxconnect", f'case "$1" in\n'
                                     f'  --cert-status) echo "status=valid usable=1 request=0 not_after=1790000000 '
                                     f'renew_at=1780000000 days=300"; exit 0 ;;\n'
-                                    f'  --enroll) echo "12:00:00 [info] key {SVX_KEY_LINES[0]} {SVX_KEY_LINES[1]}" >&2;'
-                                    f' exec sleep 30 ;;\n'
+                                    f'  --enroll) echo "svx $*" >> {cls.calls}\n'
+                                    f'    case "$3" in\n'
+                                    f'      *-3.conf) echo "12:00:00 [info] {SVX_KEY3_LINE}, {SVX_AUTH_KEY}" >&2 ;;\n'
+                                    f'      *) echo "12:00:00 [info] key {SVX_KEY_LINES[0]} {SVX_KEY_LINES[1]}" >&2 ;;\n'
+                                    f'    esac\n'
+                                    f'    exec sleep 30 ;;\n'
                                     f'esac\n')
         # x6100-dmr: its command line kept (never the password), set-password's stdin kept; Test says the password
         stub(r + "/bin/x6100-dmr", f'echo "dmr $*" >> {cls.calls}\n'
@@ -363,6 +369,23 @@ class Secrets(unittest.TestCase):
                                f'  set-password) cat > /dev/null ;;\n'
                                f'  on) echo "error login {WINLINK_PW} refused" >&2; exit 1 ;;\n'
                                f'esac\n')
+
+    @classmethod
+    def write_svx(cls):
+        """SVXConnect's folder with three reflectors: a certificate, an auth key, another certificate"""
+        svx = getattr(settings, "SVX_DIR", cls.root + "/mnt/svxconnect")
+        shutil.rmtree(svx, ignore_errors=True)
+        write(svx + "/svxconnect.conf", "callsign = ON6URE\nemail = on6ure@example.org\nreflector = refl.example.org\n"
+                                        "port = 5300\nswitchable = 8, 1745\nmonitored = 8++, 9990\ndefault_tg = 8\n")
+        write(svx + "/svxconnect-2.conf", "name = Two\ncallsign = ON6URE\nreflector = two.example.org\nprotocol = 2\n"
+                                          f"auth_key_file = {svx}/pki/2/auth-key\nmonitored = 8\n")
+        write(svx + "/svxconnect-3.conf", "callsign = ON6URE\nemail = on6ure@example.org\nreflector = three.example.org\n"
+                                          f"pki_dir = {svx}/pki/3\nmonitored = 8\n")
+        write(svx + "/pki/2/auth-key", f"two.example.org\n{SVX_AUTH_KEY}\n", 0o600)
+        for d, key in (("/pki/", SVX_KEY), ("/pki/3/", SVX_KEY.replace(SVX_KEY_LINES[0], SVX_KEY3_LINE)
+                                            .replace(SVX_KEY_LINES[1] + "\n", ""))):
+            for name in ("ON6URE.key", "ON6URE.csr", "ON6URE.crt", "ca-bundle.crt"):
+                write(svx + d + name, key if name.endswith(".key") else "-----BEGIN CERTIFICATE-----\n", 0o600)
 
     @staticmethod
     def write_dmr_password():
@@ -535,7 +558,8 @@ class Secrets(unittest.TestCase):
                 files.add(path)
         for path in ("/files/ft_log.adi", "/files/shot.png", "/files/backup_before_restore/channels.json",
                      "/files/field/logs/2026-11-13-ONFF-0001.adi", "/files/zello/channels.txt",
-                     "/files/svxconnect/svxconnect.conf"):
+                     "/files/svxconnect/svxconnect.conf", "/files/svxconnect/svxconnect-2.conf",
+                     "/files/svxconnect/svxconnect-3.conf"):
             self.assertIn(path, files)       # the others are still downloaded
         for path in ("/files/field/gma.conf", "/files/field/gma.conf.tmp", "/files/field/gma.state",
                      "/files/field/eqsl.conf", "/files/field/eqsl.conf.tmp",
@@ -545,7 +569,8 @@ class Secrets(unittest.TestCase):
                      "/files/backup_before_restore/wifi/Club.nmconnection", "/files/zello/account.conf",
                      "/files/zello/private_key.pem", "/files/svxconnect/pki/ON6URE.key",
                      "/files/svxconnect/pki/ON6URE.csr", "/files/svxconnect/pki/ON6URE.crt",
-                     "/files/svxconnect/pki/ca-bundle.crt", "/files/repeater/repeater.conf",
+                     "/files/svxconnect/pki/ca-bundle.crt", "/files/svxconnect/pki/2/auth-key",
+                     "/files/svxconnect/pki/3/ON6URE.key", "/files/repeater/repeater.conf",
                      "/files/repeater/pki/refl.example.org/ON6URE.key", "/files/echolink/password"):
             self.assertNotIn(path, files)
             self.get(path, 403)              # asked for by name
@@ -709,9 +734,8 @@ class Secrets(unittest.TestCase):
         if not hasattr(settings, "SVX_DIR"):
             self.skipTest("a web server from before SVXConnect")
         conf = settings.SVX_DIR + "/svxconnect.conf"
-        with open(conf) as f:
-            saved = f.read()
-        self.addCleanup(write, conf, saved)
+        self.addCleanup(self.write_svx)
+        others = {k: v for k, v in self.svx_files().items() if re.search("[23]", k)}
         st, data = self.get("/api/svxconnect", 200)
         d = json.loads(data)
         self.assertEqual((d["conf"]["callsign"], d["conf"]["monitored"], d["conf"]["port"]), ("ON6URE", "8++, 9990", 5300))
@@ -749,16 +773,193 @@ class Secrets(unittest.TestCase):
         st, data = self.req("POST", "/api/svxconnect/enroll", {"action": "stop"})
         self.assertEqual(st, 200, data)
         self.assertFalse(json.loads(data)["enroll"]["running"])
-        self.addCleanup(self.write_svx_pki)
         st, data = self.req("POST", "/api/svxconnect/enroll", {"action": "remove"})
         self.assertEqual(st, 200, data)
-        self.assertFalse(os.path.exists(settings.SVX_DIR + "/pki"))
+        self.assertEqual({k: v for k, v in self.svx_files().items() if k != "svxconnect.conf"}, others)
 
-    @staticmethod
-    def write_svx_pki():
-        for name in ("ON6URE.key", "ON6URE.csr", "ON6URE.crt", "ca-bundle.crt"):
-            write(settings.SVX_DIR + "/pki/" + name, SVX_KEY if name.endswith(".key") else "-----BEGIN CERTIFICATE-----\n",
-                  0o600)
+    # ---- SVXConnect's reflectors (#773). 1 and 3 log in with a certificate, 2 with an auth key (write_svx)
+
+    def svx_files(self):
+        """Everything in its folder: path -> bytes"""
+        out = {}
+        for d, _, names in os.walk(settings.SVX_DIR):
+            for n in names:
+                with open(os.path.join(d, n), "rb") as f:
+                    out[os.path.relpath(os.path.join(d, n), settings.SVX_DIR)] = f.read()
+        return out
+
+    def svx_post(self, body, status=200, path="/api/svxconnect"):
+        st, data = self.req("POST", path, body)
+        self.assertEqual(st, status, data)
+        self.assertNoSecret(f"{path}, {sorted(body)}", data)
+        return json.loads(data)
+
+    def svx_start(self):
+        if not hasattr(settings, "SVX_DIR"):
+            self.skipTest("a web server from before SVXConnect")
+        self.addCleanup(self.write_svx)
+        return self.svx_files()
+
+    def test_svxconnect_certificate_file_as_before(self):
+        """A reflector with a certificate and no name: the file is what v0.3.19 wrote, byte for byte"""
+        self.svx_start()
+        self.svx_post({"callsign": "ON6URE"})
+        self.assertEqual(self.svx_files()["svxconnect.conf"].decode(), f"""\
+# Written by the radio's web page (SVXConnect): edit it there, it is written whole at each Save
+callsign = ON6URE
+email = on6ure@example.org
+reflector = refl.example.org
+port = 5300
+pki_dir = {settings.SVX_DIR}/pki
+switchable = 8, 1745
+monitored = 8++, 9990
+default_tg = 8
+lock_on_start = off
+linger_seconds = 30
+idle_seconds = 0
+tx_timeout_sec = 120
+roger_beep = on
+ctl_fifo =
+status_file =
+log_file =
+lock_file = /tmp/svxconnect.lock
+log_level = info
+""")
+
+    def test_svxconnect_list(self):
+        self.svx_start()
+        shown = {n: self.json_get("/api/svxconnect" + q) for n, q in
+                 ((None, ""), (1, "?profile=1"), (2, "?profile=2"), (3, "?profile=3"), (0, "?profile=0"))}
+        self.assertEqual(shown[None], shown[1])
+        for n in (0, 1, 2, 3):
+            d = shown[n]
+            self.assertEqual((d["profile"], d["saved"], d["auth_key"]), (n, n > 0, n == 2))
+            self.assertEqual(d["profiles"], [{"n": 1, "name": "refl.example.org", "protocol": 3},
+                                             {"n": 2, "name": "Two", "protocol": 2},
+                                             {"n": 3, "name": "three.example.org", "protocol": 3}])
+        self.assertIsNone(shown[2]["cert"])              # svxconnect is not asked for one
+        self.assertEqual((shown[0]["conf"]["protocol"], shown[0]["conf"]["reflector"]), (3, ""))
+        for q in ("4", "9", "-1", "x", "", "../1", "1%00"):
+            self.assertEqual(self.get("/api/svxconnect?profile=" + q)[0], 404, q)
+        self.assertEqual(self.json_get("/api/backup")["parts"]["apps"].split(", ")[-1],
+                         "SVXConnect settings of 3 reflectors")
+        self.assertIsNotNone(apps.backup_member("svxconnect/svxconnect-8.conf"))
+        for name in ("svxconnect-9.conf", "svxconnect-1.conf", "pki/2/auth-key", "pki/auth-key"):
+            self.assertIsNone(apps.backup_member("svxconnect/" + name), name)
+
+    def test_svxconnect_auth_key(self):
+        """One added with its auth key, the key kept, for another host typed again, and cleared"""
+        before = self.svx_start()
+        new = {"profile": 0, "name": "Test FM", "protocol": 2, "reflector": "Four.example.org.", "port": 5301,
+               "callsign": "n0ccc/p", "switchable": "260", "monitored": "260+, 8", "auth_key": SVX_TYPED_KEYS[0]}
+        d = self.svx_post(new)
+        self.assertEqual((d["profile"], d["auth_key"], d["cert"], d["conf"]["callsign"]), (4, True, None, "N0CCC/P"))
+        self.assertEqual(d["result"], "Saved. On the radio: APP > SVXConnect, Profile, Connect")
+        files = self.svx_files()
+        key_file = settings.SVX_DIR + "/pki/4/auth-key"
+        self.assertEqual({k: v for k, v in files.items() if k in before}, before)
+        self.assertEqual(set(files) - set(before), {"svxconnect-4.conf", "pki/4/auth-key"})
+        self.assertEqual(files["pki/4/auth-key"].decode(), f"Four.example.org\n{SVX_TYPED_KEYS[0]}\n")
+        self.assertEqual(os.stat(key_file).st_mode & 0o777, 0o600)
+        text = files["svxconnect-4.conf"].decode()
+        for line in ("name = Test FM", "callsign = N0CCC/P", "reflector = Four.example.org", "protocol = 2",
+                     f"auth_key_file = {key_file}", f"pki_dir = {settings.SVX_DIR}/pki/4", "default_tg = 0"):
+            self.assertIn(line + "\n", text)
+
+        self.assertTrue(self.svx_post({"profile": 4, "auth_key": "", "port": 5302, "reflector": "FOUR.example.org"})
+                        ["auth_key"])
+        self.assertEqual(self.svx_files()["pki/4/auth-key"], files["pki/4/auth-key"])
+        # over to a certificate and back: it is still there
+        self.assertFalse(b"protocol" in (self.svx_post({"profile": 4, "protocol": 3, "callsign": "N0CCC"}) and
+                                         self.svx_files()["svxconnect-4.conf"]))
+        self.assertTrue(self.svx_post({"profile": 4, "protocol": 2})["auth_key"])
+        d = self.svx_post({"profile": 4, "reflector": "five.example.org"})
+        self.assertFalse(d["auth_key"])
+        self.assertEqual(d["result"], "Saved. It needs this reflector's auth key too: the one of Four.example.org is "
+                                      "removed")
+        self.assertFalse(os.path.exists(key_file))
+        for key in SVX_TYPED_KEYS[1:]:
+            self.assertTrue(self.svx_post({"profile": 4, "auth_key": key})["auth_key"])
+            self.assertEqual(self.svx_files()["pki/4/auth-key"].decode(), f"five.example.org\n{key}\n")
+        # settings that came from elsewhere (a backup's) with another host: the key is not this one's
+        write(settings.SVX_DIR + "/svxconnect-4.conf", "reflector = six.example.org\nprotocol = 2\n")
+        self.assertFalse(self.json_get("/api/svxconnect?profile=4")["auth_key"])
+        d = self.svx_post({"profile": 4, "clear_auth_key": True})
+        self.assertEqual((d["profile"], d["auth_key"], d["result"]), (4, False, "Auth key cleared"))
+        self.assertEqual({k: v for k, v in self.svx_files().items() if k != "svxconnect-4.conf"}, before)
+
+    def test_svxconnect_refused(self):
+        """Nothing is written, and the answer does not repeat the key"""
+        before = self.svx_start()
+        for bad in ({"profile": 2, "auth_key": SVX_TYPED_KEYS[1] * 7}, {"profile": 2, "auth_key": "\u017c" * 65},
+                    {"profile": 2, "auth_key": SVX_TYPED_KEYS[1] + "\nx"}, {"profile": 2, "auth_key": [SVX_TYPED_KEYS[1]]},
+                    {"profile": 3, "auth_key": SVX_TYPED_KEYS[1]}, {"profile": 2, "protocol": 1},
+                    {"profile": 2, "protocol": "V2"}, {"profile": 2, "name": "x" * 25}, {"profile": 2, "name": "a # b"},
+                    {"profile": 2, "callsign": "N0 CCC"}, {"profile": 3, "callsign": "N0CCC/P"},
+                    {"profile": 0, "protocol": 2, "auth_key": SVX_TYPED_KEYS[1]}, {"profile": 0, "port": 0},
+                    {"profile": 4, "callsign": "N0CCC"}, {"profile": 9}, {"profile": "../2"}, {"profile": True}):
+            with self.subTest(bad=bad):
+                self.svx_post(bad, 400)
+                self.assertEqual(self.svx_files(), before)
+
+    def test_svxconnect_add_and_remove(self):
+        """Eight at most. One removed takes its own key and nothing of the others; a new one in its place starts
+        without one, also where a key was left without its settings"""
+        before = self.svx_start()
+        write(settings.SVX_DIR + "/pki/4/auth-key", f"new.example.org\n{SVX_TYPED_KEYS[1]}\n", 0o600)
+        new = {"profile": 0, "protocol": 2, "callsign": "N0CCC", "reflector": "new.example.org", "monitored": "8"}
+        self.assertEqual([self.svx_post(new)["profile"] for _ in range(4)], [5, 6, 7, 8])
+        d = self.svx_post(new)
+        self.assertEqual((d["profile"], d["auth_key"], len(d["profiles"])), (4, False, 8))
+        self.assertNotIn("pki/4/auth-key", self.svx_files())
+        self.assertIn("8 reflectors at most", self.svx_post(new, 400)["msg"])
+        for n in range(4, 9):
+            self.svx_post({"profile": n, "remove": True})
+        self.assertEqual(self.svx_files(), before)
+        self.assertEqual(self.get("/api/svxconnect?profile=4")[0], 404)
+
+        d = self.svx_post({"profile": 1, "remove": True})
+        self.assertEqual((d["profile"], [p["n"] for p in d["profiles"]], d["result"]), (2, [2, 3], "Removed, with its key"))
+        left = {k: v for k, v in before.items() if re.search("[23]", k)}
+        self.assertEqual(self.svx_files(), left)
+        self.svx_post({"profile": 2, "remove": True})
+        self.assertEqual(self.svx_files(), {k: v for k, v in left.items() if "3" in k})
+        d = self.svx_post({"profile": 3, "remove": True})
+        self.assertEqual((self.svx_files(), d["profile"], d["saved"], d["profiles"]), ({}, 1, False, []))
+        self.assertEqual(self.svx_post(dict(new, profile=1))["profile"], 1)      # the first one, where it always was
+        self.assertEqual(set(self.svx_files()), {"svxconnect.conf"})
+
+    def test_svxconnect_requests(self):
+        """A certificate request is one reflector's: its settings, its log, its files. The others can be saved"""
+        before = self.svx_start()
+        enroll, conf3 = "/api/svxconnect/enroll", settings.SVX_DIR + "/svxconnect-3.conf"
+        self.addCleanup(self.req, "POST", enroll, {"profile": 3, "action": "stop"})
+        self.assertTrue(self.svx_post({"profile": 3, "action": "start"}, path=enroll)["enroll"]["running"])
+        self.svx_post({"profile": 3, "action": "start"}, 409, enroll)
+        self.svx_post({"profile": 3, "location": "Gent"}, 400)
+        self.svx_post({"profile": 3, "remove": True}, 400)
+        self.assertEqual(self.svx_files(), before)
+        for _ in range(50):
+            e = self.json_get("/api/svxconnect?profile=3")["enroll"]
+            if e["log"]:
+                break
+            time.sleep(0.1)
+        self.assertEqual((e["running"], e["log"]), (True, ["12:00:00 [info] (hidden), (hidden)"]))
+        with open(self.calls) as f:
+            self.assertIn(f"svx --enroll -c {conf3}", f.read().splitlines())
+        self.assertTrue(os.path.exists(os.path.dirname(settings.SVX_ENROLL_LOG) + "/svxconnect-enroll-3.txt"))
+        for n in (1, 2):
+            e = self.json_get(f"/api/svxconnect?profile={n}")["enroll"]
+            self.assertEqual((e["running"], [line for line in e["log"] if "," in line]), (False, []))
+            self.svx_post({"profile": n, "location": "Gent"})
+        self.assertIn("takes an auth key", self.svx_post({"profile": 2, "action": "start"}, 400, enroll)["msg"])
+        self.svx_post({"profile": 4, "action": "start"}, 404, enroll)
+        self.svx_post({"profile": 3, "action": "remove"}, 409, enroll)
+        self.svx_post({"profile": 3, "action": "stop"}, path=enroll)
+        write(settings.SVX_DIR + "/pki/3/auth-key", f"three.example.org\n{SVX_TYPED_KEYS[1]}\n", 0o600)
+        self.svx_post({"profile": 3, "action": "remove"}, path=enroll)
+        self.assertEqual({k for k in self.svx_files() if k.startswith("pki")},
+                         {k for k in before if k.startswith("pki") and not k.startswith("pki/3")} | {"pki/3/auth-key"})
 
     def test_what_a_helper_said(self):
         form = {"url": "https://log.example.org", "key": "", "verify_tls": True}
@@ -981,8 +1182,9 @@ class Secrets(unittest.TestCase):
         self.assertIn("zello/channels.txt", names)
         self.assertFalse([n for n in names if "account" in n or n.endswith(".pem")], names)
         if hasattr(settings, "SVX_DIR"):                      # SVXConnect's settings in it, its key and certificate not
-            self.assertIn("svxconnect/svxconnect.conf", names)
-            self.assertFalse([n for n in names if "pki" in n or n.endswith((".key", ".crt", ".csr"))], names)
+            for name in ("svxconnect.conf", "svxconnect-2.conf", "svxconnect-3.conf"):
+                self.assertIn("svxconnect/" + name, names)
+            self.assertFalse([n for n in names if "pki" in n or n.endswith((".key", ".crt", ".csr", "auth-key"))], names)
         if hasattr(settings, "DMR_DIR"):                      # DMR's settings in it, its hotspot password not
             self.assertIn("dmr/dmr.conf", names)
             self.assertFalse([n for n in names if "password" in n], names)

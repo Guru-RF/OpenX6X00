@@ -1,5 +1,20 @@
 # To do
 
+## SVXConnect: V2 reflectors and profiles, on a radio (#773)
+
+Host tests only (tools/svx, tools/secrets, the PC build), the login against a stand-in made after a recording of SvxLink
+24.02's reflector. No real reflector was used and nothing has run on a radio. Before the release:
+
+- **An update from v0.3.19**, its reflector with a certificate: Connect logs in as before, nothing set again.
+- **A V2 reflector**, FM Poland's or SQLink's or an SvxLink 24.02 of our own: Protocol V2 and its auth key on the web
+  page, Connect. A talker is heard, an over with the PTT key is heard by another node, a second receiver hears nothing
+  on the radio's frequency. With a wrong key: "Access denied", and with the right one saved the next Connect logs in.
+- **Profile**, a V3 and a V2 one: over and back, connected and not. The one left is gone from its reflector's list of
+  nodes. After a restart the radio has the last one chosen.
+- **SVX>RF on with the V3 profile, a dummy load**, then over to the V2 one while somebody talks there: the radio does not
+  key, the button says Not on V2. Back on the V3 one it keys again.
+- **Disconnect with three talkgroups listed, one of them not heard yet**: the window stays. v0.3.19's GUI ends there.
+
 ## The v0.3.18 security fixes, on a radio: SvxLink's CA, wfview, JS8Spotter
 
 Host tests only (tools/svxnode, tools/wfview, tools/js8_tcp, the PC build), and the node against SvxLink 26.05.2 and

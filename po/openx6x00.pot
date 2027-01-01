@@ -6195,6 +6195,19 @@ msgid ""
 "Off"
 msgstr ""
 
+#: src/dialog_svx.c
+msgid ""
+"Profile:\n"
+"None"
+msgstr ""
+
+#: src/dialog_svx.c
+#, c-format
+msgid ""
+"Profile:\n"
+"%.*s"
+msgstr ""
+
 #: src/dialog_svx.c src/dialog_zello.c
 msgid ""
 "Talk via:\n"
@@ -6211,6 +6224,12 @@ msgstr ""
 msgid ""
 "SVX>RF:\n"
 "Off"
+msgstr ""
+
+#: src/dialog_svx.c
+msgid ""
+"SVX>RF:\n"
+"Not on V2"
 msgstr ""
 
 #: src/dialog_svx.c
@@ -6310,6 +6329,10 @@ msgid "link is on"
 msgstr ""
 
 #: src/dialog_svx.c
+msgid "SVX to RF: not from a V2 reflector, which is not encrypted: others could key your radio"
+msgstr ""
+
+#: src/dialog_svx.c
 msgid "SVX to RF"
 msgstr ""
 
@@ -6355,6 +6378,10 @@ msgstr ""
 
 #: src/dialog_svx.c
 msgid "Not set up: the radio's web page, SVXConnect"
+msgstr ""
+
+#: src/dialog_svx.c
+msgid "Press Profile to choose a reflector"
 msgstr ""
 
 #: src/dialog_svx.c
@@ -6432,6 +6459,26 @@ msgid "Certificate not valid yet: is the radio's clock right?"
 msgstr ""
 
 #: src/dialog_svx.c
+msgid "No auth key: set it on the web page (SVXConnect)"
+msgstr ""
+
+#: src/dialog_svx.c
+msgid "The auth key does not fit: set it again on the web page"
+msgstr ""
+
+#: src/dialog_svx.c
+msgid "V2: auth key, not encrypted"
+msgstr ""
+
+#: src/dialog_svx.c
+msgid "V3: certificate, encrypted"
+msgstr ""
+
+#: src/dialog_svx.c
+msgid "This profile is gone from the web page: choose another"
+msgstr ""
+
+#: src/dialog_svx.c
 msgid "Set up the reflector on the radio's web page: SVXConnect"
 msgstr ""
 
@@ -6452,6 +6499,10 @@ msgid "nodes"
 msgstr ""
 
 #: src/dialog_svx.c
+msgid "not encrypted"
+msgstr ""
+
+#: src/dialog_svx.c
 msgid "Connecting to the reflector"
 msgstr ""
 
@@ -6469,6 +6520,10 @@ msgstr ""
 
 #: src/dialog_svx.c
 msgid "No audio: talking on SVXConnect uses the hand mic"
+msgstr ""
+
+#: src/dialog_svx.c
+msgid "MFK: choose a profile, press it to use it. Profile or ESC: back"
 msgstr ""
 
 #: src/dialog_svx.c
@@ -6493,6 +6548,20 @@ msgstr ""
 
 #: src/dialog_svx.c
 msgid "SVXConnect: the helper could not start"
+msgstr ""
+
+#: src/dialog_svx.c
+#, c-format
+msgid "Over to %s"
+msgstr ""
+
+#: src/dialog_svx.c
+#, c-format
+msgid "%s: press Connect"
+msgstr ""
+
+#: src/dialog_svx.c
+msgid "SVXConnect: choose a profile first"
 msgstr ""
 
 #: src/dialog_svx.c

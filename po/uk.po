@@ -6621,6 +6621,23 @@ msgstr ""
 "Блок.:\n"
 "Вимк."
 
+#: src/dialog_svx.c
+msgid ""
+"Profile:\n"
+"None"
+msgstr ""
+"Профіль:\n"
+"Немає"
+
+#: src/dialog_svx.c
+#, c-format
+msgid ""
+"Profile:\n"
+"%.*s"
+msgstr ""
+"Профіль:\n"
+"%.*s"
+
 #: src/dialog_svx.c src/dialog_zello.c
 msgid ""
 "Talk via:\n"
@@ -6644,6 +6661,14 @@ msgid ""
 msgstr ""
 "SVX>RF:\n"
 "Вимк."
+
+#: src/dialog_svx.c
+msgid ""
+"SVX>RF:\n"
+"Not on V2"
+msgstr ""
+"SVX>RF:\n"
+"Не для V2"
 
 #: src/dialog_svx.c
 msgid ""
@@ -6766,6 +6791,10 @@ msgid "link is on"
 msgstr "зв’язок увімк."
 
 #: src/dialog_svx.c
+msgid "SVX to RF: not from a V2 reflector, which is not encrypted: others could key your radio"
+msgstr "SVX до RF: не з рефлектора V2, він не шифрується: хтось інший міг би вмикати передачу вашого радіо"
+
+#: src/dialog_svx.c
 msgid "SVX to RF"
 msgstr "SVX до RF"
 
@@ -6812,6 +6841,10 @@ msgstr "Зв’язок SVX: CW ID можна вимкнути, якщо ваш�
 #: src/dialog_svx.c
 msgid "Not set up: the radio's web page, SVXConnect"
 msgstr "Не налаштовано: вебсторінка радіо, SVXConnect"
+
+#: src/dialog_svx.c
+msgid "Press Profile to choose a reflector"
+msgstr "Натисніть Профіль, щоб вибрати рефлектор"
 
 #: src/dialog_svx.c
 msgid "No talkgroups yet"
@@ -6888,6 +6921,26 @@ msgid "Certificate not valid yet: is the radio's clock right?"
 msgstr "Сертифікат ще недійсний: чи правильний годинник радіо?"
 
 #: src/dialog_svx.c
+msgid "No auth key: set it on the web page (SVXConnect)"
+msgstr "Немає ключа (auth key): задайте на вебсторінці (SVXConnect)"
+
+#: src/dialog_svx.c
+msgid "The auth key does not fit: set it again on the web page"
+msgstr "Ключ (auth key) не підходить: задайте його знову на вебсторінці"
+
+#: src/dialog_svx.c
+msgid "V2: auth key, not encrypted"
+msgstr "V2: ключ (auth key), не шифрується"
+
+#: src/dialog_svx.c
+msgid "V3: certificate, encrypted"
+msgstr "V3: сертифікат, шифрується"
+
+#: src/dialog_svx.c
+msgid "This profile is gone from the web page: choose another"
+msgstr "Цього профілю вже немає на вебсторінці: виберіть інший"
+
+#: src/dialog_svx.c
 msgid "Set up the reflector on the radio's web page: SVXConnect"
 msgstr "Налаштуйте рефлектор на вебсторінці радіо: SVXConnect"
 
@@ -6908,6 +6961,10 @@ msgid "nodes"
 msgstr "вузли"
 
 #: src/dialog_svx.c
+msgid "not encrypted"
+msgstr "не шифрується"
+
+#: src/dialog_svx.c
 msgid "Connecting to the reflector"
 msgstr "З’єднання з рефлектором"
 
@@ -6926,6 +6983,10 @@ msgstr "говоріть у ручний мікрофон"
 #: src/dialog_svx.c
 msgid "No audio: talking on SVXConnect uses the hand mic"
 msgstr "Немає аудіо: розмова у SVXConnect через ручний мікрофон"
+
+#: src/dialog_svx.c
+msgid "MFK: choose a profile, press it to use it. Profile or ESC: back"
+msgstr "MFK: виберіть профіль, натисніть: увімкнути. Профіль або ESC: назад"
 
 #: src/dialog_svx.c
 msgid "Choose a talkgroup with the MFK to talk on it"
@@ -6950,6 +7011,20 @@ msgstr "SVXConnect: спочатку налаштуйте рефлектор н�
 #: src/dialog_svx.c
 msgid "SVXConnect: the helper could not start"
 msgstr "SVXConnect: не вдалося запустити допоміжну програму"
+
+#: src/dialog_svx.c
+#, c-format
+msgid "Over to %s"
+msgstr "Перехід на %s"
+
+#: src/dialog_svx.c
+#, c-format
+msgid "%s: press Connect"
+msgstr "%s: натисніть З’єднати"
+
+#: src/dialog_svx.c
+msgid "SVXConnect: choose a profile first"
+msgstr "SVXConnect: спочатку виберіть профіль"
 
 #: src/dialog_svx.c
 msgid "listened to only, not switchable (web page)"

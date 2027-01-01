@@ -1978,8 +1978,8 @@ def winlink_secrets():
 
 def stored_secrets():
     """Every secret the radio keeps: the Wavelog key and its live link's secret path, the QRZ, HOTA and WWFF keys, the
-    Winlink passwords, the WiFi passwords, the Zello password and developer key, SVXConnect's private key, the SvxLink
-    repeater's password and private key, the DMR and EchoLink passwords and WireGuard keys"""
+    Winlink passwords, the WiFi passwords, the Zello password and developer key, SVXConnect's private and auth keys,
+    the SvxLink repeater's password and private key, the DMR and EchoLink passwords and WireGuard keys"""
     wl = wavelog_read()
     found = {wl.get("key", ""), wl.get("cat_token", ""), field_key("hota.conf"), field_key("wwff.conf")}
     found.add(gma.read().get("password", ""))
@@ -5411,7 +5411,7 @@ def backup_files():
             "iradio/favorites.tsv": ("apps", settings.IRADIO_FAV_FILE),
             "iradio/country": ("apps", settings.IRADIO_COUNTRY_FILE),
             "zello/channels.txt": ("apps", os.path.join(settings.ZELLO_DIR, "channels.txt")),
-            "svxconnect/svxconnect.conf": ("apps", os.path.join(settings.SVX_DIR, "svxconnect.conf")),
+            **{"svxconnect/" + os.path.basename(svx_conf(n)): ("apps", svx_conf(n)) for n in range(1, SVX_PROFILES + 1)},
             "dmr/dmr.conf": ("apps", os.path.join(settings.DMR_DIR, "dmr.conf"))}
 
 
@@ -5594,8 +5594,9 @@ def describe_backup(files, date=None):
         if "zello/channels.txt" in files:
             chans = {" ".join(x.split()) for x in read_text(files["zello/channels.txt"]).splitlines()} - {""}
             apps_in.append(plural(len(chans), "Zello channel"))
-        if "svxconnect/svxconnect.conf" in files:
-            apps_in.append("SVXConnect settings")
+        svx = sum(1 for n in files if n.startswith("svxconnect/"))
+        if svx:
+            apps_in.append("SVXConnect settings" if svx == 1 else f"SVXConnect settings of {svx} reflectors")
         if apps_in:
             out["apps"] = ", ".join(apps_in)
     except (OSError, ValueError, KeyError, TypeError, sqlite3.Error):
@@ -6374,42 +6375,84 @@ def test_zello():
 
 
 # SVXConnect routes: the SVXConnect app (APP > SVXConnect, src/dialog_svx.c) and its helper /usr/bin/svxconnect
-# (SVXConnect-CLI, tools/svxconnect), which talks to the SvxLink reflector set here, and only while the app is
-# connected. In SVX_DIR: svxconnect.conf, the settings this page writes whole (the reflector, the callsign, the
-# talkgroups; the paths the radio needs), and pki/: the private key, the signing request, the certificate the
-# reflector's sysop signed and the reflector's CA, written by svxconnect itself. pki/ is the radio's own: for root
-# alone, never handed back (the page says what the certificate is, from svxconnect --cert-status), not in a backup
-# (backup_files) and not on the Files page (config_pages.secret_places); the key's lines are hidden in whatever a
-# helper says. The enrolment: svxconnect --enroll in the background, which sends the request and waits for the sysop
-# (minutes or days, asking again every 30 s), or with a certificate asks the reflector whether it still takes it.
+# (SVXConnect-CLI, tools/svxconnect), which talks to an SvxLink reflector set here, and only while the app is
+# connected. Each reflector is a profile, SVX_PROFILES at most, and the app chooses among them (#773). In SVX_DIR, as
+# src/svx_profiles.h has it: svxconnect.conf, the first profile's settings, which this page writes whole (the reflector,
+# the callsign, the talkgroups; the paths the radio needs), svxconnect-2.conf and so on the others'; and pki/, what they
+# log in with: the first profile's files in it, each other's in a folder of its own there (pki/2/).
+#   Protocol 3 (SvxLink 25.05 and later) wants a certificate: the private key, the signing request, the certificate the
+# reflector's sysop signed and the reflector's CA, written by svxconnect itself. Protocol 2, the reflectors before it,
+# wants an auth key: auth-key, written here, the reflector it is for in its first line, as svxconnect answers no other
+# one with it.
+#   pki/ is the radio's own: for root alone, never handed back (the page says what the certificate is, from svxconnect
+# --cert-status, and whether an auth key is set), not in a backup (backup_files) and not on the Files page
+# (config_pages.secret_places); the keys are hidden in whatever a helper says. The enrolment, for protocol 3: svxconnect
+# --enroll in the background, which sends the request and waits for the sysop (minutes or days, asking again every
+# 30 s), or with a certificate asks the reflector whether it still takes it; one for each profile that wants it.
 
-SVX_CONF_NAME = "svxconnect.conf"
+SVX_PROFILES = 8                # src/svx_profiles.h's SVX_PROFILES_MAX
 SVX_TGS_MAX = 32                # talkgroups in the two lists together: the app's table holds as many
+SVX_AUTH_KEY_MAX = 128          # bytes, svxconnect's AUTHKEY_MAX
 SVX_CALL = re.compile(r"[A-Z0-9]{3,10}(-[A-Z0-9]{1,4})?")    # also the key's file name: no '/'
+SVX_CALL_V2 = re.compile(r"[A-Z0-9][A-Z0-9/-]{1,14}[A-Z0-9]")    # a user's name on the reflector: no file has it
 SVX_HOST = re.compile(r"(?=.{1,253}$)[A-Za-z0-9]([A-Za-z0-9-]{0,62})(\.[A-Za-z0-9]([A-Za-z0-9-]{0,62}))*\.?")
 SVX_EMAIL = re.compile(r"[^\s@#;\"'\\]{1,64}@[^\s@#;\"'\\]+\.[^\s@#;\"'\\]+")
 SVX_TG = re.compile(r"([1-9][0-9]{0,9})(\+{0,3})")
 SVX_TEXT_BAD = re.compile(r"[#;\"'\\\x00-\x1f\x7f]")       # svxconnect.conf's comments and quotes
 # What the page sets: name -> (default, the type: "int" lo hi, "bool", "tgs", "text")
 SVX_FIELDS = {
+    "name": ("", "text"), "protocol": (3, "protocol"),
     "callsign": ("", "call"), "email": ("", "email"), "reflector": ("", "host"), "port": (5300, "int", 1, 65535),
     "switchable": ("", "tgs"), "monitored": ("", "tgs"), "default_tg": (0, "int", 0, 4294967295),
     "lock_on_start": (False, "bool"), "linger_seconds": (30, "int", 10, 300), "idle_seconds": (0, "int", 0, 3600),
     "tx_timeout_sec": (120, "int", 30, 600), "roger_beep": (True, "bool"), "location": ("", "text"),
 }
 svx_lock = threading.Lock()
-svx_enroll = {"proc": None, "rc": None, "started": 0.0}
+svx_enrolls = {}                # profile -> {"proc": its svxconnect --enroll while it runs, "rc": how the last ended}
 
 
 def svx_path(*names):
     return os.path.join(settings.SVX_DIR, *names)
 
 
-def svx_read():
-    """svxconnect.conf as this page wrote it: the defaults for what is missing"""
+def svx_conf(n):
+    """Profile n's settings. 0 is one that is not saved yet: none of its files are there"""
+    return svx_path("svxconnect.conf" if n == 1 else f"svxconnect-{n}.conf")
+
+
+def svx_pki(n, *names):
+    """The folder of what profile n logs in with, or a file in it"""
+    return svx_path("pki", *([] if n == 1 else [str(n)]), *names)
+
+
+def svx_enroll_log_path(n):
+    base, ext = os.path.splitext(settings.SVX_ENROLL_LOG)
+    return base + ("" if n == 1 else f"-{n}") + ext
+
+
+def svx_profiles():
+    """The numbers of the profiles there are"""
+    return [n for n in range(1, SVX_PROFILES + 1) if os.path.exists(svx_conf(n))]
+
+
+def svx_which(value):
+    """The profile a request is about: its number, 0 for a new one. Without one the first there is, 1 when there is
+    none. ValueError: there is no such profile"""
+    have = svx_profiles()
+    if value is None:
+        return (have or [1])[0]
+    if not re.fullmatch("[0-9]", str(value)) or int(value) > SVX_PROFILES:
+        raise ValueError("No such profile")
+    if int(value) and have and int(value) not in have:
+        raise ValueError("This reflector has been removed: load the page again")
+    return int(value)
+
+
+def svx_read(n):
+    """Profile n's settings as this page wrote them: the defaults for what is missing"""
     out = {k: v[0] for k, v in SVX_FIELDS.items()}
     try:
-        with open(svx_path(SVX_CONF_NAME), encoding="utf-8", errors="replace") as f:
+        with open(svx_conf(n), encoding="utf-8", errors="replace") as f:
             for line in f:
                 k, sep, v = line.split("#", 1)[0].partition("=")
                 k, v = k.strip().lower(), v.strip()
@@ -6423,6 +6466,8 @@ def svx_read():
                         pass
                 elif kind == "bool":
                     out[k] = v.lower() in ("on", "yes", "true", "1")
+                elif kind == "protocol":
+                    out[k] = 2 if v == "2" else 3       # as the app and svxconnect read it
                 else:
                     out[k] = v
     except OSError:
@@ -6448,12 +6493,16 @@ def svx_tg_list(value, what):
     return out
 
 
-def svx_conf_text(c):
+def svx_conf_text(n, c):
     """The whole file: what the page sets, and the paths the radio needs (no FIFO, status file or log file of its own:
-    the app reads its lines and keeps its log in /mnt/app_logs)"""
-    lines = ["# Written by the radio's web page (SVXConnect): edit it there, it is written whole at each Save",
-             f"callsign = {c['callsign']}", f"email = {c['email']}", f"reflector = {c['reflector']}",
-             f"port = {c['port']}", f"pki_dir = {svx_path('pki')}"]
+    the app reads its lines and keeps its log in /mnt/app_logs). Without a protocol it is 3"""
+    lines = ["# Written by the radio's web page (SVXConnect): edit it there, it is written whole at each Save"]
+    if c["name"]:
+        lines.append(f"name = {c['name']}")
+    lines += [f"callsign = {c['callsign']}", f"email = {c['email']}", f"reflector = {c['reflector']}",
+              f"port = {c['port']}", f"pki_dir = {svx_pki(n)}"]
+    if c["protocol"] == 2:
+        lines += ["protocol = 2", f"auth_key_file = {svx_pki(n, 'auth-key')}"]
     if c["location"]:
         lines.append(f"location = {c['location']}")
     lines += [f"switchable = {c['switchable']}", f"monitored = {c['monitored']}", f"default_tg = {c['default_tg']}",
@@ -6464,51 +6513,76 @@ def svx_conf_text(c):
     return "\n".join(lines) + "\n"
 
 
-def svx_key_text():
-    """The private key svxconnect made, "" when none: <callsign>.key in pki/"""
-    call = svx_read()["callsign"]
-    if not SVX_CALL.fullmatch(call):
-        return ""
+def svx_auth_key(n):
+    """(the reflector it is for, the auth key) of profile n, two empty ones without"""
     try:
-        with open(svx_path("pki", call + ".key"), encoding="utf-8", errors="replace") as f:
-            return f.read(16384)
+        with open(svx_pki(n, "auth-key"), encoding="utf-8", errors="replace") as f:
+            return tuple((f.read(1024).split("\n") + ["", ""])[:2])
     except OSError:
-        return ""
+        return "", ""
 
 
 def svx_secrets():
-    """The private key's lines: hidden in whatever svxconnect says"""
-    return {line.strip() for line in svx_key_text().splitlines() if len(line.strip()) >= 8 and "-----" not in line}
+    """The private keys' lines and the auth keys of all profiles: hidden in whatever svxconnect says"""
+    found = {svx_auth_key(n)[1] for n in range(1, SVX_PROFILES + 1)}
+    for path in glob.glob(svx_path("pki", "**", "*.key"), recursive=True):
+        try:
+            with open(path, encoding="utf-8", errors="replace") as f:
+                lines = f.read(16384).splitlines()
+        except OSError:
+            continue
+        found.update(line.strip() for line in lines if len(line.strip()) >= 8 and "-----" not in line)
+    return found
 
 
-def svx_enroll_running():
-    """The enrolment's svxconnect still running; when it has ended, its exit code kept"""
-    p = svx_enroll["proc"]
-    if p is not None and p.poll() is not None:
-        svx_enroll["rc"], svx_enroll["proc"] = p.returncode, None
-    return svx_enroll["proc"] is not None
-
-
-def svx_enroll_log(n=12):
-    """The enrolment's last lines, the secrets hidden"""
+def svx_login_files(n):
+    """The files profile n logs in with: the first one's lie in pki/ itself, where the others have their folders"""
     try:
-        with open(settings.SVX_ENROLL_LOG, "rb") as f:
+        return [e.path for e in os.scandir(svx_pki(n)) if not e.is_dir()]
+    except OSError:
+        return []
+
+
+def svx_forget(n, keep=None):
+    """What profile n logs in with removed, but the file named keep, and no other profile's. First what its enrolment
+    said: a key in that could not be told, and hidden, without the key's file"""
+    for path in [svx_enroll_log_path(n), *svx_login_files(n)]:
+        if os.path.basename(path) != keep and os.path.exists(path):
+            os.remove(path)
+    try:
+        os.rmdir(svx_pki(n))
+    except OSError:     # there is something left in it
+        pass
+
+
+def svx_enroll_running(n):
+    """Profile n's svxconnect --enroll still running; when it has ended, its exit code kept"""
+    e = svx_enrolls.setdefault(n, {"proc": None, "rc": None})
+    if e["proc"] is not None and e["proc"].poll() is not None:
+        e["rc"], e["proc"] = e["proc"].returncode, None
+    return e["proc"] is not None
+
+
+def svx_enroll_log(n, most=12):
+    """The last lines of profile n's enrolment, the secrets hidden"""
+    try:
+        with open(svx_enroll_log_path(n), "rb") as f:
             f.seek(0, os.SEEK_END)
             f.seek(max(0, f.tell() - 6000))
             text = f.read().decode("utf-8", "replace")
     except OSError:
         return []
     hide = secret_hider()
-    return [hide(line[:300]) for line in text.splitlines()[-n:] if line.strip()]
+    return [hide(line[:300]) for line in text.splitlines()[-most:] if line.strip()]
 
 
-def svx_cert():
-    """svxconnect --cert-status with the saved settings: {"status", "usable", "request", "not_after", "renew_at",
-    "days"}, or {"status": "unknown", "why": ...} when it cannot tell"""
-    if not os.path.exists(svx_path(SVX_CONF_NAME)):
+def svx_cert(n):
+    """svxconnect --cert-status with profile n's saved settings: {"status", "usable", "request", "not_after",
+    "renew_at", "days"}, or {"status": "unknown", "why": ...} when it cannot tell"""
+    if not os.path.exists(svx_conf(n)):
         return {"status": "unknown", "why": "Save the settings first"}
     try:
-        r = subprocess.run([settings.SVX_CMD, "--cert-status", "-c", svx_path(SVX_CONF_NAME)], capture_output=True,
+        r = subprocess.run([settings.SVX_CMD, "--cert-status", "-c", svx_conf(n)], capture_output=True,
                            text=True, timeout=15, stdin=subprocess.DEVNULL)
     except FileNotFoundError:
         return {"status": "unknown", "why": "svxconnect is not on this radio: install the update"}
@@ -6527,11 +6601,18 @@ def svx_cert():
             "days": num("days")}
 
 
-def svx_state(result=None):
-    c = svx_read()
-    running = svx_enroll_running()
-    return {"conf": c, "saved": os.path.exists(svx_path(SVX_CONF_NAME)), "cert": svx_cert(),
-            "enroll": {"running": running, "rc": None if running else svx_enroll["rc"], "log": svx_enroll_log()},
+def svx_state(n, result=None):
+    """What the page shows of profile n, and the list of them. Of the auth key only whether this reflector's is set"""
+    c = svx_read(n)
+    host, key = svx_auth_key(n)
+    running = svx_enroll_running(n)
+    listed = [(i, svx_read(i)) for i in svx_profiles()]
+    return {"profile": n, "conf": c, "saved": any(i == n for i, _ in listed), "most": SVX_PROFILES,
+            "profiles": [{"n": i, "name": p["name"] or p["reflector"] or f"Reflector {i}", "protocol": p["protocol"]}
+                         for i, p in listed],
+            "auth_key": bool(key) and host.lower() == c["reflector"].lower(),
+            "cert": svx_cert(n) if c["protocol"] == 3 else None,
+            "enroll": {"running": running, "rc": None if running else svx_enrolls[n]["rc"], "log": svx_enroll_log(n)},
             "result": result}
 
 
@@ -6553,13 +6634,79 @@ def svx_int(value, lo, hi, what):
     return v
 
 
-def svx_write_conf(c):
+def svx_settings(body, c):
+    """The settings a request wants: what is not in it stays as in c"""
+    protocol = svx_int(body.get("protocol", c["protocol"]), 2, 3, "Protocol")
+    call = svx_text(body.get("callsign", c["callsign"]), 16, "Callsign").upper()
+    if call and protocol == 3 and not SVX_CALL.fullmatch(call):
+        raise ValueError("Callsign: letters and digits, as ON6URE (a -suffix may follow; no /P)")
+    if call and protocol == 2 and not SVX_CALL_V2.fullmatch(call):
+        raise ValueError("Callsign: as the reflector's sysop has it, letters, digits, - and /")
+    email = svx_text(body.get("email", c["email"]), 100, "E-mail")
+    if email and not SVX_EMAIL.fullmatch(email):
+        raise ValueError("E-mail: an address the reflector's sysop can write to")
+    host = svx_text(body.get("reflector", c["reflector"]), 253, "Reflector")
+    if host and not SVX_HOST.fullmatch(host):
+        raise ValueError("Reflector: a host name or address, as reflector.example.org")
+    sw = svx_tg_list(body.get("switchable", c["switchable"]), "Switchable")
+    mon = svx_tg_list(body.get("monitored", c["monitored"]), "Monitored")
+    if len({t for t, _ in sw} | {t for t, _ in mon}) > SVX_TGS_MAX:
+        raise ValueError(f"Talkgroups: {SVX_TGS_MAX} at most in the two lists together")
+    if call and host and not sw and not mon:
+        raise ValueError("Talkgroups: at least one, switchable or monitored")
+    new = {"name": svx_text(body.get("name", c["name"]), 24, "Name"), "protocol": protocol,
+           "callsign": call, "email": email, "reflector": host.rstrip("."),
+           "port": svx_int(body.get("port", c["port"]), 1, 65535, "Port"),
+           "switchable": ", ".join(t + p for t, p in sw), "monitored": ", ".join(t + p for t, p in mon),
+           "default_tg": svx_int(body.get("default_tg", c["default_tg"]), 0, 4294967295, "Start on"),
+           "lock_on_start": bool(body.get("lock_on_start", c["lock_on_start"])),
+           "linger_seconds": svx_int(body.get("linger_seconds", c["linger_seconds"]), 10, 300, "Linger"),
+           "idle_seconds": svx_int(body.get("idle_seconds", c["idle_seconds"]), 0, 3600, "Idle"),
+           "tx_timeout_sec": svx_int(body.get("tx_timeout_sec", c["tx_timeout_sec"]), 30, 600, "TX time-out"),
+           "roger_beep": bool(body.get("roger_beep", c["roger_beep"])),
+           "location": svx_text(body.get("location", c["location"]), 60, "Location")}
+    if new["default_tg"] and all(t != str(new["default_tg"]) for t, _ in sw):
+        raise ValueError("Start on: one of the switchable talkgroups, or 0 for the first of them")
+    return new
+
+
+def svx_typed_key(body, c):
+    """The auth key typed on the page for the settings c, "" when none was. What is wrong with it is said without it"""
+    key = body.get("auth_key", "")
+    if not isinstance(key, str) or any(ord(ch) < 32 or ord(ch) == 127 for ch in key) or \
+            len(key.encode("utf-8", "replace")) > SVX_AUTH_KEY_MAX:
+        raise ValueError(f"Auth key: up to {SVX_AUTH_KEY_MAX} characters, on one line")
+    if key and c["protocol"] != 2:
+        raise ValueError("Auth key: for a reflector of protocol V2")
+    if key and not c["reflector"]:
+        raise ValueError("Auth key: it is kept for one reflector, type that first")
+    return key
+
+
+def svx_write_conf(n, c):
     os.makedirs(settings.SVX_DIR, exist_ok=True)
-    path = svx_path(SVX_CONF_NAME)
+    path = svx_conf(n)
     tmp = path + ".tmp"
     with os.fdopen(os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o644), "w", encoding="utf-8") as f:
-        f.write(svx_conf_text(c))
+        f.write(svx_conf_text(n, c))
     os.replace(tmp, path)
+
+
+def svx_write_auth_key(n, host, key):
+    """"" takes the one there is away"""
+    if key:
+        os.makedirs(svx_pki(n), mode=0o700, exist_ok=True)
+        replace_file(svx_pki(n, "auth-key"), lambda f: f.write(f"{host}\n{key}\n"), mode=0o600, encoding="utf-8")
+    elif os.path.exists(svx_pki(n, "auth-key")):
+        os.remove(svx_pki(n, "auth-key"))
+
+
+def svx_new():
+    """The number of a new profile: a free one, and rather one without anything left of a profile that was there"""
+    free = [n for n in range(1, SVX_PROFILES + 1) if not os.path.exists(svx_conf(n))]
+    if not free:
+        raise ValueError(f"{SVX_PROFILES} reflectors at most: remove one first")
+    return min(free, key=lambda n: (bool(svx_login_files(n)), n))
 
 
 @app.route('/svxconnect')
@@ -6569,13 +6716,20 @@ def svx_page():
 
 @app.get('/api/svxconnect')
 def get_svx():
+    """One profile, ?profile=<its number>: without it the first there is, 0 an empty one to fill in"""
     with svx_lock:
-        return svx_state()
+        try:
+            return svx_state(svx_which(bottle.request.query.get("profile")))
+        except ValueError as e:
+            return api_error(404, str(e))
 
 
 @app.post('/api/svxconnect')
 def set_svx():
-    """The settings, all of them (svxconnect.conf is written whole). Not while an enrolment runs: it reads them"""
+    """{"profile": its number, or 0 to add one (without it the first there is), the settings}: the file is written
+    whole, what is not sent stays. "auth_key": a new one, for protocol 2; an empty one keeps the one set, unless the
+    reflector is another one now. {"profile", "clear_auth_key": true} and {"profile", "remove": true}, the profile
+    with its key and certificate, do that alone. Not while its enrolment runs: it reads them"""
     try:
         body = bottle.request.json
     except ValueError:
@@ -6584,39 +6738,32 @@ def set_svx():
         return api_error(400, "Send the settings as JSON")
     try:
         with svx_lock:
-            if svx_enroll_running():
+            n = svx_which(body.get("profile"))
+            if svx_enroll_running(n):
                 raise ValueError("A certificate request is running: Stop it first")
-            c = svx_read()
-            call = svx_text(body.get("callsign", c["callsign"]), 16, "Callsign").upper()
-            if call and not SVX_CALL.fullmatch(call):
-                raise ValueError("Callsign: letters and digits, as ON6URE (a -suffix may follow; no /P)")
-            email = svx_text(body.get("email", c["email"]), 100, "E-mail")
-            if email and not SVX_EMAIL.fullmatch(email):
-                raise ValueError("E-mail: an address the reflector's sysop can write to")
-            host = svx_text(body.get("reflector", c["reflector"]), 253, "Reflector")
-            if host and not SVX_HOST.fullmatch(host):
-                raise ValueError("Reflector: a host name or address, as reflector.example.org")
-            sw = svx_tg_list(body.get("switchable", c["switchable"]), "Switchable")
-            mon = svx_tg_list(body.get("monitored", c["monitored"]), "Monitored")
-            if len({t for t, _ in sw} | {t for t, _ in mon}) > SVX_TGS_MAX:
-                raise ValueError(f"Talkgroups: {SVX_TGS_MAX} at most in the two lists together")
-            if call and host and not sw and not mon:
-                raise ValueError("Talkgroups: at least one, switchable or monitored")
-            new = {"callsign": call, "email": email, "reflector": host.rstrip("."),
-                   "port": svx_int(body.get("port", c["port"]), 1, 65535, "Port"),
-                   "switchable": ", ".join(t + p for t, p in sw), "monitored": ", ".join(t + p for t, p in mon),
-                   "default_tg": svx_int(body.get("default_tg", c["default_tg"]), 0, 4294967295, "Start on"),
-                   "lock_on_start": bool(body.get("lock_on_start", c["lock_on_start"])),
-                   "linger_seconds": svx_int(body.get("linger_seconds", c["linger_seconds"]), 10, 300, "Linger"),
-                   "idle_seconds": svx_int(body.get("idle_seconds", c["idle_seconds"]), 0, 3600, "Idle"),
-                   "tx_timeout_sec": svx_int(body.get("tx_timeout_sec", c["tx_timeout_sec"]), 30, 600,
-                                             "TX time-out"),
-                   "roger_beep": bool(body.get("roger_beep", c["roger_beep"])),
-                   "location": svx_text(body.get("location", c["location"]), 60, "Location")}
-            if new["default_tg"] and all(t != str(new["default_tg"]) for t, _ in sw):
-                raise ValueError("Start on: one of the switchable talkgroups, or 0 for the first of them")
-            svx_write_conf(new)
-            return svx_state("Saved. On the radio: APP > SVXConnect, Connect")
+            if body.get("remove") is True:
+                svx_forget(n)
+                if os.path.exists(svx_conf(n)):
+                    os.remove(svx_conf(n))
+                svx_enrolls.pop(n)
+                return svx_state(svx_which(None), "Removed, with its key")
+            if body.get("clear_auth_key") is True:
+                svx_write_auth_key(n, "", "")
+                return svx_state(n, "Auth key cleared")
+            new = svx_settings(body, svx_read(n))
+            key = svx_typed_key(body, new)
+            if not n:
+                n = svx_new()
+                svx_forget(n)
+            was = svx_auth_key(n)[0]
+            svx_write_conf(n, new)
+            if key or was.lower() != new["reflector"].lower():
+                svx_write_auth_key(n, new["reflector"], key)
+            if new["protocol"] == 2 and not svx_auth_key(n)[1]:
+                return svx_state(n, "Saved. It needs this reflector's auth key too" + (f": the one of {was} is removed"
+                                                                                       if was else ""))
+            return svx_state(n, "Saved. On the radio: APP > SVXConnect, " +
+                             ("Connect" if len(svx_profiles()) == 1 else "Profile, Connect"))
     except ValueError as e:
         return api_error(400, str(e))
     except OSError as e:
@@ -6625,35 +6772,44 @@ def set_svx():
 
 @app.post('/api/svxconnect/enroll')
 def svx_enroll_cmd():
-    """{"action": "start"}: svxconnect --enroll in the background (a request to the sysop, or the check of the
-    certificate there is). {"action": "stop"}: it ends; the key and the request stay, a new start carries on.
-    {"action": "remove"}: the key, the request and the certificate gone (a new callsign, another reflector)"""
+    """{"profile": its number (without it the first there is), "action"}. "start": svxconnect --enroll in the
+    background (a request to the sysop, or the check of the certificate there is). "stop": it ends; the key and the
+    request stay, a new start carries on. "remove": the key, the request and the certificate gone (a new callsign,
+    another reflector), not the auth key"""
     try:
         body = bottle.request.json
     except ValueError:
         body = None
     action = body.get("action") if isinstance(body, dict) else None
+    if action not in ("start", "stop", "remove"):
+        return api_error(400, "action: start, stop or remove")
     with svx_lock:
-        running = svx_enroll_running()
+        try:
+            n = svx_which(body.get("profile"))
+        except ValueError as e:
+            return api_error(404, str(e))
+        running = svx_enroll_running(n)
         if action == "start":
             if running:
                 return api_error(409, "A request is running already")
-            c = svx_read()
-            if not (os.path.exists(svx_path(SVX_CONF_NAME)) and c["callsign"] and c["email"] and c["reflector"]):
+            c = svx_read(n)
+            if not (os.path.exists(svx_conf(n)) and c["callsign"] and c["reflector"] and
+                    (c["email"] or c["protocol"] == 2)):
                 return api_error(400, "Save the callsign, the e-mail and the reflector first")
+            if c["protocol"] == 2:
+                return api_error(400, "A reflector of protocol V2 takes an auth key, not a certificate")
             try:
                 os.makedirs(os.path.dirname(settings.SVX_ENROLL_LOG), exist_ok=True)
-                with open(settings.SVX_ENROLL_LOG, "w") as log:
-                    svx_enroll["proc"] = subprocess.Popen(
-                        [settings.SVX_CMD, "--enroll", "-c", svx_path(SVX_CONF_NAME)], stdin=subprocess.DEVNULL,
-                        stdout=log, stderr=log, start_new_session=True, close_fds=True)
+                with open(svx_enroll_log_path(n), "w") as log:
+                    svx_enrolls[n] = {"rc": None, "proc": subprocess.Popen(
+                        [settings.SVX_CMD, "--enroll", "-c", svx_conf(n)], stdin=subprocess.DEVNULL,
+                        stdout=log, stderr=log, start_new_session=True, close_fds=True)}
             except OSError as e:
                 return api_error(500, hide_secrets(f"svxconnect did not start: {e}"))
-            svx_enroll["rc"], svx_enroll["started"] = None, time.time()
-            return svx_state("Request started")
+            return svx_state(n, "Request started")
         if action == "stop":
-            p = svx_enroll["proc"]
-            if p is not None and running:
+            p = svx_enrolls[n]["proc"]
+            if running:
                 try:
                     os.killpg(p.pid, signal.SIGTERM)
                     p.wait(10)
@@ -6662,14 +6818,15 @@ def svx_enroll_cmd():
                         os.killpg(p.pid, signal.SIGKILL)
                     except OSError:
                         pass
-                svx_enroll_running()
-            return svx_state("Stopped: the key and the request are kept")
-        if action == "remove":
-            if running:
-                return api_error(409, "A request is running: Stop it first")
-            shutil.rmtree(svx_path("pki"), ignore_errors=True)
-            return svx_state("Key, request and certificate removed")
-    return api_error(400, "action: start, stop or remove")
+                svx_enroll_running(n)
+            return svx_state(n, "Stopped: the key and the request are kept")
+        if running:
+            return api_error(409, "A request is running: Stop it first")
+        try:
+            svx_forget(n, keep="auth-key")
+        except OSError as e:
+            return api_error(500, f"Can't remove: {e}")
+        return svx_state(n, "Key, request and certificate removed")
 
 
 # DMR routes: the DMR app (APP > DMR, src/dialog_dmr.c) and its helper x6100-dmr (rootfs/usr/sbin), which logs in to
