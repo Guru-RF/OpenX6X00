@@ -303,7 +303,7 @@ msgstr ""
 #: src/app_sstv.c
 #, c-format
 msgid "sstv-%Y%m%d-%H%M%S"
-msgstr "sstv-%Y%m%d-%H%M%S"
+msgstr ""
 
 #: src/app_sstv.c
 msgid "No SSTV picture found"
@@ -455,7 +455,7 @@ msgstr "MFK: вибір — натискання: підтвердити — С�
 
 #: src/app_sstv_tx.c
 msgid "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ/"
-msgstr "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ/"
+msgstr ""
 
 #: src/app_sstv_tx.c
 msgid "SSTV TX: no final image."
@@ -570,7 +570,7 @@ msgstr "ЗОБРАЖЕННЯ TX"
 
 #: src/app_sstv_tx.c
 msgid "MFK: choose - press: confirm - TX Mode: mode - Cancel TX: back"
-msgstr "MFK: вибір — натискання: підтвердити — Режим TX: режим — Скасувати TX: назад"
+msgstr "MFK: вибір — натисн.: підтвердити — Режим TX: режим — Скасувати TX: назад"
 
 #: src/app_sstv_tx.c
 msgid "No TX pictures found"
@@ -594,7 +594,7 @@ msgstr "КОЛЬОРИ ТЕКСТУ"
 
 #: src/app_sstv_tx.c
 msgid "MFK: choose - press: start the transmission - Cancel TX: back"
-msgstr "MFK: вибір — натискання: почати передачу — Скасувати TX: назад"
+msgstr "MFK: вибір — натисн.: почати передачу — Скасувати TX: назад"
 
 #: src/app_sstv_tx.c
 msgid "Stopping SSTV TX..."
@@ -749,7 +749,7 @@ msgstr "Вертикальний екран"
 
 #: src/apps_menu.c src/screen_main.c
 msgid "Birdie Cal"
-msgstr "Калібр. завад"
+msgstr "Калібр. внутрішніх завад"
 
 #: src/apps_menu.c
 msgid "Find birdies, antenna off"
@@ -773,7 +773,7 @@ msgstr "Голос через інтернет"
 
 #: src/apps_menu.c src/button_bar.cpp src/screen_main.c
 msgid "SVXConnect"
-msgstr "SVXConnect"
+msgstr ""
 
 #: src/apps_menu.c
 msgid "Reflector talkgroups"
