@@ -15290,6 +15290,16 @@ msgid "v%s is available. Install downloads it and restarts the radio software."
 msgstr "v%s está disponible. Instalar la descarga y reinicia el software de la radio."
 
 #: src/settings_window.cpp
+#, c-format
+msgid "v%s is out, its update for this radio is not there yet. Check again later."
+msgstr ""
+
+#: src/settings_window.cpp
+#, c-format
+msgid "v%s has no update for this radio."
+msgstr ""
+
+#: src/settings_window.cpp
 msgid "Install"
 msgstr "Instalar"
 

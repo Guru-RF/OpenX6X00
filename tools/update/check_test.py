@@ -5,17 +5,21 @@ stood in for. See the Makefile:
 
     make          (python3 -I -B check_test.py [-v])
 
-A release is published before the Build image run attaches its files, two hours or so later (#760). Meanwhile the
-latest release is newer than the radio but has nothing to install: "newer" stays false (there is nothing to
-install) and "building" is true, so the radio and the web page say the update is still being built instead of
-"Up to date". With its bundle it is newer as before; the same version without files is up to date; a bundle for the
-other radio only is still pending for this one.
+A release is published before its files are attached, by hand and with no fixed delay (#760). Meanwhile the latest
+release is newer than the radio but has nothing to install: "newer" stays false and "building" is true, so the radio
+and the web page say its update is not there yet instead of "Up to date". With its bundle it is newer as before; the
+same version without files is up to date; a bundle for the other radio only, or one still uploading, is not there yet
+either. Past BUILDING_HOURS since it was published, a release still without this radio's bundle is "missing": it has
+no update for this radio (an X6100-only release seen from an X6200). A dev build's version (0.3.16-12-g076be5a)
+compares by its release numbers. "upgrade" refuses both cases rather than answering "ok up to date", which the radio
+and the web page take for an install done.
 """
 import io
 import json
 import os
 import runpy
 import tempfile
+import time
 import unittest
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -38,7 +42,8 @@ class Check(unittest.TestCase):
         self.version = os.path.join(d, "app-version")
         with open(self.version, "w") as f:
             f.write("0.3.16\n")
-        self.tag, self.models = "v0.3.19", ()
+        self.tag, self.models, self.state = "v0.3.19", (), "uploaded"
+        self.published = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(time.time() - 600))   # 10 min ago
         self.up.update(VERSION_FILE=self.version, IMAGE_STAMP=os.path.join(d, "stamp"),
                        IMAGE_REQUIRED=os.path.join(d, "image-required"), MULTIBOOT=os.path.join(d, "multiboot"),
                        CMDLINE=os.path.join(d, "cmdline"), radio_model=lambda: "x6100", http=self.github)
@@ -49,9 +54,12 @@ class Check(unittest.TestCase):
     def github(self, url, timeout=None):
         """The latest release, self.tag, with the bundles of self.models"""
         if url == self.up["API"]:
-            assets = [{"name": f"OpenX6X00-{m}-{self.tag}-update.tar.gz", "browser_download_url": f"https://x.invalid/{m}"}
-                      for m in self.models]
-            return Response(json.dumps({"tag_name": self.tag, "assets": assets, "body": "notes"}).encode())
+            assets = [{"name": f"OpenX6X00-{m}-{self.tag}-update.tar.gz", "browser_download_url": f"https://x.invalid/{m}",
+                       "state": self.state} for m in self.models]
+            rel = {"tag_name": self.tag, "assets": assets, "body": "notes"}
+            if self.published:
+                rel["published_at"] = self.published
+            return Response(json.dumps(rel).encode())
         raise OSError(f"no such page here: {url}")
 
     def test_newer_without_files_is_building(self):
@@ -76,6 +84,53 @@ class Check(unittest.TestCase):
         self.models = ("x6200",)
         out = self.up["cmd_check"]([])
         self.assertEqual((out["newer"], out["building"]), (False, True))
+
+    def test_not_building_past_the_hours_is_missing(self):
+        self.models = ("x6200",)
+        hours = self.up["BUILDING_HOURS"]
+        self.published = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(time.time() - (hours + 1) * 3600))
+        out = self.up["cmd_check"]([])
+        self.assertEqual((out["newer"], out["building"], out["missing"]), (False, False, True))
+        self.assertIn('"missing": true', json.dumps(out))
+
+    def test_within_the_hours_is_not_missing(self):
+        out = self.up["cmd_check"]([])
+        self.assertEqual((out["building"], out["missing"]), (True, False))
+
+    def test_publish_time_unknown_is_building(self):
+        self.published = None
+        out = self.up["cmd_check"]([])
+        self.assertEqual((out["building"], out["missing"]), (True, False))
+
+    def test_bundle_still_uploading_is_building(self):
+        self.models, self.state = ("x6100",), "open"
+        out = self.up["cmd_check"]([])
+        self.assertEqual((out["newer"], out["building"]), (False, True))
+        self.assertIsNone(out["url"])
+
+    def test_dev_build_compares_by_release(self):
+        self.models = ("x6100",)
+        with open(self.version, "w") as f:
+            f.write("0.3.16-12-g076be5a\n")
+        self.assertTrue(self.up["cmd_check"]([])["newer"])
+        with open(self.version, "w") as f:
+            f.write("0.3.19-3-gabcdef0\n")
+        self.assertFalse(self.up["cmd_check"]([])["newer"])
+
+    def test_upgrade_refuses_while_building(self):
+        with self.assertRaises(self.up["Fail"]) as e:
+            self.up["cmd_upgrade"]([])
+        self.assertIn("0.3.19", str(e.exception))
+
+    def test_upgrade_refuses_when_missing(self):
+        self.published = "2026-01-01T00:00:00Z"
+        with self.assertRaises(self.up["Fail"]) as e:
+            self.up["cmd_upgrade"]([])
+        self.assertIn("no update for this radio", str(e.exception))
+
+    def test_upgrade_up_to_date(self):
+        self.tag, self.models = "v0.3.16", ("x6100",)
+        self.assertEqual(self.up["cmd_upgrade"]([]), "ok up to date")
 
 
 if __name__ == "__main__":

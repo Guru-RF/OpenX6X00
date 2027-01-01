@@ -117,9 +117,10 @@ $("#check").on("click", function() {
     $("#latest").text(c.latest ? "v" + c.latest : "no release yet");
     $("#notes").text((c.notes || "").split("\n")[0].slice(0, 120));
     $("#upgrade").toggle(!!c.newer);
-    /* building: published, its bundle for this radio not attached yet (#760) */
+    /* building: published, its bundle for this radio not attached yet; missing: still none a day later (#760) */
     showStatus("#status", c.newer ? "v" + c.latest + " is available"
-      : c.building ? "v" + c.latest + " is out, its update is still being built. Check again later." : "Up to date");
+      : c.building ? "v" + c.latest + " is out, its update for this radio is not there yet. Check again later."
+      : c.missing ? "v" + c.latest + " has no update for this radio" : "Up to date");
     if (c.newer && c.image_needed) {
       /* the release also has a new card image for this radio: the update brings the rest */
       $("#image").empty().append($("<a>").attr("href", c.image_url || "https://github.com/Guru-RF/OpenX6X00/releases/latest").text("v" + c.latest + " image"));

@@ -5,8 +5,9 @@
 # on stdout, exit 0/1.
 #
 #   status                   {"running":..,"pending":..,"last":..,"image":{..}}
-#   check                    {"running":..,"latest":..,"url":..,"newer":bool,"building":bool,"image_needed":bool,..}
-#                            (GitHub Releases; "building": the latest is newer but has no bundle for this radio yet)
+#   check                    {"running":..,"latest":..,"url":..,"newer":bool,"building":bool,"missing":bool,..}
+#                            (GitHub Releases; "building": the latest is newer but has no bundle for this radio yet;
+#                            "missing": still none BUILDING_HOURS after it was published)
 #
 # The card image: what an update cannot carry (the kernel, its modules, U-Boot) comes with a card image. Each
 # version says which image level it wants per radio (/usr/share/x6100/image-required); the image build stamps
@@ -37,6 +38,7 @@
 #
 # SPDX-License-Identifier: LGPL-2.1-or-later
 # Copyright (c) 2026 Joeri Van Dooren ON6URE / Guru-RF
+import calendar
 import hashlib
 import fcntl
 import json
@@ -52,6 +54,7 @@ import urllib.request
 
 REPO = os.environ.get("X6100_UPDATE_REPO", "Guru-RF/OpenX6X00")
 API = f"https://api.github.com/repos/{REPO}/releases/latest"
+BUILDING_HOURS = 24   # a release without this radio's bundle for longer has none coming (its files go up by hand)
 PUB = "/usr/share/x6100/update.pub"
 VERSION_FILE = "/usr/share/x6100/app-version"
 IMAGE_STAMP = "/etc/openx6x00-image"                 # written by the image build only, never by an update
@@ -162,6 +165,15 @@ def image_state():
 
 def bundle_for_this_radio(name):
     return name.endswith("-update.tar.gz") and (("-x6200-" in name) == (radio_model() == "x6200"))
+
+
+def release_age_hours(published_at):
+    """Hours since a release's published_at ("2027-01-01T03:09:32Z"); None when it is not there or not understood"""
+    try:
+        t = calendar.timegm(time.strptime(str(published_at), "%Y-%m-%dT%H:%M:%SZ"))
+    except (ValueError, OverflowError):
+        return None
+    return (time.time() - t) / 3600
 
 
 def vtuple(v):
@@ -392,7 +404,8 @@ def http(url, timeout=TIMEOUT):
 
 
 def cmd_check(args):
-    out = {"running": running_version(), "latest": None, "url": None, "newer": False, "building": False, "notes": ""}
+    out = {"running": running_version(), "latest": None, "url": None, "newer": False, "building": False,
+           "missing": False, "notes": ""}
     try:
         with http(API) as r:
             rel = json.load(r)
@@ -403,15 +416,22 @@ def cmd_check(args):
     except (OSError, ValueError) as e:
         raise Fail(f"no connection to GitHub: {getattr(e, 'reason', e)}")
     tag = str(rel.get("tag_name", "")).lstrip("v")
-    asset = next((x for x in rel.get("assets", []) if bundle_for_this_radio(str(x.get("name", "")))), None)
+    # an asset GitHub still has as "open" is being uploaded: not there yet
+    asset = next((x for x in rel.get("assets", []) if bundle_for_this_radio(str(x.get("name", "")))
+                  and x.get("state", "uploaded") == "uploaded"), None)
     out["latest"] = tag or None
     out["url"] = asset["browser_download_url"] if asset else None
     out["notes"] = (rel.get("body") or "")[:2000]
-    later = bool(tag) and vtuple(tag) > vtuple(out["running"])
+    # by the release numbers: a dev build's 0.3.16-12-g076be5a is 0.3.16 (vtuple would make 0.3.1612076 of it)
+    later = bool(tag) and version_parts(tag) > version_parts(out["running"])
     out["newer"] = later and asset is not None
-    # Published, but its Build image run has not attached this radio's bundle yet (two hours or so, #760): nothing
-    # to install, and not "up to date" either: the GUI and the web page say it is still being built
-    out["building"] = later and asset is None
+    # Published, but this radio's bundle not attached yet, which is done by hand after the release (#760): nothing to
+    # install, and not "up to date" either. Past BUILDING_HOURS it is not coming: the release has no update for this
+    # radio (one for the other radio only)
+    if later and asset is None:
+        age = release_age_hours(rel.get("published_at"))
+        out["missing"] = age is not None and age > BUILDING_HOURS
+        out["building"] = not out["missing"]
     out["image_needed"], out["image_note"], out["image_url"] = False, "", None
     out["multiboot"] = bool(multiboot())    # the image through Xiegu Multi-Boot, not onto the card
     out["multiboot_app"] = MULTIBOOT_APP if out["multiboot"] else None
@@ -655,6 +675,11 @@ def cmd_install(args):
 
 def cmd_upgrade(args):
     c = cmd_check(args)
+    # "ok" is an install done to the radio and the web page: a release without this radio's bundle is none
+    if c["building"]:
+        raise Fail(f"v{c['latest']} is out, its update for this radio is not there yet")
+    if c["missing"]:
+        raise Fail(f"v{c['latest']} has no update for this radio")
     if not c["newer"]:
         return "ok up to date" if c["latest"] else "ok no release"
     bundle = cmd_download([c["url"]])
