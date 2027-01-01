@@ -5,8 +5,9 @@
 #     (src/base_ours.h) is one of its releases or refused, gdyuldin's own v1.2.4 included;
 #   - the writer itself against a simulated base (test/sim.py): /dev/ttyS1 is a pseudo-terminal, and the base
 #     answers as Xiegu's bootloader does, or fails in each way a real one could (silent, still streaming, dead, no
-#     erase, no XMODEM start, NAK, CAN, garbage, no ACK for the EOT); the bytes the base receives are checked against
-#     the file, packet by packet, and the version kept for the boot logo (src/base_seen.h) with them;
+#     erase, no XMODEM start, NAK, CAN, garbage, no ACK for the EOT, silent half way, the power gone half way); the
+#     bytes the base receives are checked against the file, packet by packet, and the version kept for the boot logo
+#     (src/base_seen.h) with them;
 #   - the fetcher on small update zips built as Xiegu's are (test/synth.py), through Python's zlib and through libz as
 #     on the radio; its deduplication by SHA-256; the daily check off unless params.db turns it on; and OpenX6X00's own
 #     releases on GitHub, Check and Get, on a fixture (test/ours.py);

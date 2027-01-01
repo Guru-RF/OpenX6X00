@@ -186,6 +186,14 @@ battery in and charging: both sources there, and each went through, but that is 
 The bootloader is in the processor's first sectors, which the erase does not touch, so it should take the file
 again. That is how Xiegu's design reads; no write here has needed it yet.
 
+**A log that just ends.** The writer logs every 64th packet and waits 10 s for each answer. A base that stops answering
+therefore leaves an error and exit 3, the screen still on and **Recover** on it. A log that ends without an error means
+that Linux lost its power during the write. The base's processor switches Linux's supply, so a restart of that processor
+does it. So do a supply that fails and a radio switched off, and the log cannot tell which. The bootloader then starts
+what was written so far, unchecked, and the radio stays dark. What its owner can do is in
+[the manual](../../docs/MANUAL.md#the-radio-stays-dark-after-a-base-write), what is known about the cause
+[below](#radios-that-went-dark-issue-775).
+
 ## Your own files, and a new release
 
 - **A file of your own**: put it in `/mnt/base_update` on the radio, or `build/base_update` on the computer, as
@@ -252,7 +260,8 @@ the same timeouts, the same messages and the same error handling:
 
 On the radio's screen the GUI keeps running meanwhile: `radio_base_hold()` ([radio.c](../../src/radio.c)) parks the
 radio thread out of its read of the port, and `hw_base_hold()` ([hw_x6200.c](../../src/hw/x6200/hw_x6200.c)) keeps
-every write off the base (the library's own entry, the register block, the power-off, the reset and key lines) until
+every write off the base (the library's own entry, the register block, the power-off, the reset and key lines, but
+not the reset of LOCK held for five seconds) until
 the radio is switched off. The writer runs with `--held-by` the GUI's process, whose open port and bus it then lets
 be; anything else holding them is refused.
 
@@ -278,6 +287,8 @@ be; anything else holding them is refused.
     | nostart | never sends the `C` | `1k xmodem timeout.`; exit 3 |
     | nak, can, garbage | NAK at packet 100, CAN at 50, an `X` at 10 | `1k xmodem bad packet`, `… transfer canceled.`, `… error, = 88`; exit 3 |
     | eot | no ACK for the EOT | `1k xmodem error, = 0 (after EOT)`; exit 3 |
+    | hang | says nothing from packet 449 on | `1k xmodem error, = 0 (packet 449 of 676)` after 10 s; exit 3 |
+    | cut | restarts at packet 500 and takes Linux's power: the writer killed | the log ends with packet 448's line, no error, as in #775 |
     | x6100 | an X6200 file on an X6100's device tree | `refused: nothing was sent to the base`; exit 1 |
     | ours, newer | OpenX6X00's own 1.2.4-rfg3; a release only `ours.txt` has (`--list`) | the file whole; exit 0 |
     | notours | `x6200_bb_fw_1.2.4-rfg9.xgf`, which is no release, with `--unknown-ok` | `refused: nothing was sent to the base`; exit 1 |
@@ -333,6 +344,53 @@ An X6200 on its 11.8 V external supply with its battery in, charging (89 to 90 %
   again, it starts normally.
 - **The calibration stays**: the base's calibration block came through every write, its PA bias the radio's own
   (3226/3958) each time.
+
+### Radios that went dark: issue 775
+
+Three X6200s went dark during a base write from the screen, and stayed dark. **The cause is not shown.** One of them
+left a log ([#775](https://github.com/Guru-RF/OpenX6X00/issues/775#issuecomment-8284288873), v0.3.19, 1.0.7 to
+1.2.4-rfg10, on the battery alone: `ext 0.0 V`):
+
+- **First try**: the log ends 0.3 s after the start, when the bootloader had been asked for. Nothing was erased:
+  switched on again, the base still ran 1.0.7.
+- **Second try**: the handshake, the erase (6.9 s) and the packets went as on the bench, 41 ms each. The last line is
+  packet 448 of 676 at 29.9 s, with no error after it. Packet 512 was due at 32.5 s, and the log goes to the card once
+  a second, so the power went between 29.9 s and about 33.5 s.
+
+Writes of more than 512 packets, by the base they started from. Xiegu's own files have 512 at most, OpenX6X00's 665 to
+676:
+
+| From | Radios | Result |
+|---|---|---|
+| 1.0.7 | two: #775, [X6200-Baseband#11](https://github.com/Guru-RF/X6200-Baseband/issues/11) | both dark |
+| 1.0.8 | the bench X6200 (664 packets); four owners who say so (#569, #47, X6200-Baseband#19, and x6200_bb_fw#4 four times); seven more who last reported 1.0.8, one of them at the second try (#47) | all written |
+| 1.2.4 builds | the bench X6200, seven logged writes (668 to 678 packets) | all written |
+| not reported, nor which file | the other radio in #775 | dark |
+
+One more owner reported 1.0.7 in November and 1.2.4-rfg10 in January (#772); the steps between are not known.
+
+What was checked and does not explain it:
+
+- **The writer**: a base that stops answering gives an error (`hang`). This log takes Linux gone from one moment to
+  the next (`cut`).
+- **A limit of 512 packets left in the flash**: the erase takes the same 6.4 to 6.9 s from 1.0.7, 1.0.8 and our own
+  base, so the bootloader clears the same area each time, and that area takes 678 packets.
+- **The bootloader's version alone**: `Jan 11 2025 12:46:45` is on a dark radio and on two that took such files.
+- **The GUI**, which keeps running meanwhile: a crash or restart of it leaves the base alone, and none of its timers
+  resets the base or switches the radio off. One key does: LOCK held for five seconds resets the base, during a write
+  too. No owner mentions it.
+
+What fits, and is not shown:
+
+- **1.0.7's hand-over to the bootloader.** The bootloader starts the processor's watchdog, which restarts it 32.8 s
+  after it was last fed. If nothing feeds it after 1.0.7 hands over, a write ends at about 33 s. A file of 512 packets
+  is through at 32.4 s, one of OpenX6X00's needs 39 s. From 1.0.8 and from our own base those 39 s pass, so there it
+  is fed.
+- **The supply**: this write ran on the battery alone.
+
+A check that erases nothing: with 1.0.7 on the base, ask for the bootloader, then send nothing for 40 s. A radio that
+goes dark at about 33 s shows the first of the two, and starts again with its base untouched. Until the cause is
+known, the manual says to write 1.0.8 first from 1.0.7.
 
 ## The X6100
 

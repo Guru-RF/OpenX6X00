@@ -144,6 +144,12 @@ for mode in notours newer; do
     python3 "$T/sim.py" "$CC" "$T/../base_flash.c" "$T/stub" "$W" "$W/x6200_bb_fw_1.2.4-rfg9.xgf" "$mode" > "$W/result_$mode" 2>&1 &
     pids+=($!)
 done
+# A write that stops half way, as in issue #775: a file of 1.2.4-rfg10's size (692224 bytes with the 16 sim.py adds)
+head -c 692208 /dev/urandom > "$W/half_way.xgf"
+for mode in hang cut; do
+    python3 "$T/sim.py" "$CC" "$T/../base_flash.c" "$T/stub" "$W" "$W/half_way.xgf" "$mode" > "$W/result_$mode" 2>&1 &
+    pids+=($!)
+done
 
 # The X6100 (sim6100.py): Xiegu's V1.1.8 file when build/base_update has it, else a stand-in of its size let through
 # the same way, in place of V1.1.8's sum

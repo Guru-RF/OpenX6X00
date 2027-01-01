@@ -15,7 +15,7 @@ Settings. Button and option names are written as the radio shows them.
 ## Contents
 
 - [Getting started](#getting-started): [first-start guide](#first-start-guide), [first steps](#first-steps), [setting up the transmitter](#setting-up-the-transmitter), [buttons and knobs](#buttons-and-knobs), [hand mic](#hand-mic), [keyboard](#keyboard) ([quick QSO log](#quick-qso-log))
-- [Updating the firmware](#updating-the-firmware): [the X6200's base firmware](#the-x6200s-base-firmware), [the X6100's base firmware](#the-x6100s-base-firmware)
+- [Updating the firmware](#updating-the-firmware): [the X6200's base firmware](#the-x6200s-base-firmware) ([dark after a base write](#the-radio-stays-dark-after-a-base-write)), [the X6100's base firmware](#the-x6100s-base-firmware)
 - [Main screen](#main-screen): [web SDRs](#web-sdrs), [band keys](#band-keys), [receiving outside the ham bands](#receiving-outside-the-ham-bands), [WR12 receiver](#wr12-receiver-x6200), [low battery](#low-battery), [battery time](#battery-time), [status bar](#status-bar), [S-meter](#s-meter), [FM on the X6100](#fm-on-the-x6100), [waterfall](#waterfall), [band plan](#band-plan), [screen recording](#screen-recording), [Walkie Talkie](#walkie-talkie-mode)
 - [Settings](#settings): [General](#general-tab), [Display](#display-tab) ([screensaver](#screensaver), [panel stripes fix](#panel-stripes-fix)), [Audio](#audio-tab), [Wireless](#wireless-tab), [Bluetooth](#bluetooth-tab), [Keys](#keys-tab), [Cluster](#cluster-tab), [TX Cal](#tx-cal-tab), [Info](#info-tab), [Walkie](#walkie-tab), [Voice](#voice-tab)
 - [Transmitting](#transmitting): [amateur bands only](#amateur-bands-only), [no TX without data from the base](#no-tx-without-data-from-the-base), [TX shift](#tx-shift), [QO-100](#qo-100), [transverter TX power limit](#transverter-tx-power-limit), [SWR scan and the tuner](#swr-scan-and-the-tuner), [TUNE for an external tuner](#tune-for-an-external-tuner), [digital-mode TX level](#digital-mode-tx-level), [recording voice messages](#recording-voice-messages), [ALC in CW](#alc-in-cw), [PA bias](#pa-bias-x6200), [register 32](#register-32-x6200)
@@ -1033,12 +1033,24 @@ downloads or writes one by itself. Turn the switch off and it stops; the
 setting is kept with the others.
 
 - As Xiegu asks for its own update: a 13.8 V supply of 3 A or more and the
-  battery out, and the radio not switched off while it writes.
+  battery out, and the radio not switched off while it writes. The window
+  shows the supply but does not stop a write without one: `ext 0.0 V` is a
+  radio on its battery alone.
+- **From Xiegu's 1.0.7 or older, write 1.0.8 first**, switch the radio on
+  again, and write OpenX6X00's own base from there. OpenX6X00's own files are
+  longer than any of Xiegu's. Two radios that went to one straight from 1.0.7
+  went dark during the write and stayed dark (issues
+  [#775](https://github.com/Guru-RF/OpenX6X00/issues/775) and
+  [X6200-Baseband #11](https://github.com/Guru-RF/X6200-Baseband/issues/11)).
+  No radio known to have started from 1.0.8 stayed dark. The cause is not
+  known yet.
 - Any release can be written, older ones too: 1.0.8 to 1.0.7 and back has
   been done.
 - A write that fails after the erase leaves the base without its application:
   **Recover** writes it again (the base's bootloader is not erased). Do not
-  switch the radio off before.
+  switch the radio off before. When the radio itself went dark, Recover is out
+  of reach: see
+  [The radio stays dark after a base write](#the-radio-stays-dark-after-a-base-write).
 - Each radio its own files: the writer knows the radio by its device tree,
   writes only that radio's files, and refuses a file named for another radio
   even when asked to take an unknown one.
@@ -1047,6 +1059,65 @@ From a computer over SSH, the same steps: `tools/base_update/fetch.sh`
 (`fetch.sh ours` for OpenX6X00's own), then `tools/base_update/build.sh` and
 `tools/base_update/flash.sh root@<radio> --check` or `--flash` (`--to 1.0.7`,
 `--to 1.2.4-rfg3`, `--file FILE.xgf`, `--recover`).
+
+#### The radio stays dark after a base write
+
+For an X6200 that went dark while its base was written and no longer starts:
+the logo turns green, for a second or for half a minute, and flashes red
+again, with the card in or out (issue
+[#775](https://github.com/Guru-RF/OpenX6X00/issues/775)). The base's firmware
+is what starts Linux. While it is incomplete no card is read, and Recover,
+which needs the screen or SSH, is out of reach. The base's own bootloader is
+still there, as a base write does not erase it, and it answers on the radio's
+DEV port.
+
+This is only for such a radio. On one that starts, leave the bootloader's menu
+alone.
+
+gdyuldin, whose firmware OpenX6X00's own base comes from, has brought back a
+base with broken firmware this way several times, on an X6200 of hardware
+version 1.0.0. Nobody has reported it yet after a write that was cut off.
+
+1. Connect the DEV port to a computer with a USB cable. Two serial ports
+   appear on the computer. For both owners in #775 the base is on Serial B.
+   Serial A is Linux, and silent on such a radio.
+2. Open the base's port in a terminal program at 115200 (PuTTY: Serial, Speed
+   115200). The bootloader's text there begins with
+   `XIEGU/VS bootloader started` and a date, and it waits at
+   `Wait Power KEY...`.
+3. Hold POWER until the radio tries to come on. Press Enter in that window
+   within about two seconds, while it prints
+   `Boot in 2 s, Press ENTER to break`. After `Normal booting...` it is too
+   late: try again.
+4. Go by the words that come up, not by the numbers in front of them. Another
+   bootloader may have another line at 2.
+
+| The base's port shows | Seen on | What to do |
+|---|---|---|
+| A menu with `Start IAP` (`2. Start IAP` there) | gdyuldin's X6200 | Choose `Start IAP`: that is the bootloader's updater |
+| A menu with only `Erase app flash`, `Reboot` and `Exit` | One radio in #775 | No way from this menu into the updater is known: see below |
+| No menu, but `Invalid msp address(F0000000), goto IAP mode`, `IAP started` and `IAP wait connection` | The same radio, later | Choose nothing: the bootloader found no firmware it can start, and its updater is already running |
+
+Which bootloader has which menu is not known. Neither report of a menu gives
+the first line its bootloader prints. The only version reported so far is
+`XIEGU/VS bootloader started Jan 11 2025 12:46:45`, on the other radio in #775
+and on two X6200s that work, and none of these three reports shows a menu.
+
+**With only Erase, Reboot and Exit:** do not choose `Erase app flash`. It takes
+firmware away and puts none back. `Reboot`, `Exit` and switching the radio off
+are safe: the firmware is incomplete already, and the bootloader is not part of
+what a base write erases. They do not repair the base either.
+
+**In the updater** the bootloader waits for the file, and here the written
+steps end. How gdyuldin sends the file from the computer is not written down
+anywhere we know of, so it is not here either. The updater does not start an
+XMODEM transfer by itself (#775). Type nothing there: it takes single letters
+as commands, and one of them erases. The radio can be switched off.
+
+Please add to #775 the first line your bootloader prints and its menu exactly
+as it shows it, numbers included. The missing steps come here once they are
+known. When the computer finds no serial port and the radio never shows a
+light, USB cannot recover it: it needs repair by Xiegu or your dealer.
 
 ### The X6100's base firmware
 
@@ -12993,6 +13064,9 @@ web configurator, read the file on a PC.
    has all its lines in that file too, the GUI's included.
 
 #### An X6200 stays dark with the card in
+
+A radio that went dark while its base was written has another fault: see
+[The radio stays dark after a base write](#the-radio-stays-dark-after-a-base-write).
 
 Some X6200s do not start from the card: the LEDs come on, the screen
 stays black and the radio goes off again, while the same radio starts
