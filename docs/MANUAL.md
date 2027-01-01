@@ -1047,8 +1047,8 @@ setting is kept with the others.
 
 - As Xiegu asks for its own update: a 13.8 V supply of 3 A or more and the
   battery out, and the radio not switched off while it writes. The window
-  shows the supply but does not stop a write without one: `ext 0.0 V` is a
-  radio on its battery alone.
+  shows the supply. Without one, or under 13.0 V, Flash writes nothing, as
+  above: `ext 0.0 V` is a radio on its battery alone.
 - **From Xiegu's 1.0.7 or older, write 1.0.8 first**, switch the radio on
   again, and write OpenX6X00's own base from there. OpenX6X00's own files are
   longer than any of Xiegu's. Two radios that went to one straight from 1.0.7
@@ -1089,7 +1089,9 @@ alone.
 
 gdyuldin, whose firmware OpenX6X00's own base comes from, has brought back a
 base with broken firmware this way several times, on an X6200 of hardware
-version 1.0.0. Nobody has reported it yet after a write that was cut off.
+version 1.0.0. After a write that was cut off, one owner has reported it, for
+one radio (issue [#787](https://github.com/Guru-RF/OpenX6X00/issues/787)): see
+**In the updater**, below.
 
 1. Connect the DEV port to a computer with a USB cable. Two serial ports
    appear on the computer. For both owners in #775 the base is on Serial B.
@@ -1121,7 +1123,21 @@ firmware away and puts none back. `Reboot`, `Exit` and switching the radio off
 are safe: the firmware is incomplete already, and the bootloader is not part of
 what a base write erases. They do not repair the base either.
 
-**In the updater** the bootloader waits for the file, and here the written
+**In the updater** the bootloader waits for the file. One owner got a radio
+back from here (#787). This is what they did on that one radio, not a method
+known to work on others:
+
+- The battery was connected, and the SD card with OpenX6X00 was in the radio.
+- In the bootloader's menu they chose `Start IAP`. The radio's screen came up.
+- There they opened System, then Firmware update. The `.xgf` file was already
+  listed.
+- They chose Update, and the radio came back.
+
+These are menus of Xiegu's own system, not of OpenX6X00:
+[their photo](https://github.com/Guru-RF/OpenX6X00/issues/775#issuecomment-8286072933)
+after `Start IAP` shows that system, on a 13.8 V supply.
+
+When the radio's screen stays dark instead, this is where the written
 steps end. How gdyuldin sends the file from the computer is not written down
 anywhere we know of, so it is not here either. The updater does not start an
 XMODEM transfer by itself (#775). Type nothing there: it takes single letters
