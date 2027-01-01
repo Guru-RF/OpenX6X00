@@ -90,13 +90,14 @@ card images.
 
 X6200s went dark while OpenX6X00's own base was written to them, and did not start again
 ([#775](https://github.com/Guru-RF/OpenX6X00/issues/775)). The one that left a log ran Xiegu's 1.0.7 and was on its
-battery alone. The cause is not known. A write now starts from neither ([base_gate.h](../../src/base_gate.h)):
+battery alone. The cause is not known. A write to an X6200 now starts from neither
+([base_gate.h](../../src/base_gate.h)); [an X6100](#the-x6100) has neither rule:
 
 1. **Xiegu's 1.0.8 first.** An X6200 whose base is older than 1.0.8 takes Xiegu's 1.0.8 and no other file: none of
    OpenX6X00's own, no other release of Xiegu's, none of your own. Once its base runs 1.0.8 or newer, it takes every file
    it took before, older releases too. A base whose version can't be read counts as an older one.
 2. **13.0 V or more at the DC input.** No write starts under that, 1.0.8's included: not at 12.9 V, not on the battery
-   alone (`ext 0.0 V`), and not when the base sends no reading. This goes for the X6100 too.
+   alone (`ext 0.0 V`), and not when the base sends no reading.
 
 The writer holds both, and no option gets past them, so the screen and a computer over SSH meet the same refusal: exit
 1, with nothing sent to the base, not even the question for its bootloader. The notice at the GUI's start and the screen
@@ -106,8 +107,8 @@ say it sooner, and offer an older base 1.0.8 and nothing else.
 - **The supply** is the base's own measurement, and only its application has it: in the packets it sends on the serial
   port some 20 times a second, whoever reads them. The writer reads the port for a second before it asks for the
   bootloader (up to three seconds when nothing comes), checks each packet's CRC-32 and goes by the lowest reading. It
-  knows the X6200's packets of 552 bytes and of 2088 (bases before 1.0.7) and the X6100's of 4136, as they are or framed
-  as gdyuldin's base sends them. The form of 2088 is from the history of Aether's library, not yet tried on a radio.
+  knows the packets of 552 bytes and of 2088 (bases before 1.0.7), as they are or framed as gdyuldin's base sends them.
+  The form of 2088 is from the history of Aether's library, not yet tried on a radio.
 - **Recover is the one exception.** After a write that failed past the erase no application runs, so there is no
   reading and no version. Only such a base is written without a reading: leave the 13.8 V supply connected. Its version
   is then the one it ran when that write began (`/var/run/x6x00-base-ran`, gone with a power-off); when that is not
@@ -191,8 +192,8 @@ tools/base_update/flash.sh root@<radio> --flash
    (`arm-linux-gnueabihf-gcc`, or another prefix in `CROSS_COMPILE`). The image builds it as `x6x00-base-flash`.
 3. **flash.sh --check** reads only, and never asks the base for its bootloader: the file, what holds the base's
    serial port and I2C bus (the GUI, while it runs), the base's version over I2C, and whether that base takes the file.
-   It does not read the supply: a write does that itself. flash.sh stops when the writer on this computer was built
-   before [the two rules](#two-rules-before-a-write): build it again.
+   It does not read the supply: a write to an X6200 does that itself. flash.sh stops when the writer on this computer
+   was built before [the two rules](#two-rules-before-a-write), or when they still held for an X6100: build it again.
 4. **flash.sh --flash** says what it is about to do and asks for `FLASH` to be typed (`--yes` does not ask). On the
    radio, apart from the SSH session ([run_on_radio.sh](run_on_radio.sh), under `setsid`): the GUI stopped, the lock
    `/etc/init.d/S95gui start` takes held (a GUI start waits), the write, the GUI started again; flash.sh follows the
@@ -206,7 +207,7 @@ tools/base_update/flash.sh root@<radio> --flash
 memory, where Xiegu's MENU > SYSTEM > UPGRADE lists it (switch off, card out, switch on, UPGRADE, card back in).
 
 **Power.** As Xiegu asks for its own update: a 13.8 V supply of 3 A or more and the battery out, for the whole write.
-Do not switch the radio off while it writes. The writer does not start under 13.0 V
+Do not switch the radio off while it writes. On an X6200 the writer does not start under 13.0 V
 ([above](#two-rules-before-a-write)). The three writes of 13 November 2026 below were on an 11.8 V external supply with
 the battery in and charging: each went through, and each would be refused now.
 
@@ -215,7 +216,7 @@ the battery in and charging: each went through, and each would be refused now.
 | Exit | Meaning | Then |
 |---|---|---|
 | 0 | written | switch the radio on again after it switches itself off |
-| 1 | refused: nothing was sent to the base (not a file it writes, or not one this base takes yet, the supply under 13.0 V, something else holds the port, no base on I2C) | what it says |
+| 1 | refused: nothing was sent to the base (not a file it writes, something else holds the port, no base on I2C; on an X6200 also a file its base does not take yet, or the supply under 13.0 V) | what it says |
 | 2 | the bootloader did not answer its handshake: nothing erased | switch the radio off and on |
 | 3 | failed at or after the erase: the base has no firmware now | **Recover** on the screen, or `flash.sh --recover`; do not switch off |
 
@@ -340,7 +341,10 @@ be; anything else holding them is refused.
     | noerase, noprog, nostart | no answer to `r`, to `p`, no `C` | each its error; exit 3 |
     | nak, eot | NAK at packet 100, no ACK for the EOT | `1k xmodem bad packet`, `1k xmodem error, = 0 (after EOT)`; exit 3 |
     | x6200dt | an X6100 file on an X6200's device tree | `refused: nothing was sent to the base`, no line touched; exit 1 |
-    | low, battery, nosupply | its packets say 12.9 V, 0.0 V; it sends none | `refused: the external supply reads 12.9 V`, `0.0 V`, `refused: the base sent no reading of its external supply`, no line touched; exit 1 |
+    | low, battery, nosupply | its packets say 12.9 V, 0.0 V; it sends none | the file whole: [the two rules](#two-rules-before-a-write) are the X6200's; exit 0 |
+    | old | its base is older than 1.0.8, and its packets say 0.0 V | the file whole; exit 0 |
+    | recover | no application: nothing on I2C, no packets | `--recover`: the file whole; exit 0 |
+    | check | its packets say 0.0 V | `--check`: nothing sent, no line touched, the supply not mentioned; exit 0 |
 
   - [the two rules](#two-rules-before-a-write), through the writer against X6200 bases that say which version they run
     and what their supply reads ([test/gate.py](test/gate.py)). Refused is exit 1 and not one byte to the base:
@@ -353,7 +357,8 @@ be; anything else holding them is refused.
     | 1.0.7, 1.0.8 | 12.9 V, 0.0 V, a dip to 12.9 V, nothing | | 1.0.8 and OpenX6X00's own alike |
     | nothing (`--recover`) | nothing | what the firmware it ran before takes; 1.0.8 when that is not known | any other |
 
-    and flash.sh stops when the writer was built before the rules. The notice and the screen's list have theirs in
+    and flash.sh stops when the writer was built before the rules, or when they still held for an X6100. The notice and
+    the screen's list have theirs in
     [tools/x6200_ext_page](../x6200_ext_page/base_notice_test.c): what each version is offered, and which rows of the
     list it may have written;
 
@@ -479,10 +484,10 @@ tools/base_update/flash.sh root@<x6100> --flash --file X6100_BBFW_V1.1.8_2409150
   ([hw_x6100.c](../../src/hw/x6100/hw_x6100.c), `hw_control_init`), which it did not before: after the first write
   it took the test base for no known base until a restart. The radio does not switch itself off, unlike the X6200.
 - **Power** as Xiegu asks: a 13.8 V supply of 3 A or more, the battery out, the radio not switched off while it
-  writes. The two writes below were on a 13.6 V supply with the battery in. The writer does not start under 13.0 V
-  ([above](#two-rules-before-a-write)); `--dry-run`, which erases nothing, does. gdyuldin's patched base r13 reports
-  its external supply as 0 V, so an X6100 that runs it is refused here: the bench radio went back from it to V1.1.8
-  with Franco Venturi's own flasher.
+  writes. The two writes below were on a 13.6 V supply with the battery in. The writer does not check any of it:
+  [the two rules](#two-rules-before-a-write) are the X6200's. gdyuldin's patched base r13 reports its external supply
+  as 0 V, and is written over like any other. That has not been done on a radio with this writer yet: the bench radio
+  went back from r13 to V1.1.8 with Franco Venturi's own flasher.
 - `--recover` takes the same way in; after a failed X6100 write it has not been needed yet.
 
 ### Two real writes, 15 November 2026
@@ -503,7 +508,7 @@ The bench X6100, OpenX6X00 running, from a computer over SSH:
 | File | |
 |---|---|
 | [base_flash.c](base_flash.c) | the writer: `--check FILE`, `--flash FILE --yes [--recover \| --dry-run] [--held-by PID] [--unknown-ok] [--test-ok] [--list FILE]`, `--identify FILE` |
-| [base_gate.h](../../src/base_gate.h) | the two rules before a write, for the writer, the screen and the start's notice |
+| [base_gate.h](../../src/base_gate.h) | the two rules before an X6200's base is written, for the writer, the screen and the start's notice |
 | [build.sh](build.sh) | the writer for the radio, static |
 | [fetch.sh](fetch.sh) | releases from xiegu.eu and GitHub into build/base_update, by x6x00-base-fetch |
 | [image_base.py](image_base.py) | OpenX6X00's own newest listed base file into the X6200's card image, or the build stops |

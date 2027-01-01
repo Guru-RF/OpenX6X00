@@ -1,5 +1,6 @@
 """The packets a base's application sends on the port all the time, made here for the simulated bases (sim.py,
-sim6100.py, gate.py): base_flash reads the external supply from them before it writes (src/base_gate.h).
+sim6100.py, gate.py): base_flash reads the external supply from an X6200's before it writes (src/base_gate.h), and lets
+an X6100's be.
 
 SPDX-License-Identifier: LGPL-2.1-or-later
 """
