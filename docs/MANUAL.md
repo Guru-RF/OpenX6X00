@@ -6170,19 +6170,21 @@ The classic decoder:
   nothing is decoded. A key-down longer than 8 dots (tune-up) is ignored.
 - Upstream bugs fixed here: a strong station slightly off tune was never
   decoded, and a dash cut by a retune came out as a dot.
-- Your own keying: while the radio keys in CW, with KEY Train on or on the
-  air, the base cuts the receiver's audio and puts its sidetone there
-  instead, so the decoder shows what you send and the
+- The decoder hears your own CW through the sidetone. The
   [CW Trainer](#cw-trainer) reads answers from the KEY jack that way.
-  The X6100's base puts it in at full scale. The X6200's base puts it in at the KEY Volume's
+  The X6100's base puts it in at full scale. Xiegu's X6200 base cuts the
+  receiver audio while keying and puts the sidetone in at the KEY Volume's
   level, far under a band's: about -89 dBFS at Volume 10 (the default),
   -66 at 40 and -48 at 63, the Moni level not counting (measured on base
   1.0.8). While the X6200 keys in CW the decoder's audio is raised to make
   up for it. Up to v0.3.9 its decoder read nothing of your keying at the
-  usual Volumes, and the trainer missed dits (#198, #199). While the CW
-  Trainer is open it lets only that sidetone through: up to v0.3.17 the
-  band's noise between your characters came in too, and good answers were
-  read as T or E (#718).
+  usual Volumes, and the trainer missed dits (#198, #199). Up to v0.3.17
+  the band's noise between your characters came through in the trainer
+  too, and good answers were read as T or E (#718).
+- The open X6200 base mixes a louder sidetone with receive audio in
+  KEY Train. The trainer checks the level for that base (#763). Keep
+  KEY Volume above zero when using the KEY jack. If a station near the
+  key tone interferes, try a quiet frequency.
 - Your speed: the first key-down of a transmission, after 2 s or more
   without one, sets the decoder to the KEY Speed (KEY > Speed), on both
   radios. Before that it went on at the band's speed, or at whatever speed

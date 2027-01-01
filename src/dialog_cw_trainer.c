@@ -1025,7 +1025,11 @@ static void mode_cb(button_data_t *b) {
     stop_round();
     calls_leave();
     mode       = (tmode_t)((mode + 1) % 4);
-    if (mode == MODE_PRACTICE) cwt_key_reset(true);
+    if (mode == MODE_PRACTICE) {
+        cwt_key_reset(true);
+        /* No prompt to set the decoder's speed before the first KEY jack character. */
+        tell_speed(param_i_get(cfg_key_speed));
+    }
     stats_view = false;
     reset_armed = false;
     text[0]    = 0;
@@ -1080,6 +1084,7 @@ static void change_speed(int d) {
     int v = param_i_get(cfg_key_speed) + d;
     if (v < 5 || v > 50) return;
     param_i_set(cfg_key_speed, v);
+    if (mode == MODE_PRACTICE) tell_speed(v);
     if (mode == MODE_CALLS && call_no == 0 && !speed_held()) next_wpm = cwt_clamp_call_wpm(v);
     refresh_ui();
 }

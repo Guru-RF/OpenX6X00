@@ -441,6 +441,7 @@ struct Scenario {
     double      band_hz  = 500;     /* ... and its width, around the KEY Tone */
     double      qsk      = 100;     /* QSK time, ms: how long the base stays in TX after a key-up */
     double      tone_db  = 10;      /* the sidetone over cw_own_tone_db(), 10 on the recording in #718 */
+    bool        open_base = false;  /* x6200_bb_fw mixes the sidetone with RX throughout training */
 };
 
 struct Result {
@@ -565,7 +566,11 @@ static Result learn(const Scenario &sc, unsigned seed) {
     double       y1 = 0, y2 = 0;
     const double unit = sqrt((1 - pole * pole) * (1 + pole * pole * pole * pole - 2 * pole * pole * cos(4.0 * M_PI * TONE / RATE)) /
                              (1 + pole * pole));
-    const double side = sqrt(2.0) * pow(10.0, (cw_own_tone_db(sc.key_vol) + sc.tone_db) / 20.0);
+    /* x6200_bb_fw 1.2.4-rfg10: Sdr_CW_SetSidetoneVolume at the host DAC's fixed -10 dB
+     * (app_radio_state.c), before any analogue gain. Volume zero mutes the sidetone. */
+    const double side = sc.open_base ? (sc.key_vol ? pow(10.0, (0.5 * (sc.key_vol - 57) - 10) / 20.0) : 0.0)
+                                     : sqrt(2.0) * pow(10.0, (cw_own_tone_db(sc.key_vol) + sc.tone_db) / 20.0);
+    const auto levels = cw_own_levels(sc.key_vol, sc.open_base);
     cw_own_gate_t gate;
     cw_own_gate_init(&gate, TONE, RATE);
 
@@ -575,6 +580,7 @@ static Result learn(const Scenario &sc, unsigned seed) {
     bool               done = false;
 
     while (!done && n < (long)(RATE * 3600)) {
+        if (st == LISTEN && !heard_n && tick > user_last + 10000) break;   /* nothing heard after the last mark */
         double t1 = 1000.0 * (n + FRAG) / RATE;
 
         /* tick_cb, up to the end of this fragment */
@@ -637,13 +643,13 @@ static Result learn(const Scenario &sc, unsigned seed) {
                 bool   tx = tx_at(ms);
                 double s  = 0;
                 for (int k = 0; k < 4; k++) {   /* the codec's 16 bits, at its 44.1 kHz */
-                    double v = tx ? side * sound(ms) * sin(2.0 * M_PI * TONE * (n + k / 4.0) / RATE) + 4e-6 * gauss(rng)
-                                  : pow(10.0, sc.band_db / 20.0) * y;
+                    double v = tx && !sc.open_base ? 4e-6 * gauss(rng) : pow(10.0, sc.band_db / 20.0) * y;
+                    if (tx) v += side * sound(ms) * sin(2.0 * M_PI * TONE * (n + k / 4.0) / RATE);
                     s += std::round(v * 32768.0) / 32768.0 / 4.0;
                 }
                 buf[i] = (float)s;
                 if (sc.x6200 == 2)
-                    buf[i] = cw_own_gate(&gate, buf[i], cw_own_tone_gain(sc.key_vol), cw_own_gate_limit(sc.key_vol));
+                    buf[i] = cw_own_gate(&gate, buf[i], levels);
                 continue;
             }
             buf[i]    = (float)(SIDE * sound(ms) * sin(2.0 * M_PI * TONE * n / RATE) + NOISE * gauss(rng));
@@ -955,6 +961,51 @@ static void own_keying_x6200(void) {
     }
 }
 
+/* Practice on x6200_bb_fw (#763). A weak station on KEY Tone while idle (-78 dBFS RMS,
+ * inside Xiegu's gate at Volume 10), then the paddle's A at 8 WPM (150 ms dots).
+ * At Volume 10 the base sends -33.5 dB peak to the host DAC, at zero it sends nothing. */
+static void practice_x6200(void) {
+    for (int vol : {0, 10}) {
+        std::string text;
+        cw::Receiver rx([&](const char *t, bool) { text += t; }, [](bool) {});
+        cw::AudioResampler rs(RATE);
+        rx.set_floor_db(8.0f);
+        rx.set_band(TONE - 250, TONE + 250);
+        rx.trainer_range(true);
+        rx.expect(8);   /* Practice, as soon as the user selects it */
+        cw_own_gate_t gate;
+        cw_own_gate_init(&gate, TONE, RATE);
+        const auto levels = cw_own_levels(vol, true);
+        std::vector<float> buf(FRAG);
+        for (long n = 0; n < 9 * RATE;) {
+            for (float &x : buf) {
+                double ms = 1000.0 * n / RATE;
+                double peak = ms >= 2000 && ms < 2180 ? 0.00018 : 0;
+                if (vol && ((ms >= 4000 && ms < 4150) || (ms >= 4300 && ms < 4750))) peak = 0.0211;
+                x = cw_own_gate(&gate, peak * sin(2 * M_PI * TONE * n++ / RATE), levels);
+            }
+            rs.process(buf.size(), buf.data(), rx);
+            if (n < 4 * RATE && n + FRAG >= 4 * RATE)
+                check(text.empty(), "Volume %d, no keying during a weak station on KEY Tone: \"%s\"", vol, text.c_str());
+        }
+        check(text == (vol ? "A " : ""), "Practice on the open X6200 base, Volume %d: \"%s\"", vol, text.c_str());
+    }
+}
+
+static void learn_open_x6200(void) {
+    for (int vol : {10, 40, 63}) {
+        Scenario sc{"X6200 open base", 20, 80, 2, 1, 15, 600, 1400};
+        sc.x6200     = 2;
+        sc.open_base = true;
+        sc.key_vol   = vol;
+        sc.band_db   = vol == 10 ? -48 : -35;
+        Result r = learn(sc, 11);
+        check(r.finished && !r.wrong && !r.own_answers && !r.into_answer,
+              "Learn on the open X6200 base, Volume %d, RX %.0f dBFS: %d of %d wrong",
+              vol, sc.band_db, r.wrong, r.rounds);
+    }
+}
+
 /* Learn on the X6200 (#718): the base back in receive after each character, the band's noise between them */
 static void trainer_x6200(void) {
     printf("Learn on the X6200, the band's noise between the characters (#718)\n");
@@ -1057,6 +1108,8 @@ int main(void) {
     answer_rules();
     end_to_end();
     trainer_x6200();
+    practice_x6200();
+    learn_open_x6200();
     no_character();
     call_pauses();
     first_groups();

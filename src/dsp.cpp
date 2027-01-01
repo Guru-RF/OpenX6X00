@@ -321,7 +321,6 @@ static int32_t      dial_at     = 0;     /* the dial from the IQ's centre: the I
 static radio_mode_t cur_mode;
 #ifdef BOARD_X6200
 static std::atomic<float> own_tone_gain{1.0f};  /* cw_own_tone_gain() at the KEY Volume, for the audio thread */
-static std::atomic<float> own_gate_limit{0.0f}; /* ... and cw_own_gate_limit() */
 static cw_own_gate_t      own_gate;             /* audio thread */
 #endif
 
@@ -815,8 +814,7 @@ static void on_if_shift_change(Subject *subj, void *user_data) {
 
 #ifdef BOARD_X6200
 static void on_key_vol_change(Subject *subj, void *user_data) {
-    own_tone_gain  = cw_own_tone_gain(cfg_sm.p_key_vol.get());
-    own_gate_limit = cw_own_gate_limit(cfg_sm.p_key_vol.get());
+    own_tone_gain = cw_own_tone_gain(cfg_sm.p_key_vol.get());
 }
 #endif
 
@@ -955,16 +953,16 @@ void dsp_put_audio_samples(size_t nsamples, int16_t *samples) {
         }
     }
 #ifdef BOARD_X6200
-    /* The X6200's base keying in CW: its sidetone, far under the band's level, raised for the decoder and the CW
-     * Trainer (cw_own_tone.h, #198, #199). The trainer hears only the sidetone, found in the audio itself: the state
-     * is not in step with it (#718) */
+    /* The trainer finds the sidetone in the audio itself (#718). The open base mixes it with RX
+     * at a different level (#763). The base may have answered the detection read after dsp_init. */
     if (sink == cw_put_audio_samples && cw_trainer_on()) {
-        float g = own_tone_gain, limit = own_gate_limit, tone = cfg_sm.p_key_tone.get();
+        float tone = cfg_sm.p_key_tone.get();
+        cw_own_levels_t levels = cw_own_levels(cfg_sm.p_key_vol.get(), radio_base_kind() == RADIO_BASE_OURS);
 
         if (own_gate.tone != tone)
             cw_own_gate_init(&own_gate, tone, (float)AUDIO_CAPTURE_RATE / AUDIO_DECIM);
         for (size_t i = 0; i < out; i++)
-            audio[i] = cw_own_gate(&own_gate, audio[i], g, limit);
+            audio[i] = cw_own_gate(&own_gate, audio[i], levels);
     } else if (sink == cw_put_audio_samples && radio_get_state() == RADIO_TX) {
         float g = own_tone_gain;
 
