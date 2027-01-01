@@ -56,6 +56,10 @@ const char *cwq_sender(void) {
     return sender;
 }
 
+void cwq_forget_sender(void) {
+    sender[0] = 0;
+}
+
 const char *cwq_report(void) {
     return report;
 }

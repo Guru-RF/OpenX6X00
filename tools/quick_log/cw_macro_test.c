@@ -4,6 +4,7 @@
  * MSG > CW on the host. Capture the text instead of keying it. Use the same
  * Quick Log parser and ADIF writer as Log QSO, with a private file and no uploads.
  */
+#include "buttons.h"
 #include "cfg/cfg_api.h"
 #include "cw_encoder.h"
 #include "cw_field.h"
@@ -12,26 +13,27 @@
 #include "dialog_field.h"
 #include "field/flog.h"
 #include "msg_box.h"
-#include "panel.h"
 #include "params/params.h"
 #include <assert.h>
 #include <ctype.h>
 #include <stdio.h>
 #include <string.h>
 
+/* Test the DX state without pulling in its popup. quick_log_test drives the actual button. */
+#define buttons_refresh(button) ((void)0)
+#include "cw_field.c"
+
 #define LOG_PATH "build/cw-macro.adi"
 
 params_t params;
-static const char *his = "DL1ABC";
 static char sent[512];
-static bool accept = true;
+static bool accept = true, save = true;
 static cw_encoder_state_t state;
 static unsigned send_no;
 
 cw_encoder_state_t cw_encoder_state(void) { return state; }
 unsigned cw_encoder_sending(void) { return state == CW_ENCODER_IDLE ? 0 : send_no; }
 
-const char *panel_last_call(void) { return his; }
 bool cw_encoder_send_qrss(const char *text, int dot_s, bool beacon) {
     assert(0);
     return false;
@@ -59,7 +61,7 @@ static char gma_ref(const char *ref) { return 0; }
 static bool day_log_add(const field_qso_t *q, const char *me, bool udp) {
     field_station_t station = {0};
     snprintf(station.call, sizeof(station.call), "%s", me);
-    return field_log_add(LOG_PATH, q, &station);
+    return save && field_log_add(LOG_PATH, q, &station);
 }
 
 /* The CW macro runs on the dial, with a 2.5 W setting and no amplifier. */
@@ -76,6 +78,7 @@ int main(void) {
     cfg_fg_freq = (ComputedParamInt *)&freq_param;
     strcpy(params.callsign.x, "on6ure");
     remove(LOG_PATH);
+    cw_field_dx_decoded("DL1ABC");
     const char *message = "{HIS} TU 73 {LOG} CQ POTA de {CALL} pse k";
     assert(!strcmp(cw_macro_expand(message, NULL, NULL), "DL1ABC TU 73 CQ POTA de ON6URE pse k"));
     assert(field_log_read(LOG_PATH, &q, 1) == 0);
@@ -85,22 +88,28 @@ int main(void) {
     assert(!strcmp(q.call, "DL1ABC") && q.freq_hz == 14061000 && !strcmp(q.mode, "CW"));
     assert(!strcmp(q.rst_s, "599") && !strcmp(q.rst_r, "599"));
     assert(!strcmp(sent, "DL1ABC TU 73 CQ POTA de ON6URE pse k"));
+    cw_field_dx_decoded("DL1ABC"); /* the decoder redraws the old text */
+    assert(!*cw_field_dx_call() && !*cw_macro_expand("{HIS}", NULL, NULL));
 
     message = "{HIS} TU {LOG} {log} CQ";
+    cw_field_dx_decoded("DL1XYZ");
     cw_macro_send(message, false, 0);
     assert(field_log_read(LOG_PATH, &q, 1) == 2);
-    assert(!strcmp(sent, "DL1ABC TU CQ"));
+    assert(!strcmp(sent, "DL1XYZ TU CQ"));
 
-    his = "";
     cw_macro_send(message, false, 0);
     assert(field_log_read(LOG_PATH, &q, 1) == 2);
     assert(!strcmp(sent, " TU CQ"));
 
-    his = "F4ABC";
+    cw_field_dx_decoded("F4ABC");
     accept = false;
     cw_macro_send(message, false, 0);
     assert(field_log_read(LOG_PATH, &q, 1) == 2);
     accept = true;
+    save = false;
+    cw_macro_send(message, false, 0);
+    assert(!strcmp(cw_field_dx_call(), "F4ABC"));
+    save = true;
     message = "{HIS} TU";
     cw_macro_send(message, false, 0);
     assert(field_log_read(LOG_PATH, &q, 1) == 2);
@@ -115,13 +124,14 @@ int main(void) {
 
     state = CW_ENCODER_BEACON_WAIT;
     cw_macro_send("TU {LOG}", true, 0);
-    his = "DL1ABC";
+    cw_field_dx_decoded("DL1ABC");
     cw_macro_poll();
     assert(field_log_read(LOG_PATH, &q, 1) == 2);
     state = CW_ENCODER_BEACON;
     cw_macro_poll();
     cw_macro_poll();
     assert(field_log_read(LOG_PATH, &q, 1) == 3 && !strcmp(q.call, "F4ABC"));
+    assert(!strcmp(cw_field_dx_call(), "DL1ABC"));
     remove(LOG_PATH);
     puts("CW macro log passed");
 }

@@ -62,8 +62,8 @@ build/cw_macro.inc: $(SRC)/dialog_field.c Makefile
 	  /^static const char \*adif_mode\(/,/^}$$/; /^static void (log_where|parse_log_text)\(/,/^}$$/; \
 	  /^bool dialog_field_qso_log_ref\(/,/^}$$/' $< > $@
 
-MACRO_SRC := $(SRC)/cw_macro.c $(SRC)/cw_field.c $(SRC)/field/flog.c
-build/cw_macro_test: cw_macro_test.c build/cw_macro.inc $(MACRO_SRC) $(HDRS) $(SRC)/field/flog.h
+MACRO_SRC := $(SRC)/cw_macro.c $(SRC)/field/flog.c
+build/cw_macro_test: cw_macro_test.c build/cw_macro.inc $(SRC)/cw_field.c $(MACRO_SRC) $(HDRS) $(SRC)/field/flog.h
 	$(CC) $(GUI) -o $@ cw_macro_test.c $(MACRO_SRC) -Wl,--gc-sections -lm
 
 test: quick_log_x6100 quick_log_x6200 build/cluster_qso_test build/cw_macro_test

@@ -99,6 +99,8 @@ int32_t cparam_i_get(const ComputedParamInt *p) {
 }
 
 /* Stored messages and two lines to fill the queue through the middle of a letter. */
+static int stored = 4;
+
 int params_msg_cw_list(char (*out)[PARAMS_MSG_CW_LEN], int max) {
     if (max > 0) {
         snprintf(out[0], PARAMS_MSG_CW_LEN, "%s", "{HIS} de {CALL} tu {LOG}");
@@ -109,7 +111,8 @@ int params_msg_cw_list(char (*out)[PARAMS_MSG_CW_LEN], int max) {
         out[2][62] = 0;
     }
     if (max > 3) strcpy(out[3], "12345É");
-    return max < 4 ? max : 4;
+    for (int i = 4; i < stored && i < max; i++) snprintf(out[i], PARAMS_MSG_CW_LEN, "MSG %d", i + 1);
+    return max < stored ? max : stored;
 }
 
 lv_obj_t *dialog_init(lv_obj_t *parent) {
@@ -225,8 +228,6 @@ unsigned cw_encoder_done(void) {
     return done_no;
 }
 
-const char *panel_last_call(void) { return "OTHER"; }
-
 /* What reads the band (cw.cpp): the sinks the dialog registers; DeepCW, when chosen and there, while it reads for the
  * console */
 static void (*sink_text)(const char *, bool);
@@ -290,10 +291,13 @@ bool scheduler_put(scheduler_fn_t fn, void *arg, size_t arg_size) {
 
 static char log_line[64];
 static int  log_opened, logged;
+static bool save = true;
 
-void cw_field_log_qso(const char *line) {
+bool cw_field_log_qso(const char *line) {
+    if (!save) return false;
     snprintf(log_line, sizeof(log_line), "%s", line);
     logged++;
+    return true;
 }
 
 void cw_field_log_open_with(const char *line) {
@@ -547,6 +551,13 @@ static void dialog(void) {
     check(sends == 4 && !strcmp(sent_log[3], "DL1ABC DE ON6URE TU "), "a MSG > CW message, {HIS} the DX: [%s]", sent_log[3]);
 
     check(logged == 1 && !strcmp(log_line, "DL1ABC 589 599"), "{LOG} takes the console's Log QSO line [%s]", log_line);
+    hear("TU ");
+    pass(200);
+    check(strstr(qso_row(), "none") && strstr(qso_row(), "DL1ABC") && strstr(qso_row(), "589"),
+          "{LOG} clears DX and keeps the calls heard and reports [%s]", qso_row());
+    press(3, 1);
+    check(sends == 4 && logged == 1 && strstr(note, "DX"), "the previous station is no longer {HIS}");
+    press(0, 4); /* select the call from the list again */
     press(2, 2);
     check(log_opened == 1 && !strcmp(log_line, "DL1ABC 589 599"), "Log QSO: the box with [%s], nothing logged by itself", log_line);
 
@@ -586,7 +597,7 @@ static void dialog(void) {
     refuse_first_key = true;
     press(3, 1);
     pass(300);
-    check(sends == 7 && logged == 1, "the keyer started but its first key was refused");
+    check(sends == 7 && logged == 1 && !strstr(qso_row(), "none"), "a refused first key keeps DX");
     refuse_first_key = false;
 
     press(0, 3);
@@ -662,6 +673,7 @@ static void dialog(void) {
     press(0, 1);
     check(textarea_window_on_screen_keys() && sends == 0, "Send with an empty line opens the keyboard");
     textarea_window_set("DRAFT");
+    check(!dialog_cw_console_message(2) && !sends, "CapsLock+2 while typing in the popup does nothing");
     press(2, 2);
     check(log_opened == 1 && !strcmp(textarea_window_get(), "DRAFT"), "Log QSO leaves the draft alone");
     textarea_window_cancel();
@@ -688,10 +700,61 @@ static void dialog(void) {
     close_console();
 }
 
+static void shortcuts(void) {
+    int before = logged;
+
+    check(!dialog_cw_console_message(1), "a closed console leaves number chords alone");
+    stored = 8;
+    open_console();
+    mode = radio_mode_cwr;
+    type("draft 8");
+    check(dialog_cw_console_message(8) && sends == 1 && !strcmp(sent_log[0], "MSG 8 ") &&
+          !strcmp(typed(), "DRAFT 8"), "CapsLock+8 uses the second MSG page and keeps the draft");
+    lv_group_remove_obj(dialog_cw_console->obj);
+    check(!dialog_cw_console_message(2) && sends == 1, "no shortcut without keyboard focus");
+    close_console();
+
+    stored = 4;
+    open_console();
+    dialog_cw_console_message(8);
+    dialog_cw_console_message(1);
+    check(!sends && strstr(note, "DX"), "an absent slot and a missing {HIS} send nothing");
+    mode = radio_mode_usb;
+    dialog_cw_console_message(2);
+    mode = radio_mode_cw;
+    pass(200);
+    check(!sends && strstr(note, "CW"), "a shortcut outside CW queues nothing");
+    hear("CQ DE DL1EJD DL1EJD K ");
+    save = false;
+    dialog_cw_console_message(1);
+    pass(200);
+    check(sends == 1 && !strcmp(sent_log[0], "DL1EJD DE ON6URE TU ") && logged == before &&
+          !strstr(qso_row(), "none"), "CapsLock+1 uses the console DX and a failed save keeps it");
+    save = true;
+    keyer = CW_ENCODER_SEND;
+    dialog_cw_console_message(1);
+    type("DL1EJD/P");
+    press(0, 4);
+    check(sends == 1 && logged == before, "the shortcut waits behind the current send");
+    keyer = CW_ENCODER_IDLE;
+    pass(300);
+    check(sends == 2 && logged == before + 1 && !strcmp(log_line, "DL1EJD 599 ") &&
+          strstr(qso_row(), "DL1EJD/P"), "a queued log saves the original call and keeps the new DX");
+    dialog_cw_console_message(1);
+    pass(300);
+    check(sends == 3 && logged == before + 2 && strstr(qso_row(), "none"),
+          "CapsLock+1 logs once and clears the matching DX");
+    hear("DE G4AAA G4AAA K ");
+    pass(200);
+    check(!strstr(qso_row(), "none") && strstr(qso_row(), "G4AAA"), "a fresh DE fills DX again");
+    close_console();
+}
+
 int main(void) {
     display();
     model();
     dialog();
+    shortcuts();
     printf("cw console: %d of %d%s\n", good, cases, good == cases ? ": OK" : ": FAILED");
     return good == cases ? 0 : 1;
 }

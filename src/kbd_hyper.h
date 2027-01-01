@@ -35,7 +35,7 @@ typedef enum {
     HYPER_BAND_UP,      /* Up: the next band up, as the BAND keys */
     HYPER_BAND_DOWN,    /* Down: the next band down */
     HYPER_PTT,          /* Space: PTT on, the next one off */
-    HYPER_KEY_1,        /* 1 to 8, in order: CW messages 1-5 on the main screen, JTTY's macros 1-8 */
+    HYPER_KEY_1,        /* CW messages 1-5 on the main screen, 1-8 in CW Console, JTTY macros 1-8, RTTY 1-6 */
     HYPER_KEY_2,
     HYPER_KEY_3,
     HYPER_KEY_4,

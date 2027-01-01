@@ -38,7 +38,10 @@ const char *cw_field_dx_call(void);
 
 /* Log a QSO into the day's log: "CALL [rst sent [rst rcvd]]", the order of Field Ops' Log QSO; a report left out
  * is 599 in CW, 59 otherwise */
-void cw_field_log_qso(const char *text);
+bool cw_field_log_qso(const char *text);
+
+/* {LOG} from the main screen, MSG or CW Keyboard. Clear the saved DX only. */
+void cw_field_log_macro(const char *call);
 
 /* The "Log QSO" button: a line to type the QSO in (keyboard or on-screen keys) */
 void cw_field_log_open(void);
