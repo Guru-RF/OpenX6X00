@@ -1113,10 +1113,10 @@ one radio (issue [#787](https://github.com/Guru-RF/OpenX6X00/issues/787)): see
 | A menu with only `Erase app flash`, `Reboot` and `Exit` | One radio in #775 | No way from this menu into the updater is known: see below |
 | No menu, but `Invalid msp address(F0000000), goto IAP mode`, `IAP started` and `IAP wait connection` | The same radio, later | Choose nothing: the bootloader found no firmware it can start, and its updater is already running |
 
-Which bootloader has which menu is not known. Neither report of a menu gives
-the first line its bootloader prints. The only version reported so far is
-`XIEGU/VS bootloader started Jan 11 2025 12:46:45`, on the other radio in #775
-and on two X6200s that work, and none of these three reports shows a menu.
+Which bootloader has which menu is not known. One radio in #787 printed
+`XIEGU/VS bootmenu Jan 11 2025 12:46:45`, then `1. Erase app flash`,
+`2. Start IAP`, `3. Reboot` and `4. Exit`. Another report of that date says
+`XIEGU/VS bootloader started`, and two working X6200s showed no menu.
 
 **With only Erase, Reboot and Exit:** do not choose `Erase app flash`. It takes
 firmware away and puts none back. `Reboot`, `Exit` and switching the radio off
@@ -1133,9 +1133,10 @@ known to work on others:
   listed.
 - They chose Update, and the radio came back.
 
-These are menus of Xiegu's own system, not of OpenX6X00:
-[their photo](https://github.com/Guru-RF/OpenX6X00/issues/775#issuecomment-8286072933)
-after `Start IAP` shows that system, on a 13.8 V supply.
+These are menus of Xiegu's own system, not of OpenX6X00.
+[Their photo](https://github.com/Guru-RF/OpenX6X00/issues/775#issuecomment-8286072933)
+after `Start IAP` shows that screen, with `BASEBAND DISCONNECTED` and 13.6 V
+on it. The Firmware update they used is not in that photo.
 
 When the radio's screen stays dark instead, this is where the written
 steps end. How gdyuldin sends the file from the computer is not written down
