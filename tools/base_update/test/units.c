@@ -7,8 +7,9 @@
  *  frame, and the file check: the base files known here taken (when build/base_update has them), anything else refused;
  *  and OpenX6X00's own: a file named as one (src/base_ours.h) is taken when it is a line of the list, the writer's or
  *  one given with --list, and refused otherwise, gdyuldin's own v1.2.4 with it. The release the GUI's start offers
- *  (BASE_OURS_VER) is the list's first of ours. And the two rules before a write (src/base_gate.h): which file a base
- *  takes by its version, and the external supply read from its packets.
+ *  (BASE_OURS_VER) is the list's first of ours. And the two rules before an X6200's base is written (src/base_gate.h):
+ *  which file it takes by its version, and the external supply read from its packets; an X6100's takes every file of
+ *  its own, whatever version it says.
  */
 
 #define main base_flash_main
@@ -98,7 +99,8 @@ static size_t slip(const uint8_t *p, size_t n, uint8_t *out) {
     return k;
 }
 
-/* The two rules before a write (src/base_gate.h), as the notice, the window and the writer ask them */
+/* The two rules before an X6200's base is written (src/base_gate.h), as the notice, the window and the writer ask
+ * them; and the writer's first on an X6100, which has neither */
 static void gate_tests(void) {
     static const struct { const char *base; bool first; } bases[] = {
         {"1.0.7", true}, {"1.0.6", true}, {"1.0.3", true}, {"1.0.0", true}, {"0.9.9", true}, {"V1.0.7", true},
@@ -107,13 +109,14 @@ static void gate_tests(void) {
         {"1.2.4-rfg10", false}, {"1.2.4-f57b812", false}, {"2.0.0", false},
     };
     static const char *others[] = {BASE_OURS_VER, "1.2.4-rfg3", "9.9.9-rfg1", "1.0.7", "1.0.6", "1.0.9", "unknown"};
-    static const struct { model_t m; size_t len; uint32_t crc; const char *what; } form[] = {
-        {MODEL_X6200, 552, 0x593a5eae, "an X6200 base's, 552 bytes"},
-        {MODEL_X6200, 2088, 0xe2d2aff5, "an X6200 base's before 1.0.7, 2088 bytes"},
-        {MODEL_X6100, 4136, 0x798daa7e, "an X6100 base's, 4136 bytes"},
+    static const char *x6100_files[] = {"V1.1.8", "V1.1.9", "V1.1.9-tx1a2-test", "unknown"};
+    static const struct { size_t len; uint32_t crc; const char *what; } form[] = {
+        {552, 0x593a5eae, "an X6200 base's packets, 552 bytes"},
+        {2088, 0xe2d2aff5, "an X6200 base's before 1.0.7, 2088 bytes"},
     };
     static uint8_t p[PACKET_MAX], s[2 * PACKET_MAX];
     char           what[160];
+    bool           takes = true;
 
     for (size_t i = 0; i < sizeof(bases) / sizeof(bases[0]); i++) {
         bool first = bases[i].first, ok = base_gate_first(bases[i].base) == first;
@@ -129,11 +132,23 @@ static void gate_tests(void) {
     expect(!base_gate_supply(0) && !base_gate_supply(129) && base_gate_supply(130) && base_gate_supply(138) &&
                !base_gate_supply(-1), "a write starts at 13.0 V, not at 12.9 V, at 0.0 V or without a reading");
 
+    model = MODEL_X6100;
+    for (size_t i = 0; i < 2 * sizeof(bases) / sizeof(bases[0]); i++) {
+        base_runs = i % 2;                                      /* --recover has one that does not run */
+        for (size_t k = 0; k < sizeof(x6100_files) / sizeof(x6100_files[0]); k++) {
+            image_ver = x6100_files[k];
+            takes     = takes && first_gate(bases[i / 2].base);
+        }
+    }
+    expect(takes, "an X6100's base takes its files whatever version it says, older than 1.0.8 or none at all");
+    model     = MODEL_X6200;
+    base_runs = false;
+    image_ver = NULL;
+
     for (size_t i = 0; i < sizeof(form) / sizeof(form[0]); i++) {
         size_t len = form[i].len;
         bool   ok;
 
-        model = form[i].m;
         make_packet(p, len, 130, form[i].crc);
         ok = packet_supply(p, len) == 130 && packet_supply(p, len - 1) < 0;
         ok = ok && packet_supply(s, slip(p, len, s)) == 130;
@@ -148,12 +163,8 @@ static void gate_tests(void) {
             p[at] ^= 0x10;
         }
         p[len - PACKET_SUPPLY] = 138;
-        ok    = ok && packet_supply(p, len) < 0;
-        model = form[i].m == MODEL_X6200 ? MODEL_X6100 : MODEL_X6200;
-        make_packet(p, len, 130, form[i].crc);
         ok = ok && packet_supply(p, len) < 0;
-        snprintf(what, sizeof(what), "the supply is read from %s, by the CRC of the GUI's library, and from no other",
-                 form[i].what);
+        snprintf(what, sizeof(what), "the supply is read from %s, by the CRC of the GUI's library", form[i].what);
         expect(ok, what);
     }
     model = MODEL_NONE;

@@ -4,7 +4,8 @@ simulated X6200 bases that say on I2C which version they run and send their appl
 in them (packets.py). Refused is exit 1 with the reason in the log, and not one byte to the base: no bootloader asked
 for, so nothing erased. Written is the whole file, through a bootloader that answers as Xiegu's does (sim.py has the
 ways that one fails). The files are stand-ins with the names and sizes of the real ones, let through by their sums in
-place of the real ones'. flash.sh is run too, with a writer built before the rules.
+place of the real ones'. flash.sh is run too, with a writer built before the rules, and with one that held an X6100 to
+them. An X6100, which has neither, is sim6100.py's.
 
     gate.py CC STUB_DIR WORK_DIR
 
@@ -172,10 +173,10 @@ def run(name, cc, stub, work, src, files):
         name, 'refused' if reason else 'written', rc, len(asked), len(got), path['log'])
 
 
-def flash_sh(work, writer, goes_on):
+def flash_sh(work, built, writer, goes_on):
     """flash.sh with this writer in build/base_update: it goes on to the radio (here an ssh and an scp of the test's own,
-    which only say that they were called), or stops before it with a writer that was built without the rules"""
-    top = os.path.join(work, 'new' if goes_on else 'old')
+    which only say that they were called), or stops before it when the writer does not have the rules as they are now"""
+    top = os.path.join(work, built)
     for d in ('tools', 'bin', 'build/base_update'):
         os.makedirs(os.path.join(top, d), exist_ok=True)
     for link, to in (('tools/base_update', HERE), ('rootfs', os.path.join(HERE, '../../rootfs'))):
@@ -195,8 +196,8 @@ def flash_sh(work, writer, goes_on):
                        stderr=subprocess.STDOUT, env=dict(os.environ, HOME=top, PATH=os.path.join(top, 'bin') + ':' +
                                                           os.environ['PATH']))
     good = r.returncode != 0 and os.path.exists(called) == goes_on and (b'was built before' in r.stdout) != goes_on
-    return good, 'flash.sh with a writer built ' + ('with the rules goes on to the radio' if goes_on else
-                                                    'before the rules stops before it asks for the radio')
+    return good, 'flash.sh with a writer built %s the rules %s' % (
+        built, 'goes on to the radio' if goes_on else 'stops before it asks for the radio')
 
 
 def main():
@@ -207,8 +208,10 @@ def main():
     # a process for each: a writer refuses a port that anybody but the one who lent it has open
     with multiprocessing.Pool(len(SCENARIOS)) as pool:
         results = pool.starmap(run, [(n, cc, stub, work, src, files) for n in SCENARIOS], chunksize=1)
-    results.append(flash_sh(work, open(os.path.join(work, '00', 'writer'), 'rb').read(), True))
-    results.append(flash_sh(work, b'a writer of before', False))
+    results.append(flash_sh(work, 'with', open(os.path.join(work, '00', 'writer'), 'rb').read(), True))
+    results.append(flash_sh(work, 'before', b'a writer of before', False))
+    results.append(flash_sh(work, 'with an X6100 under', b'every write by the rules of base_gate.h: Xiegu\'s 1.0.8 '
+                            b'first, and none under 13.0 V at the DC input\n', False))
     for good, line in results:
         print('%s  %s' % ('PASS' if good else 'FAIL', line))
     return 0 if all(good for good, _ in results) else 1

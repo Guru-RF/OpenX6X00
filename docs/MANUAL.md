@@ -1154,9 +1154,10 @@ low while the base is reset, as Xiegu's own X6100 updater does. More in
   An X6200 file is refused.
 - As Xiegu asks: a 13.8 V supply of 3 A or more, the battery out, and the
   radio not switched off while it writes.
-- Under 13.0 V at the DC input, or on the battery alone, nothing is written.
-  gdyuldin's patched base r13 reports its supply as 0 V, so a radio that runs
-  it is refused too.
+- See to the supply yourself: on an X6100 the writer does not check it, nor
+  which version the base runs. Those two rules are the X6200's. gdyuldin's
+  patched base r13 reports its supply as 0 V, and is written over like any
+  other.
 - Checked on one X6100 on 15 November 2026: the test base written and
   Xiegu's V1.1.8 back, the base's calibration the same after each.
 

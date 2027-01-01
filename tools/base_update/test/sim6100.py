@@ -2,9 +2,9 @@
 """A simulated X6100 base for base_flash, on this computer: base_flash.c built with its port on a pseudo-terminal, its
 GPIO lines as a log (GPIO_LOG) and its base's I2C answer made up (SIM_BASE_VERSION), run as on the radio, against a
 fake base that streams like its application until its key line is low while its reset is let go, then greets as the
-bootloader does ('A'), answers 'r' and 'p', asks for XMODEM with 'C's and takes the packets, or fails in one way; or
-whose packets have an external supply no write starts on (src/base_gate.h), or which sends none.
-tools/base_update/test/run.sh runs them all.
+bootloader does ('A'), answers 'r' and 'p', asks for XMODEM with 'C's and takes the packets, or fails in one way. An
+X6100 has neither of the X6200's two rules (src/base_gate.h): it is written whatever supply its packets have, without
+them, and from a base older than 1.0.8. tools/base_update/test/run.sh runs them all.
 
     sim6100.py CC SRC STUB_DIR WORK_DIR XGF MODE [TAG]
 
@@ -25,7 +25,7 @@ sys.dont_write_bytecode = True
 import packets
 
 # mode: (exit status, a line base_flash must log, the bytes received == the file, the GPIO log must end with the
-# application started again (key line up, reset pulsed), extra arguments)
+# application started again (key line up, reset pulsed), extra arguments). None of the logs has a word about the supply
 MODES = {
     'ok':       (0, '1k xmodem send finished.', True, False, []),
     'zeros':    (0, '1k xmodem send finished.', True, False, []),        # 0 bytes before the answers: passed over
@@ -37,12 +37,17 @@ MODES = {
     'nak':      (3, '1k xmodem bad packet, pn= 100', False, False, []),
     'eot':      (3, '1k xmodem error, = 0 (after EOT)', True, False, []),
     'x6200dt':  (1, 'refused: nothing was sent to the base', False, False, []),   # an X6100 file on an X6200
-    'low':      (1, 'refused: the external supply reads 12.9 V', False, False, []),
-    'battery':  (1, 'refused: the external supply reads 0.0 V', False, False, []),
-    'nosupply': (1, 'refused: the base sent no reading of its external supply', False, False, []),
+    # What an X6200 is refused for, and an X6100 is not
+    'low':      (0, '1k xmodem send finished.', True, False, []),        # its packets say 12.9 V
+    'battery':  (0, '1k xmodem send finished.', True, False, []),        # 0.0 V, as gdyuldin's r13 reports its supply
+    'nosupply': (0, '1k xmodem send finished.', True, False, []),        # it sends none
+    'old':      (0, '1k xmodem send finished.', True, False, []),        # its base is older than 1.0.8, and says 0.0 V
+    'recover':  (0, '1k xmodem send finished.', True, False, ['--recover']),     # no application: no version either
+    'check':    (0, 'check done: nothing was sent to the base', False, False, []),       # --check, at 0.0 V
 }
-REFUSED = ('x6200dt', 'low', 'battery', 'nosupply')     # the base not asked for anything: no line moved, nothing sent
-SUPPLY = {'low': 129, 'battery': 0}                     # in 0.1 V; the others' 13.8 V
+UNTOUCHED = ('x6200dt', 'check')                # the base not asked for anything: no line moved, nothing sent
+SILENT = ('x6200dt', 'nosupply', 'recover')     # the base sends nothing until its bootloader runs
+SUPPLY = {'low': 129, 'battery': 0, 'old': 0, 'check': 0}       # in 0.1 V; the others' 13.8 V
 
 cc, src, stub, work, xgf_path, mode = sys.argv[1:7]
 tag = sys.argv[7] if len(sys.argv) > 7 else mode
@@ -65,19 +70,19 @@ open(chipp, 'wb').close()
 open(i2cp, 'wb').close()
 # The base's version kept for the boot logo (src/base_seen.h), as in sim.py: here the base says what it runs when it is
 # back after a write or a dry run, and that is kept
-VERSION = 'V1.1.8 Sep 15 2024,15:22:37'
+VERSION = 'V1.0.3 Jan 01 2022,12:00:00' if mode == 'old' else 'V1.1.8 Sep 15 2024,15:22:37'     # old: a made-up one
+says = [] if mode == 'recover' else ['-DSIM_BASE_VERSION="%s"' % VERSION]       # else nothing answers on I2C
 seenp = os.path.join(work, 'base_version6100_' + tag)
 with open(seenp, 'w') as f:
     f.write('V1.1.6 Aug 24 2023,14:39:01\n')
-want_seen = VERSION if want_rc == 0 else 'V1.1.6 Aug 24 2023,14:39:01' if mode in REFUSED else ''
+want_seen = 'V1.1.6 Aug 24 2023,14:39:01' if mode in UNTOUCHED else VERSION if want_rc == 0 and says else ''
 here = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 subprocess.run([cc, '-O1', '-w', '-I', stub, '-I', here, '-DUART="%s"' % os.ttyname(s), '-DI2C_BUS="%s"' % i2cp,
                 '-DBACK_WAIT_S=2', '-DDT_COMPAT="%s"' % dtp, '-DGPIO_CHIP="%s"' % chipp, '-DGPIO_LOG="%s"' % gpiop,
-                '-DGREET_TRIES=3', '-DERASE_MS=1500', '-DSIM_BASE_VERSION="%s"' % VERSION, '-DBASE_SEEN="%s"' % seenp,
-                '-o', binp, src], check=True)
+                '-DGREET_TRIES=3', '-DERASE_MS=1500', '-DBASE_SEEN="%s"' % seenp, '-o', binp, src] + says, check=True)
 log = open(logp, 'w')
-p = subprocess.Popen([binp, '--flash', xgf_path, '--yes', '--test-ok', '--held-by', str(os.getpid())] + extra,
-                     stdout=log, stderr=subprocess.STDOUT)
+p = subprocess.Popen([binp] + (['--check', xgf_path] if mode == 'check' else ['--flash', xgf_path, '--yes']) +
+                     ['--test-ok', '--held-by', str(os.getpid())] + extra, stdout=log, stderr=subprocess.STDOUT)
 
 
 def rd(n, t):
@@ -119,16 +124,16 @@ def in_boot():
 
 t0 = time.time()
 state, got, seq, sent = 'app', bytearray(), 1, b''
-if mode not in ('x6200dt', 'nosupply'):         # its packets, until the supply in them is read (a dry run does not ask)
+if mode not in SILENT:                          # its application's packets, until it is held in reset
     packets.until_read(m, [packets.packet(packets.X6100, SUPPLY.get(mode, 138))],
-                       lambda: p.poll() is not None or 'the base: hang-up' in open(logp).read())
+                       lambda: p.poll() is not None or '204=1' in gpio() or time.time() - t0 > 20)
 while p.poll() is None and time.time() - t0 < 60:
-    if mode in REFUSED:
+    if mode in UNTOUCHED:
         sent += rd(4096, 0.05)
         continue
     if state == 'app':
-        try:
-            os.write(m, b'\x55' * 32)           # the application's stream, until the base is reset into its bootloader
+        try:                                    # the application's stream, until the base is reset into its bootloader
+            os.write(m, b'' if mode in SILENT else b'\x55' * 32)
         except OSError:
             pass
         sent += rd(4096, 0.01)
@@ -176,19 +181,22 @@ while p.poll() is None and time.time() - t0 < 60:
 if p.poll() is None:
     p.kill()
 p.wait()
-sent += rd(4096, 0.1) if mode in REFUSED else b''
+sent += rd(4096, 0.1) if mode in UNTOUCHED else b''
 log.close()
 same = bytes(got) == xgf + b'\xff' * (-len(xgf) % 1024)
 g = [x for x in gpio() if x]
 restarted = g[-6:] == ['203=1', '204=1', '204 free', '204=0', '204 free', '203 free']
 # The way in, always first when the base was asked at all: key low, reset high, reset low and let go
 way_in = g[:4] == ['203=0', '204=1', '204 free', '204=0'] and '203=1' in g and '203 free' in g
-logged = want_line in open(logp).read()
+text = open(logp).read()
+logged = want_line in text
+asked = 'external supply' in text or 'reading of the supply' in text        # the X6200's second rule
 seen = open(seenp).read().strip() if os.path.exists(seenp) else ''
-good = p.returncode == want_rc and logged and same == want_data and seen == want_seen and \
+good = p.returncode == want_rc and logged and not asked and same == want_data and seen == want_seen and \
     (restarted if want_restart else True) and \
-    (not g if mode in REFUSED else way_in) and not (mode in REFUSED and sent)
-print('%s %-8s exit %d (want %d), %3d packets, data %s, gpio %s, "%s" %s, version kept: %s, %.0f s' % (
+    (not g if mode in UNTOUCHED else way_in) and not (mode in UNTOUCHED and sent)
+print('%s %-8s exit %d (want %d), %3d packets, data %s, gpio %s, "%s" %s, version kept: %s%s, %.0f s' % (
     'PASS' if good else 'FAIL', 'x6100-' + tag, p.returncode, want_rc, seq - 1, '== file' if same else '!= file',
-    ','.join(g) or '-', want_line, 'logged' if logged else 'NOT logged', seen or 'none', time.time() - t0))
+    ','.join(g) or '-', want_line, 'logged' if logged else 'NOT logged', seen or 'none',
+    ', its supply ASKED FOR' if asked else '', time.time() - t0))
 sys.exit(0 if good else 1)

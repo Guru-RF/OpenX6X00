@@ -106,16 +106,17 @@ IF shift: V1.1.9 or the patched base goes on it first. Before a release that has
 
 ## The two rules before a base firmware is written, on a radio (#775)
 
-An X6200 whose base is older than Xiegu's 1.0.8 is offered 1.0.8 and takes no other file, and no write starts under
-13.0 V at the DC input, on the X6100 neither (src/base_gate.h). The writer reads the supply from the packets the base's
-application sends. Host tests: tools/base_update/test (`run.sh`), tools/x6200_ext_page; the X6200's screens on the PC.
-Nothing has run on a radio and no base was written. Only the last point writes one:
+An X6200 whose base is older than Xiegu's 1.0.8 is offered 1.0.8 and takes no other file, and no write to an X6200
+starts under 13.0 V at the DC input (src/base_gate.h). The writer reads the supply from the packets the base's
+application sends. An X6100 has neither rule. Host tests: tools/base_update/test (`run.sh`), tools/x6200_ext_page; the
+X6200's screens on the PC. Nothing has run on a radio and no base was written. Only the last two points write one:
 
 - **Refused, an X6200 on 1.0.8 or later**, with the file of the release it runs already: the supply at 12.5 V with the
   battery in, then the battery alone. Flash in the window says "Not written" and what the top line shows.
   `flash.sh --flash` says "refused: the external supply reads 12.5 V", then 0.0 V, and the GUI is back on the same base.
   This is the first time the writer reads real packets.
-- **The same on the X6100**, over SSH.
+- **An X6100 on gdyuldin's r13**, over SSH: `flash.sh --flash --file` with Xiegu's V1.1.8 writes it, and the log has
+  nothing about the supply.
 - **An X6200 still on 1.0.7 or older, 13.8 V**: the notice at the start and the window have 1.0.8 and nothing else, and
   `flash.sh --check --to 1.2.4-rfg10` refuses. Then 1.0.8 written, the radio switched on again: the notice offers
   OpenX6X00's own base.

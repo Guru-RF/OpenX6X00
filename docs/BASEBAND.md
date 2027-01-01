@@ -66,8 +66,8 @@ The X6100's baseband is written by the same writer from a computer over
 SSH, `tools/base_update/flash.sh --file` with Xiegu's X6100 file (V1.1.8,
 V1.1.9) or RF.Guru's test base, the X6100's way into its bootloader (its Morse
 key line held low while the base is reset); `--dry-run` goes in and out again
-without writing ([manual](MANUAL.md#the-x6100s-base-firmware)). Under 13.0 V
-at the DC input it writes nothing there either.
+without writing ([manual](MANUAL.md#the-x6100s-base-firmware)). The X6200's
+two rules, 1.0.8 first and 13.0 V or more, do not hold here.
 
 ## Updating the baseband with Xiegu's own system
 
