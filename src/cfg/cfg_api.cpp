@@ -146,6 +146,7 @@ ParamInt         *cfg_zello_pause         = nullptr;
 ParamInt         *cfg_zello_id            = nullptr;
 ParamInt         *cfg_zello_id_min        = nullptr;
 ParamInt         *cfg_svx_talk_bt         = nullptr;
+ParamInt         *cfg_svx_profile         = nullptr;
 ParamInt         *cfg_svx_to_rf           = nullptr;
 ParamInt         *cfg_svx_to_svx          = nullptr;
 ParamInt         *cfg_svx_limit           = nullptr;
@@ -449,6 +450,7 @@ void cfg_api_init(void (*on_db_error)(const char *)) {
     cfg_zello_id         = &cfg_sm.p_zello_id;
     cfg_zello_id_min     = &cfg_sm.p_zello_id_min;
     cfg_svx_talk_bt      = &cfg_sm.p_svx_talk_bt;
+    cfg_svx_profile      = &cfg_sm.p_svx_profile;
     cfg_svx_to_rf        = &cfg_sm.p_svx_to_rf;
     cfg_svx_to_svx       = &cfg_sm.p_svx_to_svx;
     cfg_svx_limit        = &cfg_sm.p_svx_limit;

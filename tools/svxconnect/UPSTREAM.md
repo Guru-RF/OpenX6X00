@@ -1,7 +1,8 @@
 # SVXConnect (built from source, patched)
 
 SVXConnect-CLI is a client for SvxLink reflectors (protocol v3: a TLS login with a client
-certificate the reflector's sysop signs, voice as Opus over AES-128-GCM UDP, talkgroups), by
+certificate the reflector's sysop signs, voice as Opus over AES-128-GCM UDP, talkgroups; with
+our patch 0005 protocol v2 too: an auth key, nothing encrypted), by
 Joeri Van Dooren (ON6URE) / Guru-RF, in plain C. On the radio it is the SVXConnect app's
 helper: the GUI starts `svxconnect --stdio`, sends it the app's commands and takes its events
 and its audio over one socket (src/svx.c).
@@ -34,9 +35,10 @@ are ours.
 
 ## Our patches (`patches/`, to take upstream)
 
-All four are new code paths beside the existing ones: a build without the new switches is the
-same program, and the project's own tests pass with and without them (also built for ARMv7
-and run under qemu with OpenSSL 1.1.1).
+All five are new code paths beside the existing ones: a build without the new switches, and a
+configuration without `protocol = 2`, is the same program (but for 0005 taking the control
+characters out of a reflector's strings, with v3 too), and the project's own tests pass with and
+without them (also built for ARMv7 and run under qemu with OpenSSL 1.1.1).
 
 1. `0001` Audio: `src/audio/dev_pipe.c`, a backend for a host program that carries the audio
    (`make AUDIO=pipe`), and `svx_audio_host_attach()` / `svx_audio_host_feed()` in `dev.h`
@@ -49,9 +51,20 @@ and run under qemu with OpenSSL 1.1.1).
 3. `0003` Tests: the fake reflector's `FR_SCRIPT` (talkers, Opus audio, errors, a report of
    what the client did) and `tests/fakerefl_main.c`, the fake as a program (`make fakerefl`).
 4. `0004` Build: `make TUI=0`, no terminal interface and no ncurses (`src/ui/ui_none.c`).
+5. `0005` Protocol 2 (#773): `protocol = 2` and `auth_key_file` in the configuration, and a
+   `name` for it. The login is an answer to the reflector's challenge made with the auth key
+   (HMAC-SHA1), then the same messages as in v3, the voice in the clear. The key is read from a
+   file of its own, never from the configuration or the command line: the reflector it belongs
+   to on the first line, the key on the second. For any other reflector it is not used, so a
+   mix-up sends nothing made with it to a server it is not for. Written from
+   recordings of SvxLink 24.02's reflector (`tools/svxnode/recorded`) and this project's v3 code,
+   not from SvxLink's source, which is GPL.
 
 ## Seen while integrating (not patched, to raise upstream)
 
+- The thread sanitizer names two races in the v3 login, with and without our patches: the
+  `done` flag of `tls_global_init()` (`src/common/tls.c`), and the certificate that the main
+  thread and the connecting one both read through `cert_assess()`. No fault was seen from either.
 - `example.conf` says `default_tg = 0` starts monitoring only; `tgm_init()` selects the first
   switchable talkgroup instead (`tg 0` from the control commands does give monitoring only).
   The radio's web page says what the program does.

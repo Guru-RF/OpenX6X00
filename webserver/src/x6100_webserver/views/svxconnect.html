@@ -2,13 +2,33 @@
 <h2><svg class="i"><use href="#i-network"/></svg>SVXConnect</h2>
 <p class="sub">The radio on an SvxLink reflector's talkgroups, over the internet only: nothing of it goes on the air. On the radio: APP &gt; SVXConnect, Connect. The talkgroups you hear play on the speaker at the radio's volume; to talk press the radio's PTT key (or Talk) and speak into the hand mic, without the hand mic's own PTT. The radio connects to the reflector only while the app is connected, and never at boot.</p>
 
-<form class="dp-card" id="acc">
-  <div class="dp-head"><span class="dp-ico"><svg class="i"><use href="#i-network"/></svg></span><div><h3>Reflector<span class="eff">Takes effect: at the next Connect</span></h3><p>The reflector, and the callsign and e-mail that go into the certificate request its sysop signs. The talkgroups as on the reflector's own page: a + after a number gives it priority (up to +++), so its talkers pull the radio over from a quieter one.</p></div></div>
+<div class="dp-card">
+  <div class="dp-head"><span class="dp-ico"><svg class="i"><use href="#i-list"/></svg></span><div><h3>Reflectors</h3><p>One profile for each reflector you use, 8 at most: its host, callsign and talkgroups, and a certificate or an auth key of its own, which no other reflector gets. The radio connects to the one chosen there, with Profile in APP &gt; SVXConnect; choosing one here only shows it.</p></div></div>
   <div class="dp-row">
-    <div class="dp-lbl"><label for="callsign"><b>Callsign</b></label><span>Yours, as the reflector knows it; also the key's name. A new callsign needs a new certificate</span></div>
-    <div class="dp-ctl"><input id="callsign" type="text" autocomplete="off" autocapitalize="characters" spellcheck="false" maxlength="16"></div>
+    <div class="dp-lbl"><label for="profile"><b>Shown below</b></label><span class="status" id="list-status"></span></div>
+    <div class="dp-ctl" style="flex:0 1 auto;min-width:0"><select id="profile" style="min-width:0"></select> <button type="button" id="add">Add</button> <button type="button" id="remove-profile">Remove</button></div>
+  </div>
+</div>
+
+<form class="dp-card" id="acc">
+  <div class="dp-head"><span class="dp-ico"><svg class="i"><use href="#i-network"/></svg></span><div><h3>Reflector<span class="eff">Takes effect: at the next Connect</span></h3><p>The reflector, and what its sysop knows you by. The talkgroups as on the reflector's own page: a + after a number gives it priority (up to +++), so its talkers pull the radio over from a quieter one.</p></div></div>
+  <div class="dp-row">
+    <div class="dp-lbl"><label for="name"><b>Name</b></label><span>What the radio's Profile button calls it; empty the reflector's host name</span></div>
+    <div class="dp-ctl"><input id="name" type="text" autocomplete="off" maxlength="24"></div>
   </div>
   <div class="dp-row">
+    <div class="dp-lbl"><label for="protocol"><b>Protocol</b></label><span class="v3">V3, SvxLink 25.05 and later: a certificate its sysop signs (below). What is said is encrypted on the way</span><span class="v2">V2, SvxLink before 25.05: an auth key its sysop gives. Nothing is encrypted and nothing proves which server answers, so others on the way can listen, and could put in words of their own. You can listen and talk, but it never goes out on the air (SVX&gt;RF stays off)</span></div>
+    <div class="dp-ctl"><select id="protocol"><option value="3">V3, certificate</option><option value="2">V2, auth key</option></select></div>
+  </div>
+  <div class="dp-row">
+    <div class="dp-lbl"><label for="callsign"><b>Callsign</b></label><span class="v3">Yours, as the reflector knows it; also the key's name. A new callsign needs a new certificate</span><span class="v2">Yours, as the sysop has it with the auth key</span></div>
+    <div class="dp-ctl"><input id="callsign" type="text" autocomplete="off" autocapitalize="characters" spellcheck="false" maxlength="16"></div>
+  </div>
+  <div class="dp-row v2">
+    <div class="dp-lbl"><label for="auth_key"><b>Auth key</b></label><span><b id="key-state" style="display:inline;font-size:inherit"></b>. The password the sysop gave you for the callsign (AUTH_KEY in an SvxLink configuration, without the quotes around it); empty keeps it. It stays on the radio, readable by root only, out of the backups, and is for this reflector only: another host needs it typed again. Saved, it is never shown again</span></div>
+    <div class="dp-ctl"><input id="auth_key" type="password" autocomplete="new-password" maxlength="128" placeholder="New auth key (empty = keep)"></div>
+  </div>
+  <div class="dp-row v3">
     <div class="dp-lbl"><label for="email"><b>E-mail</b></label><span>In the request, so the sysop can reach you</span></div>
     <div class="dp-ctl"><input id="email" type="email" autocomplete="off" spellcheck="false" maxlength="100"></div>
   </div>
@@ -55,12 +75,13 @@
   <div class="dp-body" style="border-top:1px solid #1a283c">
     <div class="actions" style="margin-top:0">
       <button type="submit" class="primary">Save</button>
+      <button type="button" class="v2" id="clear-key">Clear auth key</button>
       <span class="status" id="status"></span>
     </div>
   </div>
 </form>
 
-<div class="dp-card" id="cert-card">
+<div class="dp-card v3" id="cert-card">
   <div class="dp-head"><span class="dp-ico"><svg class="i"><use href="#i-key"/></svg></span><div><h3>Certificate</h3><p>The reflector lets in a radio with a certificate its sysop signed. Request makes a key on the radio and sends the request with your callsign and e-mail; the sysop signs it by hand, which can take minutes or days, and the radio asks again every 30 seconds until it is signed (this page can be closed meanwhile; Stop and a new Request carry on with the same request). With a certificate, Request asks the reflector whether it still takes it. The reflector renews it by itself once two thirds of its time have gone, while the app is connected. The key and the certificate stay on the radio, readable by root only, out of the backups and off the Files page.</p></div></div>
   <div class="dp-row">
     <div class="dp-lbl"><b>Now</b><span id="cert-detail"></span></div>
@@ -74,7 +95,7 @@
       <span class="status" id="cert-status"></span>
     </div>
     <pre id="enroll-log" class="meta" style="white-space:pre-wrap;max-height:16em;overflow:auto"></pre>
-    <p class="meta">The app's connection report: /mnt/app_logs/svxconnect.txt on the Files page, the last request's: svxconnect-enroll.txt; never with the key in them.</p>
+    <p class="meta">The app's connection report: /mnt/app_logs/svxconnect.txt on the Files page, the last request's: svxconnect-enroll.txt there (svxconnect-enroll-2.txt for the second reflector, and so on); never with the key in them.</p>
   </div>
 </div>
 
@@ -108,25 +129,48 @@ var certWords = function(c, e) {
   return [c.status, ""];
 }
 
+var current = null;     /* the profile shown: its number, 0 one not saved yet */
 var poll = null;
+var stopPoll = function() { if (poll) { clearInterval(poll); poll = null; } }
+
 var renderCert = function(d) {
-  const c = d.cert, e = d.enroll, w = certWords(c, e);
+  if (d.profile !== current) return;    /* the answer about one left since */
+  const c = d.cert || {status: "unknown", why: "Save the settings first"}, e = d.enroll, w = certWords(c, e);
   $("#cert-state").text(w[0]);
   $("#cert-detail").text(w[1]);
-  $("#enroll").prop("disabled", e.running || !d.saved).text(c.usable ? "Check with the reflector" : "Request");
+  $("#enroll").prop("disabled", e.running || !d.saved || !d.cert).text(c.usable ? "Check with the reflector" : "Request");
   $("#stop").prop("disabled", !e.running);
   $("#remove").prop("disabled", e.running || !(c.usable || c.request || ["expired", "unreadable", "not yet valid"].includes(c.status)));
   $("#enroll-log").text(e.log.join("\n"));
-  if (e.running && !poll) poll = setInterval(function() { $.get('/api/svxconnect', {}, renderCert); }, 5000);
-  if (!e.running && poll) { clearInterval(poll); poll = null; }
+  $("#remove-profile").prop("disabled", e.running || !d.saved);
+  if (e.running && !poll) poll = setInterval(function() { $.get('/api/svxconnect', {profile: current}, renderCert); }, 5000);
+  if (!e.running) stopPoll();
+}
+
+/* What the protocol chosen asks for: a certificate or an auth key */
+var showProtocol = function() {
+  const v2 = $("#protocol").val() === "2";
+  $(".v2").toggle(v2);
+  $(".v3").toggle(!v2);
 }
 
 var render = function(d) {
-  const c = d.conf;
+  const c = d.conf, list = $("#profile").empty();
+  stopPoll();
+  current = d.profile;
+  d.profiles.forEach(function(p) { list.append($("<option>").val(p.n).text(p.name + " (V" + p.protocol + ")")); });
+  if (!d.saved) list.append($("<option>").val(d.profile).text("New, not saved yet"));
+  list.val(d.profile);
+  $("#add").prop("disabled", !d.saved || d.profiles.length >= d.most);
+  $("#status, #cert-status, #list-status").removeClass("error").empty();
+  $("#name").val(c.name); $("#protocol").val(c.protocol); $("#auth_key").val("");
+  $("#key-state").text(d.auth_key ? "Set" : "Not set");
+  $("#clear-key").prop("disabled", !d.auth_key);
   $("#callsign").val(c.callsign); $("#email").val(c.email); $("#reflector").val(c.reflector); $("#port").val(c.port);
   $("#switchable").val(c.switchable); $("#monitored").val(c.monitored); $("#default_tg").val(c.default_tg);
   $("#lock").prop("checked", c.lock_on_start); $("#linger").val(c.linger_seconds); $("#idle").val(c.idle_seconds);
   $("#txto").val(c.tx_timeout_sec); $("#roger").prop("checked", c.roger_beep); $("#location").val(c.location);
+  showProtocol();
   form.reset();
   renderCert(d);
 }
@@ -146,12 +190,34 @@ var post = function(url, data, done, ms, statusId) {
   });
 }
 
-$.get('/api/svxconnect', {}, render);
+var show = function(n) {
+  $.get('/api/svxconnect', n === null ? {} : {profile: n}, render)
+   .fail(function(xhr, why) { $("#profile").val(current); showStatus("#list-status", x6100FailText(xhr, why), true); });
+}
+var leave = function() { return !EditFlow.dirty($("#acc")) || confirm("The changes below are not saved. Leave them?"); }
+
+show(null);
+$("#protocol").on("change", showProtocol);
+$("#profile").on("change", function() {
+  if (leave()) show(Number($(this).val())); else $(this).val(current);
+});
+$("#add").on("click", function() { if (leave()) show(0); });
+$("#remove-profile").on("click", function() {
+  if (!confirm("Remove " + $("#profile option:selected").text() + " from the radio, its settings, key and certificate? The other reflectors stay.")) return;
+  post("/api/svxconnect", {profile: current, remove: true}, function(r) { render(r); showStatus("#list-status", r.result); }, 20000, "#list-status");
+});
+$("#clear-key").on("click", function() {
+  if (!confirm("Clear this reflector's auth key from the radio? The other settings stay.")) return;
+  post("/api/svxconnect", {profile: current, clear_auth_key: true}, function(r) { render(r); showStatus("#status", r.result); }, 20000, "#status");
+});
 
 $("#acc").on("submit", function(e) {
   e.preventDefault();
   showStatus("#status", "Saving...");
-  post("/api/svxconnect", {callsign: $("#callsign").val().trim(), email: $("#email").val().trim(),
+  const v2 = $("#protocol").val() === "2";
+  post("/api/svxconnect", {profile: current, name: $("#name").val().trim(), protocol: v2 ? 2 : 3,
+                           auth_key: v2 ? $("#auth_key").val() : "",
+                           callsign: $("#callsign").val().trim(), email: $("#email").val().trim(),
                            reflector: $("#reflector").val().trim(), port: Number($("#port").val()),
                            switchable: $("#switchable").val(), monitored: $("#monitored").val(),
                            default_tg: Number($("#default_tg").val()), lock_on_start: $("#lock").prop("checked"),
@@ -163,8 +229,8 @@ $("#acc").on("submit", function(e) {
 
 var enroll = function(action, busy) {
   showStatus("#cert-status", busy);
-  post("/api/svxconnect/enroll", {action: action}, function(r) { renderCert(r); showStatus("#cert-status", r.result); },
-       20000, "#cert-status");
+  post("/api/svxconnect/enroll", {profile: current, action: action},
+       function(r) { renderCert(r); showStatus("#cert-status", r.result); }, 20000, "#cert-status");
 }
 
 $("#enroll").on("click", function() { enroll("start", "Starting..."); });

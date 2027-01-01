@@ -8609,23 +8609,46 @@ it is off until you connect again.
 
 APP > SVXConnect (APP 5:8, the tile after Zello in the APP grid, or a
 long-press action) puts the radio on the talkgroups of an SvxLink reflector,
-the servers that link repeaters and hotspots over the internet. The radio is
-a client of the reflector, as SVXConnect is on a computer: the same program
+the servers that link repeaters and hotspots over the internet. The radio is a
+client of the reflector, as SVXConnect is on a computer: the same program
 ([SVXConnect-CLI](https://github.com/Guru-RF/SVXConnect-CLI), MIT licence,
 `/usr/bin/svxconnect`), with the radio as its sound card. It logs in with a
-certificate the reflector's sysop signed and its audio is encrypted. It
-needs the network (WiFi, Ethernet or USB) and goes over the internet only:
-talking on a talkgroup never keys the radio's transmitter and never changes
-a TX setting. The one thing in the app that transmits is the
-[Simplex repeater](#svxconnect-simplex-repeater), off until you turn it on.
-Everything that is not about the reflector works as in [Zello](#zello).
+certificate the reflector's sysop signed, its audio encrypted (protocol V3),
+or with an auth key and nothing encrypted (V2, for networks whose reflector
+takes no certificates, as FM Poland and SQLink). Up to eight reflectors can be
+set up, and one is chosen on the radio. It needs the network (WiFi, Ethernet
+or USB) and goes over the internet only: talking on a talkgroup never keys the
+radio's transmitter and never changes a TX setting. The one thing in the app
+that transmits is the [Simplex repeater](#svxconnect-simplex-repeater), off
+until you turn it on. Everything that is not about the reflector works as in
+[Zello](#zello).
 
 **The settings**, on the web configurator's SVXConnect page (Operating >
 SVXConnect):
 
+- **Reflectors**: a profile for each reflector you use, 8 at most, each with
+  its own callsign, certificate or auth key, talkgroups and the rest below.
+  The list chooses the one shown on the page, Add makes a new one, Remove
+  takes the one shown off the radio with its key and certificate. Which one
+  the radio connects to is chosen on the radio (Profile, below). Up to
+  v0.3.19 there was one reflector, and V3 only (issue #773): it is the first
+  profile now, with its certificate, and needs nothing done again.
+- **Name**: what the radio calls the profile; empty, the reflector's host
+  name.
+- **Protocol**: the reflector's sysop knows which. **V3** (SvxLink 25.05 and
+  later) takes a certificate the sysop signs, and is encrypted. **V2**
+  (SvxLink before 25.05) takes an auth key the sysop gives you, and is
+  [not encrypted](#svxconnect-a-v2-reflector-is-not-encrypted).
 - Callsign, e-mail and the reflector (its host name; the port when it has no
   DNS record of its own, 5300 unless its sysop says otherwise). The
-  callsign and the e-mail go into the certificate request.
+  callsign and the e-mail go into the certificate request. V2 needs no
+  e-mail, and its callsign is written as the sysop has it, with its ending
+  when it has one (ON7ABC-1).
+- **Auth key** (V2): the password the sysop gave you for that callsign. Once
+  saved it is never shown again: the page says Set or Not set, an empty
+  field at Save keeps it, Clear auth key removes it. It is for this
+  reflector only: with another host name in Reflector, Save removes the old
+  key, and the new reflector's has to be typed.
 - **Switchable**: the talkgroups you choose in the app and talk on, as `8,
   1745, 8000`. **Monitored**: those you hear and see the talkers of, as
   `8++, 1745+, 9990`. A + gives a talkgroup priority (up to +++): a talker
@@ -8640,7 +8663,7 @@ SVXConnect):
   after which an over of yours ends by itself, 30 to 600, 120 unless you
   change it), Roger beep, and a Location shown with your callsign on the
   reflector.
-- **Certificate**: Request makes a key on the radio and sends the request
+- **Certificate** (V3): Request makes a key on the radio and sends the request
   with your callsign and e-mail to the reflector, where the sysop signs it by
   hand. That can take minutes or days: the page says "Waiting for the sysop
   to sign the request" while the radio asks again every 30 seconds. The page
@@ -8651,21 +8674,35 @@ SVXConnect):
   The reflector renews a certificate by itself once two thirds of its time
   have gone, while the app has been connected for ten minutes; the page says
   "renewal due" until then. A new callsign or another reflector needs a new
-  certificate: Remove certificate, then Request.
-- The key, the request and the certificate are kept on the radio's DATA
-  partition (`/mnt/svxconnect/pki`), readable by root only (the DATA
-  partition is FAT, which has no owners: on the radio everything runs as
-  root), never shown, never written to a log, not in a Backup and not on the
-  Files page. The settings are in `/mnt/svxconnect/svxconnect.conf`, which
-  the page writes whole at each Save; they are in the Backup's Apps' lists.
+  certificate: Remove certificate, then Request. Each profile has a key and a
+  certificate of its own: for a second reflector, Add a profile.
+- The auth keys, the keys, the requests and the certificates are kept on the
+  radio's DATA partition (`/mnt/svxconnect/pki`, from the second profile on in
+  a folder each), readable by root only (the DATA partition is FAT, which has
+  no owners: on the radio everything runs as root), never shown, never written
+  to a log, not in a Backup and not on the Files page. The settings are in
+  `/mnt/svxconnect/svxconnect.conf`, the other profiles' in
+  `svxconnect-2.conf` to `svxconnect-8.conf`, which the page writes whole at
+  each Save; they are in the Backup's Apps' lists. After a restore on a new
+  card, type the auth keys and request the certificates again.
 
 **On the radio:**
 
 - Connect (page 1) logs in to the reflector with the saved settings. The top
   line says what happens: "Connecting to the reflector", the reflector, the
-  talkgroup selected (and "locked") and how many nodes are on, or why it is
-  not connected; a missing, expired or not yet valid certificate is said
-  there too. A connection lost is tried again by itself.
+  talkgroup selected (and "locked") and how many nodes are on, with "not
+  encrypted" on a V2 reflector, or why it is not connected; a missing, expired
+  or not yet valid certificate and a missing auth key are said there too.
+  "Access denied" from a V2 reflector: the callsign or the auth key is not
+  what the sysop has, or the callsign is still logged in from somewhere else.
+  A connection lost is tried again by itself.
+- **Profile** (page 1) lists the profiles in place of the talkgroups, with
+  the callsign and V2 or V3 of each; > marks the one in use. Turn the MFK to
+  another and press it to use it; Profile again, or ESC, goes back without a
+  change. Connected, the radio leaves the one reflector and logs in to the
+  other. Not connected, press Connect. The choice stays over a restart. The
+  radio's letters are the Western European ones: Łódź in a name shows as
+  Lódz.
 - The table lists the talkgroups: > marks the selected one, + its priority,
   "listen" one that is monitored only, and on the right who talks on it and
   for how long. Turn the MFK to a switchable talkgroup and press it to select
@@ -8689,8 +8726,25 @@ SVXConnect):
   radio transmits and the connection only while the app is connected or the
   Simplex repeater is on: as in [Zello](#zello).
 - A report for a problem: `/mnt/app_logs/svxconnect.txt` (Files page), and
-  `svxconnect-enroll.txt` beside it for the last certificate request; never
-  the key.
+  `svxconnect-enroll.txt` beside it for the last certificate request
+  (`svxconnect-enroll-2.txt` for the second profile's, and so on); never a
+  key.
+
+#### SVXConnect: a V2 reflector is not encrypted
+
+Protocol V2 sends everything in the clear, and the reflector does not prove
+which server it is. With a V2 profile:
+
+- Others on the way (the owner of the WiFi, a provider) can hear the audio
+  and see your callsign and talkgroups.
+- The auth key itself never goes over the network, only an answer made with
+  it. Who records that answer can try passwords on it at leisure: a long
+  random key holds, a short word does not. Use one you use nowhere else.
+- Others on the way could put in audio of their own. So what comes from a V2
+  reflector never goes on the air under your callsign: **SVX>RF stays off**,
+  and its button says "Not on V2". Switched on for a V3 profile, it waits
+  while a V2 one is in use and works again with the V3 one. Listening,
+  talking and RF>SVX work as with V3.
 
 #### SVXConnect: Simplex repeater
 
@@ -8713,6 +8767,8 @@ turn it on. Both directions are off until you turn them on.
   them; outside them only with TX outside ham bands on, with the warning
   "RF>SVX: outside the amateur bands, check your licence" (with it off:
   "Link: amateur bands only, nothing to SVX", and RF>SVX says No ham band).
+- SVX>RF needs a V3 reflector: a V2 one
+  [is not encrypted](#svxconnect-a-v2-reflector-is-not-encrypted).
 - The talkgroup selected is the one relayed. A talker on a talkgroup of
   higher priority pulls the selection over, and its overs then go on the
   air too: Lock the talkgroup for a link that relays one talkgroup only.
@@ -9537,6 +9593,7 @@ The menu has General and six groups:
 | | Logs | every QSO on the radio, day by day: edit, delete, export as ADIF or CSV (a QSO deleted or edited here is so in the worked-before list of FT8, FT4 and JS8 and in `ft_log.adi` or `js8call_log.adi` too); Worked before: the QSOs that list has besides (imported, or deleted by v0.3.12 or older), counted and forgotten on request; the text of the keyboard modes, a file a day: read, download, delete (see [Text log of the keyboard modes](#text-log-of-the-keyboard-modes)) |
 | | Internet radio | the [Internet radio](#internet-radio)'s favourites: add a station by its name and stream address, edit, move up, delete; whether this card image plays more than MP3 (writes `/mnt/iradio/favorites.tsv`) |
 | | Zello | the [Zello](#zello) app's account (user name, password, the developer key's Issuer and Private Key: only Set or Not set shown again, the user name as its first two characters), Clear account, Test (logs on to zello.io and off again), and the channels, one a line (writes `/mnt/zello`, for root alone; the account not in a Backup and not on the Files page, the channels in the Backup's Apps' lists) |
+| | SVXConnect | the [SVXConnect](#svxconnect) app's reflectors, 8 at most, Add and Remove: the name, the protocol, the callsign, the reflector, the auth key (V2, only Set or Not set shown again) or the certificate (V3: Request, Stop, Remove certificate), the talkgroups and the rest (writes `/mnt/svxconnect`; the auth keys, keys and certificates for root alone, not in a Backup and not on the Files page, the settings in the Backup's Apps' lists) |
 | | DMR | the [DMR](#dmr) app's network, server, DMR ID and hotspot digits, the hotspot password (only Set or Not set shown again), options and talkgroups, Test (logs in to the server and out again), and On the air (writes `/mnt/dmr`; the password for root alone, not in a Backup and not on the Files page, the settings in the Backup's Apps' lists) |
 | | Flights | the aircraft around the radio, as APP > Flights shows them: plot, list, range, a centre by locator (see [Flights](#flights)) |
 | | Weather | the weather where the radio is, as APP > Weather shows it: now, five days, the warnings, a place by its locator (see [Weather](#weather)) |
@@ -13500,6 +13557,7 @@ The DATA partition, readable on a PC.
 | `digi_text/` | the [text log of the keyboard modes](#text-log-of-the-keyboard-modes): `YYYY-MM-DD.txt`, a file a UTC day |
 | `rtty/` | received [RTTY](#rtty) text, one `YYYYMMDD-HHMMSS.txt` per session with a decode |
 | `repeater/` | the [SvxLink repeater](#svxlink-repeater)'s reflector, talkgroup and password (`repeater.conf`), its key, its certificate and the reflector's CA you confirmed (`pki/`) |
+| `svxconnect/` | the [SVXConnect](#svxconnect) app's reflectors (`svxconnect.conf`, `svxconnect-2.conf` to `svxconnect-8.conf`), their auth keys, keys and certificates (`pki/`) |
 | `conditions.txt` | the Propagation app's last band conditions from hamqsl.com |
 | `iradio/` | the [Internet radio](#internet-radio)'s favourites (`favorites.tsv`: name, address, format, kbps, country and the directory's id, tab-separated, a station a line) and the chosen country (`country`) |
 | `meteo/` | the [Weather](#weather) app's place names (`places.json`), the warnings its notices have shown (`seen`) and, if you put it there, `nominatim.url` |

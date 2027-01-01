@@ -184,6 +184,7 @@ extern ParamInt *cfg_zello_pause;    // p_zello_pause
 extern ParamInt *cfg_zello_id;       // p_zello_id
 extern ParamInt *cfg_zello_id_min;   // p_zello_id_min
 extern ParamInt *cfg_svx_talk_bt;    // p_svx_talk_bt
+extern ParamInt *cfg_svx_profile;    // p_svx_profile
 extern ParamInt *cfg_svx_to_rf;      // p_svx_to_rf
 extern ParamInt *cfg_svx_to_svx;     // p_svx_to_svx
 extern ParamInt *cfg_svx_limit;      // p_svx_limit

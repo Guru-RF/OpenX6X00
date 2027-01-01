@@ -5,15 +5,19 @@
  *  talkgroups watched with their priorities and who talks on each, the recent overs, Connect, Talk, the lock, the mic
  *  to talk with, and the Simplex repeater's switches; the session itself (the helper, the audio, the link) is svx.c's
  *  and voice_net.c's. Connect starts /usr/bin/svxconnect on the reflector set on the web page; closing the window ends
- *  it, unless the Simplex repeater is on (the main screen says so then); nothing connects otherwise.
+ *  it, unless the Simplex repeater is on (the main screen says so then); nothing connects otherwise. With several
+ *  reflectors set there (the profiles, #773) Profile lists them in the talkgroups' place: the MFK on one uses it, and
+ *  a session goes over to it.
  *
  *  Talking on the reflector never keys the radio: with the window open the PTT key talks on the selected talkgroup
  *  and never reaches the radio's PTT (voice_ptt.h, screen_main.c); the voice from the hand mic without its own PTT,
  *  or a Bluetooth headset's mic. The Simplex repeater, off by default, is the one thing that keys the radio, under
- *  main's TX rules and only inside the amateur bands (voice_net.c, shared with Zello: one app's link at a time).
+ *  main's TX rules and only inside the amateur bands (voice_net.c, shared with Zello: one app's link at a time). Not
+ *  from a reflector of protocol 2, where anybody on the way can write what is heard (svx.c): SVX>RF says so.
  *
- *  The reflector, the callsign, the talkgroups and the certificate's enrolment are on the web page's SVXConnect page
- *  (webserver apps.py); here a talkgroup is chosen (the MFK on its row) and locked.
+ *  The profiles, each with its reflector, callsign, talkgroups and its certificate's enrolment or its auth key, are on
+ *  the web page's SVXConnect page (webserver apps.py); here one is chosen, and a talkgroup (the MFK on its row), which
+ *  can be locked.
  *
  *  Copyright (c) 2026 Joeri Van Dooren ON6URE / Guru-RF
  */
@@ -45,6 +49,7 @@ static void destruct_cb(void);
 static void conn_cb(button_data_t *b);
 static void talk_cb(button_data_t *b);
 static void lock_cb(button_data_t *b);
+static void profile_cb(button_data_t *b);
 static void via_cb(button_data_t *b);
 static void to_rf_cb(button_data_t *b);
 static void to_svx_cb(button_data_t *b);
@@ -56,6 +61,7 @@ static void tone_hold_cb(button_data_t *b);
 static const char *conn_label(void);
 static const char *talk_label(void);
 static const char *lock_label(void);
+static const char *profile_label(void);
 static const char *via_label(void);
 static const char *to_rf_label(void);
 static const char *to_svx_label(void);
@@ -67,6 +73,7 @@ static const char *tone_label(void);
 static button_data_t btn_conn   = {.type = BTN_TEXT_FN, .label_fn = conn_label, .press = conn_cb};
 static button_data_t btn_talk   = {.type = BTN_TEXT_FN, .label_fn = talk_label, .press = talk_cb};
 static button_data_t btn_lock   = {.type = BTN_TEXT_FN, .label_fn = lock_label, .press = lock_cb};
+static button_data_t btn_prof   = {.type = BTN_TEXT_FN, .label_fn = profile_label, .press = profile_cb};
 static button_data_t btn_via    = {.type = BTN_TEXT_FN, .label_fn = via_label, .press = via_cb};
 static button_data_t btn_to_rf  = {.type = BTN_TEXT_FN, .label_fn = to_rf_label, .press = to_rf_cb};
 static button_data_t btn_to_svx = {.type = BTN_TEXT_FN, .label_fn = to_svx_label, .press = to_svx_cb};
@@ -84,7 +91,7 @@ static button_data_t btn_page2 = {.type = BTN_TEXT, .label = "(SVX 2:3)", .press
 static button_data_t btn_page3 = {.type = BTN_TEXT, .label = "(SVX 3:3)", .press = button_next_page_cb,
                                   .hold = button_prev_page_cb, .next = &page_1, .prev = &page_2};
 
-static buttons_page_t page_1 = {{&btn_page1, &btn_conn, &btn_talk, &btn_lock}};
+static buttons_page_t page_1 = {{&btn_page1, &btn_conn, &btn_talk, &btn_lock, &btn_prof}};
 static buttons_page_t page_2 = {{&btn_page2, &btn_via, &btn_to_rf, &btn_to_svx, &btn_id}};
 static buttons_page_t page_3 = {{&btn_page3, &btn_limit, &btn_pause, &btn_tone}};
 
@@ -97,11 +104,24 @@ static dialog_t dialog = {
 
 dialog_t *dialog_svx = &dialog;
 
+#define PROF_BTN_CHARS 14
+#define PROF_LABEL_MAX 96
+
 static lv_obj_t    *head_lbl, *state_lbl, *talk_lbl, *table, *recent_lbl;
 static lv_timer_t  *status_timer;
 static svx_status_t ss;                     /* the session as status_cb last read it */
 static uint32_t     rows[SVX_TGS_MAX];      /* the talkgroup on each row of the table */
 static int          rows_n;
+
+/* The profiles in the table instead, while one is chosen (Profile) */
+static bool          choosing;
+static svx_profile_t profiles[SVX_PROFILES_MAX];
+static int           tg_row;                /* the talkgroups' row to come back to */
+
+/* The profile chosen is gone from the web page, and there are others */
+static bool others(void) {
+    return !ss.p.n && svx_profiles(profiles) > 0;
+}
 
 /* ---------- the buttons ---------- */
 
@@ -118,12 +138,31 @@ static const char *lock_label(void) {
     return ss.h.locked ? "Lock:\nOn" : "Lock:\nOff";
 }
 
+/* Its name, cut to what the button shows */
+static const char *profile_label(void) {
+    static char buf[PROF_LABEL_MAX];
+    size_t      n = 0;
+
+    if (!ss.p.n) return "Profile:\nNone";
+    for (int k = 0; ss.p.name[n] && k < PROF_BTN_CHARS; k++) {
+        do n++; while (((unsigned char)ss.p.name[n] & 0xC0) == 0x80);   /* a UTF-8 character whole */
+    }
+    snprintf(buf, sizeof(buf), _("Profile:\n%.*s"), (int)n, ss.p.name);
+    return buf;
+}
+
 static const char *via_label(void) {
     return param_i_get(cfg_svx_talk_bt) ? "Talk via:\nBluetooth" : "Talk via:\nHand mic";
 }
 
+/* SVX to RF switched on, and on a reflector that may key the radio */
+static bool rf_on(void) {
+    return param_i_get(cfg_svx_to_rf) && !ss.p.v2;
+}
+
 static const char *to_rf_label(void) {
     if (!param_i_get(cfg_svx_to_rf)) return "SVX>RF:\nOff";
+    if (ss.p.v2) return "SVX>RF:\nNot on V2";
     if (ss.v.to_rf_stopped) return "SVX>RF:\nStopped";
     return ss.v.off_band ? "SVX>RF:\nNo ham band" : "SVX>RF:\nOn";
 }
@@ -202,11 +241,15 @@ static bool other_link(const char *what) {
     return true;
 }
 
-/* SVX to RF: the selected talkgroup's overs transmitted on this frequency. Not without a callsign while the ID is on,
- * nor without the squelch, which tells it the frequency is busy */
+/* SVX to RF: the selected talkgroup's overs transmitted on this frequency. Not from a reflector of protocol 2, not
+ * without a callsign while the ID is on, nor without the squelch, which tells it the frequency is busy */
 static void to_rf_cb(button_data_t *b) {
     bool on = !param_i_get(cfg_svx_to_rf);
 
+    if (on && ss.p.v2) {
+        msg_update_text_fmt("SVX to RF: not from a V2 reflector, which is not encrypted: others could key your radio");
+        return;
+    }
     if (on && other_link("SVX to RF")) return;
     if (on && param_i_get(cfg_svx_id) && !params.callsign.x[0]) {
         msg_update_text_fmt("SVX to RF: set your callsign first (Settings), the link sends it as its CW ID");
@@ -251,7 +294,7 @@ static void id_cb(button_data_t *b) {
         param_i_set(cfg_svx_id, 1);
         param_i_set(cfg_svx_id_min, steps[0]);
     } else if (cur >= steps[n - 1]) {
-        if (param_i_get(cfg_svx_to_rf)) {
+        if (rf_on()) {
             msg_update_text_fmt("SVX link: the CW ID can be off where your licence lets an unattended station go "
                                 "without it");
         }
@@ -300,7 +343,12 @@ static void tone_hold_cb(button_data_t *b) {
 /* The buttons again when what they say has changed */
 static void refresh_buttons(void) {
     static const char *conn_shown, *talk_shown, *rf_shown, *rx_shown, *lock_shown;
+    static char        prof_shown[PROF_LABEL_MAX];
 
+    if (strcmp(profile_label(), prof_shown)) {
+        snprintf(prof_shown, sizeof(prof_shown), "%s", profile_label());
+        buttons_refresh(&btn_prof);
+    }
     if (conn_label() != conn_shown) {
         conn_shown = conn_label();
         buttons_refresh(&btn_conn);
@@ -333,11 +381,59 @@ static void ago_text(char *buf, size_t n, uint64_t ms) {
     else snprintf(buf, n, "%uh", (unsigned)(s / 3600));
 }
 
-/* A cell, only when its text changed (the table is shown again four times a second) */
+/* A cell, only when its text changed (the table is shown again four times a second). An empty one is written once too:
+ * LVGL looks into every cell of the rows it takes away, and one never written is a NULL it does not expect */
 static void cell(uint16_t row, uint16_t col, const char *txt) {
-    const char *was = lv_table_get_cell_value(table, row, col);
+    lv_table_t *t = (lv_table_t *)table;
 
-    if (!was || strcmp(was, txt)) lv_table_set_cell_value(table, row, col, txt);
+    if (!t->cell_data[row * t->col_cnt + col] || strcmp(lv_table_get_cell_value(table, row, col), txt)) {
+        lv_table_set_cell_value(table, row, col, txt);
+    }
+}
+
+/* The table's rows, n of them (one when there are none, for why). The caller writes every cell of them */
+static void set_rows(int n) {
+    if (n != rows_n || !n) lv_table_set_row_cnt(table, n ? n : 1);
+    rows_n = n;
+}
+
+static void select_row(int row) {
+    static uint32_t down = LV_KEY_DOWN;
+    lv_table_t     *t    = (lv_table_t *)table;
+
+    voice_focus_mute(true);
+    t->col_act = 0;
+    t->row_act = row > 0 ? row - 1 : 0;
+    if (row > 0) lv_event_send(table, LV_EVENT_KEY, &down);     /* scrolls it into view */
+    else lv_obj_scroll_to_y(table, 0, LV_ANIM_OFF);
+    lv_obj_invalidate(table);
+    voice_focus_mute(false);
+}
+
+static int selected(void) {
+    uint16_t row = LV_TABLE_CELL_NONE, col = 0;
+
+    if (!table || !rows_n) return -1;
+    lv_table_get_selected_cell(table, &row, &col);
+    return row == LV_TABLE_CELL_NONE || row >= rows_n ? -1 : row;
+}
+
+/* The profiles there are now, the one in use marked */
+static void show_profiles(void) {
+    char line[128];
+
+    set_rows(svx_profiles(profiles));
+    if (!rows_n) {
+        cell(0, 0, _("Not set up: the radio's web page, SVXConnect"));
+        cell(0, 1, "");
+        return;
+    }
+    for (int i = 0; i < rows_n; i++) {
+        snprintf(line, sizeof(line), "%s %s", profiles[i].n == ss.p.n ? ">" : "  ", profiles[i].name);
+        cell(i, 0, line);
+        snprintf(line, sizeof(line), "%s %s", profiles[i].call, profiles[i].v2 ? "V2" : "V3");
+        cell(i, 1, line);
+    }
 }
 
 /* The talkgroups: the selected one marked, its priority as +, who talks on each and for how long */
@@ -347,11 +443,15 @@ static void show_tgs(void) {
     int      n;
 
     if (!table) return;
+    if (choosing) {
+        show_profiles();
+        return;
+    }
     n = ss.v.on ? ss.h.n_tgs : 0;
-    if (n != rows_n || !n) lv_table_set_row_cnt(table, n ? n : 1);
-    rows_n = n;
+    set_rows(n);
     if (!rows_n) {
-        cell(0, 0, !ss.set_up ? _("Not set up: the radio's web page, SVXConnect")
+        cell(0, 0, others()    ? _("Press Profile to choose a reflector")
+                   : !ss.set_up ? _("Not set up: the radio's web page, SVXConnect")
                    : ss.v.on  ? _("No talkgroups yet")
                               : _("Connect: the talkgroups come from the web page"));
         cell(0, 1, "");
@@ -399,7 +499,7 @@ static void show_recent(void) {
 }
 
 static void show_head(void) {
-    bool rf = param_i_get(cfg_svx_to_rf), rx = param_i_get(cfg_svx_to_svx);
+    bool rf = rf_on(), rx = param_i_get(cfg_svx_to_svx);
 
     if (!rf && !rx) {
         lv_label_set_text_fmt(head_lbl, "#%06x SVXCONNECT#  #%06x %s#", theme_hex(TC_text_head),
@@ -430,12 +530,40 @@ static const char *cert_words(void) {
     return NULL;
 }
 
+/* Why the helper did not even try, in the user's words where there is something to do about it */
+static const char *error_words(const char *e) {
+    if (!strcmp(e, "no auth key yet")) return _("No auth key: set it on the web page (SVXConnect)");
+    if (!strncmp(e, "the auth key ", 13)) return _("The auth key does not fit: set it again on the web page");
+    if (!strcmp(e, "not enrolled: no certificate yet"))
+        return _("No certificate: request one on the web page (SVXConnect)");
+    return e;
+}
+
+/* The profile the MFK is on, while one is chosen */
+static void show_choice(void) {
+    int                  i = selected();
+    const svx_profile_t *p = i < 0 ? NULL : &profiles[i];
+
+    if (!p) {
+        lv_label_set_text(state_lbl, "");
+        return;
+    }
+    lv_label_set_text_fmt(state_lbl, "#%06x %s#  #%06x %s#", theme_hex(TC_accent), p->host,
+                          theme_hex(p->v2 ? TC_warn : TC_text_dim),
+                          p->v2 ? _("V2: auth key, not encrypted") : _("V3: certificate, encrypted"));
+}
+
 static void show_state(void) {
     const svx_state_t *h = &ss.h;
     const char        *cw;
 
-    if (h->error[0] && ss.v.on) {
-        lv_label_set_text_fmt(state_lbl, "#%06x %s#", theme_hex(TC_err), h->error);
+    if (choosing) {
+        show_choice();
+    } else if (h->error[0]) {       /* it has ended by now: until the next Connect */
+        lv_label_set_text_fmt(state_lbl, "#%06x %s#", theme_hex(TC_err), error_words(h->error));
+    } else if (others()) {
+        lv_label_set_text_fmt(state_lbl, "#%06x %s#", theme_hex(TC_warn),
+                              _("This profile is gone from the web page: choose another"));
     } else if (!ss.set_up) {
         lv_label_set_text_fmt(state_lbl, "#%06x %s#", theme_hex(TC_warn),
                               _("Set up the reflector on the radio's web page: SVXConnect"));
@@ -444,16 +572,17 @@ static void show_state(void) {
     } else if ((cw = cert_words())) {
         lv_label_set_text_fmt(state_lbl, "#%06x %s#", theme_hex(TC_err), cw);
     } else if (h->conn == SVX_CONN_CONNECTED) {
-        char tg[48];
+        char tg[48], more[96] = "";
 
         if (h->tg) snprintf(tg, sizeof(tg), "TG %u%s", (unsigned)h->tg, h->locked ? _(" locked") : "");
         else snprintf(tg, sizeof(tg), "%s", _("monitoring"));
-        if (h->nodes >= 0)
-            lv_label_set_text_fmt(state_lbl, "#%06x %s#  #%06x %s#  #%06x %d %s#", theme_hex(TC_ok), h->host,
-                                  theme_hex(TC_accent), tg, theme_hex(TC_text_dim), h->nodes, _("nodes"));
-        else
-            lv_label_set_text_fmt(state_lbl, "#%06x %s#  #%06x %s#", theme_hex(TC_ok), h->host, theme_hex(TC_accent),
-                                  tg);
+        if (h->nodes >= 0) snprintf(more, sizeof(more), "  #%06x %d %s#", theme_hex(TC_text_dim), h->nodes, _("nodes"));
+        lv_label_set_text_fmt(state_lbl, "#%06x %s#  #%06x %s#%s", theme_hex(TC_ok), h->host, theme_hex(TC_accent), tg,
+                              more);
+        if (ss.p.v2) {
+            snprintf(more, sizeof(more), "  #%06x %s#", theme_hex(TC_warn), _("not encrypted"));
+            lv_label_ins_text(state_lbl, LV_LABEL_POS_LAST, more);
+        }
     } else if (h->conn == SVX_CONN_RECONNECTING || h->conn == SVX_CONN_IDLE) {
         lv_label_set_text_fmt(state_lbl, "#%06x %s%s%s#", theme_hex(TC_warn), _("Not connected"), h->why[0] ? ": " : "",
                               h->why);
@@ -472,6 +601,9 @@ static void show_talk(void) {
                               (unsigned)(ss.h.tx ? ss.h.tx_tg : ss.h.tg),
                               ss.v.talk_bt ? _("speak into the Bluetooth headset") : _("speak into the hand mic"));
         if (svx_mic_quiet()) msg_update_text_fmt("No audio: talking on SVXConnect uses the hand mic");
+    } else if (choosing) {
+        lv_label_set_text_fmt(talk_lbl, "#%06x %s#", theme_hex(TC_text_dim),
+                              _("MFK: choose a profile, press it to use it. Profile or ESC: back"));
     } else if (on && k) {
         lv_label_set_text_fmt(talk_lbl, "#%06x %s# #%06x %s# #%06x TG %u#", theme_hex(TC_text_dim), _("Talking now:"),
                               theme_hex(TC_accent), k->call, theme_hex(TC_text_dim), (unsigned)k->tg);
@@ -512,18 +644,50 @@ static void status_cb(lv_timer_t *t) {
     }
 }
 
-static int selected(void) {
-    uint16_t row = LV_TABLE_CELL_NONE, col = 0;
+/* The profiles in the table, or the talkgroups again */
+static void choose(bool on) {
+    if (on == choosing) return;
+    if (on) tg_row = selected();
+    choosing = on;
+    show_tgs();
+    if (on) {
+        for (int i = 0; i < rows_n; i++) {
+            if (profiles[i].n == ss.p.n) select_row(i);
+        }
+    } else if (tg_row < rows_n) {
+        select_row(tg_row);
+    }
+    status_cb(NULL);
+}
 
-    if (!table || !rows_n) return -1;
-    lv_table_get_selected_cell(table, &row, &col);
-    return row == LV_TABLE_CELL_NONE || row >= rows_n ? -1 : row;
+static void profile_cb(button_data_t *b) {
+    (void)b;
+    choose(!choosing);
+}
+
+/* A profile pressed: the one in use changes nothing */
+static void use_profile(const svx_profile_t *p) {
+    bool was_on = ss.v.on;
+
+    if (p->n == ss.p.n) {
+        msg_update_text_fmt("%s", p->name);
+    } else if (!svx_use_profile(p->n)) {
+        msg_update_text_fmt("SVXConnect: the helper could not start");
+    } else if (was_on) {
+        msg_update_text_fmt(_("Over to %s"), p->name);
+    } else {
+        msg_update_text_fmt(_("%s: press Connect"), p->name);
+    }
+    choose(false);
 }
 
 static void conn_cb(button_data_t *b) {
     (void)b;
+    if (choosing) choose(false);
     if (ss.v.on) {
         svx_disconnect();
+    } else if (others()) {
+        msg_update_text_fmt("SVXConnect: choose a profile first");
     } else if (!svx_set_up()) {
         msg_update_text_fmt("SVXConnect: set up the reflector on the radio's web page first");
     } else if (!svx_connect()) {
@@ -544,7 +708,12 @@ static void pressed_cb(lv_event_t *e) {
     (void)e;
     int i = selected();
 
-    if (i < 0 || !ss.v.connected) return;
+    if (i < 0) return;
+    if (choosing) {
+        use_profile(&profiles[i]);
+        return;
+    }
+    if (!ss.v.connected) return;
     int k = svx_proto_tg_index(&ss.h, rows[i]);
 
     if (k >= 0 && !ss.h.tgs[k].sw) {
@@ -571,7 +740,14 @@ static void rows_only_cb(lv_event_t *e) {
 static void key_cb(lv_event_t *e) {
     switch (*((uint32_t *)lv_event_get_param(e))) {
         case LV_KEY_ESC:
-            dialog_destruct();
+            if (choosing) {
+                lv_indev_t *in = lv_indev_get_act();
+
+                if (in) lv_indev_wait_release(in);      /* held on, it would close the window too */
+                choose(false);
+            } else {
+                dialog_destruct();
+            }
             break;
         case KEY_VOL_LEFT_EDIT:
         case KEY_VOL_LEFT_SELECT:
@@ -609,7 +785,8 @@ static void construct_cb(lv_obj_t *parent) {
     state_lbl = text(36, &sony_24);
     talk_lbl  = text(68, &sony_22);
 
-    table = lv_table_create(dialog.obj);
+    table  = lv_table_create(dialog.obj);
+    rows_n = 0;
     lv_obj_remove_style(table, NULL, LV_STATE_ANY | LV_PART_MAIN);
     lv_obj_set_pos(table, 10, 100);
     lv_obj_set_size(table, 470, DIALOG_H - 108);
@@ -646,6 +823,7 @@ static void construct_cb(lv_obj_t *parent) {
 }
 
 static void destruct_cb(void) {
+    choosing = false;
     svx_window_closed();
     if (status_timer) lv_timer_del(status_timer);
     status_timer = NULL;

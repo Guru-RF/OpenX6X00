@@ -6592,6 +6592,23 @@ msgstr ""
 "Bloqueo:\n"
 "Off"
 
+#: src/dialog_svx.c
+msgid ""
+"Profile:\n"
+"None"
+msgstr ""
+"Perfil:\n"
+"Ninguno"
+
+#: src/dialog_svx.c
+#, c-format
+msgid ""
+"Profile:\n"
+"%.*s"
+msgstr ""
+"Perfil:\n"
+"%.*s"
+
 #: src/dialog_svx.c src/dialog_zello.c
 msgid ""
 "Talk via:\n"
@@ -6615,6 +6632,14 @@ msgid ""
 msgstr ""
 "SVX>RF:\n"
 "Off"
+
+#: src/dialog_svx.c
+msgid ""
+"SVX>RF:\n"
+"Not on V2"
+msgstr ""
+"SVX>RF:\n"
+"No en V2"
 
 #: src/dialog_svx.c
 msgid ""
@@ -6737,6 +6762,10 @@ msgid "link is on"
 msgstr "tiene el enlace encendido"
 
 #: src/dialog_svx.c
+msgid "SVX to RF: not from a V2 reflector, which is not encrypted: others could key your radio"
+msgstr "SVX a RF: no desde un reflector V2, que no está cifrado: otros podrían hacer transmitir su radio"
+
+#: src/dialog_svx.c
 msgid "SVX to RF"
 msgstr "SVX a RF"
 
@@ -6783,6 +6812,10 @@ msgstr "Enlace SVX: la ID CW puede ir apagada donde su licencia permita una esta
 #: src/dialog_svx.c
 msgid "Not set up: the radio's web page, SVXConnect"
 msgstr "Sin configurar: página web de la radio, SVXConnect"
+
+#: src/dialog_svx.c
+msgid "Press Profile to choose a reflector"
+msgstr "Pulse Perfil para elegir un reflector"
 
 #: src/dialog_svx.c
 msgid "No talkgroups yet"
@@ -6859,6 +6892,26 @@ msgid "Certificate not valid yet: is the radio's clock right?"
 msgstr "Certificado aún no válido: ¿está bien el reloj de la radio?"
 
 #: src/dialog_svx.c
+msgid "No auth key: set it on the web page (SVXConnect)"
+msgstr "Sin clave (auth key): póngala en la página web (SVXConnect)"
+
+#: src/dialog_svx.c
+msgid "The auth key does not fit: set it again on the web page"
+msgstr "La clave (auth key) no sirve: póngala de nuevo en la página web"
+
+#: src/dialog_svx.c
+msgid "V2: auth key, not encrypted"
+msgstr "V2: clave (auth key), sin cifrar"
+
+#: src/dialog_svx.c
+msgid "V3: certificate, encrypted"
+msgstr "V3: certificado, cifrado"
+
+#: src/dialog_svx.c
+msgid "This profile is gone from the web page: choose another"
+msgstr "Este perfil ya no está en la página web: elija otro"
+
+#: src/dialog_svx.c
 msgid "Set up the reflector on the radio's web page: SVXConnect"
 msgstr "Configure el reflector en la página web de la radio: SVXConnect"
 
@@ -6879,6 +6932,10 @@ msgid "nodes"
 msgstr "nodos"
 
 #: src/dialog_svx.c
+msgid "not encrypted"
+msgstr "sin cifrar"
+
+#: src/dialog_svx.c
 msgid "Connecting to the reflector"
 msgstr "Conectando al reflector"
 
@@ -6897,6 +6954,10 @@ msgstr "hable al micrófono de mano"
 #: src/dialog_svx.c
 msgid "No audio: talking on SVXConnect uses the hand mic"
 msgstr "Sin audio: para hablar en SVXConnect se usa el micrófono de mano"
+
+#: src/dialog_svx.c
+msgid "MFK: choose a profile, press it to use it. Profile or ESC: back"
+msgstr "MFK: elija un perfil, púlselo para usarlo. Perfil o ESC: volver"
 
 #: src/dialog_svx.c
 msgid "Choose a talkgroup with the MFK to talk on it"
@@ -6921,6 +6982,20 @@ msgstr "SVXConnect: primero configure el reflector en la página web de la radio
 #: src/dialog_svx.c
 msgid "SVXConnect: the helper could not start"
 msgstr "SVXConnect: no se pudo iniciar el programa auxiliar"
+
+#: src/dialog_svx.c
+#, c-format
+msgid "Over to %s"
+msgstr "Cambio a %s"
+
+#: src/dialog_svx.c
+#, c-format
+msgid "%s: press Connect"
+msgstr "%s: pulse Conectar"
+
+#: src/dialog_svx.c
+msgid "SVXConnect: choose a profile first"
+msgstr "SVXConnect: primero elija un perfil"
 
 #: src/dialog_svx.c
 msgid "listened to only, not switchable (web page)"

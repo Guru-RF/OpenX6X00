@@ -1,0 +1,1563 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Joeri Van Dooren <ure@on6ure.be>
+Date: Fri, 1 Jan 2027 16:43:29 +0100
+Subject: [PATCH 5/5] Protocol 2: a login with an auth key, for reflectors
+ without certificates
+
+Many SvxLink reflectors still speak protocol 2: an auth key (a password) for
+each callsign, answered as HMAC-SHA1 of the reflector's challenge, and no
+encryption. protocol = 2 selects it; 3 stays the default, and its path is the
+same as it was. Neither ever turns into the other: a reflector that answers a
+certificate login with a downgrade gets an error message, not the key.
+
+The key is not a configuration value, which --dump-config prints and the log
+quotes. auth_key_file names a file with the reflector on its first line and the
+key on its second, and src/reflector/authkey.c, which reads it, gives out
+nothing but the answer to one challenge, for that reflector alone.
+
+The login is in src/reflector/handshake_v2.c, one answer at most and every
+message where the protocol has it. After it the two protocols share the code:
+the control channel's buffers run on the bare TCP connection
+(tls_start_plain()), and a datagram in the clear carries the client id and a
+number, which is checked as protocol 3's counter is. Its socket is connected to
+the reflector's address, because nothing in such a datagram says who sent it.
+
+Strings from a reflector lose their control characters, with both protocols:
+over a connection in the clear anybody can write them, and a line break in a
+callsign was a line of its own in the log and in --stdio.
+
+tests/v2test.c checks the messages against a login recorded on svxreflector
+24.02, and every way the key's file can be wrong.
+---
+ Makefile                     |  18 ++-
+ README.md                    |  38 +++++-
+ example.conf                 |  10 ++
+ src/app.c                    |   1 +
+ src/common/config.c          |   9 ++
+ src/common/config.h          |  12 ++
+ src/common/net.c             |  13 ++
+ src/common/net.h             |   7 ++
+ src/common/proto.c           |  89 +++++++++++++
+ src/common/proto.h           |  45 +++++++
+ src/common/tls.c             |  75 ++++++++++-
+ src/common/tls.h             |   8 ++
+ src/hostio.c                 |   8 +-
+ src/hostio.h                 |   3 +-
+ src/main.c                   |  41 +++++-
+ src/reflector/authkey.c      | 116 +++++++++++++++++
+ src/reflector/authkey.h      |  44 +++++++
+ src/reflector/client.c       |  83 ++++++++++--
+ src/reflector/handshake.c    |  13 ++
+ src/reflector/handshake.h    |  10 +-
+ src/reflector/handshake_v2.c | 159 +++++++++++++++++++++++
+ src/reflector/handshake_v2.h |  18 +++
+ tests/v2test.c               | 236 +++++++++++++++++++++++++++++++++++
+ 23 files changed, 1028 insertions(+), 28 deletions(-)
+ create mode 100644 src/reflector/authkey.c
+ create mode 100644 src/reflector/authkey.h
+ create mode 100644 src/reflector/handshake_v2.c
+ create mode 100644 src/reflector/handshake_v2.h
+ create mode 100644 tests/v2test.c
+
+diff --git a/Makefile b/Makefile
+index 2fbe06e..8827377 100644
+--- a/Makefile
++++ b/Makefile
+@@ -277,11 +277,13 @@ $(BUILD)/audiologtest: $(AUDIOLOG_TEST_OBJ)
+ # because the failure they guard against only shows the day a certificate
+ # expires.
+ CERT_TEST_OBJ := $(BUILD)/tests/certtest.o \
++                 $(BUILD)/src/reflector/authkey.o \
+                  $(BUILD)/src/reflector/cert.o \
+                  $(BUILD)/src/reflector/client.o \
+                  $(BUILD)/src/reflector/enroll.o \
+                  $(BUILD)/src/reflector/frameio.o \
+                  $(BUILD)/src/reflector/handshake.o \
++                 $(BUILD)/src/reflector/handshake_v2.o \
+                  $(BUILD)/src/reflector/nodeinfo.o \
+                  $(BUILD)/src/common/config.o \
+                  $(BUILD)/src/common/crypto.o \
+@@ -297,11 +299,25 @@ $(BUILD)/certtest: $(CERT_TEST_OBJ)
+ 	@mkdir -p $(@D)
+ 	$(CC) $(CFLAGS) $(LDFLAGS) -o $@ $^ -lssl -lcrypto -lresolv -lpthread -lm
+ 
+-test: $(BUILD)/tgtest $(BUILD)/cryptotest $(BUILD)/conftest $(BUILD)/localtest \
++# Protocol 2: its messages and datagrams against a recorded login, and the auth
++# key's file, every wrong one of which must end in no login.
++V2_TEST_OBJ := $(BUILD)/tests/v2test.o \
++               $(BUILD)/src/reflector/authkey.o \
++               $(BUILD)/src/common/config.o \
++               $(BUILD)/src/common/log.o \
++               $(BUILD)/src/common/proto.o \
++               $(BUILD)/src/common/util.o
++
++$(BUILD)/v2test: $(V2_TEST_OBJ)
++	@mkdir -p $(@D)
++	$(CC) $(CFLAGS) $(LDFLAGS) -o $@ $^ -lcrypto -lpthread -lm
++
++test: $(BUILD)/tgtest $(BUILD)/cryptotest $(BUILD)/v2test $(BUILD)/conftest $(BUILD)/localtest \
+       $(BUILD)/wdtest $(BUILD)/playouttest $(BUILD)/apptest $(BUILD)/certtest \
+       $(BUILD)/audiologtest
+ 	@$(BUILD)/tgtest
+ 	@$(BUILD)/cryptotest
++	@$(BUILD)/v2test
+ 	@$(BUILD)/conftest
+ 	@$(BUILD)/localtest
+ 	@$(BUILD)/wdtest
+diff --git a/README.md b/README.md
+index 6949f02..ef334fa 100644
+--- a/README.md
++++ b/README.md
+@@ -50,6 +50,8 @@ terminal window.
+ - **Locks** to one talkgroup (PageDown) when you do not want to be pulled away
+ - Transmits with SPACE, or from a script / foot switch via a control FIFO
+ - Enrols your client certificate with the reflector sysop (`--enroll`)
++- Logs in to reflectors that still speak **protocol 2** with an auth key
++  (`protocol = 2`), see [Protocol 2](#protocol-2-an-auth-key-instead-of-a-certificate)
+ 
+ **Not** included, by design: no map, no reflector web feed, no WebSocket, no
+ DMR / D-STAR / AMBE transcoding. This is a voice client.
+@@ -226,6 +228,36 @@ MIT — see [LICENSE](LICENSE) and [THIRD-PARTY-NOTICES](THIRD-PARTY-NOTICES).
+ 
+ Copyright (c) 2026 Diëlectricum BV. Written by Joeri Van Dooren, ON6URE.
+ 
++## Protocol 2: an auth key instead of a certificate
++
++Some reflectors still run SvxLink's older protocol. They have no certificates:
++the sysop gives you an auth key (a password) for your callsign. Put the
++reflector and the key in a file of your own, and point the configuration at it:
++
++```sh
++umask 077
++printf '%s\n%s\n' reflector.example.org 'the auth key' > ~/.config/svxconnect/auth-key
++```
++
++```
++reflector     = reflector.example.org
++protocol      = 2
++auth_key_file = ~/.config/svxconnect/auth-key
++```
++
++There is nothing to enrol. Know what it is, though:
++
++- The key itself is never sent, only an answer to the reflector's challenge.
++  Who sees that answer can try keys on it at leisure: use a long random one,
++  and not a password you have anywhere else.
++- The audio, the callsigns and the login cross the internet unencrypted, and
++  nothing proves that the server is the reflector. Use protocol 3 where the
++  reflector offers it.
++- The key belongs to the reflector on the file's first line and is used for no
++  other. It is in no log and not in `--dump-config`.
++- The protocol never changes by itself: a reflector that answers a certificate
++  login with "2.0" gets an error message, not the key.
++
+ ## Headless and scripted use
+ 
+ `svxconnect --headless` runs without an interface, logging events to stdout,
+@@ -263,9 +295,9 @@ program that shows the enrolment.
+ 
+ ```sh
+ make            # -> build/svxconnect
+-make test       # unit fixtures: talkgroups, crypto, config, status file, control FIFO,
+-                #   audio watchdog and playout, the app core on a fake sound card,
+-                #   certificate renewal against an in-process reflector
++make test       # unit fixtures: talkgroups, crypto, protocol 2 and its auth key, config,
++                #   status file, control FIFO, audio watchdog and playout, the app core on
++                #   a fake sound card, certificate renewal against an in-process reflector
+ make check      # the above, plus the client against a fake reflector (about a minute)
+ make check-tsan # make check under ThreadSanitizer   (in build-tsan/)
+ make check-asan # make check under ASan + UBSan      (in build-asan/)
+diff --git a/example.conf b/example.conf
+index 2662bed..133677c 100644
+--- a/example.conf
++++ b/example.conf
+@@ -22,6 +22,16 @@ reflector  = be.svx.link         # _svxreflector._tcp.<domain> SRV is tried firs
+ port       = 5300                # ignored when an SRV record is found
+ pki_dir    = ~/.config/svxconnect/pki
+ 
++# How to log in. 3 is today's reflectors: a certificate, everything encrypted.
++# 2 is for those that still want an auth key (a password) for your callsign:
++# nothing is encrypted there, and nothing proves the reflector is the real one,
++# so use it only where 3 is not offered. It never changes by itself.
++protocol   = 3                   # 3 | 2
++# With protocol = 2: a file with two lines, the reflector as written above and
++# the auth key its sysop gave you. The key is not a setting, so that it does not
++# end up in a log or in --dump-config. Make it yours alone: chmod 600.
++#auth_key_file = ~/.config/svxconnect/auth-key
++
+ # Your QTH, published to the reflector and shown on its portal map.
+ # Leave BOTH latitude and longitude unset to publish no position — that is
+ # supported and is better than a wrong one. Always use '.' as the decimal
+diff --git a/src/app.c b/src/app.c
+index ed3c0c8..3208c89 100644
+--- a/src/app.c
++++ b/src/app.c
+@@ -141,6 +141,7 @@ static void banner_set(svx_app *a, const char *msg) {
+  * Cheap enough (one small file) to run on every connection change. */
+ static void cert_watch(svx_app *a) {
+     a->last_cert_check = now_ms();
++    if (config_is_v2(a->cfg)) return;      /* logs in with an auth key */
+ 
+     cert_state cs;
+     char       text[240];
+diff --git a/src/common/config.c b/src/common/config.c
+index 6d1405e..af41951 100644
+--- a/src/common/config.c
++++ b/src/common/config.c
+@@ -40,6 +40,9 @@ typedef struct {
+ 
+ static const cfg_desc DESC[] = {
+     /* key                   type       field                 aux                  lo      hi     choices */
++    { "name",                CT_STR,    F(name),              0,                   0, 0,          NULL },
++    { "protocol",            CT_ENUM,   F(protocol),          0,                   0, 0,          "3|2" },
++    { "auth_key_file",       CT_PATH,   F(auth_key_file),     0,                   0, 0,          NULL },
+     { "callsign",            CT_CALL,   F(callsign),          0,                   0, 0,          NULL },
+     { "email",               CT_STR,    F(email),             0,                   0, 0,          NULL },
+     { "reflector",           CT_STR,    F(reflector),         0,                   0, 0,          NULL },
+@@ -101,6 +104,7 @@ void config_defaults(svx_config *cfg) {
+ 
+     const char *home = getenv("HOME");
+ 
++    snprintf(cfg->protocol, sizeof(cfg->protocol), "3");
+     snprintf(cfg->reflector, sizeof(cfg->reflector), "%s", "");
+     cfg->port = 5300;
+     if (home && *home)
+@@ -446,6 +450,11 @@ int config_validate(const svx_config *cfg, int for_enroll) {
+ 
+     if (for_enroll) return bad ? -1 : 0;
+ 
++    if (config_is_v2(cfg) && cfg->auth_key_file[0] == '\0') {
++        log_err("config: 'auth_key_file' is required with protocol = 2");
++        bad++;
++    }
++
+     if (cfg->n_switchable == 0 && cfg->n_monitored == 0) {
+         log_err("config: no talkgroups — set 'switchable' and/or 'monitored'");
+         bad++;
+diff --git a/src/common/config.h b/src/common/config.h
+index 8404998..fa72f33 100644
+--- a/src/common/config.h
++++ b/src/common/config.h
+@@ -33,6 +33,12 @@ typedef struct {
+ 
+ typedef struct {
+     /* ---- identity ---- */
++    char     name[64];            /* what the user calls this reflector, for an
++                                     interface with several configurations; not
++                                     used here */
++    char     protocol[4];         /* "3": certificates; "2": an auth key    */
++    char     auth_key_file[512];  /* protocol 2: where the auth key is (the key
++                                     itself is never in here: authkey.h)    */
+     char     callsign[32];
+     char     email[128];
+     char     reflector[256];
+@@ -88,6 +94,12 @@ typedef struct {
+     char     status_file[512];
+ } svx_config;
+ 
++/* Protocol 2, which logs in with an auth key and encrypts nothing. Anything
++ * else is protocol 3: a value that is neither never selects the weaker one. */
++static inline int config_is_v2(const svx_config *cfg) {
++    return cfg->protocol[0] == '2' && cfg->protocol[1] == '\0';
++}
++
+ /* Populate with defaults. Never fails. */
+ void config_defaults(svx_config *cfg);
+ 
+diff --git a/src/common/net.c b/src/common/net.c
+index 3f28d13..982bfba 100644
+--- a/src/common/net.c
++++ b/src/common/net.c
+@@ -224,3 +224,16 @@ int net_udp_create(const char *host, uint16_t port, struct sockaddr_in *out_addr
+     net_set_nonblock(fd);
+     return fd;
+ }
++
++int net_udp_connect(const struct sockaddr_in *to) {
++    int fd = socket(AF_INET, SOCK_DGRAM, 0);
++    if (fd < 0) return -1;
++    if (net_set_nonblock(fd) != 0 ||
++        connect(fd, (const struct sockaddr *)to, sizeof(*to)) != 0) {
++        int e = errno;
++        close(fd);
++        errno = e;
++        return -1;
++    }
++    return fd;
++}
+diff --git a/src/common/net.h b/src/common/net.h
+index d248187..2af2473 100644
+--- a/src/common/net.h
++++ b/src/common/net.h
+@@ -51,6 +51,13 @@ int net_tcp_connect_ex(const char *host, uint16_t port, int timeout_ms,
+  * be the authentication, which it is. */
+ int net_udp_create(const char *host, uint16_t port, struct sockaddr_in *out_addr);
+ 
++/* A UDP socket connect()ed to `to`, non-blocking, for protocol 2. Its datagrams
++ * carry nothing that proves who sent them, so here the kernel does filter: only
++ * what comes from that very address and port gets through. `to` is the address
++ * the TCP connection reached, as both channels are one server's. Send with
++ * send(). Returns the fd or -1. */
++int net_udp_connect(const struct sockaddr_in *to);
++
+ /* Set O_NONBLOCK. Returns 0 on success. */
+ int net_set_nonblock(int fd);
+ 
+diff --git a/src/common/proto.c b/src/common/proto.c
+index 6a282aa..525e7bc 100644
+--- a/src/common/proto.c
++++ b/src/common/proto.c
+@@ -92,6 +92,12 @@ static int get_string(const uint8_t *p, size_t len, size_t *off,
+         size_t copy = n < cap - 1 ? n : cap - 1;
+         memcpy(out, p + *off, copy);
+         out[copy] = '\0';
++        /* Callsigns and messages go to logs, terminals and the lines of
++         * --stdio. None of them has a control character in it, and with
++         * protocol 2 anybody on the way can write them: a line break must not
++         * become a line of its own there. */
++        for (size_t i = 0; i < copy; i++)
++            if ((unsigned char)out[i] < 0x20 || out[i] == 0x7f) out[i] = '?';
+     }
+     *off += n;
+     return 0;
+@@ -335,3 +341,86 @@ int proto_parse_udp_plaintext(const uint8_t *pt, size_t len,
+     if (out_body_len) *out_body_len = len - 2;
+     return 0;
+ }
++
++/* ---------------------------------------------------------- protocol 2 */
++
++int proto2_build_proto_ver(uint8_t *buf, size_t cap, size_t *out_len) {
++    size_t off; if (frame_begin(buf, cap, &off) < 0) return -1;
++    if (put_u16(buf, cap, &off, MSG_PROTO_VER)) return -1;
++    if (put_u16(buf, cap, &off, PROTO2_MAJOR))  return -1;
++    if (put_u16(buf, cap, &off, PROTO2_MINOR))  return -1;
++    return frame_end(buf, off, out_len);
++}
++
++int proto2_parse_auth_challenge(const uint8_t *payload, size_t len,
++                                uint8_t out[PROTO2_CHALLENGE_LEN]) {
++    /* type(2) length(2) challenge(20) */
++    if (len != 4 + PROTO2_CHALLENGE_LEN) return -1;
++    if (be_get_u16(payload + 2) != PROTO2_CHALLENGE_LEN) return -1;
++    memcpy(out, payload + 4, PROTO2_CHALLENGE_LEN);
++    return 0;
++}
++
++int proto2_build_auth_response(uint8_t *buf, size_t cap, size_t *out_len,
++                               const char *callsign,
++                               const uint8_t digest[PROTO2_DIGEST_LEN]) {
++    size_t off; if (frame_begin(buf, cap, &off) < 0) return -1;
++    if (put_u16(buf, cap, &off, MSG_AUTH_RESPONSE)) return -1;
++    if (put_string(buf, cap, &off, callsign, strlen(callsign))) return -1;
++    if (put_u16(buf, cap, &off, PROTO2_DIGEST_LEN)) return -1;
++    if (put_bytes(buf, cap, &off, digest, PROTO2_DIGEST_LEN)) return -1;
++    return frame_end(buf, off, out_len);
++}
++
++int proto2_build_node_info(uint8_t *buf, size_t cap, size_t *out_len,
++                           const char *json, size_t json_len) {
++    size_t off; if (frame_begin(buf, cap, &off) < 0) return -1;
++    if (put_u16(buf, cap, &off, MSG_NODE_INFO)) return -1;
++    if (put_string(buf, cap, &off, json, json_len)) return -1;
++    return frame_end(buf, off, out_len);
++}
++
++int proto2_build_udp(uint8_t *buf, size_t cap, size_t *out_len,
++                     uint16_t type, uint16_t client_id, uint16_t seq,
++                     const uint8_t *body, size_t body_len) {
++    /* 3.0's plaintext with the client id and the sequence after its type */
++    size_t off = 0;
++    if (put_u16(buf, cap, &off, type))      return -1;
++    if (put_u16(buf, cap, &off, client_id)) return -1;
++    if (put_u16(buf, cap, &off, seq))       return -1;
++    if (type == UDP_MSG_AUDIO) {
++        if (body_len > 0xFFFF) return -1;
++        if (put_u16(buf, cap, &off, (uint16_t)body_len)) return -1;
++    }
++    if (body_len > 0 && put_bytes(buf, cap, &off, body, body_len)) return -1;
++    *out_len = off;
++    return 0;
++}
++
++int proto2_parse_udp(const uint8_t *pkt, size_t len,
++                     uint16_t *out_type, uint16_t *out_client_id, uint16_t *out_seq,
++                     const uint8_t **out_body, size_t *out_body_len) {
++    if (len < 6) return -1;
++    uint16_t type = be_get_u16(pkt);
++    size_t   off  = 6, n = len - 6;
++    if (type == UDP_MSG_AUDIO) {
++        if (n < 2) return -1;
++        size_t inner = be_get_u16(pkt + 6);
++        if (inner > n - 2) return -1;
++        off += 2;
++        n    = inner;
++    }
++    if (out_type)      *out_type      = type;
++    if (out_client_id) *out_client_id = be_get_u16(pkt + 2);
++    if (out_seq)       *out_seq       = be_get_u16(pkt + 4);
++    if (out_body)      *out_body      = pkt + off;
++    if (out_body_len)  *out_body_len  = n;
++    return 0;
++}
++
++int proto2_seq_accept(uint16_t *next, uint16_t seq) {
++    uint16_t lost = (uint16_t)(seq - *next);
++    if (lost > INT16_MAX) return -1;
++    *next = (uint16_t)(seq + 1);
++    return lost;
++}
+diff --git a/src/common/proto.h b/src/common/proto.h
+index 5df1707..77d7af1 100644
+--- a/src/common/proto.h
++++ b/src/common/proto.h
+@@ -167,4 +167,49 @@ int proto_parse_udp_plaintext(const uint8_t *pt, size_t len,
+                               uint16_t *out_type,
+                               const uint8_t **out_body, size_t *out_body_len);
+ 
++/* ---- protocol 2 ----
++ * What SvxLink's reflectors spoke before 3.0, and many still do. The framing
++ * and most messages are the same; no TLS, no certificate, no encryption:
++ *
++ *   MsgProtoVer 2.0        -> MsgAuthChallenge: [u16 20][20 random bytes]
++ *   MsgAuthResponse        =  [string callsign][u16 20][20 bytes], the digest
++ *                             HMAC-SHA1(auth key, challenge); unlike in 3.0 it
++ *                             has its length in front
++ *   MsgAuthOk, MsgServerInfo as in 3.0
++ *   MsgNodeInfo            =  [string json], no IV and no key
++ *   UDP datagram, in the clear = [u16 type][u16 client id][u16 sequence][body],
++ *                             audio with its u16 length as in 3.0. Both ways
++ *                             the sequence starts at 0; the client id is the
++ *                             one MsgServerInfo gave this login, both ways.
++ *
++ * Nothing in a datagram proves who sent it. */
++#define PROTO2_MAJOR         2
++#define PROTO2_MINOR         0
++#define PROTO2_CHALLENGE_LEN 20
++#define PROTO2_DIGEST_LEN    20
++
++int proto2_build_proto_ver    (uint8_t *buf, size_t cap, size_t *out_len);
++/* 0 with the challenge's 20 bytes in `out`, -1 on anything else. */
++int proto2_parse_auth_challenge(const uint8_t *payload, size_t len,
++                                uint8_t out[PROTO2_CHALLENGE_LEN]);
++int proto2_build_auth_response(uint8_t *buf, size_t cap, size_t *out_len,
++                               const char *callsign,
++                               const uint8_t digest[PROTO2_DIGEST_LEN]);
++int proto2_build_node_info    (uint8_t *buf, size_t cap, size_t *out_len,
++                               const char *json, size_t json_len);
++
++/* A whole datagram, without a length in front: UDP has no framing. */
++int proto2_build_udp(uint8_t *buf, size_t cap, size_t *out_len,
++                     uint16_t type, uint16_t client_id, uint16_t seq,
++                     const uint8_t *body, size_t body_len);
++/* Split one; the body as proto_parse_udp_plaintext() gives it. */
++int proto2_parse_udp(const uint8_t *pkt, size_t len,
++                     uint16_t *out_type, uint16_t *out_client_id, uint16_t *out_seq,
++                     const uint8_t **out_body, size_t *out_body_len);
++
++/* Is a datagram with sequence `seq` to be used, when `*next` is the one due?
++ * Returns how many were lost before it (0 when none) and moves *next past it,
++ * or -1 for one that is old or a repeat. The number wraps at 16 bits. */
++int proto2_seq_accept(uint16_t *next, uint16_t seq);
++
+ #endif
+diff --git a/src/common/tls.c b/src/common/tls.c
+index f5085ed..c29547e 100644
+--- a/src/common/tls.c
++++ b/src/common/tls.c
+@@ -12,6 +12,7 @@
+ #include <unistd.h>
+ #include <errno.h>
+ #include <poll.h>
++#include <sys/socket.h>
+ #include <openssl/ssl.h>
+ #include <openssl/err.h>
+ 
+@@ -190,7 +191,7 @@ const char *tls_close_describe(const tls_conn_t *t, char *buf, size_t cap) {
+     switch (t->close_kind) {
+     case TLS_CLOSE_NONE:    snprintf(buf, cap, "open"); break;
+     case TLS_CLOSE_NOTIFY:  snprintf(buf, cap, "TLS close_notify"); break;
+-    case TLS_CLOSE_EOF:     snprintf(buf, cap, "TCP close, no TLS close_notify"); break;
++    case TLS_CLOSE_EOF:     snprintf(buf, cap, t->plain ? "TCP close" : "TCP close, no TLS close_notify"); break;
+     case TLS_CLOSE_RESET:   snprintf(buf, cap, "ECONNRESET"); break;
+     case TLS_CLOSE_NETWORK: snprintf(buf, cap, "network error: %s", d); break;
+     case TLS_CLOSE_ALERT:   snprintf(buf, cap, "TLS error: %s", d); break;
+@@ -289,6 +290,31 @@ fail:
+     return -1;
+ }
+ 
++int tls_start_plain(tls_conn_t *t, int fd) {
++    memset(t, 0, sizeof(*t));
++    t->fd  = -1;
++    t->in  = malloc(TLS_IN_INITIAL);
++    t->out = malloc(TLS_OUT_INITIAL);
++    if (!t->in || !t->out || net_set_nonblock(fd) != 0) {
++        free(t->in);  t->in  = NULL;
++        free(t->out); t->out = NULL;
++        return -1;
++    }
++    t->in_cap  = TLS_IN_INITIAL;
++    t->out_cap = TLS_OUT_INITIAL;
++    t->fd      = fd;
++    t->plain   = 1;
++    t->handshake_done = 1;        /* tls_close() closes the fd from here on */
++    return 0;
++}
++
++/* A failed send() or recv() on the bare connection */
++static void plain_failure(tls_conn_t *t, int sys_errno, const char *op) {
++    log_dbg("TCP error while %s: %s", op, strerror(sys_errno));
++    if (sys_errno == ECONNRESET || sys_errno == EPIPE) set_closed(t, TLS_CLOSE_RESET, NULL);
++    else                                               set_closed(t, TLS_CLOSE_NETWORK, strerror(sys_errno));
++}
++
+ /* ------------------------------------------------------------- outbound */
+ 
+ static int out_reserve(tls_conn_t *t, size_t extra) {
+@@ -321,8 +347,29 @@ int tls_want_write(const tls_conn_t *t) {
+     return t->out_len > 0 || t->want_write;
+ }
+ 
++static int plain_flush(tls_conn_t *t) {
++    while (t->out_len > 0) {
++        ssize_t n = send(t->fd, t->out, t->out_len, 0);
++        if (n > 0) {
++            memmove(t->out, t->out + n, t->out_len - (size_t)n);
++            t->out_len -= (size_t)n;
++            continue;
++        }
++        if (n < 0 && errno == EINTR) continue;
++        if (n < 0 && (errno == EAGAIN || errno == EWOULDBLOCK)) {
++            t->want_write = 1;
++            return 0;
++        }
++        plain_failure(t, n < 0 ? errno : EIO, "writing");
++        return -1;
++    }
++    t->want_write = 0;
++    return 0;
++}
++
+ int tls_flush(tls_conn_t *t) {
+     if (t->failed) return -1;
++    if (t->plain)  return plain_flush(t);
+     if (!t->ssl)   return -1;
+ 
+     while (t->out_len > 0) {
+@@ -367,8 +414,31 @@ static int in_reserve(tls_conn_t *t, size_t extra) {
+     return 0;
+ }
+ 
++static int plain_pump_in(tls_conn_t *t) {
++    int got_any = 0;
++    for (;;) {
++        if (in_reserve(t, 16 * 1024) != 0) {
++            set_closed(t, TLS_CLOSE_LOCAL, "input buffer overflow");
++            return got_any ? 1 : -1;
++        }
++        ssize_t n = recv(t->fd, t->in + t->in_len, t->in_cap - t->in_len, 0);
++        if (n > 0) {
++            t->in_len += (size_t)n;
++            got_any = 1;
++            continue;
++        }
++        if (n < 0 && errno == EINTR) continue;
++        if (n < 0 && (errno == EAGAIN || errno == EWOULDBLOCK)) return got_any;
++        if (n == 0) set_closed(t, TLS_CLOSE_EOF, NULL);
++        else        plain_failure(t, errno, "reading");
++        return got_any ? 1 : -1;      /* what came before the end first, as below */
++    }
++}
++
+ int tls_pump_in(tls_conn_t *t) {
+-    if (t->failed || !t->ssl) return -1;
++    if (t->failed) return -1;
++    if (t->plain)  return plain_pump_in(t);
++    if (!t->ssl)   return -1;
+ 
+     int got_any = 0;
+     for (;;) {
+@@ -427,6 +497,7 @@ void tls_close(tls_conn_t *t) {
+     free(t->in);  t->in  = NULL; t->in_len  = t->in_cap  = 0;
+     free(t->out); t->out = NULL; t->out_len = t->out_cap = 0;
+     t->handshake_done = 0;
++    t->plain          = 0;
+     t->want_write     = 0;
+     t->failed         = 0;
+     t->cert_rejected  = 0;
+diff --git a/src/common/tls.h b/src/common/tls.h
+index 51bbe4b..26a10e2 100644
+--- a/src/common/tls.h
++++ b/src/common/tls.h
+@@ -44,6 +44,7 @@ typedef struct {
+     SSL     *ssl;
+     int      fd;
+     int      handshake_done;
++    int      plain;            /* no TLS: tls_start_plain() */
+ 
+     uint8_t *in;               /* decrypted bytes not yet consumed */
+     size_t   in_len, in_cap;
+@@ -84,6 +85,13 @@ int tls_start_ex(tls_conn_t *t, SSL_CTX *ctx, int fd, int timeout_ms,
+ /* tls_start_ex() with a 15 s limit and no abort flag. */
+ int tls_start(tls_conn_t *t, SSL_CTX *ctx, int fd);
+ 
++/* The control channel of protocol 2, which has no TLS: the same buffers and
++ * the same calls on the bare TCP connection, so that everything after the login
++ * is one piece of code. Nothing sent through it is encrypted, and nothing that
++ * comes out of it is known to be the reflector's. Takes over the fd and makes it
++ * non-blocking. Returns 0, or -1 when out of memory (the fd stays the caller's). */
++int tls_start_plain(tls_conn_t *t, int fd);
++
+ /* Queue bytes for sending. Never blocks; grows the queue as needed.
+  * Returns 0 on success, -1 only if the allocation failed. */
+ int tls_queue(tls_conn_t *t, const void *buf, size_t len);
+diff --git a/src/hostio.c b/src/hostio.c
+index 9842ba5..7d8977b 100644
+--- a/src/hostio.c
++++ b/src/hostio.c
+@@ -215,7 +215,9 @@ static void publish(svx_app *a) {
+     else   snprintf(line, sizeof(line), "banner");
+     update(H.banner, sizeof(H.banner), line);
+ 
+-    if (conn_changed || !H.cert[0] || now - H.cert_ms >= CERT_LOOK_MS) {
++    if (config_is_v2(cfg)) {
++        update(H.cert, sizeof(H.cert), "cert unused 0 0");
++    } else if (conn_changed || !H.cert[0] || now - H.cert_ms >= CERT_LOOK_MS) {
+         cert_state cs;
+         time_t     t = time(NULL);
+         H.cert_ms = now;
+@@ -324,8 +326,8 @@ int run_hostio(const svx_config *cfg, int no_tx, const char *version) {
+     app_set_owner_kind(a, "host");
+ 
+     send_line("hello %s", version);
+-    log_info("svxconnect --stdio — %s -> %s:%d%s", cfg->callsign, cfg->reflector, cfg->port,
+-             no_tx ? " (receive only)" : "");
++    log_info("svxconnect --stdio — %s -> %s:%d%s%s", cfg->callsign, cfg->reflector, cfg->port,
++             config_is_v2(cfg) ? " (protocol 2)" : "", no_tx ? " (receive only)" : "");
+     app_start(a);
+ 
+     while (!g_quit && !app_should_quit(a)) {
+diff --git a/src/hostio.h b/src/hostio.h
+index 2c09525..c41751c 100644
+--- a/src/hostio.h
++++ b/src/hostio.h
+@@ -33,7 +33,8 @@
+  *   tx on <tg> | tx off [<why>]        our own transmission
+  *   refused <why>                      a ptt on that did not start
+  *   cert <status> <not after> <days>   the certificate (pki_cert_status_str),
+- *                                      its end in seconds since 1970
++ *                                      its end in seconds since 1970; with
++ *                                      protocol 2, which has none, "unused 0 0"
+  *   banner [<text>]                    what the interface should show now
+  * The log goes to stderr, a line each, as without a sink.
+  */
+diff --git a/src/main.c b/src/main.c
+index 218be52..4399a7d 100644
+--- a/src/main.c
++++ b/src/main.c
+@@ -12,6 +12,7 @@
+ #include "common/util.h"
+ #include "headless.h"
+ #include "hostio.h"
++#include "reflector/authkey.h"
+ #include "reflector/cert.h"
+ #include "reflector/enroll.h"
+ #include "audio/audiotest.h"
+@@ -102,6 +103,28 @@ static int require_enrolled(const svx_config *cfg) {
+     return 1;
+ }
+ 
++/* The same for what protocol 2 logs in with: its auth key, read here once and
++ * kept in authkey.c for every login of this run. */
++static int require_auth_key(const svx_config *cfg, char *why, size_t cap) {
++    if (authkey_load(cfg->auth_key_file, cfg->reflector, why, cap) == 0) return 0;
++
++    fprintf(stderr,
++        "\nsvxconnect: %s.\n\n"
++        "            With protocol = 2 the auth key %s's sysop gave %s is read from\n"
++        "              %s\n"
++        "            two lines: the reflector, as in the configuration, and the key.\n",
++        why, cfg->reflector, cfg->callsign, cfg->auth_key_file);
++    return 1;
++}
++
++/* What the configured protocol logs in with must be there before connecting.
++ * Returns 0 when it is, else the reason for the host in `why`. */
++static int require_login(const svx_config *cfg, char *why, size_t cap) {
++    if (config_is_v2(cfg)) return require_auth_key(cfg, why, cap);
++    snprintf(why, cap, "not enrolled: no certificate yet");
++    return require_enrolled(cfg);
++}
++
+ /* Take the shared run lock before owning the reflector connection. Only one
+  * client — this CLI (TUI or headless) or the desktop GUI — may be connected at
+  * once, so if the lock is held we name the holder and refuse rather than fight
+@@ -572,6 +595,8 @@ int main(int argc, char **argv) {
+         if (lvl >= 0) log_set_level(lvl);
+     }
+ 
++    char why[320];              /* why a login cannot even be tried */
++
+     switch (mode) {
+     case MODE_DUMP_CONFIG:
+         printf("# svxconnect %s — resolved configuration\n", SVX_VERSION);
+@@ -580,6 +605,11 @@ int main(int argc, char **argv) {
+         return 0;
+ 
+     case MODE_ENROLL: {
++        if (config_is_v2(&cfg)) {
++            fprintf(stderr, "svxconnect: protocol = 2 logs in with an auth key; "
++                            "there is no certificate to ask for\n");
++            return 2;
++        }
+         if (config_validate(&cfg, 1) != 0) { config_help(resolved); return 1; }
+         int rc = enroll_run(&cfg, 30);
+         return rc == 0 ? 0 : (rc > 0 ? 1 : 2);
+@@ -596,8 +626,8 @@ int main(int argc, char **argv) {
+             config_help(resolved);
+             return 1;
+         }
+-        if (require_enrolled(&cfg) != 0) {
+-            hostio_fail("not enrolled: no certificate yet");
++        if (require_login(&cfg, why, sizeof(why)) != 0) {
++            hostio_fail(why);
+             return 4;
+         }
+         if (acquire_run_lock(&cfg, "host") != 0) {
+@@ -606,6 +636,7 @@ int main(int argc, char **argv) {
+         }
+         {
+             int rc = run_hostio(&cfg, no_tx, SVX_VERSION);
++            authkey_forget();
+             svx_lock_release();
+             return rc;
+         }
+@@ -621,10 +652,11 @@ int main(int argc, char **argv) {
+             config_help(resolved);
+             return 1;
+         }
+-        if (require_enrolled(&cfg) != 0) return 4;
++        if (require_login(&cfg, why, sizeof(why)) != 0) return 4;
+         if (acquire_run_lock(&cfg, "headless") != 0) return 5;
+         {
+             int rc = run_headless(&cfg, no_tx);
++            authkey_forget();
+             svx_lock_release();
+             return rc;
+         }
+@@ -635,7 +667,7 @@ int main(int argc, char **argv) {
+             config_help(resolved);
+             return 1;
+         }
+-        if (require_enrolled(&cfg) != 0) return 4;
++        if (require_login(&cfg, why, sizeof(why)) != 0) return 4;
+         if (acquire_run_lock(&cfg, "cli") != 0) return 5;
+         {
+             svx_app *app = app_new(&cfg, no_tx);
+@@ -643,6 +675,7 @@ int main(int argc, char **argv) {
+             app_set_owner_kind(app, "cli");
+             int rc = ui_run(app);
+             app_free(app);
++            authkey_forget();
+             svx_lock_release();
+             return rc;
+         }
+diff --git a/src/reflector/authkey.c b/src/reflector/authkey.c
+new file mode 100644
+index 0000000..bacddf3
+--- /dev/null
++++ b/src/reflector/authkey.c
+@@ -0,0 +1,116 @@
++/* SPDX-License-Identifier: MIT
++ * SVXConnect-CLI — Copyright (c) 2026 Joeri Van Dooren
++ */
++#include "authkey.h"
++
++#include "common/util.h"
++
++#include <errno.h>
++#include <fcntl.h>
++#include <pthread.h>
++#include <stdio.h>
++#include <string.h>
++#include <unistd.h>
++#include <openssl/crypto.h>
++#include <openssl/evp.h>
++#include <openssl/hmac.h>
++
++/* The connect worker answers, the main thread loads and forgets. */
++static struct {
++    pthread_mutex_t mu;
++    char            host[256];
++    unsigned char   key[AUTHKEY_MAX];
++    size_t          len;           /* 0: none */
++} K = { .mu = PTHREAD_MUTEX_INITIALIZER };
++
++static void forget_locked(void) {
++    OPENSSL_cleanse(K.key, sizeof(K.key));
++    K.len     = 0;
++    K.host[0] = '\0';
++}
++
++void authkey_forget(void) {
++    pthread_mutex_lock(&K.mu);
++    forget_locked();
++    pthread_mutex_unlock(&K.mu);
++}
++
++/* The next line of `*p`, its end cut off (also a "\r\n"); NULL after the last */
++static char *next_line(char **p) {
++    char *line = *p;
++    if (!line || !*line) return NULL;
++    char *nl = strchr(line, '\n');
++    *p = nl ? nl + 1 : NULL;
++    if (nl) *nl = '\0';
++    size_t n = strlen(line);
++    if (n > 0 && line[n - 1] == '\r') line[n - 1] = '\0';
++    return line;
++}
++
++int authkey_load(const char *path, const char *reflector, char *err, size_t cap) {
++    char buf[sizeof(K.host) + AUTHKEY_MAX + 64];
++    int  rc = -1;
++
++    authkey_forget();
++
++    int fd = open(path, O_RDONLY | O_CLOEXEC);
++    if (fd < 0) {
++        if (errno == ENOENT) snprintf(err, cap, "no auth key yet");
++        else                 snprintf(err, cap, "cannot read the auth key: %s", strerror(errno));
++        return -1;
++    }
++    size_t  have = 0;
++    ssize_t n;
++    while (have < sizeof(buf) - 1 && (n = read(fd, buf + have, sizeof(buf) - 1 - have)) != 0) {
++        if (n < 0) {
++            if (errno == EINTR) continue;
++            snprintf(err, cap, "cannot read the auth key: %s", strerror(errno));
++            close(fd);
++            goto out;
++        }
++        have += (size_t)n;
++    }
++    close(fd);
++    buf[have] = '\0';
++
++    char       *p    = buf;
++    const char *host = next_line(&p);
++    const char *key  = next_line(&p);
++    size_t      len  = key ? strlen(key) : 0;
++
++    if (have == 0) {
++        snprintf(err, cap, "no auth key yet");
++    } else if (strlen(buf) >= sizeof(K.host) || !host || !*host || len == 0 || len > AUTHKEY_MAX) {
++        snprintf(err, cap, "the auth key file is damaged: set the key again");
++    } else if (!str_ieq(host, reflector)) {
++        snprintf(err, cap, "the auth key is another reflector's: set the one for %s", reflector);
++    } else {
++        pthread_mutex_lock(&K.mu);
++        snprintf(K.host, sizeof(K.host), "%s", host);
++        memcpy(K.key, key, len);
++        K.len = len;
++        pthread_mutex_unlock(&K.mu);
++        rc = 0;
++    }
++out:
++    OPENSSL_cleanse(buf, sizeof(buf));
++    return rc;
++}
++
++int authkey_answer(const char *reflector, const uint8_t *challenge, size_t len,
++                   uint8_t out[AUTHKEY_DIGEST]) {
++    unsigned char md[EVP_MAX_MD_SIZE];
++    unsigned int  n  = 0;
++    int           rc = -1;
++
++    memset(out, 0, AUTHKEY_DIGEST);
++    pthread_mutex_lock(&K.mu);
++    if (K.len > 0 && str_ieq(K.host, reflector) &&
++        HMAC(EVP_sha1(), K.key, (int)K.len, challenge, len, md, &n) && n == AUTHKEY_DIGEST) {
++        memcpy(out, md, AUTHKEY_DIGEST);
++        rc = 0;
++    }
++    pthread_mutex_unlock(&K.mu);
++    OPENSSL_cleanse(md, sizeof(md));
++    return rc;
++}
+diff --git a/src/reflector/authkey.h b/src/reflector/authkey.h
+new file mode 100644
+index 0000000..705d00c
+--- /dev/null
++++ b/src/reflector/authkey.h
+@@ -0,0 +1,44 @@
++/* SPDX-License-Identifier: MIT
++ * SVXConnect-CLI — Copyright (c) 2026 Joeri Van Dooren
++ *
++ * The auth key of a protocol 2 login.
++ *
++ * The key is a secret, so it lives in here alone. It is not a configuration
++ * value: --dump-config prints those, the log quotes them and every connect
++ * attempt copies them. No function gives it back either. What comes out is the
++ * answer to one challenge, and only for the reflector the key belongs to.
++ *
++ * The file has two lines, and is for its owner alone (mode 0600):
++ *
++ *     reflector.example.org
++ *     the auth key
++ *
++ * The first is the `reflector` the key was given for. A key is only as secret
++ * as the reflectors its answers go to: somebody who gets one answer can try
++ * keys on it for as long as they like. So when the configuration names another
++ * reflector (edited, restored from a backup, another one's file) the key is not
++ * used at all, instead of being tried there.
++ */
++#ifndef SVX_AUTHKEY_H
++#define SVX_AUTHKEY_H
++
++#include <stddef.h>
++#include <stdint.h>
++
++#define AUTHKEY_MAX    128         /* bytes of a key */
++#define AUTHKEY_DIGEST 20
++
++/* Read the key in `path` for the reflector named in the configuration. The one
++ * held before is forgotten first, whatever happens. Returns 0, or -1 with the
++ * reason in `err`: fit to show, and never with the key in it. */
++int  authkey_load(const char *path, const char *reflector, char *err, size_t cap);
++
++/* HMAC-SHA1(key, challenge), the answer protocol 2 wants, for a login at
++ * `reflector`. Returns 0, or -1 with zeros in `out` when the key held is not
++ * that reflector's, or there is none. Any thread. */
++int  authkey_answer(const char *reflector, const uint8_t *challenge, size_t len,
++                    uint8_t out[AUTHKEY_DIGEST]);
++
++void authkey_forget(void);
++
++#endif
+diff --git a/src/reflector/client.c b/src/reflector/client.c
+index c1f6730..0cba9b8 100644
+--- a/src/reflector/client.c
++++ b/src/reflector/client.c
+@@ -362,8 +362,39 @@ static int send_frame(rc_client *c, const uint8_t *buf, size_t len) {
+     return tls_flush(&c->conn.tls);
+ }
+ 
++/* What came of sending a datagram of either protocol */
++static int udp_sent(rc_client *c, ssize_t sent) {
++    if (sent < 0) {
++        /* A transient ENOBUFS/EAGAIN is not worth dropping the link over. */
++        if (errno == EAGAIN || errno == EWOULDBLOCK || errno == ENOBUFS) return 0;
++        log_dbg("UDP send failed: %s", strerror(errno));
++        return -1;
++    }
++    c->stats.tx_packets++;
++    c->stats.tx_bytes += (uint64_t)sent;
++    c->next_udp_hb = now_ms() + SVX_UDP_HEARTBEAT_MS;
++    return 0;
++}
++
++/* Protocol 2: in the clear, with our client id and a number of its own */
++static int send_udp_v2(rc_client *c, uint16_t type, const uint8_t *body, size_t body_len) {
++    uint8_t pkt[RC_UDP_MTU];
++    size_t  n;
++    if (proto2_build_udp(pkt, sizeof(pkt), &n, type, c->conn.client_id,
++                         c->conn.udp_tx_seq, body, body_len) != 0)
++        return -1;
++    c->conn.udp_tx_seq++;
++
++    /* On a connected socket the refusal (ICMP) of an earlier datagram comes
++     * out here, once, and then this one has not been sent. */
++    ssize_t sent = send(c->conn.udp_fd, pkt, n, 0);
++    if (sent < 0 && errno == ECONNREFUSED) sent = send(c->conn.udp_fd, pkt, n, 0);
++    return udp_sent(c, sent);
++}
++
+ static int send_udp(rc_client *c, uint16_t type, const uint8_t *body, size_t body_len) {
+     if (!c->have_conn || c->conn.udp_fd < 0) return -1;
++    if (c->conn.v2) return send_udp_v2(c, type, body, body_len);
+ 
+     uint8_t pt[RC_UDP_MTU];
+     size_t  ptlen;
+@@ -382,16 +413,7 @@ static int send_udp(rc_client *c, uint16_t type, const uint8_t *body, size_t bod
+     ssize_t sent = sendto(c->conn.udp_fd, wire, (size_t)wn, 0,
+                           (struct sockaddr *)&c->conn.udp_remote,
+                           sizeof(c->conn.udp_remote));
+-    if (sent < 0) {
+-        /* A transient ENOBUFS/EAGAIN is not worth dropping the link over. */
+-        if (errno == EAGAIN || errno == EWOULDBLOCK || errno == ENOBUFS) return 0;
+-        log_dbg("UDP send failed: %s", strerror(errno));
+-        return -1;
+-    }
+-    c->stats.tx_packets++;
+-    c->stats.tx_bytes += (uint64_t)sent;
+-    c->next_udp_hb = now_ms() + SVX_UDP_HEARTBEAT_MS;
+-    return 0;
++    return udp_sent(c, sent);
+ }
+ 
+ static int cmp_u32(const void *a, const void *b) {
+@@ -508,14 +530,22 @@ static void handle_frame(rc_client *c, const uint8_t *body, size_t len) {
+         proto_parse_proto_ver_downgrade(body, len, &maj, &min);
+         char msg[160];
+         snprintf(msg, sizeof(msg),
+-                 "reflector wants protocol %u.%u, this client only speaks %u.%u",
+-                 maj, min, PROTO_MAJOR, PROTO_MINOR);
++                 "reflector wants protocol %u.%u, this login is %u.%u",
++                 maj, min, c->conn.v2 ? PROTO2_MAJOR : PROTO_MAJOR,
++                 c->conn.v2 ? PROTO2_MINOR : PROTO_MINOR);
+         log_err("%s", msg);
+         enter_backoff(c, msg);
+         break;
+     }
+ 
+     case MSG_CLIENT_CERT: {
++        /* Not from a server that proved nothing: protocol 2 has no
++         * certificates, and never touches the ones on disk. */
++        if (c->conn.v2) {
++            log_dbg("ignoring ClientCert: this login is protocol 2");
++            break;
++        }
++
+         /* The reflector renews a certificate past 2/3 of its lifetime by
+          * pushing it here, about ten minutes into a session — and ignores
+          * everything else on that session afterwards. So reconnect whatever
+@@ -620,6 +650,31 @@ static void pump_tcp(rc_client *c) {
+ 
+ /* ------------------------------------------------------- receive: UDP */
+ 
++/* Protocol 2's datagram taken apart, its type and body in `pt` as protocol 3
++ * has them after decryption. Returns their length, or -1 for one that is not
++ * this login's or that is old. The socket is connected, so all of it comes from
++ * the reflector's address and port, or from somebody who can fake those: the
++ * client id and the number keep out strays and repeats, not an attacker. */
++static ssize_t open_udp_v2(rc_client *c, const uint8_t *wire, size_t n,
++                           uint8_t *pt, size_t cap, int *gap) {
++    uint16_t       type, id, seq;
++    const uint8_t *body;
++    size_t         blen, ptlen;
++
++    if (proto2_parse_udp(wire, n, &type, &id, &seq, &body, &blen) != 0) return -1;
++    if (id != c->conn.client_id) {
++        c->conn.crypto.n_auth_fail++;         /* the same count: not ours */
++        return -1;
++    }
++    *gap = proto2_seq_accept(&c->conn.udp_rx_next, seq);
++    if (*gap < 0) {
++        c->conn.crypto.n_replayed++;
++        return -1;
++    }
++    if (proto_build_udp_plaintext(pt, cap, &ptlen, type, body, blen) != 0) return -1;
++    return (ssize_t)ptlen;
++}
++
+ static void pump_udp(rc_client *c) {
+     if (!c->have_conn || c->conn.udp_fd < 0) return;
+ 
+@@ -639,7 +694,9 @@ static void pump_udp(rc_client *c) {
+         uint8_t  pt[RC_UDP_MTU + 64];
+         uint32_t counter = 0;
+         int      gap     = 0;
+-        ssize_t  ptlen   = crypto_decrypt_wire(&c->conn.crypto, wire, (size_t)n,
++        ssize_t  ptlen   = c->conn.v2
++                         ? open_udp_v2(c, wire, (size_t)n, pt, sizeof(pt), &gap)
++                         : crypto_decrypt_wire(&c->conn.crypto, wire, (size_t)n,
+                                                pt, sizeof(pt), &counter, &gap);
+         if (ptlen < 0) continue;      /* replay, forgery or corruption: drop */
+ 
+diff --git a/src/reflector/handshake.c b/src/reflector/handshake.c
+index ec9f43a..0039304 100644
+--- a/src/reflector/handshake.c
++++ b/src/reflector/handshake.c
+@@ -2,6 +2,7 @@
+  * SVXConnect-CLI — Copyright (c) 2026 Joeri Van Dooren
+  */
+ #include "handshake.h"
++#include "handshake_v2.h"
+ #include "cert.h"
+ #include "nodeinfo.h"
+ #include "frameio.h"
+@@ -61,6 +62,13 @@ int handshake_run_ex(const svx_config *cfg, handshake_result *out,
+         log_info("SRV %s -> %s:%u", cfg->reflector, out->host, out->port);
+     }
+ 
++    if (config_is_v2(cfg)) {
++        int rc = handshake_v2(cfg, out, abort_flag, buf, HS_BUF);
++        free(buf);
++        if (rc != 0) handshake_release(out);
++        return rc;
++    }
++
+     /* ---- 2. certificate material must exist before we bother connecting ----
+      * An expired certificate is not presented at all: the reflector would
+      * refuse it in the TLS handshake. Connecting without one makes it ask for
+@@ -192,6 +200,11 @@ int handshake_run_ex(const svx_config *cfg, handshake_result *out,
+         case MSG_PROTO_VER_DOWNGRADE: {
+             uint16_t maj = 0, min = 0;
+             proto_parse_proto_ver_downgrade(buf, (size_t)L, &maj, &min);
++            /* Never followed by itself: that would let anybody on the way
++             * turn the certificate's login into the weaker one. */
++            if (maj == PROTO2_MAJOR)
++                FAIL(out, "the reflector wants protocol %u.%u, with an auth key, not a certificate",
++                     maj, min);
+             FAIL(out, "%s speaks protocol %u.%u, this client needs %u.%u",
+                  out->host, maj, min, PROTO_MAJOR, PROTO_MINOR);
+         }
+diff --git a/src/reflector/handshake.h b/src/reflector/handshake.h
+index d3d6850..63de38a 100644
+--- a/src/reflector/handshake.h
++++ b/src/reflector/handshake.h
+@@ -30,6 +30,12 @@ typedef struct {
+     struct sockaddr_in  udp_remote;
+     crypto_ctx_t        crypto;
+ 
++    int                 v2;           /* protocol 2: datagrams in the clear on
++                                         a connected socket, numbered by the
++                                         two below (proto.h)               */
++    uint16_t            udp_tx_seq;   /* the next one we send              */
++    uint16_t            udp_rx_next;  /* the next one due from the reflector */
++
+     uint16_t            client_id;
+     int                 node_count;
+     int                 have_opus;
+@@ -48,7 +54,9 @@ typedef struct {
+     char                err[256];     /* human-readable failure reason */
+ } handshake_result;
+ 
+-/* Resolve, connect, negotiate TLS, authenticate, set up UDP encryption.
++/* Resolve, connect, negotiate TLS, authenticate, set up UDP encryption; with
++ * `protocol = 2` in the configuration its login instead (handshake_v2.c). The
++ * one never turns into the other, whatever the reflector answers.
+  *
+  * Returns 0 on success, with every field of *out populated and owned by the
+  * caller. On failure returns -1, out->err explains why, and nothing needs
+diff --git a/src/reflector/handshake_v2.c b/src/reflector/handshake_v2.c
+new file mode 100644
+index 0000000..c88f080
+--- /dev/null
++++ b/src/reflector/handshake_v2.c
+@@ -0,0 +1,159 @@
++/* SPDX-License-Identifier: MIT
++ * SVXConnect-CLI — Copyright (c) 2026 Joeri Van Dooren
++ *
++ * The login of protocol 2: an auth key instead of a certificate, and nothing
++ * encrypted. What crosses is in proto.h; why it blocks, in handshake.h.
++ *
++ * Each message is taken only where the protocol has it: one challenge, one
++ * answer, then the AuthOk, then the ServerInfo. A server that asks twice, or
++ * says "ok" without having asked, is not doing a login and gets no second
++ * answer out of the key. Which protocol is spoken is the user's choice and
++ * stays so: there is no way from a protocol 3 login into here.
++ */
++#include "handshake.h"
++#include "handshake_v2.h"
++#include "authkey.h"
++#include "frameio.h"
++#include "nodeinfo.h"
++
++#include "common/log.h"
++#include "common/net.h"
++#include "common/proto.h"
++#include "common/util.h"
++
++#include <errno.h>
++#include <stdio.h>
++#include <string.h>
++#include <sys/socket.h>
++
++#define V2_CONNECT_MS 10000
++#define V2_LOGIN_MS   20000      /* the whole login; a beating heart alone does not prolong it */
++
++#define FAIL(r, ...) do { snprintf((r)->err, sizeof((r)->err), __VA_ARGS__); return -1; } while (0)
++#define ABORTED(f)   ((f) && atomic_load(f))
++
++int handshake_v2(const svx_config *cfg, handshake_result *out,
++                 const atomic_int *abort_flag, uint8_t *buf, size_t cap) {
++    enum { WANT_CHALLENGE, WANT_OK, WANT_INFO, DONE } want = WANT_CHALLENGE;
++    struct sockaddr_in peer;
++    size_t             blen;
++
++    memset(&peer, 0, sizeof(peer));
++    if (ABORTED(abort_flag)) FAIL(out, "cancelled");
++    out->tcp_fd = net_tcp_connect_ex(out->host, out->port, V2_CONNECT_MS, &peer, abort_flag);
++    if (out->tcp_fd < 0) {
++        if (errno == ECANCELED) FAIL(out, "cancelled");
++        FAIL(out, "cannot reach %s:%u (%s)", out->host, out->port, strerror(errno));
++    }
++    log_info("connected to %s:%u (protocol 2: an auth key, not encrypted)", out->host, out->port);
++    if (tls_start_plain(&out->tls, out->tcp_fd) != 0) FAIL(out, "out of memory");
++
++    if (proto2_build_proto_ver(buf, cap, &blen) != 0) FAIL(out, "internal: ProtoVer");
++    if (fio_tls_send(&out->tls, buf, blen) != 0) FAIL(out, "connection lost sending ProtoVer");
++
++    uint64_t until = now_ms() + V2_LOGIN_MS;
++    while (want != DONE) {
++        uint64_t now = now_ms();
++        if (ABORTED(abort_flag)) FAIL(out, "cancelled");
++        if (now >= until)
++            FAIL(out, "%s does not answer the login (%s)", out->host,
++                 want == WANT_CHALLENGE ? "is it a reflector, and one that takes protocol 2?" : "timed out");
++
++        ssize_t L = fio_tls_recv_frame(&out->tls, buf, cap, (int)(until - now), abort_flag);
++        if (L < 0) {
++            if (errno == ECANCELED) FAIL(out, "cancelled");
++            if (errno == ETIMEDOUT) continue;          /* said above */
++            if (tls_failed(&out->tls)) {
++                char why[200];
++                FAIL(out, "%s hung up during the login (%s)", out->host,
++                     tls_close_describe(&out->tls, why, sizeof(why)));
++            }
++            FAIL(out, "login failed (%s)", strerror(errno));
++        }
++        if (L < 2) continue;
++
++        uint16_t type = be_get_u16(buf);
++        switch (type) {
++        case MSG_HEARTBEAT:
++            if (proto_build_heartbeat(buf, cap, &blen) != 0) FAIL(out, "internal: Heartbeat");
++            if (fio_tls_send(&out->tls, buf, blen) != 0) FAIL(out, "connection lost");
++            break;
++
++        case MSG_AUTH_CHALLENGE: {
++            uint8_t challenge[PROTO2_CHALLENGE_LEN], digest[PROTO2_DIGEST_LEN];
++            if (want != WANT_CHALLENGE) FAIL(out, "%s asked for the auth key twice", out->host);
++            if (proto2_parse_auth_challenge(buf, (size_t)L, challenge) != 0)
++                FAIL(out, "malformed AuthChallenge");
++            if (authkey_answer(cfg->reflector, challenge, sizeof(challenge), digest) != 0)
++                FAIL(out, "no auth key for %s", cfg->reflector);
++            if (proto2_build_auth_response(buf, cap, &blen, cfg->callsign, digest) != 0)
++                FAIL(out, "internal: AuthResponse");
++            if (fio_tls_send(&out->tls, buf, blen) != 0) FAIL(out, "connection lost");
++            want = WANT_OK;
++            break;
++        }
++
++        case MSG_AUTH_OK:
++            if (want != WANT_OK) FAIL(out, "%s let us in without asking for the auth key", out->host);
++            log_info("authenticated as %s", cfg->callsign);
++            want = WANT_INFO;
++            break;
++
++        case MSG_SERVER_INFO: {
++            uint16_t cid = 0;
++            int      nodes = 0, opus = 0;
++            if (want != WANT_INFO) FAIL(out, "unexpected ServerInfo");
++            if (proto_parse_server_info(buf, (size_t)L, &cid, &nodes, &opus) != 0)
++                FAIL(out, "malformed ServerInfo");
++            out->client_id  = cid;
++            out->node_count = nodes;
++            out->have_opus  = opus;
++            log_info("logged in, client id %u, %d node%s online", cid, nodes, nodes == 1 ? "" : "s");
++
++            char   json[2048];
++            size_t jlen = nodeinfo_build_json(json, sizeof(json), cfg);
++            if (proto2_build_node_info(buf, cap, &blen, json, jlen) != 0) FAIL(out, "internal: NodeInfo");
++            if (fio_tls_send(&out->tls, buf, blen) != 0) FAIL(out, "connection lost");
++
++            /* To the address TCP reached, and deaf to any other. The first
++             * datagram goes out at once: it opens the NAT pinhole and tells the
++             * reflector, by the client id in it, where this login's audio goes. */
++            out->udp_remote = peer;
++            out->udp_fd     = net_udp_connect(&peer);
++            if (out->udp_fd < 0) FAIL(out, "cannot open a UDP socket (%s)", strerror(errno));
++            out->v2 = 1;
++
++            uint8_t pkt[16];
++            size_t  n;
++            if (proto2_build_udp(pkt, sizeof(pkt), &n, UDP_MSG_HEARTBEAT, cid, out->udp_tx_seq++, NULL, 0) != 0)
++                FAIL(out, "internal: UDP heartbeat");
++            if (send(out->udp_fd, pkt, n, 0) < 0)
++                FAIL(out, "cannot send UDP to %s:%u (%s)", out->host, out->port, strerror(errno));
++            want = DONE;
++            break;
++        }
++
++        case MSG_PROTO_VER_DOWNGRADE: {
++            uint16_t maj = 0, min = 0;
++            proto_parse_proto_ver_downgrade(buf, (size_t)L, &maj, &min);
++            FAIL(out, "%s speaks protocol %u.%u, this login is %u.%u",
++                 out->host, maj, min, PROTO2_MAJOR, PROTO2_MINOR);
++        }
++
++        case MSG_ERROR: {
++            char e[200];
++            if (proto_parse_error(buf, (size_t)L, e, sizeof(e)) != 0)
++                FAIL(out, "the reflector rejected the login");
++            /* After our answer there are two causes it does not tell apart */
++            if (want == WANT_OK)
++                FAIL(out, "%.80s: wrong callsign or auth key, or still logged in", e);
++            FAIL(out, "%s", e);
++        }
++
++        default:
++            log_dbg("login: ignoring %s (%u)", proto_msg_name(type), type);
++            break;
++        }
++    }
++    return 0;
++}
+diff --git a/src/reflector/handshake_v2.h b/src/reflector/handshake_v2.h
+new file mode 100644
+index 0000000..6ce8e1f
+--- /dev/null
++++ b/src/reflector/handshake_v2.h
+@@ -0,0 +1,18 @@
++/* SPDX-License-Identifier: MIT
++ * SVXConnect-CLI — Copyright (c) 2026 Joeri Van Dooren
++ */
++#ifndef SVX_HANDSHAKE_V2_H
++#define SVX_HANDSHAKE_V2_H
++
++#include "handshake.h"
++
++#include <stddef.h>
++#include <stdint.h>
++
++/* The protocol 2 part of handshake_run_ex(), from connecting to out->host and
++ * out->port on; `buf` is its scratch buffer. Returns 0 with *out complete, or
++ * -1 with the reason in out->err and *out still to be released. */
++int handshake_v2(const svx_config *cfg, handshake_result *out,
++                 const atomic_int *abort_flag, uint8_t *buf, size_t cap);
++
++#endif
+diff --git a/tests/v2test.c b/tests/v2test.c
+new file mode 100644
+index 0000000..faaca25
+--- /dev/null
++++ b/tests/v2test.c
+@@ -0,0 +1,236 @@
++/* SPDX-License-Identifier: MIT
++ * SVXConnect-CLI — Copyright (c) 2026 Joeri Van Dooren
++ *
++ * Protocol 2 fixtures: its messages, its datagrams, its auth key.
++ *
++ * The bytes are those of a login on SvxLink's own svxreflector 24.02, recorded
++ * in a closed network (node N0CCC-1, auth key lab-secret-1): a layout that only
++ * agrees with itself would pass any round trip. The key's file is here because
++ * every way it can be wrong must end in "no login" and in a text without the
++ * key. Run with `make test`.
++ */
++#include "common/config.h"
++#include "common/log.h"
++#include "common/proto.h"
++#include "reflector/authkey.h"
++
++#include <fcntl.h>
++#include <stdio.h>
++#include <stdlib.h>
++#include <string.h>
++#include <unistd.h>
++
++#define KEY  "lab-secret-1"
++#define HOST "reflector.example.org"
++
++static int g_fail, g_run;
++
++#define CHECK(cond, ...) do {                               \
++    g_run++;                                                \
++    if (!(cond)) { g_fail++; printf("  FAIL  " __VA_ARGS__);\
++                   printf("\n        at %s:%d\n", __FILE__, __LINE__); } \
++} while (0)
++
++/* "0a0b" -> bytes; returns how many */
++static size_t unhex(const char *s, uint8_t *out) {
++    size_t n = 0;
++    unsigned v;
++    while (sscanf(s + 2 * n, "%2x", &v) == 1) out[n++] = (uint8_t)v;
++    return n;
++}
++
++static int is(const uint8_t *got, size_t n, const char *hex) {
++    uint8_t want[256];
++    return unhex(hex, want) == n && memcmp(got, want, n) == 0;
++}
++
++static char g_path[] = "/tmp/svxv2test-XXXXXX";
++
++/* The key's file with this in it; authkey_load()'s answer, its text in `err` */
++static int load(const void *text, size_t len, const char *reflector, char *err, size_t cap) {
++    int fd = open(g_path, O_WRONLY | O_TRUNC);
++    if (fd < 0 || write(fd, text, len) != (ssize_t)len) { perror(g_path); exit(2); }
++    close(fd);
++    err[0] = '\0';
++    return authkey_load(g_path, reflector, err, cap);
++}
++
++#define CHALLENGE "ea64259342734fc002653f68d0d1908b23bd2b00"
++
++static void t_login(void) {
++    printf("protocol 2: the login's messages are the recorded ones\n");
++    uint8_t buf[256], msg[256], challenge[PROTO2_CHALLENGE_LEN], digest[PROTO2_DIGEST_LEN];
++    size_t  n;
++    char    err[160];
++
++    CHECK(proto2_build_proto_ver(buf, sizeof(buf), &n) == 0 && is(buf, n, "00000006" "000500020000"),
++          "ProtoVer");
++
++    n = unhex("000a0014" "23ea64259342734fc002653f68d0d1908b23bd2b", msg);
++    CHECK(proto2_parse_auth_challenge(msg, n, challenge) == 0 &&
++          is(challenge, sizeof(challenge), "23ea64259342734fc002653f68d0d1908b23bd2b"), "AuthChallenge");
++
++    CHECK(load(HOST "\n" KEY "\n", strlen(HOST "\n" KEY "\n"), HOST, err, sizeof(err)) == 0, "load: %s", err);
++    CHECK(authkey_answer(HOST, challenge, sizeof(challenge), digest) == 0, "no answer");
++    CHECK(proto2_build_auth_response(buf, sizeof(buf), &n, "N0CCC-1", digest) == 0 &&
++          is(buf, n, "00000021" "000b" "0007" "4e304343432d31" "0014" "bc1dbf1ffd5a73bc0c6e0db314200edd6b8d1412"),
++          "AuthResponse");
++
++    CHECK(proto2_build_node_info(buf, sizeof(buf), &n, "{}", 2) == 0 && is(buf, n, "00000006" "006f" "0002" "7b7d"),
++          "NodeInfo");
++}
++
++static void t_challenge_sizes(void) {
++    printf("protocol 2: a challenge of any other size is refused\n");
++    uint8_t msg[64], out[PROTO2_CHALLENGE_LEN];
++    size_t  n = unhex("000a0014" CHALLENGE, msg);
++
++    CHECK(proto2_parse_auth_challenge(msg, n, out) == 0, "the right size");
++    CHECK(proto2_parse_auth_challenge(msg, n - 1, out) != 0, "a byte short");
++    CHECK(proto2_parse_auth_challenge(msg, n + 1, out) != 0, "a byte over");
++    CHECK(proto2_parse_auth_challenge(msg, 2, out) != 0, "nothing but the type");
++    msg[3] = 0;
++    CHECK(proto2_parse_auth_challenge(msg, n, out) != 0, "a length that is not the bytes'");
++}
++
++static void t_datagrams(void) {
++    printf("protocol 2: datagrams, as recorded and cut short\n");
++    uint8_t        buf[256], msg[256];
++    const uint8_t *body;
++    uint16_t       type, id, seq;
++    size_t         n, blen;
++
++    CHECK(proto2_build_udp(buf, sizeof(buf), &n, UDP_MSG_HEARTBEAT, 0xd6f9, 0, NULL, 0) == 0 &&
++          is(buf, n, "0001d6f90000"), "the first datagram");
++    CHECK(proto2_build_udp(buf, sizeof(buf), &n, UDP_MSG_FLUSH_SAMPLES, 0xd6f9, 0x4c, NULL, 0) == 0 &&
++          is(buf, n, "0066d6f9004c"), "the flush");
++    CHECK(proto2_build_udp(buf, sizeof(buf), &n, UDP_MSG_AUDIO, 0xd6f9, 2, (const uint8_t *)"\x28\xa2\x0b", 3) == 0 &&
++          is(buf, n, "0065d6f90002" "0003" "28a20b"), "audio, with its length");
++    CHECK(proto2_build_udp(buf, 10, &n, UDP_MSG_AUDIO, 0xd6f9, 2, (const uint8_t *)"\x28\xa2\x0b", 3) != 0,
++          "a buffer a byte too small");
++
++    n = unhex("0065d6f90002" "0003" "28a20b", msg);
++    CHECK(proto2_parse_udp(msg, n, &type, &id, &seq, &body, &blen) == 0 && type == UDP_MSG_AUDIO && id == 0xd6f9 &&
++          seq == 2 && is(body, blen, "28a20b"), "audio taken apart");
++    for (size_t k = 0; k < n; k++)
++        CHECK(proto2_parse_udp(msg, k, &type, &id, &seq, &body, &blen) != 0, "audio cut to %zu bytes", k);
++    n = unhex("0067d6f90001", msg);
++    CHECK(proto2_parse_udp(msg, n, &type, &id, &seq, &body, &blen) == 0 && type == UDP_MSG_ALL_SAMPLES_FLUSHED && blen == 0,
++          "all flushed");
++    CHECK(proto2_parse_udp(msg, n - 1, &type, &id, &seq, &body, &blen) != 0, "a header cut short");
++}
++
++static void t_numbers(void) {
++    printf("protocol 2: the datagrams' numbers: lost ones counted, old ones refused, the end of 16 bits\n");
++    uint16_t next = 0;
++
++    CHECK(proto2_seq_accept(&next, 0) == 0 && next == 1, "the first");
++    CHECK(proto2_seq_accept(&next, 0) < 0 && next == 1, "a repeat");
++    CHECK(proto2_seq_accept(&next, 4) == 3 && next == 5, "three lost");
++    CHECK(proto2_seq_accept(&next, 2) < 0 && next == 5, "a late one");
++    next = 0xffff;
++    CHECK(proto2_seq_accept(&next, 0xffff) == 0 && next == 0, "the last number");
++    CHECK(proto2_seq_accept(&next, 0xffff) < 0 && next == 0, "its repeat");
++    CHECK(proto2_seq_accept(&next, 0) == 0 && next == 1, "and on from 0");
++}
++
++static void t_key_file(void) {
++    printf("auth key: every way its file can be wrong means no login, and none of them shows the key\n");
++    static const uint8_t challenge[20] = {1};
++    uint8_t digest[AUTHKEY_DIGEST], other[AUTHKEY_DIGEST];
++    char    err[160], text[600], longest[AUTHKEY_MAX + 1];
++    int     n;
++    static const uint8_t none[AUTHKEY_DIGEST];
++
++#define LOAD(s, host) load(s, strlen(s), host, err, sizeof(err))
++    CHECK(LOAD(HOST "\n" KEY "\n", HOST) == 0 && authkey_answer(HOST, challenge, 20, digest) == 0, "the file as it is");
++    CHECK(LOAD(HOST "\n" KEY, HOST) == 0 && authkey_answer(HOST, challenge, 20, other) == 0 &&
++          memcmp(digest, other, 20) == 0, "without the last line's end");
++    CHECK(LOAD(HOST "\r\n" KEY "\r\n", HOST) == 0 && authkey_answer(HOST, challenge, 20, other) == 0 &&
++          memcmp(digest, other, 20) == 0, "with a PC's line ends");
++    CHECK(LOAD("Reflector.EXAMPLE.org\n" KEY "\n", HOST) == 0, "a host name has no case");
++    CHECK(LOAD(HOST "\n " KEY " \n", HOST) == 0 && authkey_answer(HOST, challenge, 20, other) == 0 &&
++          memcmp(digest, other, 20) != 0, "spaces are part of a key");
++
++    /* Another reflector's: not even loaded, and the one held is gone */
++    CHECK(LOAD("other.example.org\n" KEY "\n", HOST) != 0 && strstr(err, "another reflector's"), "said: %s", err);
++    CHECK(!strstr(err, KEY), "the key is in: %s", err);
++    CHECK(authkey_answer(HOST, challenge, 20, other) != 0 && memcmp(other, none, 20) == 0, "it still answers");
++    CHECK(authkey_answer("other.example.org", challenge, 20, other) != 0, "it answers for the other one");
++
++    /* Held for one, asked for another */
++    CHECK(LOAD(HOST "\n" KEY "\n", HOST) == 0, "%s", err);
++    CHECK(authkey_answer("other.example.org", challenge, 20, other) != 0 && memcmp(other, none, 20) == 0,
++          "one reflector's key answered another");
++    authkey_forget();
++    CHECK(authkey_answer(HOST, challenge, 20, other) != 0, "it answers after authkey_forget()");
++
++    static const char *const bad[] = { "", "\n", HOST, HOST "\n", HOST "\n\n", "\n" KEY "\n", KEY };
++    for (size_t i = 0; i < sizeof(bad) / sizeof(bad[0]); i++) {
++        CHECK(LOAD(HOST "\n" KEY "\n", HOST) == 0, "%s", err);
++        CHECK(LOAD(bad[i], HOST) != 0 && err[0] && !strstr(err, KEY), "file %zu: %s", i, err);
++        CHECK(authkey_answer(HOST, challenge, 20, other) != 0, "file %zu: the one before still answers", i);
++    }
++
++    memset(longest, 'k', AUTHKEY_MAX);
++    longest[AUTHKEY_MAX] = '\0';
++    n = snprintf(text, sizeof(text), "%s\n%s\n", HOST, longest);
++    CHECK(load(text, (size_t)n, HOST, err, sizeof(err)) == 0, "the longest key: %s", err);
++    n = snprintf(text, sizeof(text), "%s\n%sk\n", HOST, longest);
++    CHECK(load(text, (size_t)n, HOST, err, sizeof(err)) != 0 && !strstr(err, "kkkk"), "a longer one: %s", err);
++    memset(text, 'h', sizeof(text));
++    CHECK(load(text, sizeof(text), HOST, err, sizeof(err)) != 0 && !strstr(err, "hhhh"), "no lines at all: %s", err);
++
++    unlink(g_path);
++    CHECK(authkey_load(g_path, HOST, err, sizeof(err)) != 0 && strcmp(err, "no auth key yet") == 0, "no file: %s", err);
++}
++
++static void t_config(void) {
++    printf("config: which protocol, and never the weaker one by accident\n");
++    static svx_config cfg;
++    config_defaults(&cfg);
++    CHECK(!config_is_v2(&cfg), "the default is protocol 2");
++    CHECK(config_set(&cfg, "protocol", "2") == 0 && config_is_v2(&cfg), "protocol = 2");
++    CHECK(config_set(&cfg, "protocol", "3") == 0 && !config_is_v2(&cfg), "protocol = 3");
++    static const char *const odd[] = { "", "1", "2.0", "22", "v2", "4" };
++    for (size_t i = 0; i < sizeof(odd) / sizeof(odd[0]); i++) {
++        config_set(&cfg, "protocol", odd[i]);
++        CHECK(!config_is_v2(&cfg), "protocol = '%s' selected protocol 2", odd[i]);
++    }
++
++    config_set(&cfg, "callsign", "N0CCC-1");
++    config_set(&cfg, "reflector", HOST);
++    config_set(&cfg, "pki_dir", "/nowhere");
++    config_set(&cfg, "monitored", "8");
++    CHECK(config_validate(&cfg, 0) == 0, "protocol 3 needs no auth key");
++    config_set(&cfg, "protocol", "2");
++    CHECK(config_validate(&cfg, 0) != 0, "protocol 2 without auth_key_file");
++    config_set(&cfg, "auth_key_file", "/nowhere/auth-key");
++    CHECK(config_validate(&cfg, 0) == 0, "protocol 2 with it");
++}
++
++static void t_control_characters(void) {
++    printf("proto: a line break in what a reflector says does not become a line\n");
++    uint8_t msg[64];
++    char    text[32];
++    size_t  n = unhex("000d" "0008" "4e6f0a72700d007f", msg);
++    CHECK(proto_parse_error(msg, n, text, sizeof(text)) == 0 && strcmp(text, "No?rp???") == 0, "got '%s'", text);
++}
++
++int main(void) {
++    log_set_level(LOG_ERR);
++    int fd = mkstemp(g_path);
++    if (fd < 0) { perror(g_path); return 2; }
++    close(fd);
++
++    t_login();
++    t_challenge_sizes();
++    t_datagrams();
++    t_numbers();
++    t_key_file();
++    t_config();
++    t_control_characters();
++
++    printf("\n%d checks, %d failed\n\n", g_run, g_fail);
++    return g_fail ? 1 : 0;
++}

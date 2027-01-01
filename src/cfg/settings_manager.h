@@ -567,6 +567,9 @@ class SettingsManager {
     // The SVXConnect app (dialog_svx.c): talk on the reflector from a Bluetooth headset's mic instead of the hand mic
     Parameter<int32_t> p_svx_talk_bt{"svx_talk_bt", false, 0, 1,
         StorageType::GLOBAL, pending_writes_, &global_params_};
+    // The profile it connects with, one of the reflectors the web page has set up (svx_profiles.h, #773)
+    Parameter<int32_t> p_svx_profile{"svx_profile", 1, 1, 8,
+        StorageType::GLOBAL, pending_writes_, &global_params_};
     // Its Simplex repeater, the same rules as Zello's (voice_link.h), off by default: a talkgroup's overs transmitted
     // on the frequency the radio is on, and what the receiver hears with the squelch open sent to the talkgroup. One
     // app's link at a time (dialog_svx.c, dialog_zello.c)

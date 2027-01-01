@@ -2,14 +2,20 @@
  *  SPDX-License-Identifier: LGPL-2.1-or-later
  *
  *  OpenX6X00 - the SVXConnect app's session: /usr/bin/svxconnect (SVXConnect-CLI, tools/svxconnect) run as
- *  `svxconnect --stdio -c /mnt/svxconnect/svxconnect.conf`, started from the app (dialog_svx.c) in the internet voice
- *  apps' session (voice_net.c), which plays the talkgroup, sends the user's overs and runs the Simplex repeater under
- *  main's TX rules. Here: the helper's command line, its lines (svx_proto.c) and its commands, and the Bluetooth mic.
+ *  `svxconnect --stdio -c /mnt/svxconnect/svxconnect.conf`, or on the settings of another profile (svx_profiles.h),
+ *  started from the app (dialog_svx.c) in the internet voice apps' session (voice_net.c), which plays the talkgroup,
+ *  sends the user's overs and runs the Simplex repeater under main's TX rules. Here: the helper's command line, its
+ *  lines (svx_proto.c) and its commands, the profile in use, and the Bluetooth mic.
  *
  *  The helper is SVXConnect's own client, built for the radio with the audio through the GUI (AUDIO=pipe): it logs in
  *  with the certificate the reflector's sysop signed (the web page asks for it), follows the talkgroups by their
  *  priorities, and sends and takes Opus over the encrypted UDP. Its audio and the GUI's cross the session's socket at
  *  16 kHz, as Zello's do. Its own time limit (tx_timeout_sec on the web page) ends an over it sends.
+ *
+ *  Reflector V2 (#773): a reflector without certificates, where it logs in with an auth key. Nothing is encrypted there
+ *  and nothing proves that what is heard comes from the reflector, so such a network never keys the radio: no SVX to
+ *  RF (s_may_key), as the SvxLink repeater logs in to no such reflector at all. Another profile is another helper: the
+ *  one before has ended, its key with it, before the next one starts.
  *
  *  The Bluetooth mic: the helper has no sound card, so the GUI records a headset's mic (a bluez_source.* or
  *  bluez_input.* PulseAudio has on the headset's own profile) with parec at 16 kHz while an over from it is sent, and
@@ -53,6 +59,9 @@ extern char **environ;
 static pthread_mutex_t st_lock = PTHREAD_MUTEX_INITIALIZER;
 static svx_state_t     st;
 
+static svx_profile_t prof;          /* the profile the helper was started on, or is about to be (GUI thread) */
+static atomic_bool   may_key;       /* its network may key the radio: the helper was started with protocol 3 */
+
 /* The Bluetooth mic */
 static pthread_mutex_t bt_lock = PTHREAD_MUTEX_INITIALIZER;
 static char            bt_source[128];      /* the headset's mic pactl found, "" none */
@@ -70,17 +79,38 @@ static const char *bin(void) {
     return b && *b ? b : X6100_SVX_BIN;
 }
 
-bool svx_set_up(void) {
-    return access(SVX_CONF, R_OK) == 0 && access(bin(), X_OK) == 0;
+/* The profile Connect takes, as its file is now: never another one in the place of one that is gone */
+static bool read_profile(void) {
+    return svx_profile_read(SVX_DIR, param_i_get(cfg_svx_profile), &prof);
 }
 
-static char *const *s_argv(void) {
-    static char  path[256];
-    static char *argv[] = {path, "--stdio", "-c", SVX_CONF, NULL};
+static bool startable(void) {
+    return prof.n && access(bin(), X_OK) == 0;
+}
 
-    if (!svx_set_up()) return NULL;
-    snprintf(path, sizeof(path), "%s", bin());
-    return argv;
+bool svx_set_up(void) {
+    if (vnet_current() != &svx_app) read_profile();
+    return startable();
+}
+
+/* No helper runs here (voice_net.c's launch) */
+static char *const *s_argv(void) {
+    static svx_cmd_t cmd;
+
+    read_profile();
+    atomic_store(&may_key, prof.n && !prof.v2);
+    return startable() ? svx_profile_cmd(&cmd, bin(), SVX_DIR, &prof) : NULL;
+}
+
+static bool s_may_key(void) {
+    return atomic_load(&may_key);
+}
+
+/* Nothing of the last helper's left on the screen */
+static void forget(void) {
+    pthread_mutex_lock(&st_lock);
+    svx_proto_init(&st);
+    pthread_mutex_unlock(&st_lock);
 }
 
 static void s_reset(void) {
@@ -322,6 +352,7 @@ const vnet_app_t svx_app = {
     .line    = s_line,
     .talk    = s_talk,
     .tick    = s_tick,
+    .may_key = s_may_key,
 };
 
 /* ---------- the API ---------- */
@@ -334,6 +365,24 @@ void svx_status(svx_status_t *out) {
     pthread_mutex_unlock(&st_lock);
     if (!out->v.on) out->h.conn = SVX_CONN_NONE;
     out->set_up = svx_set_up();
+    out->p      = prof;
+}
+
+int svx_profiles(svx_profile_t out[SVX_PROFILES_MAX]) {
+    return svx_profiles_read(SVX_DIR, out);
+}
+
+bool svx_use_profile(int n) {
+    svx_profile_t p;
+    bool          on = vnet_current() == &svx_app;
+
+    if (!svx_profile_read(SVX_DIR, n, &p)) return false;
+    param_i_set(cfg_svx_profile, n);
+    prof = p;
+    /* At once, not when the other helper has gone. The way back is s_argv's, when it has */
+    if (prof.v2) atomic_store(&may_key, false);
+    forget();
+    return !on || svx_connect();
 }
 
 bool svx_connect(void) {
@@ -346,6 +395,7 @@ void svx_disconnect(void) {
 }
 
 void svx_window_opened(void) {
+    if (vnet_current() != &svx_app) forget();       /* why it ended the last time */
     vnet_window_opened(&svx_app);
 }
 

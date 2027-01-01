@@ -452,13 +452,18 @@ static void ring_clear(void) {
 /* A network-only app has no repeater settings or Bluetooth mic switch. */
 #define P(a, f) ((a)->f ? param_i_get(*(a)->f) : 0)
 
+/* Network to RF switched on, and on a network that may key the radio */
+static bool to_rf(const vnet_app_t *a) {
+    return P(a, to_rf) && (!a->may_key || a->may_key());
+}
+
 /* The link as the app's settings, or the node's choice, have it */
 static void link_wanted(const vnet_app_t *a, vlink_cfg_t *c) {
     memset(c, 0, sizeof(*c));
     if (a->node) {
         a->node->cfg(c);
     } else {
-        c->to_rf        = P(a, to_rf);
+        c->to_rf        = to_rf(a);
         c->to_net       = P(a, to_net);
         c->id_on        = P(a, id);
         c->id_period_ms = (uint32_t)P(a, id_min) * 60000u;
@@ -1202,9 +1207,9 @@ bool vnet_connect(const vnet_app_t *a) {
         want = NULL;
         return false;
     }
-    if (!a->node && (P(a, to_rf) || P(a, to_net))) {
-        msg_schedule_text_fmt("%s: %s%s%s%s", _("Simplex repeater on"), P(a, to_rf) ? a->net : "",
-                              P(a, to_rf) ? _(" to RF ") : "", P(a, to_net) ? _("RF to ") : "", P(a, to_net) ? a->net : "");
+    if (!a->node && (to_rf(a) || P(a, to_net))) {
+        msg_schedule_text_fmt("%s: %s%s%s%s", _("Simplex repeater on"), to_rf(a) ? a->net : "",
+                              to_rf(a) ? _(" to RF ") : "", P(a, to_net) ? _("RF to ") : "", P(a, to_net) ? a->net : "");
     }
     return true;
 }
@@ -1228,7 +1233,7 @@ void vnet_window_closed(const vnet_app_t *a) {
     if (window_app == a) window_app = NULL;
     if (vnet_current() != a) return;
     vnet_talk_stop(a);
-    if (!P(a, to_rf) && !P(a, to_net)) {
+    if (!to_rf(a) && !P(a, to_net)) {
         vnet_disconnect(a);
     } else if (want || thread_live) {
         msg_update_text_fmt("%s %s", a->name, _("link stays on"));

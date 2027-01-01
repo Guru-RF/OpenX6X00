@@ -51,39 +51,33 @@ BIN, FAKEREFL = helper()
 FRAME = struct.pack("<320h", *[((i * 7919) % 2000) - 1000 for i in range(320)])    # 20 ms at 16 kHz
 
 
-class Helper(unittest.TestCase):
+class Session(unittest.TestCase):
+    """The helper on the app's socket, for this file's tests and svx_v2_test.py's"""
+
     def setUp(self):
         self.run_dir = tempfile.mkdtemp(prefix="svx-helper.")
         self.addCleanup(shutil.rmtree, self.run_dir, True)
         self.pki = os.path.join(self.run_dir, "pki")
         os.makedirs(self.pki)
-        self.fr = subprocess.Popen([FAKEREFL, self.pki, "TEST"], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
-                                   text=True, bufsize=1)
-        self.addCleanup(self.stop_fakerefl)
-        first = self.fr.stdout.readline().split()
-        self.assertEqual(first[0], "port")
-        self.port = int(first[1])
-        self.dump = subprocess.Popen([DUMP], stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True, bufsize=1)
+        self.fr = None
+        self.port = 0
+        self.start_dump()
         self.addCleanup(self.stop_dump)
-        self.t0 = time.monotonic()
-        self.state = {}
-        self.events = []        # (event, why)
         self.fr_said = []
         self.audio_in = 0
+        self.pcm = b""
         self.feeding = False    # pump sends a 20 ms frame of mic audio every 20 ms
+        self.frame = FRAME
         self.fed = 0.0
         self.p = None
 
-    def stop_fakerefl(self):
-        try:
-            self.fr.stdin.write("quit\n")
-            self.fr.stdin.flush()
-            self.fr.wait(5)
-        except (OSError, subprocess.TimeoutExpired):
-            self.fr.kill()
-            self.fr.wait()
-        self.fr.stdin.close()
-        self.fr.stdout.close()
+    def start_dump(self):
+        """The app's parser, and what it has read, from nothing: svx.c's too at every Connect"""
+        self.dump = subprocess.Popen([DUMP], stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True, bufsize=1)
+        self.t0 = time.monotonic()
+        self.state = {}
+        self.events = []        # (event, why)
+        self.lines = []         # all it said, as it said it
 
     def stop_dump(self):
         self.dump.stdin.close()
@@ -102,10 +96,17 @@ class Helper(unittest.TestCase):
         return path
 
     def start(self, **extra):
+        self.start_argv([BIN, "--stdio", "-c", self.conf(**extra)])
+
+    def start_argv(self, argv):
+        if self.p:
+            self.end()
+            self.stop_dump()
+            self.start_dump()
         self.sock, theirs = socket.socketpair(socket.AF_UNIX, socket.SOCK_SEQPACKET)
         self.err = os.path.join(self.run_dir, "stderr.txt")
-        with open(self.err, "w") as e:
-            self.p = subprocess.Popen([BIN, "--stdio", "-c", self.conf(**extra)], stdin=theirs, stdout=theirs, stderr=e)
+        with open(self.err, "a") as e:
+            self.p = subprocess.Popen(argv, stdin=theirs, stdout=theirs, stderr=e)
         theirs.close()
         self.addCleanup(self.end)
 
@@ -120,7 +121,8 @@ class Helper(unittest.TestCase):
 
     def feed(self, line):
         """A line of the helper's through the app's parser"""
-        self.assertNotRegex(line, r"\b(?!127\.0\.0\.1\b)\d+\.\d+\.\d+\.\d+\b", "an address other than 127.0.0.1")
+        self.assertNotRegex(line, r"\b(?!127\.0\.0\.[12]\b)\d+\.\d+\.\d+\.\d+\b", "an address not on loopback")
+        self.lines.append(line)
         ms = int((time.monotonic() - self.t0) * 1000)
         self.dump.stdin.write(f"{ms} {line}\n")
         self.dump.stdin.flush()
@@ -136,9 +138,10 @@ class Helper(unittest.TestCase):
             if until and until():
                 return True
             if self.feeding and time.monotonic() - self.fed >= 0.02:
-                self.sock.send(b"\x00" + FRAME)
+                self.sock.send(b"\x00" + self.frame)
                 self.fed = time.monotonic()
-            r, _, _ = select.select([self.sock, self.fr.stdout], [], [], 0.01 if self.feeding else 0.05)
+            r, _, _ = select.select([self.sock] + ([self.fr.stdout] if self.fr else []), [], [],
+                                    0.01 if self.feeding else 0.05)
             if self.sock in r:
                 d = self.sock.recv(65536)
                 if not d:
@@ -146,19 +149,42 @@ class Helper(unittest.TestCase):
                 if d[0] == 0:
                     self.assertEqual((len(d) - 1) % 2, 0)
                     self.audio_in += 1
+                    self.pcm += d[1:]
                 else:
                     for line in d.decode().splitlines():
                         self.feed(line)
-            if self.fr.stdout in r:
+            if self.fr and self.fr.stdout in r:
                 self.fr_said.append(self.fr.stdout.readline().strip())
         return bool(until and until())
+
+    def send(self, line):
+        self.sock.send(line.encode() + b"\n")
+
+
+class Helper(Session):
+    def setUp(self):
+        super().setUp()
+        self.fr = subprocess.Popen([FAKEREFL, self.pki, "TEST"], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+                                   text=True, bufsize=1)
+        self.addCleanup(self.stop_fakerefl)
+        first = self.fr.stdout.readline().split()
+        self.assertEqual(first[0], "port")
+        self.port = int(first[1])
+
+    def stop_fakerefl(self):
+        try:
+            self.fr.stdin.write("quit\n")
+            self.fr.stdin.flush()
+            self.fr.wait(5)
+        except (OSError, subprocess.TimeoutExpired):
+            self.fr.kill()
+            self.fr.wait()
+        self.fr.stdin.close()
+        self.fr.stdout.close()
 
     def fr_cmd(self, line):
         self.fr.stdin.write(line + "\n")
         self.fr.stdin.flush()
-
-    def send(self, line):
-        self.sock.send(line.encode() + b"\n")
 
     def connected(self):
         self.start()

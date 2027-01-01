@@ -72,6 +72,8 @@ typedef struct {
     void (*tick)(void);
     /* Optional. Consume a PTT press for setup before talking (GUI thread). */
     bool (*ptt_setup)(void);
+    /* Optional. False: this network may not key the radio now, whatever to_rf says. Any thread */
+    bool (*may_key)(void);
 } vnet_app_t;
 
 typedef struct {

@@ -6394,6 +6394,23 @@ msgid ""
 "Off"
 msgstr ""
 
+#: src/dialog_svx.c
+msgid ""
+"Profile:\n"
+"None"
+msgstr ""
+"Profil:\n"
+"Keins"
+
+#: src/dialog_svx.c
+#, c-format
+msgid ""
+"Profile:\n"
+"%.*s"
+msgstr ""
+"Profil:\n"
+"%.*s"
+
 #: src/dialog_svx.c src/dialog_zello.c
 msgid ""
 "Talk via:\n"
@@ -6411,6 +6428,14 @@ msgid ""
 "SVX>RF:\n"
 "Off"
 msgstr ""
+
+#: src/dialog_svx.c
+msgid ""
+"SVX>RF:\n"
+"Not on V2"
+msgstr ""
+"SVX>RF:\n"
+"Nicht bei V2"
 
 #: src/dialog_svx.c
 msgid ""
@@ -6509,6 +6534,10 @@ msgid "link is on"
 msgstr ""
 
 #: src/dialog_svx.c
+msgid "SVX to RF: not from a V2 reflector, which is not encrypted: others could key your radio"
+msgstr "SVX nach RF: nicht von einem V2-Reflektor, er ist nicht verschlüsselt: andere könnten Ihr Funkgerät senden lassen"
+
+#: src/dialog_svx.c
 msgid "SVX to RF"
 msgstr ""
 
@@ -6555,6 +6584,10 @@ msgstr ""
 #: src/dialog_svx.c
 msgid "Not set up: the radio's web page, SVXConnect"
 msgstr ""
+
+#: src/dialog_svx.c
+msgid "Press Profile to choose a reflector"
+msgstr "Profil drücken, um einen Reflektor zu wählen"
 
 #: src/dialog_svx.c
 msgid "No talkgroups yet"
@@ -6631,6 +6664,26 @@ msgid "Certificate not valid yet: is the radio's clock right?"
 msgstr ""
 
 #: src/dialog_svx.c
+msgid "No auth key: set it on the web page (SVXConnect)"
+msgstr "Kein Auth-Key: auf der Webseite eintragen (SVXConnect)"
+
+#: src/dialog_svx.c
+msgid "The auth key does not fit: set it again on the web page"
+msgstr "Der Auth-Key passt nicht: auf der Webseite neu eintragen"
+
+#: src/dialog_svx.c
+msgid "V2: auth key, not encrypted"
+msgstr "V2: Auth-Key, nicht verschlüsselt"
+
+#: src/dialog_svx.c
+msgid "V3: certificate, encrypted"
+msgstr "V3: Zertifikat, verschlüsselt"
+
+#: src/dialog_svx.c
+msgid "This profile is gone from the web page: choose another"
+msgstr "Dieses Profil ist nicht mehr auf der Webseite: ein anderes wählen"
+
+#: src/dialog_svx.c
 msgid "Set up the reflector on the radio's web page: SVXConnect"
 msgstr ""
 
@@ -6651,6 +6704,10 @@ msgid "nodes"
 msgstr ""
 
 #: src/dialog_svx.c
+msgid "not encrypted"
+msgstr "nicht verschlüsselt"
+
+#: src/dialog_svx.c
 msgid "Connecting to the reflector"
 msgstr ""
 
@@ -6669,6 +6726,10 @@ msgstr ""
 #: src/dialog_svx.c
 msgid "No audio: talking on SVXConnect uses the hand mic"
 msgstr ""
+
+#: src/dialog_svx.c
+msgid "MFK: choose a profile, press it to use it. Profile or ESC: back"
+msgstr "MFK: Profil wählen, drücken: benutzen. Profil oder ESC: zurück"
 
 #: src/dialog_svx.c
 msgid "Choose a talkgroup with the MFK to talk on it"
@@ -6693,6 +6754,20 @@ msgstr ""
 #: src/dialog_svx.c
 msgid "SVXConnect: the helper could not start"
 msgstr ""
+
+#: src/dialog_svx.c
+#, c-format
+msgid "Over to %s"
+msgstr "Wechsel zu %s"
+
+#: src/dialog_svx.c
+#, c-format
+msgid "%s: press Connect"
+msgstr "%s: Verbinden drücken"
+
+#: src/dialog_svx.c
+msgid "SVXConnect: choose a profile first"
+msgstr "SVXConnect: zuerst ein Profil wählen"
 
 #: src/dialog_svx.c
 msgid "listened to only, not switchable (web page)"
