@@ -107,7 +107,8 @@ docs/                    MANUAL.md, THEMES.md, MENUS.md, UPSTREAM_README.md, aud
 
 - After the PC build, run `make -C tools/screen_keys test` for GPS / Clock,
   web SDRs and scroll-back in PSK, Olivia and JTTY. The test drives LVGL's
-  encoder and the front buttons with no pointer. `make -C tools/digital_power test`
+  encoder and the front buttons, plus a pointer for the waterfall shortcut.
+  `make -C tools/digital_power test`
   checks the TX Cal warning with the encoder. Both use a private database
   under bubblewrap. `make -C tools/cw_console test` checks the console with
   the on-screen keyboard and a stand-in keyer.

@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-only
-/* Exercise the radio's button pages and LVGL encoder without a pointer, radio or network. */
+/* Exercise the radio's button pages, LVGL encoder and pointer without a radio or network. */
 #include "screen_main.c"
 #include "bt_dev.h"
 #include "jtty_rx.h"
@@ -104,18 +104,66 @@ static void on_button(const char *text) {
     assert(strstr(lv_label_get_text(lv_obj_get_child(focused(), 0)), text));
 }
 
+static lv_indev_data_t pointer;
+
+static void read_pointer(lv_indev_drv_t *drv, lv_indev_data_t *data) {
+    *data = pointer;
+}
+
+static void tap_shortcut(lv_obj_t *shortcut) {
+    lv_area_t area;
+    lv_obj_get_coords(shortcut, &area);
+    pointer.point = (lv_point_t){(area.x1 + area.x2) / 2, (area.y1 + area.y2) / 2};
+    pointer.state = LV_INDEV_STATE_PRESSED;
+    lv_tick_mono_now += 20;
+    lv_timer_handler();
+    pointer.state = LV_INDEV_STATE_RELEASED;
+    lv_tick_mono_now += 20;
+    lv_timer_handler();
+}
+
+static void tap_key(keypad_key_t key) {
+    keypad_button(key, 1);
+    keypad_button(key, 0);
+}
+
+static void app_frequency(void) {
+    tap_key(KEYPAD_APP);
+    assert(dialog_type_is_run(dialog_apps) == params.icon_menus.x);
+    assert(buttons_get_cur_page() == buttons_group_app[0]);
+    keypad_button(KEYPAD_F4, 1);
+    lv_tick_mono_now += 1000;
+    turn(0);
+    keypad_button(KEYPAD_F4, 0);
+    assert(!dialog_is_run() && sdr_ui_open());
+    on_button("Radio");
+}
+
+static void receiver_back(void) {
+    turn(-1);
+    on_button("Back");
+    press();
+    assert(!sdr_ui_open());
+}
+
 static void receiver_test(void) {
+    lv_obj_add_event_cb(obj, front_key_cb, EVENT_KEYPAD, NULL);
     sdr_load();
     sdr_ui_init(obj);
-    buttons_load_page(buttons_group_app[0]);
+    lv_obj_t *shortcut = lv_obj_get_child(obj, -1);
+    assert(lv_obj_has_flag(shortcut, LV_OBJ_FLAG_HIDDEN));
+    buttons_load_home();
     lv_tick_mono_now += 100;
     turn(0);
     assert(main_screen_has_keys());
-    dialog_construct(dialog_apps, obj);
-    buttons_press(3, true);    /* hold Frequency under the APP grid */
-    assert(!dialog_is_run());
-    assert(sdr_ui_open());
-    on_button("Radio");
+    params.icon_menus.x = false;
+    app_frequency();
+    receiver_back();
+    lv_tick_mono_now += 100;
+    turn(0);
+    tap_key(KEYPAD_GEN);
+    params.icon_menus.x = true;
+    app_frequency();
     turn(-2);
     on_button("Add SDR");
     press();
@@ -138,6 +186,7 @@ static void receiver_test(void) {
     on_button("TEL");
     press();
     assert(sdr_selected() == 1);
+    assert(!lv_obj_has_flag(shortcut, LV_OBJ_FLAG_HIDDEN));
     int hz = sdr_frequency();
     turn(2);
     on_button("Step");
@@ -149,17 +198,69 @@ static void receiver_test(void) {
     on_button("Radio");
     press();
     assert(!sdr_selected() && !sdr_ui_open());
+    assert(lv_obj_has_flag(shortcut, LV_OBJ_FLAG_HIDDEN));
     lv_tick_mono_now += 100;
     turn(0);
     assert(main_screen_has_keys());
+    assert(key_assign(key_by_name("tap_fst"), ACTION_RX_SDR));
+    tap_key(KEYPAD_FST);
+    assert(sdr_ui_open());
+    turn(-2);
+    on_button("Add SDR");
+    press();
+    turn(1);
+    press();
+    textarea_window_set("Club");
+    lv_event_send(textarea_window_text(), LV_EVENT_READY, NULL);
+    turn(1);
+    press();
+    textarea_window_set("http://club.invalid/");
+    lv_event_send(textarea_window_text(), LV_EVENT_READY, NULL);
+    turn(-4);
+    on_button("Save");
+    press();
+    receiver_back();
+    lv_tick_mono_now += 100;
+    turn(0);
+    assert(!sdr_selected() && lv_obj_is_visible(shortcut));
+    assert(!strcmp(lv_label_get_text(lv_obj_get_child(shortcut, 0)), "RX / SDR"));
+    static lv_indev_drv_t mouse;
+    lv_indev_drv_init(&mouse);
+    mouse.type = LV_INDEV_TYPE_POINTER;
+    mouse.read_cb = read_pointer;
+    lv_indev_t *indev = lv_indev_drv_register(&mouse);
+    tap_shortcut(shortcut);
+    assert(sdr_ui_open());
+    receiver_back();
+    tap_key(KEYPAD_F4);       /* a short press still opens frequency entry */
+    assert(dialog_type_is_run(dialog_freq));
+    tap_shortcut(shortcut);
+    assert(dialog_type_is_run(dialog_freq) && !sdr_ui_open());
+    dialog_destruct();
+    tap_shortcut(shortcut);   /* before the MFK goes back to the spectrum */
+    assert(sdr_ui_open());
+    turn(5);
+    on_button("Club");
+    turn(1);
+    on_button("Delete");
+    press();
+    on_button("Confirm?");
+    press();
+    receiver_back();
+    assert(sdr_count() == 2 && lv_obj_has_flag(shortcut, LV_OBJ_FLAG_HIDDEN));
+    lv_tick_mono_now += 100;
+    turn(0);
+    tap_shortcut(shortcut);
+    assert(!sdr_ui_open());
+    lv_indev_delete(indev);
+
     for (int i = 0; i < 8; i++) {
         sdr_entry_t entry = {.url = "http://localhost/"};
         snprintf(entry.name, sizeof(entry.name), "Test %d", i);
         assert(sdr_add(&entry));
     }
-    assert(key_assign(key_by_name("tap_fst"), ACTION_RX_SDR));
-    event_keypad_t key = {.key = KEYPAD_FST, .state = KEYPAD_RELEASE};
-    assert(assigned_press(&key));
+    tap_key(KEYPAD_FST);
+    assert(sdr_ui_open());
     on_button("Radio");
     turn(19);
     lv_tick_mono_now += 600;
@@ -173,10 +274,7 @@ static void receiver_test(void) {
     press();
     assert(sdr_count() == 9);
     on_button("Radio");
-    turn(-1);
-    on_button("Back");
-    press();
-    assert(!sdr_ui_open());
+    receiver_back();
     main_screen_keys_enable(false);
 }
 
@@ -262,6 +360,7 @@ int __wrap_main(void) {
     msg_init(obj);
     info_init(obj);
     knobs_init(obj);
+    panel_init(obj);
     buttons_init(obj);
     gps_test();
     receiver_test();

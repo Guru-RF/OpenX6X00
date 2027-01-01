@@ -204,7 +204,11 @@ void keypad_button(keypad_key_t key, int value) {
 
 /* One input event a call */
 static void button_event(keypad_t *pad, const struct input_event *in) {
-    key_event(pad, button_of(in->code), in->value);
+    keypad_key_t key = button_of(in->code);
+    /* F-key holds (including Frequency) use held_cb. An EV_KEY repeat
+     * would cancel its timer and fire the short action before release. */
+    if (in->value == 2 && key >= KEYPAD_F1 && key <= KEYPAD_F5) return;
+    key_event(pad, key, in->value);
 }
 
 /* One key event of the device: as read, or a release lost that the read-back found (resync) */

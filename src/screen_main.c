@@ -148,6 +148,7 @@
 
 static lv_obj_t     *obj;                   /* the screen */
 static lv_obj_t     *spectrum;              /* also the target of the keys and the MFK press */
+static lv_timer_t   *keys_timer;            /* pending return of the MFK to the spectrum */
 static lv_obj_t     *waterfall;
 static lv_obj_t     *meter;
 static lv_obj_t     *tx_info;
@@ -916,9 +917,13 @@ void main_screen_action(press_action_t action) {
             if (voice_auto_active()) voice_say_text_fmt("No action set");
             break;
         case ACTION_RX_SDR:
-            /* The APP grid can be over the Frequency button when it is held. */
-            if (dialog_type_is_run(dialog_apps)) dialog_destruct();
-            else if (!main_screen_has_keys()) break;
+            if (dialog_type_is_run(dialog_apps)) {
+                dialog_destruct();
+            } else if (!main_screen_has_keys()) {
+                /* The shortcut can be tapped during the 100 ms before the
+                 * spectrum regains focus. Leave another window's keys alone. */
+                if (!keys_timer || lv_group_get_focused(keyboard_group) || dialog_is_run() || walkie_on()) break;
+            }
             sdr_ui_show();
             break;
         case ACTION_SCREENSHOT:     screenshot_take(); break;
@@ -2462,8 +2467,6 @@ static void spectrum_long_pressed_cb(lv_event_t *e) {
         spectrum_pressed_cb(e);
     }
 }
-
-static lv_timer_t *keys_timer;   /* an enable on its way: a dialog opened meanwhile cancels it */
 
 static void keys_enable_cb(lv_timer_t *t) {
     keys_timer = NULL;

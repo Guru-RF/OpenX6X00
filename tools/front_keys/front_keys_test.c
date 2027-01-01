@@ -212,7 +212,7 @@ int lv_event_send(lv_obj_t *obj, lv_event_code_t code, void *param) {
     static const char *keys[KEYPAD_FST + 1] = {
         [KEYPAD_BAND_UP] = "",     [KEYPAD_F1]  = "F1:",  [KEYPAD_POWER] = "POWER:", [KEYPAD_PTT] = "PTT:",
         [KEYPAD_APP]     = "APP:", [KEYPAD_KEY] = "KEY:", [KEYPAD_MSG]   = "MSG:",   [KEYPAD_DFN] = "DFN:",
-        [KEYPAD_F5]      = "F5:",
+        [KEYPAD_F4]      = "F4:",  [KEYPAD_F5] = "F5:",
     };
     event_keypad_t    *ev      = param;
     size_t             n       = strlen(got);
@@ -413,6 +413,15 @@ static void app_and_msg(void) {
     key(app, 0);
     run_to(400);
     check("MSG:PRESS@10 MSG:RELEASE@110 APP:PRESS@210 APP:RELEASE@310", "MSG and APP tapped on the front panel");
+
+    start();
+    key(BTN_TRIGGER_HAPPY19, 1);
+    run_to(300);
+    key(BTN_TRIGGER_HAPPY19, 2);
+    run_to(1100);
+    key(BTN_TRIGGER_HAPPY19, 0);
+    run_to(1200);
+    check("F4:PRESS@10 F4:LONG@1010 F4:LONG_RELEASE@1110", "Frequency held through a device repeat");
 
     start();
     key(msg, 1);

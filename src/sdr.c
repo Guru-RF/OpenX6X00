@@ -16,14 +16,21 @@
 
 #define DIR_SDR BOARD_DATA "/sdr"
 #define LIST DIR_SDR "/receivers.conf"
+#define ADDED_MARKER "# Added receivers\n"
 
 const char *const sdr_kind_name[] = {"KiwiSDR", "Web-888", "UberSDR", "OpenWebRX", "WebSDR"};
+static const sdr_entry_t presets[] = {
+    {SDR_UBER, "TEL", "https://on6ure-tel.tunnel.ubersdr.org/", "", ""},
+    {SDR_UBER, "BTL", "https://on6ure-btl.tunnel.ubersdr.org/", "", ""},
+};
+enum { PRESET_COUNT = sizeof(presets) / sizeof(*presets) };
 static sdr_entry_t entries[SDR_MAX + 1] = {{.name = "Radio"}};
-static int count, selected;
+static int count, preset_count, selected;
 static int32_t frequency;
 static char modulation[8];
 
 int sdr_count(void) { return count; }
+bool sdr_configured(void) { return selected || count > preset_count; }
 int sdr_selected(void) { return selected; }
 int32_t sdr_frequency(void) { return frequency; }
 const char *sdr_mode(void) { return modulation; }
@@ -45,16 +52,23 @@ static bool valid(const sdr_entry_t *e) {
 /* One tab-separated record per receiver. An empty file is a saved empty list. */
 void sdr_load(void) {
     FILE *f = fopen(LIST, "r");
-    count = 0;
+    count = preset_count = 0;
     if (!f) {
         if (errno == ENOENT) {
-            entries[++count] = (sdr_entry_t){SDR_UBER, "TEL", "https://on6ure-tel.tunnel.ubersdr.org/", "", ""};
-            entries[++count] = (sdr_entry_t){SDR_UBER, "BTL", "https://on6ure-btl.tunnel.ubersdr.org/", "", ""};
+            memcpy(entries + 1, presets, sizeof(presets));
+            count = preset_count = PRESET_COUNT;
         }
         return;
     }
+    /* Older lists have no marker. Add SDR appends, so the surviving
+     * presets always come first, in their original order. */
+    int next_preset = 0;
     char line[512];
     while (count < SDR_MAX && fgets(line, sizeof(line), f)) {
+        if (!strcmp(line, ADDED_MARKER)) {
+            next_preset = PRESET_COUNT;
+            continue;
+        }
         sdr_entry_t e = {0};
         char *p = line, *kind = strsep(&p, "\t");
         if (!p || !strchr(p, '\n')) continue;
@@ -68,7 +82,16 @@ void sdr_load(void) {
             if (!value || strlen(value) >= caps[i]) break;
             strcpy(fields[i], value);
         }
-        if (i == 4 && valid(&e)) entries[++count] = e;
+        if (i != 4 || !valid(&e)) continue;
+        entries[++count] = e;
+        while (next_preset < PRESET_COUNT) {
+            const sdr_entry_t *preset = &presets[next_preset++];
+            if (e.kind == preset->kind && !strcmp(e.name, preset->name) && !strcmp(e.url, preset->url) &&
+                !*e.password && !*e.call) {
+                preset_count++;
+                break;
+            }
+        }
     }
     fclose(f);
 }
@@ -83,9 +106,15 @@ static bool save(int skip) {
         close(fd);
         return false;
     }
+    bool added = false;
     for (int i = 1; i <= count; i++) {
+        if (i == skip) continue;
+        if (!added && i > preset_count) {
+            fputs(ADDED_MARKER, f);  /* An operator can add an exact copy of a preset. */
+            added = true;
+        }
         const sdr_entry_t *e = &entries[i];
-        if (i != skip) fprintf(f, "%s\t%s\t%s\t%s\t%s\n", sdr_kind_name[e->kind], e->name, e->url, e->password, e->call);
+        fprintf(f, "%s\t%s\t%s\t%s\t%s\n", sdr_kind_name[e->kind], e->name, e->url, e->password, e->call);
     }
     bool ok = !ferror(f) && !fflush(f) && !fsync(fd);
     if (!fclose(f) && ok && !rename(LIST ".tmp", LIST)) return true;
@@ -103,6 +132,7 @@ bool sdr_add(const sdr_entry_t *e) {
 
 bool sdr_delete(int index) {
     if (index <= 0 || index > count || !save(index)) return false;
+    if (index <= preset_count) preset_count--;
     if (selected == index) sdr_select(0, 0, NULL);
     if (selected > index) selected--;
     memmove(entries + index, entries + index + 1, (count - index) * sizeof(*entries));

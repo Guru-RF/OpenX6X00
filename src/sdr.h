@@ -19,6 +19,7 @@ typedef struct {
 
 void sdr_load(void);
 int sdr_count(void);
+bool sdr_configured(void);
 const sdr_entry_t *sdr_entry(int index);
 bool sdr_add(const sdr_entry_t *entry);
 bool sdr_delete(int index);
