@@ -143,13 +143,13 @@
     </div>
   </div>
   <div class="rm-l">
-    <div class="dial sm" id="vol"><span class="lbl">VOL</span><div class="ring" data-push="VOL" role="button" aria-label="VOL knob" title="Drag around it or use the mouse wheel to turn; a click is its push, held for a long press"><i></i></div><div class="krow"><button class="k" data-knob="vol" data-step="-1">−</button><button class="k" data-knob="vol" data-step="1">+</button></div></div>
+    <div class="dial sm" id="vol"><span class="lbl">VOL</span><div class="ring" data-push="VOL" role="button" tabindex="0" aria-label="VOL knob" title="Drag around it or use the mouse wheel to turn; a click is its push, held for a long press"><i></i></div><div class="krow"><button class="k" data-knob="vol" data-step="-1">−</button><button class="k" data-knob="vol" data-step="1">+</button></div></div>
     <button class="k small pwr" data-key="POWER" title="Tap: screen on/off">POWER</button>
     <div class="fn">
       <button class="k" data-key="GEN" id="gen-key">GEN</button><button class="k" data-key="APP" id="app-menu">APP</button><button class="k" data-key="KEY" id="key-menu">KEY</button>
       <button class="k" data-key="MSG">MSG</button><button class="k" data-key="DFN">DFN</button><button class="k" data-key="DFL">DFL</button>
     </div>
-    <div class="dial sm" id="mfk"><span class="lbl">MFK</span><div class="ring" data-push="MFK" role="button" aria-label="MFK knob" title="Drag around it or use the mouse wheel to turn; a click is its push, held for a long press"><i></i></div><div class="krow"><button class="k" data-knob="mfk" data-step="-1">−</button><button class="k" data-knob="mfk" data-step="1">+</button></div></div>
+    <div class="dial sm" id="mfk"><span class="lbl">MFK</span><div class="ring" data-push="MFK" role="button" tabindex="0" aria-label="MFK knob" title="Drag around it or use the mouse wheel to turn; a click is its push, held for a long press"><i></i></div><div class="krow"><button class="k" data-knob="mfk" data-step="-1">−</button><button class="k" data-knob="mfk" data-step="1">+</button></div></div>
   </div>
   <div class="rm-mid">
     <div class="rm-screen" id="screen">
@@ -363,11 +363,13 @@
   setInterval(function() { showHealth(); view(); statusCheck(); }, 1000);
 
   /* ---- Keys ---- */
-  const held = {};
+  const held = {}, KEY_TAP_MS = 80;
   /* A key's button, or the knob whose push it is (VOL, MFK) */
   function keyEl(name) { return document.querySelector('[data-key="' + name + '"]') || document.querySelector('[data-push="' + name + '"]'); }
   function keyDown(name, el) { if (held[name] || !act("key " + name + " 1")) return; held[name] = true; el = el || keyEl(name); if (el) el.classList.add("down"); if (navigator.vibrate) navigator.vibrate(8); }
   function keyUp(name, el) { if (!held[name]) return; delete held[name]; send("key " + name + " 0"); el = el || keyEl(name); if (el) el.classList.remove("down"); }
+  /* A short press: a click on a knob, Enter, Space or a screen reader on a key or a knob */
+  function keyTap(name, el) { keyDown(name, el); setTimeout(function() { keyUp(name, el); }, KEY_TAP_MS); }
   function releaseAll() { spaceHeld = false; Object.keys(held).forEach(function(k) { keyUp(k); }); ptt.release(); }
   /* The radio names its keys: the page shows those, laid out as that radio has them (#318). Without a LOCK key
    * it is the X6200. Remembered in this browser, so the page opens in that radio's layout the next time */
@@ -390,6 +392,10 @@
     const up = function(e) { if (name !== "PTT") keyUp(name, el); else if (!hands.tap()) ptt.release(); };
     el.addEventListener("pointerup", up); el.addEventListener("pointercancel", up); el.addEventListener("lostpointercapture", up);
     el.addEventListener("contextmenu", function(e) { e.preventDefault(); });
+    if (name === "PTT") return;
+    /* Enter, Space or a screen reader, as on the Panel: once however long Enter is held; a pointer pressed on down */
+    el.addEventListener("keydown", function(e) { if (e.key === "Enter" && e.repeat) e.preventDefault(); });
+    el.addEventListener("click", function(e) { if (e.detail === 0) keyTap(name, el); });
   });
   window.addEventListener("blur", releaseAll);
 
@@ -409,6 +415,7 @@
     let rep = null;
     const fire = function() { knob(el.dataset.knob, parseInt(el.dataset.step, 10)); };
     el.addEventListener("pointerdown", function(e) { e.preventDefault(); fire(); rep = setInterval(fire, 120); });
+    el.addEventListener("click", function(e) { if (e.detail === 0) fire(); });   /* keyboard or assistive activation */
     const stop = function() { if (rep) { clearInterval(rep); rep = null; } };
     el.addEventListener("pointerup", stop); el.addEventListener("pointercancel", stop); el.addEventListener("pointerleave", stop);
     el.addEventListener("contextmenu", function(e) { e.preventDefault(); });
@@ -417,7 +424,7 @@
    * (#318): a click or a tap that stays where it started (PUSH_SLOP px) is a short press; held there PUSH_HOLD_MS
    * the key goes down and stays down until the release, for the radio's long press. A drag past the slop is a
    * turn and never a push, and once pushed the ring does not turn until it is let go */
-  const PUSH_SLOP = 6, PUSH_HOLD_MS = 250, PUSH_TAP_MS = 80;
+  const PUSH_SLOP = 6, PUSH_HOLD_MS = 250;
   ["main", "vol", "mfk"].forEach(function(name) {
     const ring = document.querySelector("#" + name + " .ring"), push = ring.dataset.push || null;
     const perDetent = name === "main" ? 10 : 15;       /* degrees of drag per detent */
@@ -445,9 +452,13 @@
       if (last === null) return;
       last = null; noHold();
       if (pushed) keyUp(push, ring);
-      else if (push && !turning && e.type === "pointerup") { keyDown(push, ring); setTimeout(function() { keyUp(push, ring); }, PUSH_TAP_MS); }
+      else if (push && !turning && e.type === "pointerup") keyTap(push, ring);
     };
     ring.addEventListener("pointerup", end); ring.addEventListener("pointercancel", end); ring.addEventListener("lostpointercapture", end);
+    if (push) {   /* not a <button>: Enter and Space here, a screen reader's click as on the keys */
+      ring.addEventListener("keydown", function(e) { if (e.key !== "Enter" && e.key !== " ") return; e.preventDefault(); if (!e.repeat) keyTap(push, ring); });
+      ring.addEventListener("click", function(e) { if (e.detail === 0) keyTap(push, ring); });
+    }
     ring.addEventListener("wheel", function(e) { e.preventDefault(); knob(name, e.deltaY < 0 ? 1 : -1); }, {passive: false});
     ring.addEventListener("contextmenu", function(e) { e.preventDefault(); });
   });

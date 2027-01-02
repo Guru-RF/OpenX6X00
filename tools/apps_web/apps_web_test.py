@@ -673,6 +673,11 @@ class PanelKeyboard(unittest.TestCase):
         r = subprocess.run(["node", os.path.join(HERE, "panel_keys.js")], capture_output=True, text=True)
         self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
 
+    @unittest.skipUnless(shutil.which("node"), "no node")
+    def test_remote_page_keys(self):
+        r = subprocess.run(["node", os.path.join(HERE, "remote_keys.js")], capture_output=True, text=True)
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+
 
 class PanelToggles(unittest.TestCase):
     @unittest.skipUnless(shutil.which("node"), "no node")
