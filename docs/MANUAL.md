@@ -11742,7 +11742,9 @@ here it is a web page, nothing to install.
   press). A drag is a turn, never a push.
 - Keyboard: F1-F5, left and right arrows turn the main knob (Shift: ten
   detents at a time), `[` and `]` the volume, PageUp and PageDown the MFK.
-  Space follows the Panel's PTT option. Enter no longer pushes the MFK.
+  Space follows the Panel's PTT option. Tab goes to a key, a knob's - and +
+  or the VOL or MFK knob; Enter or Space there is a short press of it.
+  Enter elsewhere does not push the MFK.
   Radio shortcuts stay off in the picture list and in dialogs.
 - Sound: the RX audio to the browser, over the TCI server (so TCI must be on,
   the default). Browsers need a tap before they play: press Sound once.
