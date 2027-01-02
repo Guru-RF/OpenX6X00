@@ -2145,6 +2145,7 @@ static void freq_shift(int16_t diff, uint16_t dt, bool main_dial) {
     int     hold = cw_mode() ? 0 : param_i_get(cfg_spot_snap_hold);
 
     if (dialog_cb_knob(old, diff)) return;     /* the CB app open with Knob on channels: a channel a detent */
+    if (dialog_rotary_only()) return;          /* the app's own use of the knob only (the NAVTEX map's zoom) */
     bool    slow = hold > 0 && (dt == 0 || dt * param_i_get(cfg_spot_snap_slow) >= 33);
 
     if (slow && snap_hold > 0 && old == snap_hz) {
