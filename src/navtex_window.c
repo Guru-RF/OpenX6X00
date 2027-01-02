@@ -1,17 +1,18 @@
 // SPDX-License-Identifier: LGPL-2.1-or-later
 //
-// Xiegu X6100 LVGL GUI - NavTex app: NAVTEX / SITOR-B messages, kept and put into French with rules (navtex/),
+// Xiegu X6100 LVGL GUI - NavTex app: NAVTEX / SITOR-B messages, kept and put into French or English with rules (navtex/),
 // and DSC (ITU-R M.493, receive only) on the same demodulator
 //
 // Copyright (c) 2026 Giovanni Ricciardi IU1WXY
 //
-// NAVTEX has four views, one step apart: the list of messages (newest heard first), a message (its French, or its
-// original), its positions on the map, and the live text as it is decoded. The MFK turned goes to the next line,
+// NAVTEX has four views, one step apart: the list of messages (newest heard first), a message (its French or English,
+// chosen on the message's "Text:" button, or its original), its positions on the map, and the live text as it is decoded. The MFK turned goes to the next line,
 // text or point; pressed, it opens (list, message, map); the VOL press goes one step back; the main knob tunes,
 // except on the map, where it zooms. A message that comes while reading shows as "n new" over the list: the screen
 // never moves by itself. Search goes round the frequencies, those that gave messages first, 15 s on each, and stays
 // on the first one where characters are read; receive only, any key stops it.
 
+#define _GNU_SOURCE   /* strcasestr */
 #include "navtex_window.h"
 #include "board.h"
 #include "navtex/sitorb.h"
@@ -19,6 +20,7 @@
 #include "navtex/navmsg.h"
 #include "navtex/navstore.h"
 #include "navtex/navfu.h"
+#include "navtex/navtr.h"
 #include "navtex_map.h"
 #include "ft8/decode_list.h"
 #include "flags.h"
@@ -52,6 +54,7 @@
 #define NAVTEX_SAVE_DIR BOARD_DATA "/navtex"   /* navtex-YYYYMMDD-HHMMSS.txt, on the web Files page (idea from 1KO125) */
 #define NAVTEX_STORE    NAVTEX_SAVE_DIR "/messages.txt"   /* the messages kept (navtex/navstore.h) */
 #define NAVTEX_AUTO     NAVTEX_SAVE_DIR "/auto.txt"       /* the Pi's machine translation (tools/navtex_tr/navauto.c) */
+#define NAVTEX_LANG     NAVTEX_SAVE_DIR "/lang"           /* "fr" or "en": the messages translated into (the Pi reads it) */
 
 #define TEXT_SIZE   65536   /* the text on screen; whole lines go from the top when it is full */
 #define RX_CHARS    512     /* characters waiting for the UI timer */
@@ -155,6 +158,7 @@ static const char *page1_label(void);
 static const char *page2_label(void);
 static const char *search_label(void);
 static const char *orig_label(void);
+static void        lang_load(void);
 static void view_set(view_t v);
 static void search_stop(const char *why);
 static void strip_update(void);
@@ -633,7 +637,7 @@ static const char *station_name(const navent_t *e)
 {
     static char b[24];
 
-    if (e->st) return e->st->name;
+    if (e->st) return _(e->st->name);   /* in English in navmsg.c: "Hamburg", "Hambourg" in French */
     if (!partial_of(e)) return e->id;
     snprintf(b, sizeof(b), "%.1f kHz", e->freq_hz / 1000.0);
     return b;
@@ -819,12 +823,13 @@ static lv_obj_t *badge(const char *s, lv_color_t c, bool box)
 /* ------------------------------------------------------------------ the Pi's translation */
 
 /* auto.txt, written by the Pi when it reaches the radio: a record a line the rules left mostly untranslated, or a
- * sentence of a Turkish notice its model left (navstore_pi_sentences), "\x1e<freq Hz> <id>\n<the line>\n<its
- * French>\n". Shown under the line, or under the model's French, marked, never as sure. Read again when the file
- * changes */
+ * sentence of a Turkish notice its model left (navstore_pi_sentences), "\x1e<freq Hz> <id> [<fr|en>]\n<the line>\n<its
+ * translation>\n" (no language: French). Shown under the line, or under the model's, in the language chosen, marked,
+ * never as sure. Read again when the file changes */
 typedef struct {
     int32_t freq;
     char    id[5];
+    char    lang[3];
     char   *orig, *fr;
 } auto_line_t;
 
@@ -866,7 +871,7 @@ static void auto_load(void)
     for (char *p = auto_buf; (p = strchr(p, '\x1e'));) {
         char *h = ++p, *o = strchr(h, '\n'), *t, *end;
         int   fq;
-        char  id[5];
+        char  id[5], lg[3] = "fr";
 
         if (!o) break;
         *o++ = 0;
@@ -875,7 +880,7 @@ static void auto_load(void)
         end = t + strcspn(t, "\n");   /* the Pi ends each French with a line feed */
         p = *end ? end + 1 : end;
         *end = 0;
-        if (sscanf(h, "%d %4s", &fq, id) != 2 || !*t) continue;
+        if (sscanf(h, "%d %4s %2s", &fq, id, lg) < 2 || !*t) continue;
         if (nautos == cap) {
             auto_line_t *v = realloc(autos, sizeof(*v) * (size_t)(cap = cap ? cap * 2 : 128));
 
@@ -884,13 +889,15 @@ static void auto_load(void)
         }
         autos[nautos++] = (auto_line_t){.freq = fq, .orig = o, .fr = t};
         memcpy(autos[nautos - 1].id, id, 5);
+        memcpy(autos[nautos - 1].lang, lg, 3);
     }
 }
 
 static const char *auto_fr(const navent_t *e, const char *line)
 {
     for (int i = 0; i < nautos; i++)
-        if (!strcmp(autos[i].id, e->id) && abs(autos[i].freq - e->freq_hz) < 300 && !strcmp(autos[i].orig, line))
+        if (!strcmp(autos[i].id, e->id) && abs(autos[i].freq - e->freq_hz) < 300 && !strcmp(autos[i].lang, navtr_target()) &&
+            !strcmp(autos[i].orig, line))
             return autos[i].fr;
     return NULL;
 }
@@ -907,7 +914,12 @@ static void msg_fill(void)
     label_str(msg_title, orig_only && e->title_i >= 0 && e->title_i < e->norig ? e->orig[e->title_i] : e->title);
     lv_obj_clean(msg_badges);
     badge(kind_tag(e->kind), kind_color(e->kind), false);
-    rules = e->nfr > 0 && (!e->st || strcmp(e->st->lang, "fr"));
+    /* the rules' text, when the message is not in the language asked already and they gave some */
+    const char *in = e->lang ? e->lang : e->st ? e->st->lang : NULL;
+
+    rules = false;
+    if (!in || strcmp(in, navtr_target()))
+        for (int i = 0; i < e->nfr && !rules; i++) rules = e->fr[i] != NULL;
     if (orig_only) badge(_("ORIGINAL"), TC(text_dim), true);
     else if (rules) badge(_("RADIO RULES"), TC(text_dim), true);
     if (e->used > 1) {
@@ -958,7 +970,8 @@ static void msg_fill(void)
 
             if (navstore_line_kind(e, i)) text_line(fr ? fr : e->orig[i], TC(text_dim), &sony_18);   /* the header's lines */
             else if (fr) text_line(fr, pos_line(e, i) ? TC(text_value) : TC(text), &sony_20);
-            else text_line(e->orig[i], orig_only ? TC(text) : TC(text_dim), &sony_20);
+            else   /* left in its language (no rules, e.g. a French notice read into English): its positions still stand out */
+                text_line(e->orig[i], orig_only ? TC(text) : pos_line(e, i) ? TC(text_value) : TC(text_dim), &sony_20);
             if (pi_fr) {   /* under the line, in its colour: the Pi's guess */
                 char b2[600];
 
@@ -1069,11 +1082,17 @@ static void map_open(void)
         int         l = e->pos[i].line;
         const char *fr = l >= 0 && l < e->nfr && !e->model ? e->fr[l] : NULL;
 
+        /* no rules for the line (a French notice read into English): its own words */
+        if (!fr && !e->model && l >= 0 && l < e->norig) fr = e->orig[l];
+
         pts[n].lat = e->pos[i].lat;
         pts[n].lon = e->pos[i].lon;
         point_name(e, i, pts[n].name, sizeof(pts[n].name));
-        pts[n].color = fr && strstr(fr, "éteint") ? TC(err)
-                     : fr && (strstr(fr, "panne") || strstr(fr, "défaut") || strstr(fr, "retiré")) ? TC(warn)
+        /* French, English (the rules' or an English notice's own words) */
+        pts[n].color = fr && (strstr(fr, "éteint") || strcasestr(fr, "eteint") || strcasestr(fr, "unlit")) ? TC(err)
+                     : fr && (strcasestr(fr, "panne") || strstr(fr, "défaut") || strcasestr(fr, "defaut") ||
+                              strstr(fr, "retiré") || strcasestr(fr, "retire") || strcasestr(fr, "out of service") ||
+                              strcasestr(fr, "not working") || strcasestr(fr, "inoperative") || strcasestr(fr, "removed")) ? TC(warn)
                      : TC(info);
     }
     navtex_map_shape_t shape = map_shape(e, pts, n);
@@ -1489,6 +1508,7 @@ static void app_open(lv_obj_t *parent)
     }
     dsc_reset = true;
     mkdir(NAVTEX_SAVE_DIR, 0755);
+    lang_load();
     store = navstore_open(NAVTEX_STORE);
     assem = navmsg_asm_create(msg_cb, NULL);
     if (assem) navmsg_asm_keep_partial(assem, true);   /* a search finds messages in progress: kept too */
@@ -1800,10 +1820,46 @@ static void msg_go(int d)
 static void prev_cb(button_data_t *data) { (void)data; msg_go(-1); }
 static void next_cb(button_data_t *data) { (void)data; msg_go(1); }
 
+/* The language the messages are translated into, chosen here (not the screen's): kept on the card */
+static void lang_load(void)
+{
+    char  b[8] = "";
+    FILE *f = fopen(NAVTEX_LANG, "r");
+
+    if (f) {
+        if (!fgets(b, sizeof(b), f)) b[0] = 0;
+        fclose(f);
+    }
+    navtr_set_target(!strncmp(b, "en", 2) ? "en" : "fr");
+}
+
+static void lang_set(const char *lang)
+{
+    FILE *f;
+
+    if (!strcmp(lang, navtr_target())) return;
+    navtr_set_target(lang);
+    /* written aside then renamed: the radio switched off meanwhile keeps the old choice, never an empty file */
+    if ((f = fopen(NAVTEX_LANG ".tmp", "w"))) {
+        bool ok = fprintf(f, "%s\n", lang) > 0;
+
+        ok = fclose(f) == 0 && ok;
+        if (!ok || rename(NAVTEX_LANG ".tmp", NAVTEX_LANG)) remove(NAVTEX_LANG ".tmp");
+    }
+    navstore_retranslate(store);   /* the list's titles too */
+}
+
+/* Text: French, English, the original, French again: the language stays for the list and the next times */
 static void orig_cb(button_data_t *data)
 {
     (void)data;
-    orig_only = !orig_only;
+    if (orig_only) {
+        orig_only = false;
+        lang_set("fr");
+    } else if (!strcmp(navtr_target(), "fr"))
+        lang_set("en");
+    else
+        orig_only = true;
     msg_fill();
 }
 
@@ -1835,5 +1891,5 @@ static const char *search_label(void)
 
 static const char *orig_label(void)
 {
-    return orig_only ? "French" : "Original\nonly";
+    return orig_only ? "Text:\nOriginal" : !strcmp(navtr_target(), "en") ? "Text:\nEnglish" : "Text:\nFrench";
 }

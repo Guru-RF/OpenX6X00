@@ -2,10 +2,14 @@
 import json, subprocess, sys, time
 sys.path.insert(0, '/home/pi/navtex_tr/corpus')
 import tr_en as E, tr_nl as N, tr_xx as X
+import os
+E.CIBLE = os.environ.get('NAVTR_CIBLE') or 'fr'   # NAVTR_CIBLE=en: into English (the C reads it too)
+
 E.NOMS.update(N.NOMS)
 D = json.load(open('/home/pi/navtex_tr/corpus/copies.json'))
 L = sorted({l.strip() for v in D.values() for c in v for l in c['texte'].split('\n') if l.strip() and '\t' not in l})
 only = sys.argv[1:] or ['en', 'nl', 'de', 'es', 'it', 'hr', 'pt', 'el']
+if E.CIBLE == 'en': only = [x for x in only if x != 'en']   # English stays English
 XX = {'de': 'allemand', 'es': 'espagnol', 'it': 'italien', 'hr': 'croate', 'pt': 'portugais', 'el': 'grec'}
 bad_all = 0
 for lg in only:

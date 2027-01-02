@@ -182,6 +182,19 @@ static bool put_copy(navstore_t *s, navent_t *e, const char *text, time_t t)
  * fewest words of its first lines untranslated. With prefer (the station's), that one unless another leaves clearly
  * fewer: on 490 kHz a station is known by one letter only, and a British inshore forecast heard from far off takes
  * the letter of a Dutch station */
+/* How much of a line the rules of lang read: always by the French ones (they know English too), whatever the language
+ * the messages are translated into, so that a message is told and kept the same in both */
+static void measure(const char *lang, const char *line, navtr_count_t *c)
+{
+    bool  en = !strcmp(navtr_target(), "en");
+    char *t;
+
+    navtr_set_target("fr");
+    t = strcmp(lang, "tr") ? navtr_line(lang, line, false, c) : navtr_tr_line(line, c);
+    free(t);
+    if (en) navtr_set_target("en");
+}
+
 static const char *guess_lang_ex(const char *text, const char *prefer)
 {
     static const char *const langs[] = {"en", "nl", "de", "es", "it", "hr", "pt", "el", "tr"};
@@ -201,9 +214,7 @@ static const char *guess_lang_ex(const char *text, const char *prefer)
             if (!line[0]) continue;
             nl++;
             navtr_count_t c = {0, 0};
-            char         *t = strcmp(langs[k], "tr") ? navtr_line(langs[k], line, false, &c) : navtr_tr_line(line, &c);
-
-            free(t);
+            measure(langs[k], line, &c);
             unknown += c.unknown;
             known += c.known;
         }
@@ -253,9 +264,7 @@ static bool partial_ok(const char *text)
         snprintf(line, sizeof(line), "%.*s", (int)(n < sizeof(line) - 1 ? n : sizeof(line) - 1), p);
         p += n + (p[n] == '\n');
         navtr_count_t c = {0, 0};
-        char         *t = strcmp(lang, "tr") ? navtr_line(lang, line, false, &c) : navtr_tr_line(line, &c);
-
-        free(t);
+        measure(lang, line, &c);
         k += c.known;
         u += c.unknown;
     }
@@ -740,7 +749,7 @@ int navstore_pi_sentences(const navent_t *e, char **out, int max)
     if (!e->model || !e->lang || strcmp(e->lang, "tr")) return 0;
     for (int i = 1; i < e->nfr; i++) fl += e->fr[i] ? strlen(e->fr[i]) : 0;
     bool thin = fl < 40;   /* the model gave its title alone, or little more ("Position : ...") */
-    bool works = e->nfr >= 3 && e->fr[0] && !strncmp(e->fr[0], "Travaux", 7);
+    bool works = e->nfr >= 3 && e->fr[0] && (!strncmp(e->fr[0], "Travaux", 7) || strstr(e->fr[0], " works"));   /* fr, en */
 
     for (int k = 0; k <= e->norig; k++) {
         const char *l = k < e->norig ? e->orig[k] : "";
@@ -959,6 +968,33 @@ static char **lines_of(const char *t, int *n)
     return v;
 }
 
+/* The words of line i as the French rules give it (shown: the line as shown): the title chosen the same whatever the
+ * language the messages are translated into */
+static int fr_nwords(const navent_t *e, int i, const char *shown)
+{
+    const char *lang = e->lang;
+    char       *t = NULL;
+    int         n;
+
+    if (!strcmp(navtr_target(), "fr") || e->model || i < 0 || i >= e->norig) return nwords(shown);
+    navtr_set_target("fr");
+    navtr_count_t c = {0, 0};
+
+    if (lang && !strcmp(lang, "tr")) t = navtr_tr_line(e->orig[i], &c);
+    else if (lang && strcmp(lang, "fr") && navtr_has_lang(lang))
+        t = navtr_line(lang, e->orig[i], !strcmp(lang, "en") && navtr_meteo_line(e->orig[i]), &c);
+    navtr_set_target("en");
+    n = nwords(t ? t : e->orig[i]);
+    free(t);
+    return n;
+}
+
+void navstore_retranslate(navstore_t *s)
+{
+    if (!s) return;
+    for (int i = 0; i < s->n; i++) underive(s->e[i]);
+}
+
 void navstore_derive(navstore_t *s, navent_t *e)
 {
     const char *cp[NAVSTORE_COPIES];
@@ -1007,7 +1043,7 @@ void navstore_derive(navstore_t *s, navent_t *e)
         for (int i = 0; i < e->nfr; i++) {
             navtr_count_t c = {0, 0};
 
-            if (lang && !strcmp(lang, "fr")) e->fr[i] = strdup(e->orig[i]);
+            if (lang && !strcmp(lang, navtr_target())) e->fr[i] = strdup(e->orig[i]);   /* in the language asked already */
             else if (lang && navtr_has_lang(lang)) {
                 e->fr[i] = navtr_line(lang, e->orig[i], !strcmp(lang, "en") && navtr_meteo_line(e->orig[i]), &c);
                 e->unknown += c.unknown;
@@ -1071,7 +1107,9 @@ void navstore_derive(navstore_t *s, navent_t *e)
     }
     if (!e->title[0]) copy_line(e->title, sizeof(e->title), e->ref[0] ? e->ref : e->norig ? e->orig[0] : e->id);
     /* the first line only says where ("Mer du Nord", "Tamise"): what the next says is the title, the place under it */
-    if (!e->model && nwords(e->title) <= 3 && nwords(e->sub) > nwords(e->title)) {
+    int wt = fr_nwords(e, e->title_i, e->title), ws = fr_nwords(e, e->sub_i, e->sub);
+
+    if (!e->model && wt <= 3 && ws > wt) {
         char t[sizeof(e->title)];
 
         snprintf(t, sizeof(t), "%s", e->title);

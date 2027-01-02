@@ -77,6 +77,8 @@ int       navstore_index(const navstore_t *s, const navent_t *e);
 
 /* Title, translation, positions: made once, and again after a new copy */
 void navstore_derive(navstore_t *s, navent_t *e);
+/* After navtr_set_target(): each message translated again when next derived */
+void navstore_retranslate(navstore_t *s);
 void navstore_seen(navstore_t *s, navent_t *e);
 
 /* A line of orig: 0 what it says, 1 the date-time group, the id or the station's name, 2 the reference */

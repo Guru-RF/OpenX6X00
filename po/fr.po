@@ -20241,6 +20241,33 @@ msgstr "Préc."
 msgid "Original\nonly"
 msgstr "Original\nseul"
 
+msgid "Text:\nFrench"
+msgstr "Texte :\nFrançais"
+
+msgid "Text:\nEnglish"
+msgstr "Texte :\nAnglais"
+
+msgid "Text:\nOriginal"
+msgstr "Texte :\nOriginal"
+
+msgid "Malta"
+msgstr "Malte"
+
+msgid "Netherlands (Den Helder)"
+msgstr "Pays-Bas (Den Helder)"
+
+msgid "Cencomar (Lisbon)"
+msgstr "Cencomar (Lisbonne)"
+
+msgid "Hamburg"
+msgstr "Hambourg"
+
+msgid "Kerkyra (Corfu)"
+msgstr "Kerkyra (Corfou)"
+
+msgid "Niton (French)"
+msgstr "Niton (français)"
+
 msgid "French"
 msgstr "Français"
 

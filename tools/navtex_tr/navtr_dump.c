@@ -13,6 +13,7 @@ int main(int argc, char **argv)
     size_t  cap = 0;
     ssize_t n;
 
+    navtr_set_target(getenv("NAVTR_CIBLE"));   /* "en": into English */
     if (argc < 2 || !navtr_has_lang(argv[1])) {
         fprintf(stderr, "navtr_dump en|nl|de|es|it|hr|pt|el < lines\n");
         return 2;

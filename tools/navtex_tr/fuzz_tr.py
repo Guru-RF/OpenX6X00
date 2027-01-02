@@ -2,6 +2,9 @@
 import json, random, subprocess, sys
 sys.path.insert(0, '/home/pi/navtex_tr/corpus')
 import tr_en as E, tr_nl as N, tr_xx as X
+import os
+E.CIBLE = os.environ.get('NAVTR_CIBLE') or 'fr'   # NAVTR_CIBLE=en: into English (the C reads it too)
+
 E.NOMS.update(N.NOMS)
 random.seed(int(sys.argv[1]) if len(sys.argv) > 1 else 1)
 D = json.load(open('/home/pi/navtex_tr/corpus/copies.json'))
@@ -20,7 +23,7 @@ for _ in range(6000):
     if l and '§' not in l: out.append(l)
 XX = {'de': 'allemand', 'es': 'espagnol', 'it': 'italien', 'hr': 'croate', 'pt': 'portugais', 'el': 'grec'}
 tot = 0
-for lg in ['en', 'nl', 'de', 'it']:
+for lg in ['en', 'nl', 'de', 'it'][E.CIBLE == 'en':]:
     f = {'en': lambda l: (int(E.est_meteo_ligne(l)),) + E.tr_ligne(l, E.est_meteo_ligne(l))[1:] + (E.tr_ligne(l, E.est_meteo_ligne(l))[0],),
          'nl': lambda l: (0,) + N.tr_ligne(l)[1:] + (N.tr_ligne(l)[0],)}.get(lg, lambda l: (0,) + X.tr_ligne(l, XX[lg])[1:] + (X.tr_ligne(l, XX[lg])[0],))
     py = []

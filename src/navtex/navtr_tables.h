@@ -9,7 +9,7 @@
 
 typedef struct {
     const char *k;    /* words in capitals, one space between */
-    const char *v;    /* French, UTF-8; "" = dropped */
+    const char *v;    /* French (or English), UTF-8; "" = dropped */
     int         nw;   /* words in k */
 } navtr_kv_t;
 
@@ -31,10 +31,14 @@ extern const char *const  navtr_noms[];           /* names kept as they are, sor
 extern const int          navtr_nnoms;
 extern const navtr_lang_t navtr_langs[];
 extern const int          navtr_nlangs;
+extern const navtr_lang_t navtr_langs_en[];       /* the same into English (no "en": English stays as it is) */
+extern const int          navtr_nlangs_en;
 
 /* Turkish (Türk Radyo, navtr.c): the glossary (no directions), the months, the names */
 extern const navtr_lang_t      navtr_tr_lang;
 extern const navtr_kv_t *const navtr_tr_mois;
+extern const navtr_lang_t      navtr_tr_lang_en;   /* into English */
+extern const navtr_kv_t *const navtr_tr_mois_en;
 extern const int               navtr_tr_nmois;
 extern const char *const       navtr_tr_noms[];
 extern const int               navtr_tr_nnoms;

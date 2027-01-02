@@ -2,6 +2,10 @@
 import json, random, subprocess, sys
 sys.path.insert(0, '/home/pi/navtex_tr/corpus')
 import tr_tr as T
+import os
+import tr_en as E
+E.CIBLE = os.environ.get('NAVTR_CIBLE') or 'fr'   # NAVTR_CIBLE=en: into English (the C reads it too)
+
 D = json.load(open('/home/pi/navtex_tr/corpus/copies.json'))
 TX = sorted({c['texte'] for k, v in D.items() if k.startswith('HF:') for c in v})
 random.seed(int(sys.argv[1]) if len(sys.argv) > 1 else 5)
@@ -31,7 +35,7 @@ for x in ALL:
 o = subprocess.run(['./navtr_tr_dump'], input=('\x1e'.join(ALL) + '\x1e').encode(), capture_output=True)
 C = o.stdout.decode().split('\x1e')[:-1]
 bad = [(x, a, b) for x, a, b in zip(ALL, P, C) if a != b and not a.startswith('CRASH')]
-print(f'turc : {len(TX)} avis + {len(ALL) - len(TX)} abîmés · identiques {len(ALL) - len(bad) - sum(a.startswith("CRASH") for a in P)} · différents {len(bad)} · plantages Python {sum(a.startswith("CRASH") for a in P)} · C rc={o.returncode} n={len(C)}')
+print(f'turc ({E.CIBLE}) : {len(TX)} avis + {len(ALL) - len(TX)} abîmés · identiques {len(ALL) - len(bad) - sum(a.startswith("CRASH") for a in P)} · différents {len(bad)} · plantages Python {sum(a.startswith("CRASH") for a in P)} · C rc={o.returncode} n={len(C)}')
 for x, a, b in bad[:3]:
     A, B = a.split('\x1f'), b.split('\x1f')
     i = next((i for i, (u, v) in enumerate(zip(A, B)) if u != v), min(len(A), len(B)))

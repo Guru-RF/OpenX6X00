@@ -208,10 +208,20 @@ static int pos_match(const char *s, bool whole)
 
 /* ------------------------------------------------------------------ tables */
 
+static bool to_en;   /* into English (navtr_set_target), else French */
+
+void navtr_set_target(const char *lang) { to_en = lang && !strcmp(lang, "en"); }
+const char *navtr_target(void) { return to_en ? "en" : "fr"; }
+
+#define TX(fr, en) (to_en ? (en) : (fr))   /* a text of the models in the language translated into */
+
 static const navtr_lang_t *lang_find(const char *code)
 {
-    for (int i = 0; i < navtr_nlangs; i++)
-        if (!strcmp(navtr_langs[i].code, code)) return &navtr_langs[i];
+    const navtr_lang_t *v = to_en ? navtr_langs_en : navtr_langs;
+    int                 n = to_en ? navtr_nlangs_en : navtr_nlangs;
+
+    for (int i = 0; i < n; i++)
+        if (!strcmp(v[i].code, code)) return &v[i];
     return NULL;
 }
 
@@ -453,7 +463,7 @@ static char *tr_tokens(toks_t *T, const navtr_ctx_t *ctx, const navtr_lang_t *L,
     char *s = sb_take(&b);
 
     if (!s) return NULL;
-    /* \s+([,.;:)]) -> \1 ; \(\s+ -> ( ; \bà à\b -> à ; \bde ([aeiouéèhAEIOU]) -> d'\1 ; strip */
+    /* \s+([,.;:)]) -> \1 ; \(\s+ -> ( ; \bà à\b -> à ; \bde ([aeiouéèAEIOU]|h(?![aou]|\b)) -> d'\1 ; strip */
     sb_t o = {0};
 
     for (const char *p = s; *p;) {
@@ -481,33 +491,37 @@ static char *tr_tokens(toks_t *T, const navtr_ctx_t *ctx, const navtr_lang_t *L,
     free(s);
     s = sb_take(&o);
     if (!s) return NULL;
-    for (const char *p = s; *p;) {
-        if (starts(p, "à à") && bound_before(s, p) && !word_at(p + strlen("à à"))) {
-            sb_str(&o, "à");
-            p += strlen("à à");
-        } else if (starts(p, "de ") && bound_before(s, p)) {
-            const char *q = p + 3;
-            int         n;
-            unsigned    cc = *q ? cp_at(q, &n) : 0;
+    if (!to_en) {   /* the French elisions */
+        for (const char *p = s; *p;) {
+            if (starts(p, "à à") && bound_before(s, p) && !word_at(p + strlen("à à"))) {
+                sb_str(&o, "à");
+                p += strlen("à à");
+            } else if (starts(p, "de ") && bound_before(s, p)) {
+                const char *q = p + 3;
+                int         n;
+                unsigned    cc = *q ? cp_at(q, &n) : 0;
 
-            if (cc && ((cc < 0x80 && strchr("aeiouhAEIOU", (int)cc)) || cc == 0xE9 || cc == 0xE8)) {
-                sb_str(&o, "d'");
-                sb_add(&o, q, (size_t)n);
-                p = q + n;
+                bool mute_h = cc == 'h' && word_at(q + 1) && !strchr("aou", q[1]);   /* h(?![aou]|\b): not haut, houle, hors */
+
+                if (cc && ((cc < 0x80 && cc != 'h' && strchr("aeiouAEIOU", (int)cc)) || mute_h || cc == 0xE9 || cc == 0xE8)) {
+                    sb_str(&o, "d'");
+                    sb_add(&o, q, (size_t)n);
+                    p = q + n;
+                } else {
+                    sb_add(&o, p, 1);
+                    p++;
+                }
             } else {
-                sb_add(&o, p, 1);
-                p++;
-            }
-        } else {
-            int n = u8len((unsigned char)*p);
+                int n = u8len((unsigned char)*p);
 
-            sb_add(&o, p, (size_t)n);
-            p += n;
+                sb_add(&o, p, (size_t)n);
+                p += n;
+            }
         }
+        free(s);
+        s = sb_take(&o);
+        if (!s) return NULL;
     }
-    free(s);
-    s = sb_take(&o);
-    if (!s) return NULL;
     /* strip */
     char  *a = s;
     size_t n;
@@ -593,7 +607,7 @@ static char *protect(const char *l, ps_t *P)
                     sb_t        q = {0};
 
                     for (size_t i = 0; i < n; i++) v |= vowel((unsigned char)c0[i]);
-                    sb_str(&q, "« ");
+                    sb_str(&q, TX("« ", "\""));
                     if (n > 3 && v) {
                         bool prev = false;
 
@@ -607,7 +621,7 @@ static char *protect(const char *l, ps_t *P)
                         }
                     } else
                         sb_add(&q, c0, n);
-                    sb_str(&q, " »");
+                    sb_str(&q, TX(" »", "\""));
                     if (q.oom || !ps_add(P, &b, q.p, q.n)) b.oom = true;
                     free(q.p);
                     p = e + (*e == '\'' ? 1 : 2);
@@ -1088,6 +1102,8 @@ bool navtr_meteo_line(const char *l)
 
 /* ------------------------------------------------------------------ the languages */
 
+/* PASS, but out of memory goes to out (var: the string the pass was working on, already freed) */
+#define PASS_TO(var, ...) do { for (const char *p = s; *p;) { __VA_ARGS__ } t = sb_take(&b); free(s); if (!t) { var = NULL; goto out; } s = t; } while (0)
 char *navtr_line(const char *lang, const char *line, bool meteo, navtr_count_t *count)
 {
     const navtr_lang_t *L = lang_find(lang);
@@ -1109,15 +1125,16 @@ char *navtr_line(const char *lang, const char *line, bool meteo, navtr_count_t *
     l2 = protect(l, &P);
     free(l);
     if (!l2) goto out;
-    if (nl) {   /* (\d+) UIT (\w+) -> \2 \1 */
+    if (nl) {   /* (?<![§\d])(\d+) UIT (\w+) -> \2 \1 */
         char *s = l2, *t;
 
-        PASS({
+        PASS_TO(l2, {
             if (isdigit((unsigned char)*p)) {
                 const char *d = p;
+                bool        mark = p - s >= 2 && (unsigned char)p[-1] == 0xA7 && (unsigned char)p[-2] == 0xC2;   /* §0: a name */
 
                 while (isdigit((unsigned char)*d)) d++;
-                if (starts(d, " UIT ") && word_at(d + 5)) {
+                if (!mark && starts(d, " UIT ") && word_at(d + 5)) {
                     const char *w = d + 5;
 
                     while (word_at(w)) w += u8len((unsigned char)*w);
@@ -1134,10 +1151,55 @@ char *navtr_line(const char *lang, const char *line, bool meteo, navtr_count_t *
             COPY1;
         });
         l2 = s;
+        s = l2;
+        /* \bWORDT VERZOCHT ((?:(?!(?:TE|NIET|NOCH|OM) )[A-Z0-9]+ ){1,6})TE ([A-Z]+EN)\b -> WORDT VERZOCHT TE \2 \1 (rstrip):
+         * the verb before what it governs */
+        PASS_TO(l2, {
+            if (starts(p, "WORDT VERZOCHT ") && bound_before(s, p)) {
+                const char *m = p + 15;
+                const char *q = m;
+                const char *v = NULL;
+                const char *ve = NULL;
+                int         nw = 0;
+
+                for (;;) {
+                    const char *w = q;
+
+                    while ((*w >= 'A' && *w <= 'Z') || (*w >= '0' && *w <= '9')) w++;
+                    if (w == q || *w != ' ') break;
+                    size_t len = (size_t)(w - q);
+
+                    if (len == 2 && !strncmp(q, "TE", 2)) {   /* the verb: [A-Z]+EN\b */
+                        const char *e = w + 1;
+
+                        while (*e >= 'A' && *e <= 'Z') e++;
+                        if (nw >= 1 && e - (w + 1) >= 3 && !strncmp(e - 2, "EN", 2) && !word_at(e)) {
+                            v = w + 1;
+                            ve = e;
+                        }
+                        break;
+                    }
+                    if ((len == 4 && (!strncmp(q, "NIET", 4) || !strncmp(q, "NOCH", 4))) || (len == 2 && !strncmp(q, "OM", 2)) || nw == 6)
+                        break;
+                    nw++;
+                    q = w + 1;
+                }
+                if (v) {
+                    sb_str(&b, "WORDT VERZOCHT TE ");
+                    sb_add(&b, v, (size_t)(ve - v));
+                    sb_str(&b, " ");
+                    sb_add(&b, m, (size_t)(q - 1 - m));   /* the words, less the last space */
+                    p = ve;
+                    continue;
+                }
+            }
+            COPY1;
+        });
+        l2 = s;
     } else if (!en) {   /* \bNAUT\. ?WARN\. ? -> NAUT WARN */
         char *s = l2, *t;
 
-        PASS({
+        PASS_TO(l2, {
             if (starts(p, "NAUT.") && bound_before(s, p)) {
                 const char *q = p + 5;
 
@@ -1187,10 +1249,10 @@ char *navtr_line(const char *lang, const char *line, bool meteo, navtr_count_t *
             free(txt);
             txt = sb_take(&b);
         }
-    } else if (nl) {   /* \bvers ([a-zé]) -> au \1 ; "au est" "au ouest" */
+    } else if (nl && !to_en) {   /* \bvers ([a-zé]) -> au \1 ; "au est" "au ouest" */
         char *s = txt, *t;
 
-        PASS({
+        PASS_TO(txt, {
             if (starts(p, "vers ") && bound_before(s, p) && ((p[5] >= 'a' && p[5] <= 'z') || starts(p + 5, "é"))) {
                 int n = u8len((unsigned char)p[5]);
 
@@ -1201,7 +1263,7 @@ char *navtr_line(const char *lang, const char *line, bool meteo, navtr_count_t *
             }
             COPY1;
         });
-        PASS({
+        PASS_TO(txt, {
             if (starts(p, "au est")) {
                 sb_str(&b, "à l'est");
                 p += 6;
@@ -1209,7 +1271,7 @@ char *navtr_line(const char *lang, const char *line, bool meteo, navtr_count_t *
             }
             COPY1;
         });
-        PASS({
+        PASS_TO(txt, {
             if (starts(p, "au ouest")) {
                 sb_str(&b, "à l'ouest");
                 p += 8;
@@ -1518,17 +1580,24 @@ static char *a_repl(arena_t *A, const char *s, const char *from, const char *to)
     return a_sb(A, &b);
 }
 
+/* A Turkish month in the language translated into ("janv." "Jan"), NULL when it is none */
 static const char *mois_fr(const char *k)
 {
+    const navtr_kv_t *m = to_en ? navtr_tr_mois_en : navtr_tr_mois;
+
     for (int i = 0; i < navtr_tr_nmois; i++)
-        if (!strcmp(navtr_tr_mois[i].k, k)) return navtr_tr_mois[i].v;
+        if (!strcmp(m[i].k, k)) return m[i].v;
     return NULL;
 }
 
+#define TR_LANG (to_en ? &navtr_tr_lang_en : &navtr_tr_lang)   /* the Turkish glossary, same keys in each */
+
 static const char *tr_g(const char *k)
 {
-    for (int i = 0; i < navtr_tr_lang.nphr; i++)
-        if (!strcmp(navtr_tr_lang.phr[i].k, k)) return navtr_tr_lang.phr[i].v;
+    const navtr_lang_t *L = TR_LANG;
+
+    for (int i = 0; i < L->nphr; i++)
+        if (!strcmp(L->phr[i].k, k)) return L->phr[i].v;
     return NULL;
 }
 
@@ -1589,18 +1658,20 @@ char *navtr_tr_line(const char *line, navtr_count_t *count)
         const char *t = T.t[i];
         int         k;
 
-        for (k = 0; k < navtr_tr_lang.nphr && !phrase_at(T.t, T.n, i, &navtr_tr_lang.phr[k]); k++) {}
-        if (k < navtr_tr_lang.nphr) {
-            if (*navtr_tr_lang.phr[k].v) OUT(navtr_tr_lang.phr[k].v);
-            c.known += navtr_tr_lang.phr[k].nw;
-            i += navtr_tr_lang.phr[k].nw;
+        const navtr_lang_t *TL = TR_LANG;
+
+        for (k = 0; k < TL->nphr && !phrase_at(T.t, T.n, i, &TL->phr[k]); k++) {}
+        if (k < TL->nphr) {
+            if (*TL->phr[k].v) OUT(TL->phr[k].v);
+            c.known += TL->phr[k].nw;
+            i += TL->phr[k].nw;
             continue;
         }
         m_t hz = r_search("HZ(\\d\\d)(\\d\\d)(?:A(\\d\\d)(\\d\\d))?", t, RX_FULL);
 
         if (hz.ok) {
-            OUT(set_(&hz, 3) ? a_fmt(&A, "de %s:%s à %s:%s UTC", G_(&A, &hz, 1), G_(&A, &hz, 2), G_(&A, &hz, 3), G_(&A, &hz, 4))
-                             : a_fmt(&A, "à %s:%s UTC", G_(&A, &hz, 1), G_(&A, &hz, 2)));
+            OUT(set_(&hz, 3) ? a_fmt(&A, TX("de %s:%s à %s:%s UTC", "from %s:%s to %s:%s UTC"), G_(&A, &hz, 1), G_(&A, &hz, 2), G_(&A, &hz, 3), G_(&A, &hz, 4))
+                             : a_fmt(&A, TX("à %s:%s UTC", "at %s:%s UTC"), G_(&A, &hz, 1), G_(&A, &hz, 2)));
             c.known++;
             i++;
             continue;
@@ -1637,12 +1708,18 @@ char *navtr_tr_line(const char *line, navtr_count_t *count)
 #undef OUT
     s = a_sb(&A, &o);
     s = r_sub(&A, "\\s+([,.;:)])", s, "\\1", NULL, NULL);
+    if (to_en)   /* the name before the light stays there: "Umuryeri breakwater light" */
+        s = r_sub(&A, "\\blocated at (§?[\\d°\\-. NSEW]+[EW]) (.+?) "
+                      "(temporarily unlit|unlit|is off station|destroyed|damaged|established)",
+                  s, "\\2 located at \\1: \\3", NULL, NULL);
+    else {
     s = r_sub(&A, "\\b([A-ZÇĞİÖŞÜ][a-zçğıöşü]+(?: [A-ZÇĞİÖŞÜ][a-zçğıöşü]+)*) "
                   "(feu de jetée|feu|bouée lumineuse|bouée de balisage|bouée|bouées coniques|phare|rocher|haut-fond|banc|quai|cap)\\b",
               s, "\\2 « \\1 »", NULL, NULL);
     s = r_sub(&A, "\\bsitué en (§?[\\d°\\-. NSEW]+[EW]) (.+?) "
                   "(temporairement éteint|éteint|a quitté sa position|détruit|endommagé|mis en place)",
               s, "\\2 situé en \\1 : \\3", NULL, NULL);
+    }
     s = a_cap1(&A, s);
     if (!A.oom) res = strdup(s);
 out:
@@ -1782,7 +1859,8 @@ static char *p_(arena_t *A, const char *s)
     m_t m = r_search("(\\d+)[ -](\\d+)[.,](\\d+)\\s?K\\s*-?\\s*(\\d+)[ -](\\d+)[.,](\\d+)\\s?D", s, RX_MATCH);
 
     if (!m.ok) return (char *)s;
-    return a_fmt(A, "%s°%s,%s′ N %s°%s,%s′ E", G_(A, &m, 1), G_(A, &m, 2), G_(A, &m, 3), G_(A, &m, 4), G_(A, &m, 5), G_(A, &m, 6));
+    return a_fmt(A, TX("%s°%s,%s′ N %s°%s,%s′ E", "%s°%s.%s′ N %s°%s.%s′ E"), G_(A, &m, 1), G_(A, &m, 2), G_(A, &m, 3), G_(A, &m, 4), G_(A, &m, 5),
+                 G_(A, &m, 6));
 }
 
 static char *before(arena_t *A, const char *s, const char *sep)
@@ -1795,12 +1873,13 @@ static char *before(arena_t *A, const char *s, const char *sep)
 /* The works (tr_tr.py TRAV, NAV_STOP, navires, periode) */
 static const char *trav_fr(const char *k)
 {
-    static const char *const kv[][2] = {{"ARASTIRMA", "de recherche"}, {"SONDAJ", "de forage"}, {"SUALTI", "sous-marins"},
-                                        {"KABLO", "de câble"}, {"BILIMSEL", "scientifiques"}, {"HIDROGRAFIK", "hydrographiques"},
-                                        {"MARKALAMA", "de balisage"}, {"TARAMA", "de dragage"}};
+    static const char *const kv[][3] = {{"ARASTIRMA", "de recherche", "Research"}, {"SONDAJ", "de forage", "Drilling"},
+                                        {"SUALTI", "sous-marins", "Underwater"}, {"KABLO", "de câble", "Cable"},
+                                        {"BILIMSEL", "scientifiques", "Scientific"}, {"HIDROGRAFIK", "hydrographiques", "Hydrographic"},
+                                        {"MARKALAMA", "de balisage", "Marking"}, {"TARAMA", "de dragage", "Dredging"}};
 
     for (size_t i = 0; i < sizeof(kv) / sizeof(kv[0]); i++)
-        if (!strcmp(k, kv[i][0])) return kv[i][1];
+        if (!strcmp(k, kv[i][0])) return kv[i][to_en ? 2 : 1];
     return k;
 }
 
@@ -1873,13 +1952,13 @@ static char *periode(arena_t *A, const char *t)
     m_t   m;
 
     while (r_next(TR_DATE " ?- ?" TR_DATE, t0, &f2, &m)) {
-        if (q.n) sb_str(&q, " et ");
-        sb_str(&q, a_fmt(A, "du %s au %s", d_(A, &m, 1), d_(A, &m, 4)));
+        if (q.n) sb_str(&q, TX(" et ", " and "));
+        sb_str(&q, a_fmt(A, TX("du %s au %s", "from %s to %s"), d_(A, &m, 1), d_(A, &m, 4)));
     }
     if (!q.n) {
         m_t r2 = r_search("\\b(\\d{1,2}) ?- ?(\\d{1,2}) ?" TR_MON " ?(\\d\\d)", t, RX_SEARCH);
 
-        if (r2.ok) sb_str(&q, a_fmt(A, "du %d au %d %s 20%s", atoi(G_(A, &r2, 1)), atoi(G_(A, &r2, 2)), mois_fr(G_(A, &r2, 3)), G_(A, &r2, 4)));
+        if (r2.ok) sb_str(&q, a_fmt(A, TX("du %d au %d %s 20%s", "from %d to %d %s 20%s"), atoi(G_(A, &r2, 1)), atoi(G_(A, &r2, 2)), mois_fr(G_(A, &r2, 3)), G_(A, &r2, 4)));
     }
     return q.n ? a_sb(A, &q) : (free(q.p), "");
 }
@@ -1900,19 +1979,21 @@ char **navtr_tr_model(const char *tx, int *n)
     ex = r_search("ATIS EGITIMI|ASKE?RI EGITIMLER|TATBIKAT|ATIS", t, RX_SEARCH);   /* ASKRI: ASKERI as heard */
     if (ex.ok) {
         char       *e = G_(&A, &ex, 0);
-        const char *quoi = !strncmp(e, "ASK", 3) ? "Exercices militaires" : !strcmp(e, "TATBIKAT") ? "Manœuvres" : "Exercice de tir";
+        const char *quoi = !strncmp(e, "ASK", 3) ? TX("Exercices militaires", "Military exercises")
+                         : !strcmp(e, "TATBIKAT") ? TX("Manœuvres", "Manoeuvres") : TX("Exercice de tir", "Firing exercise");
         sb_t        q = {0};
         m_t         hrs = r_search("(\\d{4})Z ?'? ?-? ?(?:DAN )?(?:.*? )?(\\d{4})Z", t, RX_SEARCH);
 
-        l_add(&L, npos >= 3 ? a_fmt(&A, "%s dans la zone délimitée par %d points.", quoi, npos) : a_fmt(&A, "%s.", quoi));
+        l_add(&L, npos >= 3 ? a_fmt(&A, TX("%s dans la zone délimitée par %d points.", "%s in the area bounded by %d points."), quoi, npos)
+                            : a_fmt(&A, "%s.", quoi));
         sb_str(&q, periode(&A, t));
         if (!q.n) {
             m_t q1 = r_search(TR_DATE " SAAT (\\d{4})Z ?'? ?DAN " TR_DATE " SAAT (\\d{4})Z", t, RX_SEARCH);
 
-            if (q1.ok) sb_str(&q, a_fmt(&A, "du %s %s UTC au %s %s UTC", d_(&A, &q1, 1), h_(&A, G_(&A, &q1, 4)), d_(&A, &q1, 5), h_(&A, G_(&A, &q1, 8))));
+            if (q1.ok) sb_str(&q, a_fmt(&A, TX("du %s %s UTC au %s %s UTC", "from %s %s UTC to %s %s UTC"), d_(&A, &q1, 1), h_(&A, G_(&A, &q1, 4)), d_(&A, &q1, 5), h_(&A, G_(&A, &q1, 8))));
         } else if (hrs.ok)
-            sb_str(&q, a_fmt(&A, ", de %s à %s UTC", h_(&A, G_(&A, &hrs, 1)), h_(&A, G_(&A, &hrs, 2))));
-        if (q.n) l_add(&L, a_fmt(&A, "Quand : %s.", a_sb(&A, &q)));
+            sb_str(&q, a_fmt(&A, TX(", de %s à %s UTC", ", from %s to %s UTC"), h_(&A, G_(&A, &hrs, 1)), h_(&A, G_(&A, &hrs, 2))));
+        if (q.n) l_add(&L, a_fmt(&A, TX("Quand : %s.", "When: %s."), a_sb(&A, &q)));
         else free(q.p);
         if (strstr(t, "HARIC")) {
             sb_t  s = {0};
@@ -1925,12 +2006,12 @@ char **navtr_tr_model(const char *tx, int *n)
             int   f3 = 0;
 
             if (strstr(t, "HAFTA SONLARI")) {
-                sb_str(&s, "week-ends");
+                sb_str(&s, TX("week-ends", "weekends"));
                 any2 = true;
             }
             if (strstr(t, "TATIL")) {
-                if (any2) sb_str(&s, " ; ");
-                sb_str(&s, "jours fériés");
+                if (any2) sb_str(&s, TX(" ; ", "; "));
+                sb_str(&s, TX("jours fériés", "public holidays"));
                 any2 = true;
             }
             bool  anyd = false, one = true;
@@ -1952,11 +2033,11 @@ char **navtr_tr_model(const char *tx, int *n)
             }
             if (anyd && one) sb_str(&ds, a_fmt(&A, " 20%s", dy[0]));
             if (anyd) {
-                if (any2) sb_str(&s, " ; ");
+                if (any2) sb_str(&s, TX(" ; ", "; "));
                 sb_str(&s, a_sb(&A, &ds));
             } else
                 free(ds.p);
-            l_add(&L, a_fmt(&A, "Sauf : %s.", s.n ? a_sb(&A, &s) : (free(s.p), "")));
+            l_add(&L, a_fmt(&A, TX("Sauf : %s.", "Except: %s."), s.n ? a_sb(&A, &s) : (free(s.p), "")));
         }
     }
     st = r_search("(S[O0]N[MY]USTUR|YERINDEN KOPMUSTUR|KOPMUSTUR|TAHRIP OLMUSTUR|CALISMAMAKTADIR|TESIS EDILMISTIR|HASAR GORMUSTUR|KALDIRILMISTIR|YANMAMAKTADIR)",
@@ -1969,14 +2050,23 @@ char **navtr_tr_model(const char *tx, int *n)
         !(st.c.so[0] > ob.c.so[0] && strstr(a_strn(&A, t + ob.c.so[0], (size_t)(st.c.so[0] - ob.c.so[0])), "BILDIRI"))) {
         char       *k = G_(&A, &st, 1), *etat, *o2 = G_(&A, &ob, 2), *nom, *lib;
         bool        gec = strstr(t, "GECICI") != NULL;
-        static const char *const qw[][2] = {{"ISIKLI", "lumineuse"}, {"KONIK", "conique"}, {"OZEL", "spéciale"}, {"SIGLIK", "de haut-fond"},
-                                            {"MARKALAMA", "de marquage"}, {"ISARET", "de balisage"}};
+        static const char *const qw[][3] = {{"ISIKLI", "lumineuse", "light"}, {"KONIK", "conique", "conical"}, {"OZEL", "spéciale", "special"},
+                                            {"SIGLIK", "de haut-fond", "shoal"}, {"MARKALAMA", "de marquage", "marking"},
+                                            {"ISARET", "de balisage", "marker"}};
+        static const int en_order[] = {2, 1, 3, 4, 5, 0};   /* "special light buoy" */
+        bool        has[6] = {false};
         static const char *const xs[] = {"MIDYE CIFLIGI", "DESARJ BORU HATTI", "YAKLASIM ISKELE", "YAPAY RESIF"};
         char       *w[64];
         int         nw = 0;
         sb_t        q = {0}, b = {0};
 
-        if (r_search("S[O0]N|YANMA", k, RX_MATCH).ok)
+        if (to_en)
+            etat = r_search("S[O0]N|YANMA", k, RX_MATCH).ok ? (gec ? "temporarily unlit" : "unlit")
+                 : !strcmp(k, "YERINDEN KOPMUSTUR") || !strcmp(k, "KOPMUSTUR") ? "off station"
+                 : !strcmp(k, "TAHRIP OLMUSTUR") ? "destroyed" : !strcmp(k, "CALISMAMAKTADIR") ? "not working"
+                 : !strcmp(k, "TESIS EDILMISTIR") ? "established" : !strcmp(k, "HASAR GORMUSTUR") ? "damaged"
+                 : gec ? "temporarily removed" : "removed";
+        else if (r_search("S[O0]N|YANMA", k, RX_MATCH).ok)
             etat = a_fmt(&A, "éteint%s", gec ? " temporairement" : "");
         else
             etat = !strcmp(k, "YERINDEN KOPMUSTUR") || !strcmp(k, "KOPMUSTUR") ? "a quitté sa position"
@@ -1993,9 +2083,19 @@ char **navtr_tr_model(const char *tx, int *n)
             if (j < nw) {
                 memmove(w + j, w + j + 1, (size_t)(nw - j - 1) * sizeof(char *));
                 nw--;
+                has[i] = true;
+                if (to_en) continue;
                 if (q.n) sb_str(&q, " ");
                 sb_str(&q, qw[i][1]);
             }
+        }
+        if (to_en) {   /* the qualities before the buoy */
+            if (has[2]) has[5] = false;
+            for (int i = 0; i < 6; i++)
+                if (has[en_order[i]]) {
+                    if (q.n) sb_str(&q, " ");
+                    sb_str(&q, qw[en_order[i]][2]);
+                }
         }
         for (int j = 0; j < nw; j++) {
             if (j) sb_str(&b, " ");
@@ -2020,11 +2120,16 @@ char **navtr_tr_model(const char *tx, int *n)
             nom = a_strn(&A, a, z);
         }
         nom = a_repl(&A, a_repl(&A, a_title(&A, nom), "( ", "("), " )", ")");
-        const char *base = strstr(o2, "MENDIREK") ? "feu de jetée" : strstr(o2, "FENER") ? "feu" : strstr(o2, "LAR") ? "bouées" : "bouée";
-        bool        bou = !strncmp(base, "bou", 3), plur = !strcmp(base, "bouées");
+        const char *base = strstr(o2, "MENDIREK") ? TX("feu de jetée", "breakwater light") : strstr(o2, "FENER") ? TX("feu", "light")
+                         : strstr(o2, "LAR") ? TX("bouées", "buoys") : TX("bouée", "buoy");
+        bool        bou = !strncmp(base, TX("bou", "buoy"), 3), plur = !strcmp(base, "bouées");
 
+        if (to_en && *qual && bou) {
+            sb_str(&b, qual);
+            sb_str(&b, " ");
+        }
         sb_str(&b, base);
-        if (*qual && bou) {
+        if (!to_en && *qual && bou) {
             sb_str(&b, " ");
             sb_str(&b, qual);
         }
@@ -2035,8 +2140,9 @@ char **navtr_tr_model(const char *tx, int *n)
                 sb_str(&b, ")");
             }
         lib = a_cap1(&A, a_sb(&A, &b));
-        if (strstr(lib, "spéciale") && strstr(lib, "de balisage")) lib = a_repl(&A, lib, " de balisage", "");
-        if (plur) {
+        if (!to_en && strstr(lib, "spéciale") && strstr(lib, "de balisage")) lib = a_repl(&A, lib, " de balisage", "");
+        if (to_en) {
+        } else if (plur) {
             lib = r_sub(&A, "\\b(lumineuse|conique|spéciale)\\b", lib, "\\1s", NULL, NULL);
             etat = a_repl(&A, etat, "éteint", "éteintes");
             etat = a_repl(&A, etat, "retiré", "retirées");
@@ -2049,11 +2155,12 @@ char **navtr_tr_model(const char *tx, int *n)
             etat = a_repl(&A, etat, "endommagé", "endommagée");
             etat = a_repl(&A, etat, "mis en place", "mise en place");
         }
-        l_add(&L, a_fmt(&A, "%s%s%s%s : %s.", lib, *nom ? " « " : "", nom, *nom ? " »" : "", etat));
+        if (to_en) l_add(&L, a_fmt(&A, "%s%s%s%s: %s.", lib, *nom ? " \"" : "", nom, *nom ? "\"" : "", etat));
+        else l_add(&L, a_fmt(&A, "%s%s%s%s : %s.", lib, *nom ? " « " : "", nom, *nom ? " »" : "", etat));
         if (npos) {
-            sb_str(&b, npos > 1 ? "Positions : " : "Position : ");
+            sb_str(&b, npos > 1 ? TX("Positions : ", "Positions: ") : TX("Position : ", "Position: "));
             for (int i = 0; i < npos && i < 4; i++) {
-                if (i) sb_str(&b, " ; ");
+                if (i) sb_str(&b, TX(" ; ", "; "));
                 sb_str(&b, p_(&A, pos[i]));
             }
             sb_str(&b, npos > 4 ? "….": ".");
@@ -2064,17 +2171,19 @@ char **navtr_tr_model(const char *tx, int *n)
                   t, RX_SEARCH);
     if (rp.ok && !L.n) {
         char       *g = G_(&A, &rp, 1);
-        const char *o = !strcmp(g, "SABIT USTURMACA") ? "Défense (pare-battage) fixe" : !strcmp(g, "MAYIN") ? "Mine"
-                      : !strcmp(g, "SURUKLENEN MAYIN") ? "Mine à la dérive" : !strcmp(g, "KONTEYNER") ? "Conteneur"
-                      : !strcmp(g, "KONTEYNERLER") ? "Conteneurs à la dérive" : !strcmp(g, "BATIK") ? "Épave" : "Objet à la dérive";
+        const char *o = !strcmp(g, "SABIT USTURMACA") ? TX("Défense (pare-battage) fixe", "Fixed fender") : !strcmp(g, "MAYIN") ? "Mine"
+                      : !strcmp(g, "SURUKLENEN MAYIN") ? TX("Mine à la dérive", "Drifting mine") : !strcmp(g, "KONTEYNER") ? TX("Conteneur", "Container")
+                      : !strcmp(g, "KONTEYNERLER") ? TX("Conteneurs à la dérive", "Drifting containers") : !strcmp(g, "BATIK") ? TX("Épave", "Wreck")
+                      : TX("Objet à la dérive", "Drifting object");
         size_t      gl = strlen(g);
         m_t         w;
 
-        l_add(&L, a_fmt(&A, "%s%s%s.", o, strstr(g, "MAYIN") ? " repérée" : (gl >= 3 && !strcmp(g + gl - 3, "LER")) ? " signalés" : " signalé",
-                        strstr(t, "ETKISIZ") ? ", puis neutralisée" : ""));
+        if (to_en) l_add(&L, a_fmt(&A, "%s%s%s.", o, strstr(g, "MAYIN") ? " sighted" : " reported", strstr(t, "ETKISIZ") ? ", then neutralised" : ""));
+        else l_add(&L, a_fmt(&A, "%s%s%s.", o, strstr(g, "MAYIN") ? " repérée" : (gl >= 3 && !strcmp(g + gl - 3, "LER")) ? " signalés" : " signalé",
+                             strstr(t, "ETKISIZ") ? ", puis neutralisée" : ""));
         w = r_search(TR_DATE " SAAT (\\d{4})Z", t, RX_SEARCH);
-        if (w.ok) l_add(&L, a_fmt(&A, "Le %s à %s UTC.", d_(&A, &w, 1), h_(&A, G_(&A, &w, 4))));
-        if (npos) l_add(&L, a_fmt(&A, "Position : %s.", p_(&A, pos[0])));
+        if (w.ok) l_add(&L, a_fmt(&A, TX("Le %s à %s UTC.", "On %s at %s UTC."), d_(&A, &w, 1), h_(&A, G_(&A, &w, 4))));
+        if (npos) l_add(&L, a_fmt(&A, TX("Position : %s.", "Position: %s."), p_(&A, pos[0])));
     }
     wk = r_search("(ARASTIRMA|SONDAJ|SUALTI|KABLO|BILIMSEL|HIDROGRAFIK|MARKALAMA|TARAMA)\\b.*?CALISMA", t, RX_SEARCH);
     if (wk.ok && !L.n) {
@@ -2091,12 +2200,20 @@ char **navtr_tr_model(const char *tx, int *n)
             if (!stop) nv[nn++] = a_title(&A, sh);
         }
         zn = r_search("ASAGIDAKI ([A-Z0-9][A-Z0-9 \\-]{1,30}?) SAHASI(?:NDA)?\\b", t, RX_SEARCH);
-        if (zn.ok) zone = a_fmt(&A, " « %s »", a_repl(&A, a_title(&A, a_repl(&A, G_(&A, &zn, 1), " VE ", " et ")), " Et ", " et "));
-        l_add(&L, a_fmt(&A, "Travaux %s%s%s%s%s", trav_fr(G_(&A, &wk, 1)), nn == 1 ? " par le navire « " : "", nn == 1 ? nv[0] : "",
-                        nn == 1 ? " »" : "",
-                        npos >= 3 ? a_fmt(&A, " dans la zone%s délimitée par %d points.", zone, npos)
-                        : *zone   ? a_fmt(&A, " dans la zone%s.", zone)
-                                  : "."));
+        if (zn.ok && to_en) zone = a_fmt(&A, " \"%s\"", a_repl(&A, a_title(&A, a_repl(&A, G_(&A, &zn, 1), " VE ", " and ")), " And ", " and "));
+        else if (zn.ok) zone = a_fmt(&A, " « %s »", a_repl(&A, a_title(&A, a_repl(&A, G_(&A, &zn, 1), " VE ", " et ")), " Et ", " et "));
+        if (to_en)
+            l_add(&L, a_fmt(&A, "%s works%s%s%s%s", trav_fr(G_(&A, &wk, 1)), nn == 1 ? " by the ship \"" : "", nn == 1 ? nv[0] : "",
+                            nn == 1 ? "\"" : "",
+                            npos >= 3 ? a_fmt(&A, " in the area%s bounded by %d points.", zone, npos)
+                            : *zone   ? a_fmt(&A, " in the area%s.", zone)
+                                      : "."));
+        else
+            l_add(&L, a_fmt(&A, "Travaux %s%s%s%s%s", trav_fr(G_(&A, &wk, 1)), nn == 1 ? " par le navire « " : "", nn == 1 ? nv[0] : "",
+                            nn == 1 ? " »" : "",
+                            npos >= 3 ? a_fmt(&A, " dans la zone%s délimitée par %d points.", zone, npos)
+                            : *zone   ? a_fmt(&A, " dans la zone%s.", zone)
+                                      : "."));
         if (nn > 1) {
             sb_t b = {0};
             int  k = nn > 5 ? 4 : nn - 1;
@@ -2105,23 +2222,24 @@ char **navtr_tr_model(const char *tx, int *n)
                 if (i) sb_str(&b, ", ");
                 sb_str(&b, nv[i]);
             }
-            sb_str(&b, nn > 5 ? a_fmt(&A, " et %d autres", nn - 4) : a_fmt(&A, " et %s", nv[nn - 1]));
-            l_add(&L, a_fmt(&A, "Navires : %s.", a_sb(&A, &b)));
+            sb_str(&b, nn > 5 ? a_fmt(&A, TX(" et %d autres", " and %d others"), nn - 4) : a_fmt(&A, TX(" et %s", " and %s"), nv[nn - 1]));
+            l_add(&L, a_fmt(&A, TX("Navires : %s.", "Ships: %s."), a_sb(&A, &b)));
         }
         q = periode(&A, t);
-        if (*q) l_add(&L, a_fmt(&A, "Quand : %s.", q));
+        if (*q) l_add(&L, a_fmt(&A, TX("Quand : %s.", "When: %s."), q));
         mi = r_search("(\\d+(?:[.,]\\d+)?) MIL", t, RX_SEARCH);
-        if (mi.ok && strstr(t, "GECILMESI")) l_add(&L, a_fmt(&A, "Passer à au moins %s milles.", G_(&A, &mi, 1)));
+        if (mi.ok && strstr(t, "GECILMESI")) l_add(&L, a_fmt(&A, TX("Passer à au moins %s milles.", "Keep at least %s miles off."), G_(&A, &mi, 1)));
     }
     an = r_search("BU (?:BILDIRI|MESAJ) " TR_DATE "(?: SAAT (\\d{4})Z)?.*?(YURURLUKTEN KALDIRILACAKTIR|KALDIRILACAKTIR)", t, RX_SEARCH);
     if (an.ok)
-        l_add(&L, a_fmt(&A, "Cet avis sera annulé le %s%s%s.", d_(&A, &an, 1), set_(&an, 4) && *G_(&A, &an, 4) ? " à " : "",
+        l_add(&L, a_fmt(&A, TX("Cet avis sera annulé le %s%s%s.", "This notice will be cancelled on %s%s%s."), d_(&A, &an, 1),
+                        set_(&an, 4) && *G_(&A, &an, 4) ? TX(" à ", " at ") : "",
                         set_(&an, 4) && *G_(&A, &an, 4) ? a_fmt(&A, "%s UTC", h_(&A, G_(&A, &an, 4))) : ""));
     ca = r_search("(\\d{4}/\\d\\d)(?: VE (\\d{4}/\\d\\d))? (?:SAYILI |NR\\.? ?)?(?:NAVTEX )?(?:BILDIRI|MESAJ)\\w* (?:YURURLUKTEN )?KALDIRILMISTIR",
                   t, RX_SEARCH);
     if (ca.ok)
-        l_add(&L, set_(&ca, 2) && *G_(&A, &ca, 2) ? a_fmt(&A, "Annule l’avis %s et %s.", G_(&A, &ca, 1), G_(&A, &ca, 2))
-                                                   : a_fmt(&A, "Annule l’avis %s.", G_(&A, &ca, 1)));
+        l_add(&L, set_(&ca, 2) && *G_(&A, &ca, 2) ? a_fmt(&A, TX("Annule l’avis %s et %s.", "Cancels notice %s and %s."), G_(&A, &ca, 1), G_(&A, &ca, 2))
+                                                   : a_fmt(&A, TX("Annule l’avis %s.", "Cancels notice %s."), G_(&A, &ca, 1)));
     for (int i = 0; i < L.n; i++) {   /* "le 8 janv." + "." */
         size_t l = strlen(L.v[i]);
 

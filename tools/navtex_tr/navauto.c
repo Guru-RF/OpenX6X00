@@ -2,7 +2,8 @@
  * own code, each message's lines as the radio shows them, and out on stdout, one a line, those the rules leave with
  * 4 words or more, one the rules know (names alone, sea areas, are no sentence: NLLB "translates" them), and 40 %
  * of them or more untranslated (a line the rules mostly read keeps theirs), or in a language they have no rules for:
- * "freq \t id \t lang \t line" (lang "-" none known). Of a Turkish notice a model read, the sentences it leaves
+ * "freq \t id \t lang \t line" (lang "-" none known). argv[2] "en": for the radio translating into English (its
+ * NAVTEX lang file), English messages left and the French ones sent; else into French. Of a Turkish notice a model read, the sentences it leaves
  * (navstore_pi_sentences: where, why, which ships); of one no model read, each line the rules leave untranslated.
  * The header lines (date-time group, id, station) and the lines of noise (a word that cannot be one and half of them
  * unknown, navfu_score) are left out. */
@@ -60,6 +61,7 @@ static bool tr_noise(const char *line)
 
 int main(int argc, char **argv)
 {
+    navtr_set_target(argc > 2 ? argv[2] : "fr");   /* before the store derives anything */
     navstore_t *s = navstore_open(argc > 1 ? argv[1] : NULL);
 
     if (!s) return 1;
@@ -77,7 +79,7 @@ int main(int argc, char **argv)
             }
             continue;
         }
-        if (e->lang && !strcmp(e->lang, "fr")) continue;
+        if (e->lang && !strcmp(e->lang, navtr_target())) continue;   /* in the language asked already */
         for (int k = 0; k < e->norig; k++) {
             const char   *l = e->orig[k];
             navtr_count_t c = {0, 0};

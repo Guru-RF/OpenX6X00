@@ -22,6 +22,11 @@ typedef struct {
 } navtr_count_t;
 
 /* The languages with rules: "en" "nl" "de" "es" "it" "hr" "pt" "el" */
+/* The language translated into: "fr" (the default) or "en"; English notices then stay as they are (navtr_has_lang
+ * says no for "en"). For all the functions below, from one thread */
+void        navtr_set_target(const char *lang);
+const char *navtr_target(void);
+
 bool navtr_has_lang(const char *lang);
 
 /* An English line that looks like a forecast ("SW 5 TO 7 ... MODERATE OR ROUGH") */

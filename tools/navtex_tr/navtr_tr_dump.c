@@ -14,6 +14,7 @@ int main(void)
     size_t  cap = 0;
     ssize_t n;
 
+    navtr_set_target(getenv("NAVTR_CIBLE"));   /* "en": into English */
     while ((n = getdelim(&rec, &cap, 0x1E, stdin)) > 0) {
         int    nm, np;
         char **m, **p;
